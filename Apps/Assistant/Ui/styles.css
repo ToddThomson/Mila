@@ -243,6 +243,7 @@ kbd {
 /* ---- Sidebar (AssistantInterface.md 4.1) -------------------------------------------------- */
 
 .sidebar {
+  position: relative;
   width: var(--side-width);
   flex: none;
   display: flex;
@@ -252,7 +253,35 @@ kbd {
   border-right: 1px solid var(--rule);
 }
 
-.sidebar-top { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 10px 8px; overflow-y: auto; }
+.sidebar-head { flex: none; display: flex; justify-content: flex-end; padding: 8px 10px 0; }
+
+.sidebar-top { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 8px; overflow-y: auto; }
+
+/* The edge the person drags (4.10): wider than the line it draws, and over the pane's border. */
+.sidebar-handle { position: absolute; z-index: 5; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; touch-action: none; }
+
+.sidebar-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .12s ease; }
+
+.sidebar-handle:hover::after, .sidebar.resizing .sidebar-handle::after, .sidebar-handle:focus-visible::after { background: var(--accent-2); }
+
+.sidebar-handle:focus-visible { outline: none; }
+
+body.resizing-sidebar { cursor: col-resize; user-select: none; }
+
+/* Folded to a rail of icons, each named by its tooltip; the lists of projects and chats are left out (4.10). */
+.app.sidebar-folded .sidebar { width: 56px; }
+
+.app.sidebar-folded .sidebar-head { justify-content: center; padding: 8px 0 0; }
+
+.app.sidebar-folded .sidebar-top, .app.sidebar-folded .sidebar-foot { padding-left: 8px; padding-right: 8px; }
+
+.app.sidebar-folded .side-item { justify-content: center; padding: 8px 0; }
+
+.app.sidebar-folded .side-label,
+.app.sidebar-folded .side-count,
+.app.sidebar-folded .side-item kbd,
+.app.sidebar-folded .sidebar-handle,
+.app.sidebar-folded .development { display: none; }
 
 .side-item {
   display: flex;
@@ -293,6 +322,51 @@ kbd {
 .side-rule { height: 1px; margin: 8px 6px; background: var(--rule); }
 
 .side-title { margin: 14px 10px 4px; color: var(--faint-text); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+
+/* A list's heading shows and hides it (4.1). */
+.side-heading { display: flex; align-items: center; gap: 6px; width: calc(100% - 12px); margin: 14px 6px 4px; padding: 3px 4px; border: 0; border-radius: 6px; background: none; text-align: left; }
+
+.side-heading:hover { background: var(--sunk); color: var(--muted); }
+
+.side-heading-label { flex: 1; min-width: 0; }
+
+.side-heading-arrow { display: inline-flex; flex: none; }
+
+.side-heading-arrow svg { width: 13px; height: 13px; }
+
+/* A project as a folder of its chats and Mila's files (4.1): its arrow and row, then its groups and their rows on
+   guide lines, each kind with its own icon. */
+.side-branch { display: flex; align-items: center; min-width: 0; }
+
+.side-disclosure { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint-text); }
+
+.side-disclosure:hover { background: var(--sunk); color: var(--fg); }
+
+.side-disclosure svg, .side-disclosure-arrow svg { width: 13px; height: 13px; }
+
+.side-disclosure-arrow { display: inline-flex; flex: none; }
+
+.side-branch .side-project { padding-left: 4px; }
+
+.side-project.here { color: var(--fg); font-weight: 600; }
+
+.side-project .side-project-icon { position: relative; }
+
+.side-project .side-project-icon .state-dot { position: absolute; right: -3px; bottom: -2px; width: 7px; height: 7px; margin: 0; border: 1.5px solid var(--surface); box-sizing: content-box; }
+
+.side-children { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin-left: 19px; padding-left: 6px; border-left: 1px solid var(--rule); }
+
+.side-children .side-item { padding-top: 4px; padding-bottom: 4px; font-size: 13px; }
+
+.side-children .side-icon svg { width: 15px; height: 15px; }
+
+.side-group { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 4px 8px 4px 2px; border: 0; border-radius: 6px; background: none; color: var(--faint-text); font-size: 12px; text-align: left; }
+
+.side-group:hover { background: var(--sunk); color: var(--fg); }
+
+.side-group .side-count { border: 0; padding: 0; }
+
+.side-more { color: var(--faint-text); font-size: 12.5px; }
 
 .side-dot { flex: none; width: 7px; height: 7px; margin: 0 5px; border-radius: 50%; background: color-mix(in srgb, var(--faint-text) 70%, transparent); }
 
@@ -1570,7 +1644,7 @@ kbd {
 
 .tool-made { display: block; margin: -2px 12px 8px 37px; font-size: 12.5px; }
 
-/* What Mila offered by a call (AssistantInterface.md 6), under its line. */
+/* What Mila made or moved by a call (AssistantInterface.md 5.4 and 6), under its line. */
 .tool-offer { display: flex; flex-direction: column; gap: 3px; margin: -2px 12px 10px 37px; font-size: 13px; }
 
 .offer-name { font-weight: 600; }
@@ -1579,30 +1653,8 @@ kbd {
 
 .offer-text { margin: 0; }
 
-.offer-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
-
-.turn.assistant.streaming .offer-choices { display: none; }
-
-/* The app's line where the person's words answered an offer (5.4): said by the app, not written by Mila. */
+/* The app's line where the person's words answered an offer, in a chat stored before 2026-11-28 (5.4). */
 .app-line { margin: 0; font-size: 13px; color: var(--muted); }
-
-/* Mila's suggestion on the overview: its name is a field the person may change before making it. */
-.suggestion-name {
-  width: 100%;
-  min-width: 0;
-  padding: 4px 8px;
-  border: 1px solid var(--rule);
-  border-radius: 7px;
-  background: var(--bg);
-  color: var(--fg);
-  font: inherit;
-  font-weight: 600;
-}
-
-.suggestion-name:focus { border-color: var(--accent-2); outline: none; }
-
-/* A chat Mila sees as belonging with others (4.3). */
-.row.together { border-left: 2px dashed var(--accent-2); }
 
 .turn.assistant.streaming .tool-made { display: none; }
 
@@ -1973,7 +2025,8 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 
 .install-amount { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* ---- Narrow windows (4.10): the sidebar slides over the pane from the bar's menu button ---- */
+/* ---- Narrow windows (4.10): the sidebar slides over the pane from the bar's menu button, whatever its width and
+   fold in a wide window ---- */
 
 @media (max-width: 899.98px) {
   .sidebar {
@@ -1989,6 +2042,10 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
   }
 
   .app.sidebar-overlay .sidebar { transform: none; }
+
+  .sidebar-head, .sidebar-handle { display: none; }
+
+  .sidebar-top { padding-top: 12px; }
 
   .app.sidebar-overlay .scrim { display: block; position: absolute; inset: 0; z-index: 29; background: var(--scrim); }
 

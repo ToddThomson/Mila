@@ -1,6 +1,6 @@
 /**
  * @file Offers.cpp
- * @brief Making, finding and checking the offers kept on a chat's calls.
+ * @brief Checking what make_project and move_to_project would do, and finding the records kept on a chat's calls.
  */
 
 module Assistant.Offers;
@@ -13,7 +13,7 @@ namespace Mila::Assistant
 {
     namespace
     {
-        // The most other chats one offer gathers, and the most names a refusal lists.
+        // The most other chats one project gathers, and the most names a refusal lists.
         constexpr std::size_t kMostChatsGathered = 20;
 
         std::string text( const nlohmann::json& object, std::string_view key )
@@ -104,42 +104,6 @@ namespace Mila::Assistant
             return !text( chat, "project" ).empty();
         }
 
-        std::set<std::string> chatIds( const nlohmann::json& offer )
-        {
-            std::set<std::string> ids;
-
-            for ( const nlohmann::json& chat : offer.value( "chats", nlohmann::json::array() ) )
-            {
-                ids.insert( text( chat, "id" ) );
-            }
-
-            return ids;
-        }
-
-        /// The project offers the stored chats hold, each once.
-        std::vector<nlohmann::json> projectOffers( const nlohmann::json& chats )
-        {
-            std::vector<nlohmann::json> offers;
-
-            if ( !chats.is_array() )
-            {
-                return offers;
-            }
-
-            for ( const nlohmann::json& chat : chats )
-            {
-                for ( const nlohmann::json& offer : chat.value( "offers", nlohmann::json::array() ) )
-                {
-                    if ( text( offer, "kind" ) == "project" )
-                    {
-                        offers.push_back( offer );
-                    }
-                }
-            }
-
-            return offers;
-        }
-
         std::string quotedList( const std::vector<std::string>& names )
         {
             std::string joined;
@@ -154,7 +118,7 @@ namespace Mila::Assistant
         }
     }
 
-    nlohmann::json offerProject( std::string_view arguments, const nlohmann::json& chats,
+    nlohmann::json projectToMake( std::string_view arguments, const nlohmann::json& chats,
         std::span<const nlohmann::json> projects, std::string_view open_chat, bool names_allowed )
     {
         const auto refused = []( std::string result ) -> nlohmann::json
@@ -168,14 +132,14 @@ namespace Mila::Assistant
 
         if ( name.empty() )
         {
-            return refused( "Give propose_project the project's name; nothing was offered." );
+            return refused( "Give make_project the project's name; nothing was made." );
         }
 
         for ( const nlohmann::json& project : projects )
         {
             if ( folded( text( project, "name" ) ) == folded( name ) )
             {
-                return refused( std::format( "There is already a project called {}, so nothing was offered; "
+                return refused( std::format( "There is already a project called {}, so nothing was made; "
                     "move_to_project moves this chat into it.", text( project, "name" ) ) );
             }
         }
@@ -184,12 +148,12 @@ namespace Mila::Assistant
 
         if ( asking == nullptr )
         {
-            return refused( "This chat is not stored yet, so nothing was offered." );
+            return refused( "This chat is not stored yet, so nothing was made." );
         }
 
         if ( inProject( *asking ) )
         {
-            return refused( "This chat is already in a project, so nothing was offered." );
+            return refused( "This chat is already in a project, so nothing was made." );
         }
 
         nlohmann::json gathered = nlohmann::json::array( { { { "id", open_chat }, { "title", text( *asking, "title" ) } } } );
@@ -284,28 +248,7 @@ namespace Mila::Assistant
             }
         }
 
-        nlohmann::json offer = { { "kind", "project" }, { "state", "open" }, { "name", name }, { "purpose", purpose },
-            { "chats", gathered }, { "in_window", !names_allowed } };
-
-        const std::set<std::string> asked = chatIds( offer );
-
-        for ( const nlohmann::json& earlier : projectOffers( chats ) )
-        {
-            const std::string state = text( earlier, "state" );
-            const std::set<std::string> held = chatIds( earlier );
-
-            if ( ( state == "open" || state == "undecided" ) && held == asked )
-            {
-                return refused( "A project for these chats was already offered and waits for the user's answer, so it "
-                    "was not offered again." );
-            }
-
-            if ( state == "declined" && std::ranges::includes( held, asked ) )
-            {
-                return refused( "The user declined a project for these chats, so it was not offered again. Do not "
-                    "suggest it again." );
-            }
-        }
+        nlohmann::json offer = { { "kind", "project" }, { "name", name }, { "purpose", purpose }, { "chats", gathered } };
 
         const std::size_t others = gathered.size() - 1;
         std::string gathers = others == 0 ? std::string( "this chat" )
@@ -323,17 +266,8 @@ namespace Mila::Assistant
             gathers += ": " + quotedList( titles );
         }
 
-        std::string result = std::format( "Offered the user a project called {} that gathers {}. {} Do not make the "
-            "project yourself or offer it again, and do not plan or start the work it is for until they answer; in a "
-            "sentence, say what you suggested.", name, gathers,
-            names_allowed ? "The user answers in their next message." : "The user answers in the window." );
-
-        if ( !problems.empty() )
-        {
-            result += std::format( " Not gathered: {}.", quotedList( problems ) );
-        }
-
-        return { { "offer", std::move( offer ) }, { "result", std::move( result ) } };
+        return { { "offer", std::move( offer ) }, { "gathers", std::move( gathers ) },
+            { "not_gathered", problems.empty() ? std::string{} : quotedList( problems ) } };
     }
 
     nlohmann::json projectForMove( std::string_view arguments, std::span<const nlohmann::json> projects, bool names_allowed )
@@ -394,14 +328,6 @@ namespace Mila::Assistant
             quotedList( names ) ) } };
     }
 
-    bool filingAllowed( std::span<const nlohmann::json> history )
-    {
-        return std::ranges::any_of( history, []( const nlohmann::json& event )
-            {
-                return text( event, "kind" ) == "chat.moved" && text( event, "suggested" ) == "move";
-            } );
-    }
-
     nlohmann::json offersIn( const nlohmann::json& messages )
     {
         nlohmann::json offers = nlohmann::json::array();
@@ -436,46 +362,6 @@ namespace Mila::Assistant
         }
 
         return offers;
-    }
-
-    nlohmann::json pendingOffer( const nlohmann::json& messages )
-    {
-        if ( !messages.is_array() )
-        {
-            return nullptr;
-        }
-
-        for ( std::size_t index = messages.size(); index-- > 0; )
-        {
-            const nlohmann::json& message = messages[ index ];
-
-            if ( !message.is_object() || text( message, "role" ) != "assistant" )
-            {
-                continue;
-            }
-
-            const nlohmann::json calls = message.value( "tool_calls", nlohmann::json( nullptr ) );
-
-            if ( !calls.is_array() )
-            {
-                return nullptr;
-            }
-
-            for ( std::size_t call = calls.size(); call-- > 0; )
-            {
-                const nlohmann::json offer = calls[ call ].is_object() ? calls[ call ].value( "offer", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
-                const std::string state = text( offer, "state" );
-
-                if ( state == "open" || ( text( offer, "kind" ) == "move" && state == "accepted" && offer.value( "said", false ) == true ) )
-                {
-                    return { { "message", index }, { "call", call } };
-                }
-            }
-
-            return nullptr;
-        }
-
-        return nullptr;
     }
 
     nlohmann::json* offerOnCall( nlohmann::json& messages, std::string_view call_id )

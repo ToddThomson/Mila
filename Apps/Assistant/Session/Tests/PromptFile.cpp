@@ -91,6 +91,8 @@ namespace Mila::Tests::Apps::Assistant
 
         const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
 
+        // offer_answered went when Mila came to read the person's answer itself, and name_chat came when Mila came to
+        // name the chat (AssistantInterface.md 5.4 and 4.2).
         EXPECT_EQ( prompt.tools.size(), 19u );
 
         for ( const PromptTool& tool : prompt.tools )
@@ -120,7 +122,7 @@ namespace Mila::Tests::Apps::Assistant
         const std::string on_windows = prompt.systemPromptFor( windows );
 
         for ( const std::string_view absent : { "web_search", "request_folder", "list_folder", "edit_file", "run_command",
-            "open_place", "find_records", "propose_project", "move_to_project" } )
+            "open_place", "find_records", "make_project", "move_to_project" } )
         {
             EXPECT_EQ( on_mac.find( absent ), std::string::npos ) << absent;
         }
@@ -200,18 +202,41 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( with_workspace.find( "call find_records" ), std::string::npos );
 
         // Mila proposes structure only where its tools are offered (AssistantInterface.md 6).
-        workspace.insert( { "propose_project", "move_to_project" } );
+        workspace.insert( { "make_project", "move_to_project" } );
 
         const std::string proposing = prompt.systemPromptFor( workspace );
 
-        EXPECT_NE( proposing.find( "call propose_project" ), std::string::npos );
+        EXPECT_NE( proposing.find( "call make_project" ), std::string::npos );
         EXPECT_NE( proposing.find( "call move_to_project" ), std::string::npos );
-        EXPECT_EQ( with_workspace.find( "propose_project" ), std::string::npos );
+        EXPECT_EQ( with_workspace.find( "make_project" ), std::string::npos );
 
-        // New software is offered a project before it is planned, whatever the person calls it: "a simple C++ helloworld
-        // project" was planned with none (Todd, 2026-11-27).
-        EXPECT_NE( proposing.find( "offer it a project with propose_project before you plan it" ), std::string::npos );
-        EXPECT_NE( proposing.find( "from the user's own words for the work" ), std::string::npos );
+        // New software is asked about a project before it is planned, whatever the person calls it: "a simple C++
+        // helloworld project" was planned with none (Todd, 2026-11-27). Asked in words and made on the person's yes,
+        // since an offer the app read answers from left "That sounds good" unanswered (Todd, 2026-11-28, 5.4).
+        EXPECT_NE( proposing.find( "ask them before you plan it whether they would like a project for it" ), std::string::npos );
+        EXPECT_NE( proposing.find( "When they agree, in whatever words, call make_project" ), std::string::npos );
+        EXPECT_NE( proposing.find( "from their own words for the work" ), std::string::npos );
+        EXPECT_EQ( proposing.find( "offer_answered" ), std::string::npos );
+
+        // The question says what a project does, and names it in a few words: "Would you like to create a project for
+        // "simple c++23 project to output 'Hello World!'"?" left the person unsure what would happen (Todd, 2026-11-28).
+        EXPECT_NE( proposing.find( "a short name of two to four words" ), std::string::npos );
+        EXPECT_NE( proposing.find( "say that a project keeps this chat" ), std::string::npos );
+        EXPECT_NE( proposing.find( "they can undo it there" ), std::string::npos );
+
+        // "A project that is called "XXX project" is a bit redundant" (Todd's walk 11, 2026-11-28).
+        EXPECT_NE( proposing.find( "without the word project in it" ), std::string::npos );
+
+        // A chat is named by Mila while it has no name, and the passage goes with the tool (4.2).
+        EXPECT_EQ( proposing.find( "name_chat" ), std::string::npos );
+
+        std::set<std::string, std::less<>> unnamed = mac;
+        unnamed.insert( "name_chat" );
+        const std::string naming = prompt.systemPromptFor( unnamed );
+
+        EXPECT_NE( naming.find( "This chat has no name yet" ), std::string::npos );
+        EXPECT_NE( naming.find( "call name_chat once" ), std::string::npos );
+        EXPECT_NE( naming.find( "never their whole message" ), std::string::npos );
 
         // A project's note is named only in a chat in a project, which alone is offered its tools (phase 7).
         EXPECT_EQ( proposing.find( "note_understanding" ), std::string::npos );

@@ -20,6 +20,7 @@ import { createNewProjectView } from './views/new-project.js';
 import { createDevelopmentView } from './views/development.js';
 import { createLogView } from './views/log.js';
 import { createMadeView } from './views/made.js';
+import { readSidebarLayout, keepSidebarLayout } from './views/sidebar-layout.js';
 
 const narrowQuery = window.matchMedia( '(max-width: 899.98px)' );
 
@@ -42,9 +43,14 @@ let afterOpen = null;
 // project being given one.
 let folderFor = null;
 
+const sidebarLayout = readSidebarLayout( windowStorage() );
+
 const surface = {
     narrow: narrowQuery.matches,
     sidebarOverlay: false,
+    sidebarFolded: sidebarLayout.folded,
+    sidebarWidth: sidebarLayout.width,
+    sidebarHidden: sidebarLayout.hidden,
     settingsOpen: false,
     settingsArea: 'models',
     logOpen: false,
@@ -81,6 +87,58 @@ function changeSurface( change )
 function toggleSidebar()
 {
     changeSurface( { sidebarOverlay: !surface.sidebarOverlay } );
+}
+
+/** The window's own storage, or none where the page is refused it. */
+function windowStorage()
+{
+    try
+    {
+        return window.localStorage;
+    } catch {
+        return null;
+    }
+}
+
+function keepSidebar()
+{
+    const storage = windowStorage();
+
+    if ( storage !== null )
+        keepSidebarLayout( storage, { width: surface.sidebarWidth, folded: surface.sidebarFolded, hidden: surface.sidebarHidden } );
+}
+
+/** A sidebar list shown or hidden from its heading, and kept so (4.1). */
+function toggleSidebarSection( section )
+{
+    if ( section !== 'projects' && section !== 'chats' )
+        return;
+
+    changeSurface( { sidebarHidden: { ...surface.sidebarHidden, [ section ]: !surface.sidebarHidden[ section ] } } );
+    keepSidebar();
+}
+
+/** A wide window's sidebar folds to its rail and opens again; a narrow one slides over the pane (4.10). */
+function foldSidebar()
+{
+    if ( surface.narrow )
+    {
+        toggleSidebar();
+
+        return;
+    }
+
+    changeSurface( { sidebarFolded: !surface.sidebarFolded } );
+    keepSidebar();
+}
+
+/** The width follows a drag as it moves, and is kept when it ends. */
+function resizeSidebar( width, keep )
+{
+    changeSurface( { sidebarWidth: width } );
+
+    if ( keep )
+        keepSidebar();
 }
 
 function toggleExpanded( identifier )
@@ -169,16 +227,6 @@ function askForProject()
     composer.focus();
 }
 
-/** Mila's suggestion of a project answered on a card (6): with the name as the person left it, when they make it. */
-function decideSuggestion( conversationId, callId, decision, name )
-{
-    const request = { type: 'suggestion.decide', conversation_id: conversationId, call_id: callId, decision };
-
-    if ( typeof name === 'string' )
-        request.name = name;
-
-    send( request );
-}
 
 /**
  * What the bar sends (AssistantInterface.md 5.3): a reply in the open chat; elsewhere the next turn of the bar's
@@ -359,6 +407,11 @@ const actions = {
     dispatch,
     changeSurface,
     toggleSidebar,
+    foldSidebar,
+    resizeSidebar,
+    sidebarWidth: () => surface.sidebarWidth,
+    toggleSidebarSection,
+    rerender: scheduleRender,
     toggleExpanded,
     closeOverlay,
     openPlace,
@@ -367,7 +420,6 @@ const actions = {
     newConversation,
     newProject: () => newProjectSheet.open(),
     askForProject,
-    decideSuggestion,
     chooseProjectFolder,
     sendTurn,
     stopTurn,
@@ -459,6 +511,8 @@ function render()
     application.dataset.mode = mode;
     application.classList.toggle( 'risen', risen );
     application.classList.toggle( 'sidebar-overlay', surface.narrow && surface.sidebarOverlay );
+    application.classList.toggle( 'sidebar-folded', surface.sidebarFolded && !surface.narrow );
+    application.style.setProperty( '--side-width', surface.sidebarWidth + 'px' );
     application.classList.toggle( 'busy', isBusy( state ) );
 
     const welcoming = mode === 'setup' || mode === 'starting';
@@ -523,7 +577,7 @@ function isShortcut( event, key )
 
 function onKeyDown( event )
 {
-    const shortcut = isShortcut( event, 'n' ) || isShortcut( event, ',' ) || isShortcut( event, 'k' );
+    const shortcut = isShortcut( event, 'n' ) || isShortcut( event, ',' ) || isShortcut( event, 'k' ) || isShortcut( event, 'b' );
 
     // The setup's panes are the one way forward: no new conversation, Search or Settings beside them, nor before them.
     if ( ( isStarting( state ) || isWelcoming( state ) ) && shortcut )
@@ -553,6 +607,14 @@ function onKeyDown( event )
     {
         event.preventDefault();
         search.open();
+
+        return;
+    }
+
+    if ( isShortcut( event, 'b' ) )
+    {
+        event.preventDefault();
+        foldSidebar();
 
         return;
     }

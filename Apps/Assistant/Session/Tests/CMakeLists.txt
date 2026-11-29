@@ -19,7 +19,6 @@ add_executable( AssistantSessionTests
     "Places.cpp"
     "RecordSearch.cpp"
     "Offers.cpp"
-    "OfferAnswer.cpp"
     "Understanding.cpp"
     "SetupSteps.cpp"
     "KvCacheChoice.cpp"
@@ -39,7 +38,6 @@ add_executable( AssistantSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/Places.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/RecordSearch.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/Offers.cpp"
-    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/OfferAnswer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/Understanding.cpp"
 )
 
@@ -60,7 +58,6 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.Places.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.RecordSearch.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.Offers.ixx"
-        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.OfferAnswer.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.Understanding.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.SetupSteps.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.CommandTool.ixx"

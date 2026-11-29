@@ -131,9 +131,6 @@ export function reduce( state, message )
         case 'turn.offer':
             return updateTurn( state, message.turn_id, ( turn ) => updateToolBlock( turn, message.call_id, { offer: message.offer } ), message );
 
-        case 'turn.answered':
-            return reduceTurnAnswered( state, message );
-
         case 'turn.round_end':
             return updateTurn( state, message.turn_id, reduceRoundEnd, message );
 
@@ -663,19 +660,7 @@ function reduceTurnWent( state, message )
     return reducePlaceOpen( marked, { type: 'place.open', place: place.view } );
 }
 
-/**
- * The person's words answered Mila's offer (AssistantInterface.md 5.4): the turn is the app's line, written by no model,
- * and the call that made the offer says how it was answered.
- */
-function reduceTurnAnswered( state, message )
-{
-    const line = ( turn ) => ( { ...turn, app: true, blocks: [ ...turn.blocks, { kind: 'app', id: turn.id + ':app', text: message.text } ] } );
-    const answered = updateTurn( state, message.turn_id, line, message );
-
-    return offerInTranscript( answered, message.call_id, message.offer );
-}
-
-/** The offer kept on a call shown in the transcript, changed; the call ids of one chat are its own. */
+/** The record kept on a call shown in the transcript, changed; the call ids of one chat are its own. */
 function offerInTranscript( state, callId, offer )
 {
     let changed = false;
@@ -697,8 +682,8 @@ function offerInTranscript( state, callId, offer )
 }
 
 /**
- * An offer answered elsewhere, on the overview's card or in a chat's window, reaches the open chat's transcript from
- * the list, where the session keeps every chat's offers.
+ * A project undone on the overview reaches the open chat's transcript from the list, where the session keeps every
+ * chat's records.
  */
 function syncOffers( state )
 {
@@ -1398,8 +1383,8 @@ function offersOf( item )
 }
 
 /**
- * Mila's suggestions of a project (4.3, 6), newest first: each still waiting on the person's answer, and each made
- * from one that can still be undone.
+ * The projects Mila made on the person's yes (4.3, 5.4), newest first, while each can still be undone. Nothing waits
+ * on the overview: an offer a chat stored before 2026-11-28 still holds open is not drawn.
  */
 export function suggestions( state )
 {
@@ -1409,13 +1394,8 @@ export function suggestions( state )
     {
         for ( const offer of offersOf( item ) )
         {
-            if ( offer.kind !== 'project' )
-                continue;
-
-            if ( offer.state === 'open' || offer.state === 'undecided' )
-                rows.push( { kind: 'suggestion', item, offer } );
-
-            const made = offer.state === 'accepted' ? state.projects.find( ( project ) => project.id === offer.project ) : undefined;
+            const made = offer.kind === 'project' && offer.state === 'accepted'
+                ? state.projects.find( ( project ) => project.id === offer.project ) : undefined;
 
             if ( made !== undefined && made.undo === true )
                 rows.push( { kind: 'made', item, offer, project: made } );
@@ -1425,23 +1405,6 @@ export function suggestions( state )
     const when = ( row ) => row.offer.time ?? '';
 
     return rows.sort( ( left, right ) => ( when( left ) < when( right ) ? 1 : when( left ) > when( right ) ? -1 : 0 ) );
-}
-
-/** The chats Mila sees as belonging together (4.3): those a suggestion still waiting would gather. */
-export function chatsTogether( state )
-{
-    const together = new Set();
-
-    for ( const row of suggestions( state ) )
-    {
-        if ( row.kind !== 'suggestion' )
-            continue;
-
-        for ( const chat of Array.isArray( row.offer.chats ) ? row.offer.chats : [] )
-            together.add( chat.id );
-    }
-
-    return together;
 }
 
 /**
@@ -1470,16 +1433,98 @@ export function workspaceOverview( state )
     };
 }
 
-/** The sidebar's recent chats (4.1), in any project or none. */
+/** The sidebar's recent chats (4.1): those in no project, since a project's chats are under it. */
 export function recentChats( state )
 {
-    return chatsNewestFirst( state ).slice( 0, sidebarChats );
+    return chatsNewestFirst( state ).filter( ( item ) => !inProject( item ) ).slice( 0, sidebarChats );
+}
+
+/** How many chats in no project the sidebar leaves out, for its *Show all*. */
+export function moreRecentChats( state )
+{
+    return Math.max( 0, state.conversations.filter( ( item ) => !inProject( item ) ).length - sidebarChats );
+}
+
+/** The project the person is in: the one shown, or the open chat's (4.1). */
+export function projectHere( state )
+{
+    if ( state.place === 'project' )
+        return state.projectId ?? null;
+
+    if ( state.place !== 'chat' )
+        return null;
+
+    const project = projectOfChat( state, currentChat( state ) ) ?? openChatProject( state );
+
+    return project === null ? null : project.id;
+}
+
+/**
+ * The sidebar's projects as a tree (4.1): the five most recently active, the one the person is in among them; each
+ * open or closed, with its five most recent chats and how many more it holds. `opened` and `closed` are the ids the
+ * person opened and closed; the project of the open chat opens unless they closed it.
+ */
+export function sidebarTree( state, opened, closed )
+{
+    const summaries = projectSummaries( state );
+    const here = projectHere( state );
+    const shown = summaries.slice( 0, sidebarProjects );
+
+    if ( here !== null && !shown.some( ( summary ) => summary.project.id === here ) )
+    {
+        const held = summaries.find( ( summary ) => summary.project.id === here );
+
+        if ( held !== undefined )
+            shown.splice( shown.length === sidebarProjects ? sidebarProjects - 1 : shown.length, 1, held );
+    }
+
+    const inChat = state.place === 'chat' ? here : null;
+
+    return {
+        projects: shown.map( ( summary ) =>
+        {
+            const id = summary.project.id;
+            const files = projectFiles( state, id );
+
+            return {
+                summary,
+                here: id === here,
+                open: opened.has( id ) || ( id === inChat && !closed.has( id ) ),
+                chats: summary.chats.slice( 0, sidebarProjectChats ),
+                more: Math.max( 0, summary.chats.length - sidebarProjectChats ),
+                files: files.slice( 0, sidebarProjectFiles ),
+                moreFiles: Math.max( 0, files.length - sidebarProjectFiles )
+            };
+        } ),
+        more: Math.max( 0, summaries.length - shown.length )
+    };
+}
+
+/**
+ * The files Mila wrote in a project's chats, each path once at its latest write, the most recent first (4.1): Mila's
+ * work, not the folder, whose build output and repository would bury it.
+ */
+export function projectFiles( state, projectId )
+{
+    const seen = new Set();
+
+    return madeInProject( state, projectId ).filter( ( entry ) =>
+    {
+        if ( entry.kind !== 'file' || seen.has( entry.path ) )
+            return false;
+
+        seen.add( entry.path );
+
+        return true;
+    } );
 }
 
 // ---- Projects (AssistantInterface.md 4.4, 4.5) --------------------------------------------------
 
 const overviewProjects = 3;
 const sidebarProjects = 5;
+const sidebarProjectChats = 5;
+const sidebarProjectFiles = 5;
 const pulseDays = 14;
 
 function inProject( item )

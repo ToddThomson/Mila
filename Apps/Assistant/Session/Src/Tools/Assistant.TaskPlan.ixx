@@ -15,7 +15,8 @@ namespace Mila::Assistant
      * @brief The plan of one conversation, kept by the two tools that change it.
      *
      * `propose_plan` replaces the plan, and the session asks the person first, so no plan is worked through that the
-     * person did not see. `update_step` marks one step, and runs without asking, since it changes nothing outside Mila.
+     * person did not see. `update_step` marks a step, one call a step, and runs without asking, since it changes
+     * nothing outside Mila.
      * A failure throws, and the model reads its message.
      */
     export class TaskPlan
@@ -49,14 +50,21 @@ namespace Mila::Assistant
 
             steps_ = std::move( steps );
 
+            // Approved is started: the person sees step 1 under way at once, and the model marks only what it finishes.
+            steps_.front().status = "in_progress";
+
             // Said plainly, as Gemma 4 26B-A4B took the approval for a request to wait for one and ended the turn
             // (Todd's walk, 2026-11-26).
-            return std::format( "The user approved the plan of {} steps. Start step 1 now, in this reply, without waiting "
-                "for another message; work through the steps in order, and mark each with update_step as you start it and "
-                "as you finish it.", steps_.size() );
+            return std::format( "The user approved the plan of {} steps, and step 1 is in progress. Start it now, in this "
+                "reply, without waiting for another message; work through the steps in order, and mark each done with "
+                "update_step as you finish it, which starts the next.", steps_.size() );
         }
 
-        /// `step`, from 1, and `status`: in_progress, done or skipped.
+        /**
+         * `step`, from 1, and `status`: done, skipped or in_progress. One call a step: a step marked done or skipped
+         * starts the next one still pending, and a step marked closes every earlier step still open as done, since the
+         * model moved on from it (MilaAssistant.md 3.1).
+         */
         std::string update( const std::string& arguments_text )
         {
             const auto arguments = nlohmann::json::parse( arguments_text );
@@ -72,33 +80,56 @@ namespace Mila::Assistant
             if ( status != "in_progress" && status != "done" && status != "skipped" )
                 throw std::runtime_error( std::format( "a step's status is in_progress, done or skipped, not '{}'", status ) );
 
-            steps_[ static_cast<std::size_t>( number - 1 ) ].status = status;
+            const std::size_t marked = static_cast<std::size_t>( number - 1 );
 
-            const auto finished = std::ranges::count_if( steps_, []( const Step& step ) { return step.status != "pending" && step.status != "in_progress"; } );
-            std::string result = std::format( "Step {} is {}; {} of {} steps are finished.", number, status, finished, steps_.size() );
+            // Marking one step at a time left the model with marks to catch up on: Gemma 4 26B-A4B thought for 642 s
+            // about it once (2026-11-27), and repeated "I'll mark 6 as done. Then 7 as done." for 16,000 tokens in Todd's
+            // tenth walk (2026-11-28) until he stopped it.
+            std::vector<std::size_t> closed;
 
-            // An earlier step left in progress stays so on the person's plan, though the reply says the work is done; and
-            // left there, Gemma 4 26B-A4B once thought for 642 s about marking them all (Todd's walk, 2026-11-27).
-            std::vector<std::size_t> open;
-
-            for ( std::size_t index = 0; index + 1 < static_cast<std::size_t>( number ); ++index )
+            for ( std::size_t index = 0; index < marked; ++index )
             {
-                if ( steps_[ index ].status == "in_progress" )
-                    open.push_back( index + 1 );
+                if ( steps_[ index ].status == "pending" || steps_[ index ].status == "in_progress" )
+                {
+                    steps_[ index ].status = "done";
+                    closed.push_back( index + 1 );
+                }
             }
 
-            if ( !open.empty() )
+            steps_[ marked ].status = status;
+
+            std::optional<std::size_t> started;
+
+            // Only while no step is under way: a step marked done again, with the next already started, once started a
+            // third, and two steps in progress kept Gemma 4 26B-A4B marking step 4 done for 873 rounds (replay of
+            // Todd's walk 11, 2026-11-28).
+            const bool under_way = std::ranges::any_of( steps_, []( const Step& step ) { return step.status == "in_progress"; } );
+
+            if ( status != "in_progress" && !under_way )
             {
-                std::string listed;
+                for ( std::size_t index = marked + 1; index < steps_.size(); ++index )
+                {
+                    if ( steps_[ index ].status == "pending" )
+                    {
+                        steps_[ index ].status = "in_progress";
+                        started = index + 1;
 
-                for ( std::size_t at = 0; at < open.size(); ++at )
-                    listed += std::format( "{}{}", at == 0 ? "" : at + 1 == open.size() ? " and " : ", ", open[ at ] );
-
-                result += std::format( " Step{} {} {} still in progress: mark {} done, or skipped if not needed, with update_step.",
-                    open.size() == 1 ? "" : "s", listed, open.size() == 1 ? "is" : "are", open.size() == 1 ? "it" : "each" );
+                        break;
+                    }
+                }
             }
 
-            return result;
+            const auto finished = std::ranges::count_if( steps_, []( const Step& step ) { return step.status == "done" || step.status == "skipped"; } );
+            std::string result = std::format( "Step {} is {}", number, status );
+
+            if ( !closed.empty() )
+                result += std::format( ", and step{} {} before it {} now done too", closed.size() == 1 ? "" : "s", numbered( closed ),
+                    closed.size() == 1 ? "is" : "are" );
+
+            if ( started.has_value() )
+                result += std::format( "; step {} is now in progress", *started );
+
+            return result + std::format( "; {} of {} steps are finished.", finished, steps_.size() );
         }
 
         /// Whether every step is done or skipped.
@@ -167,6 +198,17 @@ namespace Mila::Assistant
             std::string text;
             std::string status;
         };
+
+        /// Step numbers as a sentence names them: 1, 2 and 3.
+        static std::string numbered( const std::vector<std::size_t>& numbers )
+        {
+            std::string listed;
+
+            for ( std::size_t at = 0; at < numbers.size(); ++at )
+                listed += std::format( "{}{}", at == 0 ? "" : at + 1 == numbers.size() ? " and " : ", ", numbers[ at ] );
+
+            return listed;
+        }
 
         /// A step as written in a list: its bullet or number and the spaces around it are not the step.
         static void trimStep( std::string& step )

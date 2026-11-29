@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, projectState, workspaceOverview, barMode, barProject, activityDays, searchResults,
-    reachOverview, projectSummaries, matchingProjects, filteredChats } from '../state.js';
+    reachOverview, projectSummaries, matchingProjects, filteredChats, sidebarTree, projectHere, recentChats, moreRecentChats, projectFiles } from '../state.js';
 import { projectEventText } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
@@ -321,3 +321,61 @@ function aProjectWithNoNameIsRefused()
 }
 
 test( 'a project with no name is refused', aProjectWithNoNameIsRefused );
+
+// The sidebar's tree (AssistantInterface.md 4.1, Todd's walk 11, 2026-11-28): a project holds its chats, the open chat's
+// project opens and is marked, and the recent chats are those in no project.
+function theOpenChatsProjectOpensInTheSidebarAndIsMarked()
+{
+    const state = { ...workspace(), place: 'chat', conversationId: 'c-trip' };
+    const tree = sidebarTree( state, new Set(), new Set() );
+    const kyoto = tree.projects.find( ( branch ) => branch.summary.project.id === 'p-kyoto' );
+    const calculator = tree.projects.find( ( branch ) => branch.summary.project.id === 'p-calc' );
+
+    assert.equal( projectHere( state ), 'p-kyoto' );
+    assert.equal( kyoto.here, true );
+    assert.equal( kyoto.open, true );
+    assert.deepEqual( kyoto.chats.map( ( item ) => item.id ), [ 'c-trip' ] );
+    assert.equal( calculator.here, false );
+    assert.equal( calculator.open, false );
+
+    // Closed by the person, it stays closed while its chat is open; opened, another project shows its chats too.
+    assert.equal( sidebarTree( state, new Set(), new Set( [ 'p-kyoto' ] ) ).projects.find( ( branch ) => branch.here ).open, false );
+    assert.equal( sidebarTree( state, new Set( [ 'p-calc' ] ), new Set() ).projects.find( ( branch ) => branch.summary.project.id === 'p-calc' ).open, true );
+    assert.deepEqual( recentChats( state ).map( ( item ) => item.id ).sort(), [ 'c-cut', 'c-loose' ] );
+    assert.equal( moreRecentChats( state ), 0 );
+}
+
+test( 'the open chat\'s project opens in the sidebar and is marked, and recent chats are those in no project', theOpenChatsProjectOpensInTheSidebarAndIsMarked );
+
+function aProjectsPageMarksItButOpensNothing()
+{
+    const state = { ...workspace(), place: 'project', projectId: 'p-calc' };
+    const branch = sidebarTree( state, new Set(), new Set() ).projects.find( ( item ) => item.here );
+
+    assert.equal( branch.summary.project.id, 'p-calc' );
+    assert.equal( branch.open, false );
+    assert.equal( projectHere( { ...state, place: 'workspace' } ), null );
+}
+
+test( 'a project\'s page marks it in the sidebar and opens nothing', aProjectsPageMarksItButOpensNothing );
+function aProjectsFilesAreMilasEachPathOnceNewestFirst()
+{
+    const files = [ { path: 'main.cpp', tool: 'write_file', time: at( 3 * hour ) }, { path: 'CMakeLists.txt', tool: 'write_file', time: at( 2 * hour ) } ];
+    const later = [ { path: 'main.cpp', tool: 'edit_file', time: at( 1 * hour ) } ];
+    const state = apply( [
+        sessionState( {} ),
+        { type: 'projects.list', items: [ project( 'p-hello', 'Hello World' ) ] },
+        { type: 'conversations.list', items: [ chat( 'c-first', 'p-hello', { wrote: files } ), chat( 'c-second', 'p-hello', { wrote: later } ),
+            chat( 'c-loose', null, { wrote: [ { path: 'notes.md', tool: 'write_file', time: at( hour ) } ] } ) ] } ] );
+
+    const listed = projectFiles( state, 'p-hello' );
+
+    assert.deepEqual( listed.map( ( entry ) => [ entry.path, entry.item.id ] ), [ [ 'main.cpp', 'c-second' ], [ 'CMakeLists.txt', 'c-first' ] ] );
+
+    const branch = sidebarTree( { ...state, place: 'chat', conversationId: 'c-first' }, new Set(), new Set() ).projects[ 0 ];
+
+    assert.equal( branch.files.length, 2 );
+    assert.equal( branch.moreFiles, 0 );
+}
+
+test( 'a project\'s files in the sidebar are those Mila wrote, each path once at its latest write', aProjectsFilesAreMilasEachPathOnceNewestFirst );

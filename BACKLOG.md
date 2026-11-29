@@ -472,6 +472,29 @@ Gemma 4 is validated through both applications across plain-chat, single-tool an
 and what is missing is the evidence that Llama's grammar reaches it. Moved from `Vnext.md`, where moving it out had
 narrowed the Models criterion and `README.md`'s Llama section; the theme's criterion now restates it.
 
+#### Nothing Mila changes in a project's files can be undone, and a project has no folder of its own
+
+`open` · `apps`
+
+Admitted by Todd on 2026-11-28 ("History ... is a must"). A project holds a list of folders, and a file Mila writes or
+a command changes is recorded only as the call that wrote it, with no way back to what was there before. The design
+makes a project one root folder and records every change in it as a version that is restored whole or file by file,
+from the project's page or by asking Mila, kept in Mila's store and never in the root or its `.git`. How the history
+is stored is chosen first, after pricing bundled git, libgit2 and a store of Mila's own on all three platforms.
+
+`Specifications/Apps/AssistantProjects.md` sections 2, 3, phases 1 and 2
+
+#### A person cannot see a project's files in the window, or place the views where they want them
+
+`open` · `apps`
+
+Admitted by Todd on 2026-11-28 ("the folder view of a project with dock sites is a must"). The sidebar lists only the
+files Mila wrote, and the window has one fixed sidebar. The design gives the window two dock sites, left and right,
+that the sidebar and a Project Explorer move between, the explorer showing the root's whole tree under ignore rules,
+watched while shown by each platform's own mechanism, and the person's own changes in it recorded in the history.
+
+`Specifications/Apps/AssistantProjects.md` sections 4, 5, phases 3 and 4
+
 #### A person cannot see what Mila has to work with on their computer
 
 `open` · `apps` · `distribution`

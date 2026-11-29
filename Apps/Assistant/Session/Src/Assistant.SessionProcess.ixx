@@ -148,12 +148,15 @@ namespace Mila::Assistant
         /// The app's own tool that finds what the person's past chats said (AssistantInterface.md 5.2).
         static constexpr std::string_view kFindRecordsName = "find_records";
 
-        /// The app's own tool that offers a project gathering chats; the person decides (AssistantInterface.md 6).
-        static constexpr std::string_view kProposeProjectName = "propose_project";
+        /// The app's own tool that makes a project gathering chats, once the person has agreed in words (AssistantInterface.md
+        /// 5.4 and 6).
+        static constexpr std::string_view kMakeProjectName = "make_project";
 
-        /// The app's own tool that files this chat into a project: offered until the person's first yes for that project,
-        /// then done and said (AssistantInterface.md 6, question A).
+        /// The app's own tool that moves this chat into a project, once the person has agreed in words (5.4 and 6).
         static constexpr std::string_view kMoveToProjectName = "move_to_project";
+
+        /// The app's own tool that names the chat, offered while it has no name (AssistantInterface.md 4.7).
+        static constexpr std::string_view kNameChatName = "name_chat";
 
         /// The app's own tool that rewrites what Mila understands of the chat's project, offered only in a chat in a
         /// project (AssistantInterface.md 6 and phase 7's decisions).
@@ -162,10 +165,6 @@ namespace Mila::Assistant
         /// The app's own tool that reads the project's current note: placed after the first message of a new chat in a
         /// project that has one, and offered to the model in every chat in a project (5.6).
         static constexpr std::string_view kReadProjectNotesName = "read_project_notes";
-
-        /// The app's own tool that tells the model what the person's answer to its offer did: placed in the turn the
-        /// answer begins, so Mila replies in its own words (AssistantInterface.md 5.4, as revised 2026-11-26).
-        static constexpr std::string_view kOfferAnsweredName = "offer_answered";
 
         /// The interview's own tools (AssistantOnboarding.md 4.4, rounds 11 and 13): what the person asked to be called,
         /// what they will mostly use Mila for, and a question or the whole setup skipped. Offered only by the
@@ -363,67 +362,43 @@ namespace Mila::Assistant
         void moveOne( const std::string& id, const std::string& project, const nlohmann::json& details = nlohmann::json::object() );
 
         /**
-         * @brief Make a chat's folder its project's, read only, when the project has no folder yet: the folder a piece
-         *        of work was begun in is where the project's later chats start (Todd, 2026-11-27). A project with a
-         *        folder already gains no other this way.
+         * @brief Make a chat's folder its project's when the project has no folder yet: the folder a piece of work was
+         *        begun in is where the project's later chats start (Todd, 2026-11-27). A project with a folder already
+         *        gains no other this way.
          *
          * @param making The folder joins as the project is made from Mila's suggestion, which leaves it undoable.
+         * @param access Read and change for a folder given to the project's chat, which is the person's own choice in
+         *        the picker (Todd, 2026-11-28); a chat's folder that joins keeps the access the chat held it with.
          * @return Whether the folder joined.
          */
-        bool adoptFolder( const std::string& project_id, const std::string& folder, const std::string& conversation, bool making );
+        bool adoptFolder( const std::string& project_id, const std::string& folder, const std::string& conversation, bool making,
+            Mila::Agents::FolderAccess access );
 
         /// A new project's record, stored, and its event; @p suggested names the chat and call it was offered on, or is
         /// null. @return Its id.
         std::string makeProject( const std::string& name, const std::string& purpose, const nlohmann::json& suggested );
 
-        // ---- Offers (AssistantInterface.md 5.3, 5.4 and 6) ----------------------------------
+        // ---- Projects Mila makes and moves (AssistantInterface.md 5.3, 5.4 and 6) -------------
 
-        /// propose_project's work: the offer, kept on its call and shown in the chat, and what the model is told.
-        std::string proposeProject( const std::string& arguments );
+        /// make_project's work: the project made and its chats moved in, the record kept on its call and shown, and what
+        /// the model is told. In a chat that has read from outside the person was asked first, by the gate.
+        std::string makeSuggestedProject( const std::string& arguments );
 
-        /// move_to_project's work: this chat offered into a project, or moved and said once the person has said yes to
-        /// one for it; in a chat that has read from outside the person was asked first.
+        /// name_chat's work: the chat named once, the list told, and the tool taken away at the turn's end (4.7).
+        std::string nameChat( const std::string& arguments );
+
+        /// A new chat, or the setup's after its setup, is unnamed until Mila or the person names it, and is offered
+        /// name_chat until then.
+        void startUnnamed( const std::string& text );
+
+        /// move_to_project's work: this chat moved into a project, the record kept on its call; in a chat that has read
+        /// from outside the person was asked first.
         std::string moveToProject( const std::string& arguments );
 
-        /// The offer on the call being run: kept on it, an open one this reply made before it replaced, and shown.
+        /// The record of what the call being run did, kept on its call and shown in the chat.
         void keepOffer( nlohmann::json offer );
 
-        /**
-         * @brief The person's message read by app code as an answer to the offer Mila's last reply left (5.4).
-         *
-         * A bare acceptance or refusal takes or declines an open offer made where words may answer it, and *keep it
-         * separate* undoes a move Mila made and said; anything else closes an open offer undecided. With a model
-         * resident, the turn goes on to it with what was done placed as offer_answered's result, so Mila replies; with
-         * none, the message and the app's line are kept in the chat as the answer.
-         *
-         * @return What was done, in the app's words, when the message answered an offer; nothing otherwise.
-         */
-        std::optional<std::string> answerOffer( const std::string& text );
-
-        /// offer_answered: what the person's answer did, placed after their answer; nothing to say when none was given.
-        std::string offerAnswered();
-
-        /// `suggestion.decide`: a project offer answered on the overview's card, or in the transcript of a chat that has
-        /// read from outside, with the name as the person edited it.
-        void decideSuggestion( const nlohmann::json& request );
-
-        /**
-         * @brief Take an offer: the project made and its chats moved in, or the chat moved into the project.
-         *
-         * @param offer Changed in place to say it was accepted.
-         * @param name The project's name as the person left it.
-         * @return The line the chat keeps of it.
-         */
-        std::string takeOffer( nlohmann::json& offer, const std::string& conversation_id, const std::string& call_id,
-            const std::string& name );
-
-        /// Decline an offer, @p offer changed in place, and keep the event. @return The line the chat keeps.
-        std::string declineOffer( nlohmann::json& offer, const std::string& conversation_id );
-
-        /// Undo a move Mila made and said: the chat goes back to no project. @return The line the chat keeps.
-        std::string keepSeparate( nlohmann::json& offer, const std::string& conversation_id );
-
-        /// The offer kept on @p call_id in a stored chat, changed by @p change and stored again, the chat read fresh so a
+        /// The record kept on @p call_id in a stored chat, changed by @p change and stored again, the chat read fresh so a
         /// move @p change made is kept.
         void changeStoredOffer( const std::string& conversation_id, const std::string& call_id,
             const std::function<void( nlohmann::json& )>& change );
@@ -810,7 +785,8 @@ namespace Mila::Assistant
 
         static std::string_view answerName( ToolAnswer answer );
 
-        /// The first user message, cut at a word under 60 characters (MilaAssistant.md 6.3).
+        /// The first line of the first user message, cut at a word by 32 characters with an ellipsis when it was cut
+        /// (MilaAssistant.md 6.3); a chat's title until it is named.
         static std::string titleFor( const std::string& text );
 
         /// To the millisecond: the store lists conversations by it, and two can change within a second.
@@ -974,6 +950,9 @@ namespace Mila::Assistant
         // The conversation the session's history belongs to; empty until its first turn.
         std::string conversation_id_;
         std::string conversation_title_;
+
+        // Named by Mila or the person; a chat stored before names were kept counts as named (AssistantInterface.md 4.7).
+        bool conversation_named_ = true;
         std::string conversation_created_;
 
         // The project the chat is in, or empty for none.
@@ -998,9 +977,6 @@ namespace Mila::Assistant
 
         // Set by a call that changed what the chat is offered, applied once its result is in (offerToolsWhenSafe).
         bool tools_changed_in_call_{ false };
-
-        // What the person's answer to an offer did, for the offer_answered call placed in the turn it begins.
-        std::string offer_answer_line_;
 
         // Set by the call that ended the setup: the reply that follows is the interview's last, and the chat goes on
         // under the general prompt once the turn is over (round 13).

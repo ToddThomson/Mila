@@ -204,8 +204,8 @@ export function summarizeConversation( conversation )
     return { progress, finish, reply_start: replyStart, wrote, kept, offers: offersIn( messages ), setup };
 }
 
-const notReads = [ 'write_file', 'edit_file', 'propose_plan', 'update_step', 'request_folder', 'open_place', 'propose_project',
-    'move_to_project' ];
+const notReads = [ 'write_file', 'edit_file', 'propose_plan', 'update_step', 'request_folder', 'open_place', 'make_project',
+    'move_to_project', 'name_chat' ];
 
 function readsOf( calls )
 {

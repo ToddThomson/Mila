@@ -44,6 +44,7 @@ namespace Mila::Assistant
          */
         void save( const nlohmann::json& conversation ) const;
 
+        /// Names the conversation, which then is no longer named by its first message (AssistantInterface.md 4.7).
         /// @return False when no conversation has that id.
         bool rename( const std::string& id, const std::string& title ) const;
 

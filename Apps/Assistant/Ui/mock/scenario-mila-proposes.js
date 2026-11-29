@@ -1,8 +1,8 @@
-// Scenario 19: Mila proposes structure (AssistantInterface.md 6). Scenario 16's workspace. Asked to load CSV files into
-// DuckDB, Mila sees that this chat and the earlier comparison of SQLite and DuckDB are one piece of work and offers a
-// project gathering both; *yes* makes it, *not now* declines it, and anything else leaves it waiting on the overview's
-// card, where its name can be changed before it is made. Asked to file this chat with the calculator, Mila offers the
-// move, since the person has not yet said yes to one into that project.
+// Scenario 19: Mila proposes structure (AssistantInterface.md 5.4 and 6). Scenario 16's workspace. Asked to load CSV files
+// into DuckDB, Mila sees that this chat and the earlier comparison of SQLite and DuckDB are one piece of work and asks, in
+// its own words, whether to gather them into a project; the person's yes, in whatever words, has Mila call make_project,
+// which makes it at once, undone from the overview. Asked whether this chat belongs with the calculator, Mila asks
+// the same way and moves it on a yes.
 
 import { projectsWorkspace } from './scenario-projects.js';
 import { streamSteps, tokenMilliseconds, tokensPerSecond } from './stream.js';
@@ -11,56 +11,81 @@ const toolCallTokens = 18;
 
 const prompt = 'Help me load my CSV files into DuckDB';
 
-function routesFor( context )
+const agreement = /\b(yes|yeah|sure|ok|okay|please|go ahead|sounds good|do it|that works)\b/i;
+
+/** What Mila last asked in the open chat, from its stored reply. */
+function lastAsked( context )
 {
+    const stored = context.conversations.get( context.conversationId );
+    const messages = stored === undefined ? [] : stored.messages;
+    const reply = [ ...messages ].reverse().find( ( message ) => message.role === 'assistant' );
+
+    return reply === undefined ? '' : reply.content ?? '';
+}
+
+function routesFor( request, context )
+{
+    const asked = lastAsked( context );
+    const agreed = agreement.test( request.text );
+
     return [
         {
-            heard: /\bquery\b|\bhow\b/i,
-            thought: 'A question about DuckDB itself; nothing to open or offer.',
-            answer: 'Query them as one table: `SELECT region, sum(total) FROM read_csv(\'data/*.csv\') GROUP BY region`.'
-        },
-        {
-            heard: /\bcalculator\b|\bbelongs?\b|\bmove\b/i,
-            thought: 'They say this chat belongs with the calculator project, so I should file it there.',
+            heard: agreed && asked.includes( 'Calculator app' ),
+            thought: 'They agreed to move this chat into the calculator project.',
             name: 'move_to_project',
             summary: 'Moving this chat to Calculator app',
             arguments: { project: 'Calculator app' },
-            offer: { kind: 'move', state: 'open', project: 'project-mock-calculator', name: 'Calculator app', in_window: false, said: false },
-            result: 'Offered to move this chat into the project Calculator app. The user answers in their next message; do not '
-                + 'move it yourself or offer it again. In a sentence, say what you suggested.',
-            answer: 'Shall I move this chat into **Calculator app**?'
+            offer: { kind: 'move', state: 'accepted', project: 'project-mock-calculator', name: 'Calculator app' },
+            result: 'Moved this chat into the project Calculator app. Say so in a sentence, then go on with what the user asked '
+                + 'for in this same reply.',
+            answer: 'Done: this chat is in **Calculator app** now.'
         },
         {
-            heard: /./,
-            thought: 'Loading CSV into DuckDB follows on from their comparison of SQLite and DuckDB. Those two chats are one '
-                + 'piece of work, so a project would keep them together.',
-            name: 'propose_project',
-            summary: 'Suggesting a project: CSV analytics',
+            heard: agreed && asked.includes( 'CSV analytics' ),
+            thought: 'They agreed to the project, so I make it with both chats, then go on with the loading.',
+            name: 'make_project',
+            summary: 'Making the project CSV analytics',
             arguments: { name: 'CSV analytics', purpose: 'Running analytics over a few GB of CSV files with DuckDB.',
-                chats: 'Compare SQLite and DuckDB for analytics' },
+                chats: [ 'Compare SQLite and DuckDB for analytics' ] },
             offer: {
                 kind: 'project',
-                state: 'open',
+                state: 'accepted',
                 name: 'CSV analytics',
                 purpose: 'Running analytics over a few GB of CSV files with DuckDB.',
                 chats: [ { id: context.conversationId, title: context.title },
-                    { id: 'conversation-7', title: 'Compare SQLite and DuckDB for analytics' } ],
-                in_window: false
+                    { id: 'conversation-7', title: 'Compare SQLite and DuckDB for analytics' } ]
             },
-            result: 'Offered the user a project called CSV analytics that gathers this chat and 1 other: Compare SQLite and DuckDB '
-                + 'for analytics. The user answers in their next message. Do not make the project yourself or offer it again, '
-                + 'and do not plan or start the work it is for until they answer; in a sentence, say what you suggested.',
+            result: 'Made the project CSV analytics and moved this chat and 1 other: Compare SQLite and DuckDB for analytics into '
+                + 'it. The user can undo it from their workspace. Say so in a sentence, then go on with what the user asked for '
+                + 'in this same reply.',
+            answer: 'I\'ve made **CSV analytics** with both chats. Next, point `read_csv` at your folder: '
+                + '`SELECT * FROM read_csv(\'data/*.csv\')`.'
+        },
+        {
+            heard: /\bquery\b|\bhow\b/i.test( request.text ),
+            thought: 'A question about DuckDB itself; nothing to ask about.',
+            answer: 'Query them as one table: `SELECT region, sum(total) FROM read_csv(\'data/*.csv\') GROUP BY region`.'
+        },
+        {
+            heard: /\bcalculator\b|\bbelongs?\b|\bmove\b/i.test( request.text ),
+            thought: 'This may belong with the calculator project. I ask before moving it.',
+            answer: 'Shall I move this chat into **Calculator app**?'
+        },
+        {
+            heard: true,
+            thought: 'Loading CSV into DuckDB follows on from their comparison of SQLite and DuckDB. Those two chats are one '
+                + 'piece of work, so I ask whether to gather them into a project.',
             answer: 'DuckDB reads CSV directly: `SELECT * FROM read_csv(\'data/*.csv\')`. This follows on from your comparison of '
-                + 'SQLite and DuckDB, so shall I gather both chats into a project called **CSV analytics**?'
+                + 'SQLite and DuckDB. Shall I gather both chats into a project called **CSV analytics**?'
         }
     ];
 }
 
 function createReply( request, context )
 {
-    const route = routesFor( context ).find( ( candidate ) => candidate.heard.test( request.text ) );
+    const route = routesFor( request, context ).find( ( candidate ) => candidate.heard );
 
-    // As the session numbers them: a chat's call ids are its own, since an offer is answered by its call's id.
+    // As the session numbers them: a chat's call ids are its own.
     const callId = 'call-' + context.turnNumber;
     const firstThoughtSteps = streamSteps( route.thought, 1, 'thought' );
 
@@ -85,7 +110,7 @@ function createReply( request, context )
     const secondRoundEnd = { type: 'turn.round_end', round: 2, prefill_ms: 40, tokens_per_second: tokensPerSecond(),
         tokens: answerSteps.length, thought_tokens: 0, finish: 'stop' };
 
-    // An offer is never an approval: the call runs unasked and the person answers it after the reply (5.4).
+    // The person agreed in words before the call, so it runs unasked in a chat that has read nothing from outside (5.4).
     return [
         { delay: 180, message: { type: 'turn.begin' } },
         ...firstThoughtSteps,

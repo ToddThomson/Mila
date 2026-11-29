@@ -1,7 +1,7 @@
 /**
  * @file Offers.cpp
- * @brief The offers Mila makes, a project gathering chats or a chat filed into a project, and how they are found and
- *        undone (AssistantInterface.md 5.3, 5.4 and 6).
+ * @brief What make_project and move_to_project would do, and how their records are found and undone
+ *        (AssistantInterface.md 5.4 and 6).
  */
 
 #include <gtest/gtest.h>
@@ -68,29 +68,26 @@ namespace Mila::Tests::Apps::Assistant
 
         nlohmann::json withOffer( std::string call_id, nlohmann::json offer )
         {
-            return { { "call_id", std::move( call_id ) }, { "name", "propose_project" }, { "offer", std::move( offer ) } };
+            return { { "call_id", std::move( call_id ) }, { "name", "make_project" }, { "offer", std::move( offer ) } };
         }
     }
 
     TEST( OffersTest, AProjectGathersTheAskingChatFirstThenEachChatNamedByItsTitle )
     {
-        const nlohmann::json offered = offerProject( proposal( "Garden", "Raised beds for the garden\n- soil\n3. Raised beds" ),
+        const nlohmann::json checked = projectToMake( proposal( "Garden", "Raised beds for the garden\n- soil\n3. Raised beds" ),
             chats(), projects(), "chat-asking", true );
 
-        ASSERT_TRUE( offered[ "offer" ].is_object() );
-        EXPECT_EQ( gatheredIds( offered ), ( std::vector<std::string>{ "chat-asking", "chat-beds", "chat-soil" } ) );
-        EXPECT_EQ( offered[ "offer" ][ "kind" ], "project" );
-        EXPECT_EQ( offered[ "offer" ][ "state" ], "open" );
-        EXPECT_EQ( offered[ "offer" ][ "name" ], "Garden" );
-        EXPECT_EQ( offered[ "offer" ][ "purpose" ], "Growing vegetables" );
-        EXPECT_EQ( offered[ "offer" ][ "in_window" ], false );
+        ASSERT_TRUE( checked[ "offer" ].is_object() );
+        EXPECT_EQ( gatheredIds( checked ), ( std::vector<std::string>{ "chat-asking", "chat-beds", "chat-soil" } ) );
+        EXPECT_EQ( checked[ "offer" ][ "kind" ], "project" );
+        EXPECT_EQ( checked[ "offer" ][ "name" ], "Garden" );
+        EXPECT_EQ( checked[ "offer" ][ "purpose" ], "Growing vegetables" );
 
-        const std::string result = offered[ "result" ].get<std::string>();
-
-        EXPECT_NE( result.find( "this chat and 2 others: Raised beds for the garden; Soil for the vegetable patch" ), std::string::npos ) << result;
-        EXPECT_NE( result.find( "answers in their next message" ), std::string::npos ) << result;
-        // Gemma 4 26B-A4B planned in the same reply as the offer, and the offer was never answered (Todd's walk, 2026-11-27).
-        EXPECT_NE( result.find( "do not plan or start the work it is for until they answer" ), std::string::npos ) << result;
+        // Nothing waits on an answer: the person agreed in words before the call (AssistantInterface.md 5.4).
+        EXPECT_FALSE( checked[ "offer" ].contains( "state" ) );
+        EXPECT_FALSE( checked[ "offer" ].contains( "in_window" ) );
+        EXPECT_EQ( checked[ "gathers" ], "this chat and 2 others: Raised beds for the garden; Soil for the vegetable patch" );
+        EXPECT_EQ( checked[ "not_gathered" ], "" );
     }
 
     TEST( OffersTest, TheChatsToGatherMayBeAListOfTitles )
@@ -99,89 +96,75 @@ namespace Mila::Tests::Apps::Assistant
         const std::string listed = nlohmann::json{ { "name", "Garden" }, { "purpose", "Growing vegetables" },
             { "chats", nlohmann::json::array( { "Raised beds for the garden", "soil" } ) } }.dump();
 
-        EXPECT_EQ( gatheredIds( offerProject( listed, chats(), projects(), "chat-asking", true ) ),
+        EXPECT_EQ( gatheredIds( projectToMake( listed, chats(), projects(), "chat-asking", true ) ),
             ( std::vector<std::string>{ "chat-asking", "chat-beds", "chat-soil" } ) );
 
         const std::string alone = nlohmann::json{ { "name", "Garden" }, { "chats", nlohmann::json::array() } }.dump();
+        const nlohmann::json checked = projectToMake( alone, chats(), projects(), "chat-asking", true );
 
-        EXPECT_EQ( gatheredIds( offerProject( alone, chats(), projects(), "chat-asking", true ) ),
-            ( std::vector<std::string>{ "chat-asking" } ) );
+        EXPECT_EQ( gatheredIds( checked ), ( std::vector<std::string>{ "chat-asking" } ) );
+        EXPECT_EQ( checked[ "gathers" ], "this chat" );
     }
 
     TEST( OffersTest, ATitleThatBeginsWithANumberIsNotAListsNumber )
     {
-        const nlohmann::json offered = offerProject( proposal( "Paperwork", "2026 taxes" ), chats(), projects(), "chat-asking", true );
+        const nlohmann::json checked = projectToMake( proposal( "Paperwork", "2026 taxes" ), chats(), projects(), "chat-asking", true );
 
-        EXPECT_EQ( gatheredIds( offered ), ( std::vector<std::string>{ "chat-asking", "chat-taxes" } ) );
+        EXPECT_EQ( gatheredIds( checked ), ( std::vector<std::string>{ "chat-asking", "chat-taxes" } ) );
     }
 
     TEST( OffersTest, AChatInAProjectSeveralThatFitAndNoneAreToldBackAndNotGathered )
     {
-        const nlohmann::json offered = offerProject( proposal( "Garden", "Keys of the calculator\npots\nweather" ),
+        const nlohmann::json checked = projectToMake( proposal( "Garden", "Keys of the calculator\npots\nweather" ),
             chats(), projects(), "chat-asking", true );
 
-        EXPECT_EQ( gatheredIds( offered ), ( std::vector<std::string>{ "chat-asking" } ) );
+        EXPECT_EQ( gatheredIds( checked ), ( std::vector<std::string>{ "chat-asking" } ) );
 
-        const std::string result = offered[ "result" ].get<std::string>();
+        const std::string left = checked[ "not_gathered" ].get<std::string>();
 
-        EXPECT_NE( result.find( "\"Keys of the calculator\" is in a project, so it stays there" ), std::string::npos ) << result;
-        EXPECT_NE( result.find( "\"pots\" fits several chats: Pots for herbs; Pots for the balcony" ), std::string::npos ) << result;
-        EXPECT_NE( result.find( "\"weather\" names no chat" ), std::string::npos ) << result;
+        EXPECT_NE( left.find( "\"Keys of the calculator\" is in a project, so it stays there" ), std::string::npos ) << left;
+        EXPECT_NE( left.find( "\"pots\" fits several chats: Pots for herbs; Pots for the balcony" ), std::string::npos ) << left;
+        EXPECT_NE( left.find( "\"weather\" names no chat" ), std::string::npos ) << left;
     }
 
-    TEST( OffersTest, InAChatThatHasReadFromOutsideTheModelIsToldNoTitleAndThePersonAnswersInTheWindow )
+    TEST( OffersTest, InAChatThatHasReadFromOutsideTheModelIsToldNoTitle )
     {
-        const nlohmann::json offered = offerProject( proposal( "Garden", "raised beds\npots" ), chats(), projects(), "chat-asking", false );
+        const nlohmann::json checked = projectToMake( proposal( "Garden", "raised beds\npots" ), chats(), projects(), "chat-asking", false );
 
-        ASSERT_TRUE( offered[ "offer" ].is_object() );
-        EXPECT_EQ( offered[ "offer" ][ "in_window" ], true );
+        ASSERT_TRUE( checked[ "offer" ].is_object() );
+        EXPECT_EQ( checked[ "gathers" ], "this chat and 1 other" );
 
-        const std::string result = offered[ "result" ].get<std::string>();
+        const std::string left = checked[ "not_gathered" ].get<std::string>();
 
-        EXPECT_NE( result.find( "this chat and 1 other." ), std::string::npos ) << result;
-        EXPECT_EQ( result.find( "Raised beds for the garden" ), std::string::npos ) << result;
-        EXPECT_EQ( result.find( "Pots for" ), std::string::npos ) << result;
-        EXPECT_NE( result.find( "\"pots\" fits 2 chats" ), std::string::npos ) << result;
-        EXPECT_NE( result.find( "answers in the window" ), std::string::npos ) << result;
+        EXPECT_EQ( left.find( "Pots for" ), std::string::npos ) << left;
+        EXPECT_NE( left.find( "\"pots\" fits 2 chats" ), std::string::npos ) << left;
     }
 
-    TEST( OffersTest, NothingIsOfferedWithNoNameOrANameAProjectHas )
+    TEST( OffersTest, NothingIsMadeWithNoNameOrANameAProjectHas )
     {
-        EXPECT_TRUE( offerProject( proposal( "  ", "" ), chats(), projects(), "chat-asking", true )[ "offer" ].is_null() );
+        EXPECT_TRUE( projectToMake( proposal( "  ", "" ), chats(), projects(), "chat-asking", true )[ "offer" ].is_null() );
 
-        const nlohmann::json taken = offerProject( proposal( "calculator APP", "" ), chats(), projects(), "chat-asking", true );
+        const nlohmann::json taken = projectToMake( proposal( "calculator APP", "" ), chats(), projects(), "chat-asking", true );
 
         EXPECT_TRUE( taken[ "offer" ].is_null() );
-        EXPECT_NE( taken[ "result" ].get<std::string>().find( "already a project called Calculator app" ), std::string::npos );
+        EXPECT_NE( taken[ "result" ].get<std::string>().find( "already a project called Calculator app, so nothing was made" ),
+            std::string::npos );
     }
 
-    TEST( OffersTest, NothingIsOfferedFromAChatInAProject )
+    TEST( OffersTest, NothingIsMadeFromAChatInAProject )
     {
-        EXPECT_TRUE( offerProject( proposal( "Garden", "" ), chats(), projects(), "chat-keys", true )[ "offer" ].is_null() );
+        EXPECT_TRUE( projectToMake( proposal( "Garden", "" ), chats(), projects(), "chat-keys", true )[ "offer" ].is_null() );
     }
 
-    TEST( OffersTest, ChatsThePersonDeclinedAProjectForAreNotOfferedOneAgain )
+    TEST( OffersTest, AChatOnceInADeclinedOfferIsGatheredWhenThePersonAgreesNow )
     {
+        // The app no longer reads a no; the person's yes in words is what make_project follows (5.4).
         nlohmann::json held = chats();
         held[ 0 ][ "offers" ] = nlohmann::json::array( { { { "kind", "project" }, { "state", "declined" }, { "name", "Garden" },
-            { "chats", nlohmann::json::array( { { { "id", "chat-asking" } }, { { "id", "chat-beds" } }, { { "id", "chat-soil" } } } ) } } } );
-
-        const nlohmann::json again = offerProject( proposal( "Vegetables", "raised beds" ), held, projects(), "chat-asking", true );
-
-        EXPECT_TRUE( again[ "offer" ].is_null() );
-        EXPECT_NE( again[ "result" ].get<std::string>().find( "declined" ), std::string::npos );
-
-        // A chat the person never declined one for makes it a new offer.
-        EXPECT_TRUE( offerProject( proposal( "Vegetables", "taxes" ), held, projects(), "chat-asking", true )[ "offer" ].is_object() );
-    }
-
-    TEST( OffersTest, AnOfferWaitingOnTheSameChatsIsNotMadeTwice )
-    {
-        nlohmann::json held = chats();
-        held[ 1 ][ "offers" ] = nlohmann::json::array( { { { "kind", "project" }, { "state", "undecided" }, { "name", "Garden" },
             { "chats", nlohmann::json::array( { { { "id", "chat-asking" } }, { { "id", "chat-beds" } } } ) } } } );
 
-        EXPECT_TRUE( offerProject( proposal( "Garden beds", "raised beds" ), held, projects(), "chat-asking", true )[ "offer" ].is_null() );
+        EXPECT_EQ( gatheredIds( projectToMake( proposal( "Vegetables", "raised beds" ), held, projects(), "chat-asking", true ) ),
+            ( std::vector<std::string>{ "chat-asking", "chat-beds" } ) );
     }
 
     TEST( OffersTest, AMoveNamesOneProjectAsOpenPlaceMatchesOne )
@@ -205,43 +188,6 @@ namespace Mila::Tests::Apps::Assistant
 
         EXPECT_NE( allowed[ "result" ].get<std::string>().find( "The projects are: Calculator app; Calculator tests; Holiday in Lisbon." ), std::string::npos );
         EXPECT_EQ( projectForMove( R"({"project":"garden"})", projects(), false )[ "result" ], "No project is called that, and nothing was moved." );
-    }
-
-    TEST( OffersTest, FilingIsAllowedOnceThePersonTookAMoveIntoTheProject )
-    {
-        const std::vector<nlohmann::json> made = { { { "kind", "project.made" }, { "suggested", true } },
-            { { "kind", "chat.moved" }, { "suggested", "project" } } };
-
-        EXPECT_FALSE( filingAllowed( made ) );
-
-        std::vector<nlohmann::json> taken = made;
-        taken.push_back( { { "kind", "chat.moved" }, { "suggested", "move" } } );
-
-        EXPECT_TRUE( filingAllowed( taken ) );
-    }
-
-    TEST( OffersTest, ThePendingOfferIsOneOpenInMilasLastReplyOrAMoveMadeAndSaidThere )
-    {
-        nlohmann::json messages = nlohmann::json::array( {
-            { { "role", "user" }, { "content", "garden" } },
-            assistant( nlohmann::json::array( { withOffer( "call-1", { { "kind", "project" }, { "state", "open" } } ) } ) ) } );
-
-        EXPECT_EQ( pendingOffer( messages ), ( nlohmann::json{ { "message", 1 }, { "call", 0 } } ) );
-
-        // A later reply leaves it behind: only the next message answers an offer.
-        messages.push_back( { { "role", "user" }, { "content", "and the soil?" } } );
-        messages.push_back( { { "role", "assistant" }, { "content", "Loam." }, { "tool_calls", nullptr } } );
-
-        EXPECT_TRUE( pendingOffer( messages ).is_null() );
-
-        messages.push_back( assistant( nlohmann::json::array( {
-            withOffer( "call-2", { { "kind", "move" }, { "state", "accepted" }, { "said", true } } ) } ) ) );
-
-        EXPECT_EQ( pendingOffer( messages ), ( nlohmann::json{ { "message", 4 }, { "call", 0 } } ) );
-
-        messages.back()[ "tool_calls" ][ 0 ][ "offer" ][ "said" ] = false;
-
-        EXPECT_TRUE( pendingOffer( messages ).is_null() );
     }
 
     TEST( OffersTest, EveryOfferIsFoundWithWhereItIsKeptAndCanBeChangedInPlace )

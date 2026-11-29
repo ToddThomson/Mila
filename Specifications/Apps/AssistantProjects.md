@@ -1,0 +1,493 @@
+# Mila Assistant Projects: a Root Folder, History, the Project Explorer and a Timeline of Chats
+
+**Status:** design, round 1 (2026-11-28), nothing built. Todd set the direction after walk 12 of the HelloWorld walk,
+and took Claude's six points the same evening ("I agree with all your points"). **It is in v0.21.0** (Todd: "this is
+all going to go into 0.21 ... We don't have to completely finish it all, but "History" and the folder view of a
+project with dock sites is a must"). Later the same evening Todd added a chat's lifetime, what it leaves and the
+project's timeline of chats (sections 7 and 8), starting from Claude's recommendations: "Let's start with your
+recommendations then we'll walk through what we build then iterate." Building starts 2026-11-29. Section 11 lists what
+is still open.
+
+This replaces how `AssistantInterface.md` holds a project's folders (its 4.1 *Files* group, 4.5 *Folders*, 5.5's
+project folder, 8's `folders`, and 11's carried answer 2, *none or several*). The rest of that document stands, and
+where the two disagree on a project's folder, its history or the window's sites, this one decides.
+
+---
+
+## 1. The idea
+
+Todd, 2026-11-28: "a project should have a root directory and then be completely file driven with contained folder
+heirarchy with git essentially built in. The "Project Explorer" is a view that can be attached to the RHS or LHS side
+docking sites. The user and Mila can work together on the structure."
+
+- **A project is its root folder.** It has exactly one root, and everything its work makes lives under it as files,
+  in folders the person and Mila arrange. Its chats, history and notes are Mila's records *about* that folder.
+- **History is built in.** Every change in the root is recorded and can be restored, whoever made it, so a step Mila
+  took is undone by the person in one action, and an undo is itself undone the same way.
+- **The Project Explorer shows the root**: the whole tree, not only what Mila wrote, in a view the person docks at
+  the window's left or right.
+- **The structure is worked on together.** Mila proposes how the files are arranged, the person changes it in the
+  explorer or in words, and the history makes trying a structure safe.
+
+**Why it is right for the vision.** `../Direction/MilaVision.md` section 6: "Originals stay where they are.
+Everything Mila derives points back to its source and can be deleted and rebuilt." The root is the person's, holding
+originals; chats, history and understanding are Mila's derivations, kept in Mila's store and pointing at the root.
+History turns the safety of a change from a question asked before it into a restore available after it, which is
+what lets the project's own writes run unasked (`AssistantInterface.md` 5.6, rule 1's exception, walk 12).
+
+### 1.1 Settled with Todd (2026-11-28)
+
+1. **Chats and history stay in Mila's store, not in the root.** A root under OneDrive, iCloud Drive or another sync
+   client would otherwise carry the person's conversations to a cloud. *File driven* means the files are the
+   project's content, not its storage. The root holds nothing of Mila's.
+2. **The history is Mila's own, never the person's git.** A root that has a `.git` keeps it untouched: history neither
+   records nor restores anything under `.git`, and Mila's file tools write nothing there. The person's repository is
+   theirs to use, through commands, asked as commands are. In the window the words are *History*, *Version* and
+   *Restore*; *git*, *commit* and *revert* never appear unless the person's own repository is the subject.
+3. **How history is stored is chosen after a look at three ways** (section 3.5), with each one's cost on Windows,
+   macOS and Linux. Nothing has been measured.
+4. **The explorer's tree costs what it looks like it costs**: ignore rules, folders read when opened, and watching the
+   disk while shown, by each platform's own mechanism from the start (section 4.4).
+5. **Two fixed dock sites**, left and right, and a view moves between them. No general docking framework (section 5).
+6. **One root, and a file outside it is read or copied in, never held as a second folder** (section 2.3), so the rule
+   cannot grow back into a list of folders.
+
+## 2. The root
+
+### 2.1 One per project, chosen when it is made
+
+A project is made with its root. `make_project` (`AssistantInterface.md` 5.4), the sheet's *Create* and a chat moved
+into a project with no root all end in the window's folder picker, which proposes a new folder named for the project
+in the person's default place (question B) and lets them pick any folder instead, an existing one included. Declined,
+no project is made, and Mila is told so. A chat that already holds a folder offers it as the root first.
+
+`project.json` holds `root` (`path`, `access`) in place of `folders`. **Access starts at *Read and change***, as walk
+11 decided for a project's own folder; the person narrows it to *Read* on the project's page, which stops every write
+and command there, and history then records only the person's changes.
+
+**Every chat in the project holds the root from its start**, which replaces `AssistantInterface.md` 5.5's *standing
+grant* of a folder among several. `request_folder` in a project's chat is answered with the root, unasked.
+
+### 2.2 What leaves with the root
+
+- **Renaming or moving the root on disk:** the project says *Its folder was moved or renamed* and offers the picker
+  to find it again; nothing is guessed. On macOS a security-scoped bookmark finds a moved folder, and is kept for that
+  reason as well as for the sandbox (section 9).
+- **Deleting a project:** as today, asked, the root and its files untouched. Its history goes with it, and the
+  question says so: *Its folder and files are not touched. Its history is deleted.*
+- **Changing the root:** not offered. A project that should live elsewhere is moved on disk and found again.
+
+### 2.3 A file outside the root
+
+A chat in a project may still be given a folder outside the root by `request_folder`, **for reading only**, for the
+rest of that chat, and the folder is never added to the project. To use such a file in the project, Mila proposes
+copying it in, and the copy is a change in the root like any other, recorded in history. Nothing is linked: a
+project's files are the root's.
+
+A chat in no project is unchanged: no folder until it asks, a folder starting read-only (`AssistantInterface.md` 5.5).
+Moving a chat that holds a folder into a project with a root drops that folder to read-only for the chat, the
+root becoming its read-and-change folder. Today a chat holds one folder (`AssistantInterface.md` 5.5, phase 3), so
+whether the grant takes the root and a read-only folder together is checked in `Mila::Agents` first, and is a
+proposal to Todd if it does not.
+
+### 2.4 Projects stored before
+
+No released Mila wrote a project (projects arrive in 0.21.0), so nothing published is converted. A development
+store's project takes its first folder as its root, keeping its access, and any further folders are dropped from the
+project, each chat that held one keeping it read-only. A project with no folder asks for its root when next opened.
+
+## 3. History
+
+### 3.1 What is recorded
+
+A **version** is the state of the root's files at one moment, after one change. A version is recorded:
+
+- **after each change Mila makes:** each `write_file` and `edit_file`, each structure change of section 6, each
+  restore, and each command, once it has finished, when it changed any file;
+- **before Mila's first change in a turn, when the person has changed files since the last version**, as a version by
+  *You*, so restoring a version before one of Mila's changes never discards the person's own work silently: the
+  person's version is in the history, restorable in turn;
+- **when the person changes files in the explorer** (section 4.3).
+
+Each version records: `id`, `parent`, `time`, `by` (`mila` or `person`), and for Mila's the chat, the call, the model
+and the plan step then in progress, as a stored call keeps today (`AssistantInterface.md` 8); then the files it
+added, changed and removed, each with its SHA-256 and size. The history is a line, one version after another. It
+has no branches.
+
+**What Mila made is read from the history once it exists** (Claude's recommendation, taken 2026-11-28): a version by
+Mila names its chat and call, so a chat's files are the versions it made, and the Made drawer's *every write* is that
+file's versions. Until then, and for a chat in no project, which has no root and so no history, it stays read from the
+stored calls (`AssistantInterface.md`, phase 8's decisions).
+
+**What is not recorded:** anything the ignore rules leave out (section 4.2), `.git` always, and files over a size
+limit (question C), which are recorded by digest and size only and said to be *not restorable* where they appear.
+
+### 3.2 How a change is found
+
+By the method the Made drawer already uses (`AssistantInterface.md`, phase 8's decisions): each file's size and
+modified time against the last version, hashed only when either differs. A tool's own write knows its file. A command
+cannot say what it touched, so the root is compared after it ends; a command is bounded to the root by its container
+(`../ContainedPrograms.md`), so nothing outside needs comparing.
+
+**The cost of a comparison** grows with the files the ignore rules keep, and is measured on a real tree before the
+moments above are fixed: a fresh C++ project, a build tree beside its sources, and a few thousand documents.
+
+### 3.3 Restore
+
+- **A version, whole:** the root's recorded files return to that version, and the restore is a new version on top,
+  so nothing in the history is lost and the restore itself is undone the same way.
+- **One file, to how a version left it:** from its row in the history, from the explorer and from the Made drawer's
+  list of writes, each of which already names a version.
+- **Never across a change the person has not seen:** a restore names every file it changes in its confirmation when
+  the person starts it, and Mila says them in its reply when it restores.
+
+Restoring overwrites files in the root, so it is offered only where the root is *Read and change*.
+
+### 3.4 Undo in words
+
+The person says *undo that*, *put the old main.cpp back* or *go back to before the restructure*, and Mila reads the
+history and restores. Two tools, in the app:
+
+| Tool | Does | In a chat not exposed | In an exposed chat |
+|---|---|---|---|
+| `read_history` | The latest versions, or a file's, each with who, when, which chat and what changed | Runs | Runs |
+| `restore_version` | Restores a version whole, or the paths named, and says what changed | Runs, and is said | Runs, each restore on record |
+
+`restore_version` runs unasked for the reason rule 1's exception does: it changes files only in the root at *Read and
+change*, and every restore is restorable. Both are measured on Gemma 4 12B Q4_0 before they are offered by default,
+as every app tool has been.
+
+### 3.5 How history is stored: three ways, chosen after a look
+
+All three keep the history in Mila's store, `Projects/<project id>/History/` (section 10), never in the root.
+
+| Way | What it is | Costs to price |
+|---|---|---|
+| **A. Git, bundled** | A git executable shipped with the session, run with its repository in Mila's store and its work tree at the root | An executable per platform, signed with the app, inside the Mac App Store's sandbox and the MSIX package; a process per change; git's licence (GPLv2) as a separate program |
+| **B. libgit2, linked** | The library git hosts use, in the session | A C dependency built on three platforms; its licence (stated as GPLv2 with a linking exception, to be confirmed from its own text before it is chosen); more of git than a line of versions needs |
+| **C. Mila's own** | Each file's content by its SHA-256 in an object folder, and one record per version | Code of our own to write and test: recording, restoring, pruning, and the crash-safety of each; no merge, branch or network to write, since the history is a line |
+
+**Claude's lean, before the look:** C. The history needs a line of snapshots, a restore and a list of what changed,
+and the session already hashes what it writes with SHA-256; A and B bring a version-control system to answer a
+narrower question, and each adds a component to sign, sandbox and license on three platforms. The look prices each
+on: the code or the dependency, a version recorded and a restore on the trees of 3.2, disk use for a day of a coding
+project, and what each Store's package must carry. Exporting a history as a git repository for a person who wants one
+is possible later under any of the three, and is not planned.
+
+### 3.6 In the window
+
+- **The project's page** gains *History* in place of today's event list of that name: each version newest first, who
+  (*Mila* or *You*), when, the chat it came from (opening it), the files it changed, and *Restore*. A version opens to
+  its files, each with *Restore this file* and, for text, what changed. The page's event list moves under *Activity*,
+  where it already is for the workspace.
+- **The explorer** shows a file's history from its menu.
+- **The Made drawer's writes** each gain *Restore this version*.
+- **The transcript** keeps showing each call as today; a restore's line names its version.
+
+## 4. The Project Explorer
+
+### 4.1 What it shows
+
+The root's tree: folders first, then files, each by name with an icon by kind, folders opened by their arrows.
+
+- **Which tree:** the project of the place shown, a project's page or a chat in it. In a chat in no project that
+  holds a folder, that folder, marked *Read* or *Read and change*. Elsewhere it says *Open a project to see its files*.
+- **Marks:** a file Mila wrote carries Mila's mark, opening its Made drawer; a file changed since the latest version
+  is marked *changed*; a file open in the drawer is marked as the open chat is in the sidebar.
+- **Its head:** the root's name, a menu (*Show ignored files*, *Open in Explorer* / *Finder* / *Files*, *History*),
+  and the view's own *Move to the right* or *Move to the left* and fold (section 5).
+
+### 4.2 Ignore rules
+
+`.git` is never shown or recorded. Then, in order: the root's own `.gitignore` files, read as git reads them; and a
+default list kept in the app for what a project makes and nobody browses (`node_modules`, `out`, `build`, `.vs`,
+`__pycache__`, `.venv`, `target`, `.DS_Store`, `Thumbs.db`). The same rules decide what history records (3.1), so the
+explorer and the history always agree. *Show ignored files* shows them, dimmed, without recording them.
+
+The `.gitignore` reading is the app's own and covers the documented pattern forms; where it differs from git on an
+edge case, the explorer and history are consistent with each other, which is what matters here.
+
+### 4.3 What the person does in it
+
+- **Open:** a text file in the Made drawer as a view of the file (the drawer already shows contents up to 256 KB);
+  any file in its own program through the system (*Open with its app*).
+- **New folder, Rename, Move** (drag between folders, or *Move to...*), and **Delete**. Each is a change the person
+  made, recorded as their version at once, so the history holds it; a delete is restorable from there.
+- **Ask Mila about this:** opens the bar with the file or folder named in the message.
+
+Each is the person's own action, so none is asked. The session does the change through the root's grant, so the
+explorer cannot reach outside the root either.
+
+### 4.4 Reading and watching, on each platform
+
+The session lists the root and the window draws what it is sent, as the session owns every file Mila touches
+(`AssistantInterface.md` 8, *one layer owns the files*). A folder's entries are read when it is opened, and a folder
+of more than 500 entries is sent in pages. Listing is `std::filesystem` on every platform.
+
+**While the explorer shows a root, the session watches it**, and sends what changed:
+
+| Platform | Mechanism | What to handle |
+|---|---|---|
+| Windows | `ReadDirectoryChangesW` on the root, recursive | A buffer overflow means a re-read of the open folders |
+| macOS | FSEvents on the root | Events are per directory and coalesced; the open folders are re-read |
+| Linux | inotify, one watch per open folder | Watches are per directory and limited per user, so only open folders are watched, and a refused watch means a re-read when the folder is next shown |
+
+This revises phase 8's *Mila never watches the disk*: Mila watches a root only while its tree is shown, and only to
+draw it. The comparison of 3.2 does not depend on the watcher, so history is right when nothing is watched.
+
+### 4.5 The sidebar beside it
+
+The sidebar keeps the projects and their *Chats* (`AssistantInterface.md` 4.1). Its *Files* group, Mila's files only,
+goes once the explorer is built, and a project's row gains *Show its files*, which opens the explorer on it.
+
+## 5. Dock sites
+
+The window has **two sites, left and right of the pane**, and the pane between them is still never split. A view sits
+in one site and moves to the other.
+
+- **The views:** the sidebar and the Project Explorer. The sidebar starts in the left site and the explorer in the
+  right. Either may be moved; two views in one site stack, each with its head, and the boundary between them is
+  dragged.
+- **Moving a view:** *Move to the right* or *Move to the left* in its head's menu. Dragging a head to the other site
+  comes later if the menu proves slow to use.
+- **Each site is sized and folded:** its inner edge is dragged, as the sidebar's is today (200 to 400 px, 256 at a
+  double click), the explorer's site up to 600 px; a site's fold leaves a rail of its views' icons at that edge, and
+  an empty site takes no room.
+- **Kept per window,** with the sidebar's width and fold in the window's storage (`AssistantInterface.md` 4.10): each
+  view's site, each site's width and fold, and the stacked boundary. A layout that cannot be read is the default.
+- **Drawers** still open from the right over the pane, beside a right site and not over it.
+- **Narrow windows** (below 900 px): both sites leave the window; the bar's menu button slides the left site's views
+  over the pane as it does the sidebar's today, and a second button at the bar's other end does the same for the right.
+- **Keys:** Ctrl+B (Command+B) folds the site holding the sidebar, as today; Ctrl+Shift+E (Command+Shift+E) shows or
+  folds the explorer.
+
+## 6. The structure, worked on together
+
+**Mila arranges files with tools for it, and the person in the explorer.** The file tools are `Mila::Agents`'s, which
+Chat offers too (`../ToolCalling.md` 5), so tools that make folders and move files are proposed there, through the
+grant, for Todd's agreement before they are built:
+
+| Tool | Does |
+|---|---|
+| `make_folder` | Makes a folder, and any above it, in the granted folder |
+| `move_path` | Moves or renames a file or folder within the granted folder |
+| `delete_path` | Removes a file or folder within the granted folder |
+
+In a project's root, each runs as `write_file` does (unasked, recorded, restorable). In Chat, and in a chat's folder
+outside a project, which have no history, each is asked every time, and `delete_path` says that it cannot be undone
+there (question D).
+
+**A rearrangement of more than a few moves is a plan** (`AssistantInterface.md` 7): Mila proposes the new structure as
+steps, the person approves or changes it in words, and the version before its first step is named in the plan, so
+*go back to before the restructure* is one restore.
+
+**The person's changes reach Mila when Mila looks.** A move in the explorer is not told to the chat; the next listing
+shows it, and the history says who made it. Telling the model of every change would cost a placed call each turn, so
+it is measured before it is proposed.
+
+## 7. A chat's lifetime, and what it leaves
+
+*Claude's recommendations, the starting point Todd chose on 2026-11-28, to be walked through as built and iterated.*
+
+### 7.1 A chat is a session
+
+Todd, 2026-11-28: "I am currently uncertain about the lifetime of a chat. I've been using Claude Code sessions/chats
+for a year now and I never go back to add to a chat once a new chat has started." So **a chat in a project has a start
+and an end, and once ended it is a record**: read-only, kept in the project's timeline (section 8), never added to.
+What carries forward is what it left, as in this repository, where a session's work carries forward in its specs, its
+worklog and its commit rather than in its transcript.
+
+**A chat ends:**
+
+- when the person starts the next chat in the same project, which ends the one before it first;
+- when the person ends it: *End chat* in its head, or in words, on which Mila calls `end_chat`;
+- when a project is opened with a chat left unended, by a window closed or a restart, which ends that chat before
+  anything else happens there, so no chat is left without what it leaves.
+
+**Ending needs a model**, since part of what a chat leaves is in Mila's words (7.2). With none resident, the chat is
+marked *ending*, read-only already, and its end is written once a model is.
+
+**Going on from an ended chat** is *Continue from this*, which starts a new chat in the project with the ended chat's
+summary placed after the person's first message, as the project's note is placed today (`AssistantInterface.md`
+section 10, `read_project_notes`). It is compaction carried across chats instead of within one
+(`../Agents/Compaction.md`).
+
+### 7.2 The end of a chat updates the project
+
+**The app places the step, and Mila writes the words** (Todd's rule of 2026-11-28: "The harness/app should be
+involved when a mechanic needs to be placed in the path"). When a chat ends:
+
+1. **The app writes what its records prove:** the files it changed (its versions), each plan and how far it came, the
+   commands that ran and how each ended, and what it read from outside. Nothing here comes from the model.
+2. **Mila writes what only it can:** a placed call after the last turn asks for the chat's summary through
+   `record_chat_summary`: a paragraph of what was done, the decisions made with the person, and the questions left
+   open, each short and limited in length as `note_understanding`'s are.
+3. **The project's summary is rewritten from it.** *What Mila understands* (`AssistantInterface.md` 4.5) is no longer
+   written whenever the model thinks to: the end of each chat rewrites it from the project's chat summaries, so
+   `note_understanding` goes once this is built. The per-chat summaries feed the project's; they do not replace it.
+
+**Exposure** (`AssistantInterface.md` 5.6). Nearly every coding chat reads files or command output, so nearly every
+one is exposed, and today a note from an exposed chat waits for the person. Applied whole, that would put a question
+after almost every chat. So: what the app wrote from records (1) applies at once, exposed or not, since no model
+wrote it; what Mila wrote (2 and 3) from an exposed chat waits on the project's page as the note does today, shown as
+the change it makes to the project's summary, with *Accept*, *Edit* and *Decline*. From a chat not exposed it applies
+at once.
+
+### 7.3 What a chat leaves, by class
+
+Classified by where it lives and what happens to it, not by its subject. A first cut, to be iterated:
+
+| Class | What it is | Where it lives | Written by |
+|---|---|---|---|
+| **Files** | What the chat added, changed or removed in the root | The root, and its versions in history | The work; recorded by the app |
+| **Plans and runs** | Each plan proposed, its steps and how far each run came | The project's record | The app |
+| **Commands** | Each command run, and how it ended: a build, a test, a git command | The project's record | The app |
+| **Read from outside** | Pages, searches, files read, with where each came from | The chat's exposure, as today | The app |
+| **Decisions** | What was agreed with the person | The chat's summary | Mila |
+| **Open questions** | What was left to decide or find out | The chat's summary | Mila |
+| **Findings** | Something learned, with its sources (`AssistantInterface.md` 9) | The project's record | Mila, sources checked by the app |
+| **Kept replies** | A reply the person chose to keep | The chat | The person |
+| **Summary** | The chat in a paragraph, pointing at all of the above | The chat's record in the timeline | Mila |
+
+The classes match how this repository keeps itself: decisions are its specs, open questions its
+`Issues/Untriaged.md`, history its commits, and a chat's summary its worklog entry.
+
+## 8. The project's timeline
+
+**A project's chats are a time series** (Todd, 2026-11-28: "Chats in a project are a time series ... a project then
+needs a timeline for the series of chats it contains"). The timeline is a view of records the project keeps anyway,
+not a store of its own:
+
+- **Chats are spans**, from start to end, in order, each drawn by its name and its summary, open questions marked.
+- **Versions are points** within the span that made them; the person's own changes between chats are points of
+  their own (*You changed 3 files*).
+- **What a chat left hangs from it** by its class (7.3): its files, its plan and its runs, its commands, its decisions
+  and questions. These are **associations**: a file's version names the chat and call that made it, so the same
+  version is reached from the chat, from the file in the explorer and from the Made drawer.
+- **The chat under way** is the timeline's last span, open-ended.
+
+**On the project's page**, the timeline takes the place of the *Chats* list: newest first, each chat folded to its
+summary and opened to what it left; a version opens its files and *Restore* (3.6). The sidebar's *Chats* group under
+a project shows the same chats in the same order.
+
+**Where this is going** (*current thinking*, Todd, 2026-11-28; `../Direction/MilaVision.md` 9.2): a work loop of a
+person, who may be absent, and agents that use Mila, in which chats are more like experiments. A timeline of chats
+that each end with what they found is the record such a loop needs: each experiment's question, what it did, and what
+came of it, the next one started from the last one's result. Nothing in this section builds the loop; it keeps the
+records the loop will read.
+
+## 9. On every platform
+
+Every part above exists on Windows, macOS and Linux, each platform's mechanism named in its section, with the window
+on Linux stated as unverified since WSL runs no desktop.
+
+- **macOS, App Sandbox** (Mac App Store, `../MilaAssistant.md`, decided 2026-11-27): a root picked by the person is
+  reached after a restart only through a security-scoped bookmark, which the store keeps with the project, and the
+  session inherits the access. Whether `request_folder`'s grant survives a restart in the sandbox today is checked
+  first, since a project's root depends on it.
+- **Windows, MSIX** (Microsoft Store): a root outside the package is reached directly; the store under MSIX's
+  `AppData` redirection is where the history lives, so its size counts toward the person's app data.
+- **Linux:** inotify's limit (4.4), and file names are bytes: a name that is not UTF-8 is shown escaped, recorded
+  exactly, and restored exactly.
+
+## 10. Store and schema
+
+```
+Mila/Assistant/
+    Projects/<project id>/
+        project.json       root (path, access, and on macOS its bookmark) in place of folders
+        History/
+            versions.jsonl one version a line (section 3.1)
+            objects/       way C only: each file's content by its SHA-256, two characters of folder each
+    Conversations/<conversation id>.json
+                           gains "ended" (time, or null while under way; "ending" while its end waits for a
+                           model) and "summary" (paragraph, decisions, open questions, exposed, accepted)
+```
+
+A chat's records part (7.2, 1) is not stored twice: it is read from its versions, its plan, its calls and its
+exposure when the timeline is drawn.
+
+Messages, added to `AssistantInterface.md` 10 when built:
+
+| Message | Fields | Does |
+|---|---|---|
+| `project.tree` | `project`, `path` | The entries of one folder of the root, in pages |
+| `project.tree_changed` | `project`, `paths` | Sent while the tree is shown: these folders changed |
+| `project.file_action` | `project`, `action` (`new_folder`, `rename`, `move`, `delete`), `path`, `to` | The person's change in the explorer |
+| `history.list` | `project`, `path` or none, `before`, `limit` | Versions, newest first |
+| `history.version` | `project`, `id` | One version's files and changes |
+| `history.restore` | `project`, `id`, `paths` or none | Restores, recording a new version |
+| `conversation.end` | `id` | The person's *End chat* |
+| `conversation.continue` | `id` | *Continue from this*: a new chat in the project from the ended chat's summary |
+| `project.timeline` | `project`, `before`, `limit` | The project's chats in order, each with its summary and what it left |
+| `summary.decide` | `conversation`, `decision` (`accept`, `decline`), `text` when edited | A waiting summary from an exposed chat |
+
+Events gain `history.restored`, `conversation.ended` and `summary.accepted`. Recording a version is not an event,
+since history is its own record.
+
+## 11. Questions
+
+Open, each for Todd:
+
+- **A. History's storage**, after the look of 3.5. Claude's lean: C, Mila's own.
+- **B. Where a new root is proposed.** Claude's lean: a folder named for the project under the person's documents
+  folder (`Documents\Mila` on Windows, `~/Documents/Mila` on macOS, the XDG documents folder's `Mila` on Linux), the
+  picker free to choose any other. Whether a project may exist without a root at all: the lean is no, since a project
+  is its root.
+- **C. History's limits:** the size over which a file is recorded by digest only (lean: 50 MB), and whether old
+  versions are ever pruned (lean: never automatically in 0.21.0; the project's page says the history's size).
+- **D. Removal:** in a root, `delete_path` and the explorer's *Delete* remove the file and history restores it; or
+  they move it to the platform's trash as well (the Recycle Bin, the macOS Trash, the freedesktop trash), which is one
+  more mechanism per platform. Lean: removal in a root, since history keeps it; and Chat, with no history, asks.
+- **E. The person's change as its own version** before Mila's next change (3.1): lean yes, as above.
+- **F. The tools of section 6 in `Mila::Agents`**, which changes the library's file tools and so needs Todd's
+  direction; or in the app only, leaving Chat without them.
+- **G. Chats in no project:** do they end and leave a summary too, or stay open conversations? Lean: they stay as
+  today, since a timeline is a project's; a chat moved into a project starts its span there.
+- **H. Two chats under way in one project at once.** Under 7.1 starting a chat ends the one before, so a project has
+  one chat under way. Lean: keep it so until a work loop of several agents needs more (section 8), when the timeline
+  holds parallel spans.
+- **I. The exposure split of 7.2:** records apply at once, Mila's words from an exposed chat wait. Lean as written;
+  the alternative is that the whole update waits, which asks after nearly every chat.
+- **J. Whether an ended chat may ever be reopened**, for a person who does want to add to one. Lean: no, *Continue
+  from this* instead, revisited at the walk-through if it is missed.
+
+## 12. Phases
+
+Each is built against the mock first, then the real session, with `AssistantInterface.md` 12's checks; every one
+lands on Windows, macOS and Linux.
+
+1. **The root.** `root` in `project.json`, the picker at making, every chat holding it, a file outside read only,
+   development stores converted (2.4). Needs question B.
+2. **History.** The look of 3.5 and question A first; then recording, the comparison, restore, `read_history`,
+   `restore_version`, and the project's *History*. Needs C and E.
+3. **Dock sites.** The sidebar moved into the left site, the right site, moving a view, sizes and folds, narrow
+   windows (section 5).
+4. **The Project Explorer.** The tree, ignore rules, the session's listing and watching on each platform, the
+   person's actions recorded, the sidebar's *Files* group replaced (section 4). Needs D.
+5. **The structure together.** The tools of section 6 and a rearrangement as a plan. Needs F.
+6. **A chat's lifetime.** Ending (7.1), `end_chat`, *End chat*, *Continue from this*, the end-of-chat update with
+   `record_chat_summary` and the project's summary rewritten from it, `note_understanding` retired, the waiting
+   summary of an exposed chat (7.2). Needs G, I and J. `record_chat_summary` is measured on Gemma 4 12B Q4_0 and the
+   26B-A4B before it is offered by default.
+7. **The timeline.** The project's page drawn as its chats in time with what each left (section 8), the sidebar's
+   *Chats* group in the same order. Reads phase 2's versions and phase 6's summaries, so it comes after both.
+
+**v0.21.0 needs phases 1 to 4** (Todd: history and the folder view with dock sites are a must); phase 5 follows when it
+can, in this release if there is time. Phases 6 and 7 were asked for the same evening ("a project then needs a
+timeline"); whether they are in v0.21.0 is settled at the walk-through of what phases 1 to 4 build. The order is 1, 2,
+3, 4, 6, 7, 5.
+
+## 13. Relationship to other specs
+
+- **`AssistantInterface.md`**: this replaces its project folders (4.1's *Files* group, 4.5's *Folders*, 5.5, 8's
+  `folders`, 11's carried answer 2) and extends rule 1's exception (5.6) to `restore_version` and section 6's tools in
+  a root; its other sections stand.
+- **`../ToolCalling.md`** owns the grant the root is held under, and would own section 6's tools.
+- **`../ContainedPrograms.md`** bounds a command to the root, which is why the comparison after a command is the
+  root's alone.
+- **`../MilaAssistant.md`** decides the Store packages whose sandbox and redirection section 9 names.
+- **`../Agents/Compaction.md`**: *Continue from this* (7.1) carries a chat forward by its summary, as compaction does
+  within one.
+- **`../Direction/MilaVision.md`** section 6 is why the root holds nothing of Mila's, and section 9.2 is the work loop
+  the timeline keeps records for.

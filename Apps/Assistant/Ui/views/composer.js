@@ -27,6 +27,7 @@ export function createComposerView( root, dropZone, actions )
     let nextAttachmentNumber = 1;
     let lastAttachments = null;
     let attachRefusal = null;
+    let shownBusy = null;
 
     input.rows = 1;
     input.setAttribute( 'aria-label', 'Message' );
@@ -319,11 +320,17 @@ export function createComposerView( root, dropZone, actions )
             : 'Load a model to start a conversation';
         input.disabled = !loaded;
 
-        setIcon( submit, busy ? 'stop' : 'send' );
-        submit.classList.toggle( 'stop', busy );
-        submit.setAttribute( 'aria-label', busy ? 'Stop' : 'Send' );
-        submit.title = busy ? 'Stop (Esc)' : 'Send (Enter)';
-        hint.textContent = busy ? 'Esc stops the reply' : 'Shift+Enter for a new line';
+        // Drawn only when it changes: a reply renders every frame, and an icon replaced between a press and its release
+        // leaves Chromium no element to click, so Stop did nothing while a reply streamed (Todd's walk 10, 2026-11-28).
+        if ( busy !== shownBusy )
+        {
+            shownBusy = busy;
+            setIcon( submit, busy ? 'stop' : 'send' );
+            submit.classList.toggle( 'stop', busy );
+            submit.setAttribute( 'aria-label', busy ? 'Stop' : 'Send' );
+            submit.title = busy ? 'Stop (Esc)' : 'Send (Enter)';
+            hint.textContent = busy ? 'Esc stops the reply' : 'Shift+Enter for a new line';
+        }
 
         renderChips( state );
     }

@@ -315,6 +315,31 @@ the same day: "Let's not lose the small first steps. Tentatively add to 0.21"), 
    can be measured: what it does, and what it costs the agent beside it.
 4. **A frontier model as an explicit, off-by-default request,** under the rules above.
 
+### 9.2 A work loop, with chats as experiments (2026-11-28)
+
+**Current thinking (Todd, 2026-11-28):** "I also feel that should work towards a work loop that has a user
+(optional), agents, that use Mila and where chats are more like experiments." It came with a project's chats becoming
+a time series, each chat a session that ends and leaves what it found (`../Apps/AssistantProjects.md` sections 7 and
+8).
+
+**Proposed (Claude's, 2026-11-28):**
+
+- **A chat is one experiment:** a question or a goal at its start, what was tried, and what came of it at its end,
+  in the summary the end of every chat already writes. The next chat starts from the last one's result, by the person
+  or by an agent.
+- **The person is optional in the loop, never in the rules.** With nobody there, nothing that would be asked is
+  done: it is held for the person, as `AssistantInterface.md` 5.6 and section 3 here hold an outward action until
+  someone approves that specific thing, and the loop goes on with what it may do. So a loop left running is bounded by
+  the same code as a chat.
+- **Agents use Mila** as a program does: through `Mila::Agents`, one agent per experiment, several only where the
+  machine has room (section 9.1).
+- **The record comes first.** The timeline, the history and the end-of-chat summaries are the parts in v0.21.0
+  (`AssistantProjects.md`); running chats without the person is `AssistantInterface.md` phase 11, *work while you
+  are elsewhere*, and after it.
+
+**Open:** how an experiment's result is judged -- by the person, by a check the experiment names at its start (a test
+passing, a build), or by the model -- and how far the loop may run before the person sees it.
+
 ## 10. Where Mila stands today
 
 Read in the tree at `0.21.0-dev+153`. What can leave the machine was inventoried on 2026-11-18

@@ -17,9 +17,9 @@ namespace Mila::Assistant
         constexpr std::size_t kMostReadsBefore = 20;
 
         // The session's own tools answer in Mila's words and read nothing; the file tools that write are the creations.
-        constexpr std::array<std::string_view, 8> kNotReads = {
-            "write_file", "edit_file", "propose_plan", "update_step", "request_folder", "open_place", "propose_project",
-            "move_to_project" };
+        constexpr std::array<std::string_view, 9> kNotReads = {
+            "write_file", "edit_file", "propose_plan", "update_step", "request_folder", "open_place", "make_project",
+            "move_to_project", "name_chat" };
 
         std::filesystem::path pathFromUtf8( const std::string& text )
         {

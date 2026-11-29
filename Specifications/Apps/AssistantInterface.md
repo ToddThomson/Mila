@@ -93,6 +93,38 @@ held; a note the person edits takes a new id, so a chat that read it before must
 project has the project's name and purpose at the end of its system prompt, its instructions after them, since a chat
 in a project with no instructions asked which project it was in.
 
+**Phase 6 revised: Mila decides with the person** (Todd, 2026-11-28: "The model should be making decisions with the
+user. The harness/app should be involved when a mechanic needs to be placed in the path"). On his walk of the same day
+Mila called `propose_project` and replied "I've suggested a project... Once you've decided, we can get started!", asking
+nothing; his *That sounds good* was not one of the acceptances app code knew, so nothing was made and Mila, told
+nothing, called `offer_answered` itself, wrote that the project was started, and typed its plan instead of proposing it.
+So Mila asks in its own words and the person answers in theirs, which Mila reads; on a yes Mila calls `make_project` or
+`move_to_project`, which do what they say at once. Nothing reads the person's words but the model, and the app is in
+the path only where a mechanic belongs there: the gate's question in a chat that has read from outside (5.6), the
+record of what was made and the overview's *Undo* (4.3), and the folder picker (5.5). Gone with it: the offer as a
+record waiting on an answer, `Assistant.OfferAnswer`, `offer_answered`, `suggestion.decide`, the overview's card of a
+suggestion waiting and the dashed mark of chats seen together, and the refusal of a project for chats the person
+declined one for, which only the app's reading of a *no* could know. Sections 4.3, 5.3, 5.4, 5.6, 6, 10 and 11 say
+what replaces each.
+
+**Walk 9, the same day** (Todd): Mila asked *Would you like to create a project for "simple c++23 project to output
+'Hello World!'"?*, which he found thin, since the offer it replaced had said what a project would do; and the chat was
+listed as *Okay, let's start a simple c++23 project to output "Hello*, the app's cut of his first message with nothing
+to say it was cut. He also found the sidebar fixed in width and impossible to close. So the question names the project
+in a few words and says what a project keeps (5.4), Mila names each chat (4.7), and the sidebar is resized and folds to
+a rail of icons (4.1, 4.10). Walk 11 made a project in the sidebar a container of its chats, with the open chat's
+project marked, and each list shown and hidden from its heading (4.1).
+
+**A project is its root folder** (Todd, 2026-11-28, after walk 12: "a project should have a root directory and then be
+completely file driven ... with git essentially built in"). `AssistantProjects.md` designs it: one root per project,
+history of every change in it with restore, the Project Explorer showing the root, and two dock sites, left and right,
+that the sidebar and the explorer move between. The same evening it gained a chat's lifetime (a chat in a project is a
+session that ends, and its end updates the project) and the project's timeline of chats. It is in v0.21.0, and it
+replaces this document's project folders:
+4.1's *Files* group, 4.5's *Folders*, 5.5's project folder, section 8's `folders` and 11's carried answer 2. Each of
+those says so where it stands; where the two disagree on a project's folder, its history or the window's sites,
+`AssistantProjects.md` decides.
+
 The prototype is beside this document, `AssistantInterface.prototype.html`: one page, example work, and replies
 canned by keyword, since nothing runs a model behind it. It is the reference for how a screen looks and moves; this
 document decides what is built. Where the two disagree, this document is right and the prototype is out of date.
@@ -181,9 +213,9 @@ Seven rules follow, and every section below is held to them:
   project's *Made* is its chats'.
 - **Mila goes somewhere and finds things when asked** (phase 5, `0.21.0-dev+160`; section 5.2): `open_place` takes the
   pane to a view, a project or a chat, and `find_records` finds what the person's other chats said.
-- **Mila suggests structure, and the person decides** (phase 6, `0.21.0-dev+161`; section 6): `propose_project` offers
-  a project gathering chats and `move_to_project` a move, each kept on its call; the person's next words, or the
-  overview's card, answer it, and a project made from one can be undone.
+- **Mila suggests structure, and the person decides** (phase 6, `0.21.0-dev+161`, revised 2026-11-28; section 6):
+  Mila asks in its own words, and on the person's yes `make_project` makes a project gathering chats and
+  `move_to_project` moves this chat, each kept on its call; a project Mila made can be undone from the overview.
 - **Nothing else outlives a conversation**: no instructions or findings shared between chats yet.
 - **The library's task** (`../Agents/AgentTasks.md`, agreed 2026-11-03, not built) gives an agent a task carried
   across responses, a plan, a versioned trace of every step, and a task folder holding them.
@@ -246,12 +278,16 @@ developer can build the same thing; the store and any connector in the app (ques
 ```
 
 One pane beside a sidebar. The pane is never split; the conversation with Mila rises over its lower part only while
-the person talks (section 5).
+the person talks (section 5). *To be built (`AssistantProjects.md` 5):* the sidebar becomes a view in the left of two
+dock sites, the Project Explorer starts in the right, and either moves to the other side; the pane between them is
+still never split.
 
 ### 4.1 Sidebar
 
 Always the same places, with where the person is marked among them.
 
+- **Its width and its fold are the person's** (4.10): the edge is dragged, and the button at its top folds it to a
+  rail of icons and opens it again.
 - **There is one workspace, so nothing switches it** (question C), and nothing heads the sidebar: *Workspace* among the
   places opens the overview. Until 2026-11-25 a button at the top said *Your Workspace* and *Mila Assistant* beside
   Mila's mark and opened the same overview; Todd: "The LHS Your Workspace is not needed. There is already a Workspace."
@@ -270,7 +306,27 @@ Always the same places, with where the person is marked among them.
   empty, and *Create*, which sends `project.new`. At phase 6 it asks Mila, and the sheet stays as the way to make one
   without asking. *As built at phase 6:* the sidebar's *New project* begins a chat in no project from the bar, which
   says *Tell Mila what the project is for* until something is sent; *New project* on *All projects* opens the sheet.
-- **Recent chats**: the four most recent, in any project or none; the open one marked.
+  **A project is a container** (Todd, 2026-11-28, walk 11: "the Project does not appear to be a container ... there is
+  not tree of objects ( like VS explorer UI )"): each row has a disclosure arrow, and opened it holds two groups, each
+  with its own arrow and count: *Chats*, the five most recent then *All N chats*, and *Files*, the files Mila wrote in
+  the project's chats, each path once at its latest write, the five most recent then *All N files*; both *All* rows open
+  the project. A file opens in the Made drawer (4.9). *Chats* starts open and *Files* closed, and a group opens while
+  what it holds is open; the person's own opening and closing stands. **Each kind has its own icon** (walk 12: "There is
+  nothing to distinguish a "chat" and a "project" or a "file""): a project is a folder, open while its arrow is, with its
+  state as a badge on it while it waits on the person or is under way; a chat is a speech bubble, here and in *Recent
+  chats*; a file is a page. Each level hangs on a faint guide line. Only Mila's files are listed (Todd, 2026-11-28,
+  "Mila's files only"): the project's folder, with its build output and repository, is browsed where it lives. *To be
+replaced* by the Project Explorer, which shows the whole root (`AssistantProjects.md` 4.5), and the row gains *Show its
+files*. The
+  project of the open chat is opened and its name marked, with the open chat marked beneath it, so where the person is
+  shows in the tree; on the project's own page its row is marked as a place is, and a file open in the drawer is marked
+  in its group. A project the person closes stays closed until they open it or open one of its chats. More projects
+  than five end the list with *Show all*, which opens *All projects*.
+- **Recent chats**: the four most recent in no project, since a project's chats are under it; the open one marked; more
+  than four end the list with *Show all*, which opens *All chats*. *As built until 2026-11-28:* chats in any project or
+  none.
+- **Each list's heading shows and hides it** (walk 11), with an arrow pointing up while the list shows and down while it
+  is hidden; the page keeps both in the window's storage, as it keeps the width and the fold (4.10).
 - **At the foot**: *Settings* (Command+, or Ctrl+,), the window of `../MilaAssistant.md` 3.7. The model is the bar's
   (4.2).
 
@@ -322,12 +378,12 @@ What the window opens on. Top to bottom, a section left out when it has nothing:
 Not on it, by Todd's trim the same afternoon: the files made (*Recently made*), and any buttons of suggestions beside
 the Mila bar. Phase 1's panels give way to this at phase 2: their data stays, their layout goes.
 
-*As built at phase 6:* Mila's suggestion of a project is a card in the same section, after what needs the person and
-before what Mila noticed, headed *Mila suggests* when nothing needs the person: *Mila suggests a project*, its name in a
-field, what it is for, the chats it gathers by their titles, *Make the project* and *Not now*. It waits on nobody, so it
-is not counted in *Waiting on you*. Made, the card becomes *Made from Mila's suggestion* with *Open* and *Undo* while the
-project can be undone. The chats a waiting suggestion gathers carry a dashed mark in *Chats*. A move offered and left
-unanswered has no card.
+*As built at phase 6, revised 2026-11-28:* a project Mila made is a card in the same section, after what needs the
+person and before what Mila noticed, headed *Mila made* when nothing needs the person: *Made from Mila's suggestion*,
+its name, the chats it gathered, *Open* and *Undo*, while the project can be undone. It waits on nobody, so it is not
+counted in *Waiting on you*. ~~Mila's suggestion waiting for an answer, with its name in a field, *Make the project* and
+*Not now*, and a dashed mark on the chats it gathers~~ -- gone, since a suggestion is now a question in the
+conversation and nothing waits on the overview.
 
 *As built at phase 8:* a file changed on disk since Mila last wrote it is a card of its own, *Mila noticed*, after
 what needs the person, with *Where it came from*; the section is headed *Mila noticed* when it holds nothing else. It
@@ -357,6 +413,10 @@ Mila wrote in its chats) and *Plans*, the last two opening nothing until phases 
 with phases 10 and 7. Then *Folders* (each with *Read* or *Read and change* and *Remove*, and *Add a folder* through
 the window's picker), *Chats* (each with the chat menu, *Move to…* among it), and *History*. The column beside the
 contents is not built. *All chats* has the menu's *Move to…* too, listing each project and *No project*.
+*To be replaced* (`AssistantProjects.md` 2 and 3.6): *Folders* becomes the project's one root, with its access, and
+*History* becomes the root's versions with *Restore*, the event list moving under *Activity*. *Chats* becomes the
+project's timeline, each ended chat with its summary and what it left (`AssistantProjects.md` 7 and 8), and *What Mila
+understands* is rewritten at the end of each chat in place of `note_understanding`.
 
 *As built at phase 8:* *Made* counts the files its chats wrote and the replies kept in them, and opens a section of
 them between *Chats* and *History*, the most recent first: each a file's name, or how a kept reply begins, with its chat,
@@ -382,6 +442,18 @@ A chat opened from anywhere has the pane to itself: *Chat*, its title, where it 
 project*) and when, then the conversation in a reading column, the transcript of `../MilaAssistant.md` 3.5. The Mila bar
 below becomes its reply box (*Reply to Mila*). A chat begun in the risen conversation (section 5) opens whole from that
 conversation's expand control.
+
+**Mila names the chat** (Todd, 2026-11-28, walk 9). Until it is named, a chat is listed by the start of the person's
+first message, its first line cut at a word by 32 characters with an ellipsis when anything was cut (walk 10: 57
+characters was "much too long"). While a chat
+has no name the model is offered `name_chat`, and the prompt asks it to call it once in its first reply, with two to
+five words from the person's own words for what they want; the chat is then named, the tool is no longer offered, and
+a later call is refused. The person's *Rename* names it too, and a chat stored before 2026-11-28 counts as named. The
+setup's chat is *Setting up Mila* until its first message after the setup, which leaves it unnamed as a new chat's
+first message does (`AssistantOnboarding.md` 4.4). The stored chat says `named`: `false` until either names it.
+*Not chosen:* a separate title from the model outside the conversation, which costs a second prompt on a local model.
+The cost of the chosen way is one call in a chat's first reply, and the system prompt changing once, after that reply,
+when the tool goes.
 
 ### 4.8 Activity
 
@@ -424,7 +496,16 @@ Over the pane, from the right, closed by Esc or outside it:
 
 Below 900 px the sidebar leaves the window and slides over it from a menu button in the bar, closing once the person
 has gone somewhere from it. The overview's figures go two to a row, a project's column of contents goes, and the
-conversation may rise higher. Nothing scrolls sideways. A wide window's sidebar does not collapse.
+conversation may rise higher. Nothing scrolls sideways.
+
+**A wide window's sidebar is the person's to size and fold** (Todd, 2026-11-28, walk 9: "The LHS sidebar is not
+adjustable in size and it cannot be reduced to min size ( icons )"; the rule it replaces, *A wide window's sidebar does
+not collapse*, was Claude's round-2 draft at +149 with no reason recorded). Its right edge is dragged between 200 and
+400 px, or moved 16 px at a time by the arrow keys once focused, and a double click on the edge returns it to 256 px. A button at its top, and Ctrl+B (Command+B on a Mac),
+folds it to a rail of icons: Search, the four places, *New project* and Settings, each with its name as a tooltip and
+the place shown marked; the lists of projects and recent chats are left out, and the same button opens it again. The
+width and the fold are the page's own settings, kept in the window's storage on each platform, and a narrow window
+ignores both while it is narrow.
 
 ### 4.11 Search
 
@@ -541,26 +622,36 @@ Something new typed into the bar begins a chat in no project, shown at once in *
 replies, and places it as the conversation shows what it is:
 
 - **Started inside a project**, it is that project's.
-- **Close to chats Mila already sees as belonging together**, Mila says so and suggests gathering them (section 6).
-- **Close to an existing project**, Mila puts it there and says so, with *keep it separate* to undo it; or only
-  suggests the move. Which is question A.
+- **Close to chats Mila already sees as belonging together**, Mila says so and asks whether to gather them (section 6).
+- **Close to an existing project**, Mila asks whether it belongs there, and moves it on a yes (question A, revised).
 - **Otherwise** it stays a chat of its own: *If it grows into one, Mila will suggest it.*
 
-### 5.4 Answered in words
+### 5.4 Decided together, in words
 
-An offer Mila makes in the conversation is answered by replying: *yes* takes it, *no* or *not now* declines it,
-*keep it separate* undoes a placement. The next thing the person says closes the offer either way. On the overview,
-Mila's suggestion keeps its card with *Make the project* and *Not now* (question D).
+*Decided 2026-11-28 (Todd), replacing phase 6's offers answered in words; see the revision before section 1.*
 
-**The model never decides that an offer was accepted** (*proposed*):
+Mila suggests structure as a person would: it asks, in its own words, at the end of its reply, and stops. A project is
+asked about in two or three short sentences: its name in a few words from the person's own words for the work, what a
+project keeps together (this chat, the folder they give, the files Mila makes and their later chats about it) and that
+it can be undone, then the question (walk 9, 2026-11-28). The person answers however they like, and Mila reads the answer. On a yes it calls the tool that does the thing,
+which does it at once and says what it did; on a no it goes on without it; on anything else it carries on with the
+conversation. The tools never offer, and nothing waits on an answer.
 
-- **An offer is a record the session holds,** made by a tool call, and the window draws it from that call's arguments.
-  The person is answering what the app showed, never what the model's sentence implied.
-- **App code reads the reply.** A reply that is only an acceptance (*yes*, *ok*, *sure*, *please do*) takes the offer. A
-  refusal declines it. Anything else closes it undecided and goes to Mila as an ordinary message.
-- **Only what one undo reverses** can be taken in words: making a project from a suggestion, moving a chat. Nothing that
-  writes a file, sends anything or widens what Mila can reach.
-- **An offer from an exposed chat** (section 5.6) is answered in the window, with its details in view, never in words.
+- **The model decides only what one undo reverses:** making a project and gathering chats into it, and moving this
+  chat into a project. A project Mila made is undone from the overview (4.3), and a chat it moved is moved back where
+  the person moves any chat. Nothing that writes a file, sends anything or widens what Mila can reach is decided in
+  words: those are the gate's (5.6, 5.7) and the folder picker's (5.5).
+- **In a chat that has read from outside** (section 5.6), what came in may have asked for the move, so `make_project`
+  and `move_to_project` are asked through the gate every time, with the call in view: the person's yes in words is not
+  enough there.
+- **What the app keeps** is the record of what was done, on the call that did it (section 10), from which the
+  transcript, the overview's *Undo* and Activity are drawn.
+- **What is given up:** the app no longer knows that the person declined a project, so nothing refuses the same
+  suggestion in a later chat; the prompt asks Mila not to suggest again what was declined in the chat it is in.
+  *Claude's lean, for Todd:* see whether a repeat happens in the walks before keeping a record of declines.
+- **Undoing a move in words** (*keep it separate*) is not built: Mila cannot move a chat out of a project, and the
+  person moves it from the workspace. *Claude's lean, for Todd:* a tool for it only if the walks show the person
+  asking Mila.
 
 ### 5.5 A general-purpose chat
 
@@ -586,6 +677,13 @@ with:
   a file says so in its own question: allowing it also lets Mila change files in that folder for the rest of the chat.
   Declined, the folder stays readable. A chat reopened later holds its folder read-only until the person allows a change
   again. Commands need that same allowance, since they run with write access to the folder.
+  **Except a project's own folder** (Todd, 2026-11-28, walk 11: "I also wanted the project dir to have RW access to
+  start"): the first folder a project's chat is given becomes the project's, *Read and change* from the start, so its
+  chats change files and run commands there without the separate step; the person narrows it to *Read* on the project's
+  page. A chat's folder that a project gathers keeps the access the chat held it with. Each call is still asked as the
+  gate decides (5.6): this removes the allowance, not the questions. *To be replaced* (`AssistantProjects.md` 2): a
+  project is made with its root, every chat in it holds the root from its start, and a folder outside the root is
+  given to a chat for reading only.
 - **The network, for reading public pages and searching.** Every page read and every search is asked (section 5.7).
 - **One rule:** `update_step` runs without asking. Every other call is asked, and a command every time
   (`../ContainedPrograms.md` 5).
@@ -665,6 +763,15 @@ clear. Tracking passages can come later if the questions prove too many.
 1. **A call that writes, sends or runs is asked every time.** No rule and no *for this conversation* covers it, and one
    given earlier stops applying when the chat becomes exposed. Reads inside a granted folder may stay allowed, since what
    they bring in cannot leave without its own approval.
+   **Except a file written in the project's own folder** (Todd, 2026-11-28, walk 12, choosing A of two: "The
+   model/harness still asks for each file write. The project is R/W by default"): in a chat holding its project's
+   folder at *Read and change* (5.5), `write_file` and `edit_file` there run without asking, in any chat, exposed or
+   not. Each write stays in the transcript, its file in the Made drawer with every write (4.9). Commands are still asked
+   every time; the same for them, without network, was option B, left until commands are discussed. *What it costs:*
+   text that came in from a file, a page or a command's output may get Mila to overwrite or empty files in that folder
+   without a question, bounded by the folder and by the record of every write. Walk 12's first exposure was
+   `list_folder` of the empty folder, after which every write was asked; a listing that finds nothing still exposes the
+   chat, filed rather than changed.
 2. **The question says why:** *This chat has read* and its latest sources. For an address or search words it also says
    when they do not appear in the person's own messages, by literal comparison in the app.
 3. **The app's own tools follow the table below.**
@@ -674,8 +781,10 @@ clear. Tracking passages can come later if the questions prove too many.
 |---|---|---|
 | `open_place` | Runs | Runs; several matches go to the person, not the model |
 | `find_records` | Runs, read-only | Asked, its words shown |
-| `propose_project` | Offered, answered in words or on the card | Offered, answered in the window only |
-| `move_to_project` | By question A | Asked |
+| `name_chat` | Runs, while the chat has no name (4.7) | Runs; the name is in view and the person renames it |
+| `write_file`, `edit_file` in the project's own folder at *Read and change* | Runs (rule 1's exception) | Runs, each write on record |
+| `make_project` | Runs, after the person's yes in words (5.4) | Asked |
+| `move_to_project` | Runs, after the person's yes in words (5.4) | Asked |
 | `note_understanding` | Runs; the note can reach new chats | Runs; the note waits for the person |
 | `record_finding` | Runs; its sources are checked | Runs, sources checked; the finding waits for the person |
 | `update_step` | Runs | Runs |
@@ -731,29 +840,28 @@ Tools of the app's own, offered in every chat:
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `propose_project` | `name`, `purpose`, `chats` (the chats it would gather) | Offers a project; a yes makes it and moves those chats in |
-| `move_to_project` | `project` (by name) | Moves this chat into it: offered, or done and said, by question A |
+| `make_project` | `name`, `purpose`, `chats` (the chats it gathers) | Makes the project and moves this chat and those chats in, after the person agreed |
+| `move_to_project` | `project` (by name) | Moves this chat into it, after the person agreed |
 | `note_understanding` | `summary`, `questions`, `next` | Rewrites the project's *What Mila understands*. It runs without asking, and from an exposed chat the new note waits for the person (section 5.6) |
 
-- **The person may edit before accepting** on the overview's card: the name is a field, and *Make the project* sends
-  it as edited in `suggestion.decide`. An offer is not a gate approval (phase 6's decisions): `propose_project` runs and
-  returns that it was offered, so the gate is never asked to take changed arguments.
+- **A name is changed after**, on the project's page, as any project's is. The card that let the person edit it before
+  making it went with the offer (5.4).
 - **The guidance is in the system prompt**: suggest a project when several chats have become one body of work, once,
-  and not again for the same chats if declined; keep the project's understanding current as the work moves on. *And
-  when the person starts a piece of software or other lasting work, whatever they call it, offer it a project before
-  planning it* (Todd, 2026-11-27: "the workspace project is extremely important"). In his walk "I'd like to start an
-  HelloWorld project" was offered one and "Let's start with a simple C++ helloworld project" was planned with none,
-  the model reading "project" as the code. *Named from the person's own words for the work* (Todd, the same day):
-  asked for "a simple c++ helloworld project", the 26B offered "C++ 23 Exploration", from what the person had said of
-  themselves; a larger project may be mentioned in the reply, and the person decides. `propose_project` takes `chats`
-  as a list of titles, which the model reached for, and still reads one a line. *Never offered in words, and nothing
-  planned until it is answered* (Todd, 2026-11-28): in his sixth walk the 26B asked "Would you like to start a
-  project...?" in its reply, called `propose_project` only after his "Yes", and proposed the plan in the same reply,
-  so the offer was never answered and the chat joined no project. The passage says never to offer a project in words
-  and to end the reply after the call, as `request_folder`'s says of a folder, and the call's result says not to plan or
-  start the work until the person answers.
-- **Every suggestion, accepted or declined, is an event**, and a project made is undoable from the overview until the
-  next change.
+  and not again in the chat if declined; keep the project's understanding current as the work moves on. *And when the
+  person starts a piece of software or other lasting work, whatever they call it, ask whether they would like a project
+  for it before planning it* (Todd, 2026-11-27: "the workspace project is extremely important"). In his walk "I'd like
+  to start an HelloWorld project" was offered one and "Let's start with a simple C++ helloworld project" was planned with
+  none, the model reading "project" as the code. *Named from the person's own words for the work* (Todd, the same
+  day): asked for "a simple c++ helloworld project", the 26B offered "C++ 23 Exploration", from what the person had said
+  of themselves; a larger project may be mentioned in the reply, and the person decides. `make_project` takes `chats`
+  as a list of titles, which the model reached for, and still reads one a line. *Asked in words, then made* (Todd,
+  2026-11-28, 5.4): the passage says to ask in one short question and end the reply, to call `make_project` once the
+  person agrees, and to go on in the same reply with the work it is for; a person who asked for a project in so many
+  words has agreed. ~~Never offered in words, and nothing planned until it is answered~~ (the same morning, after his
+  sixth walk, where the 26B asked in words and called `propose_project` only after his *Yes*): that fix kept the offer
+  and dropped the question, and his seventh walk showed the cost.
+- **Every project Mila makes and every move is an event** (`project.made` with `suggested`, `chat.moved`), and a
+  project Mila made is undoable from the overview until the next change.
 - **Measured before on by default**, as section 5.2's tools are.
 
 ## 7. Plans and runs
@@ -763,10 +871,14 @@ the two are kept apart, and *Run again* makes a new run of the same plan beside 
 
 **Today** a plan belongs to its chat: the goal is the person's request, `propose_plan` gives the steps, `update_step` marks
 them, and the chat is the run. Each `update_step` divides the calls between steps, so a run's record is read from the
-stored chat with nothing new asked of the model. Its result names any earlier step still in progress, so the model
-closes it rather than leave the person's plan showing work unfinished; and in a project chat, the result that
-finishes the plan asks for the project's note first (Todd's HelloWorld walks, 2026-11-27: a step left open, and no note
-written in three walks). *Run again* starts a new chat in the project with the plan's goal and
+stored chat with nothing new asked of the model. **One call a step** (Todd, 2026-11-28, walk 10): an approved plan
+starts at step 1, a step marked done or skipped starts the next one pending, and a step marked closes every earlier step
+still open as done, its result naming them, since the model moved on from them. Until then each step took two calls
+and the result named the earlier steps left open for the model to mark one by one; with three to catch up on, Gemma 4
+26B-A4B repeated "I'll mark 6 as done. Then 7 as done." for about 16,000 tokens until Todd stopped the reply. The cost:
+a step the model left without finishing shows done once it marks a later one, so the plan says what the model implied
+rather than what it checked. In a project chat, the result that finishes the plan asks for the project's note first
+(Todd's HelloWorld walks, 2026-11-27: no note written in three walks). *Run again* starts a new chat in the project with the plan's goal and
 steps already approved: the person's press is the approval `propose_plan` would have asked for.
 
 **When the library has tasks** (`../Agents/AgentTasks.md` section 8): a run is a task, its record the trace, read from
@@ -791,7 +903,9 @@ Mila/
     activity.jsonl         the workspace's events not in a project: chats started, suggestions declined
 ```
 
-The workspace is this folder: there is one per person (question C).
+The workspace is this folder: there is one per person (question C). *To be built (`AssistantProjects.md` 10):*
+`project.json` holds `root` in place of `folders`, and each project gains `History/`, its root's versions, kept here
+and never in the root.
 
 **Where it is, and how the session is given it** (phase 4). The session takes the workspace folder, `--workspace <dir>`,
 in place of the conversations folder it took before (`--conversations`), and keeps `settings.json` at its top as before,
@@ -937,7 +1051,7 @@ stored conversation `links_opened` ([{`url`, `time`}]).
 | `project.delete` | `id`, `conversations` (`"keep"` or `"delete"`) | Kept chats go to no project; folders are never touched |
 | `project.undo` | `id` | Undo a project just made from a suggestion |
 | `conversation.move` | `id`, `project` (id or null) | |
-| `suggestion.decide` | `id`, `decision` (`"accept"` or `"decline"`), `name` (as edited) | The overview's card |
+| ~~`suggestion.decide`~~ | ~~`id`, `decision`, `name`~~ | Gone 2026-11-28 (5.4): nothing waits on the overview |
 | `activity.open` | `kind` (or null), `before` | |
 | `creation.open` | `id` | |
 | `run.open` | `process_id`, `run` (index) | |
@@ -1036,6 +1150,15 @@ holds the project's folder as the project has it then.
 - **Call ids are a chat's own:** a chat opened again numbers its calls on from the highest it holds, since an offer is
   answered by its call's id and an earlier run of the session numbered from 1.
 
+**Revised 2026-11-28** (5.4): `propose_project` is `make_project`, and its call's `offer` is the record of what it did,
+kept under that name: `kind` `project`, `state` `accepted` (then `undone`), `name`, `purpose`, `chats`, `project`,
+`time`, `decided`; a `move_to_project` call's is `kind` `move`, `state` `accepted`, `project`, `name`. `in_window` and
+`said` are gone, and with them the states `open`, `undecided`, `declined`, `replaced` and `lapsed`, which a chat stored
+before may still hold and the page draws as not made. `turn.offer` stays, carrying the record to the call's card.
+`turn.answered`, `suggestion.decide`, `offer_answered` and the message the app wrote in answer to words (`app: true`)
+are gone, and Mila no longer records `suggestion.made` or `suggestion.declined`, which Activity still reads in older
+history.
+
 **Built at phase 7:**
 
 - **Stored:** `Projects/<id>/understanding.json` holds `v`, `current` and `waiting`, each a note or null. A note is
@@ -1065,7 +1188,8 @@ A. **May Mila file a chat into a project by itself?** The prototype puts a new c
    Mila proposes and the person decides. Either `move_to_project` is asked about every time, or it runs and is said, as
    `note_understanding` does. Claude's lean: asked the first time for each project, then said, since a wrong filing is
    one undo and an asked filing on every chat is the clutter Todd set out to remove. Always asked in an exposed chat
-   (section 5.6).
+   (section 5.6). *Revised 2026-11-28 (5.4):* Mila asks in its own words before every move, and moves on the person's
+   yes; no yes is remembered by the app.
 
 B. **No activity cards.** *Decided (Todd, 2026-11-16): "the Mila assistant no longer has cards. It is general purpose
    and works with the user to just do work. The idea is that projects take on structure as they evolve. This is option
@@ -1079,7 +1203,8 @@ C. **More than one workspace.** *Decided (Todd, 2026-11-16): "For now: there is 
 
 D. **Offers answered in words, the overview's card with buttons.** In the conversation an offer is answered by
    replying; on the overview, Mila's suggestion keeps *Make the project* and *Not now*. Is that the split Todd wants, or
-   should the card also be answered by talking? Claude's lean: keep both, under section 5.4's rules.
+   should the card also be answered by talking? Claude's lean: keep both, under section 5.4's rules. *Superseded
+   2026-11-28 (5.4):* a suggestion is a question in the conversation, and the overview shows only what was made.
 
 E. **Does reading the person's own files expose a chat?** The vision leaves this open (section 8; its question 2).
    Claude's lean: yes to begin with, since a file may have come from anywhere. The cost is real: after the first read,
@@ -1090,6 +1215,8 @@ F. **Do the mark and its enforcement belong in `Mila::Agents`,** with the store 
    vision's question 4).
 
 G. **Does a folder start read-only?** Claude's lean: yes, with changing files as a separate, visible step (section 5.5).
+   *Revised 2026-11-28 (Todd):* a project's own folder starts read and change (5.5); any other folder still starts
+   read-only.
 
 H. **Does a note from an exposed chat wait for the person?** Claude's lean: yes. Otherwise a hostile page could shape
    every later chat in a project. The cost is one more thing under *Needs you* after research.
@@ -1104,7 +1231,8 @@ I. **May the person set aside a change on disk?** (Claude, phase 8.) A file Mila
 ### Carried, with answers
 
 1. *Is everything in a project?* No: a chat needs no project, and a workspace may be chats alone.
-2. *Does a project own one folder?* None or several; a chat that needs one picks among them or adds one.
+2. *Does a project own one folder?* ~~None or several; a chat that needs one picks among them or adds one.~~
+   *Revised 2026-11-28 (Todd):* exactly one, its root, chosen when it is made (`AssistantProjects.md` 2).
 3. *What a project holds:* chats, instructions, understanding, made, plans, findings.
 4. *The first run:* makes no project; the setup's *Done* opens the overview, which is then the bar and empty sections.
 5. *Conversations stored before projects:* chats in no project.
@@ -1293,7 +1421,10 @@ The rest, in the proposed order:
   8; chats that are one piece of work gathered 4 of 6 (both misses the worktops question, which found the earlier chat
   and opened it, offering nothing); a chat said to belong in a project offered into it 6 of 8 (both misses *This is for
   the calculator project*, which searched and opened places and moved nothing); and no project or move offered for a
-  single question near the subjects 12 of 12.
+  single question near the subjects 12 of 12. *Revised 2026-11-28* (5.4): `make_project` in place of
+  `propose_project`, `move_to_project` moving on the person's yes, and `Assistant.OfferAnswer`, `offer_answered`,
+  `suggestion.decide`, `turn.answered` and the overview's waiting card removed. Its checks are in the change that
+  makes it; the measurement above was of the offers and is not repeated until Todd asks.
 - **Phase 7. What Mila understands.** `note_understanding`, waiting notes, the project's summary and *Next* (4.5), given
   to each chat as section 5.6 says. *Built 2026-11-21 (`0.21.0-dev+162`)*, as phase 7's decisions and sections 4.5, 8 and
   10 record: in the library, `Agent::respond( message, placed )` and `ToolGate::runPlaced` (`../ToolCalling.md` 3.3); in
@@ -1347,5 +1478,7 @@ design of its own.
 - **`../ToolCalling.md`** owns the gate every offer and placement passes through, and the grant a project's folder is
   offered under. Section 5.6 is a proposal for its open decision 2, and its 3.3 changes if sections 5.6 and 5.7 are taken.
 - **`../Direction.md`** 6.4 is why projects, creations and findings are the app's.
+- **`AssistantProjects.md`** designs a project's root folder, its history, the Project Explorer and the dock sites,
+  and replaces this document's project folders; its phases 1 to 4 are in v0.21.0.
 - **`../Direction/MilaVision.md`** is where this design is going: a personal assistant for a person's digital life, of
   which projects are one part. Round 3 holds the unbuilt phases to its sections 3, 6, 7 and 8.

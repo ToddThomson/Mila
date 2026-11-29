@@ -79,6 +79,25 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( id.starts_with( "conversation-" ) );
     }
 
+    // A rename, Mila's or the person's, names the chat, so Mila is not offered to name it again (AssistantInterface.md 4.7).
+    TEST_F( ConversationStoreTest, ARenameNamesTheChat )
+    {
+        const ConversationStore store( folder_ );
+        const std::string id = store.newIdentifier();
+
+        nlohmann::json stored = conversation( id, "2026-11-28T10:00:00.000Z" );
+        stored[ "named" ] = false;
+        store.save( stored );
+
+        EXPECT_TRUE( store.rename( id, "Hello World in C++" ) );
+
+        const nlohmann::json renamed = store.load( id ).value();
+
+        EXPECT_EQ( renamed[ "title" ], "Hello World in C++" );
+        EXPECT_EQ( renamed[ "named" ], true );
+        EXPECT_FALSE( store.rename( store.newIdentifier(), "Nothing" ) );
+    }
+
     TEST_F( ConversationStoreTest, AnIdItDidNotGiveNamesNoConversation )
     {
         const ConversationStore store( folder_ );

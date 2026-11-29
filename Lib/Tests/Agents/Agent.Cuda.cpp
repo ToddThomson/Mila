@@ -597,7 +597,7 @@ namespace Mila::Tests::AI
         const Tool forecast{ "get_forecast", "Get the weather forecast for the next three days in a city.", kWeatherParameters,
             []( std::string_view, const ToolGrant&, std::stop_token ) { return std::string( "Rain on Thursday." ); } };
 
-        const std::string message = "What is the weather in Paris right now?";
+        const std::string message = "Tell me in one sentence that you are checking, then look up the weather in Paris right now.";
         const dim_t first_prompt = static_cast<dim_t>( agent.model().tokenizer().encode( agent.prompt( message ).text ).size() );
 
         ReuseLog reuse;

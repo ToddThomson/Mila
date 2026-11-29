@@ -256,7 +256,10 @@ container. **Tentatively (Todd, 2026-11-26), Mila begins to harness more than on
 9.1): it shows what it has to work with on the computer, puts a second model to work in the background where the
 machine has room, and asks a frontier model over the network only when the person asks it to, each send shown and
 approved. The grant's checks hold on Windows and on a Mac, each tested on both (*Mila on Apple Silicon*, Todd,
-2026-11-15); on Linux a tool runs only once its checks are tested there.
+2026-11-15); on Linux a tool runs only once its checks are tested there. **A project becomes one folder with its
+history** (Todd, 2026-11-28, `AssistantProjects.md`): everything its work makes lives under the project's root, every
+change there is recorded and can be restored, whoever made it, and the person sees the root's tree in a view docked
+at the window's left or right, arranging it with Mila.
 
 **Success criteria:** on Windows, Mila Assistant runs every model this release publishes that calls tools through a
 task that reads files in the chosen folder, edits one, and reads a web page, each call allowed or asked by the
@@ -277,7 +280,11 @@ turn; and on Windows 11 26H2, on macOS 15 or later and on Linux, with commands o
 command in the chosen folder, asked first, and a test per kind of access the container refuses -- a file outside, a
 name inside for a file outside, a file also in a denied folder, a write to a read-only folder, the network with none
 granted, a private address with it granted, the person's screen -- shows it refused beside the same access inside
-allowed, on both (`ContainedPrograms.md` decision 12, Todd, 2026-11-17); and, tentatively (`MilaVision.md` 9.1),
+allowed, on both (`ContainedPrograms.md` decision 12, Todd, 2026-11-17); and on Windows, macOS and Linux, a Mila
+Assistant project has one root folder, every change Mila or the person makes in it is recorded, and any one of them
+is restored from the project's history or by asking Mila, with nothing of Mila's written into the root and a `.git`
+there untouched, and the root's whole tree is shown in a Project Explorer that the person docks at the window's left
+or right beside the sidebar (`AssistantProjects.md`, Todd, 2026-11-28); and, tentatively (`MilaVision.md` 9.1),
 on Windows, macOS and Linux, Settings shows each device, each model that runs there and what it is measured to do; a
 second model resident beside the agent does Mila Assistant's background work where the machine has room, with what it
 costs the agent measured; and a frontier model is asked only on the person's explicit request, off by default, each

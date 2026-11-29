@@ -5,7 +5,7 @@
 
 import { describeCreation, findModel as findFixture, mockLicense, models as fixtureModels, seedConversations, seedMade, seedProjects, onboardingModel, summarizeConversation, titleFor } from './fixtures.js';
 import { findScenario } from './scenarios.js';
-import { readOfferAnswer, pendingOffer, callWithOffer } from './offers.js';
+import { callWithOffer } from './offers.js';
 
 const streamId = 'stream-1';
 const mockFolder = 'C:\\Users\\you\\Projects\\calc';
@@ -549,10 +549,6 @@ export function createMockSession( options )
             return;
         }
 
-        // An answer to Mila's offer is read by app code, which does what it says; Mila then replies, told what was done
-        // by the app's own call (AssistantInterface.md 5.4).
-        const answered = answerOffer( request.text );
-
         if ( session.conversationId === null )
         {
             const identifier = 'conversation-' + session.nextConversationNumber;
@@ -577,7 +573,7 @@ export function createMockSession( options )
             turnId,
             request,
             attachments: sent,
-            steps: answered === null ? scenario.createReply( request, context ) : answeredReply( answered, session.nextTurnNumber ),
+            steps: scenario.createReply( request, context ),
             next: 0,
             waiting: null,
             thought: '',
@@ -845,20 +841,19 @@ export function createMockSession( options )
         if ( message.type === 'turn.tool_result' )
             recordToolResult( message );
 
-        // Kept with the call, as the session keeps it, so the chat and the overview read the offer from it (6).
+        // Done as the call runs, on the person's yes in words, and kept with the call, as the session keeps it, so the chat
+        // and the overview read it from there (5.4, 6).
         if ( message.type === 'turn.offer' )
         {
+            if ( message.offer.kind === 'move' )
+                moveOne( session.conversationId, message.offer.project, { who: 'mila' } );
+            else
+                message.offer = { ...message.offer, project: makeOffered( message.offer, session.conversationId, message.call_id ) };
+
             const call = reply.toolCalls.find( ( candidate ) => candidate.call_id === message.call_id );
 
             if ( call !== undefined )
                 call.offer = { ...message.offer };
-
-            // A move done and said is done as the call runs.
-            if ( message.offer.kind === 'move' && message.offer.state === 'accepted' )
-                moveOne( session.conversationId, message.offer.project, { who: 'mila' } );
-            else
-                recordEvent( { kind: 'suggestion.made', who: 'mila', conversation: session.conversationId, name: message.offer.name,
-                    ...( message.offer.kind === 'move' ? { project: message.offer.project } : {} ) } );
         }
 
         // Kept with the call, as the session keeps it, so a chat opened again says where Mila went (5.2).
@@ -976,191 +971,28 @@ export function createMockSession( options )
         emitActivity();
     }
 
-    // ---- Offers (AssistantInterface.md 5.4 and 6) ---------------------------------------------
+    // ---- Projects Mila makes (AssistantInterface.md 5.4 and 6) -------------------------------
 
-    /** The open chat's messages, as stored, or as they stand when it is not stored yet. */
-    function openMessages()
+    /** As the session's make_project: the project made and the chats it gathers moved in. @return Its id. */
+    function makeOffered( offer, conversationId, callId )
     {
-        const stored = session.conversationId === null ? undefined : conversations.get( session.conversationId );
-
-        return stored === undefined ? session.history : stored.messages;
-    }
-
-    /** As the session's answerOffer: a bare answer takes, declines or undoes; what was done, or null for no answer. */
-    function answerOffer( text )
-    {
-        if ( session.conversationId === null )
-            return null;
-
-        const call = pendingOffer( session.history );
-
-        if ( call === null )
-            return null;
-
-        const offer = call.offer;
-        const answer = readOfferAnswer( text );
-        const open = offer.state === 'open';
-        const wordsCount = open && offer.in_window !== true;
-        let line = null;
-
-        if ( wordsCount && answer === 'accept' )
-            line = takeOffer( offer, session.conversationId, call.call_id, offer.name );
-        else if ( wordsCount && answer === 'decline' )
-            line = declineOffer( offer, session.conversationId );
-        else if ( !open && ( answer === 'keep_separate' || answer === 'decline' ) )
-            line = keepSeparate( offer, session.conversationId );
-
-        if ( line === null )
-        {
-            if ( open )
-                offer.state = 'undecided';
-
-            return null;
-        }
-
-        const stored = conversations.get( session.conversationId );
-
-        if ( stored !== undefined )
-            stored.messages = session.history.slice();
-
-        emitWorkspace();
-
-        return line;
-    }
-
-    /** Mila's reply to an answer: the app's offer_answered call placed first, with what was done, then a scripted reply. */
-    function answeredReply( line, turnNumber )
-    {
-        const callId = 'call-answered-' + turnNumber;
-        const said = 'Done. ' + line + ' What would you like to do next?';
-
-        return [
-            { delay: 100, message: { type: 'turn.begin' } },
-            { delay: 0, message: { type: 'turn.tool_call', round: 1, call_id: callId, name: 'offer_answered', summary: 'What your answer did', arguments: '{}' } },
-            { delay: 50, message: { type: 'turn.tool_result', call_id: callId, result: 'The user answered your suggestion, and the app did what they chose: ' + line, is_error: false } },
-            { delay: 100, message: { type: 'turn.text', round: 1, channel: 'answer', text: said } },
-            { delay: 0, message: { type: 'turn.round_end', round: 1, prefill_ms: 80, tokens_per_second: 40, tokens: 16, thought_tokens: 0, finish: 'stop' } },
-            { delay: 0, message: { type: 'turn.end', finish: 'stop', answer: said } }
-        ];
-    }
-
-    function takeOffer( offer, conversationId, callId, name )
-    {
-        offer.decided = new Date( options.now() ).toISOString();
-
-        if ( offer.kind === 'move' )
-        {
-            if ( !projects.has( offer.project ) )
-            {
-                offer.state = 'lapsed';
-
-                return 'The project ' + name + ' is no longer there, so this chat stays where it is.';
-            }
-
-            moveOne( conversationId, offer.project, { suggested: 'move' } );
-            offer.state = 'accepted';
-
-            return 'Moved this chat into ' + projects.get( offer.project ).name + '.';
-        }
-
         const stamp = new Date( options.now() ).toISOString();
         const identifier = 'project-mock-' + nextProjectNumber;
         nextProjectNumber = nextProjectNumber + 1;
 
-        projects.set( identifier, { v: 1, id: identifier, name, purpose: offer.purpose ?? '', instructions: '', folders: [], created: stamp,
-            updated: stamp, suggested: { conversation_id: conversationId, call_id: callId } } );
-        recordEvent( { kind: 'project.made', project: identifier, name, suggested: true, conversation: conversationId } );
-
-        let moved = 0;
-        let askingMoved = false;
+        projects.set( identifier, { v: 1, id: identifier, name: offer.name, purpose: offer.purpose ?? '', instructions: '', folders: [],
+            created: stamp, updated: stamp, suggested: { conversation_id: conversationId, call_id: callId } } );
+        recordEvent( { kind: 'project.made', project: identifier, name: offer.name, suggested: true, conversation: conversationId } );
 
         for ( const chat of offer.chats ?? [] )
         {
             const conversation = conversations.get( chat.id );
 
-            if ( conversation === undefined || typeof conversation.project === 'string' )
-                continue;
-
-            moveOne( chat.id, identifier, { suggested: 'project' } );
-            moved = moved + 1;
-            askingMoved = askingMoved || chat.id === conversationId;
+            if ( chat.id === conversationId || ( conversation !== undefined && typeof conversation.project !== 'string' ) )
+                moveOne( chat.id, identifier, { suggested: 'project' } );
         }
 
-        offer.state = 'accepted';
-        offer.project = identifier;
-        offer.name = name;
-
-        const others = moved - ( askingMoved ? 1 : 0 );
-
-        if ( !askingMoved )
-            return 'Made the project ' + name + ' and moved ' + moved + ( moved === 1 ? ' chat' : ' chats' ) + ' into it.';
-
-        return others === 0 ? 'Made the project ' + name + ' and moved this chat into it.'
-            : 'Made the project ' + name + ' and moved this chat and ' + others + ( others === 1 ? ' other' : ' others' ) + ' into it.';
-    }
-
-    function declineOffer( offer, conversationId )
-    {
-        offer.state = 'declined';
-        offer.decided = new Date( options.now() ).toISOString();
-        recordEvent( { kind: 'suggestion.declined', conversation: conversationId, name: offer.name,
-            ...( offer.kind === 'move' ? { project: offer.project } : {} ) } );
-
-        return offer.kind === 'move' ? 'Kept this chat out of ' + offer.name + '.' : 'Did not make the project ' + offer.name + '.';
-    }
-
-    function keepSeparate( offer, conversationId )
-    {
-        moveOne( conversationId, null );
-        offer.state = 'undone';
-        offer.decided = new Date( options.now() ).toISOString();
-
-        return 'Kept this chat separate from ' + offer.name + '.';
-    }
-
-    /** `suggestion.decide`: a project offer answered on a card, with the name as the person left it. */
-    function decideSuggestion( request )
-    {
-        const isOpen = request.conversation_id === session.conversationId;
-        const conversation = conversations.get( request.conversation_id );
-        const messages = isOpen ? openMessages() : conversation === undefined ? [] : conversation.messages;
-        const call = callWithOffer( messages, request.call_id );
-        const offer = call === null ? null : call.offer;
-        const undecided = offer !== null && ( offer.state === 'open' || offer.state === 'undecided' );
-
-        if ( offer === null || offer.kind !== 'project' || !undecided )
-        {
-            emitError( 'That suggestion has already been answered.', null );
-            emitConversations();
-
-            return;
-        }
-
-        if ( request.decision === 'accept' )
-        {
-            const edited = typeof request.name === 'string' ? request.name.trim() : '';
-
-            takeOffer( offer, request.conversation_id, request.call_id, edited.length > 0 ? edited : offer.name );
-        }
-        else if ( request.decision === 'decline' )
-        {
-            declineOffer( offer, request.conversation_id );
-        }
-        else
-        {
-            return;
-        }
-
-        // The session's history and the stored chat hold the same call when the chat is open.
-        if ( isOpen )
-        {
-            const held = callWithOffer( session.history, request.call_id );
-
-            if ( held !== null && held !== call )
-                held.offer = { ...offer };
-        }
-
-        emitWorkspace();
+        return identifier;
     }
 
     /** `project.undo`: a project made from a suggestion goes while nothing has changed it; its chats return to none. */
@@ -2061,9 +1893,6 @@ export function createMockSession( options )
 
             case 'project.update':
                 return updateProject( request );
-
-            case 'suggestion.decide':
-                return decideSuggestion( request );
 
             case 'project.undo':
                 return undoProject( request );

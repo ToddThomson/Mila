@@ -131,6 +131,7 @@ namespace Mila::Assistant
         }
 
         ( *conversation )[ "title" ] = title;
+        ( *conversation )[ "named" ] = true;
         save( *conversation );
 
         return true;

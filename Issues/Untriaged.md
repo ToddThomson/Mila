@@ -10,6 +10,48 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## Listing an empty folder marks a chat as having read from outside
+
+`Apps/Assistant/Session` and `Lib/Src/Agents` (`FileTools`' `list_folder`, whose every result exposes) @ 0.21.0-dev+169
+
+Found 2026-11-28 in Todd's twelfth walk: Mila's first call in the new project's empty folder was `list_folder`, which returned "(empty)" and exposed the chat, so every command after it was asked each time. Nothing came in; a result that names no file carries nothing that could direct Mila.
+
+## A coding chat asks before every file write and command once it has run one command
+
+`Specifications/Apps/AssistantInterface.md` 5.6 rule 1 and `Apps/Assistant/Session` (`askAboutCall`) @ 0.21.0-dev+170
+
+Found 2026-11-28 in Todd's tenth walk: 17 questions in one HelloWorld reply, 11 of them commands. A command's output exposes the chat, and from then on every write and command is asked each time, with no *for this conversation*; a folder given by `request_folder` also starts read-only, and the project keeps it so. Todd: "It seems silly for the project dir file creation and editing to always ask to write"; the rule is to be discussed. In the same change the project's own folder starts read and change and its file writes run unasked (`AssistantInterface.md` 5.5 and 5.6 rule 1's exception, Todd's choice of A); commands are still asked every time. Open: option B, commands without network in that folder unasked too.
+
+## A project in the sidebar is a row, not a container, and nothing marks the project of the open chat
+
+`Specifications/Apps/AssistantInterface.md` 4.1 and `Apps/Assistant/Ui/views/sidebar.js` @ 0.21.0-dev+170
+
+Found 2026-11-28 in Todd's eleventh walk: no tree of what a project holds, as an IDE's explorer shows; *Projects* and *Recent chats* cannot be shown and hidden; and a project is marked only on its own page, not while one of its chats is open. Claude's proposal, not decided: each project expands to its recent chats (five, then *All N chats*), the open chat's project expanded and marked; each heading with an up and down button, kept as the fold is; *Show all* ending each list; *Recent chats* listing only chats in no project.
+
+## Mila names a project "Hello World Project", and its chat the same as the project
+
+`Apps/Assistant/Prompts/general.json` (the `make_project` and `name_chat` passages) @ 0.21.0-dev+170
+
+Found 2026-11-28 in Todd's eleventh walk ("a project that is called "XXX project" is a bit redundant"), after he called the work a project; the setup's chat was named "Hello World Project" too, as its first message after the setup names it (`AssistantOnboarding.md` 4.4). Also in the replays: Mila closes the project question with a second "Would you like it?", and missed `name_chat` in 2 of 9 chats.
+
+## A reply whose thinking repeats the same lines runs until it is stopped
+
+`Lib/Src/Agents` (the round's generation, which has no guard on a loop) @ 0.21.0-dev+169
+
+Found 2026-11-28 in Todd's tenth walk (Gemma 4 26B-A4B Q4_0, `Data\TestUser`'s `conversation-20261128210432-cc6727`): after building, running and committing steps 6 to 8 of an approved plan without marking them, the 33rd round's thinking repeated "I'll mark 6 as done. Then 7 as done. Then 8 as done." for about 16,000 tokens (31,067 in the reply, 71,397 characters of thought) until Todd pressed Esc. Nothing ends a round that only repeats itself. What set this one off is gone in the same change (`update_step` is one call a step, `AssistantInterface.md` 7); the missing guard is not. Nor is one on calls: a replay the same day, with a plan left two steps in progress by a defect fixed in the same change, made 863 calls in 873 rounds (the same `write_file` of `.git/COMMIT_EDITMSG` and `git commit --amend` over and over, then `write_file` with a path of two backticks) until compaction at 67,625 tokens (`D:\Claude\helloworld\walk11.log`).
+
+## Mila's file tools write inside a folder's .git
+
+`Lib/Src/Agents` (`FileTools`, which refuses nothing under `.git`) @ 0.21.0-dev+169
+
+Found 2026-11-28 in a replay of Todd's eleventh walk (`D:\Claude\helloworld\walk11.log`): Gemma 4 26B-A4B wrote `.git/COMMIT_EDITMSG` with `write_file`, then ran `git commit --amend`, again and again. A repository's own files are git's to change; a write there can break the repository or rewrite its history unseen.
+
+## A C++ modules project fails to configure, and Mila marks the failed step done and skips the rest
+
+`Apps/Assistant/Prompts/general.json` (the commands passage) and `Apps/Assistant/Session` (`ProgramSetup`, the tools a command finds) @ 0.21.0-dev+169
+
+Found 2026-11-28 replaying Todd's eighth walk on Gemma 4 26B-A4B Q4_0 (`D:\Claude\helloworld\walk8.log`): asked for "a simple c++23 module based project", Mila wrote a `CMakeLists.txt` with `FILE_SET CXX_MODULES` and ran `cmake -S . -B build`, which chose NMake Makefiles and failed: "modules are not supported by this generator ... supported only by Ninja" (exit code 1). Mila then marked the configure step **done**, though the prompt says never to mark a failed step done, skipped build, run and commit, and asked whether Ninja is installed. Nothing tells it which generators the computer has (VS 2026 ships Ninja) or to try another before giving up. Its `hello_module.cppm` would not have compiled either (`public:` at namespace scope, `import <iostream>;` in the global module fragment).
+
 ## Mila Assistant's package can carry a session older than its page, and nothing says so
 
 `Apps/Assistant/Window/package.json` (`prebuild:windows`, which checks only that the session exists) @ 0.21.0-dev+167

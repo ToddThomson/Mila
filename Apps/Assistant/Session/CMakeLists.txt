@@ -40,7 +40,6 @@ PUBLIC
         "Src/Tools/Assistant.Places.ixx"
         "Src/Tools/Assistant.RecordSearch.ixx"
         "Src/Tools/Assistant.Offers.ixx"
-        "Src/Tools/Assistant.OfferAnswer.ixx"
         "Src/Tools/Assistant.Understanding.ixx"
         "Src/Settings/Assistant.SearchKeyFile.ixx"
         "Src/Tools/Assistant.WebSearch.ixx"
@@ -60,7 +59,6 @@ target_sources( mila-session PRIVATE
     "Src/Tools/Implementation/Places.cpp"
     "Src/Tools/Implementation/RecordSearch.cpp"
     "Src/Tools/Implementation/Offers.cpp"
-    "Src/Tools/Implementation/OfferAnswer.cpp"
     "Src/Tools/Implementation/Understanding.cpp"
 )
 

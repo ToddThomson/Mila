@@ -66,9 +66,6 @@ export function createTranscriptView( scroller, container, actions )
         if ( action === 'choose-folder' )
             actions.chooseFolder( target.dataset.turn, target.dataset.call );
 
-        if ( action === 'offer-decide' )
-            actions.decideSuggestion( actions.getState().conversationId, target.dataset.call, target.dataset.decision );
-
         if ( action === 'offer-open-project' )
             actions.openProject( target.dataset.project );
 
@@ -708,22 +705,21 @@ function updatePlan( built, block )
     built.plan.append( list );
 }
 
-/** A move Mila offered or made (6), as it stands. */
+/** A move Mila made (5.4, 6), as it stands; one a chat stored before 2026-11-28 left unanswered was never made. */
 function moveLine( offer )
 {
     switch ( offer.state )
     {
         case 'accepted': return 'Moved this chat into ' + offer.name;
-        case 'declined': return 'Kept this chat out of ' + offer.name;
         case 'undone': return 'Kept this chat separate from ' + offer.name;
-        default: return 'Suggests moving this chat into ' + offer.name;
+        default: return 'Did not move this chat into ' + offer.name;
     }
 }
 
 /**
- * What Mila offered by this call (5.4, 6), as the session keeps it: the project and the chats it would gather, or the
- * project it would move this chat into, and how it was answered. Only an offer made in a chat that has read from outside
- * carries buttons, since words do not answer it there.
+ * What Mila did by this call (5.4, 6), as the session keeps it: the project it made and the chats it gathered, or the
+ * project it moved this chat into, and whether that was undone. A chat stored before 2026-11-28 may hold an offer never
+ * taken, drawn as not made.
  */
 function updateOffer( built, block )
 {
@@ -752,10 +748,10 @@ function updateOffer( built, block )
     if ( typeof offer.purpose === 'string' && offer.purpose.length > 0 )
         built.offer.append( element( 'div', 'offer-text', offer.purpose ) );
 
-    // The chat that made the offer is the first it gathers.
+    // The chat that made the project is the first it gathers.
     const here = Array.isArray( offer.chats ) && offer.chats.length > 0 ? offer.chats[ 0 ].id : null;
 
-    built.offer.append( element( 'div', 'offer-text', gatheredLine( offer, here ) ) );
+    built.offer.append( element( 'div', 'offer-text', gatheredLine( offer, here ).replace( /^Gathers/, 'Gathered' ) ) );
 
     if ( offer.state === 'accepted' && typeof offer.project === 'string' )
     {
@@ -763,26 +759,9 @@ function updateOffer( built, block )
         open.dataset.project = offer.project;
         built.offer.append( open );
     }
-
-    if ( offer.state === 'declined' )
-        built.offer.append( element( 'div', 'offer-state', 'Not made' ) );
-
-    if ( offer.state === 'undone' )
-        built.offer.append( element( 'div', 'offer-state', 'Undone' ) );
-
-    if ( offer.in_window === true && ( offer.state === 'open' || offer.state === 'undecided' ) )
+    else
     {
-        const choices = element( 'div', 'offer-choices' );
-
-        for ( const [ label, decision, style ] of [ [ 'Make the project', 'accept', 'chip-button' ], [ 'Not now', 'decline', 'chip-button quiet' ] ] )
-        {
-            const choice = button( style, label, 'offer-decide' );
-            choice.dataset.call = block.callId;
-            choice.dataset.decision = decision;
-            choices.append( choice );
-        }
-
-        built.offer.append( choices );
+        built.offer.append( element( 'div', 'offer-state', offer.state === 'undone' ? 'Undone' : 'Not made' ) );
     }
 }
 
