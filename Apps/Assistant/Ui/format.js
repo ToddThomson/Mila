@@ -229,11 +229,66 @@ export function readableJson( text )
 }
 
 /**
+ * *Mila named this chat "…"* once name_chat has named it, so the name reads as Mila's (Todd's walk 15, 2026-11-29); null
+ * for any other call, or one that named nothing.
+ */
+export function namedLine( block )
+{
+    if ( block.name !== 'name_chat' || typeof block.result !== 'string' || block.isError )
+        return null;
+
+    try
+    {
+        const title = JSON.parse( block.arguments ).title;
+
+        return typeof title === 'string' && block.result.startsWith( 'Named this chat' ) ? 'Mila named this chat “' + title + '”' : null;
+    }
+    catch
+    {
+        return null;
+    }
+}
+
+/**
+ * A call's arguments as the person reads them: each by its name, a text as written, its lines below the name, and
+ * any other value as JSON (Todd's walk, 2026-11-29: a plan's steps showed "\n2", "\n3"). Arguments that are not an
+ * object read as JSON does.
+ */
+export function readableArguments( text )
+{
+    let parsed;
+
+    try
+    {
+        parsed = JSON.parse( text ?? '' );
+    }
+    catch
+    {
+        return readableJson( text );
+    }
+
+    if ( parsed === null || typeof parsed !== 'object' || Array.isArray( parsed ) )
+        return readableJson( text );
+
+    return Object.entries( parsed ).map( ( [ name, value ] ) =>
+    {
+        if ( typeof value !== 'string' )
+            return name + ': ' + JSON.stringify( value, null, 2 );
+
+        return value.includes( '\n' ) ? name + ':\n' + value.replace( /^/gm, '  ' ) : name + ': ' + value;
+    } ).join( '\n' );
+}
+
+/**
  * What the empty Mila bar says (AssistantInterface.md 5.1): in a chat it is the reply box; elsewhere it takes
  * anything, and the person's chats are a click away.
  */
-export function barPrompt( place, projectName, askingForProject = false )
+export function barPrompt( place, projectName, askingForProject = false, ended = false )
 {
+    // An ended chat takes no reply; what is written there starts a new chat (AssistantProjects.md 7.1).
+    if ( place === 'chat' && ended )
+        return 'Start a new chat';
+
     if ( place === 'chat' )
         return 'Reply to Mila';
 
@@ -410,6 +465,7 @@ export function projectEventText( recorded, to, from )
         case 'project.folder_added': return 'Gave ' + project + ' the folder ' + folder + ( recorded.access === 'read_write' ? ', to read and change' : ', to read' );
         case 'project.folder_access': return ( recorded.access === 'read_write' ? 'Let ' + project + ' change files in ' : 'Kept ' + project + ' to reading ' ) + folder;
         case 'project.folder_removed': return 'Took the folder ' + folder + ' from ' + project;
+        case 'project.folder_changed': return 'Gave ' + project + ' the folder ' + folder + ', in place of the one Mila made';
         case 'project.deleted': return 'Deleted a project';
         case 'chat.moved': return movedText( recorded, to, from );
         case 'suggestion.made': return to !== null ? 'Suggested moving a chat into ' + to : 'Suggested a project: ' + ( recorded.name ?? '' );
@@ -630,7 +686,8 @@ const toolWords = {
     search_text: 'Searching inside files',
     write_file: 'Writing files',
     edit_file: 'Editing files',
-    propose_plan: 'Proposing plans'
+    propose_plan: 'Proposing plans',
+    run_command: 'Commands without the internet, in the project\'s folder'
 };
 
 /** A tool allowed for a chat, as the person reads it. */

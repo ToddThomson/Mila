@@ -173,13 +173,19 @@ and system variables -- whatever a person keeps there, a token included. The lis
 - `LOCALAPPDATA`, the person's own. MXC refuses to start without it, and puts it, `TEMP` and `TMP` in the run's own
   AppContainer profile beneath it, which Windows makes only under the person's own and removes after the run.
   Pointing it into the project, as first built, left the temporary folder missing (`MxcConformance.md` 7.1).
-- `USERPROFILE` and `HOME` as `.mila\Home`, and `APPDATA` as `.mila\Roaming`, in the project: the tools' settings
-  and caches stay in the project, never in the person's profile.
+- `USERPROFILE` and `HOME` as `Home`, and `APPDATA` as `Roaming`, in the **run's home**: a folder the application
+  gives (`ProgramFolders::home`), outside every granted folder, written by the run and reached by no file tool. The
+  tools' settings and caches stay out of the person's profile and out of the person's folders. A run given no home is
+  refused. Until 2026-11-29 the home was the first folder granted to write's `.mila`; it moved so that a project's
+  `.mila` can be closed to every command, which is what lets it hold the project's history (`Apps/AssistantProjects.md`
+  3.5, Todd: "let's move commands out of .mila"), and so a project under a sync client does not carry the tools'
+  caches. The home is watched for second names as a granted folder is (4.3), since a package manager's store there
+  links its files into the project.
 - `SystemDrive`, `ProgramFiles`, `ProgramFiles(x86)`, `CommonProgramFiles`, `ProgramData`, `ALLUSERSPROFILE`:
   names of the system's folders, which tools read to find their own; naming one grants nothing.
 - Then the application's own variables (`ProgramFolders`, 4.6), refused at the grant when one is a name above.
 
-The project is the first folder granted to write; a grant with none refuses to run a program. Measured: with
+A grant with no folder refuses to run a program, and the start folder lies in one of them. Measured: with
 these and Mila Assistant's variables, `git status` and `git commit`, a CMake + Ninja + `cl` build, `npm run build`
 and `dotnet build` finish (`MxcConformance.md` 7.1).
 
@@ -264,7 +270,7 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   folders and whether the network. A command that needs the network is asked as one, as Codex asks before a command
   that needs it (decision 11).
 - The command runs under Windows PowerShell 5.1, present on every Windows 11 (decision 4), given whole as
-  a script the tool writes through its grant to `.mila\command.ps1` and runs with `-File`, so no quoting of the
+  a script the tool writes to `command.ps1` in the run's home (4.7) and runs with `-File`, so no quoting of the
   model's text changes the command line and errors come back as text, with execution policy bypassed for that
   process alone so `npm.ps1` runs. `cmd`'s `dir` is refused in a granted folder (phase 1), so the prompt names
   PowerShell's own commands.
@@ -280,12 +286,14 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   for `INCLUDE`, `LIB`, `LIBPATH`, the folders they name and the folders under Visual Studio and the Windows SDK it adds
   to `PATH`; `NODE_OPTIONS=--preserve-symlinks --preserve-symlinks-main`, since Node resolves a script's real path
   from the drive's root and the container refuses that root; `_CL_=/Z7`, so a project asking for `/Zi`, whose
-  separate PDB process cannot be reached, embeds its debug information instead; .NET's home in the project
+  separate PDB process cannot be reached, embeds its debug information instead; .NET's home in the run's home
   (`DOTNET_CLI_HOME`), its first-run work and telemetry off, and its Git query off
   (`EnableSourceControlManagerQueries=false`), since that query reads the person's own `.gitconfig` and is refused.
   None of it is the model's to know: each was measured (`MxcConformance.md` 7.1) and is set by variable. The
-  person's Git name and email, and nothing else of their Git settings, go in the project's `.mila\Home\.gitconfig`,
-  and `.mila\.gitignore` keeps the tools' home and the script out of the project's history.
+  person's Git name and email, and nothing else of their Git settings, go in the run's `Home\.gitconfig`.
+- **The run's home** is the workspace's `Commands\<id>` (`Commands/<id>` on macOS, `commands/<id>` on Linux): one per
+  project, so its chats share their tools' caches, and one per chat in no project. It is removed with its project or
+  chat.
 - The result the model reads: the exit code, the output as cut, and any files withheld (4.3).
 - **What the model is told** (2026-11-26, after Todd's walk, where a plan wrote a `Makefile` for `g++` and said it
   could not build): while `run_command` is offered, which build tools a command can use here -- those of the program
@@ -516,10 +524,11 @@ command has no network, which is a gap against Windows to close in v0.21.0, not 
 ### 11.5 The environment, the shell and the program folders
 
 - Seatbelt starts from an empty environment. Mila writes it as 4.7 does: `PATH` of `/usr/bin:/bin:/usr/sbin:/sbin`
-  and the program folders; `HOME` as `.mila/Home` in the project; a temporary folder in the project or MXC's own, to be
-  measured as `TEMP` was on Windows (`MxcConformance.md` 7.1).
-- The shell is `/bin/zsh`, present on every supported macOS, given the command as a script the tool writes through
-  its grant to `.mila/command.sh`, as PowerShell is given `.mila\command.ps1`.
+  and the program folders; `HOME` as `Home` in the run's home (4.7); a temporary folder in the run's home or MXC's
+  own, to be measured as `TEMP` was on Windows (`MxcConformance.md` 7.1).
+- The shell is `/bin/zsh`, present on every supported macOS, given the command as a script the tool writes to
+  `command.sh` in the run's home, as PowerShell is given `command.ps1`.
+- **Linux** (bubblewrap, decision 16) gives a run the same home, outside the person's folders.
 - `Assistant.ProgramSetup` gains macOS's candidate: Git, CMake, Ninja, Node and .NET where the person's `PATH` finds
   them (Homebrew's prefix included), and Xcode's tools through MXC's developer-directory grant.
 

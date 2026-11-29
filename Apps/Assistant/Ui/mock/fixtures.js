@@ -457,13 +457,13 @@ export function seedProjects( now )
 
     const projects = [
         { v: 1, id: 'project-mock-calculator', name: 'Calculator app', purpose: 'A small calculator with a parser and its tests.',
-            instructions: '', folders: [ { path: 'C:\\Users\\you\\Projects\\calc', access: 'read_write' } ],
+            instructions: '', root: { path: 'C:\\Users\\you\\Projects\\calc', access: 'read_write' },
             created: at( 9 * dayMilliseconds ), updated: at( 6 * hourMilliseconds ) },
         { v: 1, id: 'project-mock-kyoto', name: 'Kyoto in November', purpose: 'Three days in Kyoto for the autumn leaves.',
-            instructions: '', folders: [], created: at( 4 * dayMilliseconds ), updated: at( 3 * dayMilliseconds ) },
+            instructions: '', root: { path: 'C:\\Users\\you\\Documents\\Mila\\Kyoto in November', access: 'read_write', made: true },
+            created: at( 4 * dayMilliseconds ), updated: at( 3 * dayMilliseconds ) },
         { v: 1, id: 'project-mock-llms', name: 'Local LLMs on 16 GB', purpose: '',
-            instructions: '', folders: [ { path: 'C:\\Users\\you\\Notes\\llms', access: 'read' },
-                { path: 'C:\\Users\\you\\Projects\\bench', access: 'read' } ],
+            instructions: '', root: { path: 'C:\\Users\\you\\Notes\\llms', access: 'read' },
             created: at( 12 * dayMilliseconds ), updated: at( 12 * dayMilliseconds ) }
     ];
 
@@ -508,21 +508,4 @@ export function splitIntoTokens( text )
     const pieces = text.match( /\s*[\p{L}\p{N}]{1,5}|\s*[^\s\p{L}\p{N}]|\s+/gu );
 
     return pieces === null ? [] : pieces;
-}
-
-/**
- * The title a new conversation takes: its first message, cut at a word under 60 characters
- * (MilaAssistant.md 6.3).
- */
-export function titleFor( text )
-{
-    const flattened = text.replace( /\s+/g, ' ' ).trim();
-
-    if ( flattened.length < 60 )
-        return flattened;
-
-    const cut = flattened.slice( 0, 59 );
-    const space = cut.lastIndexOf( ' ' );
-
-    return space > 0 ? cut.slice( 0, space ) : cut;
 }

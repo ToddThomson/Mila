@@ -3,7 +3,7 @@
 // conversation begun here, or begins a chat. A file dropped anywhere on the main pane attaches.
 
 import { element, iconButton, setIcon, clear, previewOrIcon, milaMark } from '../dom.js';
-import { isBusy, currentProject } from '../state.js';
+import { isBusy, currentProject, chatEnded } from '../state.js';
 import { barPrompt } from '../format.js';
 
 const maximumRows = 12;
@@ -316,8 +316,8 @@ export function createComposerView( root, dropZone, actions )
 
         const project = currentProject( state );
 
-        input.placeholder = loaded ? barPrompt( state.place, project === null ? null : project.name, state.askingForProject )
-            : 'Load a model to start a conversation';
+        input.placeholder = loaded ? barPrompt( state.place, project === null ? null : project.name, state.askingForProject,
+            chatEnded( state ) ) : 'Load a model to start a conversation';
         input.disabled = !loaded;
 
         // Drawn only when it changes: a reply renders every frame, and an icon replaced between a press and its release

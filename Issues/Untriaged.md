@@ -16,12 +16,6 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 Found 2026-11-28 in Todd's twelfth walk: Mila's first call in the new project's empty folder was `list_folder`, which returned "(empty)" and exposed the chat, so every command after it was asked each time. Nothing came in; a result that names no file carries nothing that could direct Mila.
 
-## A coding chat asks before every file write and command once it has run one command
-
-`Specifications/Apps/AssistantInterface.md` 5.6 rule 1 and `Apps/Assistant/Session` (`askAboutCall`) @ 0.21.0-dev+170
-
-Found 2026-11-28 in Todd's tenth walk: 17 questions in one HelloWorld reply, 11 of them commands. A command's output exposes the chat, and from then on every write and command is asked each time, with no *for this conversation*; a folder given by `request_folder` also starts read-only, and the project keeps it so. Todd: "It seems silly for the project dir file creation and editing to always ask to write"; the rule is to be discussed. In the same change the project's own folder starts read and change and its file writes run unasked (`AssistantInterface.md` 5.5 and 5.6 rule 1's exception, Todd's choice of A); commands are still asked every time. Open: option B, commands without network in that folder unasked too.
-
 ## A project in the sidebar is a row, not a container, and nothing marks the project of the open chat
 
 `Specifications/Apps/AssistantInterface.md` 4.1 and `Apps/Assistant/Ui/views/sidebar.js` @ 0.21.0-dev+170
@@ -32,7 +26,7 @@ Found 2026-11-28 in Todd's eleventh walk: no tree of what a project holds, as an
 
 `Apps/Assistant/Prompts/general.json` (the `make_project` and `name_chat` passages) @ 0.21.0-dev+170
 
-Found 2026-11-28 in Todd's eleventh walk ("a project that is called "XXX project" is a bit redundant"), after he called the work a project; the setup's chat was named "Hello World Project" too, as its first message after the setup names it (`AssistantOnboarding.md` 4.4). Also in the replays: Mila closes the project question with a second "Would you like it?", and missed `name_chat` in 2 of 9 chats.
+Found 2026-11-28 in Todd's eleventh walk ("a project that is called "XXX project" is a bit redundant"), after he called the work a project; the setup's chat was named "Hello World Project" too, as its first message after the setup names it (`AssistantOnboarding.md` 4.4). Also in the replays: Mila closes the project question with a second "Would you like it?", and missed `name_chat` in 2 of 9 chats. Walk 16 (2026-11-29, `+171`): the setup's chat is no longer renamed (it ends with the setup), but Mila still names the project and its first chat the same, "Hello World C++ 23" for both, calling `name_chat` and `make_project` in one round (Todd: "niggling issue").
 
 ## A reply whose thinking repeats the same lines runs until it is stopped
 

@@ -179,8 +179,11 @@ namespace Mila::Assistant
         static constexpr std::string_view kOnboardingListed = "internal.onboarding_listed";
         static constexpr std::string_view kOnboardingInstalled = "internal.onboarding_installed";
 
-        /// The setup's chat's title, until its first message after the setup ends names it as any chat is named.
+        /// The setup's chat's title, which it keeps once the setup has ended it (AssistantOnboarding.md 4.4).
         static constexpr std::string_view kSetupChatTitle = "Setting up Mila";
+
+        /// A chat's title until Mila or the person names it (MilaAssistant.md 6.3).
+        static constexpr std::string_view kUnnamedChatTitle = "New chat";
 
         /// The interview's prompt, and Mila's opening words in its first chat, both in the prompts folder.
         static constexpr std::string_view kInterviewPrompt = "interview.json";
@@ -337,6 +340,9 @@ namespace Mila::Assistant
 
         void deleteConversation( const std::string& id );
 
+        /// Removes a project's or loose chat's commands' home, with the caches in it; an id this store did not give names none.
+        void removeCommandsHome( const std::string& id ) const;
+
         bool conversationHasUserTurn() const;
 
         // ---- Projects (AssistantInterface.md phase 4) ---------------------------------------
@@ -362,9 +368,9 @@ namespace Mila::Assistant
         void moveOne( const std::string& id, const std::string& project, const nlohmann::json& details = nlohmann::json::object() );
 
         /**
-         * @brief Make a chat's folder its project's when the project has no folder yet: the folder a piece of work was
-         *        begun in is where the project's later chats start (Todd, 2026-11-27). A project with a folder already
-         *        gains no other this way.
+         * @brief Make a chat's folder the root of a project stored before it had one: the folder a piece of work was
+         *        begun in is where the project's later chats start (Todd, 2026-11-27). A project with a root gains no
+         *        other folder this way.
          *
          * @param making The folder joins as the project is made from Mila's suggestion, which leaves it undoable.
          * @param access Read and change for a folder given to the project's chat, which is the person's own choice in
@@ -374,9 +380,23 @@ namespace Mila::Assistant
         bool adoptFolder( const std::string& project_id, const std::string& folder, const std::string& conversation, bool making,
             Mila::Agents::FolderAccess access );
 
-        /// A new project's record, stored, and its event; @p suggested names the chat and call it was offered on, or is
-        /// null. @return Its id.
-        std::string makeProject( const std::string& name, const std::string& purpose, const nlohmann::json& suggested );
+        /// The open chat holds its project's root as the record now has it, at its access, offered its file tools from
+        /// the next round; a project with no root leaves the chat as it is.
+        void holdProjectRoot( const nlohmann::json& project );
+
+        /**
+         * @brief A new project's record, stored, and its event; @p suggested names the chat and call it was offered on,
+         *        or is null.
+         *
+         * @param root The folder it is made with, in UTF-8; empty for one Mila makes in the person's documents folder,
+         *        named for the project and held at Read and change (AssistantProjects.md 2.1).
+         * @param access The access a given root is held at: Read and change for one the person chose, a chat's own for
+         *        the folder of the chat it is made from.
+         * @return Its id.
+         * @throws std::runtime_error when its folder cannot be made, or the one given is not a folder.
+         */
+        std::string makeProject( const std::string& name, const std::string& purpose, const nlohmann::json& suggested,
+            const std::string& root, Mila::Agents::FolderAccess access = Mila::Agents::FolderAccess::ReadWrite );
 
         // ---- Projects Mila makes and moves (AssistantInterface.md 5.3, 5.4 and 6) -------------
 
@@ -387,9 +407,8 @@ namespace Mila::Assistant
         /// name_chat's work: the chat named once, the list told, and the tool taken away at the turn's end (4.7).
         std::string nameChat( const std::string& arguments );
 
-        /// A new chat, or the setup's after its setup, is unnamed until Mila or the person names it, and is offered
-        /// name_chat until then.
-        void startUnnamed( const std::string& text );
+        /// A new chat is *New chat* until Mila or the person names it, and is offered name_chat until then.
+        void startUnnamed();
 
         /// move_to_project's work: this chat moved into a project, the record kept on its call; in a chat that has read
         /// from outside the person was asked first.
@@ -445,14 +464,15 @@ namespace Mila::Assistant
         std::optional<nlohmann::json> projectOf( const std::string& id ) const;
 
         /**
-         * @brief The folder a chat in this project starts with: the project's one folder, at the project's access.
+         * @brief The folder every chat in this project holds: the project's root, at the project's access
+         *        (AssistantProjects.md 2.1).
          *
-         * @return The folder in UTF-8 and its access, or nothing for a project with none or several, whose chats ask
-         *         for one with request_folder.
+         * @return The folder in UTF-8 and its access, or nothing for a project stored before it had a root, whose
+         *         chats ask for one with request_folder.
          */
         static std::optional<std::pair<std::string, Mila::Agents::FolderAccess>> startingFolder( const nlohmann::json& project );
 
-        /// The access the project holds a folder at, or nothing when the folder is not one of the project's.
+        /// The access the project holds a folder at, or nothing when the folder is not the project's root.
         static std::optional<Mila::Agents::FolderAccess> projectAccess( const nlohmann::json& project, std::string_view folder );
 
         /// An event, by the person unless it says otherwise: in the history of each stored project it names, as
@@ -645,11 +665,14 @@ namespace Mila::Assistant
          */
         std::string afterStep( const SetupSteps& steps, std::string_view kept );
 
-        /**
-         * @brief The setup is over: kept in the settings, and the chat it ran in goes on as the person's first chat,
-         *        on the general prompt from the turn after this one (round 13).
-         */
+        /// The setup is over: kept in the settings, and the chat it ran in ends once this turn is over.
         void endSetup();
+
+        /**
+         * @brief The setup's chat ends after its last reply and is kept as a record under its own name; what the
+         *        person writes next starts a new chat (AssistantOnboarding.md 4.4, AssistantProjects.md 7.1).
+         */
+        void endSetupChat();
 
         /**
          * @brief Open the resident model again on another request, the conversation kept: a context sizes the
@@ -759,6 +782,9 @@ namespace Mila::Assistant
         /// `projects.list`: every project's record, the most recently changed first.
         void sendProjects();
 
+        /// The projects, the chats, the session's state and the activity, after a change to where chats are.
+        void sendWorkspace();
+
         /// `activity.list`: the workspace's and every project's events, newest first, the latest 200 before @p before
         /// (an event's time), or the latest 200 when it is empty.
         void sendActivity( const std::string& before );
@@ -784,10 +810,6 @@ namespace Mila::Assistant
         static std::string_view finishName( GenerateStatus status );
 
         static std::string_view answerName( ToolAnswer answer );
-
-        /// The first line of the first user message, cut at a word by 32 characters with an ellipsis when it was cut
-        /// (MilaAssistant.md 6.3); a chat's title until it is named.
-        static std::string titleFor( const std::string& text );
 
         /// To the millisecond: the store lists conversations by it, and two can change within a second.
         static std::string timestamp();
@@ -828,6 +850,9 @@ namespace Mila::Assistant
 
         ConversationStore store_;
         ProjectStore projects_;
+
+        // Each project's, and each loose chat's, folder for its commands' home (commandsFolder).
+        std::filesystem::path commands_;
 
         // The workspace's events that belong to no project (AssistantInterface.md 8).
         EventLog activity_;
@@ -953,7 +978,18 @@ namespace Mila::Assistant
 
         // Named by Mila or the person; a chat stored before names were kept counts as named (AssistantInterface.md 4.7).
         bool conversation_named_ = true;
+
+        // Who named it, `mila` or `person`, shown beside its title; empty for one stored before it was kept.
+        std::string conversation_named_by_;
+
+        // The person allowed commands with no network in the project's own folder for the rest of this chat. The gate
+        // keeps no such answer for run_command, which can reach the network, so the session keeps it.
+        bool commands_allowed_for_chat_ = false;
         std::string conversation_created_;
+
+        // When the chat ended, or empty while it goes on: an ended chat is a record, and what the person writes next
+        // starts a new one (AssistantProjects.md 7.1). Only the setup's chat ends so far (AssistantOnboarding.md 4.4).
+        std::string conversation_ended_;
 
         // The project the chat is in, or empty for none.
         std::string conversation_project_;

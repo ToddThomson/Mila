@@ -1769,7 +1769,7 @@ export function searchResults( state, query )
 export const activityKinds = [ 'all', 'project', 'chat', 'file', 'plan', 'sent' ];
 
 /**
- * What Mila can reach (4.12): each project's folders, a source of their own at the project's access (10); each folder
+ * What Mila can reach (4.12): each project's folder, a source of its own at the project's access (10); each folder
  * a chat holds of its own, the open chat's first with the access it has now, since a chat opened again starts
  * read-only; and what the person allowed for the open chat. A chat holding its project's folder is listed under the
  * project, which is where the folder is removed.
@@ -1784,8 +1784,8 @@ export function reachOverview( state )
 
     for ( const project of state.projects )
     {
-        for ( const folder of Array.isArray( project.folders ) ? project.folders : [] )
-            projectFolders.push( { project, path: folder.path, changes: folder.access === 'read_write' } );
+        if ( project.root !== null && typeof project.root === 'object' )
+            projectFolders.push( { project, path: project.root.path, changes: project.root.access === 'read_write' } );
     }
 
     if ( openFolder !== null && !openFromProject )
@@ -1888,8 +1888,9 @@ export function activityDays( state, kind )
  */
 export function barMode( state )
 {
+    // An ended chat is a record: what is written there starts a new chat (AssistantProjects.md 7.1).
     if ( state.place === 'chat' )
-        return 'reply';
+        return chatEnded( state ) ? 'start' : 'reply';
 
     if ( !state.barOwned )
         return 'start';
@@ -1902,6 +1903,12 @@ export function barMode( state )
         return sessionProject === here ? 'continue' : 'start';
 
     return here === null || sessionProject === here || state.barWentTo === here ? 'continue' : 'start';
+}
+
+/** Whether the chat the session holds has ended, as the setup's does once the setup is over. */
+export function chatEnded( state )
+{
+    return state.session !== null && state.session.ended === true;
 }
 
 /** The project a chat begun from the bar here belongs to: the project open in the pane, or none. */

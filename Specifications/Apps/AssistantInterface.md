@@ -443,14 +443,17 @@ project*) and when, then the conversation in a reading column, the transcript of
 below becomes its reply box (*Reply to Mila*). A chat begun in the risen conversation (section 5) opens whole from that
 conversation's expand control.
 
-**Mila names the chat** (Todd, 2026-11-28, walk 9). Until it is named, a chat is listed by the start of the person's
-first message, its first line cut at a word by 32 characters with an ellipsis when anything was cut (walk 10: 57
-characters was "much too long"). While a chat
+**Mila names the chat** (Todd, 2026-11-28, walk 9). Until it is named, a chat is *New chat* (revised 2026-11-29, Todd:
+a title from the app "certainly should not have been the harness/app"; before it, the person's first line cut at a
+word by 32 characters, walk 10). While a chat
 has no name the model is offered `name_chat`, and the prompt asks it to call it once in its first reply, with two to
 five words from the person's own words for what they want; the chat is then named, the tool is no longer offered, and
 a later call is refused. The person's *Rename* names it too, and a chat stored before 2026-11-28 counts as named. The
-setup's chat is *Setting up Mila* until its first message after the setup, which leaves it unnamed as a new chat's
-first message does (`AssistantOnboarding.md` 4.4). The stored chat says `named`: `false` until either names it.
+setup's chat stays *Setting up Mila*: it ends with the setup, and the next message starts a new chat
+(`AssistantOnboarding.md` 4.4, revised 2026-11-29). The stored chat says `named`: `false` until either names it, and
+`named_by`, `mila` or `person`. **Who named it is shown** (Todd's walk 15, 2026-11-29: "it is not clear who/what
+proposed the chat name"): Mila's `name_chat` call reads *Mila named this chat "…"* in the transcript, and the chat's
+head says *Named by Mila* beside the title, with *Rename*, which edits the title in place.
 *Not chosen:* a separate title from the model outside the conversation, which costs a second prompt on a local model.
 The cost of the chosen way is one call in a chat's first reply, and the system prompt changing once, after that reply,
 when the tool goes.
@@ -632,8 +635,11 @@ replies, and places it as the conversation shows what it is:
 
 Mila suggests structure as a person would: it asks, in its own words, at the end of its reply, and stops. A project is
 asked about in two or three short sentences: its name in a few words from the person's own words for the work, what a
-project keeps together (this chat, the folder they give, the files Mila makes and their later chats about it) and that
-it can be undone, then the question (walk 9, 2026-11-28). The person answers however they like, and Mila reads the answer. On a yes it calls the tool that does the thing,
+project keeps together (this chat, a folder of its own, the files Mila makes and their later chats about it) and that
+it can be undone, then the question (walk 9, 2026-11-28). **Asked only when Mila proposes it** (Todd's walk 15,
+2026-11-29, "I asked for a project but just got a new chat and an ask for a project"): when the person calls the work a
+project themselves, in any words, they have asked for one, and Mila makes it at once and says what it made, its name,
+its folder and that it can be undone. The person answers however they like, and Mila reads the answer. On a yes it calls the tool that does the thing,
 which does it at once and says what it did; on a no it goes on without it; on anything else it carries on with the
 conversation. The tools never offer, and nothing waits on an answer.
 
@@ -766,8 +772,14 @@ clear. Tracking passages can come later if the questions prove too many.
    **Except a file written in the project's own folder** (Todd, 2026-11-28, walk 12, choosing A of two: "The
    model/harness still asks for each file write. The project is R/W by default"): in a chat holding its project's
    folder at *Read and change* (5.5), `write_file` and `edit_file` there run without asking, in any chat, exposed or
-   not. Each write stays in the transcript, its file in the Made drawer with every write (4.9). Commands are still asked
-   every time; the same for them, without network, was option B, left until commands are discussed. *What it costs:*
+   not. Each write stays in the transcript, its file in the Made drawer with every write (4.9). **Reads there run
+   without asking too**, at either access (Todd's walk 15, 2026-11-29, "There are still too many tool call asks": a
+   `list_folder` of the project's own folder was asked). **Commands, option B, decided 2026-11-29 (Todd: "Yes"):** a
+   command with no network in the project's own folder runs without asking **once history records what it changes**
+   (`AssistantProjects.md` 3, phase 2), since then anything it did is restored; **until then** its question offers
+   *Allow for this chat*, which the session keeps (the gate keeps no such answer for `run_command`, which can reach the
+   network), lists under *What Mila can reach* and drops when the chat is opened again; a command with the network is
+   asked every time. *What it costs:*
    text that came in from a file, a page or a command's output may get Mila to overwrite or empty files in that folder
    without a question, bounded by the folder and by the record of every write. Walk 12's first exposure was
    `list_folder` of the empty folder, after which every write was asked; a listing that finds nothing still exposes the
@@ -783,6 +795,8 @@ clear. Tracking passages can come later if the questions prove too many.
 | `find_records` | Runs, read-only | Asked, its words shown |
 | `name_chat` | Runs, while the chat has no name (4.7) | Runs; the name is in view and the person renames it |
 | `write_file`, `edit_file` in the project's own folder at *Read and change* | Runs (rule 1's exception) | Runs, each write on record |
+| `read_file`, `list_folder` and the other reads in the project's own folder | Runs | Runs |
+| `run_command` with no network in the project's own folder at *Read and change* | Asked, with *Allow for this chat*; runs once history records it | The same |
 | `make_project` | Runs, after the person's yes in words (5.4) | Asked |
 | `move_to_project` | Runs, after the person's yes in words (5.4) | Asked |
 | `note_understanding` | Runs; the note can reach new chats | Runs; the note waits for the person |

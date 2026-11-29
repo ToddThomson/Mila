@@ -9,6 +9,9 @@ export function createChatHeadView( root, actions )
 {
     let lastKey = '';
 
+    // The chat whose title is being renamed here, or null.
+    let renaming = null;
+
     root.addEventListener( 'click', ( event ) =>
     {
         const target = event.target.closest( '[data-action]' );
@@ -21,6 +24,47 @@ export function createChatHeadView( root, actions )
 
         if ( target.dataset.action === 'open-project' )
             actions.openProject( target.dataset.project );
+
+        if ( target.dataset.action === 'rename-chat' )
+        {
+            renaming = target.dataset.identifier;
+            lastKey = '';
+            render( actions.getState() );
+            root.querySelector( '.chat-title-input' )?.select();
+        }
+    } );
+
+    /** A name typed in the head is the person's own; an empty one, or Escape, keeps the chat's name. */
+    function finishRename( input, keep )
+    {
+        const identifier = renaming;
+        const title = input.value.trim();
+
+        renaming = null;
+        lastKey = '';
+
+        if ( keep && identifier !== null && title.length > 0 )
+            actions.send( { type: 'conversation.rename', id: identifier, title } );
+
+        render( actions.getState() );
+    }
+
+    root.addEventListener( 'keydown', ( event ) =>
+    {
+        if ( !event.target.classList.contains( 'chat-title-input' ) )
+            return;
+
+        if ( event.key === 'Enter' || event.key === 'Escape' )
+        {
+            event.preventDefault();
+            finishRename( event.target, event.key === 'Enter' );
+        }
+    } );
+
+    root.addEventListener( 'focusout', ( event ) =>
+    {
+        if ( event.target.classList.contains( 'chat-title-input' ) && renaming !== null )
+            finishRename( event.target, true );
     } );
 
     function render( state )
@@ -39,7 +83,8 @@ export function createChatHeadView( root, actions )
         if ( chat !== null )
             parts.push( whenLabel( chat.updated, now ) );
 
-        const key = JSON.stringify( [ title, project === null ? null : [ project.id, project.name ], parts, folder ] );
+        const namedBy = chat === null ? null : chat.named_by ?? null;
+        const key = JSON.stringify( [ title, project === null ? null : [ project.id, project.name ], parts, folder, namedBy, renaming ] );
 
         if ( key === lastKey )
             return;
@@ -70,7 +115,38 @@ export function createChatHeadView( root, actions )
             placement.append( ' · ', button( 'link', 'What Mila can reach', 'open-reach' ) );
         }
 
-        root.append( element( 'div', 'eyebrow', 'Chat' ), element( 'h1', 'chat-title', title ), placement );
+        root.append( element( 'div', 'eyebrow', 'Chat' ), titleOf( chat, title, namedBy ), placement );
+    }
+
+    /**
+     * The title, and who named it when Mila did, with Rename beside it (Todd's walk 15, 2026-11-29: "it is not clear
+     * who/what proposed the chat name"). Only Mila or the person names a chat (AssistantInterface.md 4.7).
+     */
+    function titleOf( chat, title, namedBy )
+    {
+        if ( chat !== null && renaming === chat.id )
+        {
+            const input = element( 'input', 'chat-title chat-title-input' );
+
+            input.value = title;
+            input.setAttribute( 'aria-label', 'Name of this chat' );
+
+            return input;
+        }
+
+        const row = element( 'div', 'chat-title-row' );
+
+        row.append( element( 'h1', 'chat-title', title ) );
+
+        if ( chat !== null && namedBy === 'mila' )
+        {
+            const rename = button( 'link', 'Rename', 'rename-chat' );
+
+            rename.dataset.identifier = chat.id;
+            row.append( element( 'span', 'chat-named-by', 'Named by Mila' ), rename );
+        }
+
+        return row;
     }
 
     return { render };

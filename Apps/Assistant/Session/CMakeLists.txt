@@ -29,6 +29,7 @@ PUBLIC
         "Src/Store/Assistant.EventLog.ixx"
         "Src/Store/Assistant.StoreFile.ixx"
         "Src/Store/Assistant.WorkspaceFolder.ixx"
+        "Src/Store/Assistant.ProjectsFolder.ixx"
         "Src/Store/Assistant.RoundRecord.ixx"
         "Src/Assistant.ConversationSummary.ixx"
         "Src/Assistant.Creations.ixx"

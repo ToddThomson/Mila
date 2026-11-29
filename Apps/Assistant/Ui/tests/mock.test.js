@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createMockSession } from '../mock/session.js';
 import { createInitialState, reduce } from '../state.js';
-import { titleFor, splitIntoTokens } from '../mock/fixtures.js';
+import { splitIntoTokens } from '../mock/fixtures.js';
 import { createClock } from './clock.js';
 
 const start = Date.UTC( 2026, 9, 21, 15, 0, 0 );
@@ -147,8 +147,7 @@ function aNewConversationIsStoredUnderItsFirstMessageOnceTheReplyEnds()
     const stored = latest.items.find( ( item ) => item.id === begin.conversation_id );
 
     assert.equal( latest.items.length, 8 );
-    assert.equal( stored.title, titleFor( text ) );
-    assert.ok( stored.title.length < 60 );
+    assert.equal( stored.title, 'New chat', 'only Mila or the person names a chat' );
 
     const states = ofType( events, 'session.state' );
     const last = states[ states.length - 1 ];
@@ -277,18 +276,6 @@ function settingsChangeTheStateAndAnUnknownOneIsRefused()
 
 test( 'settings change the state, and an unknown one is refused', settingsChangeTheStateAndAnUnknownOneIsRefused );
 
-function titlesAreCutAtAWordUnder60Characters()
-{
-    assert.equal( titleFor( 'Short one' ), 'Short one' );
-
-    const long = 'one two three four five six seven eight nine ten eleven twelve thirteen';
-    const title = titleFor( long );
-    assert.ok( title.length < 60 );
-    assert.ok( long.startsWith( title ) );
-    assert.ok( long[ title.length ] === ' ' );
-}
-
-test( 'titles are cut at a word under 60 characters', titlesAreCutAtAWordUnder60Characters );
 
 function tokenPiecesJoinBackToTheText()
 {

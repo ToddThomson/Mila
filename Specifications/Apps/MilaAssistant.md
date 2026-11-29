@@ -608,8 +608,8 @@ The session process owns it, so every window gets it equally: one JSON file per 
 model read it) in the app's folder, Mila, under the
 user's local application data, never in the model store's folders (6.1). An id is used as a file name only when it is made of
 the characters the store gives ids, so an id from the page cannot reach outside the folder. Until Mila or the person names
-the chat (`AssistantInterface.md` 4.7, `named`), the title is the first user message, cut at a word by 32 characters
-with an ellipsis when it was cut. Opening a
+the chat (`AssistantInterface.md` 4.7, `named`), the title is *New chat*. A chat that has ended carries `ended`, the
+time it ended, and is a record that takes no more turns (`AssistantProjects.md` 7.1). Opening a
 conversation replaces the session's history and takes its folder; its next turn prefills it whole. A conversation
 whose folder no longer exists, or that cannot be granted on this computer, opens without it and says so (`info`). One
 stored before `0.21.0-dev+150` may carry an `activity`, which is not read.

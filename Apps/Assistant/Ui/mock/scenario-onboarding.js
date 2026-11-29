@@ -24,7 +24,8 @@ const replies = [
     ( said ) => ( {
         answer: 'Thank you, that helps: I\'ll keep in mind that you\'ll mostly use me for ' + said + '. What would you like to start with?',
         calls: [ { name: 'note_uses', summary: 'Noting what you will use Mila for', arguments: { uses: said },
-            result: 'Kept. Every question is answered or skipped, so the setup has ended, and this chat goes on as any chat does.' } ]
+            result: 'Kept. Every question is answered or skipped, so the setup has ended, and this chat ends with this reply: '
+                + 'what the user writes next starts a new chat.' } ]
     } ),
     () => ( {
         answer: 'Happy to. Tell me a little more about it, and we\'ll take it a step at a time.',

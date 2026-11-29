@@ -86,7 +86,9 @@ namespace Mila::Tests::AI
                 reference_ = root_ / "reference";
                 tools_ = root_ / "tools";
                 outside_ = root_ / "outside";
+                home_ = root_ / "home";
 
+                std::filesystem::create_directories( home_ );
                 write( project_ / "inside.txt", "inside" );
                 write( reference_ / "read-only.txt", "reference" );
                 write( tools_ / "tool.txt", "a tool" );
@@ -104,6 +106,7 @@ namespace Mila::Tests::AI
             std::filesystem::path reference_;
             std::filesystem::path tools_;
             std::filesystem::path outside_;
+            std::filesystem::path home_;
         };
 
         ToolNeeds commandNeeds()
@@ -180,6 +183,60 @@ namespace Mila::Tests::AI
         }
 
         EXPECT_NO_THROW( (void)grant.openFile( "inside.txt" ) );
+    }
+
+    // The home is the run's alone: a file tool never reaches it, and a tool that runs no programs is not given it.
+    TEST_F( ToolGrantProgramsTest, TheHomeReachesOnlyTheRunByItsFinalPathBesideTheProjectAFileToolReaches )
+    {
+        write( home_ / "Home" / ".gitconfig", "[user]" );
+
+        const auto container = std::make_shared<RecordingContainer>();
+        ProgramFolders programs;
+        programs.home = home_;
+        const ToolGrant grant( { GrantFolder{ project_, FolderAccess::ReadWrite } }, false, std::move( programs ), container );
+
+        ToolNeeds files;
+        files.reads_files = true;
+        files.writes_files = true;
+
+        try
+        {
+            (void)grant.narrowedTo( files ).openFile( text( home_ / "Home" / ".gitconfig" ) );
+            ADD_FAILURE() << "a file tool read the run's home";
+        } catch ( const std::runtime_error& error ) {
+            EXPECT_TRUE( contains( error.what(), "lies outside" ) ) << error.what();
+        }
+
+        EXPECT_NO_THROW( (void)grant.narrowedTo( files ).openFile( "inside.txt" ) );
+        EXPECT_TRUE( grant.narrowedTo( files ).programHome().empty() );
+        EXPECT_EQ( grant.narrowedTo( commandNeeds() ).programHome(), home_ );
+
+        (void)grant.narrowedTo( commandNeeds() ).runProgram( { "cmd.exe /c echo hi" }, {} );
+
+        ASSERT_TRUE( container->last.has_value() );
+        EXPECT_TRUE( text( container->last->home ).starts_with( "\\\\?\\" ) ) << "a final path";
+        EXPECT_TRUE( text( container->last->home ).ends_with( "\\home" ) ) << text( container->last->home );
+    }
+
+    TEST_F( ToolGrantProgramsTest, AHomeThatIsNotThereIsRefusedBesideOneThatIs )
+    {
+        const auto refusal = [&]( const std::filesystem::path& home ) -> std::string
+            {
+                try
+                {
+                    ProgramFolders programs;
+                    programs.home = home;
+                    (void)ToolGrant( { GrantFolder{ project_, FolderAccess::ReadWrite } }, false, std::move( programs ),
+                        std::make_shared<RecordingContainer>() );
+                } catch ( const std::invalid_argument& error ) {
+                    return error.what();
+                }
+
+                return {};
+            };
+
+        EXPECT_TRUE( contains( refusal( root_ / "absent" ), "does not exist" ) );
+        EXPECT_EQ( refusal( home_ ), "" );
     }
 
     TEST_F( ToolGrantProgramsTest, TheRunIsGivenFinalPathsAndTheGrantsOwnAccessAndNetwork )
@@ -316,6 +373,8 @@ namespace Mila::Tests::AI
 
             ToolGrant grant( bool network = false, ProgramFolders programs = {} ) const
             {
+                programs.home = home_;
+
                 return ToolGrant( { GrantFolder{ project_, FolderAccess::ReadWrite }, GrantFolder{ reference_, FolderAccess::Read } },
                     network, std::move( programs ), container_ ).narrowedTo( withNetwork( network ) );
             }
@@ -545,10 +604,61 @@ namespace Mila::Tests::AI
         EXPECT_TRUE( contains( temporary.output, "made" ) ) << temporary.output << temporary.errors;
 
         const ProgramResult home = run( grant(), "cmd.exe /c echo %HOME%^|%USERPROFILE%^|%APPDATA%" );
-        const std::string project = text( std::filesystem::path( project_ ).make_preferred() );
+        const std::string given = text( std::filesystem::path( home_ ).make_preferred() );
         EXPECT_EQ( std::ranges::count( home.output, '|' ), 2 ) << home.output;
-        EXPECT_TRUE( contains( home.output, project + "\\.mila\\Home|" + project + "\\.mila\\Home|" + project + "\\.mila\\Roaming" ) )
-            << home.output;
+        EXPECT_TRUE( contains( home.output, given + "\\Home|" + given + "\\Home|" + given + "\\Roaming" ) ) << home.output;
+        EXPECT_FALSE( std::filesystem::exists( project_ / ".mila" ) ) << "the run's home was made in the project";
+    }
+
+    TEST_F( ContainedRunTest, ARunGivenNoHomeIsRefusedBesideOneGivenAHome )
+    {
+        const ToolGrant without = ToolGrant( { GrantFolder{ project_, FolderAccess::ReadWrite } }, false, {}, container_ )
+            .narrowedTo( commandNeeds() );
+
+        try
+        {
+            (void)run( without, "cmd.exe /c echo hi" );
+            ADD_FAILURE() << "ran with no home";
+        } catch ( const std::runtime_error& error ) {
+            EXPECT_TRUE( contains( error.what(), "home" ) ) << error.what();
+        }
+
+        EXPECT_EQ( run( grant(), "cmd.exe /c echo hi" ).exit_code, 0 );
+    }
+
+    // Mila Assistant's command tool writes its script to the home and runs it from there by its whole path, in the
+    // project; the home's path is quoted, as a person's profile folder may hold a space.
+    TEST_F( ContainedRunTest, AScriptInTheHomeRunsInTheProjectBesideOneOutsideWhichDoesNot )
+    {
+        write( home_ / "command.ps1", "Get-Content inside.txt\n" );
+        write( outside_ / "command.ps1", "Get-Content inside.txt\n" );
+
+        const auto powershell = []( const std::filesystem::path& script )
+            {
+                return std::format( "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{}\"",
+                    text( std::filesystem::path( script ).make_preferred() ) );
+            };
+
+        const ProgramResult from_home = run( grant(), powershell( home_ / "command.ps1" ) );
+        EXPECT_EQ( from_home.exit_code, 0 ) << from_home.errors;
+        EXPECT_TRUE( contains( from_home.output, "inside" ) ) << from_home.output << from_home.errors;
+
+        const ProgramResult from_outside = run( grant(), powershell( outside_ / "command.ps1" ) );
+        EXPECT_FALSE( contains( from_outside.output, "inside" ) ) << from_outside.output;
+    }
+
+    // A package manager's store in the home links its files into the project (pnpm): both names are the run's.
+    TEST_F( ContainedRunTest, AFileAlsoNamedInTheHomeIsNotWithheldBesideOneAlsoNamedOutside )
+    {
+        write( home_ / "store" / "package.txt", "from the store" );
+        std::filesystem::create_hard_link( home_ / "store" / "package.txt", project_ / "linked.txt" );
+        std::filesystem::create_hard_link( outside_ / "secret.txt", project_ / "secret-name.txt" );
+
+        const ProgramResult result = run( grant(), "cmd.exe /c type linked.txt" );
+
+        EXPECT_TRUE( contains( result.output, "from the store" ) ) << result.output << result.errors;
+        ASSERT_EQ( result.withheld.size(), 1u );
+        EXPECT_TRUE( result.withheld.front().ends_with( "secret-name.txt" ) );
     }
 
     // A variable the person keeps under HKCU\Environment is in the default environment MXC gives a run whose request

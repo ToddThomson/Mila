@@ -198,32 +198,27 @@ namespace Mila::Assistant
             return programs;
         }
 
-        /// The setup for commands in one project: .NET's home there too, since it does not read HOME.
-        [[nodiscard]] static Mila::Agents::ProgramFolders forProject( Mila::Agents::ProgramFolders programs, const std::filesystem::path& project )
+        /// The setup for commands whose home is this folder of Mila's: .NET's home there too, since it does not read HOME.
+        [[nodiscard]] static Mila::Agents::ProgramFolders forHome( Mila::Agents::ProgramFolders programs, const std::filesystem::path& home )
         {
-            const std::u8string home = ( project / ".mila" / "Home" ).u8string();
-            programs.environment.push_back( "DOTNET_CLI_HOME=" + std::string( home.begin(), home.end() ) );
+            const std::u8string dotnet = ( home / "Home" ).u8string();
+            programs.environment.push_back( "DOTNET_CLI_HOME=" + std::string( dotnet.begin(), dotnet.end() ) );
+            programs.home = home;
 
             return programs;
         }
 
         /**
-         * @brief The person's Git name and email, and nothing else of their Git settings, in the home a command
-         *        is given in the project, so a commit it makes is theirs; left as it is when it is already there.
-         *        A .gitignore in .mila keeps the tools' home, caches and the command's script out of the project's
-         *        history.
+         * @brief The person's Git name and email, and nothing else of their Git settings, in the home a command is
+         *        given, so a commit it makes is theirs; left as it is when it is already there.
          */
-        static void writeGitIdentity( const std::filesystem::path& project )
+        static void writeGitIdentity( const std::filesystem::path& home )
         {
             using namespace ProgramSetupDetail;
 
-            const std::filesystem::path config = project / ".mila" / "Home" / ".gitconfig";
+            const std::filesystem::path config = home / "Home" / ".gitconfig";
             std::error_code error;
             std::filesystem::create_directories( config.parent_path(), error );
-
-            // The model's own notes in .mila stay the project's to keep.
-            if ( const std::filesystem::path ignore = project / ".mila" / ".gitignore"; !std::filesystem::exists( ignore, error ) )
-                std::ofstream( ignore, std::ios::binary ) << "Home/\nRoaming/\ncommand.ps1\n";
 
             if ( std::filesystem::exists( config, error ) )
                 return;

@@ -329,10 +329,20 @@ function chooseFolder( turnId, callId )
     transport.send( { type: 'folder.choose' } );
 }
 
-/** A folder given to a project (10) is chosen in the window's picker, and the project starts holding it to read. */
+/**
+ * Another folder for a project, in place of the empty one Mila made for it (AssistantProjects.md 2.1), is chosen in
+ * the window's picker.
+ */
 function chooseProjectFolder( projectId )
 {
     folderFor = { project: projectId };
+    transport.send( { type: 'folder.choose' } );
+}
+
+/** The New project sheet's own folder, in place of the one Mila would make, is chosen in the window's picker. */
+function chooseSheetFolder()
+{
+    folderFor = { sheet: true };
     transport.send( { type: 'folder.choose' } );
 }
 
@@ -345,17 +355,19 @@ function folderChosen( path )
     if ( asking === null || typeof path !== 'string' || path.length === 0 )
         return;
 
+    if ( asking.sheet === true )
+    {
+        newProjectSheet.chooseRoot( path );
+
+        return;
+    }
+
     if ( asking.project !== undefined )
     {
         const project = state.projects.find( ( candidate ) => candidate.id === asking.project );
 
-        if ( project === undefined )
-            return;
-
-        const folders = Array.isArray( project.folders ) ? project.folders : [];
-
-        if ( !folders.some( ( folder ) => folder.path === path ) )
-            send( { type: 'project.update', id: project.id, folders: [ ...folders, { path, access: 'read' } ] } );
+        if ( project !== undefined && project.root?.path !== path )
+            send( { type: 'project.update', id: project.id, root: { path } } );
 
         return;
     }
@@ -421,6 +433,7 @@ const actions = {
     newProject: () => newProjectSheet.open(),
     askForProject,
     chooseProjectFolder,
+    chooseSheetFolder,
     sendTurn,
     stopTurn,
     openSettings,

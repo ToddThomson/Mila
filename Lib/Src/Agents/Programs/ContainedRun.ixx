@@ -33,6 +33,10 @@ namespace Mila::Agents
         /// The application's variables, each NAME=value, none of them one the container writes (4.7).
         std::vector<std::string> environment;
 
+        /// The folder the run's home, settings and caches lie in, written by the run (4.7); empty when the
+        /// application gave none, which a container refuses.
+        std::filesystem::path home;
+
         bool network{ false };
 
         std::chrono::milliseconds time{};

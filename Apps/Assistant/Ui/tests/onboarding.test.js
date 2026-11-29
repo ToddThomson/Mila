@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createMockSession } from '../mock/session.js';
-import { createInitialState, reduce, setupPane, needsYou } from '../state.js';
+import { createInitialState, reduce, setupPane, needsYou, barMode } from '../state.js';
 import { attentionLine } from '../format.js';
 import { createClock } from './clock.js';
 
@@ -110,9 +110,9 @@ function anUnfinishedSetupNeedsThePersonWithWhatIsStillToDoAndShowsNoPlan()
 
 test( 'an unfinished setup needs the person, with what is still to do, and shows no plan', anUnfinishedSetupNeedsThePersonWithWhatIsStillToDoAndShowsNoPlan );
 
-// Round 13: the setup downloads one model, the interview runs on it, and nothing more is asked or downloaded; the chat
-// the setup ran in goes on as the person's first.
-function onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatGoesOn()
+// Round 13: the setup downloads one model, the interview runs on it, and nothing more is asked or downloaded. Since
+// 2026-11-29 the chat the setup ran in ends with it, and the person's next message starts their first chat of their own.
+function onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatEnds()
 {
     const played = toTheInterview();
 
@@ -130,19 +130,23 @@ function onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatGoesOn()
     const last = state.transcript.filter( ( entry ) => entry.kind === 'assistant' ).pop();
     assert.match( last.answer, /What would you like to start with\?$/, 'Mila, in its own words, asks what to start with' );
 
-    // The chat takes the person's next message, as any chat does.
+    // The setup's chat has ended: it is kept under its own name, and the bar there starts a new chat.
+    assert.equal( state.session.ended, true );
+    assert.equal( barMode( { ...state, place: 'chat' } ), 'start' );
+
     const errors = played.played.events.filter( ( event ) => event.type === 'error' ).length;
-    const replies = state.transcript.filter( ( entry ) => entry.kind === 'assistant' ).length;
     say( played, 'Help me plan a weekend away' );
 
     const after = played.played.state;
     assert.equal( played.played.events.filter( ( event ) => event.type === 'error' ).length, errors );
-    assert.equal( after.transcript.filter( ( entry ) => entry.kind === 'assistant' ).length, replies + 1 );
-    assert.equal( after.conversationId, state.session.setup_conversation, 'in the same chat' );
+    assert.notEqual( after.conversationId, state.session.setup_conversation, 'the next message is a chat of its own' );
+    assert.equal( after.session.ended, false );
 
-    // Named by that first message, as a new chat is, so a project that gathers it does not hold a chat called Setting up Mila.
-    const listed = after.conversations.find( ( conversation ) => conversation.id === state.session.setup_conversation );
-    assert.equal( listed.title, 'Help me plan a weekend away' );
+    const setup = after.conversations.find( ( conversation ) => conversation.id === state.session.setup_conversation );
+    const first = after.conversations.find( ( conversation ) => conversation.id === after.conversationId );
+    assert.equal( setup.title, 'Setting up Mila' );
+    assert.equal( typeof setup.ended, 'string' );
+    assert.equal( first.title, 'New chat', 'named by Mila or the person, never by its first line' );
 }
 
-test( 'once both questions are answered, the setup ends and its chat goes on', onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatGoesOn );
+test( 'once both questions are answered, the setup ends and its chat ends with it', onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatEnds );

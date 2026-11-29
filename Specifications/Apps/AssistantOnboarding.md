@@ -757,14 +757,30 @@ chat came 12 minutes sooner and the person waited 12 more in all, with their fir
 - **The setup's steps are the person's two:** what to call them and what they will mostly use Mila for, each done or
   skipped, and the setup ends when both are. `assess_needs`, the offer of kind `download`, `next_model`,
   `declined_model`, `declined_at` and `person_needs` go; `note_uses` takes the uses alone.
-- **The setup chat carries on as the person's first chat.** No line from the app, no closed chat and no *New chat* in
-  its place: the tool that ends the setup tells the model so, and Mila, in its own words, says what it kept and asks
-  what they would like to start with. From the next message the chat runs as every chat does, on the general prompt
-  and its tools. This supersedes round 11's *The setup chat then closes*, which existed only because the next model
-  was not the one the setup ran on.
-- **Its title follows** (Todd, 2026-11-26, after his walk, where a project gathered the setup's chat and its path read
-  *Workspace / HelloWorld / Setting up Mila*): the chat is *Setting up Mila* until its first message after the setup,
-  which names it as a new chat's first message does. The setup stays on record in the chat's stored steps.
+- ~~**The setup chat carries on as the person's first chat.**~~ *Superseded 2026-11-29, below.* No line from the app,
+  no closed chat and no *New chat* in its place: the tool that ends the setup tells the model so, and Mila, in its own
+  words, says what it kept and asks what they would like to start with. From the next message the chat runs as every
+  chat does, on the general prompt and its tools. This supersedes round 11's *The setup chat then closes*, which
+  existed only because the next model was not the one the setup ran on.
+- ~~**Its title follows**~~ *Superseded 2026-11-29, below* (Todd, 2026-11-26, after his walk, where a project gathered
+  the setup's chat and its path read *Workspace / HelloWorld / Setting up Mila*): the chat is *Setting up Mila* until
+  its first message after the setup, which names it as a new chat's first message does. The setup stays on record in
+  the chat's stored steps.
+
+**Revised 2026-11-29 (Todd, walking `+170` with phase 1 of `AssistantProjects.md`: "After the initial chat "Setting up
+Mila" the model notes that the setup has ended. It is correct. This is a handoff point to a "new" chat or a chat
+within a project. What actually happens is that the current chat continues and the context is changed and the chat
+title changes. This seems incorrect to me").** Carrying on had Mila plan the person's first piece of work in the
+setup's context, with no project asked, and renamed the setup's chat under the person.
+
+- **The setup's chat ends with the setup.** Mila's last reply there, in its own words, says what it kept and asks what
+  they would like to start with, and starts no work (the tool's result says so). The chat is then a record, kept as
+  *Setting up Mila*, read-only, as every ended chat is (`AssistantProjects.md` 7.1); its record holds `ended`.
+- **The person's next message starts a new chat**, in no project and with no folder, on the general prompt, named by
+  Mila as every new chat is. Lasting work then brings the project question there, and the project its folder. The
+  bar in the ended chat says *Start a new chat*. Round 12's *the chat just ended abruptly* is answered by Mila's own
+  closing words and the bar taking the next message, not by carrying the chat on.
+- *Set me up again*, when it is built, begins a new setup chat rather than reopening this one.
 
 **Built, Claude, 2026-11-26, on Windows.** As above. Run on the real session (the local model hub, a throwaway Mila
 folder, the 16 GB card): the setup picked the 26B-A4B, downloaded and loaded it in about 55 s at 75,776 tokens, the

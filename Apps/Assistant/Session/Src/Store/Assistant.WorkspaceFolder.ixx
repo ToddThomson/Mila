@@ -42,6 +42,19 @@ namespace Mila::Assistant
 #endif
     }
 
+    /**
+     * @brief One folder per project, or per chat in no project, named by its id: where its commands' home, settings,
+     *        caches and script lie (ContainedPrograms.md 4.7), so the person's folder keeps none of them.
+     */
+    export std::filesystem::path commandsFolder( const std::filesystem::path& workspace )
+    {
+#if defined( _WIN32 ) || defined( __APPLE__ )
+        return workspace / "Commands";
+#else
+        return workspace / "commands";
+#endif
+    }
+
     /// The workspace's events that belong to no project.
     export std::filesystem::path activityFile( const std::filesystem::path& workspace )
     {

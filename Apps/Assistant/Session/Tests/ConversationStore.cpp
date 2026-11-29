@@ -89,13 +89,18 @@ namespace Mila::Tests::Apps::Assistant
         stored[ "named" ] = false;
         store.save( stored );
 
-        EXPECT_TRUE( store.rename( id, "Hello World in C++" ) );
+        EXPECT_TRUE( store.rename( id, "Hello World in C++", "mila" ) );
 
         const nlohmann::json renamed = store.load( id ).value();
 
         EXPECT_EQ( renamed[ "title" ], "Hello World in C++" );
         EXPECT_EQ( renamed[ "named" ], true );
-        EXPECT_FALSE( store.rename( store.newIdentifier(), "Nothing" ) );
+        EXPECT_EQ( renamed[ "named_by" ], "mila" ) << "who named it is kept, so the window can say so";
+        EXPECT_EQ( store.list().front()[ "named_by" ], "mila" );
+
+        EXPECT_TRUE( store.rename( id, "Hello", "person" ) );
+        EXPECT_EQ( store.load( id ).value()[ "named_by" ], "person" );
+        EXPECT_FALSE( store.rename( store.newIdentifier(), "Nothing", "person" ) );
     }
 
     TEST_F( ConversationStoreTest, AnIdItDidNotGiveNamesNoConversation )

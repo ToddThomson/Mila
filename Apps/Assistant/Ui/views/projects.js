@@ -149,8 +149,7 @@ function projectMenu( project )
 {
     const menu = element( 'div', 'row-menu menu project-menu' );
 
-    for ( const [ label, action ] of [ [ 'Rename', 'project-rename' ], [ 'Change what it is for', 'project-purpose' ],
-        [ 'Add a folder', 'project-add-folder' ] ] )
+    for ( const [ label, action ] of [ [ 'Rename', 'project-rename' ], [ 'Change what it is for', 'project-purpose' ] ] )
     {
         const item = button( 'menu-item', label, action );
         item.dataset.project = project.id;
@@ -176,36 +175,44 @@ function deleteQuestion( project )
     all.dataset.project = project.id;
     choices.append( keep, all, button( 'button quiet', 'Cancel', 'project-delete-cancel' ) );
     holder.append( element( 'div', 'notice-title', 'Delete “' + project.name + '”?' ),
-        element( 'div', 'notice-text', 'Its folders and the files in them are not touched. Kept chats move to no project.' ),
+        element( 'div', 'notice-text', 'Its folder and the files in it are not touched. Kept chats move to no project.' ),
         choices );
 
     return holder;
 }
 
-function folderRow( project, folder )
+/**
+ * The project's folder (AssistantProjects.md 2.1): its name and path, what Mila may do there, and, while it is the
+ * folder Mila made for it, Change folder.
+ */
+export function rootRow( project, root )
 {
     const row = element( 'div', 'reach-row' );
     const main = element( 'div', 'reach-main' );
     const access = element( 'select', 'folder-access' );
-    const remove = button( 'button quiet', 'Remove', 'project-remove-folder' );
 
     for ( const [ value, label ] of [ [ 'read', 'Read' ], [ 'read_write', 'Read and change' ] ] )
     {
         const option = element( 'option', null, label );
         option.value = value;
-        option.selected = folder.access === value;
+        option.selected = root.access === value;
         access.append( option );
     }
 
     access.dataset.project = project.id;
-    access.dataset.path = folder.path;
-    access.setAttribute( 'aria-label', 'What Mila may do in ' + folder.path );
-    remove.dataset.project = project.id;
-    remove.dataset.path = folder.path;
-    remove.setAttribute( 'aria-label', 'Remove ' + folder.path + ' from ' + project.name );
-    main.append( element( 'div', 'reach-title', folderName( folder.path ) ), element( 'div', 'row-sub reach-note', folder.path ) );
-    main.title = folder.path;
-    row.append( main, access, remove );
+    access.setAttribute( 'aria-label', 'What Mila may do in ' + root.path );
+    main.append( element( 'div', 'reach-title', folderName( root.path ) ), element( 'div', 'row-sub reach-note', root.path ) );
+    main.title = root.path;
+    row.append( main, access );
+
+    if ( root.made === true )
+    {
+        const change = button( 'button quiet', 'Change folder…', 'project-change-folder' );
+
+        change.dataset.project = project.id;
+        change.setAttribute( 'aria-label', 'Choose another folder for ' + project.name );
+        row.append( change );
+    }
 
     return row;
 }
@@ -424,21 +431,16 @@ export function renderProject( root, state, local, now, managedRow )
     atGlance.append( glance );
     root.append( atGlance, summaryOf( state, local, project, now ) );
 
-    const addFolder = button( 'link', 'Add a folder', 'project-add-folder' );
-    addFolder.dataset.project = project.id;
-
-    const folders = section( 'Folders', 'project-folders', addFolder );
+    const folder = section( 'Folder', 'project-folder', null );
     const folderRows = element( 'div', 'rows' );
-    const given = Array.isArray( project.folders ) ? project.folders : [];
 
-    if ( given.length === 0 )
-        folderRows.append( element( 'div', 'empty', 'No folder. A chat here asks for one when it needs files.' ) );
+    if ( project.root === null || typeof project.root !== 'object' )
+        folderRows.append( element( 'div', 'empty', 'No folder yet. A chat here asks for one when it needs files.' ) );
+    else
+        folderRows.append( rootRow( project, project.root ) );
 
-    for ( const folder of given )
-        folderRows.append( folderRow( project, folder ) );
-
-    folders.append( folderRows );
-    root.append( folders );
+    folder.append( folderRows );
+    root.append( folder );
 
     const chats = section( 'Chats', 'project-chats', null );
     const chatRows = element( 'div', 'rows' );

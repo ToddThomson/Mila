@@ -15,6 +15,7 @@ add_executable( AssistantSessionTests
     "SearchKeyStore.cpp"
     "ConversationStore.cpp"
     "ProjectStore.cpp"
+    "ProjectsFolder.cpp"
     "EventLog.cpp"
     "Places.cpp"
     "RecordSearch.cpp"
@@ -72,6 +73,7 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.EventLog.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.StoreFile.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.WorkspaceFolder.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.ProjectsFolder.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.RoundRecord.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_KEY_STORE}"
 )

@@ -1,12 +1,21 @@
 # Mila Assistant Projects: a Root Folder, History, the Project Explorer and a Timeline of Chats
 
-**Status:** design, round 1 (2026-11-28), nothing built. Todd set the direction after walk 12 of the HelloWorld walk,
+**Status:** design, round 2 (2026-11-29); built: the commands' home out of the root (3.6), and phase 1's root but a
+folder outside it (12). Todd set the direction after walk 12 of the HelloWorld walk,
 and took Claude's six points the same evening ("I agree with all your points"). **It is in v0.21.0** (Todd: "this is
 all going to go into 0.21 ... We don't have to completely finish it all, but "History" and the folder view of a
 project with dock sites is a must"). Later the same evening Todd added a chat's lifetime, what it leaves and the
 project's timeline of chats (sections 7 and 8), starting from Claude's recommendations: "Let's start with your
 recommendations then we'll walk through what we build then iterate." Building starts 2026-11-29. Section 11 lists what
 is still open.
+
+**Round 2 (2026-11-29).** Todd took question B as leaned, and set history's shape: git underneath ("My concept was to
+have a Git based project based history under the hood"), kept in the root's own `.mila` folder rather than Mila's
+store ("Why wouldn't the project .Mila work area contain our history feature use"), with the project's own git used
+independently of it ("We must be aware that Git can be used by the project independent of Mila's internal use"). A
+test of each platform's sandbox (3.6) showed `.mila` must be closed to commands whole, so commands' home moved out of
+it, into Mila's store (`../ContainedPrograms.md` 4.7, Todd: "let's move commands out of .mila"). Sections 1.1, 2.2,
+3.5, 3.6, 9, 10 and 11 carry it.
 
 This replaces how `AssistantInterface.md` holds a project's folders (its 4.1 *Files* group, 4.5 *Folders*, 5.5's
 project folder, 8's `folders`, and 11's carried answer 2, *none or several*). The rest of that document stands, and
@@ -37,15 +46,17 @@ what lets the project's own writes run unasked (`AssistantInterface.md` 5.6, rul
 
 ### 1.1 Settled with Todd (2026-11-28)
 
-1. **Chats and history stay in Mila's store, not in the root.** A root under OneDrive, iCloud Drive or another sync
-   client would otherwise carry the person's conversations to a cloud. *File driven* means the files are the
-   project's content, not its storage. The root holds nothing of Mila's.
+1. **Chats stay in Mila's store, not in the root.** A root under OneDrive, iCloud Drive or another sync client would
+   otherwise carry the person's conversations to a cloud. *Revised 2026-11-29:* the project's history is kept in the
+   root's `.mila` folder (3.5), since it holds the root's own files and so travels, is backed up and is deleted with
+   them; what a version records of a chat is its ids alone, so no conversation reaches the root.
 2. **The history is Mila's own, never the person's git.** A root that has a `.git` keeps it untouched: history neither
    records nor restores anything under `.git`, and Mila's file tools write nothing there. The person's repository is
-   theirs to use, through commands, asked as commands are. In the window the words are *History*, *Version* and
-   *Restore*; *git*, *commit* and *revert* never appear unless the person's own repository is the subject.
-3. **How history is stored is chosen after a look at three ways** (section 3.5), with each one's cost on Windows,
-   macOS and Linux. Nothing has been measured.
+   theirs to use, through commands, asked as commands are, and independent of Mila's (3.5). In the window the words
+   are *History*, *Version* and *Restore*; *git*, *commit* and *revert* never appear unless the person's own repository
+   is the subject.
+3. **History is git underneath** (Todd, 2026-11-29): git's own format, through libgit2 or a git shipped with the
+   session, chosen once each one's licence is read for the Mac App Store and the Microsoft Store (3.5).
 4. **The explorer's tree costs what it looks like it costs**: ignore rules, folders read when opened, and watching the
    disk while shown, by each platform's own mechanism from the start (section 4.4).
 5. **Two fixed dock sites**, left and right, and a view moves between them. No general docking framework (section 5).
@@ -56,14 +67,24 @@ what lets the project's own writes run unasked (`AssistantInterface.md` 5.6, rul
 
 ### 2.1 One per project, chosen when it is made
 
-A project is made with its root. `make_project` (`AssistantInterface.md` 5.4), the sheet's *Create* and a chat moved
-into a project with no root all end in the window's folder picker, which proposes a new folder named for the project
-in the person's default place (question B) and lets them pick any folder instead, an existing one included. Declined,
-no project is made, and Mila is told so. A chat that already holds a folder offers it as the root first.
+A project is made with its root, **proposed, not asked** (Todd, 2026-11-29: "Let's try your recommendation"; the
+picker of round 1 would have stopped Mila's reply on a second question after the person had said yes):
 
-`project.json` holds `root` (`path`, `access`) in place of `folders`. **Access starts at *Read and change***, as walk
-11 decided for a project's own folder; the person narrows it to *Read* on the project's page, which stops every write
-and command there, and history then records only the person's changes.
+- **`make_project`** (`AssistantInterface.md` 5.4) takes the folder its chat works in, at the access the chat holds
+  it; a chat with none gets a new folder named for the project in the person's default place (question B), made at
+  once, `<name> 2` and on when one is there, its name kept to what every platform's file system takes. Mila's result
+  names the folder, and the chat's card shows it.
+- **The sheet's *Create*** shows where the folder will be, with *Choose…* for any other, an existing one included.
+- **While the root is the folder Mila made and nothing is in it,** *Change folder…* on the overview's card and the
+  project's page picks another, and the empty one is removed; *Undo* removes it too. A folder with files in it, and a
+  folder the person gave, is never removed.
+- **A chat moved into a project** holds its root at once: every project has one.
+
+`project.json` holds `root` (`path`, `access`, and `made` while it is the folder Mila made) in place of `folders`.
+**Access starts at *Read and change***, as walk 11 decided for a project's own folder; the person narrows it to *Read*
+on the project's page, which stops every write and command there, and history then records only the person's changes.
+A project's events never record the root's path, since the folder is named for the project and a deleted project's
+name is forgotten.
 
 **Every chat in the project holds the root from its start**, which replaces `AssistantInterface.md` 5.5's *standing
 grant* of a folder among several. `request_folder` in a project's chat is answered with the root, unasked.
@@ -73,9 +94,11 @@ grant* of a folder among several. `request_folder` in a project's chat is answer
 - **Renaming or moving the root on disk:** the project says *Its folder was moved or renamed* and offers the picker
   to find it again; nothing is guessed. On macOS a security-scoped bookmark finds a moved folder, and is kept for that
   reason as well as for the sandbox (section 9).
+  The history is in the root (3.5), so a moved root found again has its history with it.
 - **Deleting a project:** as today, asked, the root and its files untouched. Its history goes with it, and the
   question says so: *Its folder and files are not touched. Its history is deleted.*
-- **Changing the root:** not offered. A project that should live elsewhere is moved on disk and found again.
+- **Changing the root:** only the empty folder Mila made (2.1). A project that should live elsewhere is moved on disk
+  and found again.
 
 ### 2.3 A file outside the root
 
@@ -119,7 +142,7 @@ Mila names its chat and call, so a chat's files are the versions it made, and th
 file's versions. Until then, and for a chat in no project, which has no root and so no history, it stays read from the
 stored calls (`AssistantInterface.md`, phase 8's decisions).
 
-**What is not recorded:** anything the ignore rules leave out (section 4.2), `.git` always, and files over a size
+**What is not recorded:** anything the ignore rules leave out (section 4.2), `.git` and `.mila/History` always, and files over a size
 limit (question C), which are recorded by digest and size only and said to be *not restorable* where they appear.
 
 ### 3.2 How a change is found
@@ -157,24 +180,62 @@ history and restores. Two tools, in the app:
 change*, and every restore is restorable. Both are measured on Gemma 4 12B Q4_0 before they are offered by default,
 as every app tool has been.
 
-### 3.5 How history is stored: three ways, chosen after a look
+### 3.5 How history is stored: git underneath, in the root's `.mila`
 
-All three keep the history in Mila's store, `Projects/<project id>/History/` (section 10), never in the root.
+**Decided 2026-11-29 (Todd).** History is a git repository whose git directory is the root's `.mila/History` and
+whose work tree is the root. A version is a commit on one line, and what it records of Mila's -- the chat, the call,
+the model, the plan step -- is in the commit's trailers as ids alone, their meaning kept in Mila's store, so nothing of
+a conversation reaches a synced root.
 
-| Way | What it is | Costs to price |
+**Why git** (Claude's earlier lean, its own store of files by SHA-256, withdrawn): git's index already finds a change
+by size and modified time and hashes only what differs (3.2); it reads the root's `.gitignore` files as git reads
+them (4.2); it compresses and deltas small edits; its reference updates are crash-safe; and a person who wants the
+history as a repository already has one.
+
+**Which git, still open:** libgit2 linked into the session, or a git shipped with it. Neither can be the person's
+own: most people have none, and macOS's `/usr/bin/git` offers to install Xcode's tools. Both are GPLv2 (libgit2 with
+a linking exception), and how each meets the Mac App Store's terms is read from the texts before either is chosen.
+Claude's lean: libgit2, in the session, with no process per change, no helper program to sign, and its configuration
+fully the session's; built per release as MXC is (`../ContainedPrograms.md` 4.10). If neither passes on the Mac, the
+fallback is Mila writing git's object format itself, which keeps the format at most of the cost of a store of its own.
+
+**The project's own git, used independently** (Todd, 2026-11-29):
+
+- Mila's git directory is never named `.git`, has its own index, and never touches the person's; `.mila/.gitignore`
+  keeps `.mila` out of the person's repository.
+- History reads none of the person's git configuration, global or system, and runs no hooks: a `commit.gpgsign` or a
+  hooks path set there would otherwise reach every version. Line endings, long paths and file modes are fixed by
+  Mila's own configuration. `GIT_DIR` and `GIT_WORK_TREE` are never set where commands run.
+- The person's `.gitignore` decides what history records, so build output is not recorded, nor a `.env` they keep out
+  of their repository.
+- A branch switch, pull or rebase changes files like any other change, and is recorded as a version, the person's or
+  Mila's as whoever ran it. Restoring a version across a branch switch leaves files the person's git shows as
+  modified; when the root holds a repository, the restore's confirmation says so.
+- A repository nested inside the root, a cloned dependency say, is recorded by git as a pointer, not its files; it is
+  said to be not restorable where it appears.
+- A crash during a version leaves git's `index.lock`; the next version clears a stale one safely.
+
+### 3.6 Commands cannot reach `.mila`
+
+History must survive what it undoes. A command runs in its container with the root to read and change, so a
+`git clean -fdx` or `rm -rf` there would take a history in `.mila` with it. **So `.mila` is denied to every command,
+whole**, and Mila's own file tools refuse `.mila/History`. The commands' home, settings and script, which were in
+`.mila`, moved to Mila's store first (`../ContainedPrograms.md` 4.7, built at `0.21.0-dev+171`); the deny itself is
+built with phase 2, and with it the model's own notes, which its prompt keeps in `.mila` today, move where commands
+can still read them.
+
+**Whole, because the Mac needs it** (measured 2026-11-29 with each sandbox given the rules MXC 1.1.0's documentation
+says its backend writes, not yet through Mila's own container, which macOS and Linux do not have yet):
+
+| Platform | Denying `.mila/History` alone | Denying `.mila` |
 |---|---|---|
-| **A. Git, bundled** | A git executable shipped with the session, run with its repository in Mila's store and its work tree at the root | An executable per platform, signed with the app, inside the Mac App Store's sandbox and the MSIX package; a process per change; git's licence (GPLv2) as a separate program |
-| **B. libgit2, linked** | The library git hosts use, in the session | A C dependency built on three platforms; its licence (stated as GPLv2 with a linking exception, to be confirmed from its own text before it is chosen); more of git than a line of versions needs |
-| **C. Mila's own** | Each file's content by its SHA-256 in an object folder, and one record per version | Code of our own to write and test: recording, restoring, pruning, and the crash-safety of each; no merge, branch or network to write, since the history is a line |
+| Linux, bubblewrap | Holds: the mask is a mount, so it is busy to remove or rename, and renaming `.mila` carries it along | Holds |
+| macOS, Seatbelt | **Fails**: rules match paths, so `mv .mila .moved` is allowed and `.moved/History` is then read and deleted | Holds: a denied folder directly in the root cannot be renamed, and the root's own parent is not writable |
+| Windows, MXC process container | Not measured; the deny is set on the folder itself, so it should move with a renamed `.mila` | Not measured |
 
-**Claude's lean, before the look:** C. The history needs a line of snapshots, a restore and a list of what changed,
-and the session already hashes what it writes with SHA-256; A and B bring a version-control system to answer a
-narrower question, and each adds a component to sign, sandbox and license on three platforms. The look prices each
-on: the code or the dependency, a version recorded and a restore on the trees of 3.2, disk use for a day of a coding
-project, and what each Store's package must carry. Exporting a history as a git repository for a person who wants one
-is possible later under any of the three, and is not planned.
+Windows is measured through `Agents.MxcProgramContainer` before history records anything there.
 
-### 3.6 In the window
+### 3.7 In the window
 
 - **The project's page** gains *History* in place of today's event list of that name: each version newest first, who
   (*Mila* or *You*), when, the chat it came from (opening it), the files it changed, and *Restore*. A version opens to
@@ -204,8 +265,8 @@ default list kept in the app for what a project makes and nobody browses (`node_
 `__pycache__`, `.venv`, `target`, `.DS_Store`, `Thumbs.db`). The same rules decide what history records (3.1), so the
 explorer and the history always agree. *Show ignored files* shows them, dimmed, without recording them.
 
-The `.gitignore` reading is the app's own and covers the documented pattern forms; where it differs from git on an
-edge case, the explorer and history are consistent with each other, which is what matters here.
+With history git underneath (3.5), the `.gitignore` files are read by git itself, and the explorer asks the same
+git which paths are ignored, so the two agree by construction and agree with the person's own repository.
 
 ### 4.3 What the person does in it
 
@@ -238,7 +299,9 @@ draw it. The comparison of 3.2 does not depend on the watcher, so history is rig
 ### 4.5 The sidebar beside it
 
 The sidebar keeps the projects and their *Chats* (`AssistantInterface.md` 4.1). Its *Files* group, Mila's files only,
-goes once the explorer is built, and a project's row gains *Show its files*, which opens the explorer on it.
+goes once the explorer is built, and a project's row gains *Show its files*, which opens the explorer on it (Todd's
+walk 16, 2026-11-29: "I like the Files list in projects. But it should show the container directories ( Perhaps
+"Files" is then not needed )").
 
 ## 5. Dock sites
 
@@ -299,6 +362,9 @@ worklog and its commit rather than in its transcript.
 
 **A chat ends:**
 
+- *built first, 2026-11-29:* when the setup ends, its chat ends with it, and the person's next message there starts a
+  new chat (`AssistantOnboarding.md` 4.4); the record's `ended` (section 10) and the bar's *Start a new chat* are the
+  pieces the rest of this list builds on;
 - when the person starts the next chat in the same project, which ends the one before it first;
 - when the person ends it: *End chat* in its head, or in words, on which Mila calls `end_chat`;
 - when a project is opened with a chat left unended, by a window closed or a restart, which ends that chat before
@@ -367,7 +433,7 @@ not a store of its own:
 - **The chat under way** is the timeline's last span, open-ended.
 
 **On the project's page**, the timeline takes the place of the *Chats* list: newest first, each chat folded to its
-summary and opened to what it left; a version opens its files and *Restore* (3.6). The sidebar's *Chats* group under
+summary and opened to what it left; a version opens its files and *Restore* (3.7). The sidebar's *Chats* group under
 a project shows the same chats in the same order.
 
 **Where this is going** (*current thinking*, Todd, 2026-11-28; `../Direction/MilaVision.md` 9.2): a work loop of a
@@ -384,25 +450,34 @@ on Linux stated as unverified since WSL runs no desktop.
 - **macOS, App Sandbox** (Mac App Store, `../MilaAssistant.md`, decided 2026-11-27): a root picked by the person is
   reached after a restart only through a security-scoped bookmark, which the store keeps with the project, and the
   session inherits the access. Whether `request_folder`'s grant survives a restart in the sandbox today is checked
-  first, since a project's root depends on it.
-- **Windows, MSIX** (Microsoft Store): a root outside the package is reached directly; the store under MSIX's
-  `AppData` redirection is where the history lives, so its size counts toward the person's app data.
+  first, since a project's root depends on it. **Open, to check from Apple's documentation before the Mac App Store
+  package:** inside the sandbox `~/Documents` is the app's own container, not the person's Documents folder, as far as
+  Claude knows, so a folder Mila makes there unasked (2.1) would not be where the person looks; the likely shape is
+  the person choosing `Documents/Mila` once in the picker, kept by a bookmark, with every made folder inside it. The
+  development build is not sandboxed and makes it in `~/Documents/Mila`.
+- **Windows, MSIX** (Microsoft Store): a root outside the package is reached directly, and its history with it; the
+  commands' homes are in the workspace, so their caches count toward the person's app data.
 - **Linux:** inotify's limit (4.4), and file names are bytes: a name that is not UTF-8 is shown escaped, recorded
   exactly, and restored exactly.
 
 ## 10. Store and schema
 
 ```
+<root>/.mila/
+    History/               git's directory for the root's history (section 3.5); denied to every command (3.6)
+    .gitignore             keeps .mila out of the person's repository
+
 Mila/Assistant/
     Projects/<project id>/
         project.json       root (path, access, and on macOS its bookmark) in place of folders
-        History/
-            versions.jsonl one version a line (section 3.1)
-            objects/       way C only: each file's content by its SHA-256, two characters of folder each
+    Commands/<project or chat id>/
+                           the commands' home, settings, caches and script (../ContainedPrograms.md 4.7), built
     Conversations/<conversation id>.json
                            gains "ended" (time, or null while under way; "ending" while its end waits for a
                            model) and "summary" (paragraph, decisions, open questions, exposed, accepted)
 ```
+
+What a version's ids name -- chat, call, model, plan step -- is read from the store's own records.
 
 A chat's records part (7.2, 1) is not stored twice: it is read from its versions, its plan, its calls and its
 exposure when the timeline is drawn.
@@ -429,11 +504,13 @@ since history is its own record.
 
 Open, each for Todd:
 
-- **A. History's storage**, after the look of 3.5. Claude's lean: C, Mila's own.
-- **B. Where a new root is proposed.** Claude's lean: a folder named for the project under the person's documents
-  folder (`Documents\Mila` on Windows, `~/Documents/Mila` on macOS, the XDG documents folder's `Mila` on Linux), the
-  picker free to choose any other. Whether a project may exist without a root at all: the lean is no, since a project
-  is its root.
+- **A. History's storage.** *Decided 2026-11-29 (Todd):* git underneath, in the root's `.mila/History` (3.5). Still
+  open: libgit2 or a git shipped with the session, after each licence is read for the two Stores; Claude's lean,
+  libgit2.
+- **B. Where a new root is proposed.** *Decided 2026-11-29 (Todd: "B, agreed"):* a folder named for the project under
+  the person's documents folder (`Documents\Mila` on Windows, `~/Documents/Mila` on macOS, the XDG documents folder's
+  `Mila` on Linux), the picker free to choose any other; and no project exists without a root, since a project is its
+  root.
 - **C. History's limits:** the size over which a file is recorded by digest only (lean: 50 MB), and whether old
   versions are ever pruned (lean: never automatically in 0.21.0; the project's page says the history's size).
 - **D. Removal:** in a root, `delete_path` and the explorer's *Delete* remove the file and history restores it; or
@@ -457,10 +534,14 @@ Open, each for Todd:
 Each is built against the mock first, then the real session, with `AssistantInterface.md` 12's checks; every one
 lands on Windows, macOS and Linux.
 
-1. **The root.** `root` in `project.json`, the picker at making, every chat holding it, a file outside read only,
-   development stores converted (2.4). Needs question B.
-2. **History.** The look of 3.5 and question A first; then recording, the comparison, restore, `read_history`,
-   `restore_version`, and the project's *History*. Needs C and E.
+1. **The root.** `root` in `project.json`, the folder proposed at making (2.1), every chat holding it, a file outside
+   read only, development stores converted (2.4). *Built 2026-11-29 on Windows, except a folder outside the root for
+   one chat (2.3):* a chat holds one folder, so in a project it holds the root alone until the session holds two;
+   macOS and Linux compile the same code, not yet built or run there.
+2. **History.** Which git (3.5) first, and Windows' deny measured (3.6); then `.mila` denied to commands, recording,
+   the comparison, restore, `read_history`, `restore_version`, and the project's *History*. Needs C and E. With it,
+   commands with no network in the root run without asking, which until then are offered *Allow for this chat*
+   (`AssistantInterface.md` 5.6, option B, decided 2026-11-29).
 3. **Dock sites.** The sidebar moved into the left site, the right site, moving a view, sizes and folds, narrow
    windows (section 5).
 4. **The Project Explorer.** The tree, ignore rules, the session's listing and watching on each platform, the

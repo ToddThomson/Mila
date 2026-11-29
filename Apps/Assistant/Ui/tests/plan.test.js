@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createInitialState, reduce } from '../state.js';
+import { readableArguments, namedLine } from '../format.js';
 
 function apply( messages )
 {
@@ -73,3 +74,29 @@ function aLaterPlanMarksTheLaterProposal()
 }
 
 test( 'a later plan marks the later proposal, not the earlier one', aLaterPlanMarksTheLaterProposal );
+
+// Todd's walk, 2026-11-29: the call's arguments showed a plan's steps as "\n2", "\n3".
+function aCallsArgumentsReadAsWrittenBesideOnesThatAreNotText()
+{
+    const steps = JSON.stringify( { steps: '1. Write main.cpp\n2. Build it\n3. Run it' } );
+
+    assert.equal( readableArguments( steps ), 'steps:\n  1. Write main.cpp\n  2. Build it\n  3. Run it' );
+    assert.equal( readableArguments( JSON.stringify( { command: 'cmake --build build', time_seconds: 300, network: false } ) ),
+        'command: cmake --build build\ntime_seconds: 300\nnetwork: false' );
+    assert.equal( readableArguments( 'not json' ), 'not json' );
+}
+
+test( 'a call\'s arguments read as written, each by its name, beside values that are not text', aCallsArgumentsReadAsWrittenBesideOnesThatAreNotText );
+
+// Todd's walk 15, 2026-11-29: "it is not clear who/what proposed the chat name".
+function aNameMilaGaveTheChatReadsAsMilas()
+{
+    const named = { name: 'name_chat', arguments: JSON.stringify( { title: 'Hello World Software' } ), result: 'Named this chat Hello World Software. Now write your reply.', isError: false };
+
+    assert.equal( namedLine( named ), 'Mila named this chat “Hello World Software”' );
+    assert.equal( namedLine( { ...named, result: null } ), null, 'not before it has named it' );
+    assert.equal( namedLine( { ...named, result: 'This chat already has its name, so it was not changed.' } ), null );
+    assert.equal( namedLine( { ...named, name: 'write_file' } ), null );
+}
+
+test( 'a name Mila gave the chat reads as Mila\'s, and only once it is given', aNameMilaGaveTheChatReadsAsMilas );

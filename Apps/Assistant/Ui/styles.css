@@ -690,6 +690,20 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
 
 .chat-title { margin: 4px 0 0; font-size: 24px; font-weight: 680; letter-spacing: -.02em; line-height: 1.25; overflow-wrap: anywhere; }
 
+.chat-title-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
+
+.chat-named-by { color: var(--muted); font-size: 13px; }
+
+.chat-title-input {
+  width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font-family: inherit;
+}
+
 .chat-placement { margin-top: 6px; color: var(--faint-text); font-size: 13px; }
 
 /* ---- Transcript -------------------------------------------------------------------------- */
@@ -1805,6 +1819,18 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 .sheet-input:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -1px; border-color: transparent; }
 
 .sheet-purpose { resize: vertical; }
+
+.sheet-folder-row { display: flex; align-items: center; gap: 10px; }
+
+.sheet-folder-path {
+  flex: 1;
+  min-width: 0;
+  color: var(--fg);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 /* ---- Panels ------------------------------------------------------------------------------ */
 

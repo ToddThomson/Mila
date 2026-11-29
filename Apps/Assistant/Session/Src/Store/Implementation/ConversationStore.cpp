@@ -58,7 +58,9 @@ namespace Mila::Assistant
                 { "model", conversation->value( "model", std::string{} ) },
                 { "folder", conversation->value( "folder", nlohmann::json( nullptr ) ) },
                 { "project", conversation->value( "project", nlohmann::json( nullptr ) ) },
-                { "folder_from_project", conversation->value( "folder_from_project", false ) } };
+                { "folder_from_project", conversation->value( "folder_from_project", false ) },
+                { "ended", conversation->value( "ended", nlohmann::json( nullptr ) ) },
+                { "named_by", conversation->value( "named_by", nlohmann::json( nullptr ) ) } };
 
             item.update( summarizeConversation( *conversation ) );
             items.push_back( std::move( item ) );
@@ -121,7 +123,7 @@ namespace Mila::Assistant
         writeStoreFile( pathOf( id ), conversation.dump( 2 ) + "\n" );
     }
 
-    bool ConversationStore::rename( const std::string& id, const std::string& title ) const
+    bool ConversationStore::rename( const std::string& id, const std::string& title, std::string_view by ) const
     {
         std::optional<nlohmann::json> conversation = load( id );
 
@@ -132,6 +134,7 @@ namespace Mila::Assistant
 
         ( *conversation )[ "title" ] = title;
         ( *conversation )[ "named" ] = true;
+        ( *conversation )[ "named_by" ] = by;
         save( *conversation );
 
         return true;

@@ -16,7 +16,8 @@ namespace Mila::Assistant
      * @brief One folder per project. A project's chats are not in it: a chat names its project by one field.
      *
      * `project.json` holds `v`, `id`, `name`, `purpose`, `instructions` (the person's, which end each of its chats'
-     * system prompt), `folders` (`[{path, access}]`, `access` `read` or `read_write`), `created` and `updated`.
+     * system prompt), `root` (`{path, access}`, `access` `read` or `read_write`, and `made` when Mila made the folder;
+     * null only for a project stored before it had one), `created` and `updated` (AssistantProjects.md 2.1).
      * `understanding.json` holds `v`, `current` and `waiting`, each a note or null (Assistant.Understanding). Ids arrive
      * from the page, so one names a folder only when it is made of the characters this store gives ids; any other
      * names no project.

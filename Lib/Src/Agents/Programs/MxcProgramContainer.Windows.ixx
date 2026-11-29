@@ -197,14 +197,14 @@ namespace Mila::Agents
      * @brief Runs a program in an MXC process container held to the run's folders and network
      *        (ContainedPrograms.md 4.2), on a desktop of Mila's own (4.4).
      *
-     * Before each run the granted folders, and any program folder the person can write to, are brought up to date
-     * by their SecondNameWatch: a file with a name outside them, or in a folder granted less, is denied to that run
-     * by its name inside and named in the result (4.3). That check counts against the run's time, and a run whose
-     * check does not finish within it is refused.
+     * Before each run the granted folders, the run's home, and any program folder the person can write to, are
+     * brought up to date by their SecondNameWatch: a file with a name outside them, or in a folder granted less, is
+     * denied to that run by its name inside and named in the result (4.3). That check counts against the run's time,
+     * and a run whose check does not finish within it is refused.
      *
      * The run is given an environment of Mila's writing (4.7), never the person's, with the application's own
-     * variables after it: its home and settings lie in the first folder granted to write, under `.mila`, and its
-     * temporary files in the run's own profile, gone after it. Telemetry is off in every request (4.10).
+     * variables after it: its home and settings lie in the home the application gave, never in a granted folder,
+     * and its temporary files in the run's own profile, gone after it. Telemetry is off in every request (4.10).
      */
     export class MxcProgramContainer final : public ProgramContainer
     {
@@ -285,6 +285,11 @@ namespace Mila::Agents
 
         ProgramResult run( const ContainedRun& run, std::stop_token stop ) const override
         {
+            if ( run.home.empty() )
+            {
+                throw std::runtime_error( "a program runs only with a home the application gives, where its settings and caches go" );
+            }
+
             const auto deadline = std::chrono::steady_clock::now() + run.time;
 
             ProgramResult result;
@@ -358,6 +363,12 @@ namespace Mila::Agents
             for ( const GrantFolder& granted : run.folders )
             {
                 held.push_back( { MxcDetail::plain( granted.folder ), granted.access } );
+            }
+
+            // The home is written by the run, so a cache there that links into the project (pnpm's store) is held.
+            if ( !run.home.empty() )
+            {
+                held.push_back( { MxcDetail::plain( run.home ), FolderAccess::ReadWrite } );
             }
 
             const std::size_t granted_count = held.size();
@@ -439,7 +450,6 @@ namespace Mila::Agents
         {
             nlohmann::json read_write = nlohmann::json::array();
             nlohmann::json read_only = nlohmann::json::array();
-            std::optional<std::filesystem::path> own_folder;
 
             for ( const GrantFolder& granted : run.folders )
             {
@@ -448,11 +458,6 @@ namespace Mila::Agents
                 if ( granted.access == FolderAccess::ReadWrite )
                 {
                     read_write.push_back( MxcDetail::utf8( folder ) );
-
-                    if ( !own_folder )
-                    {
-                        own_folder = folder / ".mila";
-                    }
                 }
                 else
                 {
@@ -460,10 +465,8 @@ namespace Mila::Agents
                 }
             }
 
-            if ( !own_folder )
-            {
-                throw std::runtime_error( "a program runs only with a folder granted to write, where its home and settings go" );
-            }
+            const std::filesystem::path own_folder( MxcDetail::plain( run.home ) );
+            read_write.push_back( MxcDetail::utf8( own_folder ) );
 
             std::string path = MxcDetail::environmentValue( L"SystemRoot" ) + "\\System32;"
                 + MxcDetail::environmentValue( L"SystemRoot" ) + "\\System32\\WindowsPowerShell\\v1.0";
@@ -482,8 +485,8 @@ namespace Mila::Agents
                 denied_paths.push_back( MxcDetail::utf8( std::filesystem::path( name ) ) );
             }
 
-            const std::filesystem::path home = *own_folder / "Home";
-            const std::filesystem::path roaming = *own_folder / "Roaming";
+            const std::filesystem::path home = own_folder / "Home";
+            const std::filesystem::path roaming = own_folder / "Roaming";
             std::filesystem::create_directories( home );
             std::filesystem::create_directories( roaming );
 
@@ -492,7 +495,7 @@ namespace Mila::Agents
             // MXC puts LOCALAPPDATA, TEMP and TMP in the run's own AppContainer profile under the LOCALAPPDATA given,
             // and Windows makes that profile only under the person's own folder, so that folder is given, as the
             // shell knows it, and the other two are left to MXC (MxcConformance.md 7.1). Home and settings lie in
-            // the project, never the person's profile.
+            // the application's home for the run, never the person's profile or a granted folder.
             const std::string local = MxcDetail::localApplicationData();
 
             if ( local.empty() )

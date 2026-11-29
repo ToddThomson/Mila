@@ -118,6 +118,34 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( store.list().empty() );
     }
 
+    // AssistantProjects.md 2.4: a project stored with folders takes its first as its root, at its access.
+    TEST_F( ProjectStoreTest, AProjectStoredWithFoldersLoadsWithItsFirstAsItsRootBesideOneWithNone )
+    {
+        const ProjectStore store( folder_ );
+        const std::string id = store.newIdentifier();
+        const std::string empty = id + "b";
+
+        nlohmann::json stored = project( id, "Calculator app", "2026-11-19T10:00:00.000Z" );
+        stored[ "folders" ] = nlohmann::json::array( { { { "path", "C:\\calc" }, { "access", "read_write" } },
+            { { "path", "C:\\notes" }, { "access", "read" } } } );
+        writeStoreFile( folder_ / id / "project.json", stored.dump() );
+        writeStoreFile( folder_ / empty / "project.json", project( empty, "Garden", "2026-11-19T10:00:00.000Z" ).dump() );
+
+        const nlohmann::json loaded = store.load( id ).value();
+
+        EXPECT_EQ( loaded[ "root" ], ( nlohmann::json{ { "path", "C:\\calc" }, { "access", "read_write" } } ) );
+        EXPECT_FALSE( loaded.contains( "folders" ) );
+        EXPECT_TRUE( store.load( empty ).value()[ "root" ].is_null() );
+        EXPECT_FALSE( store.load( empty ).value().contains( "folders" ) );
+
+        nlohmann::json rooted = project( empty, "Garden", "2026-11-19T10:00:00.000Z" );
+        rooted.erase( "folders" );
+        rooted[ "root" ] = { { "path", "C:\\garden" }, { "access", "read" }, { "made", true } };
+        store.save( rooted );
+
+        EXPECT_EQ( store.load( empty ).value()[ "root" ], rooted[ "root" ] ) << "a root is kept as it was saved";
+    }
+
     TEST_F( ProjectStoreTest, RemovingAProjectRemovesItsFolderAndHistory )
     {
         const ProjectStore store( folder_ );

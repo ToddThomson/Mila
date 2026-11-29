@@ -170,14 +170,8 @@ export function createPlacesView( scroller, root, actions )
         if ( action === 'project-purpose' )
             changeLocal( { projectMenu: false, editing: 'purpose' } );
 
-        if ( action === 'project-add-folder' )
-        {
-            changeLocal( { projectMenu: false } );
+        if ( action === 'project-change-folder' )
             actions.chooseProjectFolder( project );
-        }
-
-        if ( action === 'project-remove-folder' )
-            changeFolders( project, ( folders ) => folders.filter( ( folder ) => folder.path !== target.dataset.path ) );
 
         if ( action === 'project-delete' )
             changeLocal( { projectMenu: false, confirmingProject: project } );
@@ -228,19 +222,7 @@ export function createPlacesView( scroller, root, actions )
             actions.send( { type: 'note.decide', project: projectId, id: target.dataset.note, decision: action === 'note-accept' ? 'accept' : 'decline' } );
     }
 
-    /** A project's folders changed whole, as `project.update` takes them. */
-    function changeFolders( projectId, change )
-    {
-        const project = actions.getState().projects.find( ( candidate ) => candidate.id === projectId );
-
-        if ( project === undefined )
-            return;
-
-        const folders = Array.isArray( project.folders ) ? project.folders : [];
-
-        actions.send( { type: 'project.update', id: projectId, folders: change( folders.map( ( folder ) => ( { ...folder } ) ) ) } );
-    }
-
+    /** What Mila may do in a project's folder, which every chat in it holds (AssistantProjects.md 2.1). */
     function onChange( event )
     {
         const select = event.target.closest( '.folder-access' );
@@ -248,10 +230,7 @@ export function createPlacesView( scroller, root, actions )
         if ( select === null )
             return;
 
-        const path = select.dataset.path;
-
-        changeFolders( select.dataset.project, ( folders ) => folders.map( ( folder ) =>
-            ( folder.path === path ? { ...folder, access: select.value } : folder ) ) );
+        actions.send( { type: 'project.update', id: select.dataset.project, root: { access: select.value } } );
     }
 
     /** A project's name or purpose, as edited in its head; an empty name is not one. */
@@ -407,12 +386,34 @@ export function createPlacesView( scroller, root, actions )
         const actionsRow = element( 'div', 'notice-actions' );
         const open = button( 'button', 'Open', 'open-project' );
         const undo = button( 'button quiet', 'Undo', 'undo-project' );
+        const root = row.project.root ?? null;
 
         open.dataset.project = row.project.id;
         undo.dataset.project = row.project.id;
-        actionsRow.append( open, undo );
+        actionsRow.append( open );
+
+        // The folder Mila made is changed while it is empty, as the project's page offers (AssistantProjects.md 2.1).
+        if ( root !== null && root.made === true )
+        {
+            const change = button( 'button quiet', 'Change folder…', 'project-change-folder' );
+
+            change.dataset.project = row.project.id;
+            actionsRow.append( change );
+        }
+
+        actionsRow.append( undo );
         notice.append( element( 'div', 'notice-kind', 'Made from Mila\'s suggestion' ), element( 'div', 'notice-title', row.project.name ),
-            element( 'div', 'notice-text', gatheredLine( row.offer ).replace( /^Gathers/, 'Gathered' ) ), actionsRow );
+            element( 'div', 'notice-text', gatheredLine( row.offer ).replace( /^Gathers/, 'Gathered' ) ) );
+
+        if ( root !== null )
+        {
+            const where = element( 'div', 'notice-text', 'In ' + root.path );
+
+            where.title = root.path;
+            notice.append( where );
+        }
+
+        notice.append( actionsRow );
 
         return notice;
     }
@@ -780,16 +781,14 @@ export function createPlacesView( scroller, root, actions )
         if ( reach.folders.length === 0 && reach.projectFolders.length === 0 )
             folderRows.append( element( 'div', 'empty', 'No chat or project has a folder.' ) );
 
-        // A project's folder is removed from the project, and so from every chat that holds it through the project.
+        // A project's folder is what the project is, so it is changed on the project's page, never removed here.
         for ( const folder of reach.projectFolders )
         {
-            const remove = button( 'button quiet', 'Remove', 'project-remove-folder' );
+            const open = button( 'button quiet', 'Open project', 'open-project' );
             const access = folder.changes ? 'Read and change' : 'Read';
 
-            remove.dataset.project = folder.project.id;
-            remove.dataset.path = folder.path;
-            remove.setAttribute( 'aria-label', 'Remove ' + folder.path + ' from ' + folder.project.name );
-            folderRows.append( reachRow( folder.path, access + ' · every chat in ' + folder.project.name, remove ) );
+            open.dataset.project = folder.project.id;
+            folderRows.append( reachRow( folder.path, access + ' · every chat in ' + folder.project.name, open ) );
         }
 
         for ( const folder of reach.folders )

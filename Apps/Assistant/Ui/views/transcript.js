@@ -5,7 +5,7 @@
 import { element, button, iconButton, setIcon, clear, previewOrIcon } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
 import { summarizeTurn, isBusy, emptyScreen, setupPane, isKept } from '../state.js';
-import { thoughtLabel, statsLine, finishNotice, readableJson, formatBytes, modelTitle, approvalWords, folderName, planProgress,
+import { thoughtLabel, statsLine, finishNotice, readableJson, readableArguments, namedLine, formatBytes, modelTitle, approvalWords, folderName, planProgress,
     gatheredLine } from '../format.js';
 
 const stickDistance = 80;
@@ -628,14 +628,15 @@ function updateTool( built, block, expanded )
     built.toggle.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
     built.status.textContent = toolStatus( block );
 
-    // Where Mila went is the call's line once it has gone there (5.2): *Opened Calculator app*.
-    const line = block.went ? block.went.text : block.summary;
+    // Where Mila went is the call's line once it has gone there (5.2): *Opened Calculator app*. A name Mila gave the
+    // chat says it was Mila's (4.7).
+    const line = block.went ? block.went.text : namedLine( block ) ?? block.summary;
 
     if ( built.summary.textContent !== line )
         built.summary.textContent = line;
 
     built.detail.hidden = !open;
-    built.argumentsBody.textContent = readableJson( block.arguments );
+    built.argumentsBody.textContent = readableArguments( block.arguments );
     built.resultBody.textContent = toolResultText( block );
     updateMadeLink( built, block );
     updatePlan( built, block );
@@ -752,6 +753,15 @@ function updateOffer( built, block )
     const here = Array.isArray( offer.chats ) && offer.chats.length > 0 ? offer.chats[ 0 ].id : null;
 
     built.offer.append( element( 'div', 'offer-text', gatheredLine( offer, here ).replace( /^Gathers/, 'Gathered' ) ) );
+
+    // Where the project's files go (AssistantProjects.md 2.1).
+    if ( typeof offer.root === 'string' && offer.root.length > 0 )
+    {
+        const where = element( 'div', 'offer-text', 'Its folder: ' + offer.root );
+
+        where.title = offer.root;
+        built.offer.append( where );
+    }
 
     if ( offer.state === 'accepted' && typeof offer.project === 'string' )
     {

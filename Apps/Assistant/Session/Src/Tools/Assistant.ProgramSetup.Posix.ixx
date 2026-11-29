@@ -28,8 +28,10 @@ namespace Mila::Assistant
             return {};
         }
 
-        [[nodiscard]] static Mila::Agents::ProgramFolders forProject( Mila::Agents::ProgramFolders programs, const std::filesystem::path& )
+        [[nodiscard]] static Mila::Agents::ProgramFolders forHome( Mila::Agents::ProgramFolders programs, const std::filesystem::path& home )
         {
+            programs.home = home;
+
             return programs;
         }
 

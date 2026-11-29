@@ -14,12 +14,15 @@ namespace Mila::Agents
      * @brief The application's part of a run's setup (ContainedPrograms.md 4.6, 4.7), never the model's.
      *
      * The folders are given to the run to read and put on its `PATH`. The variables are the ones a tool needs that
-     * the container does not write itself -- a compiler's `INCLUDE`, say -- each `NAME=value`.
+     * the container does not write itself -- a compiler's `INCLUDE`, say -- each `NAME=value`. The home is a folder
+     * of the application's, outside every granted folder, where a run's home, settings and caches lie: written by the
+     * run and reached by no file tool. A container refuses a run given none.
      */
     export struct ProgramFolders
     {
         std::vector<std::filesystem::path> folders;
         std::vector<std::string> environment;
+        std::filesystem::path home;
     };
 
     /**

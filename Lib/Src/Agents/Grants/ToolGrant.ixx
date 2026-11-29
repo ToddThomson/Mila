@@ -144,14 +144,14 @@ namespace Mila::Agents
         }
 
         /**
-         * @brief A grant that also runs programs, through a container, with the folders their tools live in and the
-         *        variables they need.
+         * @brief A grant that also runs programs, through a container, with the folders their tools live in, the
+         *        variables they need and the folder their home lies in.
          *
-         * The program folders and variables are the application's to give, never the model's; each folder's own
-         * final path is taken now. With no container, the grant refuses to run a program.
+         * The program folders, variables and home are the application's to give, never the model's; each folder's
+         * own final path is taken now. With no container, the grant refuses to run a program.
          *
-         * @throws std::invalid_argument as the grant of folders alone does, for a program folder too; and for a
-         *         variable that is not NAME=value or names one the container writes (isContainerVariable).
+         * @throws std::invalid_argument as the grant of folders alone does, for a program folder and the home too;
+         *         and for a variable that is not NAME=value or names one the container writes (isContainerVariable).
          */
         ToolGrant( std::vector<GrantFolder> folders, bool network, ProgramFolders programs,
             std::shared_ptr<const ProgramContainer> container )
@@ -166,6 +166,12 @@ namespace Mila::Agents
             for ( auto& folder : programs.folders )
             {
                 program_final_paths_.push_back( folderFinalPath( folder ) );
+            }
+
+            if ( !programs.home.empty() )
+            {
+                program_home_final_path_ = folderFinalPath( programs.home );
+                program_home_ = std::move( programs.home );
             }
 
             for ( auto& variable : programs.environment )
@@ -224,6 +230,13 @@ namespace Mila::Agents
             return program_environment_;
         }
 
+        /// The folder a program's home and settings lie in, as the application named it, made absolute; empty when
+        /// none was given or this grant does not run programs.
+        [[nodiscard]] const std::filesystem::path& programHome() const noexcept
+        {
+            return program_home_;
+        }
+
         /**
          * @brief The part of this grant a tool with these needs is given: folders only to a tool that reads or
          *        writes files, read-only unless it writes them, the network only to a tool that uses it, and the
@@ -256,6 +269,8 @@ namespace Mila::Agents
                 narrowed.container_.reset();
                 narrowed.program_final_paths_.clear();
                 narrowed.program_environment_.clear();
+                narrowed.program_home_.clear();
+                narrowed.program_home_final_path_.clear();
             }
 
             return narrowed;
@@ -290,6 +305,7 @@ namespace Mila::Agents
             run.start_folder = GrantFileSystem::finalPath( start.get() );
             run.program_folders = program_final_paths_;
             run.environment = program_environment_;
+            run.home = program_home_final_path_;
             run.network = network();
             run.time = request.time;
             run.output_bytes = request.output_bytes;
@@ -768,5 +784,7 @@ namespace Mila::Agents
         std::shared_ptr<const ProgramContainer> container_;
         std::vector<std::filesystem::path> program_final_paths_;
         std::vector<std::string> program_environment_;
+        std::filesystem::path program_home_;
+        std::filesystem::path program_home_final_path_;
     };
 }

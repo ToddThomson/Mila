@@ -83,6 +83,25 @@ namespace Mila::Assistant
             return std::nullopt;
         }
 
+        // A project stored before it had one root takes its first folder as it, at its access, and lets the rest go
+        // (AssistantProjects.md 2.4); the next save writes it so. No released Mila wrote a project.
+        if ( !project->contains( "root" ) )
+        {
+            const nlohmann::json folders = project->value( "folders", nlohmann::json::array() );
+            nlohmann::json root = nullptr;
+
+            if ( folders.is_array() && !folders.empty() && folders[ 0 ].is_object() && folders[ 0 ].contains( "path" )
+                && folders[ 0 ][ "path" ].is_string() )
+            {
+                root = { { "path", folders[ 0 ][ "path" ] },
+                    { "access", folders[ 0 ].value( "access", std::string( "read" ) ) == "read_write" ? "read_write" : "read" } };
+            }
+
+            ( *project )[ "root" ] = std::move( root );
+        }
+
+        project->erase( "folders" );
+
         return project;
     }
 

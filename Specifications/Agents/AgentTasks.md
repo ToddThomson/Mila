@@ -172,9 +172,9 @@ scratch buffers of `GqaWorkspace` and `Qwen.DeltaNetBlock.Workspace`, and `Noteb
   works without it.
 - **It is the library's, not the model's.** It is written with plain file I/O, and no tool reaches it.
 - **A folder a call can write is refused as a task folder.** Otherwise a call could rewrite the record of what it did,
-  and `.mila` in a project is exactly that: a contained program's home, which the program can write. The check compares
-  final paths against the grant's folders read-write, as the grant does for a file, when the run starts and whenever
-  the session's grant changes.
+  and a run's home (`../ContainedPrograms.md` 4.7) is exactly that: a folder a contained program writes. The check
+  compares final paths against the grant's folders read-write and its run's home, as the grant does for a file, when
+  the run starts and whenever the session's grant changes.
 - **It is not where the work happens.** The work is in the grant's folders, and the grant stays the one limit on what a
   call can reach. Keeping two agents out of each other's way in one project (a branch, a copy) stays the program's. A
   scratch folder for the model is a folder the program grants.

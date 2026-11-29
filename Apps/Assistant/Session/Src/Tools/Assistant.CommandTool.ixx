@@ -69,11 +69,15 @@ namespace Mila::Assistant
             ToolNeeds given = needs();
             given.uses_network = network;
 
-            // Written through the grant, so the script lies in the project as any file a tool writes there does.
-            grant.openFileToWrite( kScriptPath, true ).replace( script( command ) );
+            // In the run's home, Mila's folder, so the person's folder never holds it.
+            if ( grant.programHome().empty() )
+                throw std::runtime_error( "this chat was given no home for its commands" );
+
+            const std::filesystem::path script_file = grant.programHome() / kScriptName;
+            std::ofstream( script_file, std::ios::binary | std::ios::trunc ) << script( command );
 
             ProgramRequest request;
-            request.command_line = powershellCommandLine();
+            request.command_line = powershellCommandLine( script_file );
             request.time = std::chrono::seconds( seconds );
             request.output_bytes = kMostOutputBytes;
 
@@ -120,22 +124,24 @@ namespace Mila::Assistant
         static constexpr int kMostSeconds = 600;
         static constexpr std::size_t kMostOutputBytes = 32u * 1024u;
 
-        /// Relative to the project, where the run starts.
-        static constexpr std::string_view kScriptPath = ".mila/command.ps1";
+        /// In the run's home.
+        static constexpr std::string_view kScriptName = "command.ps1";
 
         /**
          * @brief Windows PowerShell 5.1 running the script from its file, so no quoting of the model's text can
          *        change the command line, and errors come back as text (`-EncodedCommand` sends them as CLIXML).
          *
-         * Execution policy is set for this process only, so `npm`, which PowerShell finds as `npm.ps1`, runs.
+         * Execution policy is set for this process only, so `npm`, which PowerShell finds as `npm.ps1`, runs. The
+         * script's path is Mila's own, and a Windows path holds no quotation mark.
          */
-        static std::string powershellCommandLine()
+        static std::string powershellCommandLine( const std::filesystem::path& script_file )
         {
             const char* system_root = std::getenv( "SystemRoot" );
             const std::string root = system_root != nullptr && *system_root != '\0' ? system_root : "C:\\Windows";
+            const std::u8string file = std::filesystem::path( script_file ).make_preferred().u8string();
 
             return "\"" + root + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoLogo -NoProfile -NonInteractive "
-                "-ExecutionPolicy Bypass -File .mila\\command.ps1";
+                "-ExecutionPolicy Bypass -File \"" + std::string( file.begin(), file.end() ) + "\"";
         }
 
         static std::string describe( const ProgramResult& result, int seconds )

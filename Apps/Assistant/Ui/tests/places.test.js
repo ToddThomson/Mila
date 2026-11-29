@@ -184,7 +184,9 @@ function scenario18FindsWhatAnEarlierChatSaidAndNamesIt()
 
     const stored = events.filter( ( event ) => event.type === 'conversations.list' ).at( -1 ).items;
 
-    assert.ok( stored.some( ( item ) => item.title.startsWith( 'What did we decide' ) ) );
+    // Only Mila or the person names a chat; the app leaves it a new chat until one does.
+    assert.ok( stored.some( ( item ) => item.title === 'New chat' ) );
+    assert.ok( !stored.some( ( item ) => item.title.startsWith( 'What did we decide' ) ) );
 }
 
-test( 'scenario 18 finds what an earlier chat said and names the chat', scenario18FindsWhatAnEarlierChatSaidAndNamesIt );
+test( 'scenario 18 finds what an earlier chat said, and leaves the new chat for Mila to name', scenario18FindsWhatAnEarlierChatSaidAndNamesIt );

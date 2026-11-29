@@ -3,7 +3,10 @@
 // and no timers of its own -- the host passes a clock -- so one implementation serves the page in
 // a browser, a Node wrapper on stdio, and node --test.
 
-import { describeCreation, findModel as findFixture, mockLicense, models as fixtureModels, seedConversations, seedMade, seedProjects, onboardingModel, summarizeConversation, titleFor } from './fixtures.js';
+import { describeCreation, findModel as findFixture, mockLicense, models as fixtureModels, seedConversations, seedMade, seedProjects, onboardingModel, summarizeConversation } from './fixtures.js';
+
+// As the session's: only Mila or the person names a chat, which is a new chat until one does (MilaAssistant.md 6.3).
+const unnamedTitle = 'New chat';
 import { findScenario } from './scenarios.js';
 import { callWithOffer } from './offers.js';
 
@@ -182,6 +185,7 @@ export function createMockSession( options )
             folder_access: session.folder === null ? null : session.folderAccess,
             folder_from_project: session.folder !== null && session.folderFromProject,
             project: session.project,
+            ended: session.conversationId !== null && typeof conversations.get( session.conversationId )?.ended === 'string',
             allowed_for_chat: [ ...allowedTools ],
             plan: null,
             web_search: session.webSearch,
@@ -249,8 +253,36 @@ export function createMockSession( options )
             folder: conversation.folder,
             project: conversation.project ?? null,
             folder_from_project: conversation.folderFromProject === true,
+            ended: conversation.ended ?? null,
             ...summarizeConversation( conversation )
         };
+    }
+
+    /**
+     * As the session's: a new folder named for the project in Mila under the documents folder, `<name> 2` and on when
+     * a project already has one by that name, held at Read and change (AssistantProjects.md 2.1).
+     */
+    function proposedRoot( name )
+    {
+        const parent = 'C:\\Users\\you\\Documents\\Mila\\';
+        const taken = new Set( Array.from( projects.values() ).map( ( project ) => project.root?.path ) );
+        let path = parent + name;
+
+        for ( let number = 2; taken.has( path ); number = number + 1 )
+            path = parent + name + ' ' + number;
+
+        return { path, access: 'read_write', made: true };
+    }
+
+    /** The open chat holds its project's root, at the project's access, as the session's does. */
+    function holdRoot( project )
+    {
+        if ( project.root === null )
+            return;
+
+        session.folder = project.root.path;
+        session.folderAccess = project.root.access;
+        session.folderFromProject = true;
     }
 
     /** As the session's: made from a suggestion, nothing changed in it since, and no project made after it. */
@@ -267,7 +299,7 @@ export function createMockSession( options )
         {
             const { changed, ...shown } = project;
 
-            return { ...shown, folders: project.folders.map( ( folder ) => ( { ...folder } ) ), undo: undoable( project ),
+            return { ...shown, root: project.root === null ? null : { ...project.root }, undo: undoable( project ),
                 understanding: project.understanding ?? null, waiting: project.waiting ?? null };
         } );
 
@@ -470,7 +502,7 @@ export function createMockSession( options )
             }
         }
 
-        // Both answered or skipped: the setup ends, and its chat goes on as the person's first (round 13).
+        // Both answered or skipped: the setup ends, and its chat ends after this reply (AssistantOnboarding.md 4.4).
         if ( setupSteps.every( ( step ) => step.status !== 'pending' ) )
             interviewFinished = true;
     }
@@ -549,6 +581,10 @@ export function createMockSession( options )
             return;
         }
 
+        // As the session's: what is written in an ended chat starts a new one, in no project.
+        if ( session.conversationId !== null && typeof conversations.get( session.conversationId )?.ended === 'string' )
+            newConversation();
+
         if ( session.conversationId === null )
         {
             const identifier = 'conversation-' + session.nextConversationNumber;
@@ -559,12 +595,8 @@ export function createMockSession( options )
         const turnId = 'turn-' + session.nextTurnNumber;
         const sent = takeAttachments( request.attachment_ids );
         const stored = conversations.get( session.conversationId );
-
-        // As the session's: the setup's chat goes on as the person's first, named by its first message after the setup.
-        if ( stored !== undefined && session.conversationId === setupConversation && interviewFinished && stored.title === 'Setting up Mila' )
-            stored.title = titleFor( request.text );
         const context = { attachments: sent, model: session.model, conversationId: session.conversationId,
-            title: stored === undefined ? titleFor( request.text ) : stored.title, project: session.project, projects, conversations,
+            title: stored === undefined ? unnamedTitle : stored.title, project: session.project, projects, conversations,
             turnNumber: session.nextTurnNumber };
         session.nextTurnNumber = session.nextTurnNumber + 1;
         session.busy = true;
@@ -757,12 +789,9 @@ export function createMockSession( options )
 
         const approval = { ...step.message, stream_id: streamId, turn_id: reply.turnId };
 
-        // As the session's: a folder asked for in a project of several folders is chosen among them (10).
+        // As the session's: a chat in a project holds its root already, so no folder is offered to choose among.
         if ( step.tool === 'request_folder' )
-        {
-            const project = session.project === null ? null : projects.get( session.project ) ?? null;
-            approval.folders = project === null ? [] : project.folders.map( ( folder ) => ( { ...folder } ) );
-        }
+            approval.folders = [];
 
         reply.waiting = step;
         emit( approval );
@@ -799,11 +828,11 @@ export function createMockSession( options )
 
         reply.waiting = null;
 
-        // One of the project's folders is held at the project's access; any other is this chat's alone, read first.
+        // The project's root is held at the project's access; any other folder is this chat's alone, read first.
         if ( folderAsked && chosen !== null )
         {
             const project = session.project === null ? null : projects.get( session.project ) ?? null;
-            const held = project === null ? undefined : project.folders.find( ( folder ) => folder.path === chosen );
+            const held = project !== null && project.root !== null && project.root.path === chosen ? project.root : undefined;
 
             session.folder = chosen;
             session.folderAccess = held === undefined ? 'read' : held.access;
@@ -848,7 +877,11 @@ export function createMockSession( options )
             if ( message.offer.kind === 'move' )
                 moveOne( session.conversationId, message.offer.project, { who: 'mila' } );
             else
-                message.offer = { ...message.offer, project: makeOffered( message.offer, session.conversationId, message.call_id ) };
+            {
+                const made = makeOffered( message.offer, session.conversationId, message.call_id );
+
+                message.offer = { ...message.offer, project: made, root: projects.get( made ).root.path };
+            }
 
             const call = reply.toolCalls.find( ( candidate ) => candidate.call_id === message.call_id );
 
@@ -937,7 +970,7 @@ export function createMockSession( options )
 
         if ( existing === undefined )
         {
-            const title = opener ? 'Setting up Mila' : titleFor( reply.request.text );
+            const title = opener ? 'Setting up Mila' : unnamedTitle;
             const created = {
                 id: session.conversationId,
                 title,
@@ -962,6 +995,12 @@ export function createMockSession( options )
             existing.messages = session.history.slice();
         }
 
+        // As the session's: the setup's chat ends after the reply that ended the setup, kept under its own name.
+        const kept = conversations.get( session.conversationId );
+
+        if ( session.conversationId === setupConversation && interviewFinished && kept !== undefined && kept.ended === undefined )
+            kept.ended = updated;
+
         session.busy = false;
         reply = null;
 
@@ -973,16 +1012,23 @@ export function createMockSession( options )
 
     // ---- Projects Mila makes (AssistantInterface.md 5.4 and 6) -------------------------------
 
-    /** As the session's make_project: the project made and the chats it gathers moved in. @return Its id. */
+    /**
+     * As the session's make_project: the project made with the folder its chat works in, else one Mila makes named for
+     * it, and the chats it gathers moved in (AssistantProjects.md 2.1). @return Its id.
+     */
     function makeOffered( offer, conversationId, callId )
     {
         const stamp = new Date( options.now() ).toISOString();
         const identifier = 'project-mock-' + nextProjectNumber;
         nextProjectNumber = nextProjectNumber + 1;
 
-        projects.set( identifier, { v: 1, id: identifier, name: offer.name, purpose: offer.purpose ?? '', instructions: '', folders: [],
+        const asking = conversationId === session.conversationId && session.folder !== null;
+        const root = asking ? { path: session.folder, access: session.folderAccess } : proposedRoot( offer.name );
+
+        projects.set( identifier, { v: 1, id: identifier, name: offer.name, purpose: offer.purpose ?? '', instructions: '', root,
             created: stamp, updated: stamp, suggested: { conversation_id: conversationId, call_id: callId } } );
-        recordEvent( { kind: 'project.made', project: identifier, name: offer.name, suggested: true, conversation: conversationId } );
+        recordEvent( { kind: 'project.made', project: identifier, name: offer.name, suggested: true, conversation: conversationId,
+            root: root.path } );
 
         for ( const chat of offer.chats ?? [] )
         {
@@ -1021,6 +1067,13 @@ export function createMockSession( options )
         {
             session.project = null;
             session.folderFromProject = false;
+        }
+
+        // The folder Mila made goes with it while empty, which the mock's always is; a chat holding it lets it go.
+        if ( project.root?.made === true && session.folder === project.root.path )
+        {
+            session.folder = null;
+            session.folderAccess = 'read';
         }
 
         const offered = conversations.get( project.suggested.conversation_id );
@@ -1129,18 +1182,18 @@ export function createMockSession( options )
 
     /**
      * A chat begins with no folder; it gains one when the person answers request_folder (AssistantInterface.md 5.5). One
-     * begun in a project of one folder holds it from the start, at the project's access (10).
+     * begun in a project holds its root from the start, at the project's access (AssistantProjects.md 2.1).
      */
     function newConversation( request )
     {
         const project = request !== undefined && typeof request.project === 'string' ? projects.get( request.project ) ?? null : null;
-        const only = project !== null && project.folders.length === 1 ? project.folders[ 0 ] : null;
+        const root = project === null ? null : project.root;
 
         session.conversationId = null;
         session.project = project === null ? null : project.id;
-        session.folder = only === null ? null : only.path;
-        session.folderAccess = only === null ? 'read' : only.access;
-        session.folderFromProject = only !== null;
+        session.folder = root === null ? null : root.path;
+        session.folderAccess = root === null ? 'read' : root.access;
+        session.folderFromProject = root !== null;
         session.history = [];
         allowedTools.clear();
 
@@ -1173,8 +1226,12 @@ export function createMockSession( options )
         const identifier = 'project-mock-' + nextProjectNumber;
         nextProjectNumber = nextProjectNumber + 1;
 
+        // The folder the person chose in the sheet, else one made for it (AssistantProjects.md 2.1).
+        const root = typeof request.root === 'string' && request.root.length > 0
+            ? { path: request.root, access: 'read_write' } : proposedRoot( name );
+
         projects.set( identifier, { v: 1, id: identifier, name, purpose: typeof request.purpose === 'string' ? request.purpose.trim() : '',
-            instructions: '', folders: [], created: stamp, updated: stamp } );
+            instructions: '', root, created: stamp, updated: stamp } );
         recordEvent( { kind: 'project.made', project: identifier, name } );
 
         for ( const moved of Array.isArray( request.conversation_ids ) ? request.conversation_ids : [] )
@@ -1184,45 +1241,44 @@ export function createMockSession( options )
         emit( { type: 'project.made', id: identifier } );
     }
 
-    function changeProjectFolders( project, requested )
+    /**
+     * As the session's: `{access}` narrows or widens the project's root; `{path}` moves it, only while it is the folder
+     * Mila made. @return Whether it changed; a refusal is said.
+     */
+    function changeRoot( project, requested )
     {
-        const before = project.folders;
-        const after = requested.map( ( folder ) => ( { path: folder.path, access: folder.access === 'read_write' ? 'read_write' : 'read' } ) );
+        const root = project.root;
 
-        for ( const folder of after )
+        if ( root === null || requested === null || typeof requested !== 'object' )
         {
-            const was = before.find( ( old ) => old.path === folder.path );
+            emitError( 'That project has no folder to change.', null );
 
-            if ( was === undefined )
-                recordEvent( { kind: 'project.folder_added', project: project.id, path: folder.path, access: folder.access } );
-            else if ( was.access !== folder.access )
-                recordEvent( { kind: 'project.folder_access', project: project.id, path: folder.path, access: folder.access } );
+            return false;
         }
 
-        for ( const folder of before )
+        if ( Object.hasOwn( requested, 'access' ) )
         {
-            if ( !after.some( ( now ) => now.path === folder.path ) )
-                recordEvent( { kind: 'project.folder_removed', project: project.id, path: folder.path } );
+            root.access = requested.access === 'read_write' ? 'read_write' : 'read';
+            recordEvent( { kind: 'project.folder_access', project: project.id, path: root.path, access: root.access } );
+        }
+        else if ( root.made !== true )
+        {
+            emitError( 'Only the folder Mila made for a project, while it is still empty, can be changed. Move the project\'s folder on disk instead.', null );
+
+            return false;
+        }
+        else
+        {
+            const from = root.path;
+
+            project.root = { path: String( requested.path ), access: 'read_write' };
+            recordEvent( { kind: 'project.folder_changed', project: project.id, path: project.root.path, from } );
         }
 
-        project.folders = after;
+        if ( session.project === project.id )
+            holdRoot( project );
 
-        // The open chat lets go of a folder its project let go, and is narrowed with it.
-        if ( session.project !== project.id || !session.folderFromProject || session.folder === null )
-            return;
-
-        const held = after.find( ( folder ) => folder.path === session.folder );
-
-        if ( held === undefined )
-        {
-            session.folder = null;
-            session.folderAccess = 'read';
-            session.folderFromProject = false;
-        }
-        else if ( held.access === 'read' )
-        {
-            session.folderAccess = 'read';
-        }
+        return true;
     }
 
     function updateProject( request )
@@ -1267,9 +1323,14 @@ export function createMockSession( options )
 
             return;
         }
-        else if ( Object.hasOwn( request, 'folders' ) && Array.isArray( request.folders ) )
+        else if ( Object.hasOwn( request, 'root' ) )
         {
-            changeProjectFolders( project, request.folders );
+            if ( !changeRoot( project, request.root ) )
+            {
+                emitProjects();
+
+                return;
+            }
         }
         else
         {
@@ -1338,10 +1399,22 @@ export function createMockSession( options )
         conversation.project = projectId;
         conversation.folderFromProject = false;
 
+        // A chat moved into a project holds its root from then on (AssistantProjects.md 2.1).
+        const joined = projectId === null ? null : projects.get( projectId ) ?? null;
+
+        if ( joined !== null && joined.root !== null )
+        {
+            conversation.folder = joined.root.path;
+            conversation.folderFromProject = true;
+        }
+
         if ( session.conversationId === identifier )
         {
             session.project = projectId;
             session.folderFromProject = false;
+
+            if ( joined !== null )
+                holdRoot( joined );
         }
 
         recordEvent( { kind: 'chat.moved', conversation: identifier, name: conversation.title, project: projectId, from, ...details } );
@@ -1384,16 +1457,15 @@ export function createMockSession( options )
         }
 
         // A chat stored with an activity opens like any other, its folder kept; the activity is not read. One in a
-        // project holds the project's folder at the project's access (AssistantInterface.md 10).
+        // project holds the project's root at the project's access (AssistantProjects.md 2.1).
         const project = conversation.project ? projects.get( conversation.project ) ?? null : null;
-        const held = project === null ? undefined : project.folders.find( ( folder ) => folder.path === conversation.folder );
-        const only = project !== null && conversation.folder === null && project.folders.length === 1 ? project.folders[ 0 ] : null;
+        const root = project === null ? null : project.root;
 
         session.conversationId = conversation.id;
         session.project = project === null ? null : project.id;
-        session.folder = only !== null ? only.path : conversation.folder;
-        session.folderAccess = held !== undefined ? held.access : only !== null ? only.access : 'read';
-        session.folderFromProject = held !== undefined || only !== null;
+        session.folder = root !== null ? root.path : conversation.folder;
+        session.folderAccess = root !== null ? root.access : 'read';
+        session.folderFromProject = root !== null;
         session.history = conversation.messages.slice();
         allowedTools.clear();
 

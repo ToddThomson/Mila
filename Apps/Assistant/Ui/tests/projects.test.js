@@ -45,7 +45,7 @@ function chat( id, project, fields )
 
 function project( id, name, fields )
 {
-    return { v: 1, id, name, purpose: fields?.purpose ?? '', instructions: '', folders: fields?.folders ?? [], created: at( 10 * hour ),
+    return { v: 1, id, name, purpose: fields?.purpose ?? '', instructions: '', root: fields?.root ?? null, created: at( 10 * hour ),
         updated: fields?.updated ?? at( 10 * hour ) };
 }
 
@@ -55,7 +55,7 @@ function workspace( session )
 {
     return apply( [
         sessionState( session ?? {} ),
-        { type: 'projects.list', items: [ project( 'p-calc', 'Calculator app', { folders: [ { path: 'C:\\calc', access: 'read_write' } ] } ),
+        { type: 'projects.list', items: [ project( 'p-calc', 'Calculator app', { root: { path: 'C:\\calc', access: 'read_write' } } ),
             project( 'p-kyoto', 'Kyoto in November' ) ] },
         { type: 'conversations.list', items: [ chat( 'c-plan', 'p-calc', { progress: stopped } ), chat( 'c-trip', 'p-kyoto' ),
             chat( 'c-loose', null ), chat( 'c-cut', null, { finish: 'length' } ) ] } ] );
@@ -183,6 +183,8 @@ function activitySaysWhatHappenedToProjectsAsTheyAreNamedNow()
     assert.equal( projectEventText( events[ 2 ].recorded, null, null ), 'Deleted a project' );
     assert.equal( projectEventText( { kind: 'chat.moved' }, null, null ), 'Moved a chat' );
     assert.equal( projectEventText( { kind: 'project.folder_added', path: 'C:\\calc', access: 'read' }, 'Calc', null ), 'Gave Calc the folder calc, to read' );
+    assert.equal( projectEventText( { kind: 'project.folder_changed', path: 'D:\\Trips\\Kyoto', from: 'C:\\Kyoto' }, 'Kyoto', null ),
+        'Gave Kyoto the folder Kyoto, in place of the one Mila made' );
 }
 
 test( 'activity says what happened to projects, named as they are now, and nothing of what was deleted', activitySaysWhatHappenedToProjectsAsTheyAreNamedNow );
@@ -241,7 +243,7 @@ function theMockStartsWithThreeProjectsHoldingSomeChats()
 
 test( 'scenario 16 starts with three projects holding some of the chats', theMockStartsWithThreeProjectsHoldingSomeChats );
 
-function aChatBegunInAProjectHoldsItsOneFolderAtItsAccess()
+function aChatBegunInAProjectHoldsItsRootAtItsAccess()
 {
     const { events, session } = startMock();
 
@@ -254,35 +256,68 @@ function aChatBegunInAProjectHoldsItsOneFolderAtItsAccess()
     assert.equal( state.folder_access, 'read_write' );
     assert.equal( state.folder_from_project, true );
 
-    session.handle( { v: 1, type: 'project.update', id: 'project-mock-calculator', folders: [] } );
+    session.handle( { v: 1, type: 'project.update', id: 'project-mock-calculator', root: { access: 'read' } } );
 
-    assert.equal( latest( events, 'session.state' ).folder, null );
+    assert.equal( latest( events, 'session.state' ).folder, 'C:\\Users\\you\\Projects\\calc' );
+    assert.equal( latest( events, 'session.state' ).folder_access, 'read', 'the chat is narrowed with its project' );
 }
 
-test( 'a chat begun in a project holds its one folder at its access, and lets it go with the project', aChatBegunInAProjectHoldsItsOneFolderAtItsAccess );
+test( 'a chat begun in a project holds its folder at its access, and is narrowed with the project', aChatBegunInAProjectHoldsItsRootAtItsAccess );
 
-function aFolderAskedForInAProjectOfSeveralIsChosenAmongThem()
+// AssistantProjects.md 2.1: the folder Mila made may be changed; one the person gave may not.
+function theFolderMilaMadeIsChangedBesideOneThePersonGaveWhichIsNot()
 {
-    const { clock, events, session } = startMock();
+    const { events, session } = startMock();
 
-    session.handle( { v: 1, type: 'conversation.new', project: 'project-mock-llms' } );
-    session.handle( { v: 1, type: 'turn.send', stream_id: 'stream-1', text: 'What is in my project folder?', attachment_ids: [] } );
-    clock.run();
+    session.handle( { v: 1, type: 'conversation.new', project: 'project-mock-kyoto' } );
+    session.handle( { v: 1, type: 'project.update', id: 'project-mock-kyoto', root: { path: 'D:\\Trips\\Kyoto' } } );
 
-    const approval = latest( events, 'turn.tool_approval' );
+    const kyoto = latest( events, 'projects.list' ).items.find( ( item ) => item.id === 'project-mock-kyoto' );
 
-    assert.deepEqual( approval.folders.map( ( folder ) => folder.path ), [ 'C:\\Users\\you\\Notes\\llms', 'C:\\Users\\you\\Projects\\bench' ] );
+    assert.deepEqual( kyoto.root, { path: 'D:\\Trips\\Kyoto', access: 'read_write' } );
+    assert.equal( latest( events, 'session.state' ).folder, 'D:\\Trips\\Kyoto', 'the open chat holds the folder chosen' );
 
-    session.handle( { v: 1, type: 'turn.tool_decision', stream_id: 'stream-1', turn_id: approval.turn_id, call_id: approval.call_id,
-        decision: 'allow_once', folder: 'C:\\Users\\you\\Projects\\bench' } );
+    session.handle( { v: 1, type: 'project.update', id: 'project-mock-calculator', root: { path: 'D:\\elsewhere' } } );
+
+    assert.match( latest( events, 'error' ).text, /Only the folder Mila made/ );
+    assert.equal( latest( events, 'projects.list' ).items.find( ( item ) => item.id === 'project-mock-calculator' ).root.path,
+        'C:\\Users\\you\\Projects\\calc' );
+}
+
+test( 'the folder Mila made for a project is changed, and one the person gave is not', theFolderMilaMadeIsChangedBesideOneThePersonGaveWhichIsNot );
+
+function aProjectMadeWithNoFolderChosenIsGivenOneNamedForIt()
+{
+    const { events, session } = startMock();
+
+    session.handle( { v: 1, type: 'project.new', name: 'Garden' } );
+    session.handle( { v: 1, type: 'project.new', name: 'Garden' } );
+    session.handle( { v: 1, type: 'project.new', name: 'Shed', root: 'D:\\Shed' } );
+
+    const roots = latest( events, 'projects.list' ).items.map( ( item ) => item.root );
+
+    assert.ok( roots.some( ( root ) => root.path === 'C:\\Users\\you\\Documents\\Mila\\Garden' && root.made === true ) );
+    assert.ok( roots.some( ( root ) => root.path === 'C:\\Users\\you\\Documents\\Mila\\Garden 2' ) );
+    assert.ok( roots.some( ( root ) => root.path === 'D:\\Shed' && root.made === undefined ), 'a folder the person chose was not made by Mila' );
+}
+
+test( 'a project made with no folder chosen is given one named for it, and one chosen is kept', aProjectMadeWithNoFolderChosenIsGivenOneNamedForIt );
+
+function aChatMovedIntoAProjectHoldsItsRoot()
+{
+    const { events, session } = startMock();
+
+    session.handle( { v: 1, type: 'conversation.open', id: 'conversation-2' } );
+    session.handle( { v: 1, type: 'conversation.move', id: 'conversation-2', project: 'project-mock-llms' } );
 
     const state = latest( events, 'session.state' );
 
-    assert.equal( state.folder, 'C:\\Users\\you\\Projects\\bench' );
+    assert.equal( state.folder, 'C:\\Users\\you\\Notes\\llms' );
+    assert.equal( state.folder_access, 'read' );
     assert.equal( state.folder_from_project, true );
 }
 
-test( 'a folder asked for in a project of several is chosen among them', aFolderAskedForInAProjectOfSeveralIsChosenAmongThem );
+test( 'a chat moved into a project holds its folder at its access', aChatMovedIntoAProjectHoldsItsRoot );
 
 function aProjectIsMadeMovedIntoAndDeletedKeepingItsChats()
 {
