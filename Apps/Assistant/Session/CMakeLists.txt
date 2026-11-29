@@ -44,6 +44,9 @@ PUBLIC
         "Src/Tools/Assistant.Understanding.ixx"
         "Src/Settings/Assistant.SearchKeyFile.ixx"
         "Src/Tools/Assistant.WebSearch.ixx"
+        "Src/Explorer/Assistant.IgnoreRules.ixx"
+        "Src/Explorer/Assistant.ProjectTree.ixx"
+        "Src/Explorer/Assistant.ProjectExplorer.ixx"
 )
 
 target_sources( mila-session PRIVATE
@@ -61,6 +64,9 @@ target_sources( mila-session PRIVATE
     "Src/Tools/Implementation/RecordSearch.cpp"
     "Src/Tools/Implementation/Offers.cpp"
     "Src/Tools/Implementation/Understanding.cpp"
+    "Src/Explorer/Implementation/IgnoreRules.cpp"
+    "Src/Explorer/Implementation/ProjectTree.cpp"
+    "Src/Explorer/Implementation/ProjectExplorer.cpp"
 )
 
 # Assistant.ProgramSetup has two candidate files and exactly one is compiled, as Agents.MxcProgramContainer does:
@@ -79,6 +85,11 @@ include( "${CMAKE_CURRENT_SOURCE_DIR}/KeyStore.cmake" )
 
 target_sources( mila-session PUBLIC FILE_SET module_files TYPE CXX_MODULES FILES "${MILA_SESSION_KEY_STORE}" )
 target_link_libraries( mila-session PRIVATE ${MILA_SESSION_KEY_STORE_LIBRARIES} )
+
+include( "${CMAKE_CURRENT_SOURCE_DIR}/FolderWatcher.cmake" )
+
+target_sources( mila-session PUBLIC FILE_SET module_files TYPE CXX_MODULES FILES "${MILA_SESSION_FOLDER_WATCHER}" )
+target_link_libraries( mila-session PRIVATE ${MILA_SESSION_FOLDER_WATCHER_LIBRARIES} )
 
 # The session builds the model templates of every family it can open, past MSVC's section limit (C1128) without it.
 if( MSVC )

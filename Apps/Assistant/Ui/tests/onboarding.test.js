@@ -144,7 +144,7 @@ function onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatEnds()
 
     const setup = after.conversations.find( ( conversation ) => conversation.id === state.session.setup_conversation );
     const first = after.conversations.find( ( conversation ) => conversation.id === after.conversationId );
-    assert.equal( setup.title, 'Setting up Mila' );
+    assert.equal( setup.title, 'Greetings' );
     assert.equal( typeof setup.ended, 'string' );
     assert.equal( first.title, 'New chat', 'named by Mila or the person, never by its first line' );
 }

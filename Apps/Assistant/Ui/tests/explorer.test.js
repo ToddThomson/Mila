@@ -1,0 +1,159 @@
+// The Project Explorer (AssistantProjects.md 4): which root it shows, a written path as the root's own, Mila's files
+// marked, the tree as the session lists it, and the mock's answers, which stand in for the session's.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import { createInitialState, reduce, explorerRoot, pathInRoot, milaFilesInRoot, treeKey } from '../state.js';
+import { nameProblem } from '../views/explorer.js';
+import { createMockSession } from '../mock/session.js';
+import { createClock } from './clock.js';
+
+const now = Date.UTC( 2026, 10, 29, 15, 0, 0 );
+
+function apply( messages, state = createInitialState() )
+{
+    for ( const message of messages )
+        state = reduce( state, message );
+
+    return state;
+}
+
+function sessionState( fields )
+{
+    const stream = { stream_id: 's', parent_stream_id: null, conversation_id: fields.conversation ?? null, busy: false };
+
+    return { type: 'session.state', model: 'm', busy: false, project: fields.project ?? null, folder: fields.folder ?? null,
+        folder_access: fields.access ?? ( fields.folder ? 'read' : null ), folder_from_project: fields.fromProject ?? false, streams: [ stream ] };
+}
+
+const calc = { v: 1, id: 'p-calc', name: 'Calculator app', purpose: '', instructions: '', root: { path: 'C:\\Users\\you\\calc', access: 'read_write' },
+    created: new Date( now ).toISOString(), updated: new Date( now ).toISOString() };
+
+function chat( id, project, wrote )
+{
+    return { id, title: 'Chat ' + id, created: new Date( now ).toISOString(), updated: new Date( now ).toISOString(), model: 'm', folder: null,
+        project, folder_from_project: project !== null, progress: null, finish: 'stop', reply_start: 'Hello', wrote: wrote ?? [], sent: [] };
+}
+
+test( 'a written path is the root\'s own, with / between its parts, and one outside the root is none', () =>
+{
+    assert.equal( pathInRoot( 'C:\\Users\\you\\calc', 'src\\main.cpp' ), 'src/main.cpp' );
+    assert.equal( pathInRoot( 'C:\\Users\\you\\calc', 'C:/users/YOU/calc/a/b.txt' ), 'a/b.txt' );
+    assert.equal( pathInRoot( 'C:\\Users\\you\\calc\\', './notes.md' ), 'notes.md' );
+    assert.equal( pathInRoot( '/home/you/calc', '/home/you/calc/x/' ), 'x' );
+    assert.equal( pathInRoot( '/home/you/calc', '/etc/passwd' ), null );
+    assert.equal( pathInRoot( '/home/you/calc', '../other/x' ), null );
+    assert.equal( pathInRoot( '/home/you/calc', '' ), null );
+} );
+
+test( 'the explorer shows the project of the place shown, or a loose chat\'s own folder, and nothing elsewhere', () =>
+{
+    const base = apply( [ sessionState( {} ), { type: 'projects.list', items: [ calc ] },
+        { type: 'conversations.list', items: [ chat( 'c-calc', 'p-calc' ), chat( 'c-loose', null ) ] } ] );
+
+    assert.equal( explorerRoot( base ), null, 'the workspace shows no files' );
+
+    const page = { ...base, place: 'project', projectId: 'p-calc' };
+
+    assert.deepEqual( explorerRoot( page ), { key: 'project:p-calc', request: { project: 'p-calc' }, project: 'p-calc', name: 'Calculator app',
+        path: 'C:\\Users\\you\\calc', access: 'read_write' } );
+
+    const inChat = apply( [ sessionState( { conversation: 'c-calc', project: 'p-calc', folder: 'C:\\Users\\you\\calc', fromProject: true } ) ],
+        { ...base, place: 'chat', conversationId: 'c-calc' } );
+
+    assert.equal( explorerRoot( inChat ).key, 'project:p-calc' );
+
+    const loose = apply( [ sessionState( { conversation: 'c-loose', folder: 'D:\\Notes\\llms', access: 'read' } ) ],
+        { ...base, place: 'chat', conversationId: 'c-loose' } );
+
+    assert.deepEqual( explorerRoot( loose ), { key: 'conversation:c-loose', request: { conversation: 'c-loose' }, project: null, name: 'llms',
+        path: 'D:\\Notes\\llms', access: 'read' } );
+} );
+
+test( 'the files Mila wrote are found by their path in the root, the latest write\'s chat first', () =>
+{
+    const state = apply( [ sessionState( {} ), { type: 'projects.list', items: [ calc ] },
+        { type: 'conversations.list', items: [
+            chat( 'c-old', 'p-calc', [ { path: 'src\\main.cpp', tool: 'write_file', time: new Date( now - 7200000 ).toISOString() } ] ),
+            chat( 'c-new', 'p-calc', [ { path: 'C:\\Users\\you\\calc\\src\\main.cpp', tool: 'edit_file', time: new Date( now - 60000 ).toISOString() },
+                { path: 'D:\\elsewhere.txt', tool: 'write_file', time: new Date( now ).toISOString() } ] ) ] } ] );
+    const mila = milaFilesInRoot( state, explorerRoot( { ...state, place: 'project', projectId: 'p-calc' } ) );
+
+    assert.deepEqual( Array.from( mila.keys() ), [ 'src/main.cpp' ] );
+    assert.equal( mila.get( 'src/main.cpp' ).conversation, 'c-new' );
+} );
+
+test( 'a folder\'s pages join, another root\'s listing starts the tree again, and a change is kept for the explorer to read again', () =>
+{
+    const page = ( start, names, total ) => ( { type: 'project.tree_listed', project: 'p-calc', path: '', start, total, ignored: false, problem: null,
+        entries: names.map( ( name ) => ( { name, kind: 'file', ignored: false, exact: true } ) ) } );
+    let state = apply( [ page( 0, [ 'a', 'b' ], 3 ), page( 2, [ 'c' ], 3 ) ] );
+
+    assert.equal( state.tree.key, 'project:p-calc' );
+    assert.deepEqual( state.tree.folders[ '' ].entries.map( ( entry ) => entry.name ), [ 'a', 'b', 'c' ] );
+
+    state = reduce( state, { type: 'project.tree_changed', project: 'p-calc', paths: [ '', 'src' ] } );
+
+    assert.equal( state.tree.changed.serial, 1 );
+    assert.deepEqual( state.tree.changed.paths, [ '', 'src' ] );
+    assert.equal( reduce( state, { type: 'project.tree_changed', project: 'other', paths: [ '' ] } ), state );
+
+    state = reduce( state, { type: 'project.file_done', project: 'p-calc', action: 'rename', path: 'a', name: 'b', problem: 'There is already something called b there.' } );
+
+    assert.equal( state.tree.done.problem, 'There is already something called b there.' );
+    assert.equal( reduce( state, { type: 'project.file_action', project: 'p-calc' } ).tree.done, null );
+
+    state = reduce( state, { type: 'project.tree_listed', conversation: 'c-loose', path: '', start: 0, total: 0, entries: [], ignored: false, problem: null } );
+
+    assert.equal( state.tree.key, 'conversation:c-loose' );
+    assert.deepEqual( Object.keys( state.tree.folders ), [ '' ] );
+    assert.equal( treeKey( {} ), null );
+} );
+
+test( 'a name the person types is one name, not a path', () =>
+{
+    assert.equal( nameProblem( 'notes' ), null );
+
+    for ( const refused of [ '', 'a/b', 'a\\b', '.', '..' ] )
+        assert.notEqual( nameProblem( refused ), null, refused );
+} );
+
+test( 'the mock lists a project\'s folder, makes a folder and renames, and opens a file, as the session does', () =>
+{
+    const clock = createClock( now );
+    const events = [];
+    const session = createMockSession( { scenario: 17, emit: ( message ) => events.push( message ), schedule: clock.schedule, cancel: clock.cancel, now: clock.now } );
+
+    session.handle( { type: 'ready' } );
+    clock.run();
+
+    const listed = events.find( ( event ) => event.type === 'projects.list' );
+    const project = listed.items.find( ( item ) => item.root !== null && item.root.access === 'read_write' );
+    const last = ( type ) => events.filter( ( event ) => event.type === type ).at( -1 );
+
+    session.handle( { type: 'project.tree', project: project.id, path: '', start: 0, ignored: false } );
+
+    const root = last( 'project.tree_listed' );
+
+    assert.equal( root.problem, null );
+    assert.equal( root.entries[ 0 ].kind, 'folder', 'folders first' );
+    assert.ok( !root.entries.some( ( entry ) => entry.name === '__pycache__' ), 'ignored folders are left out' );
+
+    session.handle( { type: 'project.tree', project: project.id, path: '', start: 0, ignored: true } );
+    assert.ok( last( 'project.tree_listed' ).entries.some( ( entry ) => entry.name === '__pycache__' && entry.ignored ) );
+
+    session.handle( { type: 'project.file_action', project: project.id, action: 'new_folder', path: '', name: 'notes' } );
+    assert.equal( last( 'project.file_done' ).problem, null );
+    assert.deepEqual( last( 'project.tree_changed' ).paths, [ '' ] );
+
+    session.handle( { type: 'project.file_action', project: project.id, action: 'rename', path: 'README.md', name: 'notes' } );
+    assert.notEqual( last( 'project.file_done' ).problem, null, 'nothing is overwritten' );
+
+    session.handle( { type: 'project.file_open', project: project.id, path: 'README.md' } );
+
+    const opened = last( 'creation.loaded' );
+
+    assert.equal( opened.creation.kind, 'root_file' );
+    assert.equal( opened.content_kind, 'markdown' );
+} );

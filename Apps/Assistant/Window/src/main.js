@@ -1,6 +1,7 @@
 // Mila's window: starts the session, hosts the page, and relays messages between them
-// unchanged, except link.open, folder.choose, licence.open, app.quit and setup.showing, which it handles itself, and
-// about, which it sends the page when the page is ready (MilaAssistant.md 6.2). The
+// unchanged, except link.open, folder.choose, licence.open, app.quit and setup.showing, which it handles itself, the
+// session's path.reveal, which it acts on and never passes to the page, and about, which it sends the page when the
+// page is ready (MilaAssistant.md 6.2). The
 // page reaches nothing else: no Node, no navigation, no new windows, no permissions but the clipboard.
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, shell } from 'electron';
@@ -90,6 +91,16 @@ function deliver( message )
  */
 function onSessionMessage( message )
 {
+    // A file or folder of a root shown in the system's file manager (AssistantProjects.md 4.1), named by the session,
+    // which holds it inside the root; the page never names a path the window opens. It is shown, never opened.
+    if ( message !== null && typeof message === 'object' && message.type === 'path.reveal' )
+    {
+        if ( typeof message.location === 'string' && message.location.length > 0 )
+            shell.showItemInFolder( message.location );
+
+        return;
+    }
+
     if ( !pageReady )
     {
         held.push( message );

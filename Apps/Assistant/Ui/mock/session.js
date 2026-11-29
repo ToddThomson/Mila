@@ -970,7 +970,7 @@ export function createMockSession( options )
 
         if ( existing === undefined )
         {
-            const title = opener ? 'Setting up Mila' : unnamedTitle;
+            const title = opener ? 'Greetings' : unnamedTitle;
             const created = {
                 id: session.conversationId,
                 title,
@@ -2000,6 +2000,20 @@ export function createMockSession( options )
             case 'creation.keep':
                 return keepReply( request );
 
+            case 'project.tree':
+                return listTree( request );
+
+            case 'project.file_action':
+                return changeTree( request );
+
+            case 'project.file_open':
+                return openTreeFile( request );
+
+            // Nothing changes on a mock's disk but what the explorer changes, which says so; the window shows a file.
+            case 'project.watch':
+            case 'project.reveal':
+                return undefined;
+
             case 'conversation.delete':
                 return deleteConversation( request );
 
@@ -2087,6 +2101,184 @@ export function createMockSession( options )
         emitState();
     }
 
+    // ---- The Project Explorer (AssistantProjects.md 4), as the session's Assistant.ProjectExplorer answers it --------
+
+    // Each root's files as the mock holds them: a folder is an object, a file its text.
+    const trees = new Map();
+    const treeIgnored = new Set( [ 'node_modules', 'out', 'build', '.vs', '__pycache__', '.venv', 'target', '.DS_Store', 'Thumbs.db' ] );
+
+    /** A small project's folder, with the files Mila wrote in the fixtures where its chats wrote them. */
+    function sampleTree()
+    {
+        const tree = {
+            '.gitignore': '__pycache__/\n',
+            'README.md': '# Calculator\n\nA calculator for the command line.\n',
+            'calc.py': 'def parse( text ):\n    return eval( text )\n',
+            '__pycache__': { 'calc.cpython-313.pyc': '' },
+            tests: { 'test_calc.py': 'def test_add(): ...\n' },
+            docs: {}
+        };
+
+        for ( const [ path, text ] of Object.entries( files ) )
+        {
+            const parts = path.split( '/' );
+            let folder = tree;
+
+            for ( const part of parts.slice( 0, -1 ) )
+                folder = folder[ part ] ??= {};
+
+            folder[ parts[ parts.length - 1 ] ] = text;
+        }
+
+        return tree;
+    }
+
+    /** The root a request names, by project or the open chat in none, or null for one the session does not hold. */
+    function treeRoot( request )
+    {
+        if ( typeof request.project === 'string' )
+        {
+            const project = projects.get( request.project );
+
+            if ( project === undefined || project.root === null )
+                return null;
+
+            return { names: { project: project.id }, path: project.root.path, writable: project.root.access === 'read_write' };
+        }
+
+        if ( typeof request.conversation === 'string' && request.conversation === session.conversationId && session.folder
+            && !session.folderFromProject )
+            return { names: { conversation: request.conversation }, path: session.folder, writable: session.folderAccess === 'read_write' };
+
+        return null;
+    }
+
+    function treeOf( root )
+    {
+        if ( !trees.has( root.path ) )
+            trees.set( root.path, sampleTree() );
+
+        return trees.get( root.path );
+    }
+
+    /** The folder or file at a relative path, or undefined; `.git`, `.mila` and `..` are never reached. */
+    function entryAt( tree, path )
+    {
+        if ( path === '' )
+            return tree;
+
+        let at = tree;
+
+        for ( const part of path.split( '/' ) )
+        {
+            if ( part === '' || part === '.' || part === '..' || part === '.git' || part === '.mila' || typeof at !== 'object' || !Object.hasOwn( at, part ) )
+                return undefined;
+
+            at = at[ part ];
+        }
+
+        return at;
+    }
+
+    function listTree( request )
+    {
+        const root = treeRoot( request );
+
+        if ( root === null )
+            return;
+
+        const path = typeof request.path === 'string' ? request.path : '';
+        const folder = entryAt( treeOf( root ), path );
+        const start = Number.isInteger( request.start ) ? request.start : 0;
+        const withIgnored = request.ignored === true;
+        const listed = { type: 'project.tree_listed', ...root.names, path, entries: [], start, total: 0, ignored: withIgnored, problem: null };
+
+        if ( folder === undefined || typeof folder !== 'object' )
+        {
+            emit( { ...listed, problem: 'This folder is no longer there.' } );
+
+            return;
+        }
+
+        const insideIgnored = path.split( '/' ).some( ( part ) => treeIgnored.has( part ) );
+        const entries = Object.entries( folder )
+            .map( ( [ name, value ] ) => ( { name, kind: typeof value === 'object' ? 'folder' : 'file', ignored: insideIgnored || treeIgnored.has( name ), exact: true } ) )
+            .filter( ( entry ) => withIgnored || !entry.ignored )
+            .sort( ( left, right ) => left.kind !== right.kind ? ( left.kind === 'folder' ? -1 : 1 )
+                : left.name.toLowerCase() < right.name.toLowerCase() ? -1 : left.name.toLowerCase() > right.name.toLowerCase() ? 1 : 0 );
+
+        emit( { ...listed, entries: entries.slice( start, start + 500 ), total: entries.length } );
+    }
+
+    function changeTree( request )
+    {
+        const root = treeRoot( request );
+
+        if ( root === null )
+            return;
+
+        const done = { type: 'project.file_done', ...root.names, action: request.action, path: request.path ?? '', name: request.name ?? '', problem: null };
+        const refuse = ( problem ) => emit( { ...done, problem } );
+        const name = typeof request.name === 'string' ? request.name : '';
+
+        if ( !root.writable )
+            return refuse( 'Mila holds this folder to read only. Change that on the project\'s page to make changes here.' );
+
+        if ( name === '' || /[\\/]/.test( name ) || name === '.' || name === '..' || name === '.git' || name === '.mila' )
+            return refuse( 'That name cannot be used.' );
+
+        const tree = treeOf( root );
+        const path = request.path ?? '';
+        const parentPath = request.action === 'new_folder' ? path : path.split( '/' ).slice( 0, -1 ).join( '/' );
+        const parent = entryAt( tree, parentPath );
+        const own = path.split( '/' ).pop();
+
+        if ( parent === undefined || typeof parent !== 'object' || ( request.action === 'rename' && ( path === '' || !Object.hasOwn( parent, own ) ) ) )
+            return refuse( 'That is not in this folder.' );
+
+        if ( Object.hasOwn( parent, name ) && !( request.action === 'rename' && own.toLowerCase() === name.toLowerCase() ) )
+            return refuse( 'There is already something called ' + name + ' there.' );
+
+        if ( request.action === 'new_folder' )
+        {
+            parent[ name ] = {};
+        }
+        else if ( request.action === 'rename' )
+        {
+            const moved = parent[ own ];
+
+            delete parent[ own ];
+            parent[ name ] = moved;
+        }
+        else
+        {
+            return refuse( 'That change is not one the explorer makes.' );
+        }
+
+        emit( done );
+        emit( { type: 'project.tree_changed', ...root.names, paths: [ parentPath ] } );
+    }
+
+    function openTreeFile( request )
+    {
+        const root = treeRoot( request );
+        const path = typeof request.path === 'string' ? request.path : '';
+        const text = root === null || path === '' ? undefined : entryAt( treeOf( root ), path );
+
+        if ( typeof text !== 'string' )
+        {
+            emitError( 'That file is no longer there.', null );
+
+            return;
+        }
+
+        const separator = root.path.includes( '\\' ) ? '\\' : '/';
+        const markdown = /\.(md|markdown)$/i.test( path );
+
+        emit( { type: 'creation.loaded', creation: { ...root.names, kind: 'root_file', path, location: root.path + separator + path.split( '/' ).join( separator ) },
+            content: text, content_kind: markdown ? 'markdown' : 'text', disk: null } );
+    }
+
     function ignore( request )
     {
         if ( options.log !== undefined )

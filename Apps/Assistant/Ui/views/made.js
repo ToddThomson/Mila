@@ -58,12 +58,12 @@ export function createMadeView( dialog, actions )
         return row;
     }
 
-    function headOf( title, sub )
+    function headOf( title, sub, eyebrow = 'Made' )
     {
         const top = element( 'div', 'made-head' );
         const words = element( 'div', 'made-head-words' );
 
-        words.append( element( 'div', 'eyebrow', 'Made' ), element( 'h2', 'made-title', title ) );
+        words.append( element( 'div', 'eyebrow', eyebrow ), element( 'h2', 'made-title', title ) );
 
         if ( sub !== null )
             words.append( element( 'div', 'made-path', sub ) );
@@ -194,7 +194,7 @@ export function createMadeView( dialog, actions )
             const request = creation.request;
             const title = typeof request.path === 'string' ? folderName( request.path ) : 'A reply you kept';
 
-            dialog.append( headOf( title, null ), element( 'p', 'made-note', 'Reading…' ) );
+            dialog.append( headOf( title, null, request.type === 'project.file_open' ? 'File' : 'Made' ), element( 'p', 'made-note', 'Reading…' ) );
 
             return;
         }
@@ -202,6 +202,14 @@ export function createMadeView( dialog, actions )
         const now = new Date();
         const loaded = creation.loaded;
         const made = loaded.creation;
+
+        // A file of the Project Explorer's root that Mila did not write: the file alone, with no story of its making.
+        if ( made.kind === 'root_file' )
+        {
+            dialog.append( headOf( folderName( made.path ), made.location ?? made.path, 'File' ), contentsOf( loaded, made ) );
+
+            return;
+        }
         const title = made.kind === 'file' ? folderName( made.path ) : 'A reply you kept';
         const sub = made.kind === 'file' ? made.location ?? made.path : null;
 

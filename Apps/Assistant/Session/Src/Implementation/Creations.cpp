@@ -64,74 +64,6 @@ namespace Mila::Assistant
             return static_cast<std::int64_t>( time.time_since_epoch().count() );
         }
 
-        /// Well-formed UTF-8: each lead byte followed by its continuation bytes, no overlong form and no surrogate.
-        bool isUtf8( std::string_view text )
-        {
-            std::size_t index = 0;
-
-            while ( index < text.size() )
-            {
-                const unsigned char lead = static_cast<unsigned char>( text[ index ] );
-                std::size_t length = 0;
-                std::uint32_t point = 0;
-
-                if ( lead < 0x80u )
-                {
-                    ++index;
-
-                    continue;
-                }
-
-                if ( lead >= 0xC2u && lead <= 0xDFu )
-                {
-                    length = 2;
-                    point = lead & 0x1Fu;
-                }
-                else if ( lead >= 0xE0u && lead <= 0xEFu )
-                {
-                    length = 3;
-                    point = lead & 0x0Fu;
-                }
-                else if ( lead >= 0xF0u && lead <= 0xF4u )
-                {
-                    length = 4;
-                    point = lead & 0x07u;
-                }
-                else
-                {
-                    return false;
-                }
-
-                if ( index + length > text.size() )
-                {
-                    return false;
-                }
-
-                for ( std::size_t next = 1; next < length; ++next )
-                {
-                    const unsigned char continuation = static_cast<unsigned char>( text[ index + next ] );
-
-                    if ( ( continuation & 0xC0u ) != 0x80u )
-                    {
-                        return false;
-                    }
-
-                    point = ( point << 6 ) | ( continuation & 0x3Fu );
-                }
-
-                const std::uint32_t least = length == 3 ? 0x800u : length == 4 ? 0x10000u : 0x80u;
-
-                if ( point < least || point > 0x10FFFFu || ( point >= 0xD800u && point <= 0xDFFFu ) )
-                {
-                    return false;
-                }
-
-                index += length;
-            }
-
-            return true;
-        }
-
         const nlohmann::json& messagesOf( const nlohmann::json& conversation )
         {
             static const nlohmann::json none = nlohmann::json::array();
@@ -209,6 +141,73 @@ namespace Mila::Assistant
                 visit( call );
             }
         }
+    }
+
+    bool isUtf8( std::string_view text )
+    {
+        std::size_t index = 0;
+
+        while ( index < text.size() )
+        {
+            const unsigned char lead = static_cast<unsigned char>( text[ index ] );
+            std::size_t length = 0;
+            std::uint32_t point = 0;
+
+            if ( lead < 0x80u )
+            {
+                ++index;
+
+                continue;
+            }
+
+            if ( lead >= 0xC2u && lead <= 0xDFu )
+            {
+                length = 2;
+                point = lead & 0x1Fu;
+            }
+            else if ( lead >= 0xE0u && lead <= 0xEFu )
+            {
+                length = 3;
+                point = lead & 0x0Fu;
+            }
+            else if ( lead >= 0xF0u && lead <= 0xF4u )
+            {
+                length = 4;
+                point = lead & 0x07u;
+            }
+            else
+            {
+                return false;
+            }
+
+            if ( index + length > text.size() )
+            {
+                return false;
+            }
+
+            for ( std::size_t next = 1; next < length; ++next )
+            {
+                const unsigned char continuation = static_cast<unsigned char>( text[ index + next ] );
+
+                if ( ( continuation & 0xC0u ) != 0x80u )
+                {
+                    return false;
+                }
+
+                point = ( point << 6 ) | ( continuation & 0x3Fu );
+            }
+
+            const std::uint32_t least = length == 3 ? 0x800u : length == 4 ? 0x10000u : 0x80u;
+
+            if ( point < least || point > 0x10FFFFu || ( point >= 0xD800u && point <= 0xDFFFu ) )
+            {
+                return false;
+            }
+
+            index += length;
+        }
+
+        return true;
     }
 
     std::optional<std::string> writtenPath( const nlohmann::json& call )

@@ -94,7 +94,9 @@ export const icons = {
     search: svg( '<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4-4"/>' ),
     menu: svg( '<path d="M4 7h16M4 12h16M4 17h16"/>' ),
     chevronUpDown: svg( '<path d="m8 9 4-4 4 4M16 15l-4 4-4-4"/>' ),
-    expand: svg( '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>' )
+    expand: svg( '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>' ),
+    tree: svg( '<path d="M5.5 4v12.5a1.5 1.5 0 0 0 1.5 1.5h4M5.5 9.5h5.5"/><rect x="12" y="6.5" width="7.5" height="6" rx="1.5"/><rect x="12" y="15" width="7.5" height="6" rx="1.5"/>' ),
+    refresh: svg( '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>' )
 };
 
 /** Mila's mark, the page's own file. */

@@ -1,10 +1,19 @@
 // The bar over the pane (AssistantInterface.md 4.2): where the person is, as a path they can step back along, and at
 // its end the model as a ring filled by the open chat's share of the context, whose details open on a click. A
-// narrow window's sidebar opens from its menu button.
+// narrow window's dock sites slide over the pane from a button at each end (AssistantProjects.md 5).
 
 import { element, button, iconButton, setIcon, clear } from '../dom.js';
 import { currentChat, currentProject, projectOfChat, openChatProject, appStatus } from '../state.js';
 import { contextShare, contextDetails, thinkingFact, namedTitle } from '../format.js';
+import { siteViews } from './dock-layout.js';
+
+const viewWords = { sidebar: 'the sidebar', explorer: 'the files' };
+
+/** What a site's button shows: *Show the sidebar*, *Show the files*, or both. */
+function siteLabel( layout, site )
+{
+    return 'Show ' + siteViews( layout, site ).map( ( view ) => viewWords[ view ] ).join( ' and ' );
+}
 
 const placeNames = { projects: 'Projects', chats: 'Chats', activity: 'Activity', reach: 'What Mila can reach' };
 
@@ -17,7 +26,8 @@ const ringMarkup = '<svg viewBox="0 0 20 20" aria-hidden="true">'
 
 export function createHeaderView( root, actions )
 {
-    const toggle = iconButton( 'quiet-icon sidebar-toggle', 'menu', 'Show the sidebar', 'toggle-sidebar' );
+    const toggle = iconButton( 'quiet-icon sidebar-toggle', 'menu', 'Show the sidebar', 'toggle-left' );
+    const toggleRight = iconButton( 'quiet-icon site-toggle-right', 'tree', 'Show the files', 'toggle-right' );
     const crumbs = element( 'nav', 'crumbs' );
     const status = element( 'div', 'bar-status' );
     const local = { open: false };
@@ -25,7 +35,7 @@ export function createHeaderView( root, actions )
     let lastStatusKey = '';
 
     crumbs.setAttribute( 'aria-label', 'Where you are' );
-    root.append( toggle, crumbs, status );
+    root.append( toggle, crumbs, status, toggleRight );
 
     function onClick( event )
     {
@@ -45,8 +55,11 @@ export function createHeaderView( root, actions )
 
         setOpen( false );
 
-        if ( action === 'toggle-sidebar' )
-            actions.toggleSidebar();
+        if ( action === 'toggle-left' )
+            actions.toggleOverlay( 'left' );
+
+        if ( action === 'toggle-right' )
+            actions.toggleOverlay( 'right' );
 
         if ( action === 'manage-models' )
             actions.openSettings( 'models' );
@@ -266,7 +279,18 @@ export function createHeaderView( root, actions )
 
     function render( state, surface )
     {
-        toggle.hidden = !surface.narrow;
+        for ( const [ site, made ] of [ [ 'left', toggle ], [ 'right', toggleRight ] ] )
+        {
+            const label = siteLabel( surface.layout, site );
+
+            made.hidden = !surface.narrow || siteViews( surface.layout, site ).length === 0;
+
+            if ( made.title !== label )
+            {
+                made.title = label;
+                made.setAttribute( 'aria-label', label );
+            }
+        }
         renderCrumbs( state );
         renderStatus( state );
     }

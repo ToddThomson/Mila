@@ -775,7 +775,8 @@ setup's context, with no project asked, and renamed the setup's chat under the p
 
 - **The setup's chat ends with the setup.** Mila's last reply there, in its own words, says what it kept and asks what
   they would like to start with, and starts no work (the tool's result says so). The chat is then a record, kept as
-  *Setting up Mila*, read-only, as every ended chat is (`AssistantProjects.md` 7.1); its record holds `ended`.
+  *Greetings* (Todd, later the same day: "The initial chat is to be called "Greetings" not Setting up Mila"; the
+  earlier rounds above keep the old title as they were written), read-only, as every ended chat is (`AssistantProjects.md` 7.1); its record holds `ended`.
 - **The person's next message starts a new chat**, in no project and with no folder, on the general prompt, named by
   Mila as every new chat is. Lasting work then brings the project question there, and the project its folder. The
   bar in the ended chat says *Start a new chat*. Round 12's *the chat just ended abruptly* is answered by Mila's own

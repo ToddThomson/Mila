@@ -11,6 +11,7 @@ import nlohmann.json;
 import Assistant.CommandTool;
 import Assistant.ConversationStore;
 import Assistant.EventLog;
+import Assistant.ProjectExplorer;
 import Assistant.ProjectStore;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
@@ -180,7 +181,7 @@ namespace Mila::Assistant
         static constexpr std::string_view kOnboardingInstalled = "internal.onboarding_installed";
 
         /// The setup's chat's title, which it keeps once the setup has ended it (AssistantOnboarding.md 4.4).
-        static constexpr std::string_view kSetupChatTitle = "Setting up Mila";
+        static constexpr std::string_view kSetupChatTitle = "Greetings";
 
         /// A chat's title until Mila or the person names it (MilaAssistant.md 6.3).
         static constexpr std::string_view kUnnamedChatTitle = "New chat";
@@ -782,6 +783,9 @@ namespace Mila::Assistant
         /// `projects.list`: every project's record, the most recently changed first.
         void sendProjects();
 
+        /// The roots the Project Explorer may show: each project's, and the open chat's folder when it is in no project.
+        void updateExplorerRoots();
+
         /// The projects, the chats, the session's state and the activity, after a change to where chats are.
         void sendWorkspace();
 
@@ -1030,6 +1034,13 @@ namespace Mila::Assistant
 
         // Set when the person agreed to the download while the worker was still listing.
         bool agree_pending_{ false };
+
+        // Each project's root as projects.list last said it, for the explorer's roots (updateExplorerRoots).
+        ProjectExplorer::Roots project_roots_;
+
+        // The Project Explorer's listing and watching, answered on the reading thread (AssistantProjects.md 4.4); it
+        // stops watching before anything it writes to goes.
+        ProjectExplorer explorer_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
 
         // Last, so it is joined before anything it uses is destroyed.
         std::jthread onboarding_worker_;

@@ -1,0 +1,697 @@
+// The Project Explorer (AssistantProjects.md 4): the root's tree, folders first, each folder read from the session when
+// it is opened; the files Mila wrote marked, opening what Mila made; the person's own New folder and Rename; and while
+// it shows, the session watches the root and the tree follows the disk. A view in a dock site, moved and folded from
+// its head (section 5).
+
+import { element, button, iconButton, setIcon, clear } from '../dom.js';
+import { explorerRoot, milaFilesInRoot } from '../state.js';
+import { openViewMenu } from './view-menu.js';
+
+const ignoredKey = 'mila.explorer.ignored';
+
+function readIgnored( storage )
+{
+    try
+    {
+        return storage.getItem( ignoredKey ) === 'true';
+    } catch {
+        return false;
+    }
+}
+
+function keepIgnored( storage, shown )
+{
+    try
+    {
+        storage.setItem( ignoredKey, shown ? 'true' : 'false' );
+    } catch {
+        // Not kept: ignored files are hidden again next time.
+    }
+}
+
+/** A name the person typed for a folder or file: one name, not a path. */
+export function nameProblem( name )
+{
+    if ( name.length === 0 )
+        return 'Give it a name.';
+
+    if ( /[\\/]/.test( name ) )
+        return 'A name cannot hold / or \\.';
+
+    if ( name === '.' || name === '..' )
+        return 'That name is taken by the folder itself.';
+
+    return null;
+}
+
+function joined( folder, name )
+{
+    return folder.length === 0 ? name : folder + '/' + name;
+}
+
+export function createExplorerView( root, storage, actions )
+{
+    const head = element( 'div', 'explorer-head' );
+    const icon = element( 'span', 'explorer-icon' );
+    const title = element( 'div', 'explorer-title', 'Files' );
+    const more = iconButton( 'quiet-icon view-more', 'more', 'More for the files', 'explorer-menu' );
+    const fold = iconButton( 'quiet-icon', 'sidebar', 'Fold', 'explorer-fold' );
+    const rail = iconButton( 'quiet-icon explorer-rail', 'tree', 'Files', 'explorer-fold' );
+    const access = element( 'div', 'explorer-access' );
+    const tree = element( 'div', 'explorer-tree' );
+    const empty = element( 'p', 'explorer-empty', 'Open a project to see its files.' );
+    const note = element( 'p', 'explorer-note' );
+
+    // Per root: the folders the person opened, the root itself always.
+    const opened = new Map();
+
+    // Folders asked for and not yet listed again, so a render does not ask twice.
+    const asked = new Set();
+
+    let showIgnored = readIgnored( storage );
+    let editing = null;
+    let selected = null;
+    let watched = '';
+    let lastChanged = 0;
+    let lastKey = '';
+    let lastTree = null;
+    let drawing = false;
+    let shownRoot = null;
+    let wasShowing = false;
+    let site = 'right';
+
+    setIcon( icon, 'tree' );
+    more.setAttribute( 'aria-haspopup', 'menu' );
+    tree.setAttribute( 'role', 'tree' );
+    tree.setAttribute( 'aria-label', 'Files' );
+    head.append( icon, title, more, fold );
+    root.append( rail, head, access, tree, empty, note );
+
+    const onMac = /Mac/.test( navigator.platform );
+    const onLinux = /Linux/.test( navigator.platform );
+    const fileManager = onMac ? 'Finder' : onLinux ? 'Files' : 'Explorer';
+
+    function openFolders( key )
+    {
+        if ( !opened.has( key ) )
+            opened.set( key, new Set( [ '' ] ) );
+
+        return opened.get( key );
+    }
+
+    function ask( shown, path, start = 0 )
+    {
+        const asking = shown.key + '\u0000' + path + '\u0000' + start;
+
+        if ( asked.has( asking ) )
+            return;
+
+        asked.add( asking );
+        actions.send( { type: 'project.tree', ...shown.request, path, start, ignored: showIgnored } );
+    }
+
+    function forget( shown, path )
+    {
+        for ( const asking of Array.from( asked ) )
+        {
+            if ( asking.startsWith( shown.key + '\u0000' + path + '\u0000' ) )
+                asked.delete( asking );
+        }
+    }
+
+    /** Each of @p paths the tree holds a listing of, asked for again from its first page. */
+    function refresh( shown, held, paths )
+    {
+        for ( const path of paths )
+        {
+            forget( shown, path );
+
+            if ( held.folders[ path ] !== undefined )
+                ask( shown, path );
+        }
+    }
+
+    function rerender()
+    {
+        lastKey = '';
+        actions.rerender();
+    }
+
+    // ---- What the person does -----------------------------------------------------------------------------------
+
+    function toggleFolder( path )
+    {
+        const folders = openFolders( shownRoot.key );
+
+        if ( folders.has( path ) )
+        {
+            for ( const each of Array.from( folders ) )
+            {
+                if ( each === path || each.startsWith( path + '/' ) )
+                    folders.delete( each );
+            }
+        }
+        else
+        {
+            folders.add( path );
+        }
+
+        rerender();
+    }
+
+    function openFile( path )
+    {
+        const mila = milaFilesInRoot( actions.getState(), shownRoot ).get( path.toLowerCase() );
+
+        selected = path;
+
+        if ( mila !== undefined )
+            actions.openCreation( mila.conversation, { path: mila.path } );
+        else
+            actions.send( { type: 'project.file_open', ...shownRoot.request, path } );
+    }
+
+    function startEditing( kind, path )
+    {
+        editing = { kind, path, value: kind === 'rename' ? path.split( '/' ).pop() : '', fresh: true };
+
+        if ( kind === 'new_folder' )
+            openFolders( shownRoot.key ).add( path );
+
+        rerender();
+    }
+
+    function finishEditing( value )
+    {
+        const was = editing;
+
+        editing = null;
+
+        if ( was === null || shownRoot === null )
+            return;
+
+        const name = value.trim();
+        const current = was.kind === 'rename' ? was.path.split( '/' ).pop() : null;
+
+        if ( name === current || ( was.kind === 'new_folder' && name.length === 0 ) )
+        {
+            rerender();
+
+            return;
+        }
+
+        const problem = nameProblem( name );
+
+        if ( problem !== null )
+        {
+            actions.dispatch( { type: 'project.file_done', ...shownRoot.request, action: was.kind, path: was.path, name, problem } );
+            rerender();
+
+            return;
+        }
+
+        actions.send( { type: 'project.file_action', ...shownRoot.request, action: was.kind, path: was.path, name } );
+        rerender();
+    }
+
+    function reveal( path )
+    {
+        actions.send( { type: 'project.reveal', ...shownRoot.request, path } );
+    }
+
+    function rowMenu( row, at )
+    {
+        const path = row.dataset.path;
+        const folder = row.dataset.kind === 'folder';
+        const writable = shownRoot.access === 'read_write';
+        const items = [];
+
+        if ( folder )
+            items.push( { label: openFolders( shownRoot.key ).has( path ) ? 'Close' : 'Open', choose: () => toggleFolder( path ) } );
+        else if ( row.dataset.kind === 'file' )
+            items.push( { label: 'Open', choose: () => openFile( path ) } );
+
+        if ( folder && writable )
+            items.push( { label: 'New folder', choose: () => startEditing( 'new_folder', path ) } );
+
+        if ( writable )
+            items.push( { label: 'Rename', choose: () => startEditing( 'rename', path ) } );
+
+        items.push( { label: 'Show in ' + fileManager, choose: () => reveal( path ) }, null,
+            { label: 'Ask Mila about this', choose: () => actions.askAbout( path ) } );
+
+        openViewMenu( root, row.querySelector( '.explorer-row-more' ) ?? row, items, at );
+    }
+
+    function headMenu()
+    {
+        const other = site === 'left' ? 'right' : 'left';
+        const items = [ { label: 'Show ignored files', checked: showIgnored, choose: toggleIgnored } ];
+
+        if ( shownRoot !== null && shownRoot.access === 'read_write' )
+            items.push( { label: 'New folder', choose: () => startEditing( 'new_folder', '' ) } );
+
+        if ( shownRoot !== null )
+            items.push( { label: 'Show in ' + fileManager, choose: () => reveal( '' ) } );
+
+        items.push( null, { label: other === 'right' ? 'Move to the right' : 'Move to the left', choose: () => actions.moveView( 'explorer', other ) } );
+        openViewMenu( root, more, items );
+    }
+
+    function toggleIgnored()
+    {
+        showIgnored = !showIgnored;
+        keepIgnored( storage, showIgnored );
+        asked.clear();
+        rerender();
+    }
+
+    root.addEventListener( 'click', ( event ) =>
+    {
+        const target = event.target.closest( '[data-action]' );
+
+        if ( target === null || !root.contains( target ) || event.target.closest( 'input' ) !== null )
+            return;
+
+        const action = target.dataset.action;
+
+        if ( action === 'explorer-fold' )
+        {
+            actions.foldView( 'explorer' );
+
+            return;
+        }
+
+        if ( action === 'explorer-menu' )
+        {
+            headMenu();
+
+            return;
+        }
+
+        const row = target.closest( '.explorer-row' );
+
+        if ( shownRoot === null || row === null )
+            return;
+
+        if ( action === 'explorer-row-more' )
+        {
+            event.stopPropagation();
+            rowMenu( row, null );
+
+            return;
+        }
+
+        if ( action === 'explorer-more-entries' )
+        {
+            ask( shownRoot, row.dataset.path, Number( row.dataset.start ) );
+
+            return;
+        }
+
+        if ( action !== 'explorer-row' )
+            return;
+
+        selected = row.dataset.path;
+
+        if ( row.dataset.kind === 'folder' )
+            toggleFolder( row.dataset.path );
+        else if ( row.dataset.kind === 'file' )
+            openFile( row.dataset.path );
+        else
+            rerender();
+    } );
+
+    root.addEventListener( 'contextmenu', ( event ) =>
+    {
+        const row = event.target.closest( '.explorer-row' );
+
+        if ( row === null || shownRoot === null || row.dataset.kind === undefined || event.target.closest( 'input' ) !== null )
+            return;
+
+        event.preventDefault();
+        rowMenu( row, { x: event.clientX, y: event.clientY } );
+    } );
+
+    tree.addEventListener( 'keydown', ( event ) =>
+    {
+        const input = event.target.closest( 'input' );
+
+        if ( input !== null )
+        {
+            if ( event.key === 'Enter' )
+            {
+                event.preventDefault();
+                finishEditing( input.value );
+            }
+            else if ( event.key === 'Escape' )
+            {
+                event.preventDefault();
+                event.stopPropagation();
+                editing = null;
+                rerender();
+            }
+
+            return;
+        }
+
+        const row = event.target.closest( '.explorer-row' );
+
+        if ( row === null || shownRoot === null )
+            return;
+
+        if ( event.key === 'F2' && shownRoot.access === 'read_write' && row.dataset.kind !== undefined )
+        {
+            event.preventDefault();
+            startEditing( 'rename', row.dataset.path );
+        }
+        else if ( event.key === 'ContextMenu' || ( event.shiftKey && event.key === 'F10' ) )
+        {
+            event.preventDefault();
+            rowMenu( row, null );
+        }
+        else if ( ( event.key === 'ArrowRight' || event.key === 'ArrowLeft' ) && row.dataset.kind === 'folder' )
+        {
+            const open = openFolders( shownRoot.key ).has( row.dataset.path );
+
+            if ( open !== ( event.key === 'ArrowRight' ) )
+            {
+                event.preventDefault();
+                toggleFolder( row.dataset.path );
+            }
+        }
+        else if ( event.key === 'ArrowDown' || event.key === 'ArrowUp' )
+        {
+            const rows = Array.from( tree.querySelectorAll( '.explorer-row[data-kind]' ) );
+            const next = rows[ rows.indexOf( row ) + ( event.key === 'ArrowDown' ? 1 : -1 ) ];
+
+            if ( next !== undefined )
+            {
+                event.preventDefault();
+                next.focus();
+            }
+        }
+    } );
+
+    // A rename or a new folder's name is kept when the person clicks away from it, as a file manager keeps it; a
+    // redraw, which replaces the field, is not the person leaving it.
+    tree.addEventListener( 'focusout', ( event ) =>
+    {
+        const input = event.target.closest( 'input' );
+
+        if ( input !== null && editing !== null && !drawing )
+            finishEditing( input.value );
+    } );
+
+    // ---- Drawing ------------------------------------------------------------------------------------------------
+
+    function nameInput( value, label )
+    {
+        const input = element( 'input', 'explorer-input' );
+
+        input.type = 'text';
+        input.value = value;
+        input.spellcheck = false;
+        input.setAttribute( 'aria-label', label );
+
+        return input;
+    }
+
+    function row( entry, path, depth, state, mila, folders )
+    {
+        const line = element( 'div', 'explorer-row' );
+        const folder = entry.kind === 'folder';
+        const open = folder && folders.has( path );
+        const arrow = element( 'span', 'explorer-arrow' );
+        const kind = element( 'span', 'explorer-kind' );
+        const shown = state.creation?.request;
+
+        line.dataset.action = 'explorer-row';
+        line.dataset.path = path;
+        line.style.setProperty( '--depth', String( depth ) );
+        line.tabIndex = 0;
+        line.setAttribute( 'role', 'treeitem' );
+        line.setAttribute( 'aria-level', String( depth + 1 ) );
+
+        if ( entry.kind === 'folder' || entry.kind === 'file' )
+            line.dataset.kind = entry.kind;
+
+        if ( folder )
+        {
+            line.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
+            setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
+        }
+
+        setIcon( kind, folder ? ( open ? 'folderOpen' : 'folder' ) : 'document' );
+        line.append( arrow, kind );
+
+        if ( editing !== null && editing.kind === 'rename' && editing.path === path )
+        {
+            line.append( nameInput( editing.value, 'New name' ) );
+
+            return line;
+        }
+
+        line.append( element( 'span', 'explorer-name', entry.name ) );
+        line.title = entry.kind === 'link' ? entry.name + ' · a link, not followed' : path;
+
+        if ( entry.ignored )
+            line.classList.add( 'ignored' );
+
+        if ( entry.kind === 'link' )
+            line.classList.add( 'link' );
+
+        const written = !folder ? mila.get( path.toLowerCase() ) : undefined;
+
+        if ( written !== undefined )
+        {
+            const mark = element( 'span', 'explorer-mila' );
+
+            mark.title = 'Mila wrote this';
+            mark.setAttribute( 'aria-label', 'Mila wrote this' );
+            line.append( mark );
+        }
+
+        // Marked while it is the file the drawer shows, as the open chat is in the sidebar.
+        const inDrawer = shown !== undefined && shown !== null && ( shown.type === 'project.file_open' ? shown.path === path
+            : written !== undefined && shown.conversation_id === written.conversation && shown.path === written.path );
+
+        if ( inDrawer )
+            line.setAttribute( 'aria-current', 'page' );
+        else if ( selected === path )
+            line.classList.add( 'selected' );
+
+        if ( entry.kind !== 'link' )
+        {
+            const rowMore = iconButton( 'quiet-icon explorer-row-more', 'more', 'More for ' + entry.name, 'explorer-row-more' );
+
+            rowMore.tabIndex = -1;
+            line.append( rowMore );
+        }
+
+        return line;
+    }
+
+    function noteRow( text, depth, path, className )
+    {
+        const line = element( 'div', 'explorer-row explorer-note-row' + ( className ? ' ' + className : '' ) );
+
+        line.dataset.path = path;
+        line.style.setProperty( '--depth', String( depth ) );
+        line.append( element( 'span', 'explorer-name', text ) );
+
+        return line;
+    }
+
+    function newFolderRow( depth, path )
+    {
+        const line = element( 'div', 'explorer-row' );
+        const kind = element( 'span', 'explorer-kind' );
+
+        line.dataset.path = path;
+        line.style.setProperty( '--depth', String( depth ) );
+        setIcon( kind, 'folder' );
+        line.append( element( 'span', 'explorer-arrow' ), kind, nameInput( editing.value, 'New folder name' ) );
+
+        return line;
+    }
+
+    /** A folder's rows and those of every folder open beneath it, asking for each that is not listed yet. */
+    function rowsOf( shown, state, mila, folders, path, depth, out )
+    {
+        const listing = state.tree !== null && state.tree.key === shown.key ? state.tree.folders[ path ] : undefined;
+
+        if ( editing !== null && editing.kind === 'new_folder' && editing.path === path )
+            out.push( newFolderRow( depth, path ) );
+
+        if ( listing === undefined || listing.ignored !== showIgnored )
+        {
+            ask( shown, path );
+
+            if ( listing === undefined )
+            {
+                out.push( noteRow( 'Reading…', depth, path, 'reading' ) );
+
+                return;
+            }
+        }
+
+        if ( listing.problem !== null )
+        {
+            out.push( noteRow( listing.problem, depth, path, 'problem' ) );
+
+            return;
+        }
+
+        if ( listing.entries.length === 0 && depth > 0 )
+            out.push( noteRow( 'Empty', depth, path, 'quiet' ) );
+
+        for ( const entry of listing.entries )
+        {
+            const child = joined( path, entry.name );
+
+            out.push( row( entry, child, depth, state, mila, folders ) );
+
+            if ( entry.kind === 'folder' && folders.has( child ) )
+                rowsOf( shown, state, mila, folders, child, depth + 1, out );
+        }
+
+        if ( listing.total > listing.entries.length )
+        {
+            const rest = listing.total - listing.entries.length;
+            const line = noteRow( 'Show ' + rest + ' more', depth, path, 'more' );
+
+            line.dataset.action = 'explorer-more-entries';
+            line.dataset.start = String( listing.entries.length );
+            line.tabIndex = 0;
+            out.push( line );
+        }
+    }
+
+    /** Which folders the session watches: those open, while the explorer shows; none otherwise (4.4). */
+    function watch( shown, showing )
+    {
+        const folders = shown !== null && showing ? Array.from( openFolders( shown.key ) ).sort() : [];
+        const wanted = shown === null || folders.length === 0 ? '' : JSON.stringify( [ shown.key, folders ] );
+
+        if ( wanted === watched )
+            return;
+
+        if ( wanted === '' )
+            actions.send( { type: 'project.watch', ...( shown?.request ?? {} ), folders: [] } );
+        else
+            actions.send( { type: 'project.watch', ...shown.request, folders } );
+
+        watched = wanted;
+    }
+
+    function render( state, surface )
+    {
+        const layout = surface.layout;
+
+        site = layout.views.explorer;
+
+        const folded = layout.sites[ site ].folded && !surface.narrow;
+        const showing = !folded && ( !surface.narrow || surface.overlay === site );
+        const shown = explorerRoot( state );
+
+        // A change of root starts the tree again; the folders the person opened in each root are kept for the session.
+        if ( ( shown?.key ?? null ) !== ( shownRoot?.key ?? null ) )
+        {
+            editing = null;
+            selected = null;
+        }
+
+        shownRoot = shown;
+
+        const held = shown !== null && state.tree !== null && state.tree.key === shown.key ? state.tree : null;
+
+        // Read again what is held: every open folder when the explorer shows again, since it was not watched while
+        // hidden, and each folder the session says changed.
+        if ( showing && !wasShowing )
+        {
+            asked.clear();
+
+            if ( held !== null )
+                refresh( shown, held, Array.from( openFolders( shown.key ) ) );
+        }
+
+        wasShowing = showing;
+
+        if ( held !== null && held.changed.serial !== lastChanged )
+        {
+            lastChanged = held.changed.serial;
+            refresh( shown, held, held.changed.paths );
+        }
+
+        watch( shown, showing );
+
+        const key = JSON.stringify( [ shown, folded, showing, site, showIgnored, editing === null ? null : [ editing.kind, editing.path ],
+            selected, state.creation?.request ?? null, state.conversations.map( ( item ) => [ item.id, item.wrote?.length ?? 0 ] ),
+            Array.from( opened.get( shown?.key ) ?? [] ) ] );
+
+        if ( key === lastKey && state.tree === lastTree )
+            return;
+
+        lastKey = key;
+        lastTree = state.tree;
+        root.classList.toggle( 'folded', folded );
+        fold.title = 'Fold (' + actions.shortcutLabel( 'Shift+E' ) + ')';
+        rail.title = 'Files (' + actions.shortcutLabel( 'Shift+E' ) + ')';
+        title.textContent = shown === null ? 'Files' : shown.name;
+        title.title = shown === null ? '' : shown.path;
+        access.hidden = shown === null;
+        access.textContent = shown === null ? '' : shown.access === 'read_write' ? 'Read and change' : 'Read';
+        empty.hidden = shown !== null;
+        tree.hidden = shown === null;
+
+        const done = state.tree !== null && shown !== null && state.tree.key === shown.key ? state.tree.done : null;
+
+        note.hidden = done === null || done.problem === null;
+        note.textContent = done?.problem ?? '';
+
+        // Folded or slid away, nothing is drawn or read; it is read again when it shows.
+        if ( shown === null || !showing )
+        {
+            clear( tree );
+
+            return;
+        }
+
+        const hadFocus = tree.contains( document.activeElement );
+        const focusedPath = hadFocus ? document.activeElement.closest( '.explorer-row' )?.dataset.path ?? null : null;
+        const typing = tree.querySelector( 'input' );
+        const rows = [];
+
+        // What the person has typed so far survives the redraw.
+        if ( typing !== null && editing !== null )
+            editing.value = typing.value;
+
+        rowsOf( shown, state, milaFilesInRoot( state, shown ), openFolders( shown.key ), '', 0, rows );
+        drawing = true;
+        tree.replaceChildren( ...rows );
+        drawing = false;
+
+        const input = tree.querySelector( 'input' );
+
+        if ( input !== null )
+        {
+            input.focus();
+
+            // A file's name is chosen up to its extension, as a file manager chooses it, once, when the field opens.
+            if ( editing.fresh )
+            {
+                const dot = input.value.lastIndexOf( '.' );
+
+                editing.fresh = false;
+                input.setSelectionRange( 0, dot > 0 ? dot : input.value.length );
+            }
+        }
+        else if ( focusedPath !== null )
+        {
+            tree.querySelector( '.explorer-row[data-path="' + CSS.escape( focusedPath ) + '"]' )?.focus();
+        }
+    }
+
+    return { render };
+}

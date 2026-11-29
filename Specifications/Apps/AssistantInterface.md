@@ -287,7 +287,8 @@ still never split.
 Always the same places, with where the person is marked among them.
 
 - **Its width and its fold are the person's** (4.10): the edge is dragged, and the button at its top folds it to a
-  rail of icons and opens it again.
+  rail of icons and opens it again. *Since 2026-11-29 the sidebar is a view in a dock site* (`AssistantProjects.md` 5),
+  and its width and fold are its site's.
 - **There is one workspace, so nothing switches it** (question C), and nothing heads the sidebar: *Workspace* among the
   places opens the overview. Until 2026-11-25 a button at the top said *Your Workspace* and *Mila Assistant* beside
   Mila's mark and opened the same overview; Todd: "The LHS Your Workspace is not needed. There is already a Workspace."
@@ -315,9 +316,9 @@ Always the same places, with where the person is marked among them.
   nothing to distinguish a "chat" and a "project" or a "file""): a project is a folder, open while its arrow is, with its
   state as a badge on it while it waits on the person or is under way; a chat is a speech bubble, here and in *Recent
   chats*; a file is a page. Each level hangs on a faint guide line. Only Mila's files are listed (Todd, 2026-11-28,
-  "Mila's files only"): the project's folder, with its build output and repository, is browsed where it lives. *To be
-replaced* by the Project Explorer, which shows the whole root (`AssistantProjects.md` 4.5), and the row gains *Show its
-files*. The
+  "Mila's files only"): the project's folder, with its build output and repository, is browsed where it lives. *Replaced
+2026-11-29* by the Project Explorer, which shows the whole root (`AssistantProjects.md` 4.5): the *Files* group is gone,
+and a project's row has *Show its files*, shown on hover and for the project the person is in. The
   project of the open chat is opened and its name marked, with the open chat marked beneath it, so where the person is
   shows in the tree; on the project's own page its row is marked as a place is, and a file open in the drawer is marked
   in its group. A project the person closes stays closed until they open it or open one of its chats. More projects
@@ -365,7 +366,7 @@ What the window opens on. Top to bottom, a section left out when it has nothing:
 2. **At a glance**: a row of figures, each a number, a word and a line, each opening what it counts. With projects:
    *Projects* (*2 with work under way*), *Waiting on you* (the projects, by name; amber when not zero), *Chats* (*5 not
    in a project*). With none: *Chats* (*Newest: ...*) and *Waiting on you*.
-3. **Needs you, and what Mila noticed**: a setup left part way (*Setting up Mila*, *Still to do: ...*, *Continue*;
+3. **Needs you, and what Mila noticed**: a setup left part way (*Greetings*, *Still to do: ...*, *Continue*;
    `AssistantOnboarding.md` 4.4, round 11), a plan stopped for the person (*Stopped at step 3 of 5: ...*, *Answer and
    continue*), a reply cut short (*Ask Mila to finish*), a file changed on disk after Mila wrote it (*Where it came
    from*), a note waiting to be accepted (section 5.6), and Mila's suggestion of a project (section 6). Each names its
@@ -449,7 +450,8 @@ word by 32 characters, walk 10). While a chat
 has no name the model is offered `name_chat`, and the prompt asks it to call it once in its first reply, with two to
 five words from the person's own words for what they want; the chat is then named, the tool is no longer offered, and
 a later call is refused. The person's *Rename* names it too, and a chat stored before 2026-11-28 counts as named. The
-setup's chat stays *Setting up Mila*: it ends with the setup, and the next message starts a new chat
+setup's chat stays *Greetings* (Todd, 2026-11-29: "The initial chat is to be called "Greetings" not Setting up
+Mila"): it ends with the setup, and the next message starts a new chat
 (`AssistantOnboarding.md` 4.4, revised 2026-11-29). The stored chat says `named`: `false` until either names it, and
 `named_by`, `mila` or `person`. **Who named it is shown** (Todd's walk 15, 2026-11-29: "it is not clear who/what
 proposed the chat name"): Mila's `name_chat` call reads *Mila named this chat "…"* in the transcript, and the chat's
@@ -498,7 +500,8 @@ Over the pane, from the right, closed by Esc or outside it:
 ### 4.10 Narrow windows
 
 Below 900 px the sidebar leaves the window and slides over it from a menu button in the bar, closing once the person
-has gone somewhere from it. The overview's figures go two to a row, a project's column of contents goes, and the
+has gone somewhere from it. *Since 2026-11-29 both dock sites do, each from a button at its end of the bar*
+(`AssistantProjects.md` 5). The overview's figures go two to a row, a project's column of contents goes, and the
 conversation may rise higher. Nothing scrolls sideways.
 
 **A wide window's sidebar is the person's to size and fold** (Todd, 2026-11-28, walk 9: "The LHS sidebar is not
@@ -1134,6 +1137,12 @@ holds the project's folder as the project has it then.
   several fit.
 - **Page to session:** `turn.tool_decision` carries `place` ({`view`, `id`}, one of the approval's) when it allows such
   a call.
+
+**Built with `AssistantProjects.md` phases 3 and 4 (2026-11-29):** the Project Explorer's messages, `project.tree`
+(answered by `project.tree_listed`), `project.watch`, `project.tree_changed`, `project.file_action` (answered by
+`project.file_done`), `project.file_open` (answered by `creation.loaded` with a `creation` of kind `root_file`) and
+`project.reveal` (answered to the window by `path.reveal`), each naming its root as `project` or `conversation`, with
+their fields in `AssistantProjects.md` 10. The session answers them on its reading thread, while a reply runs.
 
 **Built at phase 8:**
 

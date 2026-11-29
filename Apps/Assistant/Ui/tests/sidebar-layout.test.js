@@ -1,9 +1,9 @@
-// The sidebar's width and fold are kept in the window's storage, and a storage that refuses or is empty gives the
-// defaults (AssistantInterface.md 4.10).
+// The sidebar's hidden lists are kept in the window's own storage, and a storage that refuses or is empty shows every
+// list (AssistantInterface.md 4.1).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { clampSidebarWidth, readSidebarLayout, keepSidebarLayout, sidebarDefaultWidth } from '../views/sidebar-layout.js';
+import { readSidebarHidden, keepSidebarHidden } from '../views/sidebar-layout.js';
 
 function memoryStorage()
 {
@@ -20,38 +20,20 @@ const refusing = {
     setItem: () => { throw new Error( 'refused' ); }
 };
 
-test( 'a dragged width stays within the sidebar bounds', () =>
-{
-    assert.equal( clampSidebarWidth( 120 ), 200 );
-    assert.equal( clampSidebarWidth( 312.6 ), 313 );
-    assert.equal( clampSidebarWidth( 900 ), 400 );
-    assert.equal( clampSidebarWidth( Number.NaN ), sidebarDefaultWidth );
-} );
-
-test( 'the width and the fold come back as they were kept', () =>
+test( 'the hidden lists come back as they were kept', () =>
 {
     const storage = memoryStorage();
 
-    assert.deepEqual( readSidebarLayout( storage ), { width: sidebarDefaultWidth, folded: false, hidden: { projects: false, chats: false } } );
+    assert.deepEqual( readSidebarHidden( storage ), { projects: false, chats: false } );
 
-    keepSidebarLayout( storage, { width: 320, folded: true, hidden: { projects: false, chats: true } } );
+    keepSidebarHidden( storage, { projects: false, chats: true } );
 
-    assert.deepEqual( readSidebarLayout( storage ), { width: 320, folded: true, hidden: { projects: false, chats: true } } );
+    assert.deepEqual( readSidebarHidden( storage ), { projects: false, chats: true } );
 } );
 
-test( 'a storage that refuses gives the defaults, and keeping throws nothing', () =>
+test( 'a storage that refuses shows every list, and keeping throws nothing', () =>
 {
-    const defaults = { width: sidebarDefaultWidth, folded: false, hidden: { projects: false, chats: false } };
-
-    assert.deepEqual( readSidebarLayout( refusing ), defaults );
-    assert.deepEqual( readSidebarLayout( null ), defaults );
-    assert.doesNotThrow( () => keepSidebarLayout( refusing, { width: 300, folded: false, hidden: { projects: true, chats: false } } ) );
-} );
-
-test( 'a stored width out of bounds is brought within them', () =>
-{
-    const storage = memoryStorage();
-    storage.setItem( 'mila.sidebar.width', '9000' );
-
-    assert.equal( readSidebarLayout( storage ).width, 400 );
+    assert.deepEqual( readSidebarHidden( refusing ), { projects: false, chats: false } );
+    assert.deepEqual( readSidebarHidden( null ), { projects: false, chats: false } );
+    assert.doesNotThrow( () => keepSidebarHidden( refusing, { projects: true, chats: false } ) );
 } );

@@ -12,7 +12,9 @@
 </head>
 <body>
 <div class="app" id="app">
-  <aside class="sidebar" id="sidebar" aria-label="Mila"></aside>
+  <aside class="site site-left" id="site-left" aria-label="Left side"></aside>
+  <div class="sidebar site-view" id="sidebar" role="navigation" aria-label="Mila"></div>
+  <section class="explorer site-view" id="explorer" aria-label="Files"></section>
   <div class="scrim" data-action="close-overlay"></div>
   <main class="main" id="main">
     <header class="bar" id="header"></header>
@@ -32,6 +34,7 @@
       <div class="composer-area" id="composer-area"></div>
     </div>
   </main>
+  <aside class="site site-right" id="site-right" aria-label="Right side"></aside>
   <div class="setup-layer" id="setup-layer" hidden>
     <section class="setup-window" id="setup-window" role="dialog" aria-modal="true" aria-label="Set up Mila" tabindex="-1"></section>
   </div>

@@ -1,98 +1,38 @@
 // The sidebar (AssistantInterface.md 4.1): always the same places, with where the person is marked among them; the
-// recent chats; and Settings at its foot. The model is the bar's (4.2). A wide window's sidebar is resized from its
-// edge and folds to a rail of icons (4.10).
+// recent chats; and Settings at its foot. The model is the bar's (4.2). It is a view in a dock site, which sizes it
+// and folds it to a rail of icons, and it moves to the other site from its head's menu (AssistantProjects.md 5).
 
 import { element, button, iconButton, setIcon, clear } from '../dom.js';
 import { recentChats, moreRecentChats, sidebarTree, projectHere } from '../state.js';
 import { stateDot, stateWords } from './place-parts.js';
-import { clampSidebarWidth, sidebarDefaultWidth } from './sidebar-layout.js';
+import { openViewMenu } from './view-menu.js';
 
 export function createSidebarView( root, actions )
 {
     const head = element( 'div', 'sidebar-head' );
+    const more = iconButton( 'quiet-icon view-more', 'more', 'More for the sidebar', 'sidebar-menu' );
     const fold = iconButton( 'quiet-icon sidebar-fold', 'sidebar', 'Fold the sidebar', 'fold-sidebar' );
     const top = element( 'div', 'sidebar-top' );
     const foot = element( 'div', 'sidebar-foot' );
-    const handle = element( 'div', 'sidebar-handle' );
     const development = element( 'div', 'development' );
     let lastKey = '';
     let lastFolded = null;
-    let dragging = null;
+    let site = 'left';
 
     // The projects the person opened and closed in the tree; the open chat's project opens unless closed (4.1).
     const opened = new Set();
     const closed = new Set();
     let lastChat = null;
 
-    // A project's groups the person opened and closed, as `<project>:<chats|files>`.
+    // A project's groups the person opened and closed, as `<project>:chats`.
     const groupsOpened = new Set();
     const groupsClosed = new Set();
 
     development.id = 'development';
     development.hidden = true;
-    handle.tabIndex = 0;
-    handle.setAttribute( 'role', 'separator' );
-    handle.setAttribute( 'aria-orientation', 'vertical' );
-    handle.setAttribute( 'aria-label', 'Sidebar width' );
-    handle.setAttribute( 'aria-valuemin', '200' );
-    handle.setAttribute( 'aria-valuemax', '400' );
-    handle.title = 'Drag to resize; double-click for the usual width';
-    head.append( fold );
-    root.append( head, top, foot, handle );
-
-    // The width follows the pointer while it is held, and is kept once it lets go.
-    function onHandleDown( event )
-    {
-        if ( event.button !== 0 )
-            return;
-
-        event.preventDefault();
-        handle.setPointerCapture( event.pointerId );
-        dragging = { left: root.getBoundingClientRect().left };
-        root.classList.add( 'resizing' );
-        document.body.classList.add( 'resizing-sidebar' );
-    }
-
-    function onHandleMove( event )
-    {
-        if ( dragging === null )
-            return;
-
-        actions.resizeSidebar( clampSidebarWidth( event.clientX - dragging.left ), false );
-    }
-
-    function onHandleUp( event )
-    {
-        if ( dragging === null )
-            return;
-
-        dragging = null;
-        root.classList.remove( 'resizing' );
-        document.body.classList.remove( 'resizing-sidebar' );
-
-        if ( handle.hasPointerCapture( event.pointerId ) )
-            handle.releasePointerCapture( event.pointerId );
-
-        actions.resizeSidebar( actions.sidebarWidth(), true );
-    }
-
-    function onHandleKey( event )
-    {
-        const step = event.key === 'ArrowLeft' ? -16 : event.key === 'ArrowRight' ? 16 : 0;
-
-        if ( step === 0 )
-            return;
-
-        event.preventDefault();
-        actions.resizeSidebar( clampSidebarWidth( actions.sidebarWidth() + step ), true );
-    }
-
-    handle.addEventListener( 'pointerdown', onHandleDown );
-    handle.addEventListener( 'pointermove', onHandleMove );
-    handle.addEventListener( 'pointerup', onHandleUp );
-    handle.addEventListener( 'pointercancel', onHandleUp );
-    handle.addEventListener( 'keydown', onHandleKey );
-    handle.addEventListener( 'dblclick', () => actions.resizeSidebar( sidebarDefaultWidth, true ) );
+    more.setAttribute( 'aria-haspopup', 'menu' );
+    head.append( more, fold );
+    root.append( head, top, foot );
 
     function onClick( event )
     {
@@ -104,7 +44,18 @@ export function createSidebarView( root, actions )
         const action = target.dataset.action;
 
         if ( action === 'fold-sidebar' )
-            actions.foldSidebar();
+            actions.foldView( 'sidebar' );
+
+        if ( action === 'sidebar-menu' )
+        {
+            const other = site === 'left' ? 'right' : 'left';
+
+            openViewMenu( root, more, [ { label: other === 'right' ? 'Move to the right' : 'Move to the left', choose: () => actions.moveView( 'sidebar', other ) } ] );
+        }
+
+        // The project's own folder in the Project Explorer, which follows the place shown (AssistantProjects.md 4.5).
+        if ( action === 'show-files' )
+            actions.showFiles( target.dataset.project );
 
         if ( action === 'toggle-section' )
             actions.toggleSidebarSection( target.dataset.section );
@@ -140,9 +91,6 @@ export function createSidebarView( root, actions )
             lastKey = '';
             actions.rerender();
         }
-
-        if ( action === 'open-file' )
-            actions.openCreation( target.dataset.identifier, { path: target.dataset.path } );
 
         if ( action === 'open-place' )
             actions.openPlace( target.dataset.place );
@@ -328,24 +276,6 @@ export function createSidebarView( root, actions )
         return row;
     }
 
-    /** A file Mila wrote, by its name, its path in the tooltip; it opens in the Made drawer (4.9). */
-    function fileRow( state, entry )
-    {
-        const row = button( 'side-item side-file', null, 'open-file' );
-        const name = entry.path.split( /[\\/]/ ).pop();
-        const shown = state.creation?.request;
-
-        row.dataset.identifier = entry.item.id;
-        row.dataset.path = entry.path;
-        row.title = entry.path;
-        row.append( kindIcon( 'document' ), element( 'span', 'side-label', name ) );
-
-        if ( shown && shown.conversation_id === entry.item.id && shown.path === entry.path )
-            row.setAttribute( 'aria-current', 'page' );
-
-        return row;
-    }
-
     /** A project's group of one kind, with its own arrow and count; open, its rows sit on a guide line (4.1). */
     function group( id, kind, label, rows, total, open )
     {
@@ -376,23 +306,20 @@ export function createSidebarView( root, actions )
         return all;
     }
 
-    // A group is open as the person left it; untouched, Chats is open, and Files opens while one of its files is.
-    function groupOpen( id, kind, holdsShown )
+    // A group is open as the person left it; untouched, Chats is open.
+    function groupOpen( id, kind )
     {
         const key = id + ':' + kind;
 
         if ( groupsOpened.has( key ) )
             return true;
 
-        if ( groupsClosed.has( key ) )
-            return false;
-
-        return kind === 'chats' || holdsShown;
+        return !groupsClosed.has( key );
     }
 
     /**
-     * A project as a folder holding its chats and the files Mila wrote, each group with its arrow; the project the
-     * person is in is marked (4.1).
+     * A project as a folder holding its chats, with *Show its files* for its folder in the Project Explorer; the project
+     * the person is in is marked (4.1, AssistantProjects.md 4.5).
      */
     function projectBranch( state, branch )
     {
@@ -424,28 +351,26 @@ export function createSidebarView( root, actions )
 
         line.append( disclosure, row );
 
+        if ( summary.project.root )
+        {
+            const files = iconButton( 'quiet-icon side-show-files', 'tree', 'Show its files', 'show-files' );
+
+            files.dataset.project = id;
+            line.append( files );
+        }
+
         if ( !open )
             return [ line ];
 
-        const shown = state.creation?.request;
-        const fileShown = Boolean( shown ) && branch.files.some( ( entry ) => entry.item.id === shown.conversation_id && entry.path === shown.path );
         const chatRows = branch.chats.map( ( item ) => chatRow( state, item ) );
-        const fileRows = branch.files.map( ( entry ) => fileRow( state, entry ) );
         const chatTotal = branch.chats.length + branch.more;
-        const fileTotal = branch.files.length + branch.moreFiles;
 
         if ( branch.more > 0 )
             chatRows.push( moreRow( id, 'All ' + chatTotal + ' chats' ) );
 
-        if ( branch.moreFiles > 0 )
-            fileRows.push( moreRow( id, 'All ' + fileTotal + ' files' ) );
-
         const children = element( 'div', 'side-children' );
 
-        children.append( ...group( id, 'chats', 'Chats', chatRows, chatTotal, groupOpen( id, 'chats', false ) ) );
-
-        if ( fileTotal > 0 )
-            children.append( ...group( id, 'files', 'Files', fileRows, fileTotal, groupOpen( id, 'files', fileShown ) ) );
+        children.append( ...group( id, 'chats', 'Chats', chatRows, chatTotal, groupOpen( id, 'chats' ) ) );
 
         return [ line, children ];
     }
@@ -467,14 +392,13 @@ export function createSidebarView( root, actions )
 
     function render( state, surface )
     {
-        // A narrow window's sidebar slides over the pane, open, whatever the wide window's fold (4.10).
-        const folded = surface.sidebarFolded && !surface.narrow;
-        const chats = state.conversations.map( ( item ) => [ item.id, item.title, item.updated, item.project, item.progress, item.finish,
-            item.wrote?.length ?? 0 ] );
-        const key = JSON.stringify( [ chats, state.projects, state.events.length, state.place, state.projectId, state.conversationId,
-            state.session, state.progress, state.restore, folded, surface.sidebarHidden, state.creation?.request ?? null ] );
+        // A narrow window's sites slide over the pane, open, whatever the wide window's fold (4.10).
+        site = surface.layout.views.sidebar;
 
-        handle.setAttribute( 'aria-valuenow', String( surface.sidebarWidth ) );
+        const folded = surface.layout.sites[ site ].folded && !surface.narrow;
+        const chats = state.conversations.map( ( item ) => [ item.id, item.title, item.updated, item.project, item.progress, item.finish ] );
+        const key = JSON.stringify( [ chats, state.projects, state.events.length, state.place, state.projectId, state.conversationId,
+            state.session, state.progress, state.restore, folded, surface.sidebarHidden, site ] );
 
         if ( key === lastKey )
             return;

@@ -486,7 +486,7 @@ is stored is chosen first, after pricing bundled git, libgit2 and a store of Mil
 
 #### A person cannot see a project's files in the window, or place the views where they want them
 
-`open` · `apps`
+`in progress` · `apps`
 
 Admitted by Todd on 2026-11-28 ("the folder view of a project with dock sites is a must"). The sidebar lists only the
 files Mila wrote, and the window has one fixed sidebar. The design gives the window two dock sites, left and right,

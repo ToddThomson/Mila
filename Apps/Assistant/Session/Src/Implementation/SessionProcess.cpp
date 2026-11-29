@@ -540,6 +540,10 @@ namespace Mila::Assistant
             {
                 decideToolCall( request );
             }
+            else if ( explorer_.handle( request ) )
+            {
+                // The explorer's requests read and change the disk alone, so they are answered here, while a reply runs.
+            }
             else if ( type == "turn.send" )
             {
                 if ( busy_.exchange( true ) )
@@ -3931,6 +3935,8 @@ namespace Mila::Assistant
 
     void SessionProcess::sendState()
     {
+        updateExplorerRoots();
+
         const bool resident = model_.resident();
         const bool thinking_capable = hasThinkingSwitch();
         const auto* effort = effortVariable();
@@ -4244,7 +4250,34 @@ namespace Mila::Assistant
             items.push_back( std::move( item ) );
         }
 
+        project_roots_.clear();
+
+        for ( const nlohmann::json& project : projects )
+        {
+            const nlohmann::json root = project.value( "root", nlohmann::json( nullptr ) );
+
+            if ( root.is_object() && root.value( "path", nlohmann::json( nullptr ) ).is_string() )
+            {
+                project_roots_.emplace( "project:" + project.value( "id", std::string{} ),
+                    std::pair{ pathFromUtf8( root[ "path" ].get<std::string>() ), root.value( "access", std::string{} ) == "read_write" } );
+            }
+        }
+
+        updateExplorerRoots();
         send( "projects.list", { { "items", std::move( items ) } } );
+    }
+
+    void SessionProcess::updateExplorerRoots()
+    {
+        ProjectExplorer::Roots roots = project_roots_;
+
+        if ( conversation_folder_.has_value() && !conversation_folder_from_project_ && !conversation_id_.empty() )
+        {
+            roots.emplace( "conversation:" + conversation_id_,
+                std::pair{ pathFromUtf8( *conversation_folder_ ), conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite } );
+        }
+
+        explorer_.setRoots( std::move( roots ) );
     }
 
     void SessionProcess::sendActivity( const std::string& before )

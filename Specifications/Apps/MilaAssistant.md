@@ -275,8 +275,10 @@ for its answer (`Chat::runOnce`). End of input ends the session process. Between
 window process, the window's own bridge (section 6.2).
 
 The window relays every message unchanged in both directions, except those it handles itself:
-`link.open`, `folder.choose`, `licence.open`, `app.quit`, `setup.showing`, and resolving a dropped file to a path (section 6.4); and it
-sends the page one of its own, `about`, when the page says `ready`.
+`link.open`, `folder.choose`, `licence.open`, `app.quit`, `setup.showing`, and resolving a dropped file to a path (section 6.4); the
+session's `path.reveal` (`location`), which it shows selected in the system's file manager and never passes to the
+page, so the page never names a path the window acts on (`Apps/AssistantProjects.md` 4.3); and it sends the page one of
+its own, `about`, when the page says `ready`.
 
 ### 4.1 Session to page
 

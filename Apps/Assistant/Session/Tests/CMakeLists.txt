@@ -4,6 +4,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 
 include( GoogleTest )
 include( "${CMAKE_CURRENT_SOURCE_DIR}/../KeyStore.cmake" )
+include( "${CMAKE_CURRENT_SOURCE_DIR}/../FolderWatcher.cmake" )
 
 add_executable( AssistantSessionTests
     "SettingsFile.cpp"
@@ -27,6 +28,7 @@ add_executable( AssistantSessionTests
     "RoundRecord.cpp"
     "TaskPlan.cpp"
     "GitRepository.cpp"
+    "ProjectExplorer.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Settings/Implementation/MilaLicense.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Implementation/ConversationSummary.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Implementation/Creations.cpp"
@@ -40,6 +42,9 @@ add_executable( AssistantSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/RecordSearch.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/Offers.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/Understanding.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/IgnoreRules.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/ProjectTree.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/ProjectExplorer.cpp"
 )
 
 # BASE_DIRS is explicit because a module file set otherwise roots itself at this directory, and the modules being tested
@@ -76,6 +81,10 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.ProjectsFolder.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.RoundRecord.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_KEY_STORE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.IgnoreRules.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.ProjectTree.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.ProjectExplorer.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_FOLDER_WATCHER}"
 )
 
 set_target_properties( AssistantSessionTests PROPERTIES
@@ -88,7 +97,8 @@ if( MSVC )
     target_compile_options( AssistantSessionTests PRIVATE /bigobj )
 endif()
 
-target_link_libraries( AssistantSessionTests PRIVATE Mila gtest gtest_main ${MILA_SESSION_KEY_STORE_LIBRARIES} )
+target_link_libraries( AssistantSessionTests PRIVATE Mila gtest gtest_main ${MILA_SESSION_KEY_STORE_LIBRARIES}
+    ${MILA_SESSION_FOLDER_WATCHER_LIBRARIES} )
 
 gtest_discover_tests( AssistantSessionTests
     WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"

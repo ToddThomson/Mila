@@ -340,6 +340,18 @@ export function createComposerView( root, dropZone, actions )
         input.focus();
     }
 
+    /** Words put in the bar for the person to go on from, the caret after them; nothing is sent. */
+    function prefill( text )
+    {
+        if ( input.disabled )
+            return;
+
+        input.value = text;
+        resize();
+        input.focus();
+        input.setSelectionRange( text.length, text.length );
+    }
+
     /**
      * Type a message and send it, as a person would. Used by the mock's scenario menu.
      */
@@ -350,5 +362,5 @@ export function createComposerView( root, dropZone, actions )
         submitTurn();
     }
 
-    return { render, focus, play, addFiles };
+    return { render, focus, prefill, play, addFiles };
 }

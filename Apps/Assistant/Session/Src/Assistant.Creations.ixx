@@ -58,4 +58,7 @@ namespace Mila::Assistant
      *        null for a file that is missing, larger than kMostBytesShown, or not UTF-8 text.
      */
     export nlohmann::json showableContent( const std::filesystem::path& file );
+
+    /// Well-formed UTF-8: each lead byte followed by its continuation bytes, no overlong form and no surrogate.
+    export bool isUtf8( std::string_view text );
 }

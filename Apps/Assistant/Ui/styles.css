@@ -32,7 +32,6 @@
   --sans: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
   --measure: 46rem;
-  --side-width: 256px;
   color-scheme: light dark;
 }
 
@@ -88,7 +87,7 @@ button { cursor: pointer; }
 
 svg { width: 18px; height: 18px; display: block; flex: none; }
 
-.sidebar-top, .pane-scroll, .transcript-scroll, .search-results {
+.sidebar-top, .explorer-tree, .pane-scroll, .transcript-scroll, .search-results {
   scrollbar-width: thin;
   scrollbar-color: var(--rule) transparent;
 }
@@ -105,8 +104,9 @@ kbd {
 
 /* ---- Frame ------------------------------------------------------------------------------- */
 
-/* One pane beside the sidebar (AssistantInterface.md 4). `data-mode` says what the pane shows: a place, the open
-   chat, the screen asking for a model, or the first-run setup, whose sheet is alone in an empty window. */
+/* One pane between the two dock sites (AssistantInterface.md 4, AssistantProjects.md 5). `data-mode` says what the
+   pane shows: a place, the open chat, the screen asking for a model, or the first-run setup, whose sheet is alone in an
+   empty window. */
 .app { display: flex; height: 100vh; position: relative; overflow: hidden; }
 
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--ground); }
@@ -129,10 +129,10 @@ kbd {
 
 /* The workspace starts when the setup ends (AssistantOnboarding.md 4.1): until then, and until the page knows whether
    the setup is due, the window is an empty shell. */
-.app[data-mode="starting"] > .sidebar,
+.app[data-mode="starting"] > .site,
 .app[data-mode="starting"] > .scrim,
 .app[data-mode="starting"] > .main,
-.app[data-mode="setup"] > .sidebar,
+.app[data-mode="setup"] > .site,
 .app[data-mode="setup"] > .scrim,
 .app[data-mode="setup"] > .main { display: none; }
 
@@ -240,48 +240,89 @@ kbd {
 
 .link:hover { text-decoration: underline; }
 
-/* ---- Sidebar (AssistantInterface.md 4.1) -------------------------------------------------- */
+/* ---- Dock sites (AssistantProjects.md 5) ------------------------------------------------- */
 
-.sidebar {
+/* A site left or right of the pane, holding its views stacked; an empty one takes no room. */
+.site {
   position: relative;
-  width: var(--side-width);
+  width: var(--site-width, 256px);
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: var(--surface);
-  border-right: 1px solid var(--rule);
 }
 
-.sidebar-head { flex: none; display: flex; justify-content: flex-end; padding: 8px 10px 0; }
+.site-left { order: 0; border-right: 1px solid var(--rule); }
+
+.app > .main { order: 1; }
+
+.site-right { order: 2; border-left: 1px solid var(--rule); }
+
+.site > .site-view { flex: 1 1 0; min-height: 0; position: relative; display: flex; flex-direction: column; }
+
+/* Views not yet placed in a site are never drawn loose in the window. */
+.app > .site-view { display: none; }
+
+/* The edge the person drags (4.10): wider than the line it draws, and over the pane's border. */
+.site-handle { position: absolute; z-index: 5; top: 0; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; }
+
+.site-left .site-handle { right: -4px; }
+
+.site-right .site-handle { left: -4px; }
+
+.site-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .12s ease; }
+
+.site-handle:hover::after, .site.resizing .site-handle::after, .site-handle:focus-visible::after { background: var(--accent-2); }
+
+/* The boundary between two stacked views. */
+.site-split { position: relative; z-index: 4; flex: none; height: 1px; margin: 0; background: var(--rule); cursor: row-resize; touch-action: none; }
+
+.site-split::after { content: ""; position: absolute; left: 0; right: 0; top: -4px; height: 9px; }
+
+.site-split:hover, .site.resizing .site-split, .site-split:focus-visible { background: var(--accent-2); }
+
+.site-handle:focus-visible, .site-split:focus-visible { outline: none; }
+
+body.resizing-site { cursor: col-resize; user-select: none; }
+
+body.resizing-split { cursor: row-resize; user-select: none; }
+
+/* Folded to a rail of its views' icons, each named by its tooltip (4.10). */
+.site.folded { width: 56px; }
+
+.site.folded .site-handle, .site.folded .site-split { display: none; }
+
+.site.folded.stacked > .site-view { flex: none; }
+
+.site.folded.stacked > .sidebar { flex: 1 1 auto; }
+
+/* A view's menu, from its head or one of its rows. */
+.view-menu { min-width: 200px; }
+
+.view-more[aria-expanded="true"] { background: var(--sunk); color: var(--fg); }
+
+/* ---- Sidebar (AssistantInterface.md 4.1) -------------------------------------------------- */
+
+.sidebar { background: var(--surface); }
+
+.sidebar-head { flex: none; display: flex; justify-content: flex-end; gap: 2px; padding: 8px 10px 0; }
 
 .sidebar-top { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 8px; overflow-y: auto; }
 
-/* The edge the person drags (4.10): wider than the line it draws, and over the pane's border. */
-.sidebar-handle { position: absolute; z-index: 5; top: 0; bottom: 0; right: -4px; width: 8px; cursor: col-resize; touch-action: none; }
+/* Folded to a rail of icons; the lists of projects and chats are left out (4.10). */
+.site.folded .sidebar-head { justify-content: center; padding: 8px 0 0; }
 
-.sidebar-handle::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 2px; background: transparent; transition: background .12s ease; }
+.site.folded .sidebar-head .view-more { display: none; }
 
-.sidebar-handle:hover::after, .sidebar.resizing .sidebar-handle::after, .sidebar-handle:focus-visible::after { background: var(--accent-2); }
+.site.folded .sidebar-top, .site.folded .sidebar-foot { padding-left: 8px; padding-right: 8px; }
 
-.sidebar-handle:focus-visible { outline: none; }
+.site.folded .side-item { justify-content: center; padding: 8px 0; }
 
-body.resizing-sidebar { cursor: col-resize; user-select: none; }
-
-/* Folded to a rail of icons, each named by its tooltip; the lists of projects and chats are left out (4.10). */
-.app.sidebar-folded .sidebar { width: 56px; }
-
-.app.sidebar-folded .sidebar-head { justify-content: center; padding: 8px 0 0; }
-
-.app.sidebar-folded .sidebar-top, .app.sidebar-folded .sidebar-foot { padding-left: 8px; padding-right: 8px; }
-
-.app.sidebar-folded .side-item { justify-content: center; padding: 8px 0; }
-
-.app.sidebar-folded .side-label,
-.app.sidebar-folded .side-count,
-.app.sidebar-folded .side-item kbd,
-.app.sidebar-folded .sidebar-handle,
-.app.sidebar-folded .development { display: none; }
+.site.folded .side-label,
+.site.folded .side-count,
+.site.folded .side-item kbd,
+.site.folded .development { display: none; }
 
 .side-item {
   display: flex;
@@ -349,6 +390,13 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
 .side-branch .side-project { padding-left: 4px; }
 
 .side-project.here { color: var(--fg); font-weight: 600; }
+
+/* *Show its files* beside a project (AssistantProjects.md 4.5): shown on the row's hover and for the project here. */
+.side-show-files { flex: none; width: 26px; height: 26px; opacity: 0; }
+
+.side-show-files svg { width: 15px; height: 15px; }
+
+.side-branch:hover .side-show-files, .side-show-files:focus-visible, .side-branch:has(.here, [aria-current]) .side-show-files { opacity: 1; }
 
 .side-project .side-project-icon { position: relative; }
 
@@ -418,6 +466,104 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
 
 .development-select { flex: 1; min-width: 0; font-size: 12px; padding: 2px; border: 1px solid var(--rule); border-radius: 6px; background: var(--bg); }
 
+/* ---- The Project Explorer (AssistantProjects.md 4) ---------------------------------------- */
+
+.explorer { background: var(--surface); }
+
+.explorer-head { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px 10px 2px 14px; }
+
+.explorer-icon { display: inline-flex; flex: none; color: var(--faint-text); }
+
+.explorer-icon svg { width: 16px; height: 16px; }
+
+.explorer-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
+
+.explorer-access { flex: none; padding: 0 14px 6px 36px; color: var(--faint-text); font-size: 12px; }
+
+.explorer-tree { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1px; padding: 2px 8px 10px; overflow-y: auto; }
+
+.explorer-empty { margin: 10px 16px; color: var(--faint-text); font-size: 13px; }
+
+.explorer-note { flex: none; margin: 0; padding: 8px 14px; border-top: 1px solid var(--rule); color: var(--error); font-size: 12.5px; }
+
+/* A row, indented by its depth, with its arrow, its kind's icon and its name. */
+.explorer-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  min-height: 26px;
+  padding: 2px 4px 2px calc(4px + var(--depth, 0) * 14px);
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: default;
+  user-select: none;
+}
+
+.explorer-row[data-kind]:hover { background: var(--sunk); color: var(--fg); }
+
+.explorer-row.selected { background: var(--hover); color: var(--fg); }
+
+.explorer-row[aria-current="page"] { background: var(--sunk); color: var(--fg); font-weight: 600; }
+
+.explorer-row:focus-visible { outline: 2px solid var(--accent-2); outline-offset: -2px; }
+
+.explorer-arrow { display: inline-flex; flex: none; width: 14px; justify-content: center; color: var(--faint-text); }
+
+.explorer-arrow svg { width: 12px; height: 12px; }
+
+.explorer-kind { display: inline-flex; flex: none; }
+
+.explorer-kind svg { width: 15px; height: 15px; }
+
+.explorer-row[data-kind="folder"] .explorer-kind { color: var(--accent); }
+
+.explorer-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Shown on request, dimmed: what the ignore rules leave out of the tree and the history (4.2). */
+.explorer-row.ignored { opacity: .55; }
+
+.explorer-row.link .explorer-name { font-style: italic; }
+
+/* Mila's mark on a file Mila wrote (4.1). */
+.explorer-mila { flex: none; width: 7px; height: 7px; margin: 0 3px; border-radius: 50%; background: var(--accent-2); }
+
+.explorer-row-more { flex: none; width: 22px; height: 22px; opacity: 0; }
+
+.explorer-row-more svg { width: 14px; height: 14px; }
+
+.explorer-row:hover .explorer-row-more, .explorer-row:focus-within .explorer-row-more { opacity: 1; }
+
+.explorer-note-row { color: var(--faint-text); font-size: 12.5px; }
+
+.explorer-note-row .explorer-name { padding-left: 19px; }
+
+.explorer-note-row.problem { color: var(--error); }
+
+.explorer-note-row.more { color: var(--accent-2); cursor: pointer; }
+
+.explorer-note-row.more:hover { text-decoration: underline; }
+
+.explorer-input {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 5px;
+  border: 1px solid var(--accent-2);
+  border-radius: 4px;
+  background: var(--bg);
+  font-size: 13px;
+}
+
+/* Folded, the explorer is its icon in the site's rail, which opens it again. */
+.explorer-rail { display: none; }
+
+.explorer.folded > * { display: none; }
+
+.explorer.folded > .explorer-rail { display: inline-flex; align-self: center; margin: 8px 0; }
+
+.site.folded .explorer.folded { flex: none; }
+
 /* ---- The bar: where the person is (4.2) --------------------------------------------------- */
 
 .bar {
@@ -433,6 +579,8 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
 }
 
 .sidebar-toggle { flex: none; margin-left: -6px; }
+
+.site-toggle-right { flex: none; margin-right: -6px; }
 
 .crumbs { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; color: var(--faint-text); font-size: 13px; white-space: nowrap; }
 
@@ -1560,14 +1708,15 @@ body.resizing-sidebar { cursor: col-resize; user-select: none; }
 
 .link-note { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
 
-/* The Made drawer (AssistantInterface.md 4.9): over the pane from the right, the full height of the window. */
+/* The Made drawer (AssistantInterface.md 4.9): over the pane from the right, the full height of the window, beside a
+   right site and not over it (AssistantProjects.md 5). */
 .made-drawer {
   box-sizing: border-box;
-  width: min(520px, 100vw);
+  width: min(520px, 100vw - var(--right-site-width, 0px));
   max-width: 100vw;
   height: 100vh;
   max-height: 100vh;
-  margin: 0 0 0 auto;
+  margin: 0 var(--right-site-width, 0px) 0 auto;
   padding: 18px 22px 24px;
   border: 0;
   border-left: 1px solid var(--rule);
@@ -2051,29 +2200,33 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 
 .install-amount { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* ---- Narrow windows (4.10): the sidebar slides over the pane from the bar's menu button, whatever its width and
-   fold in a wide window ---- */
+/* ---- Narrow windows (4.10, AssistantProjects.md 5): both sites leave the window, and each slides over the pane from
+   the bar's button at its end, whatever its width and fold in a wide window ---- */
 
 @media (max-width: 899.98px) {
-  .sidebar {
+  .site {
     position: absolute;
     z-index: 30;
     top: 0;
     bottom: 0;
-    left: 0;
     width: min(288px, 86vw);
     box-shadow: var(--shadow);
-    transform: translateX(-105%);
     transition: transform .22s ease-out;
   }
 
-  .app.sidebar-overlay .sidebar { transform: none; }
+  .site-left { left: 0; transform: translateX(-105%); }
 
-  .sidebar-head, .sidebar-handle { display: none; }
+  .site-right { right: 0; transform: translateX(105%); }
+
+  .site.folded { width: min(288px, 86vw); }
+
+  .app.overlay-left .site-left, .app.overlay-right .site-right { transform: none; }
+
+  .sidebar-head, .site-handle { display: none; }
 
   .sidebar-top { padding-top: 12px; }
 
-  .app.sidebar-overlay .scrim { display: block; position: absolute; inset: 0; z-index: 29; background: var(--scrim); }
+  .app.overlay-left .scrim, .app.overlay-right .scrim { display: block; position: absolute; inset: 0; z-index: 29; background: var(--scrim); }
 
   .pane { padding-left: 20px; padding-right: 20px; }
 
@@ -2095,7 +2248,7 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar { transition: none; }
+  .site { transition: none; }
 }
 
 /* A small window gives Settings all of it, the areas in a row above the settings. */

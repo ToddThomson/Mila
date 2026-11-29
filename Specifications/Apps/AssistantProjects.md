@@ -1,7 +1,7 @@
 # Mila Assistant Projects: a Root Folder, History, the Project Explorer and a Timeline of Chats
 
-**Status:** design, round 2 (2026-11-29); built: the commands' home out of the root (3.6), and phase 1's root but a
-folder outside it (12). Todd set the direction after walk 12 of the HelloWorld walk,
+**Status:** design, round 2 (2026-11-29); built: the commands' home out of the root (3.6), phase 1's root but a
+folder outside it, and phases 3 and 4 but what they take from history (12). Todd set the direction after walk 12 of the HelloWorld walk,
 and took Claude's six points the same evening ("I agree with all your points"). **It is in v0.21.0** (Todd: "this is
 all going to go into 0.21 ... We don't have to completely finish it all, but "History" and the folder view of a
 project with dock sites is a must"). Later the same evening Todd added a chat's lifetime, what it leaves and the
@@ -265,6 +265,15 @@ default list kept in the app for what a project makes and nobody browses (`node_
 `__pycache__`, `.venv`, `target`, `.DS_Store`, `Thumbs.db`). The same rules decide what history records (3.1), so the
 explorer and the history always agree. *Show ignored files* shows them, dimmed, without recording them.
 
+*As built 2026-11-29 (phase 4):* `.mila` is never shown either, since it is Mila's records about the root (3.5), not
+the project's files. The default list is read first and the root's files after it, so a person's `!build/` brings
+back a folder the list leaves out. Until history chooses its git (3.5), the session reads the `.gitignore` files
+itself, `Assistant.IgnoreRules`, from git's own gitignore documentation: comments, escapes, negation, a slash
+anchoring a pattern, a trailing slash for folders only, `*`, `?`, classes and `**`, a deeper file's rules over a
+higher one's, and nothing brought back from inside an ignored folder. Letters match whatever their case on Windows and
+macOS, as git matches on file systems that ignore it, and by case on Linux. What git reads beyond the root's own files
+(the person's global excludes, `.git/info/exclude`) is not read. Once git is underneath, git's own answer replaces it.
+
 With history git underneath (3.5), the `.gitignore` files are read by git itself, and the explorer asks the same
 git which paths are ignored, so the two agree by construction and agree with the person's own repository.
 
@@ -278,6 +287,23 @@ git which paths are ignored, so the two agree by construction and agree with the
 
 Each is the person's own action, so none is asked. The session does the change through the root's grant, so the
 explorer cannot reach outside the root either.
+
+*As built 2026-11-29 (phase 4):* *Open*, *New folder*, *Rename*, *Show in Explorer* (*Finder*, *Files*) and *Ask Mila
+about this*, from a row's menu (its *...*, a right click, the context menu key) and the head's; F2 renames. New folder
+and Rename are offered only at *Read and change*, refuse a name another platform's file system would not take, and
+never overwrite. A file Mila wrote opens its Made drawer; any other opens the drawer as the file alone, headed
+*File*. **Held, each for a reason:**
+
+- **Delete and Move** wait for history (phase 2) and question D, since until a change is recorded a delete cannot be
+  undone, and a move breaks the Made drawer's record of where Mila wrote a file.
+- **Open with its app** waits for a rule on what may open: the system opens a program by running it, outside any
+  container, so a file a command or a page led Mila to write would run unasked. *Show in Explorer* selects the file in
+  the file manager and opens nothing.
+- **The person's changes are not recorded** until history exists, and **the *changed* mark** (4.1) needs a version to
+  compare with.
+- **Paths are checked by the session**, `Assistant.ProjectTree`'s `pathInRoot`: relative, no `..`, no `.git` or
+  `.mila`, and links resolved before it is held inside the root, so a link in the root does not take the explorer
+  elsewhere.
 
 ### 4.4 Reading and watching, on each platform
 
@@ -295,6 +321,13 @@ of more than 500 entries is sent in pages. Listing is `std::filesystem` on every
 
 This revises phase 8's *Mila never watches the disk*: Mila watches a root only while its tree is shown, and only to
 draw it. The comparison of 3.2 does not depend on the watcher, so history is right when nothing is watched.
+
+*As built 2026-11-29 (phase 4):* `Assistant.FolderWatcher`, one file per platform, says only the folders open in the
+tree, Windows and Linux after 150 ms without a change, macOS at FSEvents' own 0.15 s latency; an overflow, or a root
+that went, says every open folder. The explorer's requests are answered **on the session's reading thread**
+(`Assistant.ProjectExplorer`), not queued behind a reply, since a reply is when files change and a turn can hold the
+session's thread for minutes. The page reads the open folders again when the explorer shows again, since nothing
+was watched while it was hidden. The window on Linux is unverified, since WSL runs no desktop.
 
 ### 4.5 The sidebar beside it
 
@@ -323,6 +356,12 @@ in one site and moves to the other.
   over the pane as it does the sidebar's today, and a second button at the bar's other end does the same for the right.
 - **Keys:** Ctrl+B (Command+B) folds the site holding the sidebar, as today; Ctrl+Shift+E (Command+Shift+E) shows or
   folds the explorer.
+
+*As built 2026-11-29 (phase 3):* as above, with the sidebar's own width and fold, kept before the sites, read once as
+the left site's. A site's width is 200 px up to its widest view's (400 for the sidebar, 600 with the explorer), its
+usual width at a double click its first view's (256 and 280). A view moved into an empty site arrives unfolded at its
+usual width. The layout is kept as one entry, `mila.dock`. The sidebar's *...* moves it; the explorer's head menu holds
+*Move to the left* with its own items.
 
 ## 6. The structure, worked on together
 
@@ -486,9 +525,12 @@ Messages, added to `AssistantInterface.md` 10 when built:
 
 | Message | Fields | Does |
 |---|---|---|
-| `project.tree` | `project`, `path` | The entries of one folder of the root, in pages |
-| `project.tree_changed` | `project`, `paths` | Sent while the tree is shown: these folders changed |
-| `project.file_action` | `project`, `action` (`new_folder`, `rename`, `move`, `delete`), `path`, `to` | The person's change in the explorer |
+| `project.tree` | `project` or `conversation`, `path`, `start`, `ignored` | One folder's entries, answered by `project.tree_listed` (`entries` of `name`, `kind` `folder`/`file`/`link`, `ignored`, `exact`; `start`, `total`, `problem`), 500 at a time |
+| `project.watch` | `project` or `conversation`, `folders` | The folders open while the tree shows; none stops the watch |
+| `project.tree_changed` | `project` or `conversation`, `paths` | Sent while the tree is shown: these open folders changed |
+| `project.file_action` | `project` or `conversation`, `action` (`new_folder`, `rename`; `move`, `delete` with phase 2), `path`, `name` | The person's change in the explorer, answered by `project.file_done` (`problem` or null) |
+| `project.file_open` | `project` or `conversation`, `path` | A file for the drawer: `creation.loaded` with a `creation` of kind `root_file` |
+| `project.reveal` | `project` or `conversation`, `path` | The session names the place, as `path.reveal`, which the window shows in the file manager and never passes on |
 | `history.list` | `project`, `path` or none, `before`, `limit` | Versions, newest first |
 | `history.version` | `project`, `id` | One version's files and changes |
 | `history.restore` | `project`, `id`, `paths` or none | Restores, recording a new version |
@@ -543,9 +585,11 @@ lands on Windows, macOS and Linux.
    commands with no network in the root run without asking, which until then are offered *Allow for this chat*
    (`AssistantInterface.md` 5.6, option B, decided 2026-11-29).
 3. **Dock sites.** The sidebar moved into the left site, the right site, moving a view, sizes and folds, narrow
-   windows (section 5).
+   windows (section 5). *Built 2026-11-29* (the page alone, which runs alike on each platform).
 4. **The Project Explorer.** The tree, ignore rules, the session's listing and watching on each platform, the
-   person's actions recorded, the sidebar's *Files* group replaced (section 4). Needs D.
+   person's actions recorded, the sidebar's *Files* group replaced (section 4). Needs D. *Built 2026-11-29 but what
+   needs history* (4.3's held list): built and tested on Windows; the Linux watcher and the macOS watcher written and
+   not yet compiled there.
 5. **The structure together.** The tools of section 6 and a rearrangement as a plan. Needs F.
 6. **A chat's lifetime.** Ending (7.1), `end_chat`, *End chat*, *Continue from this*, the end-of-chat update with
    `record_chat_summary` and the project's summary rewritten from it, `note_understanding` retired, the waiting

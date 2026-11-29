@@ -1,12 +1,7 @@
-// The sidebar's width, fold and hidden lists (AssistantInterface.md 4.1 and 4.10): the person's, kept in the window's
-// own storage, which may refuse or be empty, so every read falls back to the defaults.
+// The sidebar's hidden lists (AssistantInterface.md 4.1): the person's, kept in the window's own storage, which may
+// refuse or be empty, so every read falls back to everything shown. Its width and fold are its site's
+// (dock-layout.js, AssistantProjects.md 5).
 
-export const sidebarDefaultWidth = 256;
-export const sidebarNarrowest = 200;
-export const sidebarWidest = 400;
-
-const widthKey = 'mila.sidebar.width';
-const foldedKey = 'mila.sidebar.folded';
 const hiddenKeys = { projects: 'mila.sidebar.hidden.projects', chats: 'mila.sidebar.hidden.chats' };
 
 function shownEverything()
@@ -14,43 +9,26 @@ function shownEverything()
     return { projects: false, chats: false };
 }
 
-/** A dragged or stored width, whole pixels within the sidebar's bounds. */
-export function clampSidebarWidth( width )
-{
-    if ( !Number.isFinite( width ) )
-        return sidebarDefaultWidth;
-
-    return Math.round( Math.min( sidebarWidest, Math.max( sidebarNarrowest, width ) ) );
-}
-
-export function readSidebarLayout( storage )
+export function readSidebarHidden( storage )
 {
     try
     {
-        const width = storage.getItem( widthKey );
-
         return {
-            width: width === null ? sidebarDefaultWidth : clampSidebarWidth( Number( width ) ),
-            folded: storage.getItem( foldedKey ) === 'true',
-            hidden: {
-                projects: storage.getItem( hiddenKeys.projects ) === 'true',
-                chats: storage.getItem( hiddenKeys.chats ) === 'true'
-            }
+            projects: storage.getItem( hiddenKeys.projects ) === 'true',
+            chats: storage.getItem( hiddenKeys.chats ) === 'true'
         };
     } catch {
-        return { width: sidebarDefaultWidth, folded: false, hidden: shownEverything() };
+        return shownEverything();
     }
 }
 
-export function keepSidebarLayout( storage, layout )
+export function keepSidebarHidden( storage, hidden )
 {
     try
     {
-        storage.setItem( widthKey, String( layout.width ) );
-        storage.setItem( foldedKey, layout.folded ? 'true' : 'false' );
-        storage.setItem( hiddenKeys.projects, layout.hidden.projects ? 'true' : 'false' );
-        storage.setItem( hiddenKeys.chats, layout.hidden.chats ? 'true' : 'false' );
+        storage.setItem( hiddenKeys.projects, hidden.projects ? 'true' : 'false' );
+        storage.setItem( hiddenKeys.chats, hidden.chats ? 'true' : 'false' );
     } catch {
-        // Not kept: the window opens on the defaults next time.
+        // Not kept: the window opens with every list shown next time.
     }
 }

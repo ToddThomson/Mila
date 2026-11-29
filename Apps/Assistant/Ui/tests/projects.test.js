@@ -407,10 +407,10 @@ function aProjectsFilesAreMilasEachPathOnceNewestFirst()
 
     assert.deepEqual( listed.map( ( entry ) => [ entry.path, entry.item.id ] ), [ [ 'main.cpp', 'c-second' ], [ 'CMakeLists.txt', 'c-first' ] ] );
 
+    // The sidebar's Files group went with the Project Explorer, which shows the folder (AssistantProjects.md 4.5).
     const branch = sidebarTree( { ...state, place: 'chat', conversationId: 'c-first' }, new Set(), new Set() ).projects[ 0 ];
 
-    assert.equal( branch.files.length, 2 );
-    assert.equal( branch.moreFiles, 0 );
+    assert.equal( branch.files, undefined );
 }
 
-test( 'a project\'s files in the sidebar are those Mila wrote, each path once at its latest write', aProjectsFilesAreMilasEachPathOnceNewestFirst );
+test( 'the files Mila wrote in a project are each path once at its latest write, and the sidebar no longer lists them', aProjectsFilesAreMilasEachPathOnceNewestFirst );

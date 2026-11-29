@@ -20,7 +20,10 @@ import { createNewProjectView } from './views/new-project.js';
 import { createDevelopmentView } from './views/development.js';
 import { createLogView } from './views/log.js';
 import { createMadeView } from './views/made.js';
-import { readSidebarLayout, keepSidebarLayout } from './views/sidebar-layout.js';
+import { createExplorerView } from './views/explorer.js';
+import { createSitesView } from './views/sites.js';
+import { readSidebarHidden, keepSidebarHidden } from './views/sidebar-layout.js';
+import { readDockLayout, keepDockLayout, moveView as layoutWithView, clampSplit, siteViews, siteFoldedWidth } from './views/dock-layout.js';
 
 const narrowQuery = window.matchMedia( '(max-width: 899.98px)' );
 
@@ -43,14 +46,13 @@ let afterOpen = null;
 // project being given one.
 let folderFor = null;
 
-const sidebarLayout = readSidebarLayout( windowStorage() );
-
+// The dock sites' layout and the sidebar's hidden lists, the person's (AssistantProjects.md 5, AssistantInterface.md
+// 4.1); `overlay` is the site a narrow window slides over the pane, or null.
 const surface = {
     narrow: narrowQuery.matches,
-    sidebarOverlay: false,
-    sidebarFolded: sidebarLayout.folded,
-    sidebarWidth: sidebarLayout.width,
-    sidebarHidden: sidebarLayout.hidden,
+    overlay: null,
+    layout: readDockLayout( windowStorage() ),
+    sidebarHidden: readSidebarHidden( windowStorage() ),
     settingsOpen: false,
     settingsArea: 'models',
     logOpen: false,
@@ -84,9 +86,10 @@ function changeSurface( change )
     scheduleRender();
 }
 
-function toggleSidebar()
+/** A narrow window's site over the pane, from the bar's button at that end; the other closes (5). */
+function toggleOverlay( site )
 {
-    changeSurface( { sidebarOverlay: !surface.sidebarOverlay } );
+    changeSurface( { overlay: surface.overlay === site ? null : site } );
 }
 
 /** The window's own storage, or none where the page is refused it. */
@@ -105,7 +108,23 @@ function keepSidebar()
     const storage = windowStorage();
 
     if ( storage !== null )
-        keepSidebarLayout( storage, { width: surface.sidebarWidth, folded: surface.sidebarFolded, hidden: surface.sidebarHidden } );
+        keepSidebarHidden( storage, surface.sidebarHidden );
+}
+
+function keepLayout()
+{
+    const storage = windowStorage();
+
+    if ( storage !== null )
+        keepDockLayout( storage, surface.layout );
+}
+
+function changeLayout( layout, keep )
+{
+    changeSurface( { layout } );
+
+    if ( keep )
+        keepLayout();
 }
 
 /** A sidebar list shown or hidden from its heading, and kept so (4.1). */
@@ -118,27 +137,58 @@ function toggleSidebarSection( section )
     keepSidebar();
 }
 
-/** A wide window's sidebar folds to its rail and opens again; a narrow one slides over the pane (4.10). */
-function foldSidebar()
+/**
+ * A view's site folds to its rail and opens again; a narrow window's site slides over the pane instead (4.10,
+ * AssistantProjects.md 5). Ctrl+B is the sidebar's, Ctrl+Shift+E the explorer's.
+ */
+function foldView( view )
 {
+    const site = surface.layout.views[ view ];
+
     if ( surface.narrow )
     {
-        toggleSidebar();
+        toggleOverlay( site );
 
         return;
     }
 
-    changeSurface( { sidebarFolded: !surface.sidebarFolded } );
-    keepSidebar();
+    const sites = { ...surface.layout.sites, [ site ]: { ...surface.layout.sites[ site ], folded: !surface.layout.sites[ site ].folded } };
+
+    changeLayout( { ...surface.layout, sites }, true );
 }
 
-/** The width follows a drag as it moves, and is kept when it ends. */
-function resizeSidebar( width, keep )
+/** The explorer shown, on its site unfolded or slid over a narrow window's pane. */
+function showExplorer()
 {
-    changeSurface( { sidebarWidth: width } );
+    const site = surface.layout.views.explorer;
 
-    if ( keep )
-        keepSidebar();
+    if ( surface.narrow )
+    {
+        changeSurface( { overlay: site } );
+
+        return;
+    }
+
+    if ( surface.layout.sites[ site ].folded )
+        foldView( 'explorer' );
+}
+
+/** A site's width follows a drag as it moves, and is kept when it ends. */
+function resizeSite( site, width, keep )
+{
+    changeLayout( { ...surface.layout, sites: { ...surface.layout.sites, [ site ]: { ...surface.layout.sites[ site ], width } } }, keep );
+}
+
+/** The boundary between two views stacked in a site. */
+function splitSite( site, share, keep )
+{
+    changeLayout( { ...surface.layout, split: { ...surface.layout.split, [ site ]: clampSplit( share ) } }, keep );
+}
+
+/** A view moved to the other site from its head's menu. */
+function moveView( view, site )
+{
+    changeLayout( layoutWithView( surface.layout, view, site ), true );
 }
 
 function toggleExpanded( identifier )
@@ -153,14 +203,14 @@ function toggleExpanded( identifier )
 
 function closeOverlay()
 {
-    changeSurface( { sidebarOverlay: false } );
+    changeSurface( { overlay: null } );
 }
 
 /** Going somewhere from the sidebar, the path or a figure; a narrow window's sidebar closes once the person has. */
 function openPlace( place )
 {
     dispatch( { type: 'place.open', place } );
-    changeSurface( { sidebarOverlay: false, settingsOpen: false } );
+    changeSurface( { overlay: null, settingsOpen: false } );
 }
 
 /** A chat opened from anywhere has the pane to itself; `then` is a turn to send once it has loaded. */
@@ -174,14 +224,31 @@ function openConversation( identifier, then )
     else
         send( { type: 'conversation.open', id: identifier } );
 
-    changeSurface( { sidebarOverlay: false, settingsOpen: false } );
+    changeSurface( { overlay: null, settingsOpen: false } );
 }
 
 /** A project opens on its summary (4.5). */
 function openProject( identifier )
 {
     dispatch( { type: 'place.open', place: 'project', project: identifier } );
-    changeSurface( { sidebarOverlay: false, settingsOpen: false } );
+    changeSurface( { overlay: null, settingsOpen: false } );
+}
+
+/** The sidebar's *Show its files*: the project opens, and the explorer shows its folder (AssistantProjects.md 4.5). */
+function showFiles( identifier )
+{
+    const here = state.place === 'chat' && state.session !== null && state.session.project === identifier;
+
+    if ( !here )
+        openProject( identifier );
+
+    showExplorer();
+}
+
+/** The explorer's *Ask Mila about this*: the bar names the file or folder, for the person to say what they want. */
+function askAbout( path )
+{
+    composer.prefill( 'About ' + path + ': ' );
 }
 
 /** A new chat, in the project open in the pane when there is one (5.3). */
@@ -208,7 +275,7 @@ function newConversation()
     if ( state.place === 'chat' )
         dispatch( { type: 'place.open', place: 'workspace' } );
 
-    changeSurface( { sidebarOverlay: false, settingsOpen: false } );
+    changeSurface( { overlay: null, settingsOpen: false } );
     composer.focus();
 }
 
@@ -223,7 +290,7 @@ function askForProject()
 
     send( { type: 'conversation.new' } );
     dispatch( { type: 'project.ask' } );
-    changeSurface( { sidebarOverlay: false, settingsOpen: false } );
+    changeSurface( { overlay: null, settingsOpen: false } );
     composer.focus();
 }
 
@@ -260,7 +327,7 @@ function openSettings( area )
 {
     const settingsArea = area === undefined || area === null ? surface.settingsArea : area;
 
-    changeSurface( { settingsOpen: true, settingsArea, sidebarOverlay: false } );
+    changeSurface( { settingsOpen: true, settingsArea, overlay: null } );
 }
 
 function closeSettings()
@@ -396,7 +463,7 @@ function openCreation( conversationId, made )
         request.message = made.message;
 
     send( request );
-    changeSurface( { sidebarOverlay: false } );
+    changeSurface( { overlay: null } );
 }
 
 /** A reply kept as made, or let go; it is kept with its chat, and no file is written anywhere (8). */
@@ -418,10 +485,14 @@ const actions = {
     send,
     dispatch,
     changeSurface,
-    toggleSidebar,
-    foldSidebar,
-    resizeSidebar,
-    sidebarWidth: () => surface.sidebarWidth,
+    toggleOverlay,
+    foldView,
+    moveView,
+    resizeSite,
+    splitSite,
+    dockLayout: () => surface.layout,
+    showFiles,
+    askAbout,
     toggleSidebarSection,
     rerender: scheduleRender,
     toggleExpanded,
@@ -462,6 +533,9 @@ const dockFade = mainElement.querySelector( '.dock-fade' );
 const logElement = document.getElementById( 'log-drawer' );
 
 const sidebar = createSidebarView( document.getElementById( 'sidebar' ), actions );
+const explorer = createExplorerView( document.getElementById( 'explorer' ), windowStorage(), actions );
+const sites = createSitesView( { left: document.getElementById( 'site-left' ), right: document.getElementById( 'site-right' ) },
+    { sidebar: document.getElementById( 'sidebar' ), explorer: document.getElementById( 'explorer' ) }, actions );
 const header = createHeaderView( document.getElementById( 'header' ), actions );
 const places = createPlacesView( paneScroller, document.getElementById( 'pane' ), actions );
 const chatHead = createChatHeadView( document.getElementById( 'chat-head' ), actions );
@@ -498,6 +572,15 @@ function paneMode()
     return state.place === 'chat' ? 'chat' : 'place';
 }
 
+/** How much of a wide window the right site takes, which the Made drawer opens beside (AssistantProjects.md 5). */
+function rightSiteWidth()
+{
+    if ( surface.narrow || siteViews( surface.layout, 'right' ).length === 0 )
+        return 0;
+
+    return surface.layout.sites.right.folded ? siteFoldedWidth : surface.layout.sites.right.width;
+}
+
 /** The transcript is the chat's pane, or the risen conversation's: one element, moved to where it shows. */
 function placeTranscript( risen )
 {
@@ -523,9 +606,9 @@ function render()
 
     application.dataset.mode = mode;
     application.classList.toggle( 'risen', risen );
-    application.classList.toggle( 'sidebar-overlay', surface.narrow && surface.sidebarOverlay );
-    application.classList.toggle( 'sidebar-folded', surface.sidebarFolded && !surface.narrow );
-    application.style.setProperty( '--side-width', surface.sidebarWidth + 'px' );
+    application.classList.toggle( 'overlay-left', surface.narrow && surface.overlay === 'left' );
+    application.classList.toggle( 'overlay-right', surface.narrow && surface.overlay === 'right' );
+    application.style.setProperty( '--right-site-width', rightSiteWidth() + 'px' );
     application.classList.toggle( 'busy', isBusy( state ) );
 
     const welcoming = mode === 'setup' || mode === 'starting';
@@ -546,7 +629,9 @@ function render()
 
     const moved = placeTranscript( risen );
 
+    sites.render( surface );
     sidebar.render( state, surface );
+    explorer.render( state, surface );
     header.render( state, surface );
     places.render( state );
     chatHead.render( state );
@@ -580,7 +665,7 @@ dockSize.observe( dockElement );
 
 function onNarrowChange( event )
 {
-    changeSurface( { narrow: event.matches, sidebarOverlay: false } );
+    changeSurface( { narrow: event.matches, overlay: null } );
 }
 
 function isShortcut( event, key )
@@ -588,9 +673,15 @@ function isShortcut( event, key )
     return event[ commandKey ] && !event[ otherKey ] && !event.shiftKey && !event.altKey && event.key.toLowerCase() === key;
 }
 
+function isShiftShortcut( event, key )
+{
+    return event[ commandKey ] && !event[ otherKey ] && event.shiftKey && !event.altKey && event.key.toLowerCase() === key;
+}
+
 function onKeyDown( event )
 {
-    const shortcut = isShortcut( event, 'n' ) || isShortcut( event, ',' ) || isShortcut( event, 'k' ) || isShortcut( event, 'b' );
+    const shortcut = isShortcut( event, 'n' ) || isShortcut( event, ',' ) || isShortcut( event, 'k' ) || isShortcut( event, 'b' )
+        || isShiftShortcut( event, 'e' );
 
     // The setup's panes are the one way forward: no new conversation, Search or Settings beside them, nor before them.
     if ( ( isStarting( state ) || isWelcoming( state ) ) && shortcut )
@@ -627,7 +718,15 @@ function onKeyDown( event )
     if ( isShortcut( event, 'b' ) )
     {
         event.preventDefault();
-        foldSidebar();
+        foldView( 'sidebar' );
+
+        return;
+    }
+
+    if ( isShiftShortcut( event, 'e' ) )
+    {
+        event.preventDefault();
+        foldView( 'explorer' );
 
         return;
     }

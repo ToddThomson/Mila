@@ -53,7 +53,9 @@ export function createInitialState()
         // The project the bar's conversation asked Mila to open (5.2), on whose page the bar goes on with it.
         barWentTo: null,
         // The sidebar's *New project* asked Mila for one (4.1), so the bar says what to tell it until something is sent.
-        askingForProject: false
+        askingForProject: false,
+        // The Project Explorer's folders as the session listed them, for one root at a time (AssistantProjects.md 4).
+        tree: null
     };
 }
 
@@ -102,6 +104,15 @@ export function reduce( state, message )
 
         case 'creation.loaded':
             return state.creation === null ? state : { ...state, creation: { ...state.creation, loaded: message, problem: null } };
+
+        case 'project.tree_listed':
+            return reduceTreeListed( state, message );
+
+        case 'project.tree_changed':
+            return reduceTreeChanged( state, message );
+
+        case 'project.file_done':
+            return reduceFileDone( state, message );
 
         case 'turn.begin':
             return reduceTurnBegin( state, message );
@@ -185,7 +196,12 @@ export function reduce( state, message )
             return { ...state, eventsPaging: message.before !== null && message.before !== undefined };
 
         case 'creation.open':
+        case 'project.file_open':
             return { ...state, creation: { request: message, loaded: null, problem: null } };
+
+        // A change the person asks for in the explorer clears what the last one said.
+        case 'project.file_action':
+            return state.tree === null ? state : { ...state, tree: { ...state.tree, done: null } };
 
         // The page's alone: the drawer closed.
         case 'creation.close':
@@ -1484,16 +1500,13 @@ export function sidebarTree( state, opened, closed )
         projects: shown.map( ( summary ) =>
         {
             const id = summary.project.id;
-            const files = projectFiles( state, id );
 
             return {
                 summary,
                 here: id === here,
                 open: opened.has( id ) || ( id === inChat && !closed.has( id ) ),
                 chats: summary.chats.slice( 0, sidebarProjectChats ),
-                more: Math.max( 0, summary.chats.length - sidebarProjectChats ),
-                files: files.slice( 0, sidebarProjectFiles ),
-                moreFiles: Math.max( 0, files.length - sidebarProjectFiles )
+                more: Math.max( 0, summary.chats.length - sidebarProjectChats )
             };
         } ),
         more: Math.max( 0, summaries.length - shown.length )
@@ -1501,8 +1514,8 @@ export function sidebarTree( state, opened, closed )
 }
 
 /**
- * The files Mila wrote in a project's chats, each path once at its latest write, the most recent first (4.1): Mila's
- * work, not the folder, whose build output and repository would bury it.
+ * The files Mila wrote in a project's chats, each path once at its latest write, the most recent first: what the
+ * Project Explorer marks as Mila's (AssistantProjects.md 4.1).
  */
 export function projectFiles( state, projectId )
 {
@@ -1524,7 +1537,6 @@ export function projectFiles( state, projectId )
 const overviewProjects = 3;
 const sidebarProjects = 5;
 const sidebarProjectChats = 5;
-const sidebarProjectFiles = 5;
 const pulseDays = 14;
 
 function inProject( item )
@@ -1921,4 +1933,161 @@ export function barProject( state )
 export function isRisen( state )
 {
     return state.risen && state.place !== 'chat' && ( state.transcript.length > 0 || isBusy( state ) );
+}
+
+// ---- The Project Explorer (AssistantProjects.md 4) ------------------------------------------------
+
+/** The root a tree message is about: `project:<id>`, or `conversation:<id>` for a chat in no project. */
+export function treeKey( message )
+{
+    if ( typeof message.project === 'string' && message.project.length > 0 )
+        return 'project:' + message.project;
+
+    if ( typeof message.conversation === 'string' && message.conversation.length > 0 )
+        return 'conversation:' + message.conversation;
+
+    return null;
+}
+
+/** A tree held for @p key, or a fresh one when what the page held was another root's. */
+function treeFor( state, key )
+{
+    return state.tree !== null && state.tree.key === key ? state.tree : { key, folders: {}, changed: { serial: 0, paths: [] }, done: null };
+}
+
+/**
+ * One folder's entries as listed: a first page replaces what was held, a later one joins it. Another root's listing
+ * replaces the tree, so only the root shown is held.
+ */
+function reduceTreeListed( state, message )
+{
+    const key = treeKey( message );
+
+    if ( key === null || typeof message.path !== 'string' )
+        return state;
+
+    const tree = treeFor( state, key );
+    const held = tree.folders[ message.path ];
+    const page = Array.isArray( message.entries ) ? message.entries : [];
+    const start = Number.isInteger( message.start ) ? message.start : 0;
+    const ignored = message.ignored === true;
+    const entries = start > 0 && held !== undefined && held.ignored === ignored ? [ ...held.entries.slice( 0, start ), ...page ] : page;
+    const listed = { entries, total: Number.isInteger( message.total ) ? message.total : entries.length, ignored,
+        problem: typeof message.problem === 'string' ? message.problem : null };
+
+    return { ...state, tree: { ...tree, folders: { ...tree.folders, [ message.path ]: listed } } };
+}
+
+/** Folders that changed on disk while the tree is shown; the explorer reads again those it has open. */
+function reduceTreeChanged( state, message )
+{
+    const key = treeKey( message );
+
+    if ( key === null || state.tree === null || state.tree.key !== key || !Array.isArray( message.paths ) )
+        return state;
+
+    const changed = { serial: state.tree.changed.serial + 1, paths: message.paths.filter( ( path ) => typeof path === 'string' ) };
+
+    return { ...state, tree: { ...state.tree, changed } };
+}
+
+/** What the person's change in the explorer came to: done, or why not. */
+function reduceFileDone( state, message )
+{
+    const key = treeKey( message );
+
+    if ( key === null )
+        return state;
+
+    const tree = treeFor( state, key );
+    const problem = typeof message.problem === 'string' && message.problem.length > 0 ? message.problem : null;
+
+    return { ...state, tree: { ...tree, done: { action: message.action, path: message.path ?? '', name: message.name ?? '', problem } } };
+}
+
+/**
+ * The root the Project Explorer shows (AssistantProjects.md 4.1): the folder of the project of the place shown, a
+ * project's page or a chat in it; in a chat in no project that holds a folder, that folder. `request` is what the
+ * session's tree messages name it by. Null with nothing to show.
+ */
+export function explorerRoot( state )
+{
+    const here = projectHere( state );
+
+    if ( here !== null )
+    {
+        const project = state.projects.find( ( candidate ) => candidate.id === here );
+
+        if ( project === undefined || project.root === null || typeof project.root !== 'object' )
+            return null;
+
+        return { key: 'project:' + project.id, request: { project: project.id }, project: project.id, name: project.name,
+            path: project.root.path, access: project.root.access === 'read' ? 'read' : 'read_write' };
+    }
+
+    const session = state.session;
+
+    if ( state.place !== 'chat' || session === null || typeof session.folder !== 'string' || session.folder.length === 0
+        || session.folder_from_project === true || state.conversationId === null )
+        return null;
+
+    return { key: 'conversation:' + state.conversationId, request: { conversation: state.conversationId }, project: null,
+        name: folderLeaf( session.folder ), path: session.folder, access: session.folder_access === 'read_write' ? 'read_write' : 'read' };
+}
+
+function folderLeaf( folder )
+{
+    const parts = folder.split( /[\\/]/ ).filter( ( part ) => part.length > 0 );
+
+    return parts.length === 0 ? folder : parts[ parts.length - 1 ];
+}
+
+/**
+ * A path a call wrote, as the root's own relative path with `/` between its parts, or null for one outside the root.
+ * A relative path is the root's already, since a chat's file tools work in its folder.
+ */
+export function pathInRoot( root, written )
+{
+    if ( typeof written !== 'string' || written.length === 0 )
+        return null;
+
+    const base = root.replace( /\\/g, '/' ).replace( /\/+$/, '' );
+    let path = written.replace( /\\/g, '/' );
+
+    if ( /^([a-zA-Z]:)?\//.test( path ) )
+    {
+        if ( !path.toLowerCase().startsWith( base.toLowerCase() + '/' ) )
+            return null;
+
+        path = path.slice( base.length + 1 );
+    }
+
+    path = path.replace( /^(\.\/)+/, '' ).replace( /\/+$/, '' );
+
+    return path.length === 0 || path.split( '/' ).includes( '..' ) ? null : path;
+}
+
+/**
+ * The files Mila wrote under the explorer's root, by their relative path in lower case: each the chat that wrote it last
+ * and the path as written, which opens its Made drawer (AssistantProjects.md 4.1).
+ */
+export function milaFilesInRoot( state, root )
+{
+    const written = new Map();
+
+    if ( root === null )
+        return written;
+
+    const files = root.project !== null ? projectFiles( state, root.project )
+        : madeIn( currentChat( state ) ?? { wrote: [] } ).filter( ( entry ) => entry.kind === 'file' );
+
+    for ( const entry of files )
+    {
+        const path = pathInRoot( root.path, entry.path );
+
+        if ( path !== null && !written.has( path.toLowerCase() ) )
+            written.set( path.toLowerCase(), { conversation: entry.item.id, path: entry.path } );
+    }
+
+    return written;
 }
