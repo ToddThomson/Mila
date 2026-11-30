@@ -1937,16 +1937,10 @@ export function isRisen( state )
 
 // ---- The Project Explorer (AssistantProjects.md 4) ------------------------------------------------
 
-/** The root a tree message is about: `project:<id>`, or `conversation:<id>` for a chat in no project. */
+/** The root a tree message is about: `project:<id>`. */
 export function treeKey( message )
 {
-    if ( typeof message.project === 'string' && message.project.length > 0 )
-        return 'project:' + message.project;
-
-    if ( typeof message.conversation === 'string' && message.conversation.length > 0 )
-        return 'conversation:' + message.conversation;
-
-    return null;
+    return typeof message.project === 'string' && message.project.length > 0 ? 'project:' + message.project : null;
 }
 
 /** A tree held for @p key, or a fresh one when what the page held was another root's. */
@@ -2007,39 +2001,19 @@ function reduceFileDone( state, message )
 
 /**
  * The root the Project Explorer shows (AssistantProjects.md 4.1): the folder of the project of the place shown, a
- * project's page or a chat in it; in a chat in no project that holds a folder, that folder. `request` is what the
- * session's tree messages name it by. Null with nothing to show.
+ * project's page or a chat in it. `request` is what the session's tree messages name it by. Null outside a project,
+ * where the explorer is not shown, a chat's own folder included (Todd's walk 17, 2026-11-29).
  */
 export function explorerRoot( state )
 {
     const here = projectHere( state );
+    const project = here === null ? undefined : state.projects.find( ( candidate ) => candidate.id === here );
 
-    if ( here !== null )
-    {
-        const project = state.projects.find( ( candidate ) => candidate.id === here );
-
-        if ( project === undefined || project.root === null || typeof project.root !== 'object' )
-            return null;
-
-        return { key: 'project:' + project.id, request: { project: project.id }, project: project.id, name: project.name,
-            path: project.root.path, access: project.root.access === 'read' ? 'read' : 'read_write' };
-    }
-
-    const session = state.session;
-
-    if ( state.place !== 'chat' || session === null || typeof session.folder !== 'string' || session.folder.length === 0
-        || session.folder_from_project === true || state.conversationId === null )
+    if ( project === undefined || project.root === null || typeof project.root !== 'object' )
         return null;
 
-    return { key: 'conversation:' + state.conversationId, request: { conversation: state.conversationId }, project: null,
-        name: folderLeaf( session.folder ), path: session.folder, access: session.folder_access === 'read_write' ? 'read_write' : 'read' };
-}
-
-function folderLeaf( folder )
-{
-    const parts = folder.split( /[\\/]/ ).filter( ( part ) => part.length > 0 );
-
-    return parts.length === 0 ? folder : parts[ parts.length - 1 ];
+    return { key: 'project:' + project.id, request: { project: project.id }, project: project.id, name: project.name,
+        path: project.root.path, access: project.root.access === 'read' ? 'read' : 'read_write' };
 }
 
 /**

@@ -1,8 +1,9 @@
 // Mila's window: starts the session, hosts the page, and relays messages between them
-// unchanged, except link.open, folder.choose, licence.open, app.quit and setup.showing, which it handles itself, the
-// session's path.reveal, which it acts on and never passes to the page, and about, which it sends the page when the
-// page is ready (MilaAssistant.md 6.2). The
-// page reaches nothing else: no Node, no navigation, no new windows, no permissions but the clipboard.
+// unchanged, except link.open, folder.choose, licence.open, app.quit, setup.showing and the menu's edit.do, view.zoom
+// and window.full_screen, which it handles itself, the session's path.reveal, which it acts on and never passes to the
+// page, and about and window.frame, which it sends the page when the page is ready (MilaAssistant.md 6.2,
+// AssistantMenu.md 3). The page reaches nothing else: no Node, no navigation, no new windows, no permissions but the
+// clipboard.
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, shell } from 'electron';
 import os from 'node:os';
@@ -35,6 +36,27 @@ let licences = [];
 
 // The page opens on the first-run setup until it says otherwise (AssistantOnboarding.md 4.1).
 let setupShowing = true;
+
+// On Windows the page draws the title bar, with the menu in it, and the system its buttons over the page
+// (AssistantMenu.md 1); macOS and Linux keep the system's title bar for now.
+const pageTitleBar = process.platform === 'win32';
+const titleBarHeight = 36;
+
+// The title bar's colours, the page's --surface and --fg in each theme (Ui/styles.css), which follow the system's.
+function titleBarOverlay()
+{
+    const dark = nativeTheme.shouldUseDarkColors;
+
+    return { color: dark ? '#161920' : '#ffffff', symbolColor: dark ? '#e8e8ec' : '#17171a', height: titleBarHeight };
+}
+
+// The roles Edit's items ask for, done as Chromium's own on the field the page gave focus back to.
+const editRoles = [ 'undo', 'redo', 'cut', 'copy', 'paste', 'selectAll' ];
+
+// View's zoom: Chromium's levels, from a third of the size up to twice it.
+const zoomStep = 0.5;
+const zoomLeast = -3;
+const zoomMost = 4;
 
 function argumentValue( name )
 {
@@ -244,6 +266,13 @@ function onPageMessage( event, message )
         return;
     }
 
+    if ( message.type === 'edit.do' || message.type === 'view.zoom' || message.type === 'window.full_screen' )
+    {
+        onMenuMessage( message );
+
+        return;
+    }
+
     if ( message.type === 'setup.showing' )
     {
         setupShowing = message.showing === true;
@@ -261,6 +290,7 @@ function onPageMessage( event, message )
         held = [];
 
         deliver( aboutMessage() );
+        deliver( { v: 1, type: 'window.frame', title_bar: pageTitleBar ? 'page' : 'system' } );
 
         for ( const waitingMessage of waiting )
             deliver( waitingMessage );
@@ -268,6 +298,34 @@ function onPageMessage( event, message )
 
     if ( sessionProcess !== null )
         sessionProcess.send( message );
+}
+
+/** What the page's menu asks of the window: Edit on the focused field, the page's zoom, full screen (AssistantMenu.md 3). */
+function onMenuMessage( message )
+{
+    if ( mainWindow === null || mainWindow.isDestroyed() )
+        return;
+
+    const contents = mainWindow.webContents;
+
+    if ( message.type === 'edit.do' )
+    {
+        if ( editRoles.includes( message.role ) )
+            contents[ message.role ]();
+
+        return;
+    }
+
+    if ( message.type === 'view.zoom' )
+    {
+        const level = message.step === 'reset' ? 0 : contents.getZoomLevel() + ( message.step === 'in' ? zoomStep : -zoomStep );
+
+        contents.setZoomLevel( Math.min( zoomMost, Math.max( zoomLeast, level ) ) );
+
+        return;
+    }
+
+    mainWindow.setFullScreen( !mainWindow.isFullScreen() );
 }
 
 // ---- Window --------------------------------------------------------------------------------
@@ -279,6 +337,15 @@ function onPageMessage( event, message )
  */
 function buildMenu()
 {
+    // A development run on Windows keeps only the developer's keys, with no bar, so the page's menu is the one used.
+    if ( !app.isPackaged && pageTitleBar )
+    {
+        Menu.setApplicationMenu( Menu.buildFromTemplate( [ { label: 'Development',
+            submenu: [ { role: 'reload' }, { role: 'forceReload' }, { role: 'toggleDevTools' } ] } ] ) );
+
+        return;
+    }
+
     if ( !app.isPackaged )
         return;
 
@@ -305,8 +372,9 @@ function hideDevelopmentMenuBar()
     if ( app.isPackaged || process.platform === 'darwin' || mainWindow === null || mainWindow.isDestroyed() )
         return;
 
-    // Auto-hide first: turned on while the bar shows, it would leave it showing.
-    mainWindow.setAutoHideMenuBar( !setupShowing );
+    // Auto-hide first: turned on while the bar shows, it would leave it showing. Where the page draws the menu, Alt is
+    // the page's, so Electron's bar never shows.
+    mainWindow.setAutoHideMenuBar( !setupShowing && !pageTitleBar );
     mainWindow.setMenuBarVisibility( false );
 }
 
@@ -360,6 +428,12 @@ function createWindow()
     // Windows and Linux take the window's icon from here; macOS takes it from the app bundle.
     if ( process.platform !== 'darwin' )
         options.icon = iconPath;
+
+    if ( pageTitleBar )
+    {
+        options.titleBarStyle = 'hidden';
+        options.titleBarOverlay = titleBarOverlay();
+    }
 
     mainWindow = new BrowserWindow( options );
     hideDevelopmentMenuBar();
@@ -444,6 +518,13 @@ function onReady()
     session.defaultSession.setPermissionCheckHandler( onPermissionCheck );
     servePage( pageRoot );
     buildMenu();
+
+    // The window's buttons follow the page's colours as the system's theme changes.
+    nativeTheme.on( 'updated', () =>
+    {
+        if ( pageTitleBar && mainWindow !== null && !mainWindow.isDestroyed() )
+            mainWindow.setTitleBarOverlay( titleBarOverlay() );
+    } );
     ipcMain.on( 'mila:send', onPageMessage );
     startSession();
     watchUse();

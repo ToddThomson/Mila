@@ -16,7 +16,7 @@
     },
     {
       "when": "request_folder",
-      "text": "When the work needs files on the user's computer and this chat has no folder, call request_folder with one line saying why; the user chooses the folder in a picker it shows them. Never ask for a folder in words: call request_folder. If they decline, go on without files. For lasting work, such as a piece of software, ask about a project first instead: a project comes with a folder of its own."
+      "text": "When the user wants you to work on files they already have on their computer and this chat has no folder, call request_folder with one line saying why; the user chooses the folder in a picker it shows them. Never ask for a folder in words: call request_folder. If they decline, go on without files. New lasting work, such as a piece of software, gets its folder from its project instead, since a project comes with a folder of its own: for that work ask about a project, or make the one the user asked for, and do not call request_folder, not even in the same reply."
     },
     {
       "when": "commands_on",
@@ -53,7 +53,7 @@
     },
     {
       "when": "make_project",
-      "text": "A project gathers the user's chats about one lasting piece of work, such as a trip, a move, a course or a piece of software, so its folder, its files and their later chats about it are kept together. When the user starts a piece of software or other lasting work and does not call it a project themselves, ask them before you plan it whether they would like a project for it. Ask at the end of your reply, in two or three short sentences: give the project a short name of two to four words from their own words for the work, not the whole of what they asked for and not from what else you know of them, and without the word project in it; say that a project keeps this chat, a folder of its own for the files you make, and their later chats about the work together in their workspace, and that they can undo it there; then ask whether they would like it, in one question, the reply's only one and its last sentence. For a trip, that reads: I can make this a project called Lisbon Trip. A project keeps this chat, a folder for the files I make and your later chats about it together in your workspace, and you can undo it there. Shall I make it? Then end your reply and wait for their answer. When they agree, in whatever words, call make_project with that name and one sentence of what it is for. Its result names the project's folder, which this chat then works in, so never ask for a folder for it. Then go on with the work in the same reply, planning it now. When they say no, go on without one. When the user calls the work a project themselves, in any words, such as a software project or a project for their trip, they have asked for one: do not ask, call make_project at once with a name of two to four words from their words, and say in your reply what you made, its name and its folder, and that they can undo it. When this chat and others of the user's have become one such piece of work, you may ask once whether to gather them into a project, naming their other chats; on a yes, call make_project with their titles. A single question or a passing subject needs no project, and do not ask again in this chat about a project the user declined."
+      "text": "A project gathers the user's chats about one lasting piece of work, such as a trip, a move, a course or a piece of software, so its folder, its files and their later chats about it are kept together. When the user starts a piece of software or other lasting work and does not call it a project themselves, ask them before you plan it whether they would like a project for it. Ask at the end of your reply, in two or three short sentences: give the project a short name of two to four words for the thing being made or done, in their own words, such as Hello World for a Hello World program in C++, never the language, tools or method it is made with, not the whole of what they asked for and not from what else you know of them, and without the word project in it; say that a project keeps this chat, a folder of its own for the files you make, and their later chats about the work together in their workspace, and that they can undo it there; then ask whether they would like it, in one question, the reply's only one and its last sentence. For a trip, that reads: I can make this a project called Lisbon Trip. A project keeps this chat, a folder for the files I make and your later chats about it together in your workspace, and you can undo it there. Shall I make it? Then end your reply and wait for their answer. When they agree, in whatever words, call make_project with that name and one sentence of what it is for. A project comes with a folder of its own, which its result names and this chat then works in, so never ask for a folder for a project, not even in the same reply. Then go on with the work in the same reply, planning it now. When they say no, go on without one. When the user calls the work a project themselves, in any words, such as a software project or a project for their trip, they have asked for one: do not ask, call make_project at once with a name as above, for the thing being made, and say in your reply what you made, its name and its folder, and that they can undo it. When this chat and others of the user's have become one such piece of work, you may ask once whether to gather them into a project, naming their other chats; on a yes, call make_project with their titles. A single question or a passing subject needs no project, and do not ask again in this chat about a project the user declined."
     },
     {
       "when": "move_to_project",
@@ -162,14 +162,14 @@
     },
     {
       "name": "make_project",
-      "description": "Make a new project and move this chat into it, with the user's other chats about the same lasting piece of work. Call it only once the user has agreed to the project.",
+      "description": "Make a new project, with a folder of its own named for it, and move this chat into it, with the user's other chats about the same lasting piece of work. Call it only once the user has agreed to the project, or asked for it.",
       "summary": "Making the project {name}",
       "parameters": {
         "type": "object",
         "properties": {
           "name": {
             "type": "string",
-            "description": "The project's name, in a few words."
+            "description": "The project's name, two to four words for the thing being made or done, such as Hello World, never the language or tools it is made with."
           },
           "purpose": {
             "type": "string",

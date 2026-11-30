@@ -15,10 +15,9 @@ namespace Mila::Assistant
 {
     /**
      * @brief The roots the page may show and what it asks of them: `project.tree`, `project.watch`,
-     *        `project.file_action`, `project.file_open` and `project.reveal`, each naming its root as `project` (an id)
-     *        or `conversation` (the open chat in no project).
+     *        `project.file_action`, `project.file_open` and `project.reveal`, each naming its project by `project`, its id.
      *
-     * The session's thread says which roots there are, as projects and the open chat change; the reading thread asks.
+     * The session's thread says which roots there are, as projects change; the reading thread asks.
      * Every path a request names is relative to its root and held inside it (Assistant.ProjectTree's pathInRoot), so
      * the explorer reaches nothing the root's grant would not.
      */
@@ -29,7 +28,7 @@ namespace Mila::Assistant
         /// One event to the page, or to the window for `path.reveal`, which it acts on and never passes on.
         using Send = std::function<void( std::string_view type, nlohmann::ordered_json fields )>;
 
-        /// A root by its key, `project:<id>` or `conversation:<id>`: its folder, and whether it is held to read and change.
+        /// Each project's root by the project's id: its folder, and whether it is held to read and change.
         using Roots = std::map<std::string, std::pair<std::filesystem::path, bool>, std::less<>>;
 
         explicit ProjectExplorer( Send send );

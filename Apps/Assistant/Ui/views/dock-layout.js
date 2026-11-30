@@ -99,6 +99,15 @@ export function moveView( layout, view, site )
     return moved;
 }
 
+/**
+ * The layout as the window shows it while @p view has nothing to show: in no site, so it takes no room and an emptied
+ * site none either. The person's layout is unchanged, so the view returns where they put it.
+ */
+export function withoutView( layout, view )
+{
+    return { ...layout, views: { ...layout.views, [ view ]: null } };
+}
+
 /** Whatever was stored, as a layout: each view in a site, each site's width within its bounds. */
 function checked( stored )
 {

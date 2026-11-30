@@ -130,6 +130,8 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( on_mac.find( "read_web_page" ), std::string::npos );
         EXPECT_NE( on_mac.find( "You cannot search the web" ), std::string::npos );
         EXPECT_NE( on_windows.find( "request_folder" ), std::string::npos );
+        EXPECT_NE( on_windows.find( "files they already have" ), std::string::npos ) << "a folder asked for is the person's own";
+        EXPECT_NE( on_windows.find( "do not call request_folder, not even in the same reply" ), std::string::npos );
         EXPECT_NE( on_windows.find( "web_search" ), std::string::npos );
         EXPECT_EQ( on_windows.find( "You cannot search the web" ), std::string::npos );
         EXPECT_EQ( on_windows.find( "run_command" ), std::string::npos );
@@ -215,8 +217,16 @@ namespace Mila::Tests::Apps::Assistant
         // since an offer the app read answers from left "That sounds good" unanswered (Todd, 2026-11-28, 5.4).
         EXPECT_NE( proposing.find( "ask them before you plan it whether they would like a project for it" ), std::string::npos );
         EXPECT_NE( proposing.find( "When they agree, in whatever words, call make_project" ), std::string::npos );
-        EXPECT_NE( proposing.find( "from their own words for the work" ), std::string::npos );
         EXPECT_EQ( proposing.find( "offer_answered" ), std::string::npos );
+
+        // Named for the thing made, not what it is made with: "a simple Hello World software project using C++ 23
+        // modules" was named C++ 23 Modules (Todd's walk 17, 2026-11-29: "Hello World should have been used").
+        EXPECT_NE( proposing.find( "for the thing being made or done, in their own words" ), std::string::npos );
+        EXPECT_NE( proposing.find( "never the language, tools or method it is made with" ), std::string::npos );
+
+        // A project brings its folder, so it is never asked for, even in the reply that makes the project: walk 17's
+        // model planned make_project and request_folder together, before make_project's result named the folder.
+        EXPECT_NE( proposing.find( "never ask for a folder for a project, not even in the same reply" ), std::string::npos );
 
         // The question says what a project does, and names it in a few words: "Would you like to create a project for
         // "simple c++23 project to output 'Hello World!'"?" left the person unsure what would happen (Todd, 2026-11-28).

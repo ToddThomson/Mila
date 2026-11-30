@@ -87,7 +87,18 @@ A project's events never record the root's path, since the folder is named for t
 name is forgotten.
 
 **Every chat in the project holds the root from its start**, which replaces `AssistantInterface.md` 5.5's *standing
-grant* of a folder among several. `request_folder` in a project's chat is answered with the root, unasked.
+grant* of a folder among several. ~~`request_folder` in a project's chat is answered with the root, unasked.~~
+*Revised 2026-11-29* (Todd's walk 17): **a chat that holds a folder is not offered `request_folder`**, so a project's
+chat never is. Offered it, the 26B planned `make_project` and `request_folder` in one round, before `make_project`'s
+result named the folder, then noticed it already had one. The prompt says `request_folder` is for files the person
+already has, that new lasting work gets its folder from its project, and never to ask for a folder for a project, not
+even in the reply that makes it. A folder the person already has for new work is given with *Change folder...* or the
+sheet's *Choose...*, never as a path in the model's arguments, so the model never names a folder it is granted.
+
+**A project is named for the thing being made or done** (Todd's walk 17, 2026-11-29: asked for "a simple Hello World
+software project using C++ 23 modules", the 26B named it *C++ 23 Modules*, and "Hello World should have been used"):
+two to four words in the person's own words, never the language, tools or method it is made with. The name matters
+twice, since the folder is named for it. Renaming a project does not rename its folder: whether it should is open.
 
 ### 2.2 What leaves with the root
 
@@ -103,7 +114,9 @@ grant* of a folder among several. `request_folder` in a project's chat is answer
 ### 2.3 A file outside the root
 
 A chat in a project may still be given a folder outside the root by `request_folder`, **for reading only**, for the
-rest of that chat, and the folder is never added to the project. To use such a file in the project, Mila proposes
+rest of that chat, and the folder is never added to the project. *Not built:* until it is, a chat holds one folder
+and a project's chat is not offered `request_folder` (2.1, revised 2026-11-29); building this offers it again there,
+described as a folder outside the project, for reading. To use such a file in the project, Mila proposes
 copying it in, and the copy is a change in the root like any other, recorded in history. Nothing is linked: a
 project's files are the root's.
 
@@ -251,12 +264,27 @@ Windows is measured through `Agents.MxcProgramContainer` before history records 
 
 The root's tree: folders first, then files, each by name with an icon by kind, folders opened by their arrows.
 
-- **Which tree:** the project of the place shown, a project's page or a chat in it. In a chat in no project that
-  holds a folder, that folder, marked *Read* or *Read and change*. Elsewhere it says *Open a project to see its files*.
+- **Which tree:** the project of the place shown, a project's page or a chat in it. ~~In a chat in no project that
+  holds a folder, that folder, marked *Read* or *Read and change*. Elsewhere it says *Open a project to see its files*.~~
+  *Revised 2026-11-29* (Todd's walk 17: "There is absolutely no need to show the project view when there is no
+  project"): **outside a project the explorer is not shown and takes no room**, a chat's own folder included; a site it
+  empties takes none either, and it returns where the person put it when a project is shown. Its key does nothing
+  there.
 - **Marks:** a file Mila wrote carries Mila's mark, opening its Made drawer; a file changed since the latest version
   is marked *changed*; a file open in the drawer is marked as the open chat is in the sidebar.
 - **Its head:** the root's name, a menu (*Show ignored files*, *Open in Explorer* / *Finder* / *Files*, *History*),
   and the view's own *Move to the right* or *Move to the left* and fold (section 5).
+
+*Revised and built 2026-11-29* (Todd's walk 17: "The project view "explorer" does show the list of files but not the
+root directory. This should be a Folder View of the project for it's files but also the chats ... There should also be
+a History "status" for all files ... it should be to the left"). The head names the project. **The tree's first row is
+the project's folder**, by its own name, its path on hover, open by default, with its files beneath; it has the folder
+menu but *Rename*, since renaming it would take it from the project (2.2). **After it, *Chats*,** the project's chats
+newest first with their count, each opening as its row in the sidebar does, marked while it is the chat open; the
+person folds the group as they fold a folder. Chats are Mila's records, not files in the root, so they are a group of
+their own beside the folder, never inside it. **A row's status is at its left**, in a column before its icon: Mila's
+mark today, history's *changed* and *new* when phase 2 brings them. Enter or Space opens a row, as a click does.
+Other things a project holds (what Mila made, its plans) may join *Chats* as groups of their own; none is built.
 
 ### 4.2 Ignore rules
 
@@ -525,12 +553,12 @@ Messages, added to `AssistantInterface.md` 10 when built:
 
 | Message | Fields | Does |
 |---|---|---|
-| `project.tree` | `project` or `conversation`, `path`, `start`, `ignored` | One folder's entries, answered by `project.tree_listed` (`entries` of `name`, `kind` `folder`/`file`/`link`, `ignored`, `exact`; `start`, `total`, `problem`), 500 at a time |
-| `project.watch` | `project` or `conversation`, `folders` | The folders open while the tree shows; none stops the watch |
-| `project.tree_changed` | `project` or `conversation`, `paths` | Sent while the tree is shown: these open folders changed |
-| `project.file_action` | `project` or `conversation`, `action` (`new_folder`, `rename`; `move`, `delete` with phase 2), `path`, `name` | The person's change in the explorer, answered by `project.file_done` (`problem` or null) |
-| `project.file_open` | `project` or `conversation`, `path` | A file for the drawer: `creation.loaded` with a `creation` of kind `root_file` |
-| `project.reveal` | `project` or `conversation`, `path` | The session names the place, as `path.reveal`, which the window shows in the file manager and never passes on |
+| `project.tree` | `project`, `path`, `start`, `ignored` | One folder's entries, answered by `project.tree_listed` (`entries` of `name`, `kind` `folder`/`file`/`link`, `ignored`, `exact`; `start`, `total`, `problem`), 500 at a time |
+| `project.watch` | `project`, `folders` | The folders open while the tree shows; none stops the watch |
+| `project.tree_changed` | `project`, `paths` | Sent while the tree is shown: these open folders changed |
+| `project.file_action` | `project`, `action` (`new_folder`, `rename`; `move`, `delete` with phase 2), `path`, `name` | The person's change in the explorer, answered by `project.file_done` (`problem` or null) |
+| `project.file_open` | `project`, `path` | A file for the drawer: `creation.loaded` with a `creation` of kind `root_file` |
+| `project.reveal` | `project`, `path` | The session names the place, as `path.reveal`, which the window shows in the file manager and never passes on |
 | `history.list` | `project`, `path` or none, `before`, `limit` | Versions, newest first |
 | `history.version` | `project`, `id` | One version's files and changes |
 | `history.restore` | `project`, `id`, `paths` or none | Restores, recording a new version |

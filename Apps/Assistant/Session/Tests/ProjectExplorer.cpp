@@ -71,7 +71,7 @@ namespace Mila::Tests::Apps::Assistant
                         sent_.push_back( { std::string( type ), nlohmann::json::parse( fields.dump() ) } );
                         arrived_.notify_all();
                     } );
-                explorer_->setRoots( { { "project:p", { root_, writable } } } );
+                explorer_->setRoots( { { "p", { root_, writable } } } );
 
                 return *explorer_;
             }

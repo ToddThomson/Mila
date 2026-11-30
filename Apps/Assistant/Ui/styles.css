@@ -109,6 +109,93 @@ kbd {
    empty window. */
 .app { display: flex; height: 100vh; position: relative; overflow: hidden; }
 
+/* ---- The title bar and its menu, the page's on Windows (AssistantMenu.md 1, 4) ------------------ */
+
+/* The window's buttons are the system's, drawn over the row's right end; the rest of the row moves the window. */
+.title-bar {
+  --title-bar-height: env(titlebar-area-height, 36px);
+  position: relative;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: var(--title-bar-height);
+  padding: 0 calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)) 0 8px;
+  background: var(--surface);
+  font-size: 13px;
+  line-height: 1;
+  user-select: none;
+  app-region: drag;
+}
+
+.title-bar[hidden] { display: none; }
+
+body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px)); }
+
+.title-bar-mark { width: 18px; height: 18px; margin: 0 8px 0 4px; flex: none; }
+
+.menu-bar { display: flex; align-items: center; height: 100%; app-region: no-drag; }
+
+.title-bar-name { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+
+.title-menu-head {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 13px;
+  cursor: default;
+}
+
+.title-menu-head:hover, .title-menu-head.open, .title-menu-head:focus-visible { background: var(--active); outline: none; }
+
+.access-key { text-decoration: none; }
+
+.title-bar.keyed .access-key { text-decoration: underline; text-underline-offset: 2px; }
+
+.title-menu-popup {
+  position: absolute;
+  top: calc(100% - 2px);
+  z-index: 61;
+  min-width: 240px;
+  padding: 4px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  app-region: no-drag;
+}
+
+.title-menu-item {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: center;
+  gap: 4px;
+  height: 30px;
+  padding: 0 12px 0 6px;
+  border-radius: 5px;
+  color: var(--fg);
+  cursor: default;
+  outline: none;
+}
+
+.title-menu-item.active { background: var(--active); }
+
+.title-menu-item[aria-disabled="true"] { color: var(--faint-text); }
+
+.title-menu-check { text-align: center; }
+
+.title-menu-key { padding-left: 28px; color: var(--muted); font-size: 12px; }
+
+.title-menu-separator { height: 1px; margin: 4px 8px; background: var(--rule); }
+
+@media (forced-colors: active) {
+  .title-menu-head:hover, .title-menu-head.open, .title-menu-head:focus-visible, .title-menu-item.active { background: Highlight; color: HighlightText; }
+  .title-menu-item[aria-disabled="true"] { color: GrayText; }
+}
+
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; background: var(--ground); }
 
 .scrim { display: none; }
@@ -526,8 +613,19 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-row.link .explorer-name { font-style: italic; }
 
-/* Mila's mark on a file Mila wrote (4.1). */
-.explorer-mila { flex: none; width: 7px; height: 7px; margin: 0 3px; border-radius: 50%; background: var(--accent-2); }
+/* A row's status, at its left before its icon: Mila's mark on a file Mila wrote (4.1), and history's marks to come. */
+.explorer-status { display: inline-flex; flex: none; width: 8px; justify-content: center; }
+
+.explorer-mila { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); }
+
+/* The project's folder, the tree's first row, and the project's chats after it. */
+.explorer-root { color: var(--fg); font-weight: 600; }
+
+.explorer-group { margin-top: 6px; color: var(--fg); font-weight: 600; }
+
+.explorer-group .explorer-kind, .explorer-chat .explorer-kind { color: var(--faint-text); }
+
+.explorer-count { flex: none; padding: 0 6px; color: var(--faint-text); font-size: 12px; font-weight: 400; }
 
 .explorer-row-more { flex: none; width: 22px; height: 22px; opacity: 0; }
 
@@ -537,7 +635,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-note-row { color: var(--faint-text); font-size: 12.5px; }
 
-.explorer-note-row .explorer-name { padding-left: 19px; }
+.explorer-note-row .explorer-name { padding-left: 32px; }
 
 .explorer-note-row.problem { color: var(--error); }
 

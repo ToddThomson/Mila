@@ -2132,6 +2132,13 @@ namespace Mila::Assistant
                 continue;
             }
 
+            // A chat holds one folder, so one that has it, a project's chat from its start, is not offered a tool to ask
+            // for another, whose offer drew a project's chat to ask for the folder it held (Todd's walk 17, 2026-11-29).
+            if ( described.name == kRequestFolderName && conversation_folder_ )
+            {
+                continue;
+            }
+
             // A project's note is a project's, so a chat in none is offered neither (phase 7's decisions).
             if ( ( described.name == kNoteUnderstandingName || described.name == kReadProjectNotesName ) && conversation_project_.empty() )
             {
@@ -3935,8 +3942,6 @@ namespace Mila::Assistant
 
     void SessionProcess::sendState()
     {
-        updateExplorerRoots();
-
         const bool resident = model_.resident();
         const bool thinking_capable = hasThinkingSwitch();
         const auto* effort = effortVariable();
@@ -4250,7 +4255,8 @@ namespace Mila::Assistant
             items.push_back( std::move( item ) );
         }
 
-        project_roots_.clear();
+        // The explorer is a project's view, so its roots are the projects' folders alone (Todd's walk 17, 2026-11-29).
+        ProjectExplorer::Roots roots;
 
         for ( const nlohmann::json& project : projects )
         {
@@ -4258,26 +4264,13 @@ namespace Mila::Assistant
 
             if ( root.is_object() && root.value( "path", nlohmann::json( nullptr ) ).is_string() )
             {
-                project_roots_.emplace( "project:" + project.value( "id", std::string{} ),
+                roots.emplace( project.value( "id", std::string{} ),
                     std::pair{ pathFromUtf8( root[ "path" ].get<std::string>() ), root.value( "access", std::string{} ) == "read_write" } );
             }
         }
 
-        updateExplorerRoots();
-        send( "projects.list", { { "items", std::move( items ) } } );
-    }
-
-    void SessionProcess::updateExplorerRoots()
-    {
-        ProjectExplorer::Roots roots = project_roots_;
-
-        if ( conversation_folder_.has_value() && !conversation_folder_from_project_ && !conversation_id_.empty() )
-        {
-            roots.emplace( "conversation:" + conversation_id_,
-                std::pair{ pathFromUtf8( *conversation_folder_ ), conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite } );
-        }
-
         explorer_.setRoots( std::move( roots ) );
+        send( "projects.list", { { "items", std::move( items ) } } );
     }
 
     void SessionProcess::sendActivity( const std::string& before )

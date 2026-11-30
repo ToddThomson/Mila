@@ -1,10 +1,11 @@
-// The Project Explorer (AssistantProjects.md 4): the root's tree, folders first, each folder read from the session when
-// it is opened; the files Mila wrote marked, opening what Mila made; the person's own New folder and Rename; and while
-// it shows, the session watches the root and the tree follows the disk. A view in a dock site, moved and folded from
-// its head (section 5).
+// The Project Explorer (AssistantProjects.md 4): the project's folder as the tree's first row, its files beneath,
+// folders first, each folder read from the session when it is opened; then the project's chats. The files Mila wrote
+// carry a mark at the row's left, opening what Mila made; the person's own New folder and Rename; and while it shows,
+// the session watches the root and the tree follows the disk. A view in a dock site, moved and folded from its head
+// (section 5).
 
 import { element, button, iconButton, setIcon, clear } from '../dom.js';
-import { explorerRoot, milaFilesInRoot } from '../state.js';
+import { explorerRoot, milaFilesInRoot, projectChats } from '../state.js';
 import { openViewMenu } from './view-menu.js';
 
 const ignoredKey = 'mila.explorer.ignored';
@@ -49,6 +50,14 @@ function joined( folder, name )
     return folder.length === 0 ? name : folder + '/' + name;
 }
 
+/** A folder's own name, the last part of its path. */
+function folderName( path )
+{
+    const parts = path.split( /[\\/]/ ).filter( ( part ) => part.length > 0 );
+
+    return parts.length === 0 ? path : parts[ parts.length - 1 ];
+}
+
 export function createExplorerView( root, storage, actions )
 {
     const head = element( 'div', 'explorer-head' );
@@ -67,6 +76,9 @@ export function createExplorerView( root, storage, actions )
 
     // Folders asked for and not yet listed again, so a render does not ask twice.
     const asked = new Set();
+
+    // The roots whose Chats the person closed; open otherwise.
+    const chatsClosed = new Set();
 
     let showIgnored = readIgnored( storage );
     let editing = null;
@@ -234,7 +246,8 @@ export function createExplorerView( root, storage, actions )
         if ( folder && writable )
             items.push( { label: 'New folder', choose: () => startEditing( 'new_folder', path ) } );
 
-        if ( writable )
+        // The project's own folder is not renamed here: the project would lose it (AssistantProjects.md 2.2).
+        if ( writable && path.length > 0 )
             items.push( { label: 'Rename', choose: () => startEditing( 'rename', path ) } );
 
         items.push( { label: 'Show in ' + fileManager, choose: () => reveal( path ) }, null,
@@ -256,6 +269,16 @@ export function createExplorerView( root, storage, actions )
 
         items.push( null, { label: other === 'right' ? 'Move to the right' : 'Move to the left', choose: () => actions.moveView( 'explorer', other ) } );
         openViewMenu( root, more, items );
+    }
+
+    function toggleChats()
+    {
+        if ( chatsClosed.has( shownRoot.key ) )
+            chatsClosed.delete( shownRoot.key );
+        else
+            chatsClosed.add( shownRoot.key );
+
+        rerender();
     }
 
     function toggleIgnored()
@@ -309,6 +332,20 @@ export function createExplorerView( root, storage, actions )
             return;
         }
 
+        if ( action === 'explorer-chats' )
+        {
+            toggleChats();
+
+            return;
+        }
+
+        if ( action === 'explorer-chat' )
+        {
+            actions.openConversation( row.dataset.identifier );
+
+            return;
+        }
+
         if ( action !== 'explorer-row' )
             return;
 
@@ -326,7 +363,9 @@ export function createExplorerView( root, storage, actions )
     {
         const row = event.target.closest( '.explorer-row' );
 
-        if ( row === null || shownRoot === null || row.dataset.kind === undefined || event.target.closest( 'input' ) !== null )
+        const kind = row?.dataset.kind;
+
+        if ( row === null || shownRoot === null || ( kind !== 'folder' && kind !== 'file' ) || event.target.closest( 'input' ) !== null )
             return;
 
         event.preventDefault();
@@ -360,24 +399,36 @@ export function createExplorerView( root, storage, actions )
         if ( row === null || shownRoot === null )
             return;
 
-        if ( event.key === 'F2' && shownRoot.access === 'read_write' && row.dataset.kind !== undefined )
+        const kind = row.dataset.kind;
+        const inTree = kind === 'folder' || kind === 'file';
+
+        if ( event.key === 'F2' && shownRoot.access === 'read_write' && inTree && row.dataset.path.length > 0 )
         {
             event.preventDefault();
             startEditing( 'rename', row.dataset.path );
         }
-        else if ( event.key === 'ContextMenu' || ( event.shiftKey && event.key === 'F10' ) )
+        else if ( ( event.key === 'ContextMenu' || ( event.shiftKey && event.key === 'F10' ) ) && inTree )
         {
             event.preventDefault();
             rowMenu( row, null );
         }
-        else if ( ( event.key === 'ArrowRight' || event.key === 'ArrowLeft' ) && row.dataset.kind === 'folder' )
+        else if ( event.key === 'Enter' || event.key === ' ' )
         {
-            const open = openFolders( shownRoot.key ).has( row.dataset.path );
+            event.preventDefault();
+            row.click();
+        }
+        else if ( ( event.key === 'ArrowRight' || event.key === 'ArrowLeft' ) && ( kind === 'folder' || kind === 'group' ) )
+        {
+            const open = kind === 'group' ? !chatsClosed.has( shownRoot.key ) : openFolders( shownRoot.key ).has( row.dataset.path );
 
             if ( open !== ( event.key === 'ArrowRight' ) )
             {
                 event.preventDefault();
-                toggleFolder( row.dataset.path );
+
+                if ( kind === 'group' )
+                    toggleChats();
+                else
+                    toggleFolder( row.dataset.path );
             }
         }
         else if ( event.key === 'ArrowDown' || event.key === 'ArrowUp' )
@@ -442,8 +493,11 @@ export function createExplorerView( root, storage, actions )
             setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
         }
 
+        // A file's status sits at its left, before its icon, where history's marks will join Mila's (4.1).
+        const status = element( 'span', 'explorer-status' );
+
         setIcon( kind, folder ? ( open ? 'folderOpen' : 'folder' ) : 'document' );
-        line.append( arrow, kind );
+        line.append( arrow, status, kind );
 
         if ( editing !== null && editing.kind === 'rename' && editing.path === path )
         {
@@ -469,7 +523,7 @@ export function createExplorerView( root, storage, actions )
 
             mark.title = 'Mila wrote this';
             mark.setAttribute( 'aria-label', 'Mila wrote this' );
-            line.append( mark );
+            status.append( mark );
         }
 
         // Marked while it is the file the drawer shows, as the open chat is in the sidebar.
@@ -511,9 +565,73 @@ export function createExplorerView( root, storage, actions )
         line.dataset.path = path;
         line.style.setProperty( '--depth', String( depth ) );
         setIcon( kind, 'folder' );
-        line.append( element( 'span', 'explorer-arrow' ), kind, nameInput( editing.value, 'New folder name' ) );
+        line.append( element( 'span', 'explorer-arrow' ), element( 'span', 'explorer-status' ), kind, nameInput( editing.value, 'New folder name' ) );
 
         return line;
+    }
+
+    /** The project's folder, the tree's first row: its own name, its path on hover, open by default. */
+    function rootRow( shown, state, folders )
+    {
+        const line = row( { name: folderName( shown.path ), kind: 'folder', ignored: false }, '', 0, state, new Map(), folders );
+
+        line.classList.add( 'explorer-root' );
+        line.title = shown.path;
+
+        return line;
+    }
+
+    /** The project's chats, newest first, after its folder: each opens as its row in the sidebar does. */
+    function chatRows( shown, state, out )
+    {
+        const chats = projectChats( state, shown.project );
+        const open = !chatsClosed.has( shown.key );
+        const group = element( 'div', 'explorer-row explorer-group' );
+        const arrow = element( 'span', 'explorer-arrow' );
+        const kind = element( 'span', 'explorer-kind' );
+
+        group.dataset.action = 'explorer-chats';
+        group.dataset.kind = 'group';
+        group.dataset.path = '\u0001chats';
+        group.tabIndex = 0;
+        group.setAttribute( 'role', 'treeitem' );
+        group.setAttribute( 'aria-level', '1' );
+        group.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
+        setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
+        setIcon( kind, 'chats' );
+        group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Chats' ),
+            element( 'span', 'explorer-count', String( chats.length ) ) );
+        out.push( group );
+
+        if ( !open )
+            return;
+
+        if ( chats.length === 0 )
+            out.push( noteRow( 'None yet', 1, '\u0001chats/', 'quiet' ) );
+
+        for ( const item of chats )
+        {
+            const line = element( 'div', 'explorer-row explorer-chat' );
+            const icon = element( 'span', 'explorer-kind' );
+
+            line.dataset.action = 'explorer-chat';
+            line.dataset.kind = 'chat';
+            line.dataset.identifier = item.id;
+            line.dataset.path = '\u0001chat/' + item.id;
+            line.style.setProperty( '--depth', '1' );
+            line.tabIndex = 0;
+            line.title = item.title;
+            line.setAttribute( 'role', 'treeitem' );
+            line.setAttribute( 'aria-level', '2' );
+            setIcon( icon, 'chats' );
+            line.append( element( 'span', 'explorer-arrow' ), element( 'span', 'explorer-status' ), icon,
+                element( 'span', 'explorer-name', item.title ) );
+
+            if ( state.place === 'chat' && item.id === state.conversationId )
+                line.setAttribute( 'aria-current', 'page' );
+
+            out.push( line );
+        }
     }
 
     /** A folder's rows and those of every folder open beneath it, asking for each that is not listed yet. */
@@ -627,7 +745,9 @@ export function createExplorerView( root, storage, actions )
         watch( shown, showing );
 
         const key = JSON.stringify( [ shown, folded, showing, site, showIgnored, editing === null ? null : [ editing.kind, editing.path ],
-            selected, state.creation?.request ?? null, state.conversations.map( ( item ) => [ item.id, item.wrote?.length ?? 0 ] ),
+            selected, state.creation?.request ?? null,
+            state.conversations.map( ( item ) => [ item.id, item.title, item.project, item.wrote?.length ?? 0 ] ),
+            state.place === 'chat' ? state.conversationId : null, chatsClosed.has( shown?.key ),
             Array.from( opened.get( shown?.key ) ?? [] ) ] );
 
         if ( key === lastKey && state.tree === lastTree )
@@ -667,7 +787,14 @@ export function createExplorerView( root, storage, actions )
         if ( typing !== null && editing !== null )
             editing.value = typing.value;
 
-        rowsOf( shown, state, milaFilesInRoot( state, shown ), openFolders( shown.key ), '', 0, rows );
+        const folders = openFolders( shown.key );
+
+        rows.push( rootRow( shown, state, folders ) );
+
+        if ( folders.has( '' ) )
+            rowsOf( shown, state, milaFilesInRoot( state, shown ), folders, '', 1, rows );
+
+        chatRows( shown, state, rows );
         drawing = true;
         tree.replaceChildren( ...rows );
         drawing = false;

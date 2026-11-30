@@ -47,7 +47,7 @@ test( 'a written path is the root\'s own, with / between its parts, and one outs
     assert.equal( pathInRoot( '/home/you/calc', '' ), null );
 } );
 
-test( 'the explorer shows the project of the place shown, or a loose chat\'s own folder, and nothing elsewhere', () =>
+test( 'the explorer shows the project of the place shown, and nothing outside a project', () =>
 {
     const base = apply( [ sessionState( {} ), { type: 'projects.list', items: [ calc ] },
         { type: 'conversations.list', items: [ chat( 'c-calc', 'p-calc' ), chat( 'c-loose', null ) ] } ] );
@@ -67,8 +67,8 @@ test( 'the explorer shows the project of the place shown, or a loose chat\'s own
     const loose = apply( [ sessionState( { conversation: 'c-loose', folder: 'D:\\Notes\\llms', access: 'read' } ) ],
         { ...base, place: 'chat', conversationId: 'c-loose' } );
 
-    assert.deepEqual( explorerRoot( loose ), { key: 'conversation:c-loose', request: { conversation: 'c-loose' }, project: null, name: 'llms',
-        path: 'D:\\Notes\\llms', access: 'read' } );
+    // A chat in no project shows none, even with a folder of its own (Todd's walk 17, 2026-11-29).
+    assert.equal( explorerRoot( loose ), null );
 } );
 
 test( 'the files Mila wrote are found by their path in the root, the latest write\'s chat first', () =>
@@ -104,11 +104,12 @@ test( 'a folder\'s pages join, another root\'s listing starts the tree again, an
     assert.equal( state.tree.done.problem, 'There is already something called b there.' );
     assert.equal( reduce( state, { type: 'project.file_action', project: 'p-calc' } ).tree.done, null );
 
-    state = reduce( state, { type: 'project.tree_listed', conversation: 'c-loose', path: '', start: 0, total: 0, entries: [], ignored: false, problem: null } );
+    state = reduce( state, { type: 'project.tree_listed', project: 'p-trip', path: '', start: 0, total: 0, entries: [], ignored: false, problem: null } );
 
-    assert.equal( state.tree.key, 'conversation:c-loose' );
+    assert.equal( state.tree.key, 'project:p-trip' );
     assert.deepEqual( Object.keys( state.tree.folders ), [ '' ] );
     assert.equal( treeKey( {} ), null );
+    assert.equal( treeKey( { conversation: 'c-loose' } ), null, 'only a project has a tree' );
 } );
 
 test( 'a name the person types is one name, not a path', () =>

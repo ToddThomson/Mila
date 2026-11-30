@@ -2,7 +2,8 @@
 // animation frame however many messages arrived in it.
 
 import { createTransport } from './transport.js';
-import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, isRisen, barMode, barProject, streamIdentifier } from './state.js';
+import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, isRisen, barMode, barProject, streamIdentifier,
+    explorerRoot } from './state.js';
 import { createSidebarView } from './views/sidebar.js';
 import { createHeaderView } from './views/header.js';
 import { createPlacesView } from './views/places.js';
@@ -23,7 +24,10 @@ import { createMadeView } from './views/made.js';
 import { createExplorerView } from './views/explorer.js';
 import { createSitesView } from './views/sites.js';
 import { readSidebarHidden, keepSidebarHidden } from './views/sidebar-layout.js';
-import { readDockLayout, keepDockLayout, moveView as layoutWithView, clampSplit, siteViews, siteFoldedWidth } from './views/dock-layout.js';
+import { readDockLayout, keepDockLayout, moveView as layoutWithView, clampSplit, siteViews, siteFoldedWidth, withoutView }
+    from './views/dock-layout.js';
+import { menuDefinition } from './menu.js';
+import { createMenuBarView } from './views/menu-bar.js';
 
 const narrowQuery = window.matchMedia( '(max-width: 899.98px)' );
 
@@ -56,7 +60,9 @@ const surface = {
     settingsOpen: false,
     settingsArea: 'models',
     logOpen: false,
-    expanded: new Set()
+    expanded: new Set(),
+    // The window's title bar is the page's to draw, with the menu in it, once the window says so (AssistantMenu.md 1).
+    titleBar: false
 };
 
 function scheduleRender()
@@ -143,6 +149,10 @@ function toggleSidebarSection( section )
  */
 function foldView( view )
 {
+    // Outside a project there is no explorer to show or fold (Todd's walk 17, 2026-11-29).
+    if ( view === 'explorer' && explorerRoot( state ) === null )
+        return;
+
     const site = surface.layout.views[ view ];
 
     if ( surface.narrow )
@@ -351,6 +361,13 @@ function onTransportMessage( message )
         return;
     }
 
+    if ( message.type === 'window.frame' )
+    {
+        showTitleBar( message.title_bar === 'page' );
+
+        return;
+    }
+
     dispatch( message );
 
     // A chat Mila opened by asking opens once the reply that opened it has ended (5.2).
@@ -475,6 +492,71 @@ function keepReply( message, keep )
     send( { type: 'creation.keep', conversation_id: state.conversationId, message, keep } );
 }
 
+/** The page draws the window's title bar and the menu in it, on Windows (AssistantMenu.md 1); once, as the window says. */
+function showTitleBar( drawn )
+{
+    if ( !drawn || surface.titleBar )
+        return;
+
+    titleBarElement.hidden = false;
+    document.body.classList.add( 'has-title-bar' );
+    menuBar.listen();
+    changeSurface( { titleBar: true } );
+}
+
+/** What the menu shows from the window: whether the setup shows, and each view and whether it can (AssistantMenu.md 5). */
+function menuShown( shown )
+{
+    const visible = ( view ) =>
+    {
+        const site = shown.layout.views[ view ];
+
+        if ( site === null || site === undefined )
+            return false;
+
+        return shown.narrow ? shown.overlay === site : !shown.layout.sites[ site ].folded;
+    };
+
+    return {
+        setup: isStarting( state ) || isWelcoming( state ),
+        sidebar: visible( 'sidebar' ),
+        files: visible( 'explorer' ),
+        filesHere: explorerRoot( state ) !== null
+    };
+}
+
+// Edit's items act on the field the person was in, which the menu gave focus back to, as Chromium's own do.
+const editRoles = { undo: 'undo', redo: 'redo', cut: 'cut', copy: 'copy', paste: 'paste', 'select-all': 'selectAll' };
+
+/** A menu item chosen: each does what its button or key already does (AssistantMenu.md 5). */
+function menuChosen( id )
+{
+    if ( editRoles[ id ] !== undefined )
+    {
+        transport.send( { type: 'edit.do', role: editRoles[ id ] } );
+
+        return;
+    }
+
+    const commands = {
+        'new-chat': () => newConversation(),
+        'new-project': () => askForProject(),
+        settings: () => openSettings( null ),
+        exit: () => transport.send( { type: 'app.quit' } ),
+        search: () => search.open(),
+        sidebar: () => foldView( 'sidebar' ),
+        files: () => foldView( 'explorer' ),
+        'zoom-in': () => transport.send( { type: 'view.zoom', step: 'in' } ),
+        'zoom-out': () => transport.send( { type: 'view.zoom', step: 'out' } ),
+        'zoom-reset': () => transport.send( { type: 'view.zoom', step: 'reset' } ),
+        'full-screen': () => transport.send( { type: 'window.full_screen' } ),
+        about: () => about.open(),
+        license: () => license.open()
+    };
+
+    commands[ id ]?.();
+}
+
 /** A shortcut's name in the keys of the computer the window runs on. */
 function shortcutLabel( key )
 {
@@ -517,6 +599,7 @@ const actions = {
     linkConfirmed,
     openCreation,
     keepReply,
+    menuChosen,
     shortcutLabel,
     transmit: ( message ) => transport.send( message ),
     pathForFile: ( file ) => transport.pathForFile( file ),
@@ -532,6 +615,8 @@ const dockElement = document.getElementById( 'dock' );
 const dockFade = mainElement.querySelector( '.dock-fade' );
 const logElement = document.getElementById( 'log-drawer' );
 
+const titleBarElement = document.getElementById( 'title-bar' );
+const menuBar = createMenuBarView( titleBarElement, actions );
 const sidebar = createSidebarView( document.getElementById( 'sidebar' ), actions );
 const explorer = createExplorerView( document.getElementById( 'explorer' ), windowStorage(), actions );
 const sites = createSitesView( { left: document.getElementById( 'site-left' ), right: document.getElementById( 'site-right' ) },
@@ -572,13 +657,29 @@ function paneMode()
     return state.place === 'chat' ? 'chat' : 'place';
 }
 
-/** How much of a wide window the right site takes, which the Made drawer opens beside (AssistantProjects.md 5). */
-function rightSiteWidth()
+/**
+ * The surface as the sites draw it: the explorer is a project's view, so outside a project it is in no site and takes
+ * no room (Todd's walk 17, 2026-11-29: "There is absolutely no need to show the project view when there is no
+ * project"), and a narrow window's emptied site does not slide over the pane.
+ */
+function shownSurface()
 {
-    if ( surface.narrow || siteViews( surface.layout, 'right' ).length === 0 )
+    if ( explorerRoot( state ) !== null )
+        return surface;
+
+    const layout = withoutView( surface.layout, 'explorer' );
+    const overlay = surface.overlay !== null && siteViews( layout, surface.overlay ).length === 0 ? null : surface.overlay;
+
+    return { ...surface, layout, overlay };
+}
+
+/** How much of a wide window the right site takes, which the Made drawer opens beside (AssistantProjects.md 5). */
+function rightSiteWidth( shown )
+{
+    if ( shown.narrow || siteViews( shown.layout, 'right' ).length === 0 )
         return 0;
 
-    return surface.layout.sites.right.folded ? siteFoldedWidth : surface.layout.sites.right.width;
+    return shown.layout.sites.right.folded ? siteFoldedWidth : shown.layout.sites.right.width;
 }
 
 /** The transcript is the chat's pane, or the risen conversation's: one element, moved to where it shows. */
@@ -606,9 +707,11 @@ function render()
 
     application.dataset.mode = mode;
     application.classList.toggle( 'risen', risen );
-    application.classList.toggle( 'overlay-left', surface.narrow && surface.overlay === 'left' );
-    application.classList.toggle( 'overlay-right', surface.narrow && surface.overlay === 'right' );
-    application.style.setProperty( '--right-site-width', rightSiteWidth() + 'px' );
+    const shown = shownSurface();
+
+    application.classList.toggle( 'overlay-left', shown.narrow && shown.overlay === 'left' );
+    application.classList.toggle( 'overlay-right', shown.narrow && shown.overlay === 'right' );
+    application.style.setProperty( '--right-site-width', rightSiteWidth( shown ) + 'px' );
     application.classList.toggle( 'busy', isBusy( state ) );
 
     const welcoming = mode === 'setup' || mode === 'starting';
@@ -629,10 +732,13 @@ function render()
 
     const moved = placeTranscript( risen );
 
-    sites.render( surface );
+    if ( surface.titleBar )
+        menuBar.render( menuDefinition( menuShown( shown ) ) );
+
+    sites.render( shown );
     sidebar.render( state, surface );
     explorer.render( state, surface );
-    header.render( state, surface );
+    header.render( state, shown );
     places.render( state );
     chatHead.render( state );
     transcript.render( state, surface );
@@ -676,6 +782,24 @@ function isShortcut( event, key )
 function isShiftShortcut( event, key )
 {
     return event[ commandKey ] && !event[ otherKey ] && event.shiftKey && !event.altKey && event.key.toLowerCase() === key;
+}
+
+/** The View item a zoom or full screen key is, or null: Ctrl with =, + or -, Ctrl+0, and F11. */
+function windowKey( event )
+{
+    if ( event.key === 'F11' && !event.ctrlKey && !event.altKey && !event.shiftKey && !event.metaKey )
+        return 'full-screen';
+
+    if ( !event[ commandKey ] || event[ otherKey ] || event.altKey )
+        return null;
+
+    if ( event.key === '=' || event.key === '+' )
+        return 'zoom-in';
+
+    if ( event.key === '-' )
+        return 'zoom-out';
+
+    return event.key === '0' && !event.shiftKey ? 'zoom-reset' : null;
 }
 
 function onKeyDown( event )
@@ -727,6 +851,15 @@ function onKeyDown( event )
     {
         event.preventDefault();
         foldView( 'explorer' );
+
+        return;
+    }
+
+    // View's zoom and full screen keys, where the page's menu shows them (AssistantMenu.md 5).
+    if ( surface.titleBar && windowKey( event ) !== null )
+    {
+        event.preventDefault();
+        menuChosen( windowKey( event ) );
 
         return;
     }

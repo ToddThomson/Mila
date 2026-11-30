@@ -3,8 +3,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultDockLayout, readDockLayout, keepDockLayout, moveView, siteViews, clampSiteWidth, clampSplit, siteWidest }
-    from '../views/dock-layout.js';
+import { defaultDockLayout, readDockLayout, keepDockLayout, moveView, siteViews, clampSiteWidth, clampSplit, siteWidest,
+    withoutView } from '../views/dock-layout.js';
 
 function memoryStorage()
 {
@@ -27,6 +27,20 @@ test( 'the sidebar starts on the left and the explorer on the right', () =>
 
     assert.deepEqual( siteViews( layout, 'left' ), [ 'sidebar' ] );
     assert.deepEqual( siteViews( layout, 'right' ), [ 'explorer' ] );
+} );
+
+test( 'outside a project the explorer is in no site, its site takes no room, and the person\'s layout keeps its place', () =>
+{
+    const layout = defaultDockLayout();
+    const shown = withoutView( layout, 'explorer' );
+
+    assert.deepEqual( siteViews( shown, 'right' ), [], 'the right site is empty, so hidden' );
+    assert.deepEqual( siteViews( shown, 'left' ), [ 'sidebar' ] );
+    assert.equal( layout.views.explorer, 'right', 'where the person put it is unchanged' );
+
+    const stacked = withoutView( moveView( layout, 'explorer', 'left' ), 'explorer' );
+
+    assert.deepEqual( siteViews( stacked, 'left' ), [ 'sidebar' ], 'stacked with the sidebar, the sidebar has the site alone' );
 } );
 
 test( 'a site is as wide as its widest view allows: 400 for the sidebar, 600 with the explorer', () =>

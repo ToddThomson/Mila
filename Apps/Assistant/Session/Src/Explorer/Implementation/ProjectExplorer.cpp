@@ -123,34 +123,21 @@ namespace Mila::Assistant
     std::optional<ProjectExplorer::Root> ProjectExplorer::rootOf( const nlohmann::json& request ) const
     {
         const std::string project = text( request, "project" );
-        const std::string conversation = text( request, "conversation" );
-        nlohmann::ordered_json names = nlohmann::ordered_json::object();
-        std::string key;
 
-        if ( !project.empty() )
-        {
-            key = "project:" + project;
-            names[ "project" ] = project;
-        }
-        else if ( !conversation.empty() )
-        {
-            key = "conversation:" + conversation;
-            names[ "conversation" ] = conversation;
-        }
-        else
+        if ( project.empty() )
         {
             return std::nullopt;
         }
 
         std::lock_guard<std::mutex> lock( mutex_ );
-        const auto found = roots_.find( key );
+        const auto found = roots_.find( project );
 
         if ( found == roots_.end() )
         {
             return std::nullopt;
         }
 
-        return Root{ key, std::move( names ), found->second.first, found->second.second };
+        return Root{ project, nlohmann::ordered_json{ { "project", project } }, found->second.first, found->second.second };
     }
 
     void ProjectExplorer::list( const Root& root, const nlohmann::json& request )

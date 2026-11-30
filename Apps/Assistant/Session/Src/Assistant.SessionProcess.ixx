@@ -780,11 +780,9 @@ namespace Mila::Assistant
 
         void sendConversations();
 
-        /// `projects.list`: every project's record, the most recently changed first.
+        /// `projects.list`: every project's record, the most recently changed first; each project's folder is a root the
+        /// Project Explorer may show.
         void sendProjects();
-
-        /// The roots the Project Explorer may show: each project's, and the open chat's folder when it is in no project.
-        void updateExplorerRoots();
 
         /// The projects, the chats, the session's state and the activity, after a change to where chats are.
         void sendWorkspace();
@@ -1034,9 +1032,6 @@ namespace Mila::Assistant
 
         // Set when the person agreed to the download while the worker was still listing.
         bool agree_pending_{ false };
-
-        // Each project's root as projects.list last said it, for the explorer's roots (updateExplorerRoots).
-        ProjectExplorer::Roots project_roots_;
 
         // The Project Explorer's listing and watching, answered on the reading thread (AssistantProjects.md 4.4); it
         // stops watching before anything it writes to goes.

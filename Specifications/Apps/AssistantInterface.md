@@ -278,9 +278,16 @@ developer can build the same thing; the store and any connector in the app (ques
 ```
 
 One pane beside a sidebar. The pane is never split; the conversation with Mila rises over its lower part only while
-the person talks (section 5). *To be built (`AssistantProjects.md` 5):* the sidebar becomes a view in the left of two
+the person talks (section 5). *Built 2026-11-29 (`AssistantProjects.md` 5):* the sidebar is a view in the left of two
 dock sites, the Project Explorer starts in the right, and either moves to the other side; the pane between them is
 still never split.
+
+**A menu at the top of the window** (Todd, 2026-11-29, after walk 17): on Windows a menu bar in the window's own title
+bar, its top border; on macOS the system's standard menu bar. Linux is to have the same menu, its mechanism named in
+the design (proposed: as Windows', in the window's title bar), since no platform is left short. *Designed in
+`AssistantMenu.md`*: File, Edit, View and Help, built on Windows 2026-11-29, macOS and Linux not yet; it leaves the sidebar's head as it is until the explorer
+replacing the sidebar's *Projects*, and how a person moves between projects, chats and activity, are discussed. Before it, a packaged window on Windows and Linux had no menu bar, and a
+packaged Mac's is the application and Edit menus only (`AssistantOnboarding.md` question 19).
 
 ### 4.1 Sidebar
 
@@ -733,7 +740,9 @@ every model is offered the same.
 **As built at phase 3** (`0.21.0-dev+150`): `Apps/Assistant/Prompts/general.json` is the one prompt, its system prompt
 written as passages, each kept only while the tool it names is offered and one only while web search is not
 (`Assistant.PromptFile`, `Assistant.PromptPart`), since a prompt naming a tool not offered draws calls of it. A chat holds
-one folder: `request_folder` asked again in a chat that has one is answered with it, unasked. A file tool called in a
+one folder: `request_folder` asked again in a chat that has one is answered with it, unasked. *Since 2026-11-29* a
+chat that holds a folder is not offered `request_folder` at all (`AssistantProjects.md` 2.1, walk 17), and its passage
+says it is for files the person already has. A file tool called in a
 chat with no folder is not asked about, since its grant reaches nothing: it fails, and Mila asks for a folder, as it did
 on the PC with Q4_0 (it listed the folder, read the README and answered). The plan's `update_step` runs by rule; every
 other call is asked. *Changed at phase 5* (Todd, 2026-11-20): a tool that works in a folder is offered only once the
@@ -870,7 +879,10 @@ Tools of the app's own, offered in every chat:
   to start an HelloWorld project" was offered one and "Let's start with a simple C++ helloworld project" was planned with
   none, the model reading "project" as the code. *Named from the person's own words for the work* (Todd, the same
   day): asked for "a simple c++ helloworld project", the 26B offered "C++ 23 Exploration", from what the person had said
-  of themselves; a larger project may be mentioned in the reply, and the person decides. `make_project` takes `chats`
+  of themselves; a larger project may be mentioned in the reply, and the person decides. *For the thing being made*
+  (Todd's walk 17, 2026-11-29): "a simple Hello World software project using C++ 23 modules" was named *C++ 23
+  Modules*, so the passage and the tool's `name` say the thing being made or done, *such as Hello World*, never the
+  language, tools or method (`AssistantProjects.md` 2.1). `make_project` takes `chats`
   as a list of titles, which the model reached for, and still reads one a line. *Asked in words, then made* (Todd,
   2026-11-28, 5.4): the passage says to ask in one short question and end the reply, to call `make_project` once the
   person agrees, and to go on in the same reply with the work it is for; a person who asked for a project in so many
