@@ -12,10 +12,12 @@
 </head>
 <body>
 <header class="title-bar" id="title-bar" hidden></header>
-<div class="app" id="app">
+<div class="app" id="app" data-mode="starting">
+  <nav class="navigator" id="navigator" aria-label="Navigator"></nav>
   <aside class="site site-left" id="site-left" aria-label="Left side"></aside>
-  <div class="sidebar site-view" id="sidebar" role="navigation" aria-label="Mila"></div>
-  <section class="explorer site-view" id="explorer" aria-label="Files"></section>
+  <section class="explorer site-view" id="explorer" aria-label="Project"></section>
+  <section class="properties site-view" id="properties" aria-label="Properties"></section>
+  <div class="development" id="development" hidden></div>
   <div class="scrim" data-action="close-overlay"></div>
   <main class="main" id="main">
     <header class="bar" id="header"></header>
@@ -26,7 +28,9 @@
       <div class="chat-head" id="chat-head"></div>
       <div class="transcript" id="transcript"></div>
     </div>
-    <div class="dock-fade" aria-hidden="true"></div>
+    <div class="file-scroll" id="file-scroll">
+      <article class="file-view" id="file-view"></article>
+    </div>
     <div class="dock" id="dock">
       <section class="conversation" id="conversation" aria-label="Conversation with Mila">
         <div class="conversation-head" id="conversation-head"></div>
@@ -45,7 +49,6 @@
   <dialog class="license-window about-window" id="about-window" aria-label="About Mila Assistant"></dialog>
   <dialog class="license-window link-window" id="link-window" aria-label="Before this link opens"></dialog>
   <dialog class="license-window project-window" id="project-window" aria-label="New project"></dialog>
-  <dialog class="made-drawer" id="made-drawer" aria-label="Made"></dialog>
 </div>
 </body>
 </html>

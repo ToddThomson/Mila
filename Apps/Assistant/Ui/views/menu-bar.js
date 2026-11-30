@@ -58,8 +58,11 @@ export function createMenuBarView( root, actions )
             return head;
         } );
 
-        // A menu open while what it lists changes is drawn again, at the same item where it still has one.
-        if ( open >= 0 )
+        // A menu open while what it lists changes is drawn again, at the same item where it still has one; with no menus
+        // left, as while the setup shows, the bar is left.
+        if ( menus.length === 0 && ( open >= 0 || entered ) )
+            leave();
+        else if ( open >= 0 )
             showMenu( Math.min( open, menus.length - 1 ), active );
         else if ( focused >= 0 )
             focusHead( Math.min( focused, heads.length - 1 ) );

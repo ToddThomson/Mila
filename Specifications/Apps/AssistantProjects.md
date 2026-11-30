@@ -286,6 +286,13 @@ their own beside the folder, never inside it. **A row's status is at its left**,
 mark today, history's *changed* and *new* when phase 2 brings them. Enter or Space opens a row, as a click does.
 Other things a project holds (what Mila made, its plans) may join *Chats* as groups of their own; none is built.
 
+*Revised and built 2026-11-30* (Todd's walk 20: the project was named three times on the left). **The head names the
+view, *Project***, as Visual Studio's names its pane and puts the solution on the first row; the project is named once,
+by its folder's row. The line under the head that said *Read and change* or *Read* is gone: the folder's row says what
+Mila may do there on hover, beneath its path, and a folder Mila may only read says *Read only* on the row. The view is
+*Project* wherever it is named: View > Project (Ctrl+Shift+E), the rail's icon and the bar's *Show the project* in a
+narrow window.
+
 ### 4.2 Ignore rules
 
 `.git` is never shown or recorded. Then, in order: the root's own `.gitignore` files, read as git reads them; and a
@@ -364,6 +371,9 @@ goes once the explorer is built, and a project's row gains *Show its files*, whi
 walk 16, 2026-11-29: "I like the Files list in projects. But it should show the container directories ( Perhaps
 "Files" is then not needed )").
 
+*Revised 2026-11-30 (walk 20):* the sidebar no longer lists projects or their chats, nor *Show its files*; it is Search
+and the four places (`AssistantInterface.md` 4.1), and the explorer alone shows what a project holds.
+
 ## 5. Dock sites
 
 The window has **two sites, left and right of the pane**, and the pane between them is still never split. A view sits
@@ -373,7 +383,10 @@ in one site and moves to the other.
   right. Either may be moved; two views in one site stack, each with its head, and the boundary between them is
   dragged.
 - **Moving a view:** *Move to the right* or *Move to the left* in its head's menu. Dragging a head to the other site
-  comes later if the menu proves slow to use.
+  comes later if the menu proves slow to use. *Since 2026-11-30* the sidebar's head has no menu (`AssistantInterface.md`
+  4.1), so only the explorer moves; a layout kept with the sidebar on the right keeps it there.
+- **The sidebar takes its own height** (2026-11-30): stacked with the explorer, it is a few rows that never grow, so it
+  is as tall as they are and the explorer has the rest; the boundary between them is not dragged.
 - **Each site is sized and folded:** its inner edge is dragged, as the sidebar's is today (200 to 400 px, 256 at a
   double click), the explorer's site up to 600 px; a site's fold leaves a rail of its views' icons at that edge, and
   an empty site takes no room.

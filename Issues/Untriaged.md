@@ -10,6 +10,36 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## The setup chooses Qwen 3.8 27B on a 16 GB card, where it gets 18,432 tokens of context
+
+`Apps/Assistant/Session` (the onboarding's model for this computer) and the planner's one-card rule @ 0.21.0-dev+174
+
+Found 2026-11-30 in Todd's fresh install: *Getting Mila Ready* chose Qwen3.8-27B-fp4 (16.2 GB), which ran with 18,432 tokens, far below the agentic bar (64K, plus behaviour). Measured while it ran: RTX 5060 Ti 15,286 of 16,311 MiB used, RTX 4070 1,630 of 12,282 MiB. The session allows every GPU, and the planner gives the model the card where it gets the longest context, each card planned alone (`LayerSplit.md` 12, decision 3, "decided again once a split has run through Phase 5's exit"). Todd: "NOT suitable for agentic work. This is a defect in the harness I feel." The setup ranks "agentic here first, then the larger download" (`AssistantOnboarding.md` round 13); Qwen carries no `agentic` mark (`ModelEval.md` Phase 8 not run), so with no listed model agentic here it falls to the largest download, which on 16 GB is the one with least context. The FP8-cache rule from Gemma's round 12 cannot rescue it: `Qwen3.8.md` has FP4 planning about 16K on the 16 GB card and chose `fp4-cb3` for agentic work there (65,536 with the FP8 cache). Not yet read: which models the published hub lists now, and whether the 18,432 was with the FP8 cache.
+
+## Compaction runs again and again when each pass frees only a few thousand tokens
+
+`Lib/Src/Agents` (compaction) and the session @ 0.21.0-dev+174
+
+Found 2026-11-30 in the same run: at 18,432 tokens, Qwen building the Hello World plan compacted repeatedly, each pass recovering a few thousand tokens (Todd: "running compaction over and over again ... This may be an overall issue?"). Nothing stops a compaction that cannot make enough room, or tells the person. Todd let it try once more; the run is in his data (`%LOCALAPPDATA%\Mila\Assistant`) for the chain of events.
+
+## A tool result cut to fit the context leaves no room for the reply after it
+
+`Lib/Src/Agents/Implementation/Agent.cpp` (`addResult`, `fitsContext`) and `ProvidedTools/Implementation/WebPageReader.cpp` @ 0.21.0-dev+174
+
+Found 2026-11-30 in Todd's Qwen run (18,432 tokens): the chat ended "reply stopped at the end of the context window" (`finish: context`, 24 rounds, 84 s of prefill in all). The build's output, 7,790 tokens, came back "cut to its first 1543 of 7790 tokens to fit the context", and the next reply had room for "Progress!" alone. `fitsContext` is `prompt < contextLength`, so a cut fills the window to within one token of its end and keeps nothing for the reply that must answer it. Earlier in the same stretch, one `read_web_page` returned 40,000 characters (about 10K tokens, over half this window); its cap, `kMostCharactersRead`, is fixed whatever the context. Qwen's reading was right: its CMake fix had worked (the module was found), and the build failed one step on, on `#include` before `export module` with no `module;` fragment (C5201).
+
+## The Store package's taskbar icon sits on a grey square
+
+`Apps/Assistant/Window/icons/appx` and electron-builder's appx target @ 0.21.0-dev+174
+
+Found 2026-11-30 by Todd pinning the developer-signed MSIX installed 2026-11-28 ("a grey background rather than transparent like all the other icons"). Windows plates a packaged app's `Square44x44Logo` on the taskbar and Start unless the package carries `Square44x44Logo.targetsize-<n>_altform-unplated.png` variants (resolved through `resources.pri`); ours carries the four plain assets only. Not yet read: whether electron-builder copies qualified asset names and makes the `resources.pri` they need. The NSIS install's `Mila.exe` icon is transparent at every size (checked: corners alpha 0 at 16 to 256 px).
+
+## A project's code file opens as plain text, and nothing in the app edits a file
+
+`Apps/Assistant/Ui/views/made.js` (`contentsOf`) and the explorer's open @ 0.21.0-dev+174
+
+Raised 2026-11-30 by Todd ("My bent is coding and I'd like to be able to open a project code file, or md file, or other to see it ( and perhaps edit it? )"); set aside to finish the Navigator. Today a file from the explorer opens read-only in the Made drawer, Markdown rendered and code as unhighlighted text. Candidates named from recall, documentation not yet read: Monaco (VS Code's editor; heavy, uses workers the page's CSP would have to allow) and CodeMirror 6 (modular, light). Claude's lean, not decided: CodeMirror 6, the file in the main view as the Navigator implies, viewing first and editing after, since editing meets the project's history (phase 2) and Mila writing the same file. Either adds a shipped dependency (NOTICE.md).
+
 ## Listing an empty folder marks a chat as having read from outside
 
 `Apps/Assistant/Session` and `Lib/Src/Agents` (`FileTools`' `list_folder`, whose every result exposes) @ 0.21.0-dev+169

@@ -316,8 +316,12 @@ export function createComposerView( root, dropZone, actions )
 
         const project = currentProject( state );
 
+        // The workspace shows while the remembered model loads (Todd, 2026-11-30: "Load a model to start a conversation"
+        // then "is wrong"), so a model on its way is said as one, not asked for.
+        const waiting = session !== null && Boolean( session.loading );
+
         input.placeholder = loaded ? barPrompt( state.place, project === null ? null : project.name, state.askingForProject,
-            chatEnded( state ) ) : 'Load a model to start a conversation';
+            chatEnded( state ) ) : waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation';
         input.disabled = !loaded;
 
         // Drawn only when it changes: a reply renders every frame, and an icon replaced between a press and its release

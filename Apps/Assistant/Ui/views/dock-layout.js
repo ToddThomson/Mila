@@ -5,26 +5,23 @@
 export const siteNarrowest = 200;
 export const siteFoldedWidth = 56;
 
-/** The views a site can hold, in the order they stack. */
-export const viewNames = [ 'sidebar', 'explorer' ];
+/** The views a site can hold, in the order they stack. The sidebar became the Navigator, a strip outside the sites. */
+export const viewNames = [ 'explorer', 'properties' ];
 
 /** How wide a site may be dragged, by the widest of the views in it. */
-const viewWidest = { sidebar: 400, explorer: 600 };
+const viewWidest = { explorer: 600, properties: 520 };
 
 /** A site's width at a double click on its edge, and when it is first shown, by the first view in it. */
-const viewUsual = { sidebar: 256, explorer: 280 };
+const viewUsual = { explorer: 280, properties: 300 };
 
-const layoutKey = 'mila.dock';
-
-// The sidebar's width and fold before it had a site, read once for the site that holds it.
-const sidebarWidthKey = 'mila.sidebar.width';
-const sidebarFoldedKey = 'mila.sidebar.folded';
+// Kept under a new name with the Navigator, whose explorer starts beside it on the left.
+const layoutKey = 'mila.navigator.dock';
 
 export function defaultDockLayout()
 {
     return {
-        views: { sidebar: 'left', explorer: 'right' },
-        sites: { left: { width: viewUsual.sidebar, folded: false }, right: { width: viewUsual.explorer, folded: false } },
+        views: { explorer: 'left', properties: 'right' },
+        sites: { left: { width: viewUsual.explorer, folded: false }, right: { width: viewUsual.properties, folded: false } },
         split: { left: 0.5, right: 0.5 }
     };
 }
@@ -51,7 +48,7 @@ export function siteWidest( layout, site )
 {
     const views = siteViews( layout, site );
 
-    return views.length === 0 ? viewWidest.sidebar : Math.max( ...views.map( ( view ) => viewWidest[ view ] ) );
+    return views.length === 0 ? viewWidest.explorer : Math.max( ...views.map( ( view ) => viewWidest[ view ] ) );
 }
 
 /** A site's usual width, from the first view in it. */
@@ -59,7 +56,7 @@ export function siteUsual( layout, site )
 {
     const views = siteViews( layout, site );
 
-    return views.length === 0 ? viewUsual.sidebar : viewUsual[ views[ 0 ] ];
+    return views.length === 0 ? viewUsual.explorer : viewUsual[ views[ 0 ] ];
 }
 
 /** A dragged or stored width, whole pixels within the site's bounds. */
@@ -142,19 +139,7 @@ export function readDockLayout( storage )
     {
         const stored = storage.getItem( layoutKey );
 
-        if ( stored !== null )
-            return checked( JSON.parse( stored ) );
-
-        // Before the sites, the sidebar's width and fold were kept on their own; they are the left site's.
-        const layout = defaultDockLayout();
-        const width = storage.getItem( sidebarWidthKey );
-
-        if ( width !== null )
-            layout.sites.left.width = clampSiteWidth( layout, 'left', Number( width ) );
-
-        layout.sites.left.folded = storage.getItem( sidebarFoldedKey ) === 'true';
-
-        return layout;
+        return stored === null ? defaultDockLayout() : checked( JSON.parse( stored ) );
     } catch {
         return defaultDockLayout();
     }

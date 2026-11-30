@@ -578,8 +578,8 @@ namespace Mila::Assistant
         /// What each priced at is said as a `log` event.
         DeploymentRequest requestForModel( const std::string& name, std::optional<WeightQuantization> quantization );
 
-        /// The model the settings remember, opened as the session starts; one that will not open is said in the
-        /// page's no-model state, where the person chooses another.
+        /// The model the settings remember, opened once the page's first `ready` is answered; one that will not open is
+        /// said in the page's no-model state, where the person chooses another.
         void openRemembered();
 
         void loadModel( const nlohmann::json& request );
@@ -1029,6 +1029,10 @@ namespace Mila::Assistant
 
         // Set once the page says the person reached the end of the panes; the interview waits for it.
         bool panes_done_{ false };
+
+        // Whether the page's first `ready` has been answered: the remembered model opens after it, not before, so the
+        // window shows the workspace while the model loads (Todd's walk 26, 2026-11-30).
+        bool ready_answered_{ false };
 
         // Set when the person agreed to the download while the worker was still listing.
         bool agree_pending_{ false };

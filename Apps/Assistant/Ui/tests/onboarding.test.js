@@ -73,6 +73,36 @@ function toTheInterview()
     return played;
 }
 
+// Reading the features while the model loads, then Continue: the features stay until the interview's chat opens, with
+// no Getting Mila Ready between (Todd's walk, 2026-11-30: "the last onboarding screen just flashes").
+function aPersonWhoFinishesAfterMilaIsReadyGoesStraightToTheChat()
+{
+    const { clock, session, played } = play( 21 );
+    const license = played.events.filter( ( event ) => event.type === 'license' ).pop();
+    const page = ( message ) =>
+    {
+        played.state = reduce( played.state, message );
+        played.panes.push( setupPane( played.state ) );
+        session.handle( { v: 1, ...message } );
+    };
+
+    page( { type: 'license.accept', sha256: license.sha256 } );
+    page( { type: 'onboarding.download' } );
+    clock.run( () => played.state.session.model !== null );
+
+    const before = played.panes.length;
+
+    page( { type: 'onboarding.panes_done' } );
+    clock.run( () => played.events.some( ( event ) => event.type === 'interview' ) );
+
+    const after = played.panes.slice( before ).filter( ( pane ) => pane !== null );
+
+    assert.equal( after.includes( 'getting-ready' ), false, 'Getting Mila Ready flashed: ' + after.join( ', ' ) );
+    assert.equal( setupPane( played.state ), null, 'the setup has ended' );
+}
+
+test( 'a person who finishes the panes after Mila is ready goes straight to the chat', aPersonWhoFinishesAfterMilaIsReadyGoesStraightToTheChat );
+
 /** The person's message, and the reply played to its end. */
 function say( played, text )
 {

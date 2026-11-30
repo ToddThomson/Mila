@@ -31,7 +31,9 @@
   --lift: 0 -8px 30px rgba(20, 23, 29, .12), 0 -1px 3px rgba(20, 23, 29, .06);
   --sans: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, monospace;
-  --measure: 46rem;
+  /* A chat's column is a place's, 960 px with its sides, so the bar is one width on every screen (Todd, 2026-11-30:
+     "The Workspace and Project views have a larger size ( which is preferrable )"). */
+  --measure: 960px;
   color-scheme: light dark;
 }
 
@@ -205,7 +207,23 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
   min-height: 0;
   overflow-y: auto;
   overflow-anchor: none;
-  padding-bottom: calc(var(--dock-height, 80px) + 32px);
+
+  /* The scroll bar's room is kept on both sides, so the column is centred where the bar below it is. */
+  scrollbar-gutter: stable both-edges;
+}
+
+/* What scrolls fades out over its last stretch, above the bar's strip and never under it, so nothing is cut in a hard
+   line against the bar (Todd, 2026-11-30: "The gap between the mila input box and the content above looks poor"). Each
+   column ends with room at least as tall, so its end scrolls clear of the fade. */
+.pane-scroll::after, .main > .transcript-scroll::after, .file-scroll::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 32px;
+  margin-top: -32px;
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--ground) 0%, transparent), var(--ground));
+  pointer-events: none;
 }
 
 .app:not([data-mode="place"]) .pane-scroll { display: none; }
@@ -216,14 +234,15 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
 
 /* The workspace starts when the setup ends (AssistantOnboarding.md 4.1): until then, and until the page knows whether
    the setup is due, the window is an empty shell. */
+.app[data-mode="starting"] > .navigator,
 .app[data-mode="starting"] > .site,
 .app[data-mode="starting"] > .scrim,
 .app[data-mode="starting"] > .main,
+.app[data-mode="setup"] > .navigator,
 .app[data-mode="setup"] > .site,
 .app[data-mode="setup"] > .scrim,
 .app[data-mode="setup"] > .main { display: none; }
 
-.app[data-mode="model"] .dock-fade { display: none; }
 
 /* ---- Shared controls --------------------------------------------------------------------- */
 
@@ -327,6 +346,62 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
 
 .link:hover { text-decoration: underline; }
 
+/* ---- The Navigator (Todd's walk 22, 2026-11-30): icons at the window's edge, the Workspace then each opened
+   project, the one the person is in marked; its project's explorer is the panel beside it ---- */
+
+.navigator {
+  order: -1;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  width: 52px;
+  padding: 8px 0;
+  border-right: 1px solid var(--rule);
+  background: var(--surface);
+}
+
+.navigator-strip { display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+
+.navigator-item {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 9px;
+  background: none;
+  color: var(--faint-text);
+}
+
+.navigator-item svg { width: 21px; height: 21px; }
+
+.navigator-item:hover { background: var(--sunk); color: var(--fg); }
+
+.navigator-item[aria-current="page"] { background: var(--sunk); color: var(--fg); }
+
+.navigator-item[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  left: -7px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent-2);
+}
+
+.navigator-rule { flex: none; width: 24px; height: 1px; margin: 4px 0; background: var(--rule); }
+
+/* A project's menu opens from the strip over the panel beside it. */
+.navigator { position: relative; z-index: 20; }
+
+/* The mock session's scenarios, in development only. */
+.development { position: fixed; z-index: 40; right: 12px; bottom: 96px; width: 220px; }
+
 /* ---- Dock sites (AssistantProjects.md 5) ------------------------------------------------- */
 
 /* A site left or right of the pane, holding its views stacked; an empty one takes no room. */
@@ -393,14 +468,12 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .sidebar { background: var(--surface); }
 
-.sidebar-head { flex: none; display: flex; justify-content: flex-end; gap: 2px; padding: 8px 10px 0; }
+.sidebar-top { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 10px 10px 8px; overflow-y: auto; }
 
-.sidebar-top { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 4px 10px 8px; overflow-y: auto; }
+/* Folded to a rail of icons, with the button that opens it again at its head (4.10). */
+.sidebar-head { flex: none; display: flex; justify-content: center; padding: 8px 0 0; }
 
-/* Folded to a rail of icons; the lists of projects and chats are left out (4.10). */
-.site.folded .sidebar-head { justify-content: center; padding: 8px 0 0; }
-
-.site.folded .sidebar-head .view-more { display: none; }
+.site.folded .sidebar-top { padding-top: 4px; }
 
 .site.folded .sidebar-top, .site.folded .sidebar-foot { padding-left: 8px; padding-right: 8px; }
 
@@ -449,70 +522,6 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .side-rule { height: 1px; margin: 8px 6px; background: var(--rule); }
 
-.side-title { margin: 14px 10px 4px; color: var(--faint-text); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
-
-/* A list's heading shows and hides it (4.1). */
-.side-heading { display: flex; align-items: center; gap: 6px; width: calc(100% - 12px); margin: 14px 6px 4px; padding: 3px 4px; border: 0; border-radius: 6px; background: none; text-align: left; }
-
-.side-heading:hover { background: var(--sunk); color: var(--muted); }
-
-.side-heading-label { flex: 1; min-width: 0; }
-
-.side-heading-arrow { display: inline-flex; flex: none; }
-
-.side-heading-arrow svg { width: 13px; height: 13px; }
-
-/* A project as a folder of its chats and Mila's files (4.1): its arrow and row, then its groups and their rows on
-   guide lines, each kind with its own icon. */
-.side-branch { display: flex; align-items: center; min-width: 0; }
-
-.side-disclosure { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 20px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--faint-text); }
-
-.side-disclosure:hover { background: var(--sunk); color: var(--fg); }
-
-.side-disclosure svg, .side-disclosure-arrow svg { width: 13px; height: 13px; }
-
-.side-disclosure-arrow { display: inline-flex; flex: none; }
-
-.side-branch .side-project { padding-left: 4px; }
-
-.side-project.here { color: var(--fg); font-weight: 600; }
-
-/* *Show its files* beside a project (AssistantProjects.md 4.5): shown on the row's hover and for the project here. */
-.side-show-files { flex: none; width: 26px; height: 26px; opacity: 0; }
-
-.side-show-files svg { width: 15px; height: 15px; }
-
-.side-branch:hover .side-show-files, .side-show-files:focus-visible, .side-branch:has(.here, [aria-current]) .side-show-files { opacity: 1; }
-
-.side-project .side-project-icon { position: relative; }
-
-.side-project .side-project-icon .state-dot { position: absolute; right: -3px; bottom: -2px; width: 7px; height: 7px; margin: 0; border: 1.5px solid var(--surface); box-sizing: content-box; }
-
-.side-children { display: flex; flex-direction: column; gap: 1px; min-width: 0; margin-left: 19px; padding-left: 6px; border-left: 1px solid var(--rule); }
-
-.side-children .side-item { padding-top: 4px; padding-bottom: 4px; font-size: 13px; }
-
-.side-children .side-icon svg { width: 15px; height: 15px; }
-
-.side-group { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; padding: 4px 8px 4px 2px; border: 0; border-radius: 6px; background: none; color: var(--faint-text); font-size: 12px; text-align: left; }
-
-.side-group:hover { background: var(--sunk); color: var(--fg); }
-
-.side-group .side-count { border: 0; padding: 0; }
-
-.side-more { color: var(--faint-text); font-size: 12.5px; }
-
-.side-dot { flex: none; width: 7px; height: 7px; margin: 0 5px; border-radius: 50%; background: color-mix(in srgb, var(--faint-text) 70%, transparent); }
-
-.side-dot.model { background: var(--accent-2); }
-
-.side-dot.empty { background: none; border: 1.5px solid var(--faint-text); }
-
-.side-note { flex: none; color: var(--faint-text); font-size: 12px; }
-
-.sidebar-foot { position: relative; flex: none; display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 10px; }
-
 .popover-title { padding: 0 9px 6px; font-weight: 600; }
 
 .menu-item-name { flex: 1; }
@@ -557,7 +566,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer { background: var(--surface); }
 
-.explorer-head { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px 10px 2px 14px; }
+.explorer-head { flex: none; display: flex; align-items: center; gap: 6px; min-width: 0; padding: 8px 10px 6px 14px; }
 
 .explorer-icon { display: inline-flex; flex: none; color: var(--faint-text); }
 
@@ -565,7 +574,6 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; }
 
-.explorer-access { flex: none; padding: 0 14px 6px 36px; color: var(--faint-text); font-size: 12px; }
 
 .explorer-tree { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 1px; padding: 2px 8px 10px; overflow-y: auto; }
 
@@ -716,7 +724,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 /* ---- The places (4.3, 4.6, 4.8) ----------------------------------------------------------- */
 
-.pane { max-width: 960px; margin: 0 auto; padding: 28px 24px 0; font-size: 14px; line-height: 1.45; }
+.pane { max-width: 960px; margin: 0 auto; padding: 28px 24px 40px; font-size: 14px; line-height: 1.45; }
 
 .eyebrow { color: var(--faint-text); font-size: 12px; letter-spacing: .06em; text-transform: uppercase; }
 
@@ -954,7 +962,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 /* ---- Transcript -------------------------------------------------------------------------- */
 
-.transcript { max-width: var(--measure); margin: 0 auto; padding: 28px 24px 24px; }
+.transcript { max-width: var(--measure); margin: 0 auto; padding: 28px 24px 40px; }
 
 .turn { margin: 0 0 26px; }
 
@@ -1489,33 +1497,26 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 /* ---- The Mila bar and the conversation risen over the pane (5.1) -------------------------- */
 
-/* The pane fades out under the bar, so the bar never sits on a card. */
-.dock-fade {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 15;
-  height: calc(var(--dock-height, 80px) + 56px);
-  background: linear-gradient(to bottom, color-mix(in srgb, var(--ground) 0%, transparent), var(--ground) 45%);
-  pointer-events: none;
-}
-
-.app.risen .dock-fade { height: 110px; }
-
+/* The bar has its own strip below the pane, so nothing the pane shows is ever under it, and it is as wide as the
+   column above it: a place's, or a chat's narrower one (Todd's walk 20, 2026-11-30). */
 .dock {
-  position: absolute;
-  left: 50%;
-  bottom: 14px;
+  position: relative;
   z-index: 16;
+  flex: none;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  width: min(760px, calc(100% - 48px));
-  transform: translateX(-50%);
+  width: min(912px, calc(100% - 48px));
+  margin: 18px auto 14px;
 }
 
+
+/* The conversation rises over the pane from the top of the bar's strip, while the person talks (5.1). */
 .conversation {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
   display: none;
   flex-direction: column;
   max-height: min(50vh, 520px);
@@ -1806,39 +1807,67 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .link-note { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
 
-/* The Made drawer (AssistantInterface.md 4.9): over the pane from the right, the full height of the window, beside a
-   right site and not over it (AssistantProjects.md 5). */
-.made-drawer {
-  box-sizing: border-box;
-  width: min(520px, 100vw - var(--right-site-width, 0px));
-  max-width: 100vw;
-  height: 100vh;
-  max-height: 100vh;
-  margin: 0 var(--right-site-width, 0px) 0 auto;
-  padding: 18px 22px 24px;
-  border: 0;
-  border-left: 1px solid var(--rule);
-  background: var(--surface);
-  color: var(--fg);
-  box-shadow: var(--shadow);
-  overflow-y: auto;
+/* A file over the place, in the main view (Todd's walk 24, 2026-11-30): its head, then its contents as wide as a place's
+   column, so the bar below lines up with it. Where it came from is the Properties view's. */
+.file-scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
+
+.app:not([data-mode="file"]) .file-scroll { display: none; }
+
+.app[data-mode="file"] .pane-scroll, .app[data-mode="file"] .main > .transcript-scroll { display: none; }
+
+.file-view { max-width: 960px; margin: 0 auto; padding: 24px 24px 40px; }
+
+.file-head { display: flex; align-items: flex-start; gap: 12px; }
+
+.file-head-words { flex: 1; min-width: 0; }
+
+.file-title { margin: 4px 0 0; font-size: 26px; font-weight: 680; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
+
+.file-path { margin-top: 6px; color: var(--faint-text); font: 12px var(--mono); overflow-wrap: anywhere; }
+
+.file-contents {
+  margin: 18px 0 0;
+  border: 1px solid var(--rule);
+  border-radius: 10px;
+  background: var(--faint);
+  overflow-x: auto;
 }
 
-.made-drawer[open] { animation: made-in .18s ease-out; }
+.file-contents.empty { padding: 14px 16px; color: var(--faint-text); font-size: 13px; }
 
-.made-drawer::backdrop { background: var(--scrim); }
+.file-markdown { padding: 16px 22px; font-size: 14.5px; line-height: 1.55; }
 
-@keyframes made-in { from { transform: translateX(24px); opacity: .6; } to { transform: none; opacity: 1; } }
+/* A code file's lines, each with its number in a gutter that does not copy with the text. */
+.file-code { counter-reset: line; padding: 10px 0; font: 13px/1.55 var(--mono); }
 
-@media (prefers-reduced-motion: reduce) { .made-drawer[open] { animation: none; } }
+.file-line { counter-increment: line; padding: 0 16px 0 calc(var(--gutter) + 34px); text-indent: calc(-1 * (var(--gutter) + 18px)); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; }
 
-.made-head { display: flex; align-items: flex-start; gap: 12px; }
+.file-line::before {
+  content: counter(line);
+  display: inline-block;
+  width: var(--gutter);
+  margin-right: 18px;
+  color: var(--faint-text);
+  text-align: right;
+  text-indent: 0;
+  user-select: none;
+}
 
-.made-head-words { flex: 1; min-width: 0; }
+/* The Properties view on the right, while a file is open. */
+.properties { background: var(--surface); }
 
-.made-title { margin: 2px 0 0; font-size: 18px; font-weight: 650; overflow-wrap: anywhere; }
+.properties-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 16px; scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
 
-.made-path { margin-top: 4px; color: var(--faint-text); font: 12px var(--mono); overflow-wrap: anywhere; }
+.properties-body .made-heading:first-child { margin-top: 8px; }
+
+/* The panel is narrow, so each fact's name sits above its value. */
+.properties-body .made-facts { display: flex; flex-direction: column; gap: 10px; }
+
+.properties-body .made-fact dt { font-size: 12px; }
+
+.properties-body .made-fact dd { margin-top: 2px; }
+
+.properties-body { overflow-x: hidden; }
 
 .made-disk {
   margin: 14px 0 0;
@@ -1850,20 +1879,6 @@ body.resizing-split { cursor: row-resize; user-select: none; }
   font-size: 13px;
 }
 
-.made-contents {
-  max-height: 46vh;
-  margin: 16px 0 0;
-  padding: 12px 14px;
-  border: 1px solid var(--rule);
-  border-radius: 10px;
-  background: var(--faint);
-  overflow: auto;
-  font-size: 14px;
-}
-
-.made-contents.empty { color: var(--faint-text); font-size: 13px; }
-
-.made-text { margin: 0; font: 12.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .made-heading { margin: 20px 0 8px; color: var(--faint-text); font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
 
@@ -1938,12 +1953,6 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .state-dot.waiting { background: var(--attention); }
 
 .state-dot.active { background: var(--accent-2); }
-
-.side-project .state-dot { margin: 0 5px 0 4px; }
-
-.side-title .side-count { margin-left: 6px; letter-spacing: 0; }
-
-.side-new { color: var(--muted); }
 
 .project-row { align-items: center; }
 
@@ -2312,7 +2321,7 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
     transition: transform .22s ease-out;
   }
 
-  .site-left { left: 0; transform: translateX(-105%); }
+  .site-left { left: 52px; transform: translateX(calc(-100% - 60px)); }
 
   .site-right { right: 0; transform: translateX(105%); }
 
@@ -2332,7 +2341,7 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 
   .chat-head { width: calc(100% - 40px); }
 
-  .dock { width: calc(100% - 32px); }
+  .dock, .app[data-mode="chat"] .dock { width: calc(100% - 40px); }
 
   .conversation { max-height: 70vh; }
 }

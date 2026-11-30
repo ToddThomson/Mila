@@ -414,11 +414,6 @@ namespace Mila::Assistant
 
         useChat( {} );
 
-        if ( !settings_.model.empty() && licenseAccepted() )
-        {
-            openRemembered();
-        }
-
         const std::string current_version = Mila::getAPIVersion().toString();
 
         // A person who went through the panes and stopped before the interview ended returns to its chat once Mila is
@@ -668,12 +663,33 @@ namespace Mila::Assistant
 
         if ( type == "ready" )
         {
+            // The remembered model opens once the page has what it shows first: loaded before, it held the window empty
+            // for the whole load (Todd's walk 26, 2026-11-30: "about a 6 second wait from the app chrome to the Mila
+            // Workspace showing"). The first state already says it is loading, so the page never asks for a model it
+            // is about to have. A page loaded again sends `ready` again, and the model is not opened twice.
+            const bool opening = !ready_answered_ && !settings_.model.empty() && licenseAccepted() && !model_.resident()
+                && !onboarding_working_.load();
+
+            ready_answered_ = true;
+
+            if ( opening )
+            {
+                loading_ = settings_.model;
+            }
+
             sendLicense();
             sendState();
             sendProjects();
             sendConversations();
             sendActivity( {} );
             sendModels( false );
+
+            if ( opening )
+            {
+                openRemembered();
+                loading_.clear();
+                sendState();
+            }
         }
         else if ( type == "license.accept" )
         {

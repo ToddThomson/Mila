@@ -180,7 +180,7 @@ export function reduce( state, message )
                 askingForProject: false };
 
         case 'conversation.open':
-            return { ...state, place: 'chat', barOwned: false, risen: false, barWentTo: null, askingForProject: false };
+            return { ...state, place: 'chat', barOwned: false, risen: false, barWentTo: null, askingForProject: false, creation: null };
 
         // The page's alone, never sent: the sidebar's *New project* asked Mila for one, in the new chat it began.
         case 'project.ask':
@@ -203,7 +203,7 @@ export function reduce( state, message )
         case 'project.file_action':
             return state.tree === null ? state : { ...state, tree: { ...state.tree, done: null } };
 
-        // The page's alone: the drawer closed.
+        // The page's alone: the file over the place closed.
         case 'creation.close':
             return { ...state, creation: null };
 
@@ -212,11 +212,17 @@ export function reduce( state, message )
             return { ...state, wentToChat: null };
 
         // The page's alone, never sent: where the person goes, and the conversation risen or lowered over it.
+        // Going somewhere leaves a file open over the place (Todd's walk 24, 2026-11-30).
         case 'place.open':
         {
             const opened = reducePlaceOpen( state, message );
 
-            return opened.askingForProject ? { ...opened, askingForProject: false } : opened;
+            if ( opened === state )
+                return state;
+
+            const left = opened.creation === null ? opened : { ...opened, creation: null };
+
+            return left.askingForProject ? { ...left, askingForProject: false } : left;
         }
 
         case 'conversation.raise':
@@ -1063,7 +1069,13 @@ export function setupPane( state )
     {
         const step = currentStep( state );
 
-        return step === 'finished' ? 'getting-ready' : step;
+        // The full Getting Mila Ready pane is for a person who reaches the end before Mila is ready. With the model
+        // already loaded, the pane they finished on stays until the interview's chat opens, a moment later, rather than
+        // the other flashing between (Todd's walk, 2026-11-30: "the last onboarding screen just flashes").
+        if ( step === 'finished' )
+            return state.setupStep === 'finished' && state.session.model !== null ? 'capabilities' : 'getting-ready';
+
+        return step;
     }
 
     if ( !state.license.accepted )
@@ -1240,7 +1252,6 @@ function compareUpdatedDescending( left, right )
 // ---- The workspace (AssistantInterface.md 4) ----------------------------------------------------
 
 const overviewChats = 5;
-const sidebarChats = 4;
 const searchLimit = 12;
 
 // The endings of a reply the person has to act on; a stop, a call or their own stop is not one.
@@ -1449,18 +1460,6 @@ export function workspaceOverview( state )
     };
 }
 
-/** The sidebar's recent chats (4.1): those in no project, since a project's chats are under it. */
-export function recentChats( state )
-{
-    return chatsNewestFirst( state ).filter( ( item ) => !inProject( item ) ).slice( 0, sidebarChats );
-}
-
-/** How many chats in no project the sidebar leaves out, for its *Show all*. */
-export function moreRecentChats( state )
-{
-    return Math.max( 0, state.conversations.filter( ( item ) => !inProject( item ) ).length - sidebarChats );
-}
-
 /** The project the person is in: the one shown, or the open chat's (4.1). */
 export function projectHere( state )
 {
@@ -1473,44 +1472,6 @@ export function projectHere( state )
     const project = projectOfChat( state, currentChat( state ) ) ?? openChatProject( state );
 
     return project === null ? null : project.id;
-}
-
-/**
- * The sidebar's projects as a tree (4.1): the five most recently active, the one the person is in among them; each
- * open or closed, with its five most recent chats and how many more it holds. `opened` and `closed` are the ids the
- * person opened and closed; the project of the open chat opens unless they closed it.
- */
-export function sidebarTree( state, opened, closed )
-{
-    const summaries = projectSummaries( state );
-    const here = projectHere( state );
-    const shown = summaries.slice( 0, sidebarProjects );
-
-    if ( here !== null && !shown.some( ( summary ) => summary.project.id === here ) )
-    {
-        const held = summaries.find( ( summary ) => summary.project.id === here );
-
-        if ( held !== undefined )
-            shown.splice( shown.length === sidebarProjects ? sidebarProjects - 1 : shown.length, 1, held );
-    }
-
-    const inChat = state.place === 'chat' ? here : null;
-
-    return {
-        projects: shown.map( ( summary ) =>
-        {
-            const id = summary.project.id;
-
-            return {
-                summary,
-                here: id === here,
-                open: opened.has( id ) || ( id === inChat && !closed.has( id ) ),
-                chats: summary.chats.slice( 0, sidebarProjectChats ),
-                more: Math.max( 0, summary.chats.length - sidebarProjectChats )
-            };
-        } ),
-        more: Math.max( 0, summaries.length - shown.length )
-    };
 }
 
 /**
@@ -1535,8 +1496,6 @@ export function projectFiles( state, projectId )
 // ---- Projects (AssistantInterface.md 4.4, 4.5) --------------------------------------------------
 
 const overviewProjects = 3;
-const sidebarProjects = 5;
-const sidebarProjectChats = 5;
 const pulseDays = 14;
 
 function inProject( item )
@@ -1661,12 +1620,6 @@ export function projectSummaries( state, now = new Date() )
     } );
 
     return summaries.sort( ( left, right ) => ( left.updated < right.updated ? 1 : left.updated > right.updated ? -1 : 0 ) );
-}
-
-/** The sidebar's projects (4.1): the five most recently changed. */
-export function recentProjects( state )
-{
-    return projectSummaries( state ).slice( 0, sidebarProjects );
 }
 
 export const projectFilters = [ 'all', 'waiting', 'active', 'quiet' ];
@@ -2043,7 +1996,7 @@ export function pathInRoot( root, written )
 
 /**
  * The files Mila wrote under the explorer's root, by their relative path in lower case: each the chat that wrote it last
- * and the path as written, which opens its Made drawer (AssistantProjects.md 4.1).
+ * and the path as written, which opens it in the main view (AssistantProjects.md 4.1).
  */
 export function milaFilesInRoot( state, root )
 {

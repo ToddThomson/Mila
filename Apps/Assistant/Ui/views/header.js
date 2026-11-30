@@ -6,10 +6,11 @@ import { element, button, iconButton, setIcon, clear } from '../dom.js';
 import { currentChat, currentProject, projectOfChat, openChatProject, appStatus } from '../state.js';
 import { contextShare, contextDetails, thinkingFact, namedTitle } from '../format.js';
 import { siteViews } from './dock-layout.js';
+import { madeTitle } from './made.js';
 
-const viewWords = { sidebar: 'the sidebar', explorer: 'the files' };
+const viewWords = { explorer: 'the project', properties: 'its properties' };
 
-/** What a site's button shows: *Show the sidebar*, *Show the files*, or both. */
+/** What a site's button shows: *Show the sidebar*, *Show the project*, or both. */
 function siteLabel( layout, site )
 {
     return 'Show ' + siteViews( layout, site ).map( ( view ) => viewWords[ view ] ).join( ' and ' );
@@ -27,7 +28,7 @@ const ringMarkup = '<svg viewBox="0 0 20 20" aria-hidden="true">'
 export function createHeaderView( root, actions )
 {
     const toggle = iconButton( 'quiet-icon sidebar-toggle', 'menu', 'Show the sidebar', 'toggle-left' );
-    const toggleRight = iconButton( 'quiet-icon site-toggle-right', 'tree', 'Show the files', 'toggle-right' );
+    const toggleRight = iconButton( 'quiet-icon site-toggle-right', 'tree', 'Show the project', 'toggle-right' );
     const crumbs = element( 'nav', 'crumbs' );
     const status = element( 'div', 'bar-status' );
     const local = { open: false };
@@ -63,6 +64,9 @@ export function createHeaderView( root, actions )
 
         if ( action === 'manage-models' )
             actions.openSettings( 'models' );
+
+        if ( action === 'close-file' )
+            actions.closeFile();
 
         if ( action === 'open-place' && target.dataset.project )
             actions.openProject( target.dataset.project );
@@ -100,6 +104,10 @@ export function createHeaderView( root, actions )
 
     function step( place, label )
     {
+        // The place under an open file is a step back to it.
+        if ( place === 'close-file' )
+            return button( 'crumb', label, 'close-file' );
+
         const made = button( 'crumb', label, 'open-place' );
 
         // A project's step names the project: `project:<id>`.
@@ -116,6 +124,18 @@ export function createHeaderView( root, actions )
      * or for a chat in a project *Workspace / Calculator app / its title* (4.2).
      */
     function path( state )
+    {
+        const steps = placePath( state );
+
+        if ( state.creation === null )
+            return steps;
+
+        const last = steps.length - 1;
+
+        return [ ...steps.slice( 0, last ), [ 'close-file', steps[ last ][ 1 ] ], [ null, madeTitle( state.creation ) ] ];
+    }
+
+    function placePath( state )
     {
         if ( state.place === 'workspace' )
             return [ [ null, 'Workspace' ] ];

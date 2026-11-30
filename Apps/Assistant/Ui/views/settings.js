@@ -55,6 +55,8 @@ export function createSettingsView( root, actions )
         {
             actions.send( message );
         },
+        startView: () => actions.startView(),
+        setStartView: ( value ) => actions.setStartView( value ),
         changeLocal( change )
         {
             Object.assign( local, change );

@@ -82,8 +82,8 @@ The page's menu behaves as the system's does on Windows, so a person who knows o
 - **File:** New Chat `Ctrl+N`; New Project... (Mila is asked for one, as the sidebar's *New project* does); Settings...
   `Ctrl+,`; Exit `Alt+F4`.
 - **Edit:** Undo `Ctrl+Z`; Redo `Ctrl+Y`; Cut, Copy, Paste, Select All; Search... `Ctrl+K`.
-- **View:** Sidebar `Ctrl+B` and Files `Ctrl+Shift+E`, each checked while it shows, Files unavailable outside a
-  project; Zoom In `Ctrl+=`, Zoom Out `Ctrl+-`, Actual Size `Ctrl+0`; Full Screen `F11`. The zoom and full screen keys
+- **View:** Sidebar `Ctrl+B` and Project `Ctrl+Shift+E` (named Files until 2026-11-30), each checked while it shows,
+  Project unavailable outside a project; Zoom In `Ctrl+=`, Zoom Out `Ctrl+-`, Actual Size `Ctrl+0`; Full Screen `F11`. The zoom and full screen keys
   are new to a packaged window, which had no menu to carry them; the page reads them where it draws the menu.
 - **Help:** About Mila Assistant; Mila's License.
 - **On macOS** (phase 2): the application menu (About, Settings, Services, Hide, Quit) and Window, as the platform has.
@@ -103,7 +103,11 @@ discussed with the explorer replacing the sidebar's *Projects*.
   px, holds the four menus.
 - **macOS:** nothing in the window changes; the menus appear in the menu bar once the setup is done.
 - **The sidebar's head** (Workspace, Projects, Chats, Activity, Search, Settings) and its foot (the person, About)
-  stay where they are in this round.
+  stay where they are in this round. *Revised 2026-11-30 (Todd's walk 20):* *New project* and *Settings* left the
+  sidebar for File's *New Project...* and *Settings...* (`AssistantInterface.md` 4.1), and View's *Files* is named
+  *Project*, as the explorer's head now is. **On macOS and Linux, where the menu is not built,** Settings is reached by
+  Command+, or Ctrl+, and a project made from *All projects* or by asking Mila, with no button in the sidebar for
+  either, until phases 2 and 3 give those platforms the menu.
 
 ## 7. How it is tested
 

@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { menuDefinition, accessKey } from '../menu.js';
 
-const workspace = { setup: false, sidebar: true, files: false, filesHere: false };
+const recent = { projects: [ { id: 'p-hello', name: 'Hello World' } ], chats: [ { id: 'c-a', name: 'Greetings' }, { id: 'c-b', name: 'Tom & Jerry' } ] };
+const workspace = { setup: false, files: false, filesHere: false, recent };
 
 function itemOf( menus, id )
 {
@@ -42,26 +43,21 @@ test( 'within a menu no two items share an access key, so a letter chooses one i
     }
 } );
 
-test( 'while the setup shows, only File holding Exit, and Edit', () =>
+test( 'while the setup shows, there is no menu', () =>
 {
-    const menus = menuDefinition( { ...workspace, setup: true } );
-
-    assert.deepEqual( menus.map( ( menu ) => menu.id ), [ 'file', 'edit' ] );
-    assert.deepEqual( menus[ 0 ].items.map( ( entry ) => entry.id ), [ 'exit' ] );
-    assert.equal( itemOf( menus, 'search' ), undefined, 'Search is the workspace\'s, not the setup\'s' );
+    assert.deepEqual( menuDefinition( { ...workspace, setup: true } ), [] );
 } );
 
-test( 'View checks the views that show, and Files is unavailable outside a project', () =>
+test( 'View checks the project\'s panel while it shows, and it is unavailable outside a project', () =>
 {
     const outside = menuDefinition( workspace );
 
-    assert.equal( itemOf( outside, 'sidebar' ).checked, true );
+    assert.equal( itemOf( outside, 'sidebar' ), undefined, 'the Navigator replaced the sidebar' );
     assert.equal( itemOf( outside, 'files' ).checked, false );
     assert.equal( itemOf( outside, 'files' ).enabled, false );
 
-    const inProject = menuDefinition( { ...workspace, sidebar: false, files: true, filesHere: true } );
+    const inProject = menuDefinition( { ...workspace, files: true, filesHere: true } );
 
-    assert.equal( itemOf( inProject, 'sidebar' ).checked, false );
     assert.equal( itemOf( inProject, 'files' ).checked, true );
     assert.equal( itemOf( inProject, 'files' ).enabled, true );
     assert.equal( itemOf( inProject, 'new-chat' ).checked, null, 'a command is not a check box' );
@@ -74,9 +70,22 @@ test( 'each item shows the key that already does it', () =>
     assert.equal( itemOf( menus, 'new-chat' ).key, 'Ctrl+N' );
     assert.equal( itemOf( menus, 'settings' ).key, 'Ctrl+,' );
     assert.equal( itemOf( menus, 'search' ).key, 'Ctrl+K' );
-    assert.equal( itemOf( menus, 'sidebar' ).key, 'Ctrl+B' );
     assert.equal( itemOf( menus, 'files' ).key, 'Ctrl+Shift+E' );
     assert.equal( itemOf( menus, 'new-project' ).key, null, 'no key is made up for one that has none' );
+} );
+
+test( 'File lists the recent projects, then the recent chats, each numbered, a name\'s own ampersand kept', () =>
+{
+    const file = menuDefinition( workspace )[ 0 ].items.filter( ( entry ) => !entry.separator );
+    const listed = file.filter( ( entry ) => entry.id.startsWith( 'recent-' ) );
+
+    assert.deepEqual( listed.map( ( entry ) => entry.id ), [ 'recent-project:p-hello', 'recent-chat:c-a', 'recent-chat:c-b' ] );
+    assert.deepEqual( listed.map( ( entry ) => accessKey( entry.label ) ),
+        [ { text: '1 Hello World', key: '1', at: 0 }, { text: '2 Greetings', key: '2', at: 0 }, { text: '3 Tom & Jerry', key: '3', at: 0 } ] );
+
+    const none = menuDefinition( { ...workspace, recent: { projects: [], chats: [] } } )[ 0 ].items;
+
+    assert.equal( none.some( ( entry ) => entry.id?.startsWith( 'recent-' ) ), false );
 } );
 
 test( 'an access key is the letter after the ampersand, and a label without one has none', () =>

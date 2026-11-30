@@ -1,10 +1,11 @@
-// The window's two dock sites (AssistantProjects.md 5): views move between them, each site's width stays within the
-// bounds of the views in it, and the layout is kept in the window's own storage, the defaults when it cannot be read.
+// The window's dock sites (AssistantProjects.md 5), since the Navigator (Todd's walk 22, 2026-11-30): the explorer is
+// the one view, starting on the left beside the strip; a site's width stays within its bounds, and the layout is kept in
+// the window's own storage, the defaults when it cannot be read.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultDockLayout, readDockLayout, keepDockLayout, moveView, siteViews, clampSiteWidth, clampSplit, siteWidest,
-    withoutView } from '../views/dock-layout.js';
+import { defaultDockLayout, readDockLayout, keepDockLayout, moveView, siteViews, clampSiteWidth, clampSplit, withoutView }
+    from '../views/dock-layout.js';
 
 function memoryStorage()
 {
@@ -21,12 +22,12 @@ const refusing = {
     setItem: () => { throw new Error( 'refused' ); }
 };
 
-test( 'the sidebar starts on the left and the explorer on the right', () =>
+test( 'the explorer starts on the left, beside the Navigator, and Properties on the right', () =>
 {
     const layout = defaultDockLayout();
 
-    assert.deepEqual( siteViews( layout, 'left' ), [ 'sidebar' ] );
-    assert.deepEqual( siteViews( layout, 'right' ), [ 'explorer' ] );
+    assert.deepEqual( siteViews( layout, 'left' ), [ 'explorer' ] );
+    assert.deepEqual( siteViews( layout, 'right' ), [ 'properties' ] );
 } );
 
 test( 'outside a project the explorer is in no site, its site takes no room, and the person\'s layout keeps its place', () =>
@@ -34,45 +35,34 @@ test( 'outside a project the explorer is in no site, its site takes no room, and
     const layout = defaultDockLayout();
     const shown = withoutView( layout, 'explorer' );
 
-    assert.deepEqual( siteViews( shown, 'right' ), [], 'the right site is empty, so hidden' );
-    assert.deepEqual( siteViews( shown, 'left' ), [ 'sidebar' ] );
-    assert.equal( layout.views.explorer, 'right', 'where the person put it is unchanged' );
-
-    const stacked = withoutView( moveView( layout, 'explorer', 'left' ), 'explorer' );
-
-    assert.deepEqual( siteViews( stacked, 'left' ), [ 'sidebar' ], 'stacked with the sidebar, the sidebar has the site alone' );
+    assert.deepEqual( siteViews( shown, 'left' ), [], 'the left site is empty, so hidden' );
+    assert.equal( layout.views.explorer, 'left', 'where it was is unchanged' );
 } );
 
-test( 'a site is as wide as its widest view allows: 400 for the sidebar, 600 with the explorer', () =>
+test( 'a site is as wide as the explorer allows', () =>
 {
     const layout = defaultDockLayout();
 
     assert.equal( clampSiteWidth( layout, 'left', 120 ), 200 );
-    assert.equal( clampSiteWidth( layout, 'left', 900 ), 400 );
-    assert.equal( clampSiteWidth( layout, 'right', 900 ), 600 );
-    assert.equal( clampSiteWidth( layout, 'right', 312.6 ), 313 );
-    assert.equal( clampSiteWidth( layout, 'left', Number.NaN ), 256 );
+    assert.equal( clampSiteWidth( layout, 'left', 900 ), 600 );
+    assert.equal( clampSiteWidth( layout, 'left', 312.6 ), 313 );
+    assert.equal( clampSiteWidth( layout, 'left', Number.NaN ), 280 );
 } );
 
-test( 'a view moved stacks with the other, the site it left is empty, and widths stay in bounds', () =>
+test( 'a view moved into an empty site starts it at its usual width, unfolded, and stacks in a site that has one', () =>
 {
-    let layout = defaultDockLayout();
-    layout.sites.right.width = 560;
+    let layout = moveView( defaultDockLayout(), 'properties', 'left' );
 
-    layout = moveView( layout, 'explorer', 'left' );
-
-    assert.deepEqual( siteViews( layout, 'left' ), [ 'sidebar', 'explorer' ] );
+    assert.deepEqual( siteViews( layout, 'left' ), [ 'explorer', 'properties' ] );
     assert.deepEqual( siteViews( layout, 'right' ), [] );
-    assert.equal( siteWidest( layout, 'left' ), 600 );
 
-    // The sidebar alone in the right site may be no wider than the sidebar.
-    layout = moveView( layout, 'sidebar', 'right' );
+    layout = moveView( layout, 'explorer', 'right' );
 
-    assert.deepEqual( siteViews( layout, 'right' ), [ 'sidebar' ] );
-    assert.equal( layout.sites.right.width, 256, 'a view moved into an empty site starts at its usual width' );
+    assert.deepEqual( siteViews( layout, 'right' ), [ 'explorer' ] );
+    assert.equal( layout.sites.right.width, 280 );
     assert.equal( layout.sites.right.folded, false );
-    assert.equal( moveView( layout, 'sidebar', 'right' ), layout, 'a view already there is not moved' );
-    assert.equal( moveView( layout, 'nothing', 'left' ), layout );
+    assert.equal( moveView( layout, 'explorer', 'right' ), layout, 'a view already there is not moved' );
+    assert.equal( moveView( layout, 'sidebar', 'left' ), layout, 'the sidebar is no longer a view' );
 } );
 
 test( 'the boundary between two stacked views keeps each at least a fifth', () =>
@@ -86,38 +76,33 @@ test( 'the boundary between two stacked views keeps each at least a fifth', () =
 test( 'the layout comes back as it was kept', () =>
 {
     const storage = memoryStorage();
-    let layout = moveView( defaultDockLayout(), 'explorer', 'left' );
+    const layout = defaultDockLayout();
 
     layout.sites.left = { width: 420, folded: true };
-    layout.split.left = 0.3;
     keepDockLayout( storage, layout );
 
     assert.deepEqual( readDockLayout( storage ), layout );
 } );
 
-test( 'the sidebar width and fold kept before the sites are the left site\'s', () =>
+test( 'a layout kept before the Navigator is not read, so the explorer starts beside it', () =>
 {
     const storage = memoryStorage();
+    storage.setItem( 'mila.dock', JSON.stringify( { views: { sidebar: 'left', explorer: 'right' } } ) );
     storage.setItem( 'mila.sidebar.width', '9000' );
-    storage.setItem( 'mila.sidebar.folded', 'true' );
 
-    const layout = readDockLayout( storage );
-
-    assert.equal( layout.sites.left.width, 400 );
-    assert.equal( layout.sites.left.folded, true );
-    assert.deepEqual( siteViews( layout, 'right' ), [ 'explorer' ] );
+    assert.deepEqual( readDockLayout( storage ), defaultDockLayout() );
 } );
 
 test( 'a layout that cannot be read is the default, and keeping throws nothing', () =>
 {
     const storage = memoryStorage();
-    storage.setItem( 'mila.dock', '{ not json' );
+    storage.setItem( 'mila.navigator.dock', '{ not json' );
 
     assert.deepEqual( readDockLayout( storage ), defaultDockLayout() );
     assert.deepEqual( readDockLayout( refusing ), defaultDockLayout() );
     assert.deepEqual( readDockLayout( null ), defaultDockLayout() );
 
-    storage.setItem( 'mila.dock', JSON.stringify( { views: { sidebar: 'middle' }, sites: { right: { width: 'wide' } } } ) );
+    storage.setItem( 'mila.navigator.dock', JSON.stringify( { views: { explorer: 'middle' }, sites: { left: { width: 'wide' } } } ) );
 
     assert.deepEqual( readDockLayout( storage ), defaultDockLayout() );
     assert.doesNotThrow( () => keepDockLayout( refusing, defaultDockLayout() ) );

@@ -170,20 +170,20 @@ export function createSitesView( sites, views, actions )
             if ( current.length !== wanted.length || current.some( ( child, index ) => child !== wanted[ index ] ) )
                 holder.replaceChildren( ...wanted );
 
-            holder.hidden = placed.length === 0;
+            // Folded, a site goes: the Navigator beside it is the rail that opens it again.
+            holder.hidden = placed.length === 0 || folded;
             holder.classList.toggle( 'folded', folded );
             holder.classList.toggle( 'stacked', placed.length > 1 );
             holder.style.setProperty( '--site-width', layout.sites[ site ].width + 'px' );
             holder.dataset.views = placed.join( ' ' );
 
-            if ( placed.length > 1 )
+            for ( const view of placed )
+                views[ view ].style.flex = '';
+
+            if ( placed.length > 1 && !folded )
             {
-                views[ placed[ 0 ] ].style.flexGrow = String( layout.split[ site ] );
-                views[ placed[ 1 ] ].style.flexGrow = String( 1 - layout.split[ site ] );
-            }
-            else if ( placed.length === 1 )
-            {
-                views[ placed[ 0 ] ].style.flexGrow = '';
+                views[ placed[ 0 ] ].style.flex = layout.split[ site ] + ' 1 0';
+                views[ placed[ 1 ] ].style.flex = ( 1 - layout.split[ site ] ) + ' 1 0';
             }
 
             handles[ site ].setAttribute( 'aria-valuemax', String( siteWidest( layout, site ) ) );

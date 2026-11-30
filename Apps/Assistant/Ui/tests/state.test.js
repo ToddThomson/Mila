@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, summarizeTurn, appStatus, emptyScreen, isAskingForModel, isStarting, isWelcoming, firstRunStep,
-    suggestedModel, setupPane, workspaceOverview, recentChats, matchingChats, searchResults, activityDays, barMode,
+    suggestedModel, setupPane, workspaceOverview, matchingChats, searchResults, activityDays, barMode,
     isRisen, installUnderWay } from '../state.js';
 import { statsLine, thoughtLabel, contextShare, contextDetails, thinkingFact, finishNotice, folderName, planProgress, barPrompt,
     modelAbilities, fitLine, modelTitle, namedTitle, whenLabel, attentionLine, progressLine, plainLine, activityText, dayLabel,
@@ -270,7 +270,6 @@ function theOverviewCountsTheChatsAndSaysWhatIsWaiting()
     assert.equal( attentionLine( overview.waiting[ 1 ] ), 'The last reply was cut short' );
     assert.equal( progressLine( workspaceItems[ 4 ].progress ), 'Finished, 2 steps' );
     assert.deepEqual( overview.chats.map( ( item ) => item.id ), [ 'plan', 'cut', 'question', 'build', 'finished' ] );
-    assert.deepEqual( recentChats( workspace( [] ) ).map( ( item ) => item.id ), [ 'plan', 'cut', 'question', 'build' ] );
 }
 
 test( 'the overview counts the chats and says what is waiting', theOverviewCountsTheChatsAndSaysWhatIsWaiting );

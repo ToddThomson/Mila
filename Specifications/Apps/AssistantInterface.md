@@ -261,21 +261,21 @@ developer can build the same thing; the store and any connector in the app (ques
 ```
 +------------------------+-------------------------------------------------------------+
 | (/) Search       Cmd K | [::] Workspace / Projects / Calculator app (example)    (o) |
-|                        +-------------------------------------------------------------+
-|------------------------|                                                             |
-| [::] Workspace         |   the workspace overview, all projects, a project,          |
-| [ ] Projects         5 |   all chats, a chat, or activity                            |
-| ( ) Chats           13 |                                                             |
+|------------------------+-------------------------------------------------------------+
+| [::] Workspace         |                                                             |
+| [ ] Projects         5 |   the workspace overview, all projects, a project,          |
+| ( ) Chats           13 |   all chats, a chat, or activity                            |
 | /\/ Activity           |                                                             |
-| PROJECTS             5 |                                                             |
-|  * Calculator app      |                                                             |
-|  * Local LLMs on 16 GB |          +-------------------------------------------+      |
-|  + New project         |          | the conversation, risen while you talk    |      |
-| RECENT CHATS           |          +-------------------------------------------+      |
-|  o Why does a KV cache |          | [M] Ask Mila: open a project, ...      (^) |      |
-| Settings        Ctrl , |          +-------------------------------------------+      |
+|------------------------|   +-----------------------------------------------------+   |
+| Project        ...  [] |   | the conversation, risen while you talk              |   |
+| v Calculator app       |   +-----------------------------------------------------+   |
+|   . main.cpp           +-------------------------------------------------------------+
+| v Chats              2 |   | [M] Ask Mila: open a project, ...                (^) |   |
 +------------------------+-------------------------------------------------------------+
 ```
+
+*Redrawn 2026-11-30 (Todd's walk 20):* the sidebar is Search and the four places; in a project the Project Explorer
+sits beneath it; the bar has its own strip at the foot of the pane, as wide as the column above it.
 
 One pane beside a sidebar. The pane is never split; the conversation with Mila rises over its lower part only while
 the person talks (section 5). *Built 2026-11-29 (`AssistantProjects.md` 5):* the sidebar is a view in the left of two
@@ -286,16 +286,38 @@ still never split.
 bar, its top border; on macOS the system's standard menu bar. Linux is to have the same menu, its mechanism named in
 the design (proposed: as Windows', in the window's title bar), since no platform is left short. *Designed in
 `AssistantMenu.md`*: File, Edit, View and Help, built on Windows 2026-11-29, macOS and Linux not yet; it leaves the sidebar's head as it is until the explorer
-replacing the sidebar's *Projects*, and how a person moves between projects, chats and activity, are discussed. Before it, a packaged window on Windows and Linux had no menu bar, and a
+replacing the sidebar's *Projects*, and how a person moves between projects, chats and activity, are discussed (done
+2026-11-30, 4.1). Before it, a packaged window on Windows and Linux had no menu bar, and a
 packaged Mac's is the application and Edit menus only (`AssistantOnboarding.md` question 19).
 
 ### 4.1 Sidebar
 
-Always the same places, with where the person is marked among them.
+Always the same places, with where the person is marked among them, and nothing else (Todd, 2026-11-30, walk 20: "I
+don't like clutter at all ... A busy UI without clear need needs to be simplified").
+
+**Revised 2026-11-30 (walk 20).** The sidebar is *Search* and the four places. Gone from it: the *Projects* tree, which
+named the project a third time beside the *Projects* place and the Project Explorer and listed a project's chats as
+the explorer does; *New project*, which is File > New Project... (`AssistantMenu.md` 5) and *New project* on *All
+projects*; *Recent chats*, since recent projects and chats belong in a recent list, not on screen all the time (Todd:
+"Recent projects and chats can be started directly from a left button click on the Mila Assistant launch icon. They
+can also be shown in Files->recent lists", proposed below); and *Settings* at the foot, which is File > Settings...
+and Ctrl+, (Command+, on a Mac), and which ended halfway down the window once the explorer was stacked beneath the
+sidebar. *Projects* is marked while the person is in a project or one of its chats, *Chats* while in a chat in none.
+Stacked with the explorer the sidebar takes its own height and the explorer the rest. The bullets below until *No
+person at the foot* are the sidebar as it was, kept for their history; a project's state is still read as they say.
+
+**Proposed, not built: recent projects and chats from the launch icon and the menu.** File > Open Recent, and the
+list the system shows for the app's icon: the taskbar's Jump List on Windows and the Dock's menu on macOS (each opened
+with a right click or a long press; a left click opens or brings forward the window). Linux has no list the desktop
+fills while the app runs (a `.desktop` file's actions are fixed when it is installed), so the shared design must name
+Linux's way before either is built. All of this is from recall, not yet read from the platforms' or Electron's
+documentation, and is checked there before the design.
 
 - **Its width and its fold are the person's** (4.10): the edge is dragged, and the button at its top folds it to a
   rail of icons and opens it again. *Since 2026-11-29 the sidebar is a view in a dock site* (`AssistantProjects.md` 5),
-  and its width and fold are its site's.
+  and its width and fold are its site's. *Since 2026-11-30* its head has no buttons while it is open (Ctrl+B and View >
+  Sidebar fold it), and the folded rail keeps the button that opens it; nor does it have the menu that moved it to the
+  other site.
 - **There is one workspace, so nothing switches it** (question C), and nothing heads the sidebar: *Workspace* among the
   places opens the overview. Until 2026-11-25 a button at the top said *Your Workspace* and *Mila Assistant* beside
   Mila's mark and opened the same overview; Todd: "The LHS Your Workspace is not needed. There is already a Workspace."
@@ -516,7 +538,9 @@ adjustable in size and it cannot be reduced to min size ( icons )"; the rule it 
 not collapse*, was Claude's round-2 draft at +149 with no reason recorded). Its right edge is dragged between 200 and
 400 px, or moved 16 px at a time by the arrow keys once focused, and a double click on the edge returns it to 256 px. A button at its top, and Ctrl+B (Command+B on a Mac),
 folds it to a rail of icons: Search, the four places, *New project* and Settings, each with its name as a tooltip and
-the place shown marked; the lists of projects and recent chats are left out, and the same button opens it again. The
+the place shown marked; the lists of projects and recent chats are left out, and the same button opens it again.
+*Since 2026-11-30 (4.1)* the rail is Search and the four places, and the open sidebar's head has no button: Ctrl+B and
+View > Sidebar fold it, and the rail's button opens it. The
 width and the fold are the page's own settings, kept in the window's storage on each platform, and a narrow window
 ignores both while it is narrow.
 
@@ -547,7 +571,12 @@ the head of a chat with a folder; since 2026-11-25 Settings' *About* opens it in
 **The Mila bar** sits at the foot of every screen, centred in the pane: Mila's mark and one line saying what can be
 asked here (*Ask Mila: open a project, see what changed, or start something new*; in a project *Ask Mila about
 Calculator app, or go anywhere in your workspace*; with no projects *Ask Mila anything, or open one of your chats*). The
-pane fades out beneath it, so it never sits over a card.
+pane fades out beneath it, so it never sits over a card. *Revised 2026-11-30 (Todd's walk 20: "I do not like the fact
+that the Mila input and the area above can overlap. Additionally, the size of the input box is smaller that the max
+horizontal width of the content area above"):* the fade did not keep a card from showing under the bar, so the bar
+has its own strip at the pane's foot and the pane scrolls above it, never under it; and the bar is as wide as the
+column above it, a place's or a chat's narrower one, where it was 760 px against a place's 912 and a chat's 688. The
+conversation still rises over the pane, from the top of the bar's strip, at the bar's width.
 
 **The conversation rises** above the bar when the person sends something, no higher than about half the window, so the
 place Mila takes them stays in view. Its head says what it is about (*Talking about your workspace*, *In Calculator

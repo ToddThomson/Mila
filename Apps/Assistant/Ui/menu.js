@@ -19,18 +19,16 @@ export function menuDefinition( shown )
         item( 'select-all', 'Select &All', 'Ctrl+A' )
     ];
 
+    // No menu while the setup shows: it is one sheet with one way forward (Todd's walk, 2026-11-30: "The top menu should
+    // not render during the onboarding"); the window's own buttons close it.
     if ( shown.setup )
-    {
-        return [
-            menu( 'file', '&File', [ item( 'exit', 'E&xit', 'Alt+F4' ) ] ),
-            menu( 'edit', '&Edit', edit )
-        ];
-    }
+        return [];
 
     return [
         menu( 'file', '&File', [
             item( 'new-chat', '&New Chat', 'Ctrl+N' ),
             item( 'new-project', 'New &Project...' ),
+            ...recentItems( shown.recent ),
             separator(),
             item( 'settings', '&Settings...', 'Ctrl+,' ),
             separator(),
@@ -38,8 +36,7 @@ export function menuDefinition( shown )
         ] ),
         menu( 'edit', '&Edit', [ ...edit, separator(), item( 'search', '&Search...', 'Ctrl+K' ) ] ),
         menu( 'view', '&View', [
-            check( 'sidebar', '&Sidebar', 'Ctrl+B', shown.sidebar ),
-            { ...check( 'files', '&Files', 'Ctrl+Shift+E', shown.files ), enabled: shown.filesHere },
+            { ...check( 'files', '&Project', 'Ctrl+Shift+E', shown.files ), enabled: shown.filesHere },
             separator(),
             item( 'zoom-in', 'Zoom &In', 'Ctrl+=' ),
             item( 'zoom-out', 'Zoom &Out', 'Ctrl+-' ),
@@ -52,6 +49,37 @@ export function menuDefinition( shown )
             item( 'license', 'Mila\'s &License' )
         ] )
     ];
+}
+
+/**
+ * The recent projects, then the recent chats, each numbered as Windows numbers a recent list, its digit its access
+ * key (Todd's walk 22, 2026-11-30: "Recents go into the File->Open Recent"); nothing while there are none.
+ */
+function recentItems( recent )
+{
+    if ( recent === undefined )
+        return [];
+
+    const items = [];
+    let number = 1;
+
+    for ( const [ kind, list ] of [ [ 'project', recent.projects ], [ 'chat', recent.chats ] ] )
+    {
+        if ( list.length === 0 )
+            continue;
+
+        items.push( separator() );
+
+        for ( const entry of list )
+        {
+            const digit = number <= 9 ? '&' + number + ' ' : '';
+
+            items.push( item( 'recent-' + kind + ':' + entry.id, digit + entry.name ) );
+            number = number + 1;
+        }
+    }
+
+    return items;
 }
 
 /** A label without its `&`, and the letter after it, lower case, or null. */

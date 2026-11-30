@@ -602,6 +602,45 @@ const detail = {
     }
 };
 
+const startChoices = [
+    { value: 'workspace', label: 'The Workspace' },
+    { value: 'project', label: 'The last project' }
+];
+
+/** What the window opens on, the window's own (Todd's walk 22, 2026-11-30). */
+const startView = {
+    id: 'start_view',
+    area: 'display',
+    label: 'Opens on',
+    terms: [ 'start', 'open', 'launch', 'workspace', 'project', 'recent' ],
+    needs: null,
+    reads: [],
+    note: () => 'What Mila Assistant shows when it opens.',
+    offered: () => true,
+    build( state, view )
+    {
+        const select = element( 'select', 'start-select' );
+        const chosen = view.startView();
+
+        for ( const choice of startChoices )
+        {
+            const option = element( 'option', null, choice.label );
+            option.value = choice.value;
+            option.selected = choice.value === chosen;
+            select.append( option );
+        }
+
+        select.setAttribute( 'aria-label', 'Opens on' );
+
+        return select;
+    },
+    onChange( target, view )
+    {
+        if ( target.classList.contains( 'start-select' ) )
+            view.setStartView( target.value );
+    }
+};
+
 /**
  * One thing Mila keeps about the person, from the setup or typed here (AssistantOnboarding.md 4.4). Sent when the field
  * is left, as the context is; an empty field forgets it.
@@ -685,6 +724,7 @@ export const settings = [
     searchKey,
     runCommands,
     detail,
+    startView,
     opening( 'reach_view', 'What Mila can reach', [ 'reach', 'folders', 'files', 'internet', 'web', 'access' ], 'Show', 'reach' ),
     opening( 'license_view', 'Mila’s License', [ 'license', 'licence', 'terms', 'conditions' ], 'Read', 'license' ),
     opening( 'about_view', 'About Mila Assistant', [ 'version', 'about', 'licences', 'credits' ], 'Show', 'about' )

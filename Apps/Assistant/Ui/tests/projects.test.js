@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, projectState, workspaceOverview, barMode, barProject, activityDays, searchResults,
-    reachOverview, projectSummaries, matchingProjects, filteredChats, sidebarTree, projectHere, recentChats, moreRecentChats, projectFiles } from '../state.js';
+    reachOverview, projectSummaries, matchingProjects, filteredChats, projectHere, projectFiles } from '../state.js';
 import { projectEventText } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
@@ -357,42 +357,17 @@ function aProjectWithNoNameIsRefused()
 
 test( 'a project with no name is refused', aProjectWithNoNameIsRefused );
 
-// The sidebar's tree (AssistantInterface.md 4.1, Todd's walk 11, 2026-11-28): a project holds its chats, the open chat's
-// project opens and is marked, and the recent chats are those in no project.
-function theOpenChatsProjectOpensInTheSidebarAndIsMarked()
+// The project the person is in is the one shown, or the open chat's (AssistantInterface.md 4.1).
+function theProjectHereIsTheOneShownOrTheOpenChats()
 {
     const state = { ...workspace(), place: 'chat', conversationId: 'c-trip' };
-    const tree = sidebarTree( state, new Set(), new Set() );
-    const kyoto = tree.projects.find( ( branch ) => branch.summary.project.id === 'p-kyoto' );
-    const calculator = tree.projects.find( ( branch ) => branch.summary.project.id === 'p-calc' );
 
     assert.equal( projectHere( state ), 'p-kyoto' );
-    assert.equal( kyoto.here, true );
-    assert.equal( kyoto.open, true );
-    assert.deepEqual( kyoto.chats.map( ( item ) => item.id ), [ 'c-trip' ] );
-    assert.equal( calculator.here, false );
-    assert.equal( calculator.open, false );
-
-    // Closed by the person, it stays closed while its chat is open; opened, another project shows its chats too.
-    assert.equal( sidebarTree( state, new Set(), new Set( [ 'p-kyoto' ] ) ).projects.find( ( branch ) => branch.here ).open, false );
-    assert.equal( sidebarTree( state, new Set( [ 'p-calc' ] ), new Set() ).projects.find( ( branch ) => branch.summary.project.id === 'p-calc' ).open, true );
-    assert.deepEqual( recentChats( state ).map( ( item ) => item.id ).sort(), [ 'c-cut', 'c-loose' ] );
-    assert.equal( moreRecentChats( state ), 0 );
-}
-
-test( 'the open chat\'s project opens in the sidebar and is marked, and recent chats are those in no project', theOpenChatsProjectOpensInTheSidebarAndIsMarked );
-
-function aProjectsPageMarksItButOpensNothing()
-{
-    const state = { ...workspace(), place: 'project', projectId: 'p-calc' };
-    const branch = sidebarTree( state, new Set(), new Set() ).projects.find( ( item ) => item.here );
-
-    assert.equal( branch.summary.project.id, 'p-calc' );
-    assert.equal( branch.open, false );
+    assert.equal( projectHere( { ...state, place: 'project', projectId: 'p-calc' } ), 'p-calc' );
     assert.equal( projectHere( { ...state, place: 'workspace' } ), null );
 }
 
-test( 'a project\'s page marks it in the sidebar and opens nothing', aProjectsPageMarksItButOpensNothing );
+test( 'the project here is the one shown, or the open chat\'s', theProjectHereIsTheOneShownOrTheOpenChats );
 function aProjectsFilesAreMilasEachPathOnceNewestFirst()
 {
     const files = [ { path: 'main.cpp', tool: 'write_file', time: at( 3 * hour ) }, { path: 'CMakeLists.txt', tool: 'write_file', time: at( 2 * hour ) } ];
@@ -406,11 +381,6 @@ function aProjectsFilesAreMilasEachPathOnceNewestFirst()
     const listed = projectFiles( state, 'p-hello' );
 
     assert.deepEqual( listed.map( ( entry ) => [ entry.path, entry.item.id ] ), [ [ 'main.cpp', 'c-second' ], [ 'CMakeLists.txt', 'c-first' ] ] );
-
-    // The sidebar's Files group went with the Project Explorer, which shows the folder (AssistantProjects.md 4.5).
-    const branch = sidebarTree( { ...state, place: 'chat', conversationId: 'c-first' }, new Set(), new Set() ).projects[ 0 ];
-
-    assert.equal( branch.files, undefined );
 }
 
-test( 'the files Mila wrote in a project are each path once at its latest write, and the sidebar no longer lists them', aProjectsFilesAreMilasEachPathOnceNewestFirst );
+test( 'the files Mila wrote in a project are each path once at its latest write', aProjectsFilesAreMilasEachPathOnceNewestFirst );

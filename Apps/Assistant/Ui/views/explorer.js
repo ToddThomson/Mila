@@ -62,11 +62,10 @@ export function createExplorerView( root, storage, actions )
 {
     const head = element( 'div', 'explorer-head' );
     const icon = element( 'span', 'explorer-icon' );
-    const title = element( 'div', 'explorer-title', 'Files' );
-    const more = iconButton( 'quiet-icon view-more', 'more', 'More for the files', 'explorer-menu' );
-    const fold = iconButton( 'quiet-icon', 'sidebar', 'Fold', 'explorer-fold' );
-    const rail = iconButton( 'quiet-icon explorer-rail', 'tree', 'Files', 'explorer-fold' );
-    const access = element( 'div', 'explorer-access' );
+    // The head names the view; the project is named once, by its folder's row (Todd's walk 20, 2026-11-30).
+    const title = element( 'div', 'explorer-title', 'Project' );
+    const more = iconButton( 'quiet-icon view-more', 'more', 'More for the project', 'explorer-menu' );
+    const rail = iconButton( 'quiet-icon explorer-rail', 'tree', 'Project', 'explorer-fold' );
     const tree = element( 'div', 'explorer-tree' );
     const empty = element( 'p', 'explorer-empty', 'Open a project to see its files.' );
     const note = element( 'p', 'explorer-note' );
@@ -95,9 +94,9 @@ export function createExplorerView( root, storage, actions )
     setIcon( icon, 'tree' );
     more.setAttribute( 'aria-haspopup', 'menu' );
     tree.setAttribute( 'role', 'tree' );
-    tree.setAttribute( 'aria-label', 'Files' );
-    head.append( icon, title, more, fold );
-    root.append( rail, head, access, tree, empty, note );
+    tree.setAttribute( 'aria-label', 'Project' );
+    head.append( icon, title, more );
+    root.append( rail, head, tree, empty, note );
 
     const onMac = /Mac/.test( navigator.platform );
     const onLinux = /Linux/.test( navigator.platform );
@@ -256,9 +255,9 @@ export function createExplorerView( root, storage, actions )
         openViewMenu( root, row.querySelector( '.explorer-row-more' ) ?? row, items, at );
     }
 
+    // The panel goes where the Navigator is, so it has no *Move to* of its own (Todd's walk 22, 2026-11-30).
     function headMenu()
     {
-        const other = site === 'left' ? 'right' : 'left';
         const items = [ { label: 'Show ignored files', checked: showIgnored, choose: toggleIgnored } ];
 
         if ( shownRoot !== null && shownRoot.access === 'read_write' )
@@ -267,7 +266,6 @@ export function createExplorerView( root, storage, actions )
         if ( shownRoot !== null )
             items.push( { label: 'Show in ' + fileManager, choose: () => reveal( '' ) } );
 
-        items.push( null, { label: other === 'right' ? 'Move to the right' : 'Move to the left', choose: () => actions.moveView( 'explorer', other ) } );
         openViewMenu( root, more, items );
     }
 
@@ -570,13 +568,20 @@ export function createExplorerView( root, storage, actions )
         return line;
     }
 
-    /** The project's folder, the tree's first row: its own name, its path on hover, open by default. */
+    /**
+     * The project's folder, the tree's first row: its own name, open by default, with its path and what Mila may do in
+     * it on hover; a folder Mila may only read says so on the row.
+     */
     function rootRow( shown, state, folders )
     {
         const line = row( { name: folderName( shown.path ), kind: 'folder', ignored: false }, '', 0, state, new Map(), folders );
+        const writable = shown.access === 'read_write';
 
         line.classList.add( 'explorer-root' );
-        line.title = shown.path;
+        line.title = shown.path + '\n' + ( writable ? 'Mila can read and change it' : 'Mila can read it' );
+
+        if ( !writable )
+            line.querySelector( '.explorer-name' )?.after( element( 'span', 'explorer-count', 'Read only' ) );
 
         return line;
     }
@@ -756,12 +761,7 @@ export function createExplorerView( root, storage, actions )
         lastKey = key;
         lastTree = state.tree;
         root.classList.toggle( 'folded', folded );
-        fold.title = 'Fold (' + actions.shortcutLabel( 'Shift+E' ) + ')';
-        rail.title = 'Files (' + actions.shortcutLabel( 'Shift+E' ) + ')';
-        title.textContent = shown === null ? 'Files' : shown.name;
-        title.title = shown === null ? '' : shown.path;
-        access.hidden = shown === null;
-        access.textContent = shown === null ? '' : shown.access === 'read_write' ? 'Read and change' : 'Read';
+        rail.title = 'Project (' + actions.shortcutLabel( 'Shift+E' ) + ')';
         empty.hidden = shown !== null;
         tree.hidden = shown === null;
 

@@ -3,8 +3,8 @@
 
 import { createTransport } from './transport.js';
 import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, isRisen, barMode, barProject, streamIdentifier,
-    explorerRoot } from './state.js';
-import { createSidebarView } from './views/sidebar.js';
+    explorerRoot, projectSummaries } from './state.js';
+import { createNavigatorView, readLastProject } from './views/navigator.js';
 import { createHeaderView } from './views/header.js';
 import { createPlacesView } from './views/places.js';
 import { createChatHeadView } from './views/chat-head.js';
@@ -20,11 +20,10 @@ import { createLinkView } from './views/link.js';
 import { createNewProjectView } from './views/new-project.js';
 import { createDevelopmentView } from './views/development.js';
 import { createLogView } from './views/log.js';
-import { createMadeView } from './views/made.js';
+import { createFileView, createPropertiesView } from './views/made.js';
 import { createExplorerView } from './views/explorer.js';
 import { createSitesView } from './views/sites.js';
-import { readSidebarHidden, keepSidebarHidden } from './views/sidebar-layout.js';
-import { readDockLayout, keepDockLayout, moveView as layoutWithView, clampSplit, siteViews, siteFoldedWidth, withoutView }
+import { readDockLayout, keepDockLayout, moveView as layoutWithView, clampSplit, siteViews, withoutView }
     from './views/dock-layout.js';
 import { menuDefinition } from './menu.js';
 import { createMenuBarView } from './views/menu-bar.js';
@@ -50,13 +49,12 @@ let afterOpen = null;
 // project being given one.
 let folderFor = null;
 
-// The dock sites' layout and the sidebar's hidden lists, the person's (AssistantProjects.md 5, AssistantInterface.md
-// 4.1); `overlay` is the site a narrow window slides over the pane, or null.
+// The dock sites' layout, the person's (AssistantProjects.md 5); `overlay` is the site a narrow window slides over the
+// pane, or null.
 const surface = {
     narrow: narrowQuery.matches,
     overlay: null,
     layout: readDockLayout( windowStorage() ),
-    sidebarHidden: readSidebarHidden( windowStorage() ),
     settingsOpen: false,
     settingsArea: 'models',
     logOpen: false,
@@ -109,14 +107,6 @@ function windowStorage()
     }
 }
 
-function keepSidebar()
-{
-    const storage = windowStorage();
-
-    if ( storage !== null )
-        keepSidebarHidden( storage, surface.sidebarHidden );
-}
-
 function keepLayout()
 {
     const storage = windowStorage();
@@ -133,15 +123,6 @@ function changeLayout( layout, keep )
         keepLayout();
 }
 
-/** A sidebar list shown or hidden from its heading, and kept so (4.1). */
-function toggleSidebarSection( section )
-{
-    if ( section !== 'projects' && section !== 'chats' )
-        return;
-
-    changeSurface( { sidebarHidden: { ...surface.sidebarHidden, [ section ]: !surface.sidebarHidden[ section ] } } );
-    keepSidebar();
-}
 
 /**
  * A view's site folds to its rail and opens again; a narrow window's site slides over the pane instead (4.10,
@@ -165,22 +146,6 @@ function foldView( view )
     const sites = { ...surface.layout.sites, [ site ]: { ...surface.layout.sites[ site ], folded: !surface.layout.sites[ site ].folded } };
 
     changeLayout( { ...surface.layout, sites }, true );
-}
-
-/** The explorer shown, on its site unfolded or slid over a narrow window's pane. */
-function showExplorer()
-{
-    const site = surface.layout.views.explorer;
-
-    if ( surface.narrow )
-    {
-        changeSurface( { overlay: site } );
-
-        return;
-    }
-
-    if ( surface.layout.sites[ site ].folded )
-        foldView( 'explorer' );
 }
 
 /** A site's width follows a drag as it moves, and is kept when it ends. */
@@ -223,6 +188,12 @@ function openPlace( place )
     changeSurface( { overlay: null, settingsOpen: false } );
 }
 
+/** The file open over the place closes, and the place shows again. */
+function closeFile()
+{
+    dispatch( { type: 'creation.close' } );
+}
+
 /** A chat opened from anywhere has the pane to itself; `then` is a turn to send once it has loaded. */
 function openConversation( identifier, then )
 {
@@ -244,15 +215,68 @@ function openProject( identifier )
     changeSurface( { overlay: null, settingsOpen: false } );
 }
 
-/** The sidebar's *Show its files*: the project opens, and the explorer shows its folder (AssistantProjects.md 4.5). */
-function showFiles( identifier )
+/** A project from the Navigator or a recent list: its page, with its explorer beside the strip, unfolded. */
+function openProjectPanel( identifier )
 {
-    const here = state.place === 'chat' && state.session !== null && state.session.project === identifier;
+    openProject( identifier );
 
-    if ( !here )
-        openProject( identifier );
+    const site = surface.layout.views.explorer;
 
-    showExplorer();
+    if ( !surface.narrow && site !== null && surface.layout.sites[ site ].folded )
+        changeLayout( { ...surface.layout, sites: { ...surface.layout.sites, [ site ]: { ...surface.layout.sites[ site ], folded: false } } }, true );
+}
+
+const startKey = 'mila.navigator.start';
+
+/** What the window opens on: the Workspace, or the project the person was last in (Todd's walk 22, 2026-11-30). */
+function startView()
+{
+    try
+    {
+        return windowStorage()?.getItem( startKey ) === 'project' ? 'project' : 'workspace';
+    } catch {
+        return 'workspace';
+    }
+}
+
+function setStartView( value )
+{
+    try
+    {
+        windowStorage()?.setItem( startKey, value === 'project' ? 'project' : 'workspace' );
+    } catch {
+        // Not kept: the window opens on the Workspace.
+    }
+}
+
+let started = false;
+let projectsListed = false;
+
+/** Once the projects are known after the setup, a window set to open on the last project opens it. */
+function applyStartView()
+{
+    if ( started || !projectsListed || isStarting( state ) || isWelcoming( state ) )
+        return;
+
+    started = true;
+
+    if ( startView() !== 'project' || state.place !== 'workspace' )
+        return;
+
+    const last = readLastProject( windowStorage() );
+
+    if ( last !== null && state.projects.some( ( project ) => project.id === last ) )
+        openProjectPanel( last );
+}
+
+/** The recent projects and chats File lists, newest first (Todd's walk 22: "Recents go into the File->Open Recent"). */
+function recentItems()
+{
+    const projects = projectSummaries( state ).slice( 0, 5 ).map( ( summary ) => ( { id: summary.project.id, name: summary.project.name } ) );
+    const chats = [ ...state.conversations ].sort( ( left, right ) => ( left.updated < right.updated ? 1 : left.updated > right.updated ? -1 : 0 ) )
+        .slice( 0, 5 ).map( ( item ) => ( { id: item.id, name: item.title ?? 'New chat' } ) );
+
+    return { projects, chats };
 }
 
 /** The explorer's *Ask Mila about this*: the bar names the file or folder, for the person to say what they want. */
@@ -369,6 +393,9 @@ function onTransportMessage( message )
     }
 
     dispatch( message );
+
+    if ( message.type === 'projects.list' )
+        projectsListed = true;
 
     // A chat Mila opened by asking opens once the reply that opened it has ended (5.2).
     if ( message.type === 'turn.end' && state.wentToChat !== null )
@@ -519,9 +546,9 @@ function menuShown( shown )
 
     return {
         setup: isStarting( state ) || isWelcoming( state ),
-        sidebar: visible( 'sidebar' ),
         files: visible( 'explorer' ),
-        filesHere: explorerRoot( state ) !== null
+        filesHere: explorerRoot( state ) !== null,
+        recent: recentItems()
     };
 }
 
@@ -538,13 +565,26 @@ function menuChosen( id )
         return;
     }
 
+    if ( id.startsWith( 'recent-project:' ) )
+    {
+        openProjectPanel( id.slice( 'recent-project:'.length ) );
+
+        return;
+    }
+
+    if ( id.startsWith( 'recent-chat:' ) )
+    {
+        openConversation( id.slice( 'recent-chat:'.length ) );
+
+        return;
+    }
+
     const commands = {
         'new-chat': () => newConversation(),
         'new-project': () => askForProject(),
         settings: () => openSettings( null ),
         exit: () => transport.send( { type: 'app.quit' } ),
         search: () => search.open(),
-        sidebar: () => foldView( 'sidebar' ),
         files: () => foldView( 'explorer' ),
         'zoom-in': () => transport.send( { type: 'view.zoom', step: 'in' } ),
         'zoom-out': () => transport.send( { type: 'view.zoom', step: 'out' } ),
@@ -573,14 +613,16 @@ const actions = {
     resizeSite,
     splitSite,
     dockLayout: () => surface.layout,
-    showFiles,
     askAbout,
-    toggleSidebarSection,
     rerender: scheduleRender,
     toggleExpanded,
     closeOverlay,
     openPlace,
     openProject,
+    openProjectPanel,
+    closeFile,
+    startView,
+    setStartView,
     openConversation,
     newConversation,
     newProject: () => newProjectSheet.open(),
@@ -612,15 +654,14 @@ const paneScroller = document.getElementById( 'pane-scroll' );
 const transcriptScroller = document.getElementById( 'transcript-scroll' );
 const conversationElement = document.getElementById( 'conversation' );
 const dockElement = document.getElementById( 'dock' );
-const dockFade = mainElement.querySelector( '.dock-fade' );
 const logElement = document.getElementById( 'log-drawer' );
 
 const titleBarElement = document.getElementById( 'title-bar' );
 const menuBar = createMenuBarView( titleBarElement, actions );
-const sidebar = createSidebarView( document.getElementById( 'sidebar' ), actions );
+const navigatorView = createNavigatorView( document.getElementById( 'navigator' ), windowStorage(), actions );
 const explorer = createExplorerView( document.getElementById( 'explorer' ), windowStorage(), actions );
 const sites = createSitesView( { left: document.getElementById( 'site-left' ), right: document.getElementById( 'site-right' ) },
-    { sidebar: document.getElementById( 'sidebar' ), explorer: document.getElementById( 'explorer' ) }, actions );
+    { explorer: document.getElementById( 'explorer' ), properties: document.getElementById( 'properties' ) }, actions );
 const header = createHeaderView( document.getElementById( 'header' ), actions );
 const places = createPlacesView( paneScroller, document.getElementById( 'pane' ), actions );
 const chatHead = createChatHeadView( document.getElementById( 'chat-head' ), actions );
@@ -634,9 +675,10 @@ const license = createLicenseView( document.getElementById( 'license-window' ), 
 const about = createAboutView( document.getElementById( 'about-window' ), actions );
 const linkSheet = createLinkView( document.getElementById( 'link-window' ), actions );
 const newProjectSheet = createNewProjectView( document.getElementById( 'project-window' ), actions );
-const development = createDevelopmentView( sidebar.development, transport.development, composer );
+const development = createDevelopmentView( document.getElementById( 'development' ), transport.development, composer );
 const log = createLogView( logElement, actions );
-const made = createMadeView( document.getElementById( 'made-drawer' ), actions );
+const fileView = createFileView( document.getElementById( 'file-view' ), actions );
+const propertiesView = createPropertiesView( document.getElementById( 'properties' ), actions );
 
 /**
  * What the window shows: nothing while it cannot yet tell whether the first-run setup is due; the setup's sheet
@@ -654,6 +696,10 @@ function paneMode()
     if ( state.place === 'workspace' && isAskingForModel( state ) )
         return 'model';
 
+    // A file opened from anywhere is shown over the place, which stays the place the person is in.
+    if ( state.creation !== null )
+        return 'file';
+
     return state.place === 'chat' ? 'chat' : 'place';
 }
 
@@ -664,22 +710,21 @@ function paneMode()
  */
 function shownSurface()
 {
-    if ( explorerRoot( state ) !== null )
+    let layout = surface.layout;
+
+    if ( explorerRoot( state ) === null )
+        layout = withoutView( layout, 'explorer' );
+
+    // Properties tells of the file open over the place, so it shows only while one is (Todd's walk 24, 2026-11-30).
+    if ( state.creation === null )
+        layout = withoutView( layout, 'properties' );
+
+    if ( layout === surface.layout )
         return surface;
 
-    const layout = withoutView( surface.layout, 'explorer' );
     const overlay = surface.overlay !== null && siteViews( layout, surface.overlay ).length === 0 ? null : surface.overlay;
 
     return { ...surface, layout, overlay };
-}
-
-/** How much of a wide window the right site takes, which the Made drawer opens beside (AssistantProjects.md 5). */
-function rightSiteWidth( shown )
-{
-    if ( shown.narrow || siteViews( shown.layout, 'right' ).length === 0 )
-        return 0;
-
-    return shown.layout.sites.right.folded ? siteFoldedWidth : shown.layout.sites.right.width;
 }
 
 /** The transcript is the chat's pane, or the risen conversation's: one element, moved to where it shows. */
@@ -693,7 +738,7 @@ function placeTranscript( risen )
     if ( risen )
         conversationElement.append( transcriptScroller );
     else
-        mainElement.insertBefore( transcriptScroller, dockFade );
+        mainElement.insertBefore( transcriptScroller, dockElement );
 
     return true;
 }
@@ -711,7 +756,6 @@ function render()
 
     application.classList.toggle( 'overlay-left', shown.narrow && shown.overlay === 'left' );
     application.classList.toggle( 'overlay-right', shown.narrow && shown.overlay === 'right' );
-    application.style.setProperty( '--right-site-width', rightSiteWidth( shown ) + 'px' );
     application.classList.toggle( 'busy', isBusy( state ) );
 
     const welcoming = mode === 'setup' || mode === 'starting';
@@ -736,7 +780,8 @@ function render()
         menuBar.render( menuDefinition( menuShown( shown ) ) );
 
     sites.render( shown );
-    sidebar.render( state, surface );
+    applyStartView();
+    navigatorView.render( state );
     explorer.render( state, surface );
     header.render( state, shown );
     places.render( state );
@@ -747,7 +792,8 @@ function render()
     composer.render( state, surface );
     settings.render( state, surface );
     log.render( state, surface );
-    made.render( state );
+    fileView.render( state );
+    propertiesView.render( state );
 
     // A moved transcript starts again at its latest turn.
     if ( moved )
@@ -760,12 +806,9 @@ function render()
     logElement.hidden = logElement.hidden || !conversing;
 }
 
-// The pane's content scrolls beneath the bar, so it is padded by the bar's height, plan and log included.
-const dockSize = new ResizeObserver( () =>
-{
-    mainElement.style.setProperty( '--dock-height', dockElement.offsetHeight + 'px' );
-    transcript.keepToEnd();
-} );
+// The bar has its own strip below the pane (5.1), so a bar that grows, the log opening or a long message, shortens
+// the chat above it, which keeps to its latest turn.
+const dockSize = new ResizeObserver( () => transcript.keepToEnd() );
 
 dockSize.observe( dockElement );
 
@@ -839,15 +882,8 @@ function onKeyDown( event )
         return;
     }
 
-    if ( isShortcut( event, 'b' ) )
-    {
-        event.preventDefault();
-        foldView( 'sidebar' );
-
-        return;
-    }
-
-    if ( isShiftShortcut( event, 'e' ) )
+    // Ctrl+B, the sidebar's key until the Navigator, folds the project's panel as Ctrl+Shift+E does.
+    if ( isShortcut( event, 'b' ) || isShiftShortcut( event, 'e' ) )
     {
         event.preventDefault();
         foldView( 'explorer' );
@@ -867,8 +903,8 @@ function onKeyDown( event )
     if ( event.key !== 'Escape' )
         return;
 
-    // Search, the licence, About, a link's sheet, New project and the Made drawer are dialogs, which Esc closes itself.
-    if ( search.isOpen() || license.isOpen() || about.isOpen() || linkSheet.isOpen() || newProjectSheet.isOpen() || made.isOpen() )
+    // Search, the licence, About, a link's sheet and New project are dialogs, which Esc closes itself.
+    if ( search.isOpen() || license.isOpen() || about.isOpen() || linkSheet.isOpen() || newProjectSheet.isOpen() )
         return;
 
     // Settings is over everything, so Esc closes it before it stops a reply.
@@ -876,6 +912,14 @@ function onKeyDown( event )
     {
         event.preventDefault();
         closeSettings();
+
+        return;
+    }
+
+    // A file open over the place goes back to the place.
+    if ( state.creation !== null )
+    {
+        closeFile();
 
         return;
     }
