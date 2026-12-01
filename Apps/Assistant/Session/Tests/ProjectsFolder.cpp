@@ -64,6 +64,19 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( makeProjectFolder( parent_, "Kyoto in November" ).filename(), "Kyoto in November" );
     }
 
+    // Todd, 2026-12-01: the project "Hello World" in the folder "Hello World 2" read as two things.
+    TEST_F( ProjectsFolderTest, AProjectWhoseFolderNeededANumberTakesItToo )
+    {
+        std::filesystem::create_directories( parent_ / "Hello World" );
+
+        EXPECT_EQ( projectNameFor( "Hello World", makeProjectFolder( parent_, "Hello World" ) ), "Hello World 2" );
+        EXPECT_EQ( projectNameFor( "Garden", makeProjectFolder( parent_, "Garden" ) ), "Garden" );
+        EXPECT_EQ( projectNameFor( "Plans: Q1?", makeProjectFolder( parent_, "Plans: Q1?" ) ), "Plans: Q1?" )
+            << "a name the file system could not take whole is still the project's own";
+        EXPECT_EQ( projectNameFor( "Plans: Q1?", makeProjectFolder( parent_, "Plans: Q1?" ) ), "Plans: Q1? 2" );
+        EXPECT_EQ( projectNameFor( "Garden", parent_ / "Garden plans" ), "Garden" ) << "only a number is the folder's";
+    }
+
     TEST( ProjectsFolderPlaceTest, NewProjectsAreProposedInMilaUnderTheDocumentsFolder )
     {
         const std::filesystem::path place = proposedProjectsFolder();

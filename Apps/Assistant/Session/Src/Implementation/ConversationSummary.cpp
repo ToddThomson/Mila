@@ -19,9 +19,7 @@ namespace Mila::Assistant
     {
         constexpr std::size_t kMostFilesWritten = 20;
         constexpr std::size_t kMostThingsSent = 50;
-        constexpr std::size_t kMostCommandsListed = 50;
         constexpr std::size_t kReplyStartBytes = 160;
-        constexpr std::size_t kCommandLineBytes = 160;
 
         nlohmann::json planProgress( const nlohmann::json& plan )
         {
@@ -232,74 +230,6 @@ namespace Mila::Assistant
             return files;
         }
 
-        /// The exit code a command's result begins with ("Exit code: 2"), or null for a call that failed before it ran.
-        nlohmann::json exitCodeOf( const nlohmann::json& result )
-        {
-            constexpr std::string_view kPrefix = "Exit code: ";
-
-            if ( !result.is_string() )
-            {
-                return nullptr;
-            }
-
-            const std::string& text = result.get_ref<const std::string&>();
-
-            if ( !text.starts_with( kPrefix ) )
-            {
-                return nullptr;
-            }
-
-            int code = 0;
-            const char* start = text.data() + kPrefix.size();
-            const auto [ end, error ] = std::from_chars( start, text.data() + text.size(), code );
-
-            return error == std::errc{} && end != start ? nlohmann::json( code ) : nlohmann::json( nullptr );
-        }
-
-        nlohmann::json commandsRun( const nlohmann::json& messages )
-        {
-            std::vector<nlohmann::json> commands;
-            std::int64_t failed = 0;
-
-            for ( const nlohmann::json& message : messages )
-            {
-                if ( !message.is_object() || !message.value( "tool_calls", nlohmann::json( nullptr ) ).is_array() )
-                {
-                    continue;
-                }
-
-                for ( const nlohmann::json& call : message[ "tool_calls" ] )
-                {
-                    // Declined, or stopped before it ran: nothing ran.
-                    if ( !call.is_object() || call.value( "name", std::string{} ) != "run_command"
-                        || call.value( "decision", nlohmann::json( nullptr ) ) == "deny"
-                        || !call.value( "result", nlohmann::json( nullptr ) ).is_string() )
-                    {
-                        continue;
-                    }
-
-                    const nlohmann::json arguments = nlohmann::json::parse( call.value( "arguments", std::string{} ), nullptr, false );
-                    const std::string command = arguments.is_object() ? arguments.value( "command", std::string{} ) : std::string{};
-                    const nlohmann::json exit = exitCodeOf( call[ "result" ] );
-                    const bool did_fail = call.value( "is_error", false ) || ( exit.is_number_integer() && exit.get<int>() != 0 );
-
-                    failed += did_fail ? 1 : 0;
-                    commands.push_back( { { "command", flattened( command, kCommandLineBytes ) }, { "exit", exit },
-                        { "failed", did_fail }, { "time", call.value( "time", nlohmann::json( nullptr ) ) } } );
-                }
-            }
-
-            const std::size_t first = commands.size() > kMostCommandsListed ? commands.size() - kMostCommandsListed : 0;
-            nlohmann::json latest = nlohmann::json::array();
-
-            for ( std::size_t index = first; index < commands.size(); ++index )
-            {
-                latest.push_back( std::move( commands[ index ] ) );
-            }
-
-            return { { "ran", commands.size() }, { "failed", failed }, { "latest", std::move( latest ) } };
-        }
-
         nlohmann::json repliesKept( const nlohmann::json& messages )
         {
             nlohmann::json kept = nlohmann::json::array();
@@ -450,7 +380,6 @@ namespace Mila::Assistant
 
         return { { "progress", planProgress( plan ) }, { "plan", planSteps( plan ) }, { "finish", lastFinish( messages ) },
             { "reply_start", replyStart( messages ) }, { "wrote", filesWritten( messages ) },
-            { "commands", commandsRun( messages ) },
             { "sent", whatWasSent( conversation, messages ) }, { "kept", repliesKept( messages ) },
             { "offers", offersIn( messages ) },
             { "setup", SetupSteps::outstandingIn( conversation.value( "setup", nlohmann::json( nullptr ) ) ) } };

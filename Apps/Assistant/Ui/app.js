@@ -3,7 +3,7 @@
 
 import { createTransport } from './transport.js';
 import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, isRisen, barMode, barProject, streamIdentifier,
-    explorerRoot, projectSummaries } from './state.js';
+    explorerRoot, projectSummaries, stepStartBlock } from './state.js';
 import { createNavigatorView, readLastProject } from './views/navigator.js';
 import { createHeaderView } from './views/header.js';
 import { createPlacesView } from './views/places.js';
@@ -45,6 +45,9 @@ let shownPlace = null;
 
 // A turn to send once a chat opened from a button has loaded: "Ask Mila to finish".
 let afterOpen = null;
+
+// A step of a session's plan to show the session at, once the session is drawn: `{id, step, loaded}`.
+let revealStep = null;
 
 // What the window's picker is choosing a folder for, until it answers: the request_folder call waiting on it, or a
 // project being given one.
@@ -199,14 +202,25 @@ function closeFile()
 function openConversation( identifier, then )
 {
     afterOpen = then === undefined ? null : { id: identifier, text: then };
+    revealStep = null;
 
-    // The chat already open is shown whole without being read again from the store.
+    // The chat already open is shown whole without being read again from the store, and one already asked for is not
+    // asked for again: each answer redraws the conversation, and a later one would undo what the first was opened to.
     if ( identifier === state.conversationId && state.transcript.length > 0 && afterOpen === null )
         dispatch( { type: 'place.open', place: 'chat' } );
-    else
+    else if ( identifier !== state.opening || state.place !== 'chat' )
         send( { type: 'conversation.open', id: identifier } );
 
     changeSurface( { overlay: null, settingsOpen: false } );
+}
+
+/** A session from a step of its plan in the Project Explorer: opened where the step began, once it has loaded. */
+function openConversationAt( identifier, step )
+{
+    const loaded = identifier === state.conversationId && state.transcript.length > 0;
+
+    openConversation( identifier );
+    revealStep = { id: identifier, step, loaded };
 }
 
 /** A project opens on its summary (4.5). */
@@ -419,6 +433,9 @@ function onTransportMessage( message )
         dispatch( { type: 'went.chat_opened' } );
         openConversation( identifier );
     }
+
+    if ( message.type === 'conversation.loaded' && revealStep !== null && revealStep.id === message.id )
+        revealStep.loaded = true;
 
     if ( message.type === 'conversation.loaded' && afterOpen !== null && afterOpen.id === message.id )
     {
@@ -640,6 +657,7 @@ const actions = {
     codeStyle,
     setCodeStyle,
     openConversation,
+    openConversationAt,
     newConversation,
     newProject: () => newProjectSheet.open(),
     askForProject,
@@ -814,6 +832,18 @@ function render()
     // A moved transcript starts again at its latest turn.
     if ( moved )
         transcriptScroller.scrollTop = transcriptScroller.scrollHeight;
+
+    // A session opened from a step of its plan shows where the step began; a step it holds no record of opens it at
+    // its latest turn, as any session opens.
+    if ( revealStep !== null && revealStep.loaded && state.place === 'chat' && state.conversationId === revealStep.id )
+    {
+        const block = stepStartBlock( state.transcript, revealStep.step );
+
+        revealStep = null;
+
+        if ( block !== null )
+            transcript.reveal( block );
+    }
 
     document.getElementById( 'composer-area' ).hidden = mode === 'setup' || mode === 'model';
 

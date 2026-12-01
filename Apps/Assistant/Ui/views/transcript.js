@@ -278,7 +278,27 @@ export function createTranscriptView( scroller, container, actions )
         return record;
     }
 
-    return { render, keepToEnd };
+    /** The call @p identifier (a block id) scrolled to and marked for a moment; whether it is drawn. */
+    function reveal( identifier )
+    {
+        const card = container.querySelector( '.tool-card[data-block="' + CSS.escape( identifier ) + '"]' );
+
+        if ( card === null )
+            return false;
+
+        for ( const marked of container.querySelectorAll( '.tool-card.revealed' ) )
+            marked.classList.remove( 'revealed' );
+
+        card.scrollIntoView( { block: 'center' } );
+        following = nearBottom();
+        void card.offsetWidth;
+        card.classList.add( 'revealed' );
+        card.addEventListener( 'animationend', () => card.classList.remove( 'revealed' ), { once: true } );
+
+        return true;
+    }
+
+    return { render, keepToEnd, reveal };
 }
 
 function placeChildren( container, children )
@@ -610,6 +630,7 @@ function createToolRecord( block )
     made.hidden = true;
     offer.hidden = true;
     plan.hidden = true;
+    card.dataset.block = block.id;
     toggle.dataset.identifier = block.id;
     setIcon( icon, 'tool' );
     setIcon( chevron, 'chevronRight' );

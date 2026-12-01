@@ -3,13 +3,12 @@
 // transcript's.
 
 import { element, button, iconButton, clear } from '../dom.js';
-import { workspaceOverview, filteredChats, chatFilters, activityDays, activityKinds, reachOverview, projectOfChat } from '../state.js';
+import { workspaceOverview, listedChats, activityDays, activityKinds, reachOverview, projectOfChat } from '../state.js';
 import { attentionLine, activityText, longDate, dayLabel, clockLabel, toolWord, folderName, gatheredLine } from '../format.js';
 import { head, section, chatRow, figure } from './place-parts.js';
 import { renderProjects, renderProject, projectCard } from './projects.js';
 
 const activityFilters = { all: 'Everything', project: 'Projects', chat: 'Chats', file: 'Made', plan: 'Plans', sent: 'Sent from this computer' };
-const chatFilterWords = { all: 'All', loose: 'Not in a project', placed: 'In a project' };
 
 // What the person can do about a reply that ended early: one cut short can be finished; one that ran out of room or
 // failed is opened, since asking again there would end the same way.
@@ -19,7 +18,7 @@ const finishRequest = 'Please finish your last reply.';
 export function createPlacesView( scroller, root, actions )
 {
     const local = {
-        query: '', kind: 'all', chatFilter: 'all', menuFor: null, movingFor: null, renaming: null, confirming: null,
+        query: '', kind: 'all', menuFor: null, movingFor: null, renaming: null, confirming: null,
         projectQuery: '', projectFilter: 'all', projectSort: 'recent', projectMenu: false, editing: null, confirmingProject: null
     };
     const search = element( 'input', 'search-input' );
@@ -116,9 +115,6 @@ export function createPlacesView( scroller, root, actions )
             actions.send( { type: 'conversation.move', id: identifier, project } );
             changeLocal( { menuFor: null, movingFor: null } );
         }
-
-        if ( action === 'chat-filter' )
-            changeLocal( { chatFilter: target.dataset.filter } );
 
         if ( action === 'undo-project' )
             actions.send( { type: 'project.undo', id: target.dataset.project } );
@@ -434,7 +430,7 @@ export function createPlacesView( scroller, root, actions )
             const newest = overview.newest === null ? 'None yet' : 'Newest: ' + overview.newest.title;
             const waitingNote = waiting.length === 0 ? 'Nothing right now' : waiting.map( ( row ) => row.item.title ).join( ', ' );
 
-            glance.append( figure( overview.chatCount, 'Chats', newest, { action: 'open-place', data: { place: 'chats' } }, null ),
+            glance.append( figure( overview.chatCount, overview.chatCount === 1 ? 'Chat' : 'Chats', newest, { action: 'open-place', data: { place: 'chats' } }, null ),
                 figure( waiting.length, 'Waiting on you', waitingNote, toWaiting, waiting.length > 0 ? 'attention' : null ) );
 
             return glance;
@@ -448,10 +444,11 @@ export function createPlacesView( scroller, root, actions )
         const active = overview.activeCount;
 
         glance.append(
-            figure( overview.projects.length, 'Projects', active === 0 ? 'None with work under way' : active + ' with work under way',
+            figure( overview.projects.length, overview.projects.length === 1 ? 'Project' : 'Projects', active === 0 ? 'None with work under way' : active + ' with work under way',
                 { action: 'open-place', data: { place: 'projects' } }, null ),
             figure( waitingCount, 'Waiting on you', waitingNote, toWaiting, waitingCount > 0 ? 'attention' : null ),
-            figure( overview.chatCount, 'Chats', overview.looseCount + ' not in a project', { action: 'open-place', data: { place: 'chats' } }, null ) );
+            figure( overview.chatCount, overview.chatCount === 1 ? 'Chat' : 'Chats', overview.newest === null ? 'None yet' : 'Newest: ' + overview.newest.title,
+                { action: 'open-place', data: { place: 'chats' } }, null ) );
 
         return glance;
     }
@@ -494,12 +491,12 @@ export function createPlacesView( scroller, root, actions )
         const all = button( 'link', 'All ' + overview.chatCount + ( overview.chatCount === 1 ? ' chat' : ' chats' ), 'open-place' );
         all.dataset.place = 'chats';
 
-        // With projects, the chats here are those in none (4.3).
+        // A chat is a session in no project; a project's sessions are listed with it.
         const chats = section( 'Chats', 'chats', overview.chatCount > 0 ? all : null );
         const rows = element( 'div', 'rows' );
 
         if ( overview.chats.length === 0 )
-            rows.append( element( 'div', 'empty', overview.chatCount === 0 ? 'No chats yet.' : 'Every chat is in a project.' ) );
+            rows.append( element( 'div', 'empty', 'No chats yet.' ) );
         else
             rows.append( ...overview.chats.map( ( item ) => chatRow( item, now, null ) ) );
 
@@ -597,42 +594,21 @@ export function createPlacesView( scroller, root, actions )
 
     function renderChats( state, now )
     {
-        const shown = filteredChats( state, local.query, local.chatFilter );
+        // Every chat is in no project, so none is told apart by where it is (Todd, 2026-12-01: "The lister view does not
+        // need the filter buttons as all chats are just un-homed").
+        const shown = listedChats( state, local.query );
         const tools = element( 'div', 'tools' );
 
         if ( search.value !== local.query )
             search.value = local.query;
 
         tools.append( search );
-
-        // The filter is there once the workspace has projects (4.6).
-        if ( state.projects.length > 0 )
-        {
-            for ( const filter of chatFilters )
-            {
-                const chip = button( 'filter', chatFilterWords[ filter ], 'chat-filter' );
-                chip.dataset.filter = filter;
-                chip.setAttribute( 'aria-pressed', local.chatFilter === filter ? 'true' : 'false' );
-                tools.append( chip );
-            }
-        }
-
         clear( list );
 
-        const where = ( item ) =>
-        {
-            if ( state.projects.length === 0 )
-                return null;
-
-            const project = projectOfChat( state, item );
-
-            return project === null ? 'No project' : project.name;
-        };
-
         if ( shown.length === 0 )
-            list.append( element( 'div', 'empty', state.conversations.length === 0 ? 'No chats yet.' : 'No chat matches.' ) );
+            list.append( element( 'div', 'empty', local.query.trim().length === 0 ? 'No chats yet.' : 'No chat matches.' ) );
         else
-            list.append( ...shown.map( ( item ) => managedRow( item, now, where( item ) ) ) );
+            list.append( ...shown.map( ( item ) => managedRow( item, now, null ) ) );
 
         root.append( head( 'Workspace', 'All chats' ), tools, list );
 

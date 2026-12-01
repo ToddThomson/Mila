@@ -276,6 +276,15 @@ export function createMockSession( options )
         return { path, access: 'read_write', made: true };
     }
 
+    /** As the session's: a project whose made folder needed a number takes it too, `<name> 2` in `<name> 2`. */
+    function nameWithRoot( name, root )
+    {
+        const folder = root.made === true ? root.path.split( '\\' ).pop() : '';
+        const number = folder.startsWith( name + ' ' ) ? folder.slice( name.length + 1 ) : '';
+
+        return /^\d+$/.test( number ) ? name + ' ' + number : name;
+    }
+
     /** The open chat holds its project's root, at the project's access, as the session's does. */
     function holdRoot( project )
     {
@@ -1028,7 +1037,7 @@ export function createMockSession( options )
         const asking = conversationId === session.conversationId && session.folder !== null;
         const root = asking ? { path: session.folder, access: session.folderAccess } : proposedRoot( offer.name );
 
-        projects.set( identifier, { v: 1, id: identifier, name: offer.name, purpose: offer.purpose ?? '', instructions: '', root,
+        projects.set( identifier, { v: 1, id: identifier, name: nameWithRoot( offer.name, root ), purpose: offer.purpose ?? '', instructions: '', root,
             created: stamp, updated: stamp, suggested: { conversation_id: conversationId, call_id: callId } } );
         recordEvent( { kind: 'project.made', project: identifier, name: offer.name, suggested: true, conversation: conversationId,
             root: root.path } );
@@ -1233,7 +1242,7 @@ export function createMockSession( options )
         const root = typeof request.root === 'string' && request.root.length > 0
             ? { path: request.root, access: 'read_write' } : proposedRoot( name );
 
-        projects.set( identifier, { v: 1, id: identifier, name, purpose: typeof request.purpose === 'string' ? request.purpose.trim() : '',
+        projects.set( identifier, { v: 1, id: identifier, name: nameWithRoot( name, root ), purpose: typeof request.purpose === 'string' ? request.purpose.trim() : '',
             instructions: '', root, created: stamp, updated: stamp } );
         recordEvent( { kind: 'project.made', project: identifier, name } );
 

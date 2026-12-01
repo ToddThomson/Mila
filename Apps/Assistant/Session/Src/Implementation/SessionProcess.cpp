@@ -4519,10 +4519,14 @@ namespace Mila::Assistant
         const std::string& root, Mila::Agents::FolderAccess access )
     {
         nlohmann::json held;
+        std::string named = name;
 
         if ( root.empty() )
         {
-            held = { { "path", utf8Of( makeProjectFolder( proposedProjectsFolder(), name ) ) }, { "access", "read_write" }, { "made", true } };
+            const std::filesystem::path folder = makeProjectFolder( proposedProjectsFolder(), name );
+
+            named = projectNameFor( name, folder );
+            held = { { "path", utf8Of( folder ) }, { "access", "read_write" }, { "made", true } };
         }
         else
         {
@@ -4542,7 +4546,7 @@ namespace Mila::Assistant
         nlohmann::json project = {
             { "v", 1 },
             { "id", id },
-            { "name", name },
+            { "name", named },
             { "purpose", purpose },
             { "instructions", "" },
             { "root", held },
@@ -4550,7 +4554,7 @@ namespace Mila::Assistant
             { "updated", now } };
 
         // Not its folder's path: the folder is named for the project, and a deleted project's name is forgotten.
-        nlohmann::json event = { { "kind", "project.made" }, { "project", id }, { "name", name } };
+        nlohmann::json event = { { "kind", "project.made" }, { "project", id }, { "name", named } };
 
         // Kept so the project can be undone while nothing has changed it (AssistantInterface.md 6).
         if ( suggested.is_object() )
@@ -4998,11 +5002,15 @@ namespace Mila::Assistant
         const std::optional<nlohmann::json> project = projectOf( made );
         const auto root = project.has_value() ? startingFolder( *project ) : std::nullopt;
 
+        // The name it was made with: its folder's number joins it when the name was taken (projectNameFor).
+        const std::string made_name = project.has_value() ? project->value( "name", name ) : name;
+
         if ( root.has_value() )
         {
             offer[ "root" ] = root->first;
         }
 
+        offer[ "name" ] = made_name;
         offer[ "state" ] = "accepted";
         offer[ "project" ] = made;
         offer[ "decided" ] = timestamp();
@@ -5010,7 +5018,7 @@ namespace Mila::Assistant
 
         // Told to go on: the person agreed before the call, so the work it is for starts in this same reply.
         std::string result = std::format( "Made the project {} and moved {} into it. Its folder is {}, which this chat now "
-            "works in. The user can change that folder or undo the project from their workspace.", name,
+            "works in. The user can change that folder or undo the project from their workspace.", made_name,
             checked[ "gathers" ].get<std::string>(), root.has_value() ? root->first : std::string( "not set" ) );
 
         if ( const std::string left = checked[ "not_gathered" ].get<std::string>(); !left.empty() )

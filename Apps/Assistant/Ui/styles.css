@@ -603,7 +603,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
   gap: 5px;
   min-width: 0;
   min-height: 26px;
-  padding: 2px 4px 2px calc(4px + var(--depth, 0) * 14px);
+  padding: 2px 4px 2px calc(4px + var(--depth, 0) * 12px);
   border-radius: 6px;
   color: var(--muted);
   font-size: 13px;
@@ -641,10 +641,12 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-mila { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); }
 
-/* The project's folder, the tree's first row, and the project's chats after it. */
+/* The project, the tree's first row, and in it its folder and its sessions. */
 .explorer-root { color: var(--fg); font-weight: 600; }
 
-.explorer-group { margin-top: 6px; color: var(--fg); font-weight: 600; }
+.explorer-root .explorer-kind { color: var(--accent); }
+
+.explorer-folder-root, .explorer-group { color: var(--fg); }
 
 .explorer-group .explorer-kind, .explorer-chat .explorer-kind { color: var(--faint-text); }
 
@@ -666,12 +668,14 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-note-row.more:hover { text-decoration: underline; }
 
-/* A session's details: what it did, under its row. */
-.explorer-detail { cursor: pointer; }
+/* A session's details: what it did, under its row; only a row that opens something looks as if it does. */
+.explorer-detail { font-size: 12.5px; }
+
+.explorer-detail[data-action] { cursor: pointer; }
 
 .explorer-detail .explorer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.explorer-detail:hover { background: var(--hover); color: var(--fg); }
+.explorer-detail .explorer-kind { width: 15px; }
 
 .explorer-detail.heading { color: var(--muted); font-weight: 600; }
 
@@ -1339,6 +1343,14 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .tool-card.failed .tool-status { color: var(--error); }
 
 .tool-card.waiting { border-color: var(--accent); }
+
+/* The call a plan's step began at, opened to from the Project Explorer: marked for a moment, then as any other. */
+.tool-card.revealed { animation: tool-revealed 2.4s ease-out; }
+
+@keyframes tool-revealed {
+  0%, 40% { border-color: var(--accent-2); box-shadow: 0 0 0 2px var(--accent-2); }
+  100% { box-shadow: 0 0 0 2px transparent; }
+}
 
 .tool-card.waiting .tool-status { color: var(--accent); }
 

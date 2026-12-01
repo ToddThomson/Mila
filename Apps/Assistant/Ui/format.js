@@ -283,46 +283,35 @@ const stepMarks = { pending: '○', in_progress: '◐', done: '●', skipped: '�
 
 /**
  * A session's details in the project explorer, from its record in the list (Todd, 2026-12-01: "Can we see 'plans',
- * etc"): its plan with each step's mark, how many commands ran and the latest that failed, and its note when that
- * waits for the person. Not its files, which the tree above already lists with Mila's mark (Todd, the same day). Each
- * row is `{key, depth, text, className}`, with `note` for the note.
+ * etc"): its plan, folded under a heading that says how far it came, and its note when that waits for the person. Not
+ * its files, which the tree above already lists with Mila's mark, nor the commands it ran, whose failures are how a
+ * build goes rather than something for the person to do (Todd, the same day). Each row is `{key, depth, text,
+ * className}`, its depth counted from the session's row; the heading has `toggle` and `open`, a step `step`, its index,
+ * and `opens` once the step has begun, and the note `note`.
  */
-export function sessionDetails( item, project )
+export function sessionDetails( item, project, planOpen = false )
 {
     const rows = [];
     const plan = Array.isArray( item.plan ) ? item.plan : [];
-    const commands = item.commands ?? null;
 
     if ( plan.length > 0 )
     {
         const finished = plan.filter( ( step ) => step.status === 'done' || step.status === 'skipped' ).length;
 
-        rows.push( { key: 'plan', depth: 2, text: 'Plan · ' + finished + ' of ' + plan.length + ' done', className: 'heading' } );
-        plan.forEach( ( step, index ) => rows.push( { key: 'plan/' + index, depth: 3, text: ( stepMarks[ step.status ] ?? '○' ) + ' ' + step.text,
-            className: 'step ' + step.status, title: step.text } ) );
-    }
+        rows.push( { key: 'plan', depth: 1, text: 'Plan · ' + finished + ' of ' + plan.length + ' done', className: 'heading',
+            toggle: 'plan', open: planOpen } );
 
-    if ( commands !== null && commands.ran > 0 )
-    {
-        rows.push( { key: 'commands', depth: 2, text: 'Commands · ' + commands.ran + ' ran' + ( commands.failed > 0 ? ' · ' + commands.failed + ' failed' : '' ),
-            className: 'heading' } );
-
-        // The latest few failures, the rest a line that opens the session (run 4 failed 17 times: Todd, 2026-11-30, "I
-        // don't like clutter at all").
-        const failures = commands.latest.filter( ( command ) => command.failed );
-        const shown = failures.slice( -3 );
-
-        shown.forEach( ( command, index ) => rows.push( { key: 'commands/' + index, depth: 3,
-            text: ( command.exit === null ? 'Failed' : 'Exit ' + command.exit ) + ' · ' + command.command, className: 'failed', title: command.command } ) );
-
-        if ( commands.failed > shown.length )
-            rows.push( { key: 'commands/more', depth: 3, text: 'and ' + ( commands.failed - shown.length ) + ' more failed', className: 'quiet' } );
+        if ( planOpen )
+        {
+            plan.forEach( ( step, index ) => rows.push( { key: 'plan/' + index, depth: 2, text: ( stepMarks[ step.status ] ?? '○' ) + ' ' + step.text,
+                className: 'step ' + step.status, title: step.text, step: index, opens: step.status !== 'pending' } ) );
+        }
     }
 
     const waiting = project?.waiting ?? null;
 
     if ( waiting !== null && Array.isArray( waiting.derived_from ) && waiting.derived_from.some( ( from ) => from.conversation === item.id ) )
-        rows.push( { key: 'note', depth: 2, text: 'Note waiting for you', className: 'note', note: true } );
+        rows.push( { key: 'note', depth: 1, text: 'Note waiting for you', className: 'note', note: true } );
 
     return rows;
 }

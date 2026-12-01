@@ -185,4 +185,28 @@ namespace Mila::Assistant
 
         throw std::runtime_error( std::format( "{} folders named for the project are already in its place", kMostTried ) );
     }
+
+    /**
+     * @brief The name a project takes from the folder makeProjectFolder made for it: `name` with the folder's number,
+     *        `<name> 2` for `<name> 2`, so the project and its folder are never told apart by a number only one of them
+     *        shows (Todd, 2026-12-01); `name` itself when the folder needed none.
+     */
+    export std::string projectNameFor( std::string_view name, const std::filesystem::path& folder )
+    {
+        const std::string base = ProjectsFolderDetail::folderName( name ) + " ";
+        const std::u8string filename = folder.filename().u8string();
+        const std::string made( filename.begin(), filename.end() );
+
+        if ( made.size() > base.size() && made.starts_with( base ) )
+        {
+            const std::string_view number = std::string_view( made ).substr( base.size() );
+
+            if ( std::ranges::all_of( number, []( char character ) { return character >= '0' && character <= '9'; } ) )
+            {
+                return std::format( "{} {}", name, number );
+            }
+        }
+
+        return std::string( name );
+    }
 }

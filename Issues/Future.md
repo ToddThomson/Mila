@@ -1024,3 +1024,16 @@ when Mila publishes a model whose download makes it pay; the threshold is measur
 code is the starting point (`git show` at `+165`: `Assistant.SetupSteps`, `assess_needs`, `next_model`).
 
 `Specifications/Apps/AssistantOnboarding.md` 4.4
+
+## A stopped session has no way to ask another model how to go on
+
+`apps` · `agents`
+
+Todd, 2026-12-01: "A session that has stopped should have a 'Review' to have Mila immediately have the 'Supervisor'
+model give a recommendation as to how to continue." Parked the same day before design. Open: which model reviews (on
+the 16 GB card Gemma 4 26B-A4B cannot sit beside Qwen 3.8 27B, so a load each way, or the working model reviewing
+itself); what it reads (run 4 was about 67K tokens, so a short record of plan, commands, failures and note, as the
+reflection experiment used, where Gemma 26B-A4B named a real cause 5 of 5 times at about 50 s); where the
+recommendation goes (a block in the session, or a note waiting on the project); and which ends count as stopped.
+
+`Specifications/Direction/MilaVision.md` 9.3

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createInitialState, reduce, explorerRoot, pathInRoot, milaFilesInRoot, treeKey } from '../state.js';
+import { createInitialState, reduce, explorerRoot, pathInRoot, milaFilesInRoot, treeKey, stepStartBlock } from '../state.js';
 import { nameProblem } from '../views/explorer.js';
 import { sessionDetails } from '../format.js';
 import { createMockSession } from '../mock/session.js';
@@ -160,33 +160,62 @@ test( 'the mock lists a project\'s folder, makes a folder and renames, and opens
     assert.equal( opened.content_kind, 'markdown' );
 } );
 
-// Todd, 2026-12-01: "Can we see 'plans', etc" -- a session opens in the explorer to what it did.
-test( 'a session shows its plan, failed commands and the note it left waiting', () =>
+// Todd, 2026-12-01: "Can we see 'plans', etc" -- a session opens in the explorer to what it did; then the same day: the
+// details folded by default, no commands, and a step that opens nothing not drawn as if it did.
+test( 'a session shows its plan folded and the note it left waiting; a step opens once it has begun', () =>
 {
     const item = {
         id: 'conversation-1',
         plan: [ { text: 'Write the sources', status: 'done' }, { text: 'Build', status: 'in_progress' }, { text: 'Commit', status: 'pending' } ],
-        wrote: [ { path: 'hello.cppm' }, { path: 'CMakeLists.txt' } ],
-        commands: { ran: 3, failed: 1, latest: [ { command: 'cmake -S . -B build', exit: 0, failed: false },
-            { command: 'cmake --build build', exit: 2, failed: true }, { command: 'dir', exit: 0, failed: false } ] }
+        wrote: [ { path: 'hello.cppm' }, { path: 'CMakeLists.txt' } ]
     };
     const project = { id: 'project-1', waiting: { id: 'note-1', derived_from: [ { conversation: 'conversation-1' } ] } };
-    const rows = sessionDetails( item, project );
+    const folded = sessionDetails( item, project );
 
-    assert.deepEqual( rows.map( ( row ) => row.text ), [
-        'Plan · 1 of 3 done', '● Write the sources', '◐ Build', '○ Commit',
-        'Commands · 3 ran · 1 failed', 'Exit 2 · cmake --build build',
-        'Note waiting for you' ], 'not its files, which the tree already lists' );
-    assert.equal( rows.at( -1 ).note, true );
+    assert.deepEqual( folded.map( ( row ) => row.text ), [ 'Plan · 1 of 3 done', 'Note waiting for you' ],
+        'the plan folded, and not its files, which the tree already lists' );
+    assert.equal( folded[ 0 ].toggle, 'plan' );
+    assert.equal( folded[ 0 ].open, false );
+    assert.equal( folded.at( -1 ).note, true );
 
-    const failing = ( index ) => ( { command: 'cl /c try' + index + '.cpp', exit: 2, failed: true } );
-    const many = sessionDetails( { id: 'conversation-3', commands: { ran: 20, failed: 17,
-        latest: Array.from( { length: 17 }, ( unused, index ) => failing( index ) ) } }, null );
+    const open = sessionDetails( item, project, true );
 
-    assert.deepEqual( many.map( ( row ) => row.text ).slice( 1 ), [ 'Exit 2 · cl /c try14.cpp', 'Exit 2 · cl /c try15.cpp',
-        'Exit 2 · cl /c try16.cpp', 'and 14 more failed' ], 'the latest three failures, the rest one line' );
+    assert.deepEqual( open.map( ( row ) => row.text ), [ 'Plan · 1 of 3 done', '● Write the sources', '◐ Build', '○ Commit',
+        'Note waiting for you' ] );
+    assert.deepEqual( open.slice( 1, 4 ).map( ( row ) => [ row.step, row.opens ] ), [ [ 0, true ], [ 1, true ], [ 2, false ] ] );
 
-    const quiet = sessionDetails( { id: 'conversation-2', commands: { ran: 0, failed: 0, latest: [] } }, project );
+    const quiet = sessionDetails( { id: 'conversation-2', commands: { ran: 3, failed: 2, latest: [] } }, project );
 
-    assert.deepEqual( quiet, [], 'a session that did nothing has no details, and the note of another is not its own' );
+    assert.deepEqual( quiet, [], 'commands are not details, and the note of another session is not its own' );
+} );
+
+function planCall( id, name, args, fields = {} )
+{
+    return { kind: 'tool', id, name, arguments: JSON.stringify( args ), result: 'ok', isError: false, decision: 'allow_once', ...fields };
+}
+
+// Todd, 2026-12-01: "There is no index into the session that the plan number indexes to".
+test( 'a step begins at the proposal for the first, else at the first mark that finishes the one before it or passes it', () =>
+{
+    const transcript = [
+        { kind: 'user', id: 'u1' },
+        { kind: 'assistant', id: 't1', blocks: [
+            planCall( 't1:old', 'propose_plan', { steps: 'An old plan' } ),
+            planCall( 't1:p', 'propose_plan', { steps: 'One\nTwo\nThree\nFour' } ),
+            { kind: 'answer', id: 't1:a', text: 'Working' },
+            planCall( 't1:bad', 'update_step', { step: 1, status: 'done' }, { isError: true } ),
+            planCall( 't1:u1', 'update_step', { step: 1, status: 'in_progress' } ),
+            planCall( 't1:u2', 'update_step', { step: 1, status: 'done' } ) ] },
+        { kind: 'assistant', id: 't2', blocks: [
+            planCall( 't2:u3', 'update_step', { step: 3, status: 'done' } ) ] } ];
+
+    assert.equal( stepStartBlock( transcript, 0 ), 't1:p', 'the plan the session holds is the latest proposed' );
+    assert.equal( stepStartBlock( transcript, 1 ), 't1:u2', 'step 1 finished started step 2; a failed mark marked nothing' );
+    assert.equal( stepStartBlock( transcript, 2 ), 't2:u3', 'step 3 marked closed step 2, so step 3 began there' );
+    assert.equal( stepStartBlock( transcript, 3 ), 't2:u3', 'step 3 done started step 4' );
+    assert.equal( stepStartBlock( [ { kind: 'user', id: 'u1' } ], 0 ), null, 'no proposal, nowhere to open' );
+
+    const declined = [ { kind: 'assistant', id: 't1', blocks: [ planCall( 't1:p', 'propose_plan', { steps: 'One' }, { decision: 'deny' } ) ] } ];
+
+    assert.equal( stepStartBlock( declined, 0 ), null, 'a declined proposal is no plan' );
 } );

@@ -1,8 +1,9 @@
-// The Navigator (Todd's walk 22, 2026-11-30): a strip of icons at the window's edge, each named by its tooltip. The
-// Workspace is always first and Chats second, for the chats in no project; a project joins it when it is opened in this run, from the workspace, a recent list or
-// Mila, and stays until the person closes it here or the window closes (Todd's walk 28: a project kept from the last
-// run showed "but no project has actually be chosen"). The project the person is in is marked, and its explorer is the
-// panel beside the strip; activating that project's icon again folds the panel away.
+// The Navigator (Todd's walk 22, 2026-11-30): a strip of icons at the window's edge, each named by its tooltip, in the
+// order Workspace, Project, Chat (Todd, 2026-12-01). The Workspace is always there. A project joins the strip when it is
+// opened in this run, from the workspace, a recent list or Mila, and stays until the person closes it here or the window
+// closes (Todd's walk 28: a project kept from the last run showed "but no project has actually be chosen"). A Chat, a
+// session in no project, joins it the same way, one at a time: the last opened, until closed. What the person is in is
+// marked, and a project's explorer is the panel beside the strip; activating that project's icon again folds it away.
 
 import { element, button, setIcon, clear } from '../dom.js';
 import { projectHere } from '../state.js';
@@ -37,11 +38,45 @@ export function withProject( opened, here )
     return here === null || opened.includes( here ) ? opened : [ ...opened, here ];
 }
 
+/** The chat in no project the person is in, by its id, or null in a project's chat, a new chat or anywhere else. */
+export function chatHere( state )
+{
+    return state.place === 'chat' && projectHere( state ) === null ? state.opening ?? state.conversationId ?? null : null;
+}
+
+/**
+ * The strip's icons in order, each `{kind, id, label, current}`: the Workspace, the projects @p opened that still exist,
+ * and the chat @p chat while it is still one in no project.
+ */
+export function navigatorItems( state, opened, chat )
+{
+    const here = projectHere( state );
+    const loose = chatHere( state );
+    const items = [ { kind: 'workspace', id: null, label: 'Workspace', current: here === null && loose === null } ];
+
+    for ( const id of opened )
+    {
+        const project = state.projects.find( ( candidate ) => candidate.id === id );
+
+        if ( project !== undefined )
+            items.push( { kind: 'project', id, label: project.name, current: id === here } );
+    }
+
+    const item = chat === null ? undefined : state.conversations.find( ( candidate ) => candidate.id === chat );
+
+    if ( item !== undefined && ( item.project ?? null ) === null )
+        items.push( { kind: 'chat', id: chat, label: item.title ?? 'New chat', current: chat === loose } );
+
+    return items;
+}
+
 export function createNavigatorView( root, storage, actions )
 {
     const strip = element( 'div', 'navigator-strip' );
     let opened = [];
+    let openChat = null;
     let lastHere = null;
+    let lastChat = null;
     let lastKeyShown = '';
 
     root.append( strip );
@@ -57,6 +92,19 @@ export function createNavigatorView( root, storage, actions )
             actions.rerender();
     }
 
+    function closeChat()
+    {
+        const shown = chatHere( actions.getState() ) === openChat;
+
+        openChat = null;
+        lastKeyShown = '';
+
+        if ( shown )
+            actions.openPlace( 'workspace' );
+        else
+            actions.rerender();
+    }
+
     root.addEventListener( 'click', ( event ) =>
     {
         const target = event.target.closest( '[data-action]' );
@@ -67,8 +115,8 @@ export function createNavigatorView( root, storage, actions )
         if ( target.dataset.action === 'navigator-workspace' )
             actions.openPlace( 'workspace' );
 
-        if ( target.dataset.action === 'navigator-chats' )
-            actions.openPlace( 'chats' );
+        if ( target.dataset.action === 'navigator-chat' )
+            actions.openConversation( target.dataset.chat );
 
         if ( target.dataset.action === 'navigator-project' )
         {
@@ -83,14 +131,18 @@ export function createNavigatorView( root, storage, actions )
 
     root.addEventListener( 'contextmenu', ( event ) =>
     {
-        const target = event.target.closest( '[data-action="navigator-project"]' );
+        const target = event.target.closest( '[data-action="navigator-project"], [data-action="navigator-chat"]' );
 
         if ( target === null )
             return;
 
         event.preventDefault();
-        openViewMenu( root, target, [ { label: 'Close project', choose: () => close( target.dataset.project ) } ],
-            { x: event.clientX, y: event.clientY } );
+
+        const item = target.dataset.action === 'navigator-chat'
+            ? { label: 'Close chat', choose: () => closeChat() }
+            : { label: 'Close project', choose: () => close( target.dataset.project ) };
+
+        openViewMenu( root, target, [ item ], { x: event.clientX, y: event.clientY } );
     } );
 
     function icon( action, name, label, current )
@@ -110,6 +162,7 @@ export function createNavigatorView( root, storage, actions )
     function render( state )
     {
         const here = projectHere( state );
+        const loose = chatHere( state );
 
         // A project opened from anywhere joins the strip, and the last one the person was in is kept for the next start.
         if ( here !== null && here !== lastHere )
@@ -118,32 +171,43 @@ export function createNavigatorView( root, storage, actions )
             keep( storage, lastKey, here );
         }
 
-        lastHere = here;
+        // A chat in no project takes the strip's one Chat when it is opened.
+        if ( loose !== null && loose !== lastChat )
+            openChat = loose;
 
-        // A project deleted elsewhere leaves the strip.
-        const shown = opened.map( ( id ) => state.projects.find( ( project ) => project.id === id ) ).filter( ( project ) => project !== undefined );
-        // A chat in no project, and the list of all chats, are marked by Chats; the Workspace only by itself and the
-        // places it gathers (Todd's walk, 2026-11-30: "The workspace icon shows selected for the initial Greetings chat").
-        const inChats = here === null && ( state.place === 'chat' || state.place === 'chats' );
-        const key = JSON.stringify( [ here, inChats, shown.map( ( project ) => [ project.id, project.name ] ) ] );
+        lastHere = here;
+        lastChat = loose;
+
+        const items = navigatorItems( state, opened, openChat );
+        const key = JSON.stringify( items );
 
         if ( key === lastKeyShown )
             return;
 
         lastKeyShown = key;
         clear( strip );
-        strip.append( icon( 'navigator-workspace', 'workspace', 'Workspace', here === null && !inChats ),
-            icon( 'navigator-chats', 'chats', 'Chats', inChats ) );
 
-        if ( shown.length > 0 )
-            strip.append( element( 'div', 'navigator-rule' ) );
-
-        for ( const project of shown )
+        for ( const item of items )
         {
-            const item = icon( 'navigator-project', 'folder', project.name, project.id === here );
+            if ( item.kind === 'workspace' )
+            {
+                strip.append( icon( 'navigator-workspace', 'workspace', item.label, item.current ) );
 
-            item.dataset.project = project.id;
-            strip.append( item );
+                if ( items.length > 1 )
+                    strip.append( element( 'div', 'navigator-rule' ) );
+
+                continue;
+            }
+
+            const made = item.kind === 'project' ? icon( 'navigator-project', 'projects', item.label, item.current )
+                : icon( 'navigator-chat', 'chats', item.label, item.current );
+
+            if ( item.kind === 'project' )
+                made.dataset.project = item.id;
+            else
+                made.dataset.chat = item.id;
+
+            strip.append( made );
         }
     }
 

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, projectState, workspaceOverview, barMode, barProject, activityDays, searchResults,
-    reachOverview, projectSummaries, matchingProjects, filteredChats, projectHere, projectFiles } from '../state.js';
+    reachOverview, projectSummaries, matchingProjects, listedChats, projectHere, projectFiles } from '../state.js';
 import { projectEventText, unnamedTitle, titleHint } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
@@ -89,8 +89,10 @@ function theOverviewWithProjectsListsTheChatsInNone()
 
     assert.equal( overview.projects.length, 2 );
     assert.deepEqual( overview.chats.map( ( item ) => item.id ).sort(), [ 'c-cut', 'c-loose' ] );
-    assert.equal( overview.looseCount, 2 );
-    assert.equal( overview.chatCount, 4 );
+
+    // Todd, 2026-12-01: "There isn't 2. There is a chat and a session in a project."
+    assert.equal( overview.chatCount, 2, 'a project\'s sessions are not chats' );
+    assert.equal( overview.newest.project ?? null, null, 'the newest chat, not the newest session' );
     assert.deepEqual( overview.waitingProjects.map( ( summary ) => summary.project.id ), [ 'p-calc' ] );
 }
 
@@ -118,11 +120,10 @@ function allProjectsFilterAndSort()
     assert.deepEqual( matchingProjects( state, 'kyoto', 'all', 'recent' ).map( ( summary ) => summary.project.id ), [ 'p-kyoto' ] );
     assert.deepEqual( matchingProjects( state, '', 'waiting', 'recent' ).map( ( summary ) => summary.project.id ), [ 'p-calc' ] );
     assert.deepEqual( matchingProjects( state, '', 'all', 'name' ).map( ( summary ) => summary.project.name ), [ 'Calculator app', 'Kyoto in November' ] );
-    assert.deepEqual( filteredChats( state, '', 'loose' ).map( ( item ) => item.id ).sort(), [ 'c-cut', 'c-loose' ] );
-    assert.deepEqual( filteredChats( state, '', 'placed' ).map( ( item ) => item.id ).sort(), [ 'c-plan', 'c-trip' ] );
+    assert.deepEqual( listedChats( state, '' ).map( ( item ) => item.id ).sort(), [ 'c-cut', 'c-loose' ], 'the chats, each in no project' );
 }
 
-test( 'all projects are searched, filtered by state and sorted; all chats are filtered by project', allProjectsFilterAndSort );
+test( 'all projects are searched, filtered by state and sorted; the chats listed are those in no project', allProjectsFilterAndSort );
 
 function theBarOnAProjectsPageBeginsAChatThere()
 {

@@ -11,6 +11,8 @@ export function createInitialState()
         session: null,
         conversations: [],
         conversationId: null,
+        // The chat asked for and not yet loaded: until it is, conversationId is still the one before it.
+        opening: null,
         // The workspace's projects and events (AssistantInterface.md phase 4), and the project open in the pane.
         projects: [],
         events: [],
@@ -100,7 +102,7 @@ export function reduce( state, message )
             return { ...state, place: 'project', projectId: message.id, risen: false };
 
         case 'conversation.loaded':
-            return planInTranscript( reduceConversationLoaded( state, message ) );
+            return planInTranscript( reduceConversationLoaded( { ...state, opening: null }, message ) );
 
         case 'creation.loaded':
             return state.creation === null ? state : { ...state, creation: { ...state.creation, loaded: message, problem: null } };
@@ -184,7 +186,8 @@ export function reduce( state, message )
                 askingForProject: false };
 
         case 'conversation.open':
-            return { ...state, place: 'chat', barOwned: false, risen: false, barWentTo: null, askingForProject: false, creation: null };
+            return { ...state, place: 'chat', barOwned: false, risen: false, barWentTo: null, askingForProject: false, creation: null,
+                opening: typeof message.id === 'string' && message.id !== state.conversationId ? message.id : null };
 
         // The page's alone, never sent: the sidebar's *New project* asked Mila for one, in the new chat it began.
         case 'project.ask':
@@ -354,6 +357,50 @@ function planInTranscript( state )
     }
 
     return state;
+}
+
+function readArguments( block )
+{
+    try
+    {
+        const parsed = JSON.parse( block.arguments );
+
+        return parsed !== null && typeof parsed === 'object' ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
+/**
+ * The call where step @p index (from 0) of the chat's plan began, as a block id in @p transcript, or null when none is
+ * there: step 1 at the latest approved proposal, each later one at the first update_step after it that marks the step
+ * before it finished or marks it or a later one, since a step marked starts the next and closes the earlier ones
+ * (Assistant.TaskPlan).
+ */
+export function stepStartBlock( transcript, index )
+{
+    const calls = transcript.filter( ( entry ) => entry.kind === 'assistant' ).flatMap( ( entry ) => entry.blocks )
+        .filter( ( block ) => block.kind === 'tool' && block.result !== null && !block.isError && block.decision !== 'deny' );
+    const proposed = calls.findLastIndex( ( block ) => block.name === 'propose_plan' );
+
+    if ( proposed < 0 )
+        return null;
+
+    if ( index === 0 )
+        return calls[ proposed ].id;
+
+    const number = index + 1;
+    const began = calls.slice( proposed + 1 ).find( ( block ) =>
+    {
+        if ( block.name !== 'update_step' )
+            return false;
+
+        const marked = readArguments( block );
+
+        return marked.step >= number || ( marked.step === number - 1 && ( marked.status === 'done' || marked.status === 'skipped' ) );
+    } );
+
+    return began === undefined ? null : began.id;
 }
 
 function appendEntry( state, entry )
@@ -1463,18 +1510,17 @@ export function suggestions( state )
 
 /**
  * The workspace overview (4.3): how many chats there are and the newest, what is waiting on the person, the most
- * recent projects, and the most recent chats in no project.
+ * recent projects, and the most recent chats. A chat is a session in no project; a project's are its sessions, counted
+ * and listed with it (MilaVision 1.1; Todd, 2026-12-01: "There isn't 2. There is a chat and a session in a project").
  */
 export function workspaceOverview( state )
 {
-    const chats = chatsNewestFirst( state );
-    const loose = chats.filter( ( item ) => !inProject( item ) );
+    const loose = chatsNewestFirst( state ).filter( ( item ) => !inProject( item ) );
     const projects = projectSummaries( state );
 
     return {
-        chatCount: chats.length,
-        looseCount: loose.length,
-        newest: chats.length > 0 ? chats[ 0 ] : null,
+        chatCount: loose.length,
+        newest: loose.length > 0 ? loose[ 0 ] : null,
         waiting: needsYou( state ),
         notes: waitingNotes( state ),
         noticed: changedOnDisk( state ),
@@ -1495,6 +1541,11 @@ export function projectHere( state )
 
     if ( state.place !== 'chat' )
         return null;
+
+    // A chat asked for is the place already, though the one before it is still loaded (Todd, 2026-12-01: the Navigator
+    // showed the chat being left while the next one loaded).
+    if ( state.opening !== null && state.opening !== undefined )
+        return state.conversations.find( ( item ) => item.id === state.opening )?.project ?? null;
 
     const project = projectOfChat( state, currentChat( state ) ) ?? openChatProject( state );
 
@@ -1669,20 +1720,10 @@ export function matchingProjects( state, query, filter, sort )
     return shown;
 }
 
-export const chatFilters = [ 'all', 'loose', 'placed' ];
-
-/** All chats (4.6) under a filter: every chat, those in no project, or those in one. */
-export function filteredChats( state, query, filter )
+/** The Chats list (4.6): the chats, each a session in no project, newest first, with words typed those holding each. */
+export function listedChats( state, query )
 {
-    const shown = matchingChats( state, query );
-
-    if ( filter === 'loose' )
-        return shown.filter( ( item ) => !inProject( item ) );
-
-    if ( filter === 'placed' )
-        return shown.filter( inProject );
-
-    return shown;
+    return matchingChats( state, query ).filter( ( item ) => !inProject( item ) );
 }
 
 function wordsOf( query )
