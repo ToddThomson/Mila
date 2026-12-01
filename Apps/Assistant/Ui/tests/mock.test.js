@@ -148,6 +148,7 @@ function aNewConversationIsStoredUnderItsFirstMessageOnceTheReplyEnds()
 
     assert.equal( latest.items.length, 8 );
     assert.equal( stored.title, 'New chat', 'only Mila or the person names a chat' );
+    assert.equal( stored.named, false, 'the list says it is not named yet, so the head shows a hint' );
 
     const states = ofType( events, 'session.state' );
     const last = states[ states.length - 1 ];

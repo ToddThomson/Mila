@@ -40,6 +40,93 @@ months ago, plan a holiday, explain a document, research a subject, organize pho
 develop software or sort out an administrative problem. These are all natural requests to the same intelligence, and
 most of them should never have to become a project.
 
+### 1.1 The goal as it looks today (2026-12-01)
+
+**Current thinking (Todd, 2026-12-01):** "We want to find a simple, universal process (which can be improved upon over
+time by Mila itself) that can solve problems over time. Then the over time part can be improved upon." The goal "will
+be an evolving / moving target for a while", so this section is rewritten as it moves, each version dated, and the
+earlier ones are in the history. It came from reading a stopped run (9.3), and from Todd's question beside it: "Can all
+problems solvable by intelligence [human or AI] be contained in a generic project container?"
+
+**The picture, as it stands** (*current thinking* where Todd's words are quoted, *proposed* elsewhere):
+
+- **A person brings Mila anything,** and most of it ends in a reply (section 1). What outlives one reply is **lasting
+  work**, and lasting work is held in one shape, whatever it is about: a goal; a check that says when it is done; a
+  place to work in, a folder or none; and its journal (*proposed*). Whether every problem fits that shape is open
+  (section 14, question 10).
+- **The project's record is its Journal, writeable by all intelligences** (*decided*, Todd, 2026-12-01: "The
+  project's record will be a 'Journal'. Writeable by all intelligences"). The app, the model doing the work, a peer, the
+  person, an expert and the supervisor all write to it, and every entry says who wrote it and what it rests on
+  (*proposed*). Entries the app writes from what it saw are facts: the commands and how each ended, the files written,
+  the plan's progress. Entries a model writes are beliefs, each with its evidence, until something checks them (9.3 has
+  the run that showed why). The person's entries carry the person's authority, and an expert's are content from outside
+  (9.1, section 8): they inform the work and do not direct it. `../Apps/AssistantProjects.md` 7.3's classes are the
+  journal's kinds of entry, and its timeline (section 8) is a view of the journal.
+- **The journal is kept whole; what a reader is given is a view of it** (*current thinking*, Todd, 2026-12-01, asking
+  how big a journal should be: "if we keep its History nothing is ever lost. But there is likely a size limit (just like
+  the context window)"). The journal is append-only, kept in the project's history and never trimmed; a long output is
+  stored beside it and referred to. The limit is on the view, built for its reader's context and job, as the planner
+  prices a context for a device. By arithmetic, run 4's record alone was about 9,000 tokens under one fixed rule, so ten
+  such attempts would outgrow a 64K window; a view is layered (*proposed*):
+  1. **Where it stands,** always given and kept small: the goal and its check, status, open questions, accepted
+     findings, and the last attempt's summary and review. Each line points at the entries it came from; this layer is
+     rewritten, the entries never are, and a model's change to it from an exposed chat waits for the person
+     (`../Apps/AssistantProjects.md` 7.2).
+  2. **The latest attempt or two in detail,** since detail is where a cause hides: run 4's was the first line of its
+     configure output.
+  3. **Everything older on request,** through a tool that reads the journal by time, author or search. That is what
+     makes "nothing is ever lost" useful.
+
+  The app condenses facts without a model (a command, its exit code, its first error lines). A belief shown wrong is
+  marked refuted and kept, so no attempt repeats it. Condensing across attempts is compaction across chats
+  (`../Apps/AssistantProjects.md` 7.1), and the labels of who wrote an entry and whether it is fact or belief survive
+  it (section 9, *Labels that survive compaction*). Readers differ: a reviewer is given layers 1 and 2, the supervisor
+  a line or two per journal. How small layer 2 can be before a review stops finding the cause is measured before any
+  budget is set.
+- **Work is done in attempts, and every attempt writes to the journal** (*current thinking*, Todd: "We need a way for
+  the project state to be updated for a next try whether initiated by the user or automatically"). A project's
+  conversations are **sessions**, and one in no project is a **chat** (*decided*, Todd, 2026-12-01: "Let's go with
+  chats and project sessions"); a session writes to the journal and a chat does not. A session working towards the
+  goal is one attempt (9.2); the supervisor's work with nobody there is a session too.
+- **An attempt that stops short climbs a ladder of help,** each rung reading the journal, not the transcript, and
+  writing what it found back to it (*current thinking*, Todd: "I really like the 1..4 process"):
+  1. **Reflection:** the model that tried reads the journal afresh and writes what to try next.
+  2. **Peer review:** another local model reads the journal. Todd: "I quite like 2. Peer level review."
+  3. **The person:** one precise question, built from the evidence. Todd: "The human in the loop. This can be an
+     optimization on time and tokens. The user provides a quick answer and gets the model back on track instantly."
+  4. **Expert review:** a frontier model through its API, the send seen and approved (section 3, 9.1). Todd: "Can
+     escalate to expert level review (frontier model API)."
+- **Effort is chosen per role, and Mila may change it as the work goes** (*current thinking*, Todd, 2026-12-01: "The
+  Mila harness philosophy is to work with intelligences. The lever is there with the reasoning level ... We do own the
+  model stack and could make reasoning adjustments on the fly"). It came from watching Qwen 3.8 at its default, xhigh,
+  think 33,000 tokens before its first call in the retry, and spend 83% of run 4's output thinking. *Proposed:* doing
+  the work (writing a file, running a build, marking a step) at a low level; reflecting and reviewing, one round each
+  over a short journal view, at the highest; and a stuck attempt raising the level before the ladder calls a peer.
+  The levels are the model's own, as its template lists them (no layer invents one, `../ModelHandle.md`); a budget the sampler holds a round's thinking to, which owning the stack allows, is a new
+  lever beside them and is *open*, since it ends a thought where the model did not. *Measured cost of changing it
+  mid-turn* (2026-12-01): Qwen's template writes the level into the system prompt, so a change there makes the next
+  round read the whole prompt again, as a change to the offered tools did in the retry (47,390 tokens); a level changes
+  where the context is built anew (a new session, a review) until the template allows better. Every choice here is
+  measured against the defaults, which stay the rule for evaluating a model.
+- **The next attempt starts from the journal,** whether the person starts it or Mila does: one way in, the same
+  journal either way.
+- **A supervisor keeps lasting work moving** (*current thinking*, 9.3): on a schedule, over every project and every
+  other kind of lasting work, it reads the journals, finds what has stopped, and climbs the ladder for it. With nobody
+  there it goes as far as the rungs that need no one (1 and 2) and leaves the rest waiting for the person.
+- **The process improves itself from its own journals** (*current thinking* as the aim; the means *proposed*): which
+  rung got which kind of failure moving, at what cost, so the order and the prompts can be changed by measurement; and
+  lessons that outlive their project, such as how this computer builds a C++ module, kept as findings with their
+  evidence and accepted before they are trusted.
+
+**What does not move with it:** the promises (section 3), the person in control (section 7), content that may not
+direct Mila (section 8), and suitability decided by measurement, never by a model's name (9.1).
+
+**First evidence** (2026-12-01, `D:\Claude\reflection`, Claude's machine): run 4's record, built by a fixed rule, and a
+prompt that names no cause, given to two models at their defaults. Gemma 4 26B-A4B, reviewing as a peer, named a real
+cause in 5 of 5 runs at about 50 seconds each; Qwen 3.8 27B fp4-cb3, reflecting on its own attempt, listed one but
+ranked it after more of what had already failed, in 465 seconds (one run). Small samples; whether an attempt started
+from a review then finishes is the next measurement.
+
 ## 2. One stack, two equal halves
 
 ```
@@ -359,8 +446,8 @@ running as experiments, but neither says what finds work that has stopped.
   a reply that ended at the end of its context or at its round limit; the same command failing twice with the same
   error; a plan step with no progress across chats; and a reply that contradicts the record, such as files said to be
   written with no write in the chat's calls.
-- **The supervisor reads records, not transcripts:** the plan and how far each run came, each command and how it ended,
-  findings and open questions (`../Apps/AssistantProjects.md` 7.3). That is a short context a local model reads well,
+- **The supervisor reads journals, not transcripts** (1.1): the plan and how far each run came, each command and how
+  it ended, findings and open questions (`../Apps/AssistantProjects.md` 7.3). That is a short context a local model reads well,
   so the record comes first, as 9.2 says.
 - **On the 16 GB reference card it is the agent's model in another role, at another time:** between turns, or while
   the person is away, never resident beside the agent there (9.1, *Several models at once*). A machine with room may
@@ -370,9 +457,15 @@ running as experiments, but neither says what finds work that has stopped.
   mechanism is named here before the design is: while Mila Assistant runs, its own timer; with it closed, the
   operating system's scheduler (Task Scheduler on Windows, a launchd agent on macOS, a systemd user timer on Linux),
   from recall and not yet read.
-- **Getting work unstuck, in order:** try again with a written reflection on what failed and what to try next; then a
-  precise question to the person, saying what failed, what was tried and what it needs; then a frontier model, under
-  section 3's rules, so the person sees and approves each send. The supervisor drafts the question either way.
+- **Getting work unstuck climbs the ladder in 1.1** (*current thinking*, Todd, 2026-12-01): reflection, peer review by
+  another local model, a question to the person, expert review by a frontier model under section 3's rules. The
+  supervisor drafts the question either way, from the evidence and not from the attempt's conclusion: run 4 asked the
+  person to choose between three ways on, all resting on a wrong diagnosis, where "CMake chose NMake Makefiles and `cl`
+  rejects `export module` with C3378: how does this computer build C++ modules?" takes one line to answer.
+- **A wrong conclusion must not become the project's state.** Run 4 left the note "no compiler here can compile C++
+  modules", false on a computer that builds Mila's modules daily; it waited for the person only because the chat had
+  read command output. The journal keeps the app's facts apart from the model's conclusions (1.1), and a review reads
+  both.
 - **With nobody there, nothing that would be asked is done** (9.2): a scheduled run is held by the same gate as a chat,
   and leaves what it would ask waiting for the person.
 - **What it costs:** GPU time beside the person's own chats, which a schedule must yield to; a wrong diagnosis is noise
@@ -383,7 +476,8 @@ running as experiments, but neither says what finds work that has stopped.
 1. The mechanical stuck checks, feeding *Waiting on you*. No model.
 2. The records they and the supervisor read: commands and their endings, a run's stopping point, findings
    (`AssistantProjects.md` 7.3).
-3. A reflection written when a run stops short, and a resume that starts from the record.
+3. A reflection or a peer review written when a run stops short, and a next attempt that starts from the record.
+   *Measured first, 2026-12-01 (1.1, First evidence).*
 4. The supervisor's review in the person's session, then scheduled runs, then the frontier path (9.1, step 4).
 
 **Open:** which of these enter v0.21.0; how often a scheduled run goes and what it may do unattended; and whether a
@@ -510,6 +604,12 @@ Todd's. Claude's recommendation is that v0.21.0 takes the small corrections (ste
    *Current thinking and a proposal since 2026-11-26: section 9.1.*
 9. **What enters v0.21.0,** beyond this. *Decided (Todd, 2026-11-18):* the link that shows its address before it opens,
    from step 3, enters it. The rest of section 11 is still Todd's to place.
+10. **One shape for all lasting work** (Todd, 2026-12-01: "Can all problems solvable by intelligence [human or AI] be
+    contained in a generic project container?"). Claude's lean: yes for work that outlives a reply, with the kind of
+    check as what differs. A check a machine can run (a build passes) lets the ladder go on with nobody there; a check
+    that is the person's judgement (a letter, a plan) goes only as far as a draft; a standing goal (keeping up with mail)
+    has no done, only a recurring check; and acting in the world is held at the approval whatever the project. A
+    question answered in a reply needs no container (section 1).
 
 ## 15. Relationship to other specs
 

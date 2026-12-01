@@ -77,6 +77,42 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( summary[ "progress" ][ "steps" ], 4 );
         EXPECT_EQ( summary[ "progress" ][ "finished" ], 2 );
         EXPECT_EQ( summary[ "progress" ][ "current" ], "Add a case" );
+
+        // The steps themselves, for the session's details in the project explorer (Todd, 2026-12-01: "Can we see
+        // 'plans', etc").
+        ASSERT_EQ( summary[ "plan" ].size(), 4u );
+        EXPECT_EQ( summary[ "plan" ][ 1 ][ "text" ], "Fix the parser" );
+        EXPECT_EQ( summary[ "plan" ][ 1 ][ "status" ], "skipped" );
+    }
+
+    // What a session ran, for its details in the explorer: how many and how many failed, and each as one line.
+    TEST( ConversationSummaryTest, CommandsAreCountedWithTheirExitAndADeclinedOneIsNot )
+    {
+        const auto command = []( const std::string& line, const nlohmann::json& decision, const nlohmann::json& result, bool error )
+            {
+                return nlohmann::json{ { "call_id", "c" }, { "name", "run_command" }, { "arguments", nlohmann::json( { { "command", line } } ).dump() },
+                    { "decision", decision }, { "result", result }, { "is_error", error }, { "time", "2026-12-01T10:00:00.000Z" } };
+            };
+
+        const nlohmann::json calls = nlohmann::json::array( {
+            command( "cmake -S . -B build", "allow_once", "Exit code: 0\n\nOutput:\n-- Building for: NMake Makefiles", false ),
+            command( "cmake --build\n  build", "allow_conversation", "Exit code: 2\n\nOutput:\nerror C3378", false ),
+            command( "rm -rf /", "deny", "The user declined this.", false ),
+            command( "git status", "allow_once", nullptr, false ),
+            command( "dir", "allow_once", "Error: tool 'run_command' failed: this chat was given no home for its commands", true ) } );
+
+        const nlohmann::json commands = summarizeConversation( { { "messages", nlohmann::json::array( { reply( calls, "stop" ) } ) } } )[ "commands" ];
+
+        EXPECT_EQ( commands[ "ran" ], 3 ) << "declined and stopped-before-running calls ran nothing";
+        EXPECT_EQ( commands[ "failed" ], 2 );
+        ASSERT_EQ( commands[ "latest" ].size(), 3u );
+        EXPECT_EQ( commands[ "latest" ][ 0 ][ "exit" ], 0 );
+        EXPECT_EQ( commands[ "latest" ][ 0 ][ "failed" ], false );
+        EXPECT_EQ( commands[ "latest" ][ 1 ][ "command" ], "cmake --build build" ) << "one line";
+        EXPECT_EQ( commands[ "latest" ][ 1 ][ "exit" ], 2 );
+        EXPECT_EQ( commands[ "latest" ][ 1 ][ "failed" ], true );
+        EXPECT_TRUE( commands[ "latest" ][ 2 ][ "exit" ].is_null() ) << "it failed before it ran";
+        EXPECT_EQ( commands[ "latest" ][ 2 ][ "failed" ], true );
     }
 
     TEST( ConversationSummaryTest, AStepInProgressIsWhereThePlanIs )
@@ -93,6 +129,8 @@ namespace Mila::Tests::Apps::Assistant
         const nlohmann::json summary = summarizeConversation( { { "id", "conversation-1" }, { "plan", nullptr } } );
 
         EXPECT_TRUE( summary[ "progress" ].is_null() );
+        EXPECT_TRUE( summary[ "plan" ].is_null() );
+        EXPECT_EQ( summary[ "commands" ][ "ran" ], 0 );
         EXPECT_TRUE( summary[ "finish" ].is_null() );
         EXPECT_TRUE( summary[ "wrote" ].empty() );
     }

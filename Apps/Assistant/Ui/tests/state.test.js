@@ -6,7 +6,7 @@ import { createInitialState, reduce, summarizeTurn, appStatus, emptyScreen, isAs
     isRisen, installUnderWay } from '../state.js';
 import { statsLine, thoughtLabel, contextShare, contextDetails, thinkingFact, finishNotice, folderName, planProgress, barPrompt,
     modelAbilities, fitLine, modelTitle, namedTitle, whenLabel, attentionLine, progressLine, plainLine, activityText, dayLabel,
-    initials, downloadLine, installAmount } from '../format.js';
+    initials, downloadLine, installAmount, compactionLine, compactionDetail } from '../format.js';
 
 function apply( messages )
 {
@@ -71,6 +71,33 @@ function aThoughtBreakStartsANewThoughtBlockEvenWithNoToolCallBetween()
 }
 
 test( 'a thought break starts a new thought block even with no tool call between', aThoughtBreakStartsANewThoughtBlockEvenWithNoToolCallBetween );
+
+// Todd, 2026-12-01: compaction "should just be part of the flow: short and concise like a tool call with details by
+// clicking on it", not a notice left below the turn as it goes on.
+function aCompactionIsOneStepInTheTurnsFlowBetweenItsRounds()
+{
+    const compaction = ( phase, extra ) => ( { type: 'turn.compaction', turn_id: 't1', round: 9, phase, dropped_turns: 0, text: '', ...extra } );
+    const state = apply( [ begin, text( 'thought', 'reading the docs', 9 ),
+        compaction( 'began', { tokens_before: 75849, tokens_after: null } ),
+        compaction( 'compacted', { tokens_before: 75849, tokens_after: 34251 } ),
+        text( 'thought', 'carrying on', 10 ) ] );
+    const blocks = state.transcript[ 0 ].blocks;
+
+    assert.equal( state.transcript.length, 1, 'no entry of its own below the turn' );
+    assert.deepEqual( blocks.map( ( block ) => block.kind ), [ 'thought', 'compaction', 'thought' ], 'in its place, begun and done as one step' );
+    assert.equal( compactionLine( blocks[ 1 ] ), 'Compacted 75,849 → 34,251 tokens' );
+    assert.equal( compactionDetail( blocks[ 1 ] ), 'Before: 75,849 tokens\nAfter: 34,251 tokens' );
+    assert.equal( compactionLine( { ...blocks[ 1 ], phase: 'began', tokensAfter: null } ), 'Compacting 75,849 tokens' );
+
+    const failed = apply( [ begin, compaction( 'began', { tokens_before: 75849 } ), compaction( 'failed', { text: 'the summary did not fit' } ) ] );
+    const step = failed.transcript[ 0 ].blocks[ 0 ];
+
+    assert.equal( failed.transcript[ 0 ].blocks.length, 1 );
+    assert.equal( compactionLine( step ), 'Could not compact the conversation' );
+    assert.ok( compactionDetail( step ).endsWith( 'the summary did not fit' ) );
+}
+
+test( 'a compaction is one step in the turn\'s flow, between its rounds', aCompactionIsOneStepInTheTurnsFlowBetweenItsRounds );
 
 function aRoundEndLabelsThatRoundsThoughtWithItsTokenCount()
 {

@@ -6,7 +6,8 @@
 import { describeCreation, findModel as findFixture, mockLicense, models as fixtureModels, seedConversations, seedMade, seedProjects, onboardingModel, summarizeConversation } from './fixtures.js';
 
 // As the session's: only Mila or the person names a chat, which is a new chat until one does (MilaAssistant.md 6.3).
-const unnamedTitle = 'New chat';
+// A conversation's title until it is named: a session in a project, a chat in none (AssistantProjects.md 7.1).
+const unnamedTitle = ( project ) => ( project ? 'New session' : 'New chat' );
 import { findScenario } from './scenarios.js';
 import { callWithOffer } from './offers.js';
 
@@ -254,6 +255,7 @@ export function createMockSession( options )
             project: conversation.project ?? null,
             folder_from_project: conversation.folderFromProject === true,
             ended: conversation.ended ?? null,
+            named: conversation.named !== false,
             ...summarizeConversation( conversation )
         };
     }
@@ -596,7 +598,7 @@ export function createMockSession( options )
         const sent = takeAttachments( request.attachment_ids );
         const stored = conversations.get( session.conversationId );
         const context = { attachments: sent, model: session.model, conversationId: session.conversationId,
-            title: stored === undefined ? unnamedTitle : stored.title, project: session.project, projects, conversations,
+            title: stored === undefined ? unnamedTitle( session.project ) : stored.title, project: session.project, projects, conversations,
             turnNumber: session.nextTurnNumber };
         session.nextTurnNumber = session.nextTurnNumber + 1;
         session.busy = true;
@@ -970,10 +972,11 @@ export function createMockSession( options )
 
         if ( existing === undefined )
         {
-            const title = opener ? 'Greetings' : unnamedTitle;
+            const title = opener ? 'Greetings' : unnamedTitle( session.project );
             const created = {
                 id: session.conversationId,
                 title,
+                named: opener,
                 model: session.model.name,
                 folder: session.folder,
                 project: session.project,
@@ -1492,6 +1495,7 @@ export function createMockSession( options )
             return;
 
         conversation.title = title;
+        conversation.named = true;
         emitConversations();
     }
 

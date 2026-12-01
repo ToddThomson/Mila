@@ -17,6 +17,9 @@ namespace Mila::Assistant
      * (`turns`), with `id`, `title`, `model`, `project` (an id, or null for a chat in no project), `created` and
      * `updated`. Ids arrive from the page, so one is used as a file name only when it is made of the characters this
      * store gives ids; any other names no conversation.
+     *
+     * Its files are read and written one at a time, from any thread: a save replaces the file, which on Windows fails
+     * while another thread has it open to read, and the session reads from its request reader while a reply runs.
      */
     export class ConversationStore
     {
@@ -56,8 +59,11 @@ namespace Mila::Assistant
         std::filesystem::path pathOf( const std::string& id ) const;
 
         /// Nothing for a file that is not a conversation, which is skipped rather than allowed to hide the others.
-        static std::optional<nlohmann::json> read( const std::filesystem::path& path );
+        std::optional<nlohmann::json> read( const std::filesystem::path& path ) const;
 
         std::filesystem::path directory_;
+
+        // Held for each read, save and remove of a file.
+        mutable std::mutex files_mutex_;
     };
 }

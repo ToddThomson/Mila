@@ -201,7 +201,43 @@ export function summarizeConversation( conversation )
         ? conversation.setup.filter( ( objective ) => objective.status === 'pending' ).map( ( objective ) => objective.objective )
         : null;
 
-    return { progress, finish, reply_start: replyStart, wrote, kept, offers: offersIn( messages ), setup };
+    const steps = plan === null ? null : plan.filter( ( step ) => typeof step.text === 'string' )
+        .map( ( step ) => ( { text: step.text, status: step.status ?? 'pending' } ) );
+
+    return { progress, plan: steps, finish, reply_start: replyStart, wrote, commands: commandsRun( messages ), kept,
+        offers: offersIn( messages ), setup };
+}
+
+/** As the session's: how many commands ran and failed, and the latest 50, each one line with its exit code. */
+function commandsRun( messages )
+{
+    const commands = [];
+
+    for ( const message of messages )
+    {
+        for ( const call of message.tool_calls ?? [] )
+        {
+            if ( call.name !== 'run_command' || call.decision === 'deny' || typeof call.result !== 'string' )
+                continue;
+
+            let command = '';
+
+            try
+            {
+                command = JSON.parse( call.arguments ).command ?? '';
+            } catch {
+                command = '';
+            }
+
+            const exitMatch = /^Exit code: (-?\d+)/.exec( call.result );
+            const exit = exitMatch === null ? null : Number( exitMatch[ 1 ] );
+
+            commands.push( { command: command.replace( /\s+/g, ' ' ).trim().slice( 0, 160 ), exit,
+                failed: call.is_error === true || ( exit !== null && exit !== 0 ), time: call.time ?? null } );
+        }
+    }
+
+    return { ran: commands.length, failed: commands.filter( ( entry ) => entry.failed ).length, latest: commands.slice( -50 ) };
 }
 
 const notReads = [ 'write_file', 'edit_file', 'propose_plan', 'update_step', 'request_folder', 'open_place', 'make_project',

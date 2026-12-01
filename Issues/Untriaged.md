@@ -10,6 +10,12 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## A command that tries several things in turn stops at the first that fails, and the message does not say how to go on
+
+`Apps/Assistant/Session/Src/Tools/Assistant.CommandTool.ixx` (`script`) @ 0.21.0-dev+175
+
+Found 2026-12-01 reading Qwen fp4-cb3's run 4 (`D:\Claude\qwen-rerun4`, turns 41-61): diagnosing a compiler, Qwen wrote one command that compiled a test file several ways, and every run stopped at the first `cl` that failed ("Stopped: ... exited with code 2, so nothing after it ran"). It guessed the cause was `$ErrorActionPreference`, set it, wrapped `cl` in a function, and was stopped each time, since any statement that leaves a non-zero `$LASTEXITCODE` ends the run. About seven rounds went on this. Stopping is right for a build joined to a run; for a probe, the message names no way on (one command each, or a step that is let fail).
+
 ## The installed Mila Assistant reads HuggingFace, not the local hub, and its setup chooses Qwen 3.8 27B at 18,432 tokens
 
 `Apps/Assistant/Window` packaging (no `MILA_HUB_DIRECTORY` in the installed app) @ 0.21.0-dev+175

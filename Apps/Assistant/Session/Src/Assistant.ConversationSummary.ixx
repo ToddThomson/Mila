@@ -14,9 +14,14 @@ namespace Mila::Assistant
     /**
      * @brief A stored conversation's summary, as `conversations.list` carries it beside the conversation's id.
      *
-     * Returns an object of eight fields, each read from what the store already holds:
+     * Returns an object of ten fields, each read from what the store already holds:
      * - `progress`: `{steps, finished, current}` for a plan, `current` the step it was at (the step in progress, else
      *   the first pending) or null once every step is done or skipped; null with no plan.
+     * - `plan`: `[{text, status}]`, the plan's steps in order as they stand; null with no plan.
+     * - `commands`: `{ran, failed, latest}`: how many commands ran and how many failed (a non-zero exit, or a call that
+     *   failed before it ran), and `latest`, `[{command, exit, failed, time}]` for the most recent 50, oldest first,
+     *   each command as one line of at most 160 bytes and `exit` null when none was reported. A command declined or
+     *   stopped before it ran is not counted.
      * - `finish`: how the last reply ended (`turn.end`'s values), or null before any reply.
      * - `reply_start`: the last reply's answer as its first line on a list would show it, white space run together, at
      *   most 160 bytes and never cut inside a character; null before any reply, or for one with no answer.

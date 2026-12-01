@@ -60,6 +60,7 @@ namespace Mila::Assistant
                 { "project", conversation->value( "project", nlohmann::json( nullptr ) ) },
                 { "folder_from_project", conversation->value( "folder_from_project", false ) },
                 { "ended", conversation->value( "ended", nlohmann::json( nullptr ) ) },
+                { "named", conversation->value( "named", true ) },
                 { "named_by", conversation->value( "named_by", nlohmann::json( nullptr ) ) } };
 
             item.update( summarizeConversation( *conversation ) );
@@ -120,7 +121,9 @@ namespace Mila::Assistant
             throw std::runtime_error( std::format( "'{}' is not a conversation id this store gives", id ) );
         }
 
-        writeStoreFile( pathOf( id ), conversation.dump( 2 ) + "\n" );
+        const std::string text = conversation.dump( 2 ) + "\n";
+        std::lock_guard<std::mutex> lock( files_mutex_ );
+        writeStoreFile( pathOf( id ), text );
     }
 
     bool ConversationStore::rename( const std::string& id, const std::string& title, std::string_view by ) const
@@ -148,6 +151,7 @@ namespace Mila::Assistant
         }
 
         std::error_code failed;
+        std::lock_guard<std::mutex> lock( files_mutex_ );
 
         // Its round record goes with it: it holds all the conversation held (ToolCalling.md 4.1).
         std::filesystem::remove( RoundRecord::pathFor( directory_, id ), failed );
@@ -160,9 +164,14 @@ namespace Mila::Assistant
         return directory_ / ( id + ".json" );
     }
 
-    std::optional<nlohmann::json> ConversationStore::read( const std::filesystem::path& path )
+    std::optional<nlohmann::json> ConversationStore::read( const std::filesystem::path& path ) const
     {
-        std::optional<nlohmann::json> conversation = readStoreObject( path );
+        std::optional<nlohmann::json> conversation;
+
+        {
+            std::lock_guard<std::mutex> lock( files_mutex_ );
+            conversation = readStoreObject( path );
+        }
 
         if ( !conversation.has_value() || !conversation->contains( "id" ) )
         {

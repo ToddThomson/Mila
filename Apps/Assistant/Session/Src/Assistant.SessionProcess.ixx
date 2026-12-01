@@ -186,6 +186,15 @@ namespace Mila::Assistant
         /// A chat's title until Mila or the person names it (MilaAssistant.md 6.3).
         static constexpr std::string_view kUnnamedChatTitle = "New chat";
 
+        /// A project's session's title until Mila or the person names it (AssistantProjects.md 7.1).
+        static constexpr std::string_view kUnnamedSessionTitle = "New session";
+
+        /// The title a conversation has until it is named: a session in a project, a chat in none.
+        [[nodiscard]] static std::string unnamedTitle( std::string_view project )
+        {
+            return std::string( project.empty() ? kUnnamedChatTitle : kUnnamedSessionTitle );
+        }
+
         /// The interview's prompt, and Mila's opening words in its first chat, both in the prompts folder.
         static constexpr std::string_view kInterviewPrompt = "interview.json";
         static constexpr std::string_view kInterviewOpening = "interview-opening.txt";
@@ -262,6 +271,9 @@ namespace Mila::Assistant
         void respond( const nlohmann::json& request );
 
         void onAgentEvent( const AgentEvent& event, RoundTimer& timer, const std::stop_token& stop );
+
+        /// A compaction's step in the turn, for the page to show in its place: began, compacted or failed.
+        void sendCompaction( std::string_view phase, const AgentEvent& event );
 
         void sendText( std::string_view channel, std::string_view text );
 
@@ -408,7 +420,8 @@ namespace Mila::Assistant
         /// name_chat's work: the chat named once, the list told, and the tool taken away at the turn's end (4.7).
         std::string nameChat( const std::string& arguments );
 
-        /// A new chat is *New chat* until Mila or the person names it, and is offered name_chat until then.
+        /// A new chat is *New chat*, and a new session in a project *New session*, until Mila or the person names it,
+        /// and is offered name_chat until then.
         void startUnnamed();
 
         /// move_to_project's work: this chat moved into a project, the record kept on its call; in a chat that has read
@@ -575,6 +588,9 @@ namespace Mila::Assistant
         /// offerTools now, or, from inside a call, once its result is in: the gate is running one of the tools it would
         /// replace.
         void offerToolsWhenSafe();
+
+        /// At a turn's end: the tools a call changed, and those kept for the next turn, are offered as they now stand.
+        void offerToolsAtTurnEnd();
 
         // ---- Models -----------------------------------------------------------------------
 
@@ -1024,6 +1040,10 @@ namespace Mila::Assistant
 
         // Set by a call that changed what the chat is offered, applied once its result is in (offerToolsWhenSafe).
         bool tools_changed_in_call_{ false };
+
+        // Set by a call whose change to the system prompt or the tools waits for the turn's end: the prompt's start is
+        // what every round of a turn reuses, so a change there makes the next round read the whole prompt again.
+        bool tools_changed_for_next_turn_{ false };
 
         // Set by the call that ended the setup: the reply that follows is the interview's last, and the chat goes on
         // under the general prompt once the turn is over (round 13).

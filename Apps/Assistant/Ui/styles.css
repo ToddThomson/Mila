@@ -666,6 +666,23 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-note-row.more:hover { text-decoration: underline; }
 
+/* A session's details: what it did, under its row. */
+.explorer-detail { cursor: pointer; }
+
+.explorer-detail .explorer-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.explorer-detail:hover { background: var(--hover); color: var(--fg); }
+
+.explorer-detail.heading { color: var(--muted); font-weight: 600; }
+
+.explorer-detail.step.done, .explorer-detail.step.skipped { color: var(--faint-text); }
+
+.explorer-detail.step.in_progress { color: var(--fg); }
+
+.explorer-detail.failed { color: var(--error); }
+
+.explorer-detail.note { color: var(--attention); }
+
 .explorer-input {
   flex: 1;
   min-width: 0;
@@ -962,6 +979,8 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .chat-title-row { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; }
 
 .chat-named-by { color: var(--muted); font-size: 13px; }
+
+.chat-title-hint { color: var(--muted); font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .chat-title-input {
   width: 100%;

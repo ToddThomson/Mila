@@ -434,6 +434,15 @@ it is measured before it is proposed.
 
 ### 7.1 A chat is a session
 
+**The words (decided, Todd, 2026-12-01: "Let's go with chats and project sessions"):** a conversation in a project is a
+**session**; one in no project stays a **chat**. The difference is real, not a label: a session writes to its project's
+journal (7.3) and a chat does not, and Mila, not the person, crosses the line, so a chat that `make_project` moves
+becomes the project's first session. *Built first, 2026-12-01:* until Mila or the person names it, a session is titled
+*New session* (a chat *New chat*), and its head says *Session* with the start of the person's first message beside the
+title as a hint, in their words and never stored as its name (Todd: "the chat title could be more informative"); a name
+from Mila within seconds waits for a second model for background work (`../Direction/MilaVision.md` 9.1). The rest of
+this section, and the window's other words, still say *chat* for both until they are brought to this.
+
 Todd, 2026-11-28: "I am currently uncertain about the lifetime of a chat. I've been using Claude Code sessions/chats
 for a year now and I never go back to add to a chat once a new chat has started." So **a chat in a project has a start
 and an end, and once ended it is a record**: read-only, kept in the project's timeline (section 8), never added to.
@@ -481,17 +490,21 @@ at once.
 
 ### 7.3 What a chat leaves, by class
 
+**The project's record is its Journal, writeable by all intelligences** (Todd, 2026-12-01): the app, the model, a
+peer, the person, an expert and the supervisor each write to it, every entry saying who wrote it
+(`../Direction/MilaVision.md` 1.1). The classes below are its kinds of entry, and section 8's timeline is a view of it.
+
 Classified by where it lives and what happens to it, not by its subject. A first cut, to be iterated:
 
 | Class | What it is | Where it lives | Written by |
 |---|---|---|---|
 | **Files** | What the chat added, changed or removed in the root | The root, and its versions in history | The work; recorded by the app |
-| **Plans and runs** | Each plan proposed, its steps and how far each run came | The project's record | The app |
-| **Commands** | Each command run, and how it ended: a build, a test, a git command | The project's record | The app |
+| **Plans and runs** | Each plan proposed, its steps and how far each run came | The journal | The app |
+| **Commands** | Each command run, and how it ended: a build, a test, a git command | The journal | The app |
 | **Read from outside** | Pages, searches, files read, with where each came from | The chat's exposure, as today | The app |
 | **Decisions** | What was agreed with the person | The chat's summary | Mila |
 | **Open questions** | What was left to decide or find out | The chat's summary | Mila |
-| **Findings** | Something learned, with its sources (`AssistantInterface.md` 9) | The project's record | Mila, sources checked by the app |
+| **Findings** | Something learned, with its sources (`AssistantInterface.md` 9) | The journal | Mila, sources checked by the app |
 | **Kept replies** | A reply the person chose to keep | The chat | The person |
 | **Summary** | The chat in a paragraph, pointing at all of the above | The chat's record in the timeline | Mila |
 

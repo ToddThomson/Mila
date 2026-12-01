@@ -3,7 +3,7 @@
 
 import { element, button, clear } from '../dom.js';
 import { currentChat, projectOfChat, openChatProject } from '../state.js';
-import { whenLabel, folderName } from '../format.js';
+import { whenLabel, folderName, unnamedTitle, titleHint } from '../format.js';
 
 export function createChatHeadView( root, actions )
 {
@@ -72,7 +72,9 @@ export function createChatHeadView( root, actions )
         const chat = currentChat( state );
         const project = chat === null ? openChatProject( state ) : projectOfChat( state, chat );
         const now = new Date();
-        const title = chat === null ? 'New chat' : chat.title;
+        const unnamed = chat === null || chat.named === false;
+        const title = unnamed ? unnamedTitle( project !== null ) : chat.title;
+        const hint = unnamed ? titleHint( state.transcript ) : '';
         const parts = [];
         const folder = state.session === null ? null : state.session.folder;
 
@@ -84,7 +86,7 @@ export function createChatHeadView( root, actions )
             parts.push( whenLabel( chat.updated, now ) );
 
         const namedBy = chat === null ? null : chat.named_by ?? null;
-        const key = JSON.stringify( [ title, project === null ? null : [ project.id, project.name ], parts, folder, namedBy, renaming ] );
+        const key = JSON.stringify( [ title, hint, project === null ? null : [ project.id, project.name ], parts, folder, namedBy, renaming ] );
 
         if ( key === lastKey )
             return;
@@ -115,14 +117,14 @@ export function createChatHeadView( root, actions )
             placement.append( ' · ', button( 'link', 'What Mila can reach', 'open-reach' ) );
         }
 
-        root.append( element( 'div', 'eyebrow', 'Chat' ), titleOf( chat, title, namedBy ), placement );
+        root.append( element( 'div', 'eyebrow', project === null ? 'Chat' : 'Session' ), titleOf( chat, title, namedBy, hint ), placement );
     }
 
     /**
      * The title, and who named it when Mila did, with Rename beside it (Todd's walk 15, 2026-11-29: "it is not clear
      * who/what proposed the chat name"). Only Mila or the person names a chat (AssistantInterface.md 4.7).
      */
-    function titleOf( chat, title, namedBy )
+    function titleOf( chat, title, namedBy, hint )
     {
         if ( chat !== null && renaming === chat.id )
         {
@@ -137,6 +139,9 @@ export function createChatHeadView( root, actions )
         const row = element( 'div', 'chat-title-row' );
 
         row.append( element( 'h1', 'chat-title', title ) );
+
+        if ( hint.length > 0 )
+            row.append( element( 'span', 'chat-title-hint', hint ) );
 
         if ( chat !== null && namedBy === 'mila' )
         {

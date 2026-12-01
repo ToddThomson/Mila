@@ -6,7 +6,7 @@ import { element, button, iconButton, setIcon, clear, previewOrIcon } from '../d
 import { renderMarkdown } from '../markdown.js';
 import { summarizeTurn, isBusy, emptyScreen, setupPane, isKept } from '../state.js';
 import { thoughtLabel, statsLine, finishNotice, readableJson, readableArguments, namedLine, formatBytes, modelTitle, approvalWords, folderName, planProgress,
-    gatheredLine } from '../format.js';
+    gatheredLine, compactionLine, compactionDetail } from '../format.js';
 
 const stickDistance = 80;
 
@@ -454,6 +454,9 @@ function createBlockRecord( block )
     if ( block.kind === 'tool' )
         return createToolRecord( block );
 
+    if ( block.kind === 'compaction' )
+        return createCompactionRecord( block );
+
     if ( block.kind === 'app' )
         return { element: element( 'p', 'app-line' ) };
 
@@ -474,6 +477,13 @@ function updateBlock( built, block, live, expanded )
     if ( block.kind === 'tool' )
     {
         updateTool( built, block, expanded );
+
+        return;
+    }
+
+    if ( block.kind === 'compaction' )
+    {
+        updateCompaction( built, block, expanded );
 
         return;
     }
@@ -542,7 +552,40 @@ function updateThought( built, block, live, expanded )
     built.body.innerHTML = renderMarkdown( block.text );
 }
 
-// ---- Tool cards ------------------------------------------------------------------------------
+// ---- Compaction ------------------------------------------------------------------------------
+
+/** A compaction in the turn's flow, one line like a call, its numbers in its detail. */
+function createCompactionRecord( block )
+{
+    const card = element( 'div', 'tool-card compaction-card' );
+    const toggle = button( 'tool-toggle', null, 'toggle' );
+    const icon = element( 'span', 'tool-icon' );
+    const summary = element( 'span', 'tool-summary' );
+    const status = element( 'span', 'tool-status' );
+    const chevron = element( 'span', 'chevron' );
+    const detail = element( 'div', 'tool-detail' );
+    const body = element( 'pre', 'tool-text' );
+
+    toggle.dataset.identifier = block.id;
+    setIcon( icon, 'chevronUpDown' );
+    setIcon( chevron, 'chevronRight' );
+    toggle.append( icon, summary, status, chevron );
+    detail.append( body );
+    card.append( toggle, detail );
+
+    return { element: card, toggle, summary, status, detail, body };
+}
+
+function updateCompaction( built, block, expanded )
+{
+    built.element.classList.toggle( 'open', expanded );
+    built.element.classList.toggle( 'failed', block.phase === 'failed' );
+    built.toggle.setAttribute( 'aria-expanded', expanded ? 'true' : 'false' );
+    built.summary.textContent = compactionLine( block );
+    built.status.textContent = block.phase === 'began' ? 'Running' : block.phase === 'failed' ? 'Failed' : '';
+    built.detail.hidden = !expanded;
+    built.body.textContent = compactionDetail( block );
+}
 
 function createToolRecord( block )
 {

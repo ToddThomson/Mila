@@ -539,6 +539,13 @@ namespace Mila::Assistant
             {
                 // The explorer's requests read and change the disk alone, so they are answered here, while a reply runs.
             }
+            else if ( type == "creation.open" )
+            {
+                // Reads the stored conversations and the disk alone, never the reply being written, so a file Mila made
+                // opens at once rather than when the reply ends (Todd, 2026-12-01: "The output from the file viewer is
+                // just 'Reading...'"). The store keeps its reads and the reply's saves apart.
+                openCreation( request );
+            }
             else if ( type == "turn.send" )
             {
                 if ( busy_.exchange( true ) )
@@ -799,10 +806,6 @@ namespace Mila::Assistant
         {
             removeReach( request );
         }
-        else if ( type == "creation.open" )
-        {
-            openCreation( request );
-        }
         else if ( type == "creation.keep" )
         {
             keepReply( request );
@@ -963,11 +966,7 @@ namespace Mila::Assistant
                 "was not added to the conversation; send it again once that application is done.", "turn" );
 
             work_ = Work::None;
-
-            if ( std::exchange( tools_changed_in_call_, false ) )
-            {
-                offerTools();
-            }
+            offerToolsAtTurnEnd();
 
             if ( std::exchange( setup_ended_in_turn_, false ) )
             {
@@ -998,10 +997,7 @@ namespace Mila::Assistant
         work_ = Work::None;
 
         // A call stopped before its result came in still changed what the chat is offered.
-        if ( std::exchange( tools_changed_in_call_, false ) )
-        {
-            offerTools();
-        }
+        offerToolsAtTurnEnd();
 
         // The setup ended in this turn, and its last reply was the interview's: the chat ends with it.
         if ( std::exchange( setup_ended_in_turn_, false ) )
@@ -1062,22 +1058,20 @@ namespace Mila::Assistant
                 endRound( timer, event, stop );
                 break;
 
+            // A step of the turn, shown in its place among the rounds as a call is, not a notice beside the turn (Todd,
+            // 2026-12-01: "It should just be part of the flow").
             case Kind::CompactionBegan:
-                send( "info", { { "text", std::format(
-                    "The conversation holds {} tokens, so it is being compacted.", *event.tokens_before ) } } );
+                sendCompaction( "began", event );
                 break;
 
             case Kind::Compacted:
                 context_used_ = event.tokens_after;
                 sendState();
-                send( "info", { { "text", event.text.empty() && event.dropped_turns > 0
-                    ? std::format( "The {} oldest turns were dropped unread, taking the conversation from {} tokens to {}.",
-                        event.dropped_turns, *event.tokens_before, *event.tokens_after )
-                    : std::format( "Compacted from {} tokens to {}.", *event.tokens_before, *event.tokens_after ) } } );
+                sendCompaction( "compacted", event );
                 break;
 
             case Kind::CompactionFailed:
-                send( "info", { { "text", std::format( "The conversation could not be compacted: {}.", event.text ) } } );
+                sendCompaction( "failed", event );
                 break;
 
             case Kind::ReasoningClosed:
@@ -1096,6 +1090,18 @@ namespace Mila::Assistant
     {
         send( "turn.text", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "round", round_ },
             { "channel", channel }, { "text", text } } );
+    }
+
+    void SessionProcess::sendCompaction( std::string_view phase, const AgentEvent& event )
+    {
+        const auto tokens = []( const std::optional<dim_t>& count )
+        {
+            return count ? nlohmann::json( *count ) : nlohmann::json( nullptr );
+        };
+
+        send( "turn.compaction", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "round", round_ },
+            { "phase", phase }, { "tokens_before", tokens( event.tokens_before ) }, { "tokens_after", tokens( event.tokens_after ) },
+            { "dropped_turns", event.dropped_turns }, { "text", event.text } } );
     }
 
     void SessionProcess::endRound( const RoundTimer& timer, const AgentEvent& event, const std::stop_token& stop )
@@ -1472,6 +1478,17 @@ namespace Mila::Assistant
         offerTools();
     }
 
+    void SessionProcess::offerToolsAtTurnEnd()
+    {
+        const bool changed_in_call = std::exchange( tools_changed_in_call_, false );
+        const bool changed_for_next_turn = std::exchange( tools_changed_for_next_turn_, false );
+
+        if ( changed_in_call || changed_for_next_turn )
+        {
+            offerTools();
+        }
+    }
+
     std::string SessionProcess::announceCall( std::string_view name, std::string_view arguments )
     {
         announced_call_id_ = std::format( "call-{}", ++call_number_ );
@@ -1802,9 +1819,17 @@ namespace Mila::Assistant
             conversation_title_ = title;
             conversation_named_by_ = "person";
 
+            // name_chat leaves the prompt between turns, never in the middle of one (nameChat).
             if ( !std::exchange( conversation_named_, true ) )
             {
-                offerToolsWhenSafe();
+                if ( work_ == Work::Turn )
+                {
+                    tools_changed_for_next_turn_ = true;
+                }
+                else
+                {
+                    offerTools();
+                }
             }
         }
 
@@ -3317,7 +3342,7 @@ namespace Mila::Assistant
         saveSettings();
 
         // The system prompt says the name from the next turn on.
-        tools_changed_in_call_ = true;
+        tools_changed_for_next_turn_ = true;
 
         if ( !inSetup() )
         {
@@ -3359,7 +3384,7 @@ namespace Mila::Assistant
         saveSettings();
 
         // The system prompt says it from the next turn on.
-        tools_changed_in_call_ = true;
+        tools_changed_for_next_turn_ = true;
 
         // The step shows a short form of it; the whole is in the settings.
         std::string shown = about.empty() ? uses : uses.empty() ? about : about + "; " + uses;
@@ -4224,7 +4249,9 @@ namespace Mila::Assistant
 
     void SessionProcess::openCreation( const nlohmann::json& request )
     {
-        // Read from the store: between turns the open chat's file holds every message it has.
+        // Read from the store, on the request reader: between turns the open chat's file holds every message it has, and
+        // during one every message before it, so a file this turn writes is not yet the chat's (nor marked so in the
+        // explorer, which opens it as the project's).
         const std::string id = request.value( "conversation_id", std::string{} );
         const std::optional<nlohmann::json> conversation = id.empty() ? std::nullopt : store_.load( id );
         std::optional<nlohmann::json> creation;
@@ -4433,6 +4460,13 @@ namespace Mila::Assistant
 
         startNewConversation();
         conversation_project_ = project.has_value() ? project->value( "id", std::string{} ) : std::string{};
+
+        // Granted again now that the chat's project is set: its commands' home is named after the project (grantChat),
+        // and the grant above was made before it was, with no home or the chat open before this one's.
+        if ( conversation_folder_ )
+        {
+            grantChat();
+        }
 
         // The project's instructions and its note's tools, which a chat in no project is not offered.
         offerTools();
@@ -4773,12 +4807,24 @@ namespace Mila::Assistant
         // One field moves it, and the chat's last change stays when it was.
         ( *stored )[ "project" ] = project.empty() ? nlohmann::json( nullptr ) : nlohmann::json( project );
         ( *stored )[ "folder_from_project" ] = false;
+
+        // Unnamed, it is a session in a project and a chat in none (AssistantProjects.md 7.1).
+        if ( !stored->value( "named", true ) )
+        {
+            ( *stored )[ "title" ] = unnamedTitle( project );
+        }
+
         store_.save( *stored );
 
         if ( id == conversation_id_ )
         {
             conversation_project_ = project;
             conversation_folder_from_project_ = false;
+
+            if ( !conversation_named_ )
+            {
+                conversation_title_ = unnamedTitle( project );
+            }
 
             // The project's instructions from the chat's next round, and no note: the chat has its own context (phase
             // 7's decisions).
@@ -4874,7 +4920,7 @@ namespace Mila::Assistant
     {
         // Only Mila or the person names a chat; until one does it is a new chat (Todd, 2026-11-29: "it certainly should
         // not have been the harness/app").
-        conversation_title_ = std::string( kUnnamedChatTitle );
+        conversation_title_ = unnamedTitle( conversation_project_ );
         conversation_named_ = false;
 
         // Before the turn's first round, so its prompt offers name_chat.
@@ -4906,8 +4952,9 @@ namespace Mila::Assistant
         conversation_named_by_ = "mila";
         sendConversations();
 
-        // Named once: the tool and its passage go after this call.
-        tools_changed_in_call_ = true;
+        // Named once: the tool and its passage go when the turn ends, not after this call, so the turn's later rounds
+        // keep the prompt they share; a second call is told the chat has its name.
+        tools_changed_for_next_turn_ = true;
 
         return std::format( "Named this chat {}. Now write your reply.", name );
     }

@@ -28,7 +28,28 @@ namespace Mila::Assistant
             file << text;
         }
 
-        std::filesystem::rename( partial_path, path );
+        // Another program may hold the file open for a moment, as a virus scanner does a file just written, and Windows
+        // then refuses to replace it ("Access is denied"; seen 1 save in about 12,000 under the store's test,
+        // 2026-12-01). It lets go within milliseconds, so the replace is tried again for up to about half a second.
+        constexpr int kMostTries = 20;
+
+        for ( int tries = 1;; ++tries )
+        {
+            std::error_code failed;
+            std::filesystem::rename( partial_path, path, failed );
+
+            if ( !failed )
+            {
+                return;
+            }
+
+            if ( tries == kMostTries )
+            {
+                throw std::filesystem::filesystem_error( "rename", partial_path, path, failed );
+            }
+
+            std::this_thread::sleep_for( std::chrono::milliseconds( 25 ) );
+        }
     }
 
     std::optional<nlohmann::json> readStoreObject( const std::filesystem::path& path )

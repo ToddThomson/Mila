@@ -279,6 +279,107 @@ export function readableArguments( text )
     } ).join( '\n' );
 }
 
+const stepMarks = { pending: '○', in_progress: '◐', done: '●', skipped: '–' };
+
+/**
+ * A session's details in the project explorer, from its record in the list (Todd, 2026-12-01: "Can we see 'plans',
+ * etc"): its plan with each step's mark, how many commands ran and the latest that failed, and its note when that
+ * waits for the person. Not its files, which the tree above already lists with Mila's mark (Todd, the same day). Each
+ * row is `{key, depth, text, className}`, with `note` for the note.
+ */
+export function sessionDetails( item, project )
+{
+    const rows = [];
+    const plan = Array.isArray( item.plan ) ? item.plan : [];
+    const commands = item.commands ?? null;
+
+    if ( plan.length > 0 )
+    {
+        const finished = plan.filter( ( step ) => step.status === 'done' || step.status === 'skipped' ).length;
+
+        rows.push( { key: 'plan', depth: 2, text: 'Plan · ' + finished + ' of ' + plan.length + ' done', className: 'heading' } );
+        plan.forEach( ( step, index ) => rows.push( { key: 'plan/' + index, depth: 3, text: ( stepMarks[ step.status ] ?? '○' ) + ' ' + step.text,
+            className: 'step ' + step.status, title: step.text } ) );
+    }
+
+    if ( commands !== null && commands.ran > 0 )
+    {
+        rows.push( { key: 'commands', depth: 2, text: 'Commands · ' + commands.ran + ' ran' + ( commands.failed > 0 ? ' · ' + commands.failed + ' failed' : '' ),
+            className: 'heading' } );
+
+        // The latest few failures, the rest a line that opens the session (run 4 failed 17 times: Todd, 2026-11-30, "I
+        // don't like clutter at all").
+        const failures = commands.latest.filter( ( command ) => command.failed );
+        const shown = failures.slice( -3 );
+
+        shown.forEach( ( command, index ) => rows.push( { key: 'commands/' + index, depth: 3,
+            text: ( command.exit === null ? 'Failed' : 'Exit ' + command.exit ) + ' · ' + command.command, className: 'failed', title: command.command } ) );
+
+        if ( commands.failed > shown.length )
+            rows.push( { key: 'commands/more', depth: 3, text: 'and ' + ( commands.failed - shown.length ) + ' more failed', className: 'quiet' } );
+    }
+
+    const waiting = project?.waiting ?? null;
+
+    if ( waiting !== null && Array.isArray( waiting.derived_from ) && waiting.derived_from.some( ( from ) => from.conversation === item.id ) )
+        rows.push( { key: 'note', depth: 2, text: 'Note waiting for you', className: 'note', note: true } );
+
+    return rows;
+}
+
+/** A compaction's line in the turn, as short as a call's: *Compacted 75,849 → 34,251 tokens*. */
+export function compactionLine( block )
+{
+    if ( block.phase === 'began' )
+        return block.tokensBefore === null ? 'Compacting the conversation' : 'Compacting ' + formatCount( block.tokensBefore ) + ' tokens';
+
+    if ( block.phase === 'failed' )
+        return 'Could not compact the conversation';
+
+    if ( block.tokensBefore === null || block.tokensAfter === null )
+        return 'Compacted the conversation';
+
+    return 'Compacted ' + formatCount( block.tokensBefore ) + ' → ' + formatCount( block.tokensAfter ) + ' tokens';
+}
+
+/** What a compaction's detail says when opened: the numbers, what was dropped, the summary or why it failed. */
+export function compactionDetail( block )
+{
+    const lines = [];
+
+    if ( block.tokensBefore !== null )
+        lines.push( 'Before: ' + formatCount( block.tokensBefore ) + ' tokens' );
+
+    if ( block.tokensAfter !== null )
+        lines.push( 'After: ' + formatCount( block.tokensAfter ) + ' tokens' );
+
+    if ( block.droppedTurns > 0 )
+        lines.push( 'Dropped unread: ' + formatCount( block.droppedTurns ) + ( block.droppedTurns === 1 ? ' turn' : ' turns' ) );
+
+    if ( block.text.length > 0 )
+        lines.push( '', block.phase === 'failed' ? block.text : 'Summary:\n' + block.text );
+
+    return lines.length > 0 ? lines.join( '\n' ) : 'Under way.';
+}
+
+/** A conversation's title until Mila or the person names it: a session in a project, a chat in none (AssistantProjects.md 7.1). */
+export function unnamedTitle( inProject )
+{
+    return inProject ? 'New session' : 'New chat';
+}
+
+/**
+ * Beside an unnamed title, the start of the person's first message, so the head says what it is about while Mila is
+ * still thinking. It is a hint in the person's words, never the title: only Mila or the person names one.
+ */
+export function titleHint( transcript, most = 72 )
+{
+    const first = transcript.find( ( entry ) => entry.kind === 'user' && typeof entry.text === 'string' );
+    const line = first === undefined ? '' : first.text.split( '\n' ).map( ( text ) => text.trim() ).find( ( text ) => text.length > 0 ) ?? '';
+
+    return line.length > most ? line.slice( 0, most - 1 ).trimEnd() + '…' : line;
+}
+
 /**
  * What the empty Mila bar says (AssistantInterface.md 5.1): in a chat it is the reply box; elsewhere it takes
  * anything, and the person's chats are a click away.

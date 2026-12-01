@@ -11,6 +11,7 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <thread>
 
 import nlohmann.json;
 import Assistant.ConversationStore;
@@ -97,10 +98,58 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( renamed[ "named" ], true );
         EXPECT_EQ( renamed[ "named_by" ], "mila" ) << "who named it is kept, so the window can say so";
         EXPECT_EQ( store.list().front()[ "named_by" ], "mila" );
+        EXPECT_EQ( store.list().front()[ "named" ], true ) << "the list says so, so the window shows no hint beside the name";
 
         EXPECT_TRUE( store.rename( id, "Hello", "person" ) );
         EXPECT_EQ( store.load( id ).value()[ "named_by" ], "person" );
         EXPECT_FALSE( store.rename( store.newIdentifier(), "Nothing", "person" ) );
+    }
+
+    // The session reads a conversation on its request reader while the reply's thread saves it (Todd, 2026-12-01: a file
+    // Mila made showed "Reading..." until the reply ended). A save replaces the file, which on Windows fails while it is
+    // open to read, so the two take turns.
+    TEST_F( ConversationStoreTest, AConversationReadWhileItIsSavedIsWholeAndTheSaveHolds )
+    {
+        const ConversationStore store( folder_ );
+        const std::string id = store.newIdentifier();
+        constexpr int kTimes = 300;
+
+        store.save( conversation( id, "2026-12-01T10:00:00.000Z" ) );
+
+        std::atomic<int> failed_saves{ 0 };
+        std::atomic<int> missing_reads{ 0 };
+        std::string first_failure;
+
+        std::jthread saving( [&]
+            {
+                for ( int index = 0; index < kTimes; ++index )
+                {
+                    try
+                    {
+                        store.save( conversation( id, std::format( "2026-12-01T10:00:{:02}.000Z", index % 60 ) ) );
+                    }
+                    catch ( const std::exception& failure )
+                    {
+                        if ( failed_saves++ == 0 )
+                        {
+                            first_failure = failure.what();
+                        }
+                    }
+                }
+            } );
+
+        for ( int index = 0; index < kTimes; ++index )
+        {
+            if ( !store.load( id ).has_value() )
+            {
+                ++missing_reads;
+            }
+        }
+
+        saving.join();
+
+        EXPECT_EQ( failed_saves.load(), 0 ) << "a save failed while the file was being read: " << first_failure;
+        EXPECT_EQ( missing_reads.load(), 0 ) << "a read found no whole conversation while it was being saved";
     }
 
     TEST_F( ConversationStoreTest, AnIdItDidNotGiveNamesNoConversation )

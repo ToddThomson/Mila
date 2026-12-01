@@ -145,6 +145,10 @@ export function reduce( state, message )
         case 'turn.round_end':
             return updateTurn( state, message.turn_id, reduceRoundEnd, message );
 
+        // Compaction is part of the turn, in its place among the rounds, as a call is (Todd, 2026-12-01).
+        case 'turn.compaction':
+            return updateTurn( state, message.turn_id, reduceCompaction, message );
+
         case 'turn.end':
             return updateTurn( state, message.turn_id, reduceTurnEnd, message );
 
@@ -622,6 +626,29 @@ function reduceToolCall( turn, message )
         went: null,
         offer: null
     };
+
+    return { ...turn, blocks: [ ...turn.blocks, block ] };
+}
+
+/**
+ * A compaction's line in the turn: begun, then done or failed, in one block, so it reads as one step like a call. A
+ * compaction that begins after another has ended is a block of its own.
+ */
+function reduceCompaction( turn, message )
+{
+    const change = {
+        phase: message.phase,
+        tokensBefore: message.tokens_before ?? null,
+        tokensAfter: message.tokens_after ?? null,
+        droppedTurns: message.dropped_turns ?? 0,
+        text: message.text ?? ''
+    };
+    const last = lastBlock( turn );
+
+    if ( message.phase !== 'began' && last !== null && last.kind === 'compaction' && last.phase === 'began' )
+        return { ...turn, blocks: replaceLastBlock( turn, { ...last, ...change, tokensBefore: change.tokensBefore ?? last.tokensBefore } ) };
+
+    const block = { kind: 'compaction', id: turn.id + ':' + turn.blocks.length, round: message.round, ...change };
 
     return { ...turn, blocks: [ ...turn.blocks, block ] };
 }

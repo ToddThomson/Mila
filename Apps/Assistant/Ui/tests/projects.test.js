@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, projectState, workspaceOverview, barMode, barProject, activityDays, searchResults,
     reachOverview, projectSummaries, matchingProjects, filteredChats, projectHere, projectFiles } from '../state.js';
-import { projectEventText } from '../format.js';
+import { projectEventText, unnamedTitle, titleHint } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
 
@@ -263,6 +263,25 @@ function aChatBegunInAProjectHoldsItsRootAtItsAccess()
 }
 
 test( 'a chat begun in a project holds its folder at its access, and is narrowed with the project', aChatBegunInAProjectHoldsItsRootAtItsAccess );
+
+// AssistantProjects.md 7.1 (Todd, 2026-12-01): a conversation in a project is a session, and until Mila or the person
+// names it the head says so, with the start of the person's first message beside it.
+function anUnnamedSessionSaysSoWithTheStartOfThePersonsFirstMessage()
+{
+    assert.equal( unnamedTitle( true ), 'New session' );
+    assert.equal( unnamedTitle( false ), 'New chat' );
+
+    const transcript = [ { kind: 'info', text: 'Loaded' },
+        { kind: 'user', text: '\n  Try again to finish this project: build it, run it, and make the first commit. The last attempt stopped.\n# Review' } ];
+    const hint = titleHint( transcript );
+
+    assert.ok( hint.startsWith( 'Try again to finish this project' ), hint );
+    assert.ok( hint.endsWith( '…' ) && hint.length <= 72, 'a long first line is cut: ' + hint );
+    assert.equal( titleHint( [ { kind: 'user', text: 'Short question' } ] ), 'Short question' );
+    assert.equal( titleHint( [] ), '', 'no hint before the person has written' );
+}
+
+test( 'an unnamed session says so, with the start of the person\'s first message', anUnnamedSessionSaysSoWithTheStartOfThePersonsFirstMessage );
 
 // AssistantProjects.md 2.1: the folder Mila made may be changed; one the person gave may not.
 function theFolderMilaMadeIsChangedBesideOneThePersonGaveWhichIsNot()
