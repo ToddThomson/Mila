@@ -340,6 +340,55 @@ a time series, each chat a session that ends and leaves what it found (`../Apps/
 **Open:** how an experiment's result is judged -- by the person, by a check the experiment names at its start (a test
 passing, a build), or by the model -- and how far the loop may run before the person sees it.
 
+### 9.3 A supervisor over the workspace (2026-11-30)
+
+**Current thinking (Todd, 2026-11-30):** "Mila also needs a workspace Meta model that routinely looks at all tasks,
+projects, any long lived work. If a model gets stuck or fails the meta model can then try to use the user or frontier
+intelligence to get it unstuck." And: "Mila will have a supervisor model scheduled for periodic scheduled runs over the
+workspace." It came from a run that showed the need: Qwen 3.8 27B building a Hello World project with C++ 23 modules
+ran out of context mid-recovery at 18,432 tokens, and, run again with another build, said it had written files that
+the record shows it never wrote. The aim behind it is iterative project learning: even in failure, Mila assesses and
+tries again.
+
+This is who notices. Section 9.1 has a frontier model used "by the app when the local model is stuck", and 9.2 has work
+running as experiments, but neither says what finds work that has stopped.
+
+**Proposed (Claude's, 2026-11-30):**
+
+- **Stuck is a signal the app sees, never a model's opinion of itself** (9.1's rule). The first signals need no model:
+  a reply that ended at the end of its context or at its round limit; the same command failing twice with the same
+  error; a plan step with no progress across chats; and a reply that contradicts the record, such as files said to be
+  written with no write in the chat's calls.
+- **The supervisor reads records, not transcripts:** the plan and how far each run came, each command and how it ended,
+  findings and open questions (`../Apps/AssistantProjects.md` 7.3). That is a short context a local model reads well,
+  so the record comes first, as 9.2 says.
+- **On the 16 GB reference card it is the agent's model in another role, at another time:** between turns, or while
+  the person is away, never resident beside the agent there (9.1, *Several models at once*). A machine with room may
+  give it a model of its own.
+- **Periodic runs on a schedule** go over the whole workspace: every project, task and piece of long-lived work, each
+  read from its record, and each finding a line the person sees in the Workspace's *Waiting on you*. Each platform's
+  mechanism is named here before the design is: while Mila Assistant runs, its own timer; with it closed, the
+  operating system's scheduler (Task Scheduler on Windows, a launchd agent on macOS, a systemd user timer on Linux),
+  from recall and not yet read.
+- **Getting work unstuck, in order:** try again with a written reflection on what failed and what to try next; then a
+  precise question to the person, saying what failed, what was tried and what it needs; then a frontier model, under
+  section 3's rules, so the person sees and approves each send. The supervisor drafts the question either way.
+- **With nobody there, nothing that would be asked is done** (9.2): a scheduled run is held by the same gate as a chat,
+  and leaves what it would ask waiting for the person.
+- **What it costs:** GPU time beside the person's own chats, which a schedule must yield to; a wrong diagnosis is noise
+  in the person's list; and the frontier path stays visibly exceptional.
+
+**The small first steps** (none yet placed in a release):
+
+1. The mechanical stuck checks, feeding *Waiting on you*. No model.
+2. The records they and the supervisor read: commands and their endings, a run's stopping point, findings
+   (`AssistantProjects.md` 7.3).
+3. A reflection written when a run stops short, and a resume that starts from the record.
+4. The supervisor's review in the person's session, then scheduled runs, then the frontier path (9.1, step 4).
+
+**Open:** which of these enter v0.21.0; how often a scheduled run goes and what it may do unattended; and whether a
+supervisor's question and a frontier send share one approval.
+
 ## 10. Where Mila stands today
 
 Read in the tree at `0.21.0-dev+153`. What can leave the machine was inventoried on 2026-11-18

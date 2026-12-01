@@ -10,9 +10,15 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
-## The setup chooses Qwen 3.8 27B on a 16 GB card, where it gets 18,432 tokens of context
+## The installed Mila Assistant reads HuggingFace, not the local hub, and its setup chooses Qwen 3.8 27B at 18,432 tokens
 
-`Apps/Assistant/Session` (the onboarding's model for this computer) and the planner's one-card rule @ 0.21.0-dev+174
+`Apps/Assistant/Window` packaging (no `MILA_HUB_DIRECTORY` in the installed app) @ 0.21.0-dev+175
+
+**Cause, found 2026-11-30:** the installed app sets no `MILA_HUB_DIRECTORY`, so it reads `mila-llm` on HuggingFace (the 0.20 set: Gemma 4 12B fp4, both Llama fp4s, GPT-2, Qwen3.8-27B-fp4, no manifest carrying capabilities, Qwen the only one this version runs). VS launches and Claude's walks read `Data/Hub`, where `gemma-4-26b-a4b-it-q4_0` is marked agentic and is chosen. `Data/Hub` is the publisher until 0.21 launches (`CLAUDE.md`), so the fix is the installed app reading it; the ranking below is not the defect. What follows is the record as first written.
+
+**Rerun at `+175`, 2026-11-30** (Claude's build, Todd's settings and Greetings chat, the same message; `D:\Claude\qwen-rerun`): 18,432 tokens again on the 5060 Ti, 23 rounds in 692 s, and again `finish: context`. It got further: past the NMake generator (to Ninja), past `MODULES` (to `CXX_MODULES`), `greeting.cpp` compiling as a module, `main.cpp` failing on redefinitions. Compaction ran once; the last build log was cut from 7,833 to 7,719 tokens, leaving the reply the 4,608 a summary has; Qwen reasoned for about 5,000 tokens (19,123 characters), wrote a paragraph diagnosing the error, and the window ended as it began to call `read_file`. The room is now the summary's, and one round of this model's thinking needs more at this context.
+
+**`fp4-cb3`, 2026-11-30** (installed from `Data/Hub`; `D:\Claude\qwen-rerun2` to `-rerun4`). Runs 2 and 3 planned 32,768 (planner rule 3 put FP8's best below 65,536, so the harness kept the uncompressed cache) and ended in 4 rounds with no file written: round 2's prompt offered `write_file` and `run_command`, but Qwen went on from its round-1 note that it had none, said it had written the files, and asked Todd to run the build. Two session fixes followed: the 64K floor when pricing a model (`Deployment.md` 12.10), and the result of the call that gives a chat its folder naming the tools it brings (`AssistantInterface.md` 5.5). Run 4 loaded at 79,872, and in 44 rounds over 2,318 s wrote `CMakeLists.txt`, `hello.cppm` and `main.cpp`, configured, and ended by its own choice at 66,977 tokens with a wrong diagnosis: CMake's default NMake generator, the module listed as a plain source with no `FILE_SET CXX_MODULES`, and `cl` tests of `export module` in a `.cpp` with no `/interface`, from which it concluded no compiler here supports modules ("stripped-down toolchains") and offered three ways on. Run 1 on plain FP4 had found Ninja and `CXX_MODULES` itself. Open: whether this is the weight format (no trained 4-bit build for Qwen; Gemma 26B-A4B runs its QAT Q4_0 and did this task), the template's xhigh effort, or variation across runs.
 
 Found 2026-11-30 in Todd's fresh install: *Getting Mila Ready* chose Qwen3.8-27B-fp4 (16.2 GB), which ran with 18,432 tokens, far below the agentic bar (64K, plus behaviour). Measured while it ran: RTX 5060 Ti 15,286 of 16,311 MiB used, RTX 4070 1,630 of 12,282 MiB. The session allows every GPU, and the planner gives the model the card where it gets the longest context, each card planned alone (`LayerSplit.md` 12, decision 3, "decided again once a split has run through Phase 5's exit"). Todd: "NOT suitable for agentic work. This is a defect in the harness I feel." The setup ranks "agentic here first, then the larger download" (`AssistantOnboarding.md` round 13); Qwen carries no `agentic` mark (`ModelEval.md` Phase 8 not run), so with no listed model agentic here it falls to the largest download, which on 16 GB is the one with least context. The FP8-cache rule from Gemma's round 12 cannot rescue it: `Qwen3.8.md` has FP4 planning about 16K on the 16 GB card and chose `fp4-cb3` for agentic work there (65,536 with the FP8 cache). Not yet read: which models the published hub lists now, and whether the 18,432 was with the FP8 cache.
 
@@ -21,12 +27,6 @@ Found 2026-11-30 in Todd's fresh install: *Getting Mila Ready* chose Qwen3.8-27B
 `Lib/Src/Agents` (compaction) and the session @ 0.21.0-dev+174
 
 Found 2026-11-30 in the same run: at 18,432 tokens, Qwen building the Hello World plan compacted repeatedly, each pass recovering a few thousand tokens (Todd: "running compaction over and over again ... This may be an overall issue?"). Nothing stops a compaction that cannot make enough room, or tells the person. Todd let it try once more; the run is in his data (`%LOCALAPPDATA%\Mila\Assistant`) for the chain of events.
-
-## A tool result cut to fit the context leaves no room for the reply after it
-
-`Lib/Src/Agents/Implementation/Agent.cpp` (`addResult`, `fitsContext`) and `ProvidedTools/Implementation/WebPageReader.cpp` @ 0.21.0-dev+174
-
-Found 2026-11-30 in Todd's Qwen run (18,432 tokens): the chat ended "reply stopped at the end of the context window" (`finish: context`, 24 rounds, 84 s of prefill in all). The build's output, 7,790 tokens, came back "cut to its first 1543 of 7790 tokens to fit the context", and the next reply had room for "Progress!" alone. `fitsContext` is `prompt < contextLength`, so a cut fills the window to within one token of its end and keeps nothing for the reply that must answer it. Earlier in the same stretch, one `read_web_page` returned 40,000 characters (about 10K tokens, over half this window); its cap, `kMostCharactersRead`, is fixed whatever the context. Qwen's reading was right: its CMake fix had worked (the module was found), and the build failed one step on, on `#include` before `export module` with no `module;` fragment (C5201).
 
 ## The Store package's taskbar icon sits on a grey square
 

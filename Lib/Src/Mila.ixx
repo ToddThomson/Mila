@@ -501,6 +501,7 @@ export import Agents.ProgramFolders;
 export import Agents.ContainedRun;
 export import Agents.ProgramContainer;
 export import Agents.MxcProgramContainer;
+export import Agents.ResultRoom;
 export import Agents.ToolGrant;
 export import Agents.Tool;
 export import Agents.FileTools;

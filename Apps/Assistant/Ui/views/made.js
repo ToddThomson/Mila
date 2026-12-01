@@ -8,6 +8,7 @@ import { element, button, iconButton, clear } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
 import { folderName, clockLabel, dayLabel } from '../format.js';
 import { projectName } from '../state.js';
+import { languageOfPath, colouredLines } from '../syntax.js';
 
 const diskWords = {
     same: null,
@@ -43,8 +44,11 @@ export function madeTitle( creation )
     return typeof path === 'string' ? folderName( path ) : 'A reply you kept';
 }
 
-/** A file's lines with their numbers, as a code view shows them; Markdown is drawn as it reads. */
-function contentsOf( loaded, made )
+/**
+ * A file's lines with their numbers, as a code view shows them, coloured when its name says its language; Markdown is
+ * drawn as it reads.
+ */
+export function contentsOf( loaded, made, path )
 {
     const box = element( 'div', 'file-contents' );
     const text = made.kind === 'reply' ? made.text : loaded.content;
@@ -66,17 +70,30 @@ function contentsOf( loaded, made )
         return box;
     }
 
-    const code = element( 'div', 'file-code' );
-    const lines = text.split( /\r?\n/ );
+    const code = element( 'div', 'file-code hljs' );
+    const coloured = colouredLines( text, languageOfPath( path ) );
+    const lines = coloured ?? text.split( /\r?\n/ );
 
     // A last newline ends the last line; it does not begin another.
-    if ( lines.length > 1 && lines[ lines.length - 1 ] === '' )
+    if ( coloured === null && lines.length > 1 && lines[ lines.length - 1 ] === '' )
         lines.pop();
 
     code.style.setProperty( '--gutter', String( String( lines.length ).length ) + 'ch' );
 
     for ( const line of lines )
-        code.append( element( 'div', 'file-line', line.length === 0 ? '​' : line ) );
+    {
+        const row = element( 'div', 'file-line' );
+
+        // An empty line keeps its height; a coloured one is highlight.js's HTML, its text already escaped.
+        if ( line.length === 0 )
+            row.textContent = '​';
+        else if ( coloured !== null )
+            row.innerHTML = line;
+        else
+            row.textContent = line;
+
+        code.append( row );
+    }
 
     box.append( code );
 
@@ -138,7 +155,7 @@ export function createFileView( root, actions )
         if ( disk !== null )
             root.append( element( 'p', 'made-disk', disk ) );
 
-        root.append( contentsOf( shown.loaded, made ) );
+        root.append( contentsOf( shown.loaded, made, made.path ?? shown.request.path ) );
     }
 
     return { render };

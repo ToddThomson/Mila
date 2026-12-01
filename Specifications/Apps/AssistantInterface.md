@@ -736,7 +736,11 @@ with:
 **A folder's tools reach the model in the reply that asked for it** (2026-11-26, Todd's walk: Gemma 4 26B-A4B, given
 a folder partway through a reply, said it could not write files, the tools it then had not being in the prompt it was
 reading). The agent renders a round whole when its tools changed while the calls were answered (`../ToolCalling.md`
-4, *the splice*); for a day before, `request_folder`'s result named the tools instead.
+4, *the splice*); for a day before, `request_folder`'s result named the tools instead. *Since 2026-11-30* the result
+of a call that gives the chat its folder, `request_folder`'s or `make_project`'s, names them again, as well: Qwen 3.8
+`fp4-cb3`, its project made mid-reply, had the tools in its next prompt and went on from its own note earlier in the
+turn that it had none, asking the person to run the build (Hello World 4 and 5). The result is the newest thing in
+that prompt, so it says which tools the folder brings, whatever was noted before.
 
 A grant widened in a chat is that chat's: the next chat begins without it unless both are in a project that holds it.
 Being in a project never widens what a tool may reach beyond the project's folders.

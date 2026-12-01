@@ -428,6 +428,33 @@ namespace Mila::Tests::AI
         EXPECT_FALSE( answer( answering( { ToolAnswer::Once } ) ).result_tokens );
     }
 
+    TEST_F( ToolGateTest, TheRoomGivenReachesTheToolNoLargerThanItsResultLimit )
+    {
+        std::vector<std::optional<Mila::Dnn::dim_t>> seen;
+
+        Tool measured = readingTool( "measured_read" );
+        measured.result_tokens = 10;
+        measured.run = [&seen]( std::string_view, const ToolGrant& grant, std::stop_token ) -> ToolResult
+            {
+                seen.push_back( grant.resultRoom().transform( []( const ResultRoom& room ) { return room.tokens; } ) );
+
+                return "read";
+            };
+        gate_.add( std::move( measured ) );
+
+        const auto allowed = []( const ToolQuestion& ) { return ToolAnswer::Once; };
+        const auto count = []( std::string_view text ) { return static_cast<Mila::Dnn::dim_t>( text.size() ); };
+
+        (void)gate_.answer( "measured_read", R"({"url":"https://example.com/"})", allowed, {}, {}, ResultRoom{ 400, count } );
+        (void)gate_.answer( "measured_read", R"({"url":"https://example.com/"})", allowed, {}, {}, ResultRoom{ 4, count } );
+        (void)gate_.answer( "measured_read", R"({"url":"https://example.com/"})", allowed, {} );
+
+        ASSERT_EQ( seen.size(), 3u );
+        EXPECT_EQ( seen[ 0 ], 10 ) << "the room was not held to the tool's result limit";
+        EXPECT_EQ( seen[ 1 ], 4 );
+        EXPECT_FALSE( seen[ 2 ] ) << "a call given no room had one";
+    }
+
     // ================================================================
     // Stopped
     // ================================================================

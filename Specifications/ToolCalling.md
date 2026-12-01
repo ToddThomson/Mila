@@ -87,6 +87,13 @@ How a call reaches the tool. **Initially in-process only:** a function of the ap
   default. A call out of its time is asked to stop through its `std::stop_token`, the model reads that it ran out,
   and the response goes on. A result over the cap is cut, by tokens, to the first that fit, with a note of how many
   of how many.
+- **A call is told the room its result has** (Todd, 2026-11-30). Before a call runs the agent measures the next prompt
+  with the call's turn in place and empty, and gives the tool, through its grant, what is left once the reply has its
+  room (`Compaction.md` 4, *A result leaves the reply its room*), no more than the tool's cap, with a function that
+  counts a text in the model's tokens (`ResultRoom`, `ToolGrant::resultRoom`). A tool that returns a part of something
+  ends its part within it, so the agent's cut never removes the words that say where to read on; `read_web_page`
+  does, in parts of at most 40,000 characters, a cap that came in with the reader and has no measured reason. A tool
+  that ignores the room is cut as before. A program that runs a tool with no context, as a test does, gives none.
 - **A failure reaches the model as an error result,** never as an exception into the application, so the model can
   recover.
 - Results are text or structured data, and later images for models that see.

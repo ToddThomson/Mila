@@ -1,6 +1,9 @@
 // Markdown to HTML for the subset MilaAssistant.md section 3 names. The input is model text, which
 // is untrusted: every character of it is escaped on the way out, raw HTML renders as text, a link
-// is an element the page turns into link.open, and an image is never fetched.
+// is an element the page turns into link.open, and an image is never fetched. A code block in a
+// language highlight.js knows is coloured by it, which escapes the text as it marks it.
+
+import { languageOfFence, colouredHtml } from './syntax.js';
 
 const fencePattern = /^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)[^`]*$/;
 const headingPattern = /^ {0,3}(#{1,6})(?:[ \t]+(.*?))?(?:[ \t]+#+)?[ \t]*$/;
@@ -438,11 +441,12 @@ function renderCode( block, tail )
 {
     const language = block.language.length > 0 ? escapeHtml( block.language ) : 'text';
     const languageClass = block.language.length > 0 ? ' class="language-' + escapeHtml( block.language ) + '"' : '';
+    const coloured = colouredHtml( block.text, languageOfFence( block.language ) );
 
-    return '<div class="code-block">'
+    return '<div class="code-block hljs">'
         + '<div class="code-header"><span class="code-language">' + language + '</span>'
         + '<button class="code-copy" type="button" data-action="copy-code">Copy</button></div>'
-        + '<pre><code' + languageClass + '>' + escapeHtml( block.text ) + tail + '</code></pre>'
+        + '<pre><code' + languageClass + '>' + ( coloured ?? escapeHtml( block.text ) ) + tail + '</code></pre>'
         + '</div>';
 }
 

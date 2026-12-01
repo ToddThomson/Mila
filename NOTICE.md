@@ -16,6 +16,7 @@ so in the Modified column and in the file itself.
 |---|---|---|---|
 | `Lib/Deps/cpm/CPM.cmake` | [CPM.cmake](https://github.com/cpm-cmake/CPM.cmake) — Lars Melchior and contributors | MIT — full text in the file's own header | No |
 | `Apps/Server/tests/reference/gemma4_12b_chat_template.jinja` | [google/gemma-4-12B-it](https://huggingface.co/google/gemma-4-12B-it) — retrieved 2026-07-16, SHA-256 `ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4` | Distributed under the [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | No |
+| `Apps/Assistant/Ui/vendor/highlight.js/` | [highlight.js](https://github.com/highlightjs/highlight.js) 11.12.0 — npm `@highlightjs/cdn-assets@11.12.0`, retrieved 2026-11-30, integrity `sha512-KvOKXODaiFmId9xaq3xc5xCL66wVLUuOngDbO9B/kewbFTqdGbn2nJxNhN3H5R1cgDTVj6R8vH0zgiNDEGjpDw==`: the common ES module build, the CMake and PowerShell languages, eight themes | BSD-3-Clause — `LICENSE` beside them | No |
 
 The Gemma chat template is **test-only**: it is the oracle for Mila's Gemma 4 prompt construction
 (`Apps/Server/tests/test_reference_parity.py`, which documents why it exists and
@@ -65,6 +66,7 @@ and of what it carries beside them:
 | `LLVM` | LLVM's libc++, libc++abi and libunwind, linked into the session | macOS | Apache-2.0 with LLVM Exceptions | `LLVM/LICENSE.TXT` |
 | `MXC` | Microsoft's MXC library, which runs commands in a container | Windows | MIT | `MXC/LICENSE.md` |
 | Visual C++ runtime | Microsoft's runtime libraries, beside the session from Visual Studio's redistributable folder | Windows | Visual Studio's licence terms, *Distributable Code* | None; Visual Studio gives no text with the files |
+| highlight.js | Code colouring in the page | Windows, macOS and Linux | BSD-3-Clause | Not in `Licences/`: `Ui/vendor/highlight.js/LICENSE` in the app's resources, which the window lists from there |
 | Electron and Chromium | The window | Windows and macOS | MIT; Chromium's are many | Not in `Licences/`: `LICENSE.electron.txt` and `LICENSES.chromium.html` at the app's root on Windows and Linux, where electron-builder leaves them, and in its `Resources` on a Mac, where the package puts them back after electron-builder removes them |
 
 The session's install refuses to run without each of those texts, and the window's packaging refuses a session staged

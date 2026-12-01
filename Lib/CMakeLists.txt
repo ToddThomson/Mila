@@ -1275,6 +1275,7 @@ target_sources(Mila
             "Src/Agents/Programs/ProgramFolders.ixx"
             "Src/Agents/Programs/ContainedRun.ixx"
             "Src/Agents/Programs/ProgramContainer.ixx"
+            "Src/Agents/Grants/ResultRoom.ixx"
             "Src/Agents/Grants/ToolGrant.ixx"
             "Src/Agents/Tools/Tool.ixx"
             "Src/Agents/ProvidedTools/FileTools.ixx"

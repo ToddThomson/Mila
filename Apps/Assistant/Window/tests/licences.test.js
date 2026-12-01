@@ -26,7 +26,12 @@ function makePackage()
     fs.writeFileSync( path.join( root, 'LICENSE.electron.txt' ), 'MIT for Electron' );
     fs.writeFileSync( path.join( root, 'LICENSES.chromium.html' ), '<html></html>' );
 
-    return { root, session };
+    const page = path.join( root, 'Ui', 'vendor' );
+
+    fs.mkdirSync( path.join( page, 'highlight.js', 'languages' ), { recursive: true } );
+    fs.writeFileSync( path.join( page, 'highlight.js', 'LICENSE' ), 'BSD for highlight.js' );
+
+    return { root, session, page };
 }
 
 function eachPlatformLooksWhereItsPackagePutsThem()
@@ -40,6 +45,8 @@ function eachPlatformLooksWhereItsPackagePutsThem()
 
     assert.equal( windows.electron, path.join( app, 'LICENSE.electron.txt' ) );
     assert.equal( windows.session, path.join( app, 'resources', 'Session', 'Licences' ) );
+    assert.equal( windows.page, path.join( app, 'resources', 'Ui', 'vendor' ) );
+    assert.equal( mac.page, path.join( contents, 'Resources', 'Ui', 'vendor' ) );
     assert.equal( mac.electron, path.join( contents, 'Resources', 'LICENSE.electron.txt' ) );
     assert.equal( mac.chromium, path.join( contents, 'Resources', 'LICENSES.chromium.html' ) );
     assert.equal( mac.session, path.join( contents, 'Resources', 'Session', 'Licences' ) );
@@ -50,24 +57,26 @@ function eachPlatformLooksWhereItsPackagePutsThem()
 
     assert.equal( development.electron, path.join( '/window', 'node_modules', 'electron', 'dist', 'LICENSE' ) );
     assert.equal( development.session, path.join( '/window', 'session', 'Licences' ) );
+    assert.equal( development.page, path.join( '/window', '..', 'Ui', 'vendor' ) );
 }
 
 test( 'each platform looks where its package puts the licences', eachPlatformLooksWhereItsPackagePutsThem );
 
 function eachIsNamedByItsFolderElectronsFirst()
 {
-    const { root, session } = makePackage();
-    const locations = { electron: path.join( root, 'LICENSE.electron.txt' ), chromium: path.join( root, 'LICENSES.chromium.html' ), session };
+    const { root, session, page } = makePackage();
+    const locations = { electron: path.join( root, 'LICENSE.electron.txt' ), chromium: path.join( root, 'LICENSES.chromium.html' ), session, page };
     const found = findLicences( locations );
 
-    assert.deepEqual( found.map( ( entry ) => entry.name ), [ 'Electron', 'Chromium', 'CUDA', 'nlohmann/json', 'richgel999/miniz' ] );
-    assert.deepEqual( found.map( ( entry ) => entry.opens ), [ 'text', 'browser', 'text', 'text', 'text' ] );
+    assert.deepEqual( found.map( ( entry ) => entry.name ), [ 'Electron', 'Chromium', 'CUDA', 'highlight.js', 'nlohmann/json', 'richgel999/miniz' ] );
+    assert.deepEqual( found.map( ( entry ) => entry.opens ), [ 'text', 'browser', 'text', 'text', 'text', 'text' ] );
     assert.equal( new Set( found.map( ( entry ) => entry.id ) ).size, found.length, 'every id is its own' );
 
     const told = describeLicences( found );
 
     assert.deepEqual( Object.keys( told[ 0 ] ).sort(), [ 'id', 'name' ], 'the page is told no path' );
-    assert.equal( readLicence( found[ 3 ] ).text, 'MIT for json' );
+    assert.equal( readLicence( found[ 3 ] ).text, 'BSD for highlight.js' );
+    assert.equal( readLicence( found[ 4 ] ).text, 'MIT for json' );
 }
 
 test( 'each licence is named by its folder, Electron and Chromium first', eachIsNamedByItsFolderElectronsFirst );

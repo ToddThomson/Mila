@@ -778,9 +778,10 @@ namespace Mila::Tests::AI
                     "get_weather",
                     "Get the current weather in a city.",
                     kWeatherParameters,
-                    []( std::string_view arguments, const ToolGrant&, std::stop_token stop )
+                    []( std::string_view arguments, const ToolGrant& grant, std::stop_token stop )
                     {
                         arguments_seen_.emplace_back( arguments );
+                        room_seen_ = grant.resultRoom();
 
                         if ( tool_throws_ )
                         {
@@ -821,6 +822,7 @@ namespace Mila::Tests::AI
             arguments_seen_.clear();
             tool_throws_ = false;
             tool_body_ = {};
+            room_seen_.reset();
         }
 
         /// Ask about the weather and collect the result of every call answered.
@@ -868,6 +870,9 @@ namespace Mila::Tests::AI
 
         /// What the tool does in place of reporting the weather, when set.
         static inline std::function<std::string( std::stop_token )> tool_body_;
+
+        /// The room the latest call's result was given.
+        static inline std::optional<ResultRoom> room_seen_;
 
         Response last_;
         std::vector<std::string> results_;
@@ -1810,6 +1815,8 @@ namespace Mila::Tests::AI
                 ++tokens_seen_;
             } else if ( event.kind == AgentEvent::Kind::ToolCalled ) {
                 called_results_.emplace_back( event.text );
+            } else if ( event.kind == AgentEvent::Kind::RoundBegan ) {
+                round_prompts_.push_back( event.prompt_tokens.value_or( 0 ) );
             }
 
             return event.kind;
@@ -1836,6 +1843,7 @@ namespace Mila::Tests::AI
         std::vector<std::size_t> dropped_;
         std::vector<std::string> failures_;
         std::vector<std::string> called_results_;
+        std::vector<dim_t> round_prompts_;
         int began_ = 0;
         int tokens_seen_ = 0;
     };
@@ -1944,6 +1952,64 @@ namespace Mila::Tests::AI
         ASSERT_FALSE( called_results_.empty() ) << "Gemma answered without calling the tool: " << response.text;
         EXPECT_EQ( response.compactions, 1 );
         EXPECT_EQ( called_results_.front(), result ) << "the result was cut though compacting made its room";
+    }
+
+    TEST_F( AgentCompactsOnGemmaCuda, AResultCutToFitLeavesTheReplyTheRoomOfASummary )
+    {
+        allowEveryCall();
+        agent_->session().withCompaction( writtenHere( std::nullopt ) );
+
+        // Twice the context: nothing before the message to compact, so only a cut can make its room.
+        const std::string result = paddingOf( 16 );
+        tool_body_ = [&result]( std::stop_token ) { return result; };
+
+        const Response response = answer( "What is the weather in Paris right now?" );
+
+        ASSERT_FALSE( called_results_.empty() ) << "Gemma answered without calling the tool: " << response.text;
+        EXPECT_NE( called_results_.front().rfind( "\n[The result was cut to its first " ), std::string::npos );
+        ASSERT_GE( round_prompts_.size(), 2u );
+
+        const dim_t room = agent_->plan().contextLength() - round_prompts_[ 1 ];
+
+        EXPECT_GE( room, 512 ) << "the cut left the reply " << room << " positions";
+    }
+
+    TEST_F( AgentCompactsOnGemmaCuda, AResultWithinTheRoomItWasGivenIsKeptWhole )
+    {
+        allowEveryCall();
+        agent_->session().openConversation( earlierTurns( 2 ) );
+        agent_->session().withCompaction( writtenHere( std::nullopt ) );
+
+        // Built to the room the call was told it has, as a tool that reads in parts builds its part.
+        std::string built;
+        tool_body_ = [&built]( std::stop_token )
+            {
+                for ( int line = 0;; ++line )
+                {
+                    const std::string next = built + std::format( "Record {}: part {} ships on day {}.\n", line, line * 7, line % 29 );
+
+                    if ( room_seen_->count( next ) > room_seen_->tokens )
+                    {
+                        return built;
+                    }
+
+                    built = next;
+                }
+            };
+
+        const Response response = answer( "What is the weather in Paris right now?" );
+
+        ASSERT_FALSE( called_results_.empty() ) << "Gemma answered without calling the tool: " << response.text;
+        ASSERT_TRUE( room_seen_ );
+
+        const dim_t limit = agent_->plan().contextLength();
+
+        EXPECT_GT( room_seen_->tokens, 1000 ) << "the call was told it had almost no room";
+        EXPECT_LE( room_seen_->tokens, limit - 512 );
+        EXPECT_EQ( called_results_.front(), built ) << "a result within its room was cut";
+        EXPECT_EQ( response.compactions, 0 ) << "a result within its room set compaction off";
+        ASSERT_GE( round_prompts_.size(), 2u );
+        EXPECT_GE( limit - round_prompts_[ 1 ], 512 ) << "the result's room took the reply's";
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, ASummaryThatFailsLeavesTheConversationAndIsTriedOncePerResponse )

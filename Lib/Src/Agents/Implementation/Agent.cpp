@@ -1336,9 +1336,11 @@ namespace Mila::Agents
                 };
         }
 
+        const ResultRoom room = roomForResult( call );
+
         ToolOutcome outcome = placed
-            ? session_.gate().runPlaced( call.name, call.arguments, halted, session_.limits() )
-            : session_.gate().answer( call.name, call.arguments, ask, halted, session_.limits() );
+            ? session_.gate().runPlaced( call.name, call.arguments, halted, session_.limits(), room )
+            : session_.gate().answer( call.name, call.arguments, ask, halted, session_.limits(), room );
 
         if ( outcome.stopped )
         {
@@ -1414,16 +1416,17 @@ namespace Mila::Agents
 
         std::vector<std::int32_t> prompt_tokens = nextRound().tokens;
 
-        if ( !fitsContext( prompt_tokens ) && compactionIsDue( prompt_tokens, compaction ) && compactNow( compaction, emit ) )
+        if ( tokensOverReplyRoom( prompt_tokens ) > 0 && compactionIsDue( prompt_tokens, compaction )
+            && compactNow( compaction, emit ) )
         {
             prompt_tokens = nextRound().tokens;
         }
 
-        if ( !fitsContext( prompt_tokens ) )
+        if ( tokensOverReplyRoom( prompt_tokens ) > 0 )
         {
             const std::vector<std::int32_t> result_tokens = handle_.tokenizer().encode( result );
             const dim_t total = static_cast<dim_t>( result_tokens.size() );
-            dim_t kept = total - tokensOverContext( prompt_tokens );
+            dim_t kept = total - tokensOverReplyRoom( prompt_tokens );
 
             result = std::format(
                 "Error: the result of '{}' was {} tokens, and the context has no room left for it.", call.name, total );
@@ -1441,7 +1444,7 @@ namespace Mila::Agents
                 history.back().content = cut;
                 prompt_tokens = nextRound().tokens;
 
-                if ( fitsContext( prompt_tokens ) )
+                if ( tokensOverReplyRoom( prompt_tokens ) <= 0 )
                 {
                     result = std::move( cut );
                     is_error = false;
@@ -1449,7 +1452,7 @@ namespace Mila::Agents
                     break;
                 }
 
-                kept -= tokensOverContext( prompt_tokens );
+                kept -= tokensOverReplyRoom( prompt_tokens );
             }
 
             history.back().content = result;
@@ -1465,9 +1468,37 @@ namespace Mila::Agents
         emit( called );
     }
 
-    dim_t Agent::tokensOverContext( const std::vector<std::int32_t>& tokens ) const noexcept
+    ResultRoom Agent::roomForResult( const Conversation::ToolCall& call )
     {
-        return static_cast<dim_t>( tokens.size() ) - handle_.plan().contextLength() + 1;
+        // Measured as addResult will measure it: the next prompt with the call's turn in place, holding nothing yet.
+        std::vector<Conversation::Turn>& history = session_.turns();
+
+        history.push_back( { Conversation::Role::Tool, {}, {}, call.name } );
+        const dim_t over = tokensOverReplyRoom( nextRound().tokens );
+        history.pop_back();
+
+        return ResultRoom{ std::max<dim_t>( -over, 0 ), [this]( std::string_view text )
+            {
+                return static_cast<dim_t>( handle_.tokenizer().encode( std::string( text ) ).size() );
+            } };
+    }
+
+    dim_t Agent::replyRoom() const noexcept
+    {
+        const std::optional<CompactionPolicy>& policy = session_.compaction();
+        const dim_t limit = handle_.plan().contextLength();
+
+        if ( !policy || policy->summary_tokens >= limit )
+        {
+            return 1;
+        }
+
+        return std::max<dim_t>( policy->summary_tokens, 1 );
+    }
+
+    dim_t Agent::tokensOverReplyRoom( const std::vector<std::int32_t>& tokens ) const noexcept
+    {
+        return static_cast<dim_t>( tokens.size() ) - ( handle_.plan().contextLength() - replyRoom() );
     }
 
     void Agent::dropIncompleteLastCharacter( std::string& text )

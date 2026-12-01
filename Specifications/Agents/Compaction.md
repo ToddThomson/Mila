@@ -108,6 +108,12 @@ this design.
 7. **Report it** (section 6), and go on. If the prompt still does not fit, what happens today happens: the result is cut,
    or the message refused.
 
+**A result leaves the reply its room.** In `addResult`, "does not fit" means the prompt leaves the reply fewer than
+`summary_tokens` positions, under a policy: the program's own measure of what a model needs to write something whole,
+and the room the trigger already keeps below the limit. Compaction is tried first; then the result is cut to what leaves
+that room, or refused. Before 2026-11-30 the cut went to the limit itself, and Qwen 3.8 27B at 18,432 tokens had a 7,790-token
+build log cut to 1,543 and room for "Progress!" alone. With no policy one position is left, as before.
+
 **One failed attempt per response.** A summary that failed costs its prefill and generation, so the boundaries after it
 do not try again; the response runs to the limit and ends as today, and the next response may try once more.
 `compact()` always tries.

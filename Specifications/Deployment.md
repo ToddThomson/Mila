@@ -670,7 +670,9 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
       purgeable, perhaps clean file cache), less Mila's own memory outside the GPU (the process; in Mila Assistant the
       window and the session), less a headroom for the user's work. The objective is what the use needs, not the most
       that fits: a context floor in the request, the agentic bar's 64K being the candidate for Mila Assistant's agent and
-      Chat's floor open. Without a cache that grows, every position planned is wired for as long as the model is used.
+      Chat's floor open. *Since 2026-11-30* Mila Assistant asks for that floor on CUDA too, for each cache in turn, and
+      loads a model neither reaches at the most that fits (`Apps/AssistantOnboarding.md` 4.4, *the floor*): unasked,
+      rule 3 planned Qwen 3.8 `fp4-cb3` at 32,768 on the 16 GB card where the floor gives 79,872. Without a cache that grows, every position planned is wired for as long as the model is used.
       When the floor does not fit, trades in an order still to be set (proposed: the drafter off, then a smaller chunk,
       then a refusal that names the memory); the weight format stays the caller's (decision 1). Between turns the
       memory is held as *Holding memory* below decides, only once the budget is one the machine can give.

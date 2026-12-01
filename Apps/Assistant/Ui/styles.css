@@ -27,6 +27,14 @@
   --error-soft: #fff6f5;
   --error-rule: #f3cfcc;
   --scrim: rgba(23, 23, 26, .28);
+  /* Code in Mila's own colours (code-style.js): the site's blue, teal and amber, with a green and a violet. */
+  --code-keyword: #0a40c2;
+  --code-string: #1a7f37;
+  --code-comment: #8a8a94;
+  --code-number: #a8520b;
+  --code-title: #7a3fc0;
+  --code-type: #0d818c;
+  --code-meta: #a8520b;
   --shadow: 0 10px 30px rgba(23, 23, 26, .14), 0 1px 3px rgba(23, 23, 26, .08);
   --lift: 0 -8px 30px rgba(20, 23, 29, .12), 0 -1px 3px rgba(20, 23, 29, .06);
   --sans: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -63,6 +71,13 @@
     --error-soft: #241a19;
     --error-rule: #4a2b28;
     --scrim: rgba(0, 0, 0, .5);
+    --code-keyword: #7ea3ff;
+    --code-string: #7ee08f;
+    --code-comment: #7c7c86;
+    --code-number: #f0a35b;
+    --code-title: #c9a6ff;
+    --code-type: #13c1d3;
+    --code-meta: #f0a35b;
     --shadow: 0 10px 30px rgba(0, 0, 0, .5), 0 1px 3px rgba(0, 0, 0, .4);
     --lift: 0 -8px 30px rgba(0, 0, 0, .5), 0 -1px 3px rgba(0, 0, 0, .4);
   }
@@ -1480,6 +1495,30 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .code-block pre { margin: 0; padding: 12px 14px; overflow-x: auto; }
 
 .code-block code { padding: 0; background: none; font: 13px/1.55 var(--mono); }
+
+/* A theme of highlight.js colours a block's or a file's ground and text through .hljs (code-style.js); its header and
+   line numbers keep the page's quieter words. Mila's own colours below apply only when they are the person's choice. */
+:root:not([data-code-style="mila"]) .code-block.hljs .code-header,
+:root:not([data-code-style="mila"]) .code-block.hljs .code-copy { color: inherit; opacity: .7; }
+
+:root[data-code-style="mila"] .hljs-keyword, :root[data-code-style="mila"] .hljs-literal,
+:root[data-code-style="mila"] .hljs-selector-tag, :root[data-code-style="mila"] .hljs-doctag { color: var(--code-keyword); }
+:root[data-code-style="mila"] .hljs-string, :root[data-code-style="mila"] .hljs-regexp,
+:root[data-code-style="mila"] .hljs-addition, :root[data-code-style="mila"] .hljs-attr { color: var(--code-string); }
+:root[data-code-style="mila"] .hljs-comment, :root[data-code-style="mila"] .hljs-quote { color: var(--code-comment); font-style: italic; }
+:root[data-code-style="mila"] .hljs-number, :root[data-code-style="mila"] .hljs-symbol,
+:root[data-code-style="mila"] .hljs-bullet, :root[data-code-style="mila"] .hljs-deletion { color: var(--code-number); }
+:root[data-code-style="mila"] .hljs-title, :root[data-code-style="mila"] .hljs-section,
+:root[data-code-style="mila"] .hljs-name, :root[data-code-style="mila"] .hljs-selector-id,
+:root[data-code-style="mila"] .hljs-selector-class { color: var(--code-title); }
+:root[data-code-style="mila"] .hljs-type, :root[data-code-style="mila"] .hljs-built_in,
+:root[data-code-style="mila"] .hljs-attribute, :root[data-code-style="mila"] .hljs-variable,
+:root[data-code-style="mila"] .hljs-template-variable { color: var(--code-type); }
+:root[data-code-style="mila"] .hljs-meta, :root[data-code-style="mila"] .hljs-meta .hljs-keyword { color: var(--code-meta); }
+:root[data-code-style="mila"] .hljs-meta .hljs-string { color: var(--code-string); }
+:root[data-code-style="mila"] .hljs-strong { font-weight: 600; }
+:root[data-code-style="mila"] .hljs-emphasis { font-style: italic; }
+:root[data-code-style="mila"] .hljs-link { color: var(--accent-2); text-decoration: underline; }
 
 .table-scroll { margin: 0 0 .85em; overflow-x: auto; }
 

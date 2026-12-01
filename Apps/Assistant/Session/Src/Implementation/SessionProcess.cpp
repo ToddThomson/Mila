@@ -1982,13 +1982,56 @@ namespace Mila::Assistant
         if ( conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite )
         {
             return std::format( "The user gave you the folder {} to read and change. Paths are relative to it, as "
-                "list_folder shows them.{}", *chosen, joined );
+                "list_folder shows them.{}{}", *chosen, joined, folderToolsSentence() );
         }
 
         // Said as what may be done, since "to read" alone was taken as a folder Mila may not write to (2026-11-26).
         return std::format( "The user gave you the folder {}. Paths are relative to it, as list_folder shows them. You "
-            "can read its files now, and write and change them too: the user is asked the first time you change one.{}",
-            *chosen, joined );
+            "can read its files now, and write and change them too: the user is asked the first time you change one.{}{}",
+            *chosen, joined, folderToolsSentence() );
+    }
+
+    std::string SessionProcess::folderToolsSentence() const
+    {
+        if ( !folders_enforced_ )
+        {
+            return {};
+        }
+
+        std::vector<std::string_view> names;
+
+        for ( const PromptTool& described : prompt_tools_ )
+        {
+            const auto handler = handlers_.find( described.name );
+
+            if ( handler == handlers_.end() )
+            {
+                continue;
+            }
+
+            const Mila::Agents::ToolNeeds& needs = handler->second.needs;
+
+            if ( needs.reads_files || needs.writes_files || needs.runs_programs )
+            {
+                names.push_back( described.name );
+            }
+        }
+
+        if ( names.empty() )
+        {
+            return {};
+        }
+
+        std::string listed( names.front() );
+
+        for ( std::size_t index = 1; index < names.size(); ++index )
+        {
+            listed += index + 1 == names.size() ? " and " : ", ";
+            listed += names[ index ];
+        }
+
+        return std::format( " From your next step you have {} for working there, whatever was noted earlier in this turn: "
+            "do the work with them yourself.", listed );
     }
 
     nlohmann::json SessionProcess::placesFor( const std::string& arguments ) const
@@ -2549,6 +2592,35 @@ namespace Mila::Assistant
                     return std::nullopt;
                 }
             };
+
+        // An automatic context is asked for at the agentic depth first, with each cache (Deployment.md 12.10): unasked,
+        // the planner gives up context for a full prefill chunk, which planned Qwen 3.8 fp4-cb3's FP8 cache below 65,536,
+        // so it ran uncompressed at 32,768; asked for the floor it loads at 79,872 (2026-11-30). A model neither cache
+        // takes there runs at the most that fits.
+        if ( uncompressed.isContextLengthAutomatic() )
+        {
+            DeploymentRequest deep = uncompressed;
+            deep.withAutomaticContextLength( Mila::Deployment::kAgenticContextLength );
+            DeploymentRequest deep_fp8 = deep;
+            deep_fp8.withKvCacheCompression( Mila::Dnn::KvCacheCompression::FP8 );
+
+            if ( const std::optional<dim_t> plain = best( deep, "uncompressed" ) )
+            {
+                send( "log", { { "level", "info" }, { "text", std::format( "{}: uncompressed cache {}; runs with it", name, *plain ) } } );
+
+                return deep;
+            }
+
+            const std::optional<dim_t> fp8 = best( deep_fp8, "FP8" );
+            const bool chosen = chooseKvCache( std::nullopt, fp8 ) == Mila::Dnn::KvCacheCompression::FP8;
+
+            send( "log", { { "level", "info" }, { "text", std::format( "{}: uncompressed cache short of {}, FP8 cache {}; runs with "
+                "the {} cache", name, Mila::Deployment::kAgenticContextLength,
+                fp8 ? std::to_string( *fp8 ) : std::format( "short of {}", Mila::Deployment::kAgenticContextLength ),
+                chosen ? "FP8" : "uncompressed" ) } } );
+
+            return chosen ? deep_fp8 : uncompressed;
+        }
 
         const std::optional<dim_t> plain = best( uncompressed, "uncompressed" );
 
@@ -4857,6 +4929,7 @@ namespace Mila::Assistant
         // The folder this chat works in is the project's, at the access the chat holds it with; otherwise Mila makes
         // one named for the project, which the person can change while it is empty (AssistantProjects.md 2.1).
         std::string made;
+        const bool had_folder = conversation_folder_.has_value();
 
         try
         {
@@ -4896,6 +4969,11 @@ namespace Mila::Assistant
         if ( const std::string left = checked[ "not_gathered" ].get<std::string>(); !left.empty() )
         {
             result += std::format( " Not gathered: {}.", left );
+        }
+
+        if ( !had_folder && conversation_folder_.has_value() )
+        {
+            result += folderToolsSentence();
         }
 
         return result + " Say so in a sentence, then go on with what the user asked for in this same reply.";

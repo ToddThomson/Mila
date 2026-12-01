@@ -16,6 +16,7 @@ import Agents.ToolDecision;
 import Agents.ToolOutcome;
 import Agents.ArgumentSchema;
 import Agents.AgentLimits;
+import Agents.ResultRoom;
 import Agents.ToolGrant;
 import Agents.ToolNeeds;
 import Agents.ResultOrigin;
@@ -196,9 +197,11 @@ namespace Mila::Agents
          * @param halted    The response's stop: once requested, a call not yet run does not run and a call running
          *                  is asked to stop.
          * @param limits    The call's time and result limits where the tool sets none.
+         * @param room      The room the result has in the context, given to the tool through its grant, no more than
+         *                  the call's result limit; empty when the caller holds no context.
          */
         [[nodiscard]] ToolOutcome answer( std::string_view name, std::string_view arguments, const Asker& ask,
-            std::stop_token halted, const AgentLimits& limits = {} )
+            std::stop_token halted, const AgentLimits& limits = {}, const std::optional<ResultRoom>& room = std::nullopt )
         {
             ToolOutcome outcome;
 
@@ -229,7 +232,7 @@ namespace Mila::Agents
             }
 
             outcome.result_tokens = tool->result_tokens ? tool->result_tokens : limits.result_tokens;
-            const ResultOrigin origin = run( *tool, arguments, grant_.narrowedTo( tool->needs ), halted,
+            const ResultOrigin origin = run( *tool, arguments, grantFor( *tool, room, outcome ), halted,
                 tool->time ? tool->time : limits.tool_time, outcome );
 
             // A stopped or timed-out call's result is the gate's own words, so only a call that returned exposes.
@@ -252,7 +255,7 @@ namespace Mila::Agents
          *         program's error rather than the model's.
          */
         [[nodiscard]] ToolOutcome runPlaced( std::string_view name, std::string_view arguments, std::stop_token halted,
-            const AgentLimits& limits = {} )
+            const AgentLimits& limits = {}, const std::optional<ResultRoom>& room = std::nullopt )
         {
             checkPlaced( name, arguments );
 
@@ -269,7 +272,7 @@ namespace Mila::Agents
             const Tool& tool = *find( name );
 
             outcome.result_tokens = tool.result_tokens ? tool.result_tokens : limits.result_tokens;
-            const ResultOrigin origin = run( tool, arguments, grant_.narrowedTo( tool.needs ), halted,
+            const ResultOrigin origin = run( tool, arguments, grantFor( tool, room, outcome ), halted,
                 tool.time ? tool.time : limits.tool_time, outcome );
 
             if ( outcome.ran && !outcome.stopped && !outcome.timed_out && origin == ResultOrigin::Outside )
@@ -414,6 +417,26 @@ namespace Mila::Agents
                     // Declined, or no one to ask: either way the person did not allow it.
                     return "The user declined to run this tool call.";
             }
+        }
+
+        /// The gate's grant narrowed to the tool's needs, with the room its result has, no more than its result limit.
+        ToolGrant grantFor( const Tool& tool, const std::optional<ResultRoom>& room, const ToolOutcome& outcome ) const
+        {
+            ToolGrant narrowed = grant_.narrowedTo( tool.needs );
+
+            if ( !room )
+            {
+                return narrowed;
+            }
+
+            ResultRoom capped = *room;
+
+            if ( outcome.result_tokens )
+            {
+                capped.tokens = std::min( capped.tokens, *outcome.result_tokens );
+            }
+
+            return narrowed.withResultRoom( std::move( capped ) );
         }
 
         /// @return Where the result came from: the result's own word, else the tool's.

@@ -125,7 +125,7 @@ namespace Mila::Agents
             })json" ).dump();
         tool.run = []( std::string_view arguments, const ToolGrant& grant, std::stop_token )
             {
-                return read( std::string( arguments ), *grant.transport() );
+                return read( std::string( arguments ), *grant.transport(), grant.resultRoom() );
             };
         tool.source = "Mila";
         tool.summary = "Reading {url}";
@@ -134,7 +134,8 @@ namespace Mila::Agents
         return tool;
     }
 
-    std::string WebPageReader::read( const std::string& arguments_text, const IHttpTransport& transport )
+    std::string WebPageReader::read( const std::string& arguments_text, const IHttpTransport& transport,
+        const std::optional<ResultRoom>& room )
     {
         const auto arguments = nlohmann::json::parse( arguments_text );
         const std::string url = arguments.at( "url" ).get<std::string>();
@@ -164,22 +165,56 @@ namespace Mila::Agents
         if ( start >= text.size() && !text.empty() )
             throw std::runtime_error( std::format( "the page has {} characters, so there is nothing from {}", text.size(), start ) );
 
-        std::size_t end = std::min( text.size(), start + kMostCharactersRead );
-
-        // A part ends between characters, never inside one's UTF-8 bytes.
-        while ( end < text.size() && ( static_cast<unsigned char>( text[ end ] ) & 0xC0 ) == 0x80 )
-            --end;
-
-        std::string result = std::format( "{}{}\n\n", title.empty() ? "" : "Title: " + title + "\n", "Address: " + final_url );
+        const std::string head = std::format( "{}{}\n\n", title.empty() ? "" : "Title: " + title + "\n", "Address: " + final_url );
 
         if ( text.empty() )
-            return result + "(the page has no text)";
+            return head + "(the page has no text)";
 
-        result.append( text, start, end - start );
+        // A part ends between characters, never inside one's UTF-8 bytes.
+        const auto boundary = [&text, start]( std::size_t end )
+            {
+                while ( end > start && end < text.size() && ( static_cast<unsigned char>( text[ end ] ) & 0xC0 ) == 0x80 )
+                    --end;
 
-        if ( end < text.size() )
-            result += std::format( "\n\n(the page continues for {} more characters; read on with start {})", text.size() - end, end );
+                return end;
+            };
 
-        return result;
+        const auto part = [&]( std::size_t end )
+            {
+                if ( end == start )
+                    return head + std::format( "(the context has no room left for this page; {} characters remain from start {})",
+                        text.size() - start, start );
+
+                std::string result = head;
+                result.append( text, start, end - start );
+
+                if ( end < text.size() )
+                    result += std::format( "\n\n(the page continues for {} more characters; read on with start {})", text.size() - end, end );
+
+                return result;
+            };
+
+        std::size_t end = boundary( std::min( text.size(), start + kMostCharactersRead ) );
+
+        // The longest part the room holds, so the agent never cuts the part and with it where to read on.
+        if ( room && room->count( part( end ) ) > room->tokens )
+        {
+            std::size_t fits = start;
+            std::size_t over = end;
+
+            while ( over - fits > 1 )
+            {
+                const std::size_t middle = fits + ( over - fits ) / 2;
+
+                if ( room->count( part( boundary( middle ) ) ) <= room->tokens )
+                    fits = middle;
+                else
+                    over = middle;
+            }
+
+            end = boundary( fits );
+        }
+
+        return part( end );
     }
 }

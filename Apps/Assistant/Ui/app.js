@@ -27,6 +27,7 @@ import { readDockLayout, keepDockLayout, moveView as layoutWithView, clampSplit,
     from './views/dock-layout.js';
 import { menuDefinition } from './menu.js';
 import { createMenuBarView } from './views/menu-bar.js';
+import { readCodeStyle, keepCodeStyle, applyCodeStyle } from './code-style.js';
 
 const narrowQuery = window.matchMedia( '(max-width: 899.98px)' );
 
@@ -248,6 +249,19 @@ function setStartView( value )
         // Not kept: the window opens on the Workspace.
     }
 }
+
+function codeStyle()
+{
+    return readCodeStyle( windowStorage() );
+}
+
+function setCodeStyle( value )
+{
+    keepCodeStyle( windowStorage(), value );
+    applyCodeStyle( document, codeStyle() );
+}
+
+applyCodeStyle( document, codeStyle() );
 
 let started = false;
 let projectsListed = false;
@@ -623,6 +637,8 @@ const actions = {
     closeFile,
     startView,
     setStartView,
+    codeStyle,
+    setCodeStyle,
     openConversation,
     newConversation,
     newProject: () => newProjectSheet.open(),

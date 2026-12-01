@@ -150,11 +150,24 @@ namespace Mila::Assistant
         const auto hub = Mila::Distribution::makeAnonymousModelHub();
         const auto installed = Mila::Distribution::ModelStore{}.list();
         // Each priced with both caches, and planned with the one the harness chooses for it (Assistant.KvCacheChoice),
-        // then ranked as the library ranks, so a model measured agentic with the FP8 cache is suggested as it runs.
-        Mila::Deployment::DeploymentRequest compressed = request;
+        // then ranked as the library ranks, so a model measured agentic with the FP8 cache is suggested as it runs. An
+        // automatic context is asked for at the agentic depth first, as the session's load asks (requestForModel), and a
+        // model neither cache takes there is listed at the most that fits.
+        const bool automatic = request.isContextLengthAutomatic();
+        Mila::Deployment::DeploymentRequest deep = request;
+
+        if ( automatic )
+        {
+            deep.withAutomaticContextLength( Mila::Deployment::kAgenticContextLength );
+        }
+
+        Mila::Deployment::DeploymentRequest compressed = deep;
         compressed.withKvCacheCompression( Mila::Dnn::KvCacheCompression::FP8 );
 
         std::vector<Mila::Deployment::PublishedModelFit> plain = Mila::Deployment::planPublishedModels( *hub, owner, request );
+        std::vector<Mila::Deployment::PublishedModelFit> deep_plain = automatic
+            ? Mila::Deployment::planPublishedModels( *hub, owner, deep )
+            : std::vector<Mila::Deployment::PublishedModelFit>{};
         std::vector<Mila::Deployment::PublishedModelFit> with_fp8 = Mila::Deployment::planPublishedModels( *hub, owner, compressed );
         std::vector<Mila::Deployment::PublishedModelFit> fits;
         std::set<std::string> fp8_chosen;
@@ -164,13 +177,25 @@ namespace Mila::Assistant
                 return fit.plans ? std::optional<Mila::Dnn::dim_t>( fit.plans->best().contextLength() ) : std::nullopt;
             };
 
+        const auto named = []( std::vector<Mila::Deployment::PublishedModelFit>& among, const std::string& name )
+            {
+                return std::ranges::find_if( among,
+                    [&name]( const Mila::Deployment::PublishedModelFit& candidate ) { return candidate.model.name() == name; } );
+            };
+
         for ( Mila::Deployment::PublishedModelFit& fit : plain )
         {
-            const auto other = std::ranges::find_if( with_fp8,
-                [&fit]( const Mila::Deployment::PublishedModelFit& candidate ) { return candidate.model.name() == fit.model.name(); } );
+            if ( const auto at_depth = named( deep_plain, fit.model.name() ); at_depth != deep_plain.end() && at_depth->plans )
+            {
+                fits.push_back( std::move( *at_depth ) );
+
+                continue;
+            }
+
+            const auto other = named( with_fp8, fit.model.name() );
 
             if ( other != with_fp8.end()
-                && chooseKvCache( bestOf( fit ), bestOf( *other ) ) == Mila::Dnn::KvCacheCompression::FP8 )
+                && chooseKvCache( automatic ? std::nullopt : bestOf( fit ), bestOf( *other ) ) == Mila::Dnn::KvCacheCompression::FP8 )
             {
                 fp8_chosen.insert( other->model.name() );
                 fits.push_back( std::move( *other ) );

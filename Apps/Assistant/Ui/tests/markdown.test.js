@@ -68,9 +68,11 @@ test( 'underscores inside a word are not emphasis', underscoresInsideAWordAreNot
 function aFencedCodeBlockKeepsItsTextAndNamesItsLanguage()
 {
     const html = renderMarkdown( '```python\nif a < b:\n    print("x")\n```' );
+    const code = html.slice( html.indexOf( '<code' ), html.indexOf( '</code>' ) );
 
     assert.ok( html.includes( '<span class="code-language">python</span>' ) );
-    assert.ok( html.includes( 'if a &lt; b:\n    print(&quot;x&quot;)' ) );
+    assert.ok( code.replace( /<[^>]+>/g, '' ).includes( 'if a &lt; b:\n    print(&quot;x&quot;)' ), code );
+    assert.ok( code.includes( 'hljs-' ), 'a known language is coloured' );
     assert.ok( html.includes( 'data-action="copy-code"' ) );
 }
 
@@ -80,7 +82,10 @@ function anUnclosedFenceAsWhileStreamingIsStillACodeBlock()
 {
     const html = renderMarkdown( 'Here:\n\n```js\nconst a = 1;' );
 
-    assert.ok( html.includes( '<code class="language-js">const a = 1;</code>' ) );
+    const code = html.slice( html.indexOf( '<code class="language-js">' ), html.indexOf( '</code>' ) + 7 );
+
+    assert.ok( code.length > 7, html );
+    assert.equal( code.replace( /<[^>]+>/g, '' ), 'const a = 1;' );
 }
 
 test( 'an unclosed fence, as while streaming, is still a code block', anUnclosedFenceAsWhileStreamingIsStillACodeBlock );

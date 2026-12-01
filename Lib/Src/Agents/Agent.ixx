@@ -30,6 +30,7 @@ import Agents.ToolQuestion;
 import Agents.ToolAnswer;
 import Agents.ToolDecision;
 import Agents.ToolOutcome;
+import Agents.ResultRoom;
 import Agents.ToolGate;
 import Agents.AgentEvent;
 import Agents.AgentLimits;
@@ -444,16 +445,28 @@ namespace Mila::Agents
         /**
          * @brief Put a call's result in the conversation, cut to the context left, and report it.
          *
-         * A result the context cannot hold first has the conversation compacted around it, under a policy. If it
-         * still does not fit it is cut to its first tokens that fit, and the model told it was cut and by how much;
-         * one with no room at all is refused, and the model told so. Never left to overflow the next prompt, which
-         * would end the response with no word of why.
+         * A result that leaves the reply less than its room (replyRoom) first has the conversation compacted around it,
+         * under a policy. If it still leaves too little it is cut to its first tokens that leave the room, and the model
+         * told it was cut and by how much; one with no room at all is refused, and the model told so. Never left to fill
+         * the next prompt, which would end the response with no word of why, or with a word or two of reply.
          */
         template<typename TEmit>
         void addResult( const Conversation::ToolCall& call, ToolOutcome outcome, const TEmit& emit, CompactionRun& compaction );
 
-        /// How many tokens the prompt must lose to leave the model a position to answer in.
-        dim_t tokensOverContext( const std::vector<std::int32_t>& tokens ) const noexcept;
+        /**
+         * @brief The positions a prompt that holds a tool result leaves for the reply to it.
+         *
+         * Under a compaction policy, the summary's: the program's own measure of what a model needs to write something
+         * whole, and the room the trigger keeps below the limit anyway. With no policy the program named no room, and
+         * one position is left, as before there was one.
+         */
+        [[nodiscard]] dim_t replyRoom() const noexcept;
+
+        /// The room a call's result has before it runs: what the next prompt leaves once the reply has replyRoom.
+        [[nodiscard]] ResultRoom roomForResult( const Conversation::ToolCall& call );
+
+        /// How many tokens the prompt must lose to leave the reply its room.
+        dim_t tokensOverReplyRoom( const std::vector<std::int32_t>& tokens ) const noexcept;
 
         /// A cut between tokens can split a character; its leading bytes alone are not text a template can write.
         static void dropIncompleteLastCharacter( std::string& text );

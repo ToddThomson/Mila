@@ -5,6 +5,7 @@ import { element, button } from '../dom.js';
 import { formatBytes } from '../format.js';
 import { installUnderWay } from '../state.js';
 import { downloadProgress } from './download-progress.js';
+import { codeStyles } from '../code-style.js';
 
 export const areas = [
     { id: 'models', label: 'Models', note: null },
@@ -641,6 +642,40 @@ const startView = {
     }
 };
 
+/** How code is coloured in replies and files, the window's own (Todd, 2026-11-30). */
+const codeStyle = {
+    id: 'code_style',
+    area: 'display',
+    label: 'Code colours',
+    terms: [ 'code', 'syntax', 'highlighting', 'colour', 'color', 'theme', 'style' ],
+    needs: null,
+    reads: [],
+    note: () => 'How code is coloured in replies and files. Each has a light and a dark form, following the system.',
+    offered: () => true,
+    build( state, view )
+    {
+        const select = element( 'select', 'code-style-select' );
+        const chosen = view.codeStyle();
+
+        for ( const style of codeStyles )
+        {
+            const option = element( 'option', null, style.label );
+            option.value = style.value;
+            option.selected = style.value === chosen;
+            select.append( option );
+        }
+
+        select.setAttribute( 'aria-label', 'Code colours' );
+
+        return select;
+    },
+    onChange( target, view )
+    {
+        if ( target.classList.contains( 'code-style-select' ) )
+            view.setCodeStyle( target.value );
+    }
+};
+
 /**
  * One thing Mila keeps about the person, from the setup or typed here (AssistantOnboarding.md 4.4). Sent when the field
  * is left, as the context is; an empty field forgets it.
@@ -725,6 +760,7 @@ export const settings = [
     runCommands,
     detail,
     startView,
+    codeStyle,
     opening( 'reach_view', 'What Mila can reach', [ 'reach', 'folders', 'files', 'internet', 'web', 'access' ], 'Show', 'reach' ),
     opening( 'license_view', 'Mila’s License', [ 'license', 'licence', 'terms', 'conditions' ], 'Read', 'license' ),
     opening( 'about_view', 'About Mila Assistant', [ 'version', 'about', 'licences', 'credits' ], 'Show', 'about' )

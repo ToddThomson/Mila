@@ -1,7 +1,7 @@
 /**
  * @file ToolGrant.ixx
  * @brief What one allowed tool call may reach -- folders, read-only or read-write, whether the network, and whether
- *        programs -- and the object the tool reaches them through.
+ *        programs -- and the object the tool reaches them through, with the room its result has.
  */
 
 export module Agents.ToolGrant;
@@ -20,6 +20,7 @@ import Agents.ProgramContainer;
 import Agents.ProgramFolders;
 import Agents.ProgramRequest;
 import Agents.ProgramResult;
+import Agents.ResultRoom;
 import Agents.ToolNeeds;
 import Networking.HttpTransport;
 import Networking.HttpTransportBackend;
@@ -274,6 +275,21 @@ namespace Mila::Agents
             }
 
             return narrowed;
+        }
+
+        /// This grant, for a call whose result has this room in the context.
+        [[nodiscard]] ToolGrant withResultRoom( ResultRoom room ) const
+        {
+            ToolGrant given = *this;
+            given.result_room_ = std::move( room );
+
+            return given;
+        }
+
+        /// The room the call's result has; empty when the program running the tool gave none, as a test does.
+        [[nodiscard]] const std::optional<ResultRoom>& resultRoom() const noexcept
+        {
+            return result_room_;
         }
 
         /**
@@ -786,5 +802,7 @@ namespace Mila::Agents
         std::vector<std::string> program_environment_;
         std::filesystem::path program_home_;
         std::filesystem::path program_home_final_path_;
+
+        std::optional<ResultRoom> result_room_;
     };
 }

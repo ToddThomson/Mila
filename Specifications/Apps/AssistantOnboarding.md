@@ -725,6 +725,11 @@ of the KV cache: "Yes, use the FP8 cache for those models."
   tried and misjudged it, above); for the published list, each model planned
   both ways and the library's ranking applied to the result (`rankPublishedModels`, exported for it). A change of
   context keeps the cache the model was loaded with. Every model that reaches 64K uncompressed is unchanged.
+- **The floor (2026-11-30):** an automatic context is now asked for at `kAgenticContextLength` first, uncompressed then
+  FP8, and a model neither takes there is loaded at the most that fits (`Deployment.md` 12.10's floor). Unasked, the
+  planner gives up context for a full prefill chunk, so `fp4-cb3`'s FP8 cache planned below 65,536 and the harness kept
+  it uncompressed at 32,768; asked for the floor on the 5060 Ti it loaded at 79,872 (which cache was not read off the
+  run). The published list is priced the same way.
 
 ### One download, of the model that suits this computer (round 13, 2026-11-26)
 

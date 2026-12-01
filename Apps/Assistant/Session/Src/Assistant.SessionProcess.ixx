@@ -525,6 +525,15 @@ namespace Mila::Assistant
         std::string grantChosenFolder();
 
         /**
+         * @brief The sentence that tells the model which tools a folder new to this chat brings, from its next round.
+         *
+         * Said in the result of the call that gave the folder, the newest thing in the prompt, because a model that noted
+         * earlier in the turn that it had no such tools went on from that note (Qwen 3.8 fp4-cb3, Hello World 5,
+         * 2026-11-30). Empty when no tool works in a folder.
+         */
+        std::string folderToolsSentence() const;
+
+        /**
          * @brief open_place's work: the place the person's words name, or the one they chose among several, opened in
          *        the pane by `turn.went`, and what it shows said to the model (AssistantInterface.md 5.2).
          *

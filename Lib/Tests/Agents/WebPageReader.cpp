@@ -147,6 +147,51 @@ namespace Mila::Tests::AI
         EXPECT_EQ( rest.find( "read on" ), std::string::npos );
     }
 
+    TEST( WebPageReader, APartEndsWithinItsRoomAndSaysWhereToReadOn )
+    {
+        std::string text;
+
+        for ( int line = 0; text.size() < 20'000; ++line )
+        {
+            text += std::format( "Line {} of the page.\n", line );
+        }
+
+        ScriptedSite site;
+        site.pages[ "https://example.test/long.txt" ] = { 200, {}, text };
+
+        // One token a character, so the room is read exactly.
+        const ResultRoom room{ 1'000, []( std::string_view counted ) { return static_cast<Mila::Dnn::dim_t>( counted.size() ); } };
+
+        const std::string first = WebPageReader::read( call( "https://example.test/long.txt" ), site, room );
+        const std::size_t note = first.rfind( "read on with start " );
+
+        EXPECT_LE( first.size(), 1'000u );
+        EXPECT_GT( first.size(), 900u ) << "the part is far shorter than its room: " << first;
+        ASSERT_NE( note, std::string::npos ) << first;
+
+        const std::size_t next = std::stoul( first.substr( note + 19 ) );
+        const std::size_t text_begins = first.find( "\n\n" ) + 2;
+
+        EXPECT_EQ( first.substr( text_begins, next ), text.substr( 0, next ) );
+
+        const std::string rest = WebPageReader::read(
+            std::format( R"({{"url":"https://example.test/long.txt","start":{}}})", next ), site, room );
+
+        EXPECT_EQ( rest.substr( rest.find( "\n\n" ) + 2, 40 ), text.substr( next, 40 ) );
+    }
+
+    TEST( WebPageReader, WithNoRoomLeftThePageSaysSoAndWhereItWouldStart )
+    {
+        ScriptedSite site;
+        site.pages[ "https://example.test/notes.txt" ] = { 200, {}, "Some text that has no room." };
+
+        const ResultRoom none{ 0, []( std::string_view counted ) { return static_cast<Mila::Dnn::dim_t>( counted.size() ); } };
+        const std::string result = WebPageReader::read( call( "https://example.test/notes.txt" ), site, none );
+
+        EXPECT_EQ( result.find( "Some text" ), std::string::npos ) << result;
+        EXPECT_NE( result.find( "no room left for this page; 27 characters remain from start 0" ), std::string::npos ) << result;
+    }
+
     TEST( WebPageReader, ReadingFromPastTheEndIsRefused )
     {
         ScriptedSite site;

@@ -1,4 +1,5 @@
-// After a package is built: it carries Electron's and Chromium's licences and the session's, or the build fails.
+// After a package is built: it carries Electron's and Chromium's licences, the session's and the page's, or the build
+// fails.
 // electron-builder only warns when a file it was asked to copy is missing, and removes Electron's own from a Mac app.
 // node packaging/check-licences.mjs <windows | linux | mac>
 
@@ -29,7 +30,8 @@ if ( layout === undefined )
 const required = [
     path.join( layout.root, 'LICENSE.electron.txt' ),
     path.join( layout.root, 'LICENSES.chromium.html' ),
-    path.join( layout.resources, 'Session', 'Licences' )
+    path.join( layout.resources, 'Session', 'Licences' ),
+    path.join( layout.resources, 'Ui', 'vendor', 'highlight.js', 'LICENSE' )
 ];
 
 const missing = required.filter( ( relative ) => !fs.existsSync( path.join( windowRoot, relative ) ) );
@@ -40,4 +42,4 @@ if ( missing.length > 0 )
     process.exit( 1 );
 }
 
-console.log( 'The package carries Electron\'s, Chromium\'s and the session\'s licences.' );
+console.log( 'The package carries Electron\'s, Chromium\'s, the session\'s and the page\'s licences.' );

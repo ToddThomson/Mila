@@ -250,6 +250,13 @@ it applies, never assumed to work.
   on -- a paper, MLX -- may be taken and cited where it lands. Ask before reading a comparator's source
   for any reason.
 
+### Models are published to the local hub until 0.21 launches
+
+`Data/Hub` is the publisher for the 0.21 cycle, reached through `MILA_HUB_DIRECTORY` (Todd, 2026-11-30, after
+several reminders). Nothing goes to HuggingFace until Todd says it is ready, and what `mila-llm` there holds is the 0.20
+set, not something to fix, rank or test against. When an installed build and a development build choose different
+models, check which hub each reads first; the fix is the local hub, never a publish.
+
 ### The machine and its tools
 
 - **Git reads are fine** (`status`, `diff`, `log`, `show`, `blame`); never run a git command that writes the index,
