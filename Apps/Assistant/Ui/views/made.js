@@ -32,16 +32,13 @@ function fact( label, value )
     return row;
 }
 
-/** What the open file or reply is called, before and after it is read. */
+/** What the open file is called, before and after it is read. */
 export function madeTitle( creation )
 {
     const made = creation.loaded?.creation ?? null;
     const path = made !== null && typeof made.path === 'string' ? made.path : creation.request.path;
 
-    if ( made !== null && made.kind === 'reply' )
-        return 'A reply you kept';
-
-    return typeof path === 'string' ? folderName( path ) : 'A reply you kept';
+    return typeof path === 'string' ? folderName( path ) : '';
 }
 
 /**
@@ -51,7 +48,7 @@ export function madeTitle( creation )
 export function contentsOf( loaded, made, path )
 {
     const box = element( 'div', 'file-contents' );
-    const text = made.kind === 'reply' ? made.text : loaded.content;
+    const text = loaded.content;
 
     if ( typeof text !== 'string' )
     {
@@ -61,7 +58,7 @@ export function contentsOf( loaded, made, path )
         return box;
     }
 
-    if ( made.kind === 'reply' || loaded.content_kind === 'markdown' )
+    if ( loaded.content_kind === 'markdown' )
     {
         const body = element( 'div', 'markdown file-markdown' );
         body.innerHTML = renderMarkdown( text );
@@ -125,12 +122,12 @@ export function createFileView( root, actions )
         const head = element( 'div', 'file-head' );
         const words = element( 'div', 'file-head-words' );
         const made = shown.loaded?.creation ?? null;
-        const eyebrow = made === null ? ( shown.request.type === 'project.file_open' ? 'File' : 'Made' )
-            : made.kind === 'root_file' ? 'File' : made.kind === 'reply' ? 'Kept' : 'Made by Mila';
+        const eyebrow = made === null ? ( shown.request.type === 'project.file_open' ? 'File' : 'Created' )
+            : made.kind === 'root_file' ? 'File' : 'Created by Mila';
 
         words.append( element( 'div', 'eyebrow', eyebrow ), element( 'h1', 'file-title', madeTitle( shown ) ) );
 
-        if ( made !== null && made.kind !== 'reply' )
+        if ( made !== null )
             words.append( element( 'div', 'file-path', made.location ?? made.path ) );
 
         head.append( words, iconButton( 'quiet-icon', 'close', 'Close (Esc)', 'close-file' ) );
@@ -161,7 +158,7 @@ export function createFileView( root, actions )
     return { render };
 }
 
-/** The Properties view: where the open file or reply came from, or, for a file Mila did not write, that it did not. */
+/** The Properties view: where the open file came from, or, for a file Mila did not write, that it did not. */
 export function createPropertiesView( root, actions )
 {
     const head = element( 'div', 'explorer-head' );
@@ -193,18 +190,11 @@ export function createPropertiesView( root, actions )
         chatFact.append( element( 'dt', null, 'In the chat' ), chatValue );
         facts.append( fact( 'For', project ?? 'No project' ), chatFact );
 
-        if ( made.kind === 'file' )
-        {
-            facts.append( fact( 'During', made.made.step ?? 'No plan step' ), fact( 'By', 'Mila, with ' + ( made.made.model ?? 'a model not recorded' ) ),
-                fact( 'Made', when( made.made.time, now ) ) );
-        }
-        else
-        {
-            facts.append( fact( 'By', 'Mila, with ' + ( made.model ?? 'a model not recorded' ) ), fact( 'Kept', when( made.kept, now ) ) );
-        }
+        facts.append( fact( 'During', made.made.step ?? 'No plan step' ), fact( 'By', 'Mila, with ' + ( made.made.model ?? 'a model not recorded' ) ),
+            fact( 'Created', when( made.made.time, now ) ) );
 
         out.push( element( 'h3', 'made-heading', 'Where it came from' ), facts );
-        out.push( element( 'h3', 'made-heading', made.kind === 'file' ? 'What Mila read first' : 'What Mila read' ) );
+        out.push( element( 'h3', 'made-heading', 'What Mila read first' ) );
 
         const reads = element( 'ul', 'made-list' );
 
@@ -227,9 +217,6 @@ export function createPropertiesView( root, actions )
 
         if ( made.exposed )
             out.push( element( 'p', 'made-note', 'You did not write what Mila read here, and it may have shaped what Mila wrote.' ) );
-
-        if ( made.kind !== 'file' )
-            return out;
 
         out.push( element( 'h3', 'made-heading', made.writes.length === 1 ? 'Written once' : 'Every write' ) );
 
@@ -265,15 +252,12 @@ export function createPropertiesView( root, actions )
         const now = new Date();
         const facts = element( 'dl', 'made-facts' );
 
-        facts.append( fact( 'Name', madeTitle( shown ) ) );
-
-        if ( made.kind !== 'reply' )
-            facts.append( fact( 'Location', made.location ?? made.path ) );
+        facts.append( fact( 'Name', madeTitle( shown ) ), fact( 'Location', made.location ?? made.path ) );
 
         if ( made.kind === 'file' )
             facts.append( fact( 'On disk', diskWords[ shown.loaded.disk ] ?? 'As Mila last wrote it' ) );
 
-        body.append( element( 'h3', 'made-heading', made.kind === 'reply' ? 'Reply' : 'File' ), facts );
+        body.append( element( 'h3', 'made-heading', 'File' ), facts );
 
         if ( made.kind === 'root_file' )
         {

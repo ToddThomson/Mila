@@ -46,14 +46,6 @@ namespace Mila::Assistant
     export std::optional<nlohmann::json> fileCreation( const nlohmann::json& conversation, std::string_view path );
 
     /**
-     * @brief A reply the person kept, or nothing when message @p index of the chat is not a kept reply.
-     *
-     * Returns `{kind: "reply", conversation_id, title, project, message, kept, model, text, read_before,
-     * read_before_total, exposed}`, `read_before` as for a file: the calls before the reply and in its own turn.
-     */
-    export std::optional<nlohmann::json> replyCreation( const nlohmann::json& conversation, std::size_t index );
-
-    /**
      * @brief A file's text for the drawer: `{content, content_kind}`, `content_kind` `"markdown"` or `"text"`; both
      *        null for a file that is missing, larger than kMostBytesShown, or not UTF-8 text.
      */

@@ -3,7 +3,7 @@
 // conversation begun here, or begins a chat. A file dropped anywhere on the main pane attaches.
 
 import { element, iconButton, setIcon, clear, previewOrIcon, milaMark } from '../dom.js';
-import { isBusy, currentProject, chatEnded } from '../state.js';
+import { isBusy, currentProject, chatEnded, onboardingRunning } from '../state.js';
 import { barPrompt } from '../format.js';
 
 const maximumRows = 12;
@@ -317,8 +317,9 @@ export function createComposerView( root, dropZone, actions )
         const project = currentProject( state );
 
         // The workspace shows while the remembered model loads (Todd, 2026-11-30: "Load a model to start a conversation"
-        // then "is wrong"), so a model on its way is said as one, not asked for.
-        const waiting = session !== null && Boolean( session.loading );
+        // then "is wrong"), so a model on its way is said as one, not asked for. So is the setup's model, which a launch
+        // part way through the interview reads the hub for before it loads (Todd's walk, 2026-12-01).
+        const waiting = session !== null && ( Boolean( session.loading ) || onboardingRunning( state ) );
 
         input.placeholder = loaded ? barPrompt( state.place, project === null ? null : project.name, state.askingForProject,
             chatEnded( state ) ) : waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation';

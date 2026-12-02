@@ -86,10 +86,10 @@ export function pulseStrip( pulse )
     return strip;
 }
 
-/** How many chats and files: *2 chats · 3 made*. */
+/** How many chats and files: *2 chats · 3 files created* (Todd, 2026-12-01: "Made" is a poor term). */
 export function countsLine( summary )
 {
     const chats = summary.chats.length;
 
-    return chats + ( chats === 1 ? ' chat' : ' chats' ) + ' · ' + summary.made + ' made';
+    return chats + ( chats === 1 ? ' chat' : ' chats' ) + ' · ' + summary.made + ( summary.made === 1 ? ' file created' : ' files created' );
 }

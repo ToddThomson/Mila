@@ -54,10 +54,13 @@ namespace Mila::Assistant
             steps_.front().status = "in_progress";
 
             // Said plainly, as Gemma 4 26B-A4B took the approval for a request to wait for one and ended the turn
-            // (Todd's walk, 2026-11-26).
+            // (Todd's walk, 2026-11-26). A step only the person can finish waits for them: told only to go on, the same
+            // model marked a design discussion's last three steps done in one reply with no word from Todd (2026-12-01).
             return std::format( "The user approved the plan of {} steps, and step 1 is in progress. Start it now, in this "
                 "reply, without waiting for another message; work through the steps in order, and mark each done with "
-                "update_step as you finish it, which starts the next.", steps_.size() );
+                "update_step as you finish it, which starts the next. When a step needs the user's answer or decision, "
+                "ask for it and end your reply; mark that step done only once they have answered, never for them.",
+                steps_.size() );
         }
 
         /**

@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { menuDefinition, accessKey } from '../menu.js';
+import { menuDefinition, accessKey, isChoosable } from '../menu.js';
 
 const recent = { projects: [ { id: 'p-hello', name: 'Hello World' } ], chats: [ { id: 'c-a', name: 'Greetings' }, { id: 'c-b', name: 'Tom & Jerry' } ] };
 const workspace = { setup: false, files: false, filesHere: false, recent };
@@ -35,7 +35,8 @@ test( 'within a menu no two items share an access key, so a letter chooses one i
     {
         for ( const menu of menuDefinition( shown ) )
         {
-            const keys = menu.items.filter( ( entry ) => !entry.separator ).map( ( entry ) => accessKey( entry.label ).key );
+            // A recent name is the person's, as written, with no key of its own.
+            const keys = menu.items.filter( ( entry ) => isChoosable( entry ) && entry.literal !== true ).map( ( entry ) => accessKey( entry.label ).key );
 
             assert.ok( keys.every( ( key ) => key !== null ), menu.id );
             assert.equal( new Set( keys ).size, keys.length, menu.id );
@@ -74,18 +75,24 @@ test( 'each item shows the key that already does it', () =>
     assert.equal( itemOf( menus, 'new-project' ).key, null, 'no key is made up for one that has none' );
 } );
 
-test( 'File lists the recent projects, then the recent chats, each numbered, a name\'s own ampersand kept', () =>
+// Todd, 2026-12-01: "Chats and projects need to be separated. The numbers from Files is poor".
+test( 'File lists the recent projects, then the recent chats, each under its heading, each name as written', () =>
 {
-    const file = menuDefinition( workspace )[ 0 ].items.filter( ( entry ) => !entry.separator );
-    const listed = file.filter( ( entry ) => entry.id.startsWith( 'recent-' ) );
+    const file = menuDefinition( workspace )[ 0 ].items;
+    const shown = file.filter( ( entry ) => entry.heading !== undefined || entry.id?.startsWith( 'recent-' ) )
+        .map( ( entry ) => entry.heading !== undefined ? '# ' + entry.heading : entry.label );
 
-    assert.deepEqual( listed.map( ( entry ) => entry.id ), [ 'recent-project:p-hello', 'recent-chat:c-a', 'recent-chat:c-b' ] );
-    assert.deepEqual( listed.map( ( entry ) => accessKey( entry.label ) ),
-        [ { text: '1 Hello World', key: '1', at: 0 }, { text: '2 Greetings', key: '2', at: 0 }, { text: '3 Tom & Jerry', key: '3', at: 0 } ] );
+    assert.deepEqual( shown, [ '# Projects', 'Hello World', '# Chats', 'Greetings', 'Tom & Jerry' ] );
+    assert.ok( file.filter( ( entry ) => entry.id?.startsWith( 'recent-' ) ).every( ( entry ) => entry.literal === true ), 'no access key in a name' );
+    assert.equal( isChoosable( file.find( ( entry ) => entry.heading === 'Chats' ) ), false, 'a heading is not moved to' );
 
     const none = menuDefinition( { ...workspace, recent: { projects: [], chats: [] } } )[ 0 ].items;
 
-    assert.equal( none.some( ( entry ) => entry.id?.startsWith( 'recent-' ) ), false );
+    assert.equal( none.some( ( entry ) => entry.id?.startsWith( 'recent-' ) || entry.heading !== undefined ), false );
+
+    const chatsOnly = menuDefinition( { ...workspace, recent: { projects: [], chats: recent.chats } } )[ 0 ].items;
+
+    assert.deepEqual( chatsOnly.filter( ( entry ) => entry.heading !== undefined ).map( ( entry ) => entry.heading ), [ 'Chats' ] );
 } );
 
 test( 'an access key is the letter after the ampersand, and a label without one has none', () =>

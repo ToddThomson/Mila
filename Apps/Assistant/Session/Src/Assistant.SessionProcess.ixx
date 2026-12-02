@@ -336,12 +336,9 @@ namespace Mila::Assistant
         /// A link the person opened from this chat, kept with it for Activity (AssistantInterface.md 5.7).
         void recordLinkOpened( const std::string& url );
 
-        /// `creation.loaded` for a file a chat wrote (`conversation_id`, `path`) or a reply kept (`conversation_id`,
-        /// `message`): where it came from, its text where the page can show it, and how it compares with the disk.
+        /// `creation.loaded` for a file a chat wrote (`conversation_id`, `path`): where it came from, its text where the
+        /// page can show it, and how it compares with the disk.
         void openCreation( const nlohmann::json& request );
-
-        /// The person kept a reply as made, or let it go (`keep` false); it stays with its chat (AssistantInterface.md 8).
-        void keepReply( const nlohmann::json& request );
 
         /// The person took back something Mila could reach (AssistantInterface.md 4.12): a chat's folder, or what they
         /// allowed for the open chat. A request waits for any reply being written, so it applies from the next.
@@ -668,7 +665,7 @@ namespace Mila::Assistant
         void onboardingInstalled( const nlohmann::json& request );
 
         /// The interview's first chat, opened with Mila's opening words once the terms are accepted and the model is
-        /// loaded; the chat it began is opened again for a person who stopped part way.
+        /// loaded; for a person who stopped part way, the chat it began waits in the Workspace and is not opened.
         void beginInterview();
 
         /// remember_name: what the person asked to be called, kept in the settings, and the setup's first step done.

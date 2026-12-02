@@ -10,6 +10,12 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## Loading a model in Mila Assistant starts a new conversation, though the conversation is meant to outlive the model
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (`switchModel` calls `startNewConversation`) @ 0.21.0-dev+177
+
+Found 2026-12-01 fixing Todd's walk (a launch part way through the Greetings chat): the chat opened before the model loaded was cleared by the load, so the onboarding path now opens it again after `switchModel`, and the page clears its transcript whenever the state names a new model (`state.js` `reduceSessionState`). `Direction.md` 4.3 has the session's conversation outlive the model, and `Mila::Agents::Session` keeps it apart; the app's clear ("Model switched. Conversation history cleared.") predates that and is Chat's behaviour carried over. Not decided: whether switching models in an open chat should keep it.
+
 ## A command that tries several things in turn stops at the first that fails, and the message does not say how to go on
 
 `Apps/Assistant/Session/Src/Tools/Assistant.CommandTool.ixx` (`script`) @ 0.21.0-dev+175

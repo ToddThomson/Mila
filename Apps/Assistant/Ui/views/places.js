@@ -8,7 +8,7 @@ import { attentionLine, activityText, longDate, dayLabel, clockLabel, toolWord, 
 import { head, section, chatRow, figure } from './place-parts.js';
 import { renderProjects, renderProject, projectCard } from './projects.js';
 
-const activityFilters = { all: 'Everything', project: 'Projects', chat: 'Chats', file: 'Made', plan: 'Plans', sent: 'Sent from this computer' };
+const activityFilters = { all: 'Everything', project: 'Projects', chat: 'Chats', file: 'Created', plan: 'Plans', sent: 'Sent from this computer' };
 
 // What the person can do about a reply that ended early: one cut short can be finished; one that ran out of room or
 // failed is opened, since asking again there would end the same way.
@@ -82,7 +82,7 @@ export function createPlacesView( scroller, root, actions )
             actions.openConversation( identifier, finishRequest );
 
         if ( action === 'open-creation' )
-            actions.openCreation( identifier, target.dataset.path !== undefined ? { path: target.dataset.path } : { message: Number( target.dataset.message ) } );
+            actions.openCreation( identifier, { path: target.dataset.path } );
 
         if ( action === 'show-section' )
             root.querySelector( '#' + target.dataset.section )?.scrollIntoView( { block: 'start' } );
@@ -477,7 +477,8 @@ export function createPlacesView( scroller, root, actions )
 
         if ( overview.recentProjects.length > 0 )
         {
-            const allProjects = button( 'link', 'All ' + overview.projects.length + ( overview.projects.length === 1 ? ' project' : ' projects' ), 'open-place' );
+            // The count is the figure's above; with one, "All 1 project" read wrong (Todd's walk, 2026-12-01).
+            const allProjects = button( 'link', 'All projects', 'open-place' );
             const cards = element( 'div', 'project-cards' );
 
             allProjects.dataset.place = 'projects';
@@ -488,7 +489,7 @@ export function createPlacesView( scroller, root, actions )
             root.append( recent );
         }
 
-        const all = button( 'link', 'All ' + overview.chatCount + ( overview.chatCount === 1 ? ' chat' : ' chats' ), 'open-place' );
+        const all = button( 'link', 'All chats', 'open-place' );
         all.dataset.place = 'chats';
 
         // A chat is a session in no project; a project's sessions are listed with it.
@@ -677,16 +678,12 @@ export function createPlacesView( scroller, root, actions )
      */
     function eventOpener( state, event )
     {
-        // One file, or a reply kept, opens where it came from; files written before calls had a time open their chat.
-        if ( event.kind === 'file' && ( event.file !== undefined || event.reply !== undefined ) )
+        // One file opens where it came from; files written before calls had a time open their chat.
+        if ( event.kind === 'file' && event.file !== undefined )
         {
             const open = button( 'link', activityText( event ), 'open-creation' );
             open.dataset.identifier = event.item.id;
-
-            if ( event.file !== undefined )
-                open.dataset.path = event.file.path;
-            else
-                open.dataset.message = String( event.reply.message );
+            open.dataset.path = event.file.path;
 
             return open;
         }

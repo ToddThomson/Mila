@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createMockSession } from '../mock/session.js';
-import { createInitialState, reduce, setupPane, needsYou, barMode } from '../state.js';
+import { createInitialState, reduce, setupPane, needsYou, barMode, emptyScreen } from '../state.js';
 import { attentionLine } from '../format.js';
 import { createClock } from './clock.js';
 
@@ -39,23 +39,44 @@ function aFirstRunBeginsAtTheWelcome()
 
 test( 'a first run begins at the welcome', aFirstRunBeginsAtTheWelcome );
 
-function aLaunchPartWayThroughTheInterviewReturnsToItsChatWithoutThePanes()
+// Todd's walk, 2026-12-01: quit at Greetings before answering and launched again, "it showed the last part of the
+// onboarding"; then "What should Mila open with when not started with a specific chat or project. I think it should be
+// the Workspace". The chat waits under Needs you, and goes on where it was when opened.
+function aLaunchPartWayThroughTheInterviewOpensTheWorkspaceWithItsChatWaiting()
 {
-    const { clock, played } = play( 22 );
+    const { clock, session, played } = play( 22 );
+    const screens = [ emptyScreen( played.state ) ];
 
-    clock.run( () => played.events.some( ( event ) => event.type === 'interview' ) );
+    clock.run( () =>
+    {
+        screens.push( emptyScreen( played.state ) );
 
-    const shown = new Set( played.panes.filter( ( pane ) => pane !== null ) );
+        return played.state.session.model !== null && played.state.session.busy === false;
+    } );
 
-    for ( const pane of [ 'welcome', 'license', 'ready', 'capabilities' ] )
-        assert.equal( shown.has( pane ), false, pane + ' is shown again' );
+    assert.equal( screens.some( ( screen ) => screen === 'choose-model' || screen === 'first-run' ), false, 'no model is asked for while the setup\'s loads' );
+    assert.deepEqual( played.panes.filter( ( pane ) => pane !== null ), [], 'no setup pane is shown' );
+    assert.equal( played.events.some( ( event ) => event.type === 'interview' ), false, 'the chat is not opened' );
+    assert.equal( played.state.place, 'workspace' );
 
-    assert.equal( shown.has( 'getting-ready' ), true, 'Almost Ready while Mila gets ready' );
-    assert.equal( setupPane( played.state ), null, 'the setup has ended' );
-    assert.equal( played.state.place, 'chat', 'on the interview\'s chat' );
+    const waiting = needsYou( played.state ).find( ( row ) => row.item.id === played.state.session.setup_conversation );
+    assert.ok( waiting !== undefined, 'the unfinished setup is under Needs you' );
+    assert.equal( attentionLine( waiting ), 'Still to do: what to call you and about you, and what you would like help with' );
+
+    const open = { type: 'conversation.open', id: played.state.session.setup_conversation };
+    played.state = reduce( played.state, open );
+    session.handle( { v: 1, ...open } );
+
+    assert.match( played.state.transcript.find( ( entry ) => entry.kind === 'assistant' ).answer, /what should I call you\?$/ );
+
+    session.handle( { v: 1, type: 'turn.send', stream_id: 'stream-1', text: 'Alex', attachment_ids: [] } );
+    clock.run( () => played.events.some( ( event ) => event.type === 'turn.end' ) );
+
+    assert.equal( played.state.conversationId, played.state.session.setup_conversation, 'the answer goes on in the same chat' );
+    assert.match( played.state.transcript.filter( ( entry ) => entry.kind === 'assistant' ).pop().answer, /nice to meet you, Alex/ );
 }
 
-test( 'a launch part way through the interview returns to its chat without the panes', aLaunchPartWayThroughTheInterviewReturnsToItsChatWithoutThePanes );
+test( 'a launch part way through the interview opens the Workspace, its chat waiting', aLaunchPartWayThroughTheInterviewOpensTheWorkspaceWithItsChatWaiting );
 
 /** Scenario 21 through its panes to the interview's first question: the terms, the download, the panes' end. */
 function toTheInterview()

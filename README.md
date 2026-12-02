@@ -28,11 +28,13 @@ When you call `backward()`, you know exactly what accumulates. The architecture 
 to be read, understood, extended, and challenged.
 
 That philosophy fixes Mila's product shape: a **library plus a small family of apps**,
-distinguished by who closes the generation loop. **Chat** closes it in-process with a human at the
-prompt; the **Mila Inference Server (MIS)** serves it over OpenAI- and Anthropic-compatible APIs, so
-agent harnesses such as Codex and Claude Code can drive Mila. Mila is a **library, not a
-framework**: your application owns `main()`, the loop, and the tools — Mila makes the model an
-ordinary C++ object inside them.
+distinguished by who closes the generation loop. **Mila Assistant** closes it for a person at their
+own computer, with an agent that works on their files and asks before it acts; **Chat** closes it
+in-process with a human at the prompt; the **Mila Inference Server (MIS)** serves it over OpenAI- and
+Anthropic-compatible APIs, so agent harnesses such as Codex and Claude Code can drive Mila. Mila is a
+**library, not a framework**: your application owns `main()`, the loop, and the tools — Mila makes the
+model an ordinary C++ object inside them, and its agents API, `Mila::Agents`, puts that object to work
+when you want an agent rather than a model.
 
 Mila does not try to run everything the way the industry standards do — llama.cpp and vLLM already
 do that. It aims instead to *crest the wave*: to run the current best local models as they arrive
@@ -201,10 +203,46 @@ the precision at load.
 
 ---
 
+## Agents — `Mila::Agents`
+
+*On the [`dev`](https://github.com/ToddThomson/Mila/tree/dev) branch, for 0.21.0.*
+
+The models API makes a model an ordinary C++ object; the agents API puts one to work. It comes with
+`import Mila;`, and Mila Assistant and Chat are both built on it.
+
+- **`Agent`** — a model and its turn. It streams the reply as the model writes it, routes reasoning,
+  answer and tool calls by the model's own chat template, runs the calls, and goes round again until
+  the model answers.
+- **`Session`** — what the program gave the agent, and the conversation, kept apart from the model.
+- **`ToolGate`** — the one path a model's call takes to a tool: its arguments checked against the
+  tool's schema, the person's rules and their answer when a call needs one, and the call's limits.
+- **Grants** — the folders a tool may read or change, given by the program and checked on every path
+  a call names.
+- **Provided tools** — files (`list_folder`, `read_file`, `find_files`, `search_text`, `write_file`,
+  `edit_file`) and web pages (`read_web_page`). An application chooses which to offer, and every other
+  tool is its own.
+- **Contained programs** — a command the model runs is held to its grant: it sees the folders the grant
+  holds, and reaches the network only when the call asks for it.
+- **Limits and compaction** — how far one response may run (rounds, time, reply tokens, tool time and
+  result size), and what happens when a conversation outgrows the model's context.
+
+---
+
 ## Apps
 
 The library plus a small family of apps, each closing the generation loop for a different
 consumer, and `mila-store`, which installs and removes the models they run.
+
+### Mila Assistant — a person and their work
+
+*On the [`dev`](https://github.com/ToddThomson/Mila/tree/dev) branch, for 0.21.0.*
+
+Located under `Apps/Assistant`. A desktop app for a person rather than a developer: the model runs on
+their own computer, so what they tell it stays there. A first run installs a model that suits the
+computer. Lasting work becomes a project with a folder of its own, where Mila writes files and runs
+builds and tests; work of several steps is planned with the person before it starts, and Mila asks
+before using a tool they have not allowed. Its workspace keeps the person's projects, chats and what
+Mila did in them. The agent is `Mila::Agents`, the same one Chat runs.
 
 ### Chat — a human at a prompt
 

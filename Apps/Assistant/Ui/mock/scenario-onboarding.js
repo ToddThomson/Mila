@@ -87,13 +87,14 @@ export const onboardingFirstRun = {
 };
 
 // Scenario 22: the same person launching Mila again part way through the interview. The terms are accepted, the model
-// is installed and the panes were gone through, so Almost Ready shows while the model loads, then the interview's chat;
-// the session reopens the chat it began, where the mock begins it again.
+// is installed, the panes were gone through and the interview's chat is stored with Mila's opening words, so the launch
+// opens the Workspace with the chat under Needs you, and no pane shows (Todd's walk, 2026-12-01).
 export const onboardingReturning = {
     ...onboardingFirstRun,
     number: 22,
-    title: 'Launching again part way through the interview: Almost Ready, then its chat, no panes',
+    title: 'Launching again part way through the interview: the Workspace, its chat waiting, no panes',
     installed: [ 'gemma-4-12b-it-q4_0' ],
     licenseAccepted: true,
-    panesGoneThrough: true
+    panesGoneThrough: true,
+    interviewStored: opener
 };

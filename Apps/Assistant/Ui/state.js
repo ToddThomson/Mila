@@ -319,7 +319,12 @@ function reduceSessionState( state, message )
     const workEnded = !message.busy && state.session !== null && state.session.busy;
     const installAsked = workEnded ? null : state.installAsked;
 
-    return { ...state, session: message, conversationId, transcript, attachments, progress, installAsked };
+    // The setup's screens were gone through and its chat stored: what is left of the setup is that chat, which waits under
+    // Needs you, so a launch opens the Workspace (Todd's walk, 2026-12-01).
+    const screensOver = message.panes_done === true && typeof message.setup_conversation === 'string';
+    const setupStep = screensOver ? 'done' : state.setupStep;
+
+    return { ...state, session: message, conversationId, transcript, attachments, progress, installAsked, setupStep };
 }
 
 /**
@@ -847,7 +852,7 @@ function reduceTurnEnd( turn, message )
 {
     const blocks = turn.blocks.map( markNotRun );
 
-    // The reply is stored as this message of the conversation, which is how it is kept (4.9).
+    // The reply is stored as this message of the conversation.
     const stored = Number.isInteger( message.message ) ? message.message : null;
 
     return { ...turn, blocks, streaming: false, finish: message.finish, answer: message.answer, message: stored };
@@ -1071,7 +1076,11 @@ export function emptyScreen( state )
     if ( session === null )
         return null;
 
-    if ( session.model === null && !session.loading )
+    // While the setup is under way past its screens, its model is on its way: the session reads the hub's list before it
+    // loads, and the choose-a-model screen flashed between (Todd's walk, 2026-12-01, the launch part way through it).
+    const setupModelComing = onboardingRunning( state ) && session.panes_done === true && typeof session.setup_conversation === 'string';
+
+    if ( session.model === null && !session.loading && !setupModelComing )
     {
         if ( !state.modelsKnown )
             return null;
@@ -1362,22 +1371,14 @@ function filesOf( item )
     return Array.isArray( item.wrote ) ? item.wrote : [];
 }
 
-function keptOf( item )
-{
-    return Array.isArray( item.kept ) ? item.kept : [];
-}
-
 /**
- * What a chat made (4.9, 8): each file it wrote, and each reply the person kept, the most recent first. A file is
- * named by its chat and its path, since two chats may write the same name in different folders.
+ * What a chat made (4.9, 8): each file it wrote, the most recent first. A file is named by its chat and its path, since
+ * two chats may write the same name in different folders.
  */
 export function madeIn( item )
 {
-    const files = filesOf( item ).map( ( file ) => ( { kind: 'file', path: file.path, tool: file.tool, time: file.time ?? null,
+    const made = filesOf( item ).map( ( file ) => ( { kind: 'file', path: file.path, tool: file.tool, time: file.time ?? null,
         disk: file.disk ?? null, item } ) );
-    const replies = keptOf( item ).map( ( reply ) => ( { kind: 'reply', message: reply.message, time: reply.time ?? null,
-        start: reply.start ?? null, item } ) );
-    const made = [ ...files, ...replies ];
     const when = ( entry ) => entry.time ?? item.updated ?? '';
 
     return made.sort( ( left, right ) => ( when( left ) < when( right ) ? 1 : when( left ) > when( right ) ? -1 : 0 ) );
@@ -1390,14 +1391,6 @@ export function madeInProject( state, projectId )
     const when = ( entry ) => entry.time ?? entry.item.updated ?? '';
 
     return made.sort( ( left, right ) => ( when( left ) < when( right ) ? 1 : when( left ) > when( right ) ? -1 : 0 ) );
-}
-
-/** Whether the open chat's reply, stored as message @p message, is kept. */
-export function isKept( state, message )
-{
-    const chat = currentChat( state );
-
-    return chat !== null && keptOf( chat ).some( ( reply ) => reply.message === message );
 }
 
 /**
@@ -1682,7 +1675,7 @@ export function projectSummaries( state, now = new Date() )
         const events = projectEvents( state, project.id );
         const changes = [ project.updated, ...chats.map( ( item ) => item.updated ) ].filter( Boolean );
         const updated = changes.reduce( ( latest, time ) => ( time > latest ? time : latest ), project.created ?? '' );
-        const made = chats.reduce( ( total, item ) => total + filesOf( item ).length + keptOf( item ).length, 0 );
+        const made = chats.reduce( ( total, item ) => total + filesOf( item ).length, 0 );
         const plans = chats.filter( ( item ) => Boolean( item.progress ) ).length;
 
         return {
@@ -1846,7 +1839,7 @@ export function reachOverview( state )
 
 /**
  * Activity (4.8), from what the store says of each chat: when it was started, what left the computer from it, each
- * file Mila wrote at its last write and each reply the person kept, and how far its plan came as of the chat's last
+ * file Mila wrote at its last write, and how far its plan came as of the chat's last
  * change, since the store keeps no time for that. Newest first, by the viewer's local day; `kind` keeps one kind, or
  * `'all'`.
  */
@@ -1871,9 +1864,6 @@ export function activityDays( state, kind )
             if ( typeof file.time === 'string' )
                 events.push( { kind: 'file', who: 'mila', time: file.time, item, files: [ file ], file } );
         }
-
-        for ( const reply of keptOf( item ) )
-            events.push( { kind: 'file', who: 'you', time: reply.time ?? item.updated, item, reply } );
 
         if ( item.progress )
             events.push( { kind: 'plan', who: 'mila', time: item.updated, item } );

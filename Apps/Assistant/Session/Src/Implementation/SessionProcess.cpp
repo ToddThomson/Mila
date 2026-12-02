@@ -806,10 +806,6 @@ namespace Mila::Assistant
         {
             removeReach( request );
         }
-        else if ( type == "creation.keep" )
-        {
-            keepReply( request );
-        }
         else if ( type == "conversation.link_opened" )
         {
             recordLinkOpened( request.value( "url", std::string{} ) );
@@ -2509,6 +2505,10 @@ namespace Mila::Assistant
             kept.insert( !settings_.run_commands ? "commands_off" : container_ ? "commands_on" : "commands_unavailable" );
         }
 
+        // A chat in no project asks before it plans; a project's session plans (Todd's walk, 2026-12-01: "Do chats have
+        // a plan? I guess they can but it should be asked").
+        kept.insert( conversation_project_.empty() ? "in_chat" : "in_project" );
+
         std::string prompt = prompt_.systemPromptFor( kept );
 
         if ( offered.contains( CommandTool::kName ) )
@@ -3170,9 +3170,19 @@ namespace Mila::Assistant
         // Loaded before the terms are accepted: nothing runs on the model until they are.
         if ( !model_.resident() )
         {
+            // A person returned to the interview's chat keeps it: the load starts a new conversation, so it opens again.
+            const bool on_interview = !conversation_id_.empty() && conversation_id_ == settings_.interview_conversation;
+
             work_ = Work::Load;
             switchModel( name, std::nullopt );
             work_ = Work::None;
+
+            // The page clears its transcript when told of a new model, so it is told first, and the chat drawn after.
+            if ( on_interview && model_.resident() )
+            {
+                sendState();
+                openConversation( settings_.interview_conversation );
+            }
         }
 
         sendModels( false );
@@ -3254,16 +3264,11 @@ namespace Mila::Assistant
             return;
         }
 
-        // A person who stopped part way returns to the interview's chat, which the page opens.
+        // A person who stopped part way finds the interview's chat under Needs you: a launch opens the Workspace, not the
+        // chat (Todd's walk, 2026-12-01: "What should Mila open with when not started with a specific chat or project. I
+        // think it should be the Workspace").
         if ( !settings_.interview_conversation.empty() && store_.load( settings_.interview_conversation ).has_value() )
         {
-            if ( conversation_id_ != settings_.interview_conversation )
-            {
-                openConversation( settings_.interview_conversation );
-            }
-
-            send( "interview", { { "conversation_id", settings_.interview_conversation } } );
-
             return;
         }
 
@@ -4260,14 +4265,10 @@ namespace Mila::Assistant
         {
             creation = fileCreation( *conversation, request[ "path" ].get<std::string>() );
         }
-        else if ( conversation.has_value() && request.contains( "message" ) && request[ "message" ].is_number_unsigned() )
-        {
-            creation = replyCreation( *conversation, request[ "message" ].get<std::size_t>() );
-        }
 
         if ( !creation.has_value() )
         {
-            sendError( "That is no longer among what Mila made.", nullptr );
+            sendError( "That file is no longer among what Mila created.", nullptr );
 
             return;
         }
@@ -4298,50 +4299,6 @@ namespace Mila::Assistant
 
         send( "creation.loaded", { { "creation", std::move( *creation ) }, { "content", content[ "content" ] },
             { "content_kind", content[ "content_kind" ] }, { "disk", std::move( disk ) } } );
-    }
-
-    void SessionProcess::keepReply( const nlohmann::json& request )
-    {
-        const std::string id = request.value( "conversation_id", std::string{} );
-        const nlohmann::json index = request.value( "message", nlohmann::json( nullptr ) );
-        const bool keep = request.value( "keep", true );
-
-        if ( id.empty() || !index.is_number_unsigned() )
-        {
-            return;
-        }
-
-        const std::size_t message = index.get<std::size_t>();
-
-        const auto mark = [ & ]( nlohmann::json& messages )
-            {
-                if ( !messages.is_array() || message >= messages.size() || !messages[ message ].is_object()
-                    || messages[ message ].value( "role", std::string{} ) != "assistant" )
-                {
-                    return false;
-                }
-
-                messages[ message ][ "kept" ] = keep ? nlohmann::json( timestamp() ) : nlohmann::json( nullptr );
-
-                return true;
-            };
-
-        if ( id == conversation_id_ )
-        {
-            if ( mark( conversation_messages_ ) )
-            {
-                saveConversation();
-            }
-        }
-        else if ( std::optional<nlohmann::json> stored = store_.load( id ) )
-        {
-            if ( stored->contains( "messages" ) && mark( ( *stored )[ "messages" ] ) )
-            {
-                store_.save( *stored );
-            }
-        }
-
-        sendConversations();
     }
 
     void SessionProcess::sendWorkspace()

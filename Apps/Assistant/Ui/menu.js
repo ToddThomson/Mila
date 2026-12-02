@@ -1,6 +1,7 @@
 // Mila Assistant's menu (AssistantMenu.md): File, Edit, View and Help, defined once from what the window shows. Each
 // item does what a button, a key or a view's own menu already does, so the menu is a way to find a command, never a
-// command of its own. A label's `&` marks its access key, as Windows writes them.
+// command of its own. A label's `&` marks its access key, as Windows writes them, except in a `literal` one, a name as
+// the person wrote it.
 
 /**
  * The menus for @p shown: `setup` while the first-run setup shows, when only File's Exit and Edit are offered, as a
@@ -52,8 +53,9 @@ export function menuDefinition( shown )
 }
 
 /**
- * The recent projects, then the recent chats, each numbered as Windows numbers a recent list, its digit its access
- * key (Todd's walk 22, 2026-11-30: "Recents go into the File->Open Recent"); nothing while there are none.
+ * The recent projects, then the recent chats, each group under its own heading and each name as it is written (Todd's
+ * walk 22, 2026-11-30: "Recents go into the File->Open Recent"; 2026-12-01: "Chats and projects need to be separated.
+ * The numbers from Files is poor"); nothing while there are none.
  */
 function recentItems( recent )
 {
@@ -61,25 +63,23 @@ function recentItems( recent )
         return [];
 
     const items = [];
-    let number = 1;
 
-    for ( const [ kind, list ] of [ [ 'project', recent.projects ], [ 'chat', recent.chats ] ] )
+    for ( const [ kind, title, list ] of [ [ 'project', 'Projects', recent.projects ], [ 'chat', 'Chats', recent.chats ] ] )
     {
         if ( list.length === 0 )
             continue;
 
-        items.push( separator() );
-
-        for ( const entry of list )
-        {
-            const digit = number <= 9 ? '&' + number + ' ' : '';
-
-            items.push( item( 'recent-' + kind + ':' + entry.id, digit + entry.name ) );
-            number = number + 1;
-        }
+        items.push( separator(), heading( title ) );
+        items.push( ...list.map( ( entry ) => ( { ...item( 'recent-' + kind + ':' + entry.id, entry.name ), literal: true } ) ) );
     }
 
     return items;
+}
+
+/** Whether a menu's entry is one a person can move to and choose: not a separator, nor a group's heading. */
+export function isChoosable( entry )
+{
+    return entry.separator !== true && entry.heading === undefined;
 }
 
 /** A label without its `&`, and the letter after it, lower case, or null. */
@@ -111,4 +111,10 @@ function check( id, label, key, checked )
 function separator()
 {
     return { separator: true };
+}
+
+/** A group's name over its items, which is read but never moved to or chosen. */
+function heading( text )
+{
+    return { heading: text };
 }

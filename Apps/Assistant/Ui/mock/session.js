@@ -59,6 +59,29 @@ export function createMockSession( options )
     for ( const seed of seeds )
         conversations.set( seed.id, seed );
 
+    // A person who quit part way through the interview left its chat stored, Mila's opening words its first message.
+    if ( typeof scenario.interviewStored === 'string' )
+    {
+        const stamp = new Date( startTime - 60 * 1000 ).toISOString();
+
+        interviewBegun = true;
+        setupConversation = 'conversation-setup';
+        setupSteps = setupTitles.map( ( objective ) => ( { objective, status: 'pending', said: '' } ) );
+        conversations.set( setupConversation, {
+            id: setupConversation,
+            title: 'Greetings',
+            named: true,
+            model: scenario.onboarding,
+            folder: null,
+            project: null,
+            folderFromProject: false,
+            created: stamp,
+            updated: stamp,
+            setup: setupSteps.map( ( step ) => ( { ...step } ) ),
+            messages: [ { role: 'assistant', content: scenario.interviewStored, thought: null, tool_calls: null, attachments: null, stats: null } ]
+        } );
+    }
+
     // A scenario with projects (AssistantInterface.md phase 4) gathers some of the seeded chats into them.
     const projects = new Map();
     const events = [];
@@ -1757,6 +1780,9 @@ export function createMockSession( options )
             return;
         }
 
+        // As the session's: a person returned to the interview's chat keeps it across the load.
+        const onSetup = setupConversation !== null && session.conversationId === setupConversation && !interviewFinished;
+
         session.model = model;
         session.loading = null;
         session.contextLength = model.context_length;
@@ -1768,6 +1794,10 @@ export function createMockSession( options )
         attachments.clear();
         allowedTools.clear();
         emitState();
+
+        if ( onSetup )
+            openConversation( { id: setupConversation } );
+
         beginInterview();
     }
 
@@ -2010,9 +2040,6 @@ export function createMockSession( options )
             case 'creation.open':
                 return openCreation( request );
 
-            case 'creation.keep':
-                return keepReply( request );
-
             case 'project.tree':
                 return listTree( request );
 
@@ -2073,33 +2100,12 @@ export function createMockSession( options )
 
         if ( loaded === null )
         {
-            emitError( 'That is no longer among what Mila made.', null );
+            emitError( 'That file is no longer among what Mila created.', null );
 
             return;
         }
 
         emit( { type: 'creation.loaded', ...loaded } );
-    }
-
-    /** A reply kept with its chat, or let go (8). */
-    function keepReply( request )
-    {
-        const conversation = conversations.get( request.conversation_id );
-        const message = conversation === undefined ? undefined : conversation.messages[ request.message ];
-
-        if ( message === undefined || message.role !== 'assistant' )
-        {
-            ignore( request );
-
-            return;
-        }
-
-        message.kept = request.keep === false ? null : new Date( options.now() ).toISOString();
-
-        if ( conversation.id === session.conversationId )
-            session.history = conversation.messages.slice();
-
-        emitConversations();
     }
 
     /** What the person took back of what Mila could reach (AssistantInterface.md 4.12). */

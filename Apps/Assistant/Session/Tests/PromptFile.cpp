@@ -263,6 +263,35 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( in_project.find( "not the user's words" ), std::string::npos );
     }
 
+    // Todd's walk, 2026-12-01: Gemma 4 26B-A4B planned a design discussion Todd had asked "just to discuss", then marked
+    // its last three steps done in one reply with no word from him. "Do chats have a plan? I guess they can but it
+    // should be asked."
+    TEST( PromptFileShipped, AChatAsksBeforeItPlansAndAStepWaitsForThePersonsAnswer )
+    {
+        const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
+        const std::set<std::string, std::less<>> chat{ "propose_plan", "update_step", "in_chat" };
+        const std::set<std::string, std::less<>> project{ "propose_plan", "update_step", "in_project" };
+
+        const std::string in_chat = prompt.systemPromptFor( chat );
+        const std::string in_project = prompt.systemPromptFor( project );
+
+        for ( const std::string& either : { in_chat, in_project } )
+        {
+            EXPECT_NE( either.find( "neither does a discussion" ), std::string::npos );
+            EXPECT_NE( either.find( "mark that step done only once they have answered, never for them" ), std::string::npos );
+        }
+
+        EXPECT_NE( in_chat.find( "whether they would like a plan for it" ), std::string::npos );
+        EXPECT_NE( in_chat.find( "when you made a project for the work in this reply" ), std::string::npos );
+        EXPECT_EQ( in_project.find( "whether they would like a plan" ), std::string::npos );
+        EXPECT_NE( in_project.find( "first propose a plan with propose_plan" ), std::string::npos );
+        EXPECT_EQ( in_chat.find( "first propose a plan with propose_plan" ), std::string::npos );
+
+        // It knows what it is: asked to design a feature "added to you, Mila Assistant", it did not.
+        EXPECT_NE( in_chat.find( "You are Mila, the assistant in Mila Assistant" ), std::string::npos );
+        EXPECT_NE( in_chat.find( "Mila::Agents" ), std::string::npos );
+    }
+
     TEST_F( PromptFileTest, APassageIsKeptByTheToolItNamesAndLeftOutByTheOneItStandsInFor )
     {
         const PromptFile prompt = PromptFile::load( store( R"({ "system_prompt": [ "Always.",

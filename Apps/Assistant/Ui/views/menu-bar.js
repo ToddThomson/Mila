@@ -5,7 +5,7 @@
 // typing in, so Edit acts on that.
 
 import { element, milaMark, clear } from '../dom.js';
-import { accessKey } from '../menu.js';
+import { accessKey, isChoosable } from '../menu.js';
 
 export function createMenuBarView( root, actions )
 {
@@ -87,9 +87,15 @@ export function createMenuBarView( root, actions )
             document.activeElement.blur();
     }
 
-    /** A label's words with its access key underlined, which shows while Alt is held or the bar is used by keys. */
-    function labelled( label )
+    /**
+     * A label's words with its access key underlined, which shows while Alt is held or the bar is used by keys; a literal
+     * one, a name as the person wrote it, has none.
+     */
+    function labelled( label, literal )
     {
+        if ( literal === true )
+            return [ document.createTextNode( label ) ];
+
         const { text, at } = accessKey( label );
 
         if ( at < 0 )
@@ -157,6 +163,16 @@ export function createMenuBarView( root, actions )
                 return;
             }
 
+            if ( entry.heading !== undefined )
+            {
+                const title = element( 'div', 'title-menu-heading', entry.heading );
+
+                title.setAttribute( 'role', 'presentation' );
+                popup.append( title );
+
+                return;
+            }
+
             const row = element( 'div', 'title-menu-item' );
             const words = element( 'span', 'title-menu-label' );
             const keys = element( 'span', 'title-menu-key', entry.key ?? '' );
@@ -175,7 +191,7 @@ export function createMenuBarView( root, actions )
             if ( !entry.enabled )
                 row.setAttribute( 'aria-disabled', 'true' );
 
-            words.append( ...labelled( entry.label ) );
+            words.append( ...labelled( entry.label, entry.literal ) );
             row.append( mark, words, keys );
             row.addEventListener( 'pointerdown', ( event ) => event.preventDefault() );
             row.addEventListener( 'pointerenter', () => moveTo( position, false ) );
@@ -213,7 +229,7 @@ export function createMenuBarView( root, actions )
         active = -1;
     }
 
-    /** The next item from @p from in @p direction that is not a separator, wrapping round. */
+    /** The next item from @p from in @p direction that is neither a separator nor a heading, wrapping round. */
     function step( from, direction )
     {
         const items = menus[ open ]?.items ?? [];
@@ -222,7 +238,7 @@ export function createMenuBarView( root, actions )
         {
             const at = ( ( from + direction * moved ) % items.length + items.length ) % items.length;
 
-            if ( !items[ at ].separator )
+            if ( isChoosable( items[ at ] ) )
                 return at;
         }
 
@@ -255,7 +271,7 @@ export function createMenuBarView( root, actions )
     {
         const entry = menus[ open ]?.items[ position ];
 
-        if ( entry === undefined || entry.separator || !entry.enabled )
+        if ( entry === undefined || !isChoosable( entry ) || !entry.enabled )
             return;
 
         leave();
@@ -298,7 +314,8 @@ export function createMenuBarView( root, actions )
 
     function itemFor( letter )
     {
-        return ( menus[ open ]?.items ?? [] ).findIndex( ( entry ) => !entry.separator && accessKey( entry.label ).key === letter );
+        return ( menus[ open ]?.items ?? [] ).findIndex( ( entry ) => isChoosable( entry ) && entry.literal !== true
+            && accessKey( entry.label ).key === letter );
     }
 
     function focusedHead()

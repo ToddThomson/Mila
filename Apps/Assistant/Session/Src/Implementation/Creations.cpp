@@ -379,46 +379,6 @@ namespace Mila::Assistant
         return creation;
     }
 
-    std::optional<nlohmann::json> replyCreation( const nlohmann::json& conversation, std::size_t index )
-    {
-        const nlohmann::json& messages = messagesOf( conversation );
-
-        if ( index >= messages.size() )
-        {
-            return std::nullopt;
-        }
-
-        const nlohmann::json& reply = messages[ index ];
-
-        if ( !reply.is_object() || reply.value( "role", std::string{} ) != "assistant"
-            || !reply.value( "kept", nlohmann::json( nullptr ) ).is_string() )
-        {
-            return std::nullopt;
-        }
-
-        std::vector<nlohmann::json> reads;
-
-        for ( std::size_t position = 0; position <= index; ++position )
-        {
-            forEachCall( messages[ position ], [ & ]( const nlohmann::json& call )
-                {
-                    if ( isRead( call ) )
-                    {
-                        reads.push_back( readEntry( call ) );
-                    }
-                } );
-        }
-
-        nlohmann::json creation = chatFields( conversation, "reply" );
-        creation[ "message" ] = index;
-        creation[ "kept" ] = reply[ "kept" ];
-        creation[ "model" ] = orNull( reply, "model" );
-        creation[ "text" ] = reply.value( "content", std::string{} );
-        addReads( creation, reads );
-
-        return creation;
-    }
-
     nlohmann::json showableContent( const std::filesystem::path& file )
     {
         const nlohmann::json none = { { "content", nullptr }, { "content_kind", nullptr } };

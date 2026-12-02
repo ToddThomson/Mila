@@ -208,6 +208,9 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
 
 .title-menu-separator { height: 1px; margin: 4px 8px; background: var(--rule); }
 
+/* A group's name in a menu, such as File's Projects and Chats: read, never moved to. */
+.title-menu-heading { padding: 4px 12px 2px 32px; color: var(--muted); font-size: 11.5px; font-weight: 600; letter-spacing: 0.02em; }
+
 @media (forced-colors: active) {
   .title-menu-head:hover, .title-menu-head.open, .title-menu-head:focus-visible, .title-menu-item.active { background: Highlight; color: HighlightText; }
   .title-menu-item[aria-disabled="true"] { color: GrayText; }
@@ -1974,20 +1977,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .row-sub.made-changed { color: var(--attention); }
 
-/* Keep under a reply, and where a file a call wrote came from. */
-.keep-reply {
-  padding: 3px 9px;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  background: none;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.keep-reply:hover { background: var(--hover); }
-
-.keep-reply[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent-2) 45%, var(--rule)); color: var(--accent-2); }
-
+/* Where a file a call wrote came from. */
 .tool-made { display: block; margin: -2px 12px 8px 37px; font-size: 12.5px; }
 
 /* What Mila made or moved by a call (AssistantInterface.md 5.4 and 6), under its line. */

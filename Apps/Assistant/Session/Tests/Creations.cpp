@@ -202,31 +202,17 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( ( *creation )[ "exposed" ], false );
     }
 
-    TEST_F( CreationsTest, AKeptReplyIsACreationAndOneNotKeptIsNot )
+    // Keep was taken out (Todd's walk, 2026-12-01): a reply marked kept by an earlier version is read as any other.
+    TEST_F( CreationsTest, AReplyMarkedKeptByAnEarlierVersionIsNoLongerListed )
     {
-        nlohmann::json kept = reply( nlohmann::json::array( { call( "read_file", "source.txt", "2026-11-19T10:00:00.000Z" ) } ), "The answer." );
-        kept[ "kept" ] = "2026-11-19T10:05:00.000Z";
-        kept[ "model" ] = "gemma-4-12b";
+        nlohmann::json marked = reply( nullptr, "The answer." );
+        marked[ "kept" ] = "2026-11-19T10:05:00.000Z";
 
-        const nlohmann::json conversation = chat( nlohmann::json::array( {
-            { { "role", "user" }, { "content", "Question" } }, kept, reply( nullptr, "Not kept." ) } ) );
+        const nlohmann::json summary = summarizeConversation( chat( nlohmann::json::array( {
+            { { "role", "user" }, { "content", "Question" } }, marked } ) ) );
 
-        const std::optional<nlohmann::json> creation = replyCreation( conversation, 1 );
-
-        ASSERT_TRUE( creation.has_value() );
-        EXPECT_EQ( ( *creation )[ "kind" ], "reply" );
-        EXPECT_EQ( ( *creation )[ "text" ], "The answer." );
-        EXPECT_EQ( ( *creation )[ "model" ], "gemma-4-12b" );
-        EXPECT_EQ( ( *creation )[ "read_before" ].size(), 1u );
-
-        EXPECT_FALSE( replyCreation( conversation, 0 ).has_value() );
-        EXPECT_FALSE( replyCreation( conversation, 2 ).has_value() );
-        EXPECT_FALSE( replyCreation( conversation, 9 ).has_value() );
-
-        const nlohmann::json summary = summarizeConversation( conversation );
-        ASSERT_EQ( summary[ "kept" ].size(), 1u );
-        EXPECT_EQ( summary[ "kept" ][ 0 ][ "message" ], 1 );
-        EXPECT_EQ( summary[ "kept" ][ 0 ][ "start" ], "The answer." );
+        EXPECT_FALSE( summary.contains( "kept" ) );
+        EXPECT_EQ( summary[ "reply_start" ], "The answer." );
     }
 
     TEST_F( CreationsTest, TheSummaryCarriesTheLastWritesTimeAndRecord )

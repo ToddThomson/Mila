@@ -4,7 +4,7 @@
 
 import { element, button, iconButton, setIcon, clear, previewOrIcon } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
-import { summarizeTurn, isBusy, emptyScreen, setupPane, isKept } from '../state.js';
+import { summarizeTurn, isBusy, emptyScreen, setupPane } from '../state.js';
 import { thoughtLabel, statsLine, finishNotice, readableJson, readableArguments, namedLine, formatBytes, modelTitle, approvalWords, folderName, planProgress,
     gatheredLine, compactionLine, compactionDetail } from '../format.js';
 
@@ -48,9 +48,6 @@ export function createTranscriptView( scroller, container, actions )
 
         if ( action === 'copy-reply' )
             copyReply( target );
-
-        if ( action === 'keep-reply' )
-            actions.keepReply( Number( target.dataset.message ), target.dataset.kept !== 'true' );
 
         if ( action === 'open-made-file' )
             actions.openCreation( actions.getState().conversationId, { path: target.dataset.path } );
@@ -121,8 +118,7 @@ export function createTranscriptView( scroller, container, actions )
         {
             seen.add( entry.id );
 
-            const kept = entry.kind === 'assistant' && Number.isInteger( entry.message ) && isKept( state, entry.message );
-            const record = renderEntry( entry, surface, kept );
+            const record = renderEntry( entry, surface );
             children.push( record.element );
         }
 
@@ -254,7 +250,7 @@ export function createTranscriptView( scroller, container, actions )
         emptyState.append( heading, detail, choose );
     }
 
-    function renderEntry( entry, surface, kept )
+    function renderEntry( entry, surface )
     {
         const existing = records.get( entry.id );
 
@@ -272,7 +268,6 @@ export function createTranscriptView( scroller, container, actions )
 
         const record = existing !== undefined ? existing : createAssistantRecord( entry );
         updateAssistant( record, entry, surface );
-        updateKeep( record, entry, kept );
         records.set( entry.id, record );
 
         return record;
@@ -372,35 +367,13 @@ function createAssistantRecord( entry )
     const notice = element( 'p', 'finish-notice' );
     const footer = element( 'div', 'turn-footer' );
     const copy = iconButton( 'quiet-icon copy-reply', 'copy', 'Copy reply', 'copy-reply' );
-    const keep = button( 'keep-reply', 'Keep', 'keep-reply' );
     const stats = element( 'span', 'stats' );
 
     copy.dataset.identifier = entry.id;
-    keep.hidden = true;
-    footer.append( copy, keep, stats );
+    footer.append( copy, stats );
     turn.append( body, notice, footer );
 
-    return { entry: null, element: turn, body, notice, footer, keep, stats, blocks: new Map() };
-}
-
-/**
- * *Keep* under a finished reply (4.9): offered once the reply is stored, which gives it its place among the chat's
- * messages, and pressed again to let it go.
- */
-function updateKeep( record, entry, kept )
-{
-    const offered = !entry.streaming && Number.isInteger( entry.message ) && typeof entry.answer === 'string' && entry.answer.trim().length > 0;
-
-    record.keep.hidden = !offered;
-
-    if ( !offered )
-        return;
-
-    record.keep.dataset.message = String( entry.message );
-    record.keep.dataset.kept = kept ? 'true' : 'false';
-    record.keep.textContent = kept ? 'Kept' : 'Keep';
-    record.keep.setAttribute( 'aria-pressed', kept ? 'true' : 'false' );
-    record.keep.title = kept ? 'Kept with what Mila made. Press to let it go.' : 'Keep this reply with what Mila made';
+    return { entry: null, element: turn, body, notice, footer, stats, blocks: new Map() };
 }
 
 function updateAssistant( record, entry, surface )

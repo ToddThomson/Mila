@@ -589,17 +589,6 @@ function movedText( recorded, to, from )
     return 'Moved ' + chat;
 }
 
-/** A line cut at the last word that fits @p most characters, with an ellipsis when anything was cut. */
-function shortLine( line, most )
-{
-    if ( line.length <= most )
-        return line;
-
-    const cut = line.slice( 0, most );
-    const space = cut.lastIndexOf( ' ' );
-
-    return ( space > most / 2 ? cut.slice( 0, space ) : cut ).replace( /[\s,.;:]+$/, '' ) + '…';
-}
 
 /**
  * The chats Mila's suggestion of a project gathers (AssistantInterface.md 6), each title in quotes. In the chat that made
@@ -631,9 +620,6 @@ export function activityText( event )
 
     if ( event.kind === 'chat' )
         return 'Started a chat: ' + item.title;
-
-    if ( event.kind === 'file' && event.reply !== undefined )
-        return 'Kept a reply' + ( event.reply.start ? ': ' + shortLine( plainLine( event.reply.start ), 80 ) : '' );
 
     if ( event.kind === 'file' )
         return ( event.file !== undefined && event.file.tool === 'edit_file' ? 'Changed ' : 'Wrote ' ) + filesNamed( event.files ?? item.wrote );

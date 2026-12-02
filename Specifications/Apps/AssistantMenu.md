@@ -142,3 +142,36 @@ discussed with the explorer replacing the sidebar's *Projects*.
 3. **Linux:** the same as Windows, built and its tests run in WSL; the window unverified there.
 
 A phase is not done while another platform's is missing; all three land before the menu is described as built.
+
+## 10. Launching on a chat or a project
+
+**Decided** (Todd, 2026-12-01): "What should Mila open with when not started with a specific chat or project. I think
+it should be the Workspace", and "The user will be able to right click the Mila Assistant icon and select a chat or a
+project". So a plain launch opens the Workspace, the setup's unfinished chat included (`AssistantOnboarding.md` 4.4),
+or the last project where Settings says so; a launch from the icon's menu opens what it names. Windows and macOS are
+built now, Linux after them (Todd: "linux can wait"), and the feature is not done while Linux is missing.
+
+- **What is listed:** File's *Open Recent*'s own list, which the page sends the window as `launch.recents`
+  (`projects`, `chats`, each `{id, name}`) whenever it changes, never during the setup nor before the session has listed
+  both: the five most recent projects, and the five most recent chats, a chat being a session in no project (since
+  2026-12-01 File's list holds no project's sessions either). File shows each group under its heading, *Projects* and
+  *Chats*, each name as written with no number and no access key (Todd, 2026-12-01: "Chats and projects need to be
+  separated. The numbers from Files is poor"); a heading is passed over by the arrows and letters.
+- **Windows:** the taskbar's jump list, two custom categories, *Projects* and *Chats*, each item a task that starts
+  Mila with `--open=project:<id>` or `--open=chat:<id>`. An item the person removed is left out until the list is next
+  set, as Windows requires (`app.getJumpListSettings`). The packaged window takes the installer's AppUserModelID
+  (`me.toddt.mila`) so the list belongs to the pinned icon; a Store package keeps its own.
+- **macOS:** the Dock's menu (`app.dock.setMenu`), the same two lists under disabled headings, each item opening its
+  chat or project in the running window.
+- **Linux:** not built. A `.desktop` file's actions are fixed, so a launcher there cannot list recent chats; the shared
+  design may need another way in for it.
+- **One Mila at a time:** a second launch hands its arguments to the running one (`requestSingleInstanceLock`,
+  `second-instance`) and quits, so no second session loads a second model; the window comes forward on what it named.
+  Before this, a second launch started a second session.
+- **Opening:** the window holds the target until the page is ready and the session's `conversations.list` has reached
+  it, then sends `launch.open` (`kind`, `id`); the page opens the project's page or the chat, and opens nothing for one
+  no longer stored or while the setup shows. An `--open` value that is not a store identifier names nothing.
+- **Not known from Electron's documents** (read 2026-12-01): whether the jump list shows while Mila is not running, and
+  whether the Dock's menu does. Both are checked on the machines (section 10's phase entry says what was).
+- **Phase entry:** *Built on Windows 2026-12-01 (`0.21.0-dev+177`)*; macOS written, not yet run on the Mac; Linux not
+  built.

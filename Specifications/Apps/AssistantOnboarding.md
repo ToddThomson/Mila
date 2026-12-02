@@ -389,8 +389,13 @@ models are published (`mila-llm` on HuggingFace), **model metadata** is what a m
   beside the terms' acceptance. *Fixed 2026-11-25, found in Todd's walk:* as built at `+164` a launch part way through
   the interview showed the panes again from the welcome, since the session kept their end only in memory and the page
   began at the welcome. The version kept at the panes' end (`last_version`) now says they were gone through
-  (`onboardingPanesGoneThrough`), and the page then shows *Almost Ready* until Mila is ready and opens the interview's
-  chat; the mock's scenario 22 plays it.
+  (`onboardingPanesGoneThrough`). *Changed 2026-12-01, Todd's walk* (quit at Greetings before answering, and the
+  launch "showed the last part of the onboarding"), and again the same day (Todd: "What should Mila open with when
+  not started with a specific chat or project. I think it should be the Workspace", which holds for the setup's chat
+  too): with the panes gone through and the interview's chat stored, a launch opens the Workspace, the chat under
+  *Needs you* with what is still to do, and the chat goes on where it was when opened. *Almost Ready* shows only when
+  the panes were gone through and no interview chat was stored yet. A launch from the taskbar's or the Dock's menu,
+  naming a chat or a project, is to open that instead (not built). The mock's scenario 22 plays it.
 - **A store that already holds models** (`Mila/Store`, shared with Chat) still installs the onboarding model, so every
   first chat runs on one; a store that holds it downloads nothing.
 - **The interview again** is asked for in the person's own words; no button.

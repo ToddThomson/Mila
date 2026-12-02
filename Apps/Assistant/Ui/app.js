@@ -43,6 +43,9 @@ let renderPending = false;
 let setupShown = null;
 let shownPlace = null;
 
+// The recent projects and chats last sent to the window, as JSON, so it is told only of a change.
+let sentRecent = null;
+
 // A turn to send once a chat opened from a button has loaded: "Ask Mila to finish".
 let afterOpen = null;
 
@@ -279,6 +282,7 @@ applyCodeStyle( document, codeStyle() );
 
 let started = false;
 let projectsListed = false;
+let conversationsListed = false;
 
 /** Once the projects are known after the setup, a window set to open on the last project opens it. */
 function applyStartView()
@@ -297,14 +301,35 @@ function applyStartView()
         openProjectPanel( last );
 }
 
-/** The recent projects and chats File lists, newest first (Todd's walk 22: "Recents go into the File->Open Recent"). */
+/**
+ * The recent projects and chats, newest first, that File's Open Recent and the taskbar's or the Dock's menu list (Todd's
+ * walk 22: "Recents go into the File->Open Recent"; 2026-12-01: "right click the Mila Assistant icon and select a chat or
+ * a project"). A chat is a session in no project; a project's sessions are reached through it.
+ */
 function recentItems()
 {
     const projects = projectSummaries( state ).slice( 0, 5 ).map( ( summary ) => ( { id: summary.project.id, name: summary.project.name } ) );
-    const chats = [ ...state.conversations ].sort( ( left, right ) => ( left.updated < right.updated ? 1 : left.updated > right.updated ? -1 : 0 ) )
+    const chats = state.conversations.filter( ( item ) => !item.project )
+        .sort( ( left, right ) => ( left.updated < right.updated ? 1 : left.updated > right.updated ? -1 : 0 ) )
         .slice( 0, 5 ).map( ( item ) => ( { id: item.id, name: item.title ?? 'New chat' } ) );
 
     return { projects, chats };
+}
+
+/**
+ * A launch from the taskbar's or the Dock's menu, which names a chat or a project; the window sends it once the session
+ * has listed both. One that names what is no longer stored opens nothing, and neither does one while the setup shows.
+ */
+function openLaunched( message )
+{
+    if ( isStarting( state ) || isWelcoming( state ) )
+        return;
+
+    if ( message.kind === 'project' && state.projects.some( ( project ) => project.id === message.id ) )
+        openProjectPanel( message.id );
+
+    if ( message.kind === 'chat' && state.conversations.some( ( item ) => item.id === message.id ) )
+        openConversation( message.id );
 }
 
 /** The explorer's *Ask Mila about this*: the bar names the file or folder, for the person to say what they want. */
@@ -420,10 +445,20 @@ function onTransportMessage( message )
         return;
     }
 
+    if ( message.type === 'launch.open' )
+    {
+        openLaunched( message );
+
+        return;
+    }
+
     dispatch( message );
 
     if ( message.type === 'projects.list' )
         projectsListed = true;
+
+    if ( message.type === 'conversations.list' )
+        conversationsListed = true;
 
     // A chat Mila opened by asking opens once the reply that opened it has ended (5.2).
     if ( message.type === 'turn.end' && state.wentToChat !== null )
@@ -539,15 +574,6 @@ function openCreation( conversationId, made )
 
     send( request );
     changeSurface( { overlay: null } );
-}
-
-/** A reply kept as made, or let go; it is kept with its chat, and no file is written anywhere (8). */
-function keepReply( message, keep )
-{
-    if ( state.conversationId === null || !Number.isInteger( message ) )
-        return;
-
-    send( { type: 'creation.keep', conversation_id: state.conversationId, message, keep } );
 }
 
 /** The page draws the window's title bar and the menu in it, on Windows (AssistantMenu.md 1); once, as the window says. */
@@ -674,7 +700,6 @@ const actions = {
     chooseFolder,
     linkConfirmed,
     openCreation,
-    keepReply,
     menuChosen,
     shortcutLabel,
     transmit: ( message ) => transport.send( message ),
@@ -799,6 +824,17 @@ function render()
     {
         setupShown = welcoming;
         transport.send( { type: 'setup.showing', showing: welcoming } );
+    }
+
+    // The window lists them in the taskbar's or the Dock's menu (AssistantMenu.md 10): not while the setup shows, nor
+    // before the session has listed both, which would empty the menu at every launch.
+    const recent = welcoming || !projectsListed || !conversationsListed ? null : recentItems();
+    const recentText = recent === null ? null : JSON.stringify( recent );
+
+    if ( recentText !== null && recentText !== sentRecent )
+    {
+        sentRecent = recentText;
+        transport.send( { type: 'launch.recents', ...recent } );
     }
 
     if ( state.place !== shownPlace )

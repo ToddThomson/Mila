@@ -1,8 +1,8 @@
 // Mila's window: starts the session, hosts the page, and relays messages between them
-// unchanged, except link.open, folder.choose, licence.open, app.quit, setup.showing and the menu's edit.do, view.zoom
-// and window.full_screen, which it handles itself, the session's path.reveal, which it acts on and never passes to the
-// page, and about and window.frame, which it sends the page when the page is ready (MilaAssistant.md 6.2,
-// AssistantMenu.md 3). The page reaches nothing else: no Node, no navigation, no new windows, no permissions but the
+// unchanged, except link.open, folder.choose, licence.open, app.quit, setup.showing, launch.recents and the menu's
+// edit.do, view.zoom and window.full_screen, which it handles itself, the session's path.reveal, which it acts on and
+// never passes to the page, about and window.frame, which it sends the page when the page is ready, and launch.open,
+// which it sends once the page has the session's lists (MilaAssistant.md 6.2, AssistantMenu.md 3 and 10). The page reaches nothing else: no Node, no navigation, no new windows, no permissions but the
 // clipboard.
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, shell } from 'electron';
@@ -27,6 +27,13 @@ app.commandLine.appendSwitch( 'no-proxy-server' );
 
 // Before ready, as Electron requires; its session data follows.
 app.setPath( 'userData', windowDataFolder( process.platform, process.env, os.homedir() ) );
+
+// The installer's identity for the app (package.json's build.appId), which the taskbar's jump list is kept under; a
+// Store package has its own, given by the package.
+const appUserModelId = 'me.toddt.mila';
+
+// The chats and projects listed in the taskbar's or the Dock's menu: each is at most this many.
+const launchMenuMost = 5;
 
 let mainWindow = null;
 let sessionProcess = null;
@@ -97,6 +104,131 @@ function readConfiguration()
     };
 }
 
+// ---- Launched on a chat or a project ---------------------------------------------------------
+
+// The chat or project a launch from the taskbar's or the Dock's menu named, waiting until the page has the session's
+// lists (AssistantMenu.md 10).
+let launchWaiting = null;
+let listsDelivered = false;
+
+const storeIdentifier = /^(conversation|project)-[0-9]{14}-[0-9a-f]{6}$/;
+
+/** `--open=chat:<id>` or `--open=project:<id>` among a launch's arguments, or null; any other value names nothing. */
+function launchTarget( argv )
+{
+    const given = argv.find( ( value ) => typeof value === 'string' && value.startsWith( '--open=' ) );
+
+    if ( given === undefined )
+        return null;
+
+    const [ kind, id ] = given.slice( '--open='.length ).split( ':' );
+
+    if ( ( kind !== 'chat' && kind !== 'project' ) || typeof id !== 'string' || !storeIdentifier.test( id ) )
+        return null;
+
+    return { kind, id };
+}
+
+/** The arguments a launch menu's item starts Mila with: in development, Electron is given the app's folder first. */
+function launchArguments( kind, id )
+{
+    const open = '--open=' + kind + ':' + id;
+
+    return app.isPackaged ? open : '"' + app.getAppPath() + '" ' + open;
+}
+
+function releaseLaunch()
+{
+    if ( launchWaiting === null || !pageReady || !listsDelivered )
+        return;
+
+    const target = launchWaiting;
+
+    launchWaiting = null;
+    deliver( { v: 1, type: 'launch.open', kind: target.kind, id: target.id } );
+}
+
+function showWindow()
+{
+    if ( mainWindow === null || mainWindow.isDestroyed() )
+        return;
+
+    if ( mainWindow.isMinimized() )
+        mainWindow.restore();
+
+    mainWindow.show();
+    mainWindow.focus();
+}
+
+function openTarget( target )
+{
+    showWindow();
+
+    if ( target === null )
+        return;
+
+    launchWaiting = target;
+    releaseLaunch();
+}
+
+/** Mila launched again while it runs: the window comes forward, on what the launch named, and no second Mila starts. */
+function onSecondInstance( event, argv )
+{
+    openTarget( launchTarget( argv ) );
+}
+
+/**
+ * The taskbar's jump list on Windows and the Dock's menu on macOS: the recent projects and chats the page sent
+ * (AssistantMenu.md 10). Linux's launcher has no list that changes, so it has none yet.
+ */
+function setLaunchMenu( message )
+{
+    const named = ( items ) => ( Array.isArray( items ) ? items : [] )
+        .filter( ( item ) => item !== null && typeof item === 'object' && typeof item.id === 'string' && storeIdentifier.test( item.id ) )
+        .slice( 0, launchMenuMost )
+        .map( ( item ) => ( { id: item.id, name: typeof item.name === 'string' && item.name.length > 0 ? item.name : 'Untitled' } ) );
+    const projects = named( message.projects );
+    const chats = named( message.chats );
+
+    if ( process.platform === 'win32' )
+        setJumpList( projects, chats );
+
+    if ( process.platform === 'darwin' )
+        setDockMenu( projects, chats );
+}
+
+function setJumpList( projects, chats )
+{
+    // An item the person removed from the list may not be put back until the list is next set, or Windows leaves out
+    // its whole category.
+    const removed = new Set( app.getJumpListSettings().removedItems.map( ( item ) => item.args ) );
+    const task = ( kind, item ) => ( { type: 'task', title: item.name, description: item.name, program: process.execPath,
+        args: launchArguments( kind, item.id ), iconPath: process.execPath, iconIndex: 0 } );
+    const category = ( name, kind, items ) => ( { type: 'custom', name,
+        items: items.map( ( item ) => task( kind, item ) ).filter( ( item ) => !removed.has( item.args ) ) } );
+    const categories = [ category( 'Projects', 'project', projects ), category( 'Chats', 'chat', chats ) ]
+        .filter( ( entry ) => entry.items.length > 0 );
+
+    app.setJumpList( categories.length === 0 ? null : categories );
+}
+
+function setDockMenu( projects, chats )
+{
+    const entry = ( kind, item ) => ( { label: item.name, click: () => openTarget( { kind, id: item.id } ) } );
+    const template = [];
+
+    if ( projects.length > 0 )
+        template.push( { label: 'Projects', enabled: false }, ...projects.map( ( item ) => entry( 'project', item ) ) );
+
+    if ( projects.length > 0 && chats.length > 0 )
+        template.push( { type: 'separator' } );
+
+    if ( chats.length > 0 )
+        template.push( { label: 'Chats', enabled: false }, ...chats.map( ( item ) => entry( 'chat', item ) ) );
+
+    app.dock.setMenu( Menu.buildFromTemplate( template ) );
+}
+
 // ---- Relay ---------------------------------------------------------------------------------
 
 function deliver( message )
@@ -105,6 +237,13 @@ function deliver( message )
         return;
 
     mainWindow.webContents.send( 'mila:message', message );
+
+    // The session answers the page's ready with its lists, projects before chats; a launch's target opens after them.
+    if ( message !== null && typeof message === 'object' && message.type === 'conversations.list' && !listsDelivered )
+    {
+        listsDelivered = true;
+        releaseLaunch();
+    }
 }
 
 /**
@@ -273,6 +412,13 @@ function onPageMessage( event, message )
         return;
     }
 
+    if ( message.type === 'launch.recents' )
+    {
+        setLaunchMenu( message );
+
+        return;
+    }
+
     if ( message.type === 'setup.showing' )
     {
         setupShowing = message.showing === true;
@@ -294,6 +440,8 @@ function onPageMessage( event, message )
 
         for ( const waitingMessage of waiting )
             deliver( waitingMessage );
+
+        releaseLaunch();
     }
 
     if ( sessionProcess !== null )
@@ -511,6 +659,12 @@ function watchUse()
 
 function onReady()
 {
+    // The jump list is kept under the identity the installer gave Mila's shortcuts; a Store package's is its own.
+    if ( process.platform === 'win32' && app.isPackaged && !process.windowsStore )
+        app.setAppUserModelId( appUserModelId );
+
+    launchWaiting = launchTarget( process.argv );
+
     const locations = licenceLocations( app.isPackaged, process.platform, process.resourcesPath, process.execPath, windowRoot );
 
     licences = findLicences( locations );
@@ -536,7 +690,16 @@ function onAllClosed()
     app.quit();
 }
 
-registerPageScheme();
-app.on( 'window-all-closed', onAllClosed );
-app.on( 'before-quit', onBeforeQuit );
-app.whenReady().then( onReady );
+// One Mila at a time, for one session and one model: a second launch hands what it names to the first and quits.
+if ( !app.requestSingleInstanceLock() )
+{
+    app.quit();
+}
+else
+{
+    registerPageScheme();
+    app.on( 'second-instance', onSecondInstance );
+    app.on( 'window-all-closed', onAllClosed );
+    app.on( 'before-quit', onBeforeQuit );
+    app.whenReady().then( onReady );
+}

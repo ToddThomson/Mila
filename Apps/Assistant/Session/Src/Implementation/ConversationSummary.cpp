@@ -230,29 +230,6 @@ namespace Mila::Assistant
             return files;
         }
 
-        nlohmann::json repliesKept( const nlohmann::json& messages )
-        {
-            nlohmann::json kept = nlohmann::json::array();
-
-            for ( std::size_t index = 0; index < messages.size(); ++index )
-            {
-                const nlohmann::json& message = messages[ index ];
-
-                if ( !message.is_object() || message.value( "role", std::string{} ) != "assistant"
-                    || !message.value( "kept", nlohmann::json( nullptr ) ).is_string() )
-                {
-                    continue;
-                }
-
-                const std::string line = flattened( message.value( "content", std::string{} ), kReplyStartBytes );
-
-                kept.push_back( { { "message", index }, { "time", message[ "kept" ] },
-                    { "start", line.empty() ? nlohmann::json( nullptr ) : nlohmann::json( line ) } } );
-            }
-
-            return kept;
-        }
-
         /// The host of a web address, for saying where something went; the address itself when it has none.
         std::string hostIn( const std::string& address )
         {
@@ -380,8 +357,7 @@ namespace Mila::Assistant
 
         return { { "progress", planProgress( plan ) }, { "plan", planSteps( plan ) }, { "finish", lastFinish( messages ) },
             { "reply_start", replyStart( messages ) }, { "wrote", filesWritten( messages ) },
-            { "sent", whatWasSent( conversation, messages ) }, { "kept", repliesKept( messages ) },
-            { "offers", offersIn( messages ) },
+            { "sent", whatWasSent( conversation, messages ) }, { "offers", offersIn( messages ) },
             { "setup", SetupSteps::outstandingIn( conversation.value( "setup", nlohmann::json( nullptr ) ) ) } };
     }
 }

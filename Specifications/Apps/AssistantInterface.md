@@ -30,8 +30,8 @@ model and the plan step then in progress, and a chat stored before has these as 
 its last write by size and time first and hashed only when those differ, when its drawer opens and when the overview is
 drawn; *what Mila read first* is the calls that read before that file's first write in the same chat, each with whether
 it read from outside; the drawer shows a text file's contents up to a limit, markdown drawn as markdown, and the page
-names a creation by its chat and path, never by a path alone; a kept reply is kept with its chat in the workspace, and
-nothing is written into the person's folders; and *Made* opens from a project's figure and section, Search, a file
+names a creation by its chat and path, never by a path alone; nothing is written into the person's folders (*Keep*,
+which kept a reply as made, was taken out on Todd's walk of 2026-12-01); and *Made* opens from a project's figure and section, Search, a file
 written in a chat's transcript, and Activity, where a file written is shown at its call's time.
 
 **Phase 5's decisions** (Todd, 2026-11-20, "Please continue", taking Claude's lean on each; and after the measurement,
@@ -204,13 +204,18 @@ Seven rules follow, and every section below is held to them:
   (`Assistant.ConversationStore.ixx`): its messages, each tool call with its arguments, decision and result, the history
   the model read, and its folder and plan; one stored before phase 3 also carries an activity, which is not read.
 - **A chat has a plan when Mila proposes one** (`Assistant.TaskPlan.ixx`): `propose_plan`, approved by the person, and
-  `update_step`, allowed by rule.
+  `update_step`, allowed by rule. *Decided 2026-12-01 (Todd's walk: "Do chats have a plan? I guess they can but it
+  should be asked"):* a session in a project proposes one for work of several steps; a chat in no project first asks
+  whether the person would like one, unless they asked or Mila made a project for the work in that reply; a discussion
+  has none; and a step that needs the person's answer ends the reply and is marked done only once they have answered.
+  The prompt's passages are kept by `in_chat` and `in_project` (`general.json`).
 - **Projects gather chats** (phase 4, `0.21.0-dev+158`): each a record with a name, a purpose, folders and its history,
   in the workspace's own folder beside the conversations; a chat names its project by one field. A project's folder is
   held by its chats at the project's access (section 10).
 - **What was made is read from each chat's stored calls** (phase 8, `0.21.0-dev+159`): every file a chat wrote, with the
-  file's digest after each write, the model and plan step, and what Mila read first; and each reply the person kept. A
-  project's *Made* is its chats'.
+  file's digest after each write, the model and plan step, and what Mila read first. A project's *Created* is its
+  chats'. *Changed 2026-12-01 (Todd's walk):* a reply is no longer kept as made, and the view says *Created*, not
+  *Made*.
 - **Mila goes somewhere and finds things when asked** (phase 5, `0.21.0-dev+160`; section 5.2): `open_place` takes the
   pane to a view, a project or a chat, and `find_records` finds what the person's other chats said.
 - **Mila suggests structure, and the person decides** (phase 6, `0.21.0-dev+161`, revised 2026-11-28; section 6):
@@ -233,7 +238,7 @@ Seven rules follow, and every section below is held to them:
 | Project | *Project* | A lasting body of work: name, purpose, instructions, folders, its chats and all below | The app's store |
 | Chat | *Chat* | The person and Mila talking. In one project, or in none | The app's store, as conversations are today |
 | Plan and run | *Plan*, *run* | The steps of a piece of work, and each time they were worked through | The app's store, then the library's task (section 7) |
-| Made | *Made* | A file Mila wrote, or a reply the person kept, with where it came from | The app's store, from the calls' records |
+| Created | *Created* | A file Mila wrote, with where it came from | The app's store, from the calls' records |
 | Finding | *Finding* | Something learned, with the sources it rests on | The app's store |
 | Event | *Activity* | One thing that happened: never edited, and reduced when what it names is deleted (section 8) | The app's store |
 | Understanding | *What Mila understands* | A project's summary, its open questions and its next step, in Mila's words, with what they were drawn from | The app's store, written by Mila (section 6) |
@@ -448,8 +453,8 @@ contents is not built. *All chats* has the menu's *Move to…* too, listing each
 project's timeline, each ended chat with its summary and what it left (`AssistantProjects.md` 7 and 8), and *What Mila
 understands* is rewritten at the end of each chat in place of `note_understanding`.
 
-*As built at phase 8:* *Made* counts the files its chats wrote and the replies kept in them, and opens a section of
-them between *Chats* and *History*, the most recent first: each a file's name, or how a kept reply begins, with its chat,
+*As built at phase 8:* *Made* (*Created* since 2026-12-01) counts the files its chats wrote, and opens a section of
+them between *Chats* and *History*, the most recent first: each a file's name, with its chat,
 *Changed on disk since* or *No longer on disk* where that is so, and when; each opens its drawer.
 
 *As built at phase 7:* *Summary* follows the figures: a note waiting for the person first, in full, with the chat it
@@ -500,9 +505,9 @@ wrote and how far its plan came, each at the chat's last change, since the store
 filters are *Everything*, *Chats*, *Files* and *Plans*. Its own events, with their times, come with the store's
 `activity.jsonl` and `history.jsonl` at phase 4.
 
-*As built at phase 8:* the filter *Files* is *Made*. Each file Mila wrote is an entry at its last write's time
-(*Wrote* or *Changed*, opening its drawer), and each reply kept is the person's entry (*Kept a reply* and how it
-begins). Files written before calls kept a time are one entry at their chat's last change, as before.
+*As built at phase 8:* the filter *Files* is *Made* (*Created* since 2026-12-01). Each file Mila wrote is an entry at
+its last write's time (*Wrote* or *Changed*, opening its drawer). Files written before calls kept a time are one entry
+at their chat's last change, as before.
 
 **Activity is also the trace of what left the computer** (*proposed*, section 5.7). A filter, *Sent from this computer*,
 lists each page read, search, link opened and network command: exactly what went, where, when, from which chat, and who
@@ -521,8 +526,8 @@ Over the pane, from the right, closed by Esc or outside it:
   as markdown; anything else is named only. *Where it came from* gives the project, the chat (opening it), the plan step
   in progress at the first write, the model, when it was made, the latest 20 calls that read before the first write
   (and how many came before those), *You did not write what Mila read here, and it may have shaped what Mila wrote*
-  when one of them exposed the chat (5.6), and every write. A kept reply shows its text and what Mila read up to it.
-  *Keep* is under each stored reply in a transcript, and *Kept* pressed again lets it go.
+  when one of them exposed the chat (5.6), and every write. *Keep* under a reply, which kept it as made, was taken out
+  on 2026-12-01 (Todd: "Remove the keep button"); a reply worth keeping is written to a file in the project.
 - **A plan**: its goal, its steps and their state, its runs and how each ended, *Continue this run* and *Run again*.
 - **Settings**, until the app's Settings window takes the place (`../MilaAssistant.md` 3.7).
 
@@ -1118,7 +1123,6 @@ stored conversation `links_opened` ([{`url`, `time`}]).
 | `creation.open` | `id` | |
 | `run.open` | `process_id`, `run` (index) | |
 | `process.run` | `process_id` | *Run again* |
-| `creation.keep` | `turn_id` | Keep a reply as made |
 | `note.decide` | `project`, `id`, `decision` (`"accept"` or `"decline"`) | A note or finding that was waiting |
 | `reach.remove` | `kind` (`"folder"` with the chat's `id`, or `"allowed"` with the tool's `name`) | Built at T1. Applies once any reply being written has ended |
 | `conversation.link_opened` | `url` | Built at T1. The person opened this link from the open chat |
@@ -1199,7 +1203,8 @@ their fields in `AssistantProjects.md` 10. The session answers them on its readi
   `creation.loaded` is `creation`, `content`, `content_kind` and `disk`, as `../MilaAssistant.md` 4.1 lists them.
 - **Page to session:** `creation.open` names a creation by `conversation_id` and `path`, or `conversation_id` and
   `message`, not by an `id`, since a creation has no record of its own; `creation.keep` takes `conversation_id`,
-  `message` and `keep`, the reply being a stored message rather than a turn the session still holds.
+  `message` and `keep`, the reply being a stored message rather than a turn the session still holds. *Removed
+  2026-12-01:* `creation.keep`, `kept` and a reply as a creation; `creation.open` takes `path` alone.
 
 **Built at phase 6:**
 

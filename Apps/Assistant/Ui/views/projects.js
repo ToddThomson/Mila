@@ -3,7 +3,7 @@
 
 import { element, button, iconButton } from '../dom.js';
 import { matchingProjects, projectFilters, projectSummaries, currentProject, madeInProject, projectNextAction } from '../state.js';
-import { whenLabel, folderName, activityText, dayLabel, clockLabel, plainLine } from '../format.js';
+import { whenLabel, folderName, activityText, dayLabel, clockLabel } from '../format.js';
 import { head, section, figure, stateDot, stateWords, pulseStrip, countsLine } from './place-parts.js';
 
 const filterWords = { all: 'All', waiting: 'Waiting on you', active: 'Active', quiet: 'Quiet' };
@@ -11,31 +11,21 @@ const sortWords = { recent: 'Most recent', name: 'By name' };
 
 const diskNotes = { changed: 'Changed on disk since', missing: 'No longer on disk' };
 
-/**
- * One thing a project's chats made (4.5, 4.9): a file by its name, or a reply kept by how it begins, with its chat and
- * when; it opens its drawer.
- */
+/** One file a project's chats made (4.5, 4.9), by its name, with its chat and when; it opens the file. */
 export function madeRow( made, now )
 {
     const row = button( 'row', null, 'open-creation' );
     const main = element( 'span', 'row-main' );
-    const file = made.kind === 'file';
-    const title = file ? folderName( made.path ) : plainLine( made.start ?? '' ) || 'A reply you kept';
-    const parts = [ file ? ( made.tool === 'edit_file' ? 'Changed by Mila' : 'Written by Mila' ) : 'A reply you kept', 'in ' + made.item.title ];
-    const note = file ? diskNotes[ made.disk ] ?? null : null;
+    const title = folderName( made.path );
+    const parts = [ made.tool === 'edit_file' ? 'Changed by Mila' : 'Written by Mila', 'in ' + made.item.title ];
+    const note = diskNotes[ made.disk ] ?? null;
 
     if ( note !== null )
         parts.push( note );
 
     row.dataset.identifier = made.item.id;
-
-    if ( file )
-        row.dataset.path = made.path;
-    else
-        row.dataset.message = String( made.message );
-
-    if ( file )
-        row.title = made.path;
+    row.dataset.path = made.path;
+    row.title = made.path;
 
     main.append( element( 'span', 'row-title', title ), element( 'span', note === null ? 'row-sub' : 'row-sub made-changed', parts.join( ' · ' ) ) );
     row.append( main, element( 'span', 'row-when', whenLabel( made.time ?? made.item.updated, now ) ) );
@@ -423,7 +413,7 @@ export function renderProject( root, state, local, now, managedRow )
 
     glance.append(
         figure( summary.chats.length, summary.chats.length === 1 ? 'Session' : 'Sessions', newest, { action: 'show-section', data: { section: 'project-chats' } }, null ),
-        figure( summary.made, 'Made', summary.made === 1 ? 'One thing made' : 'Files and replies kept',
+        figure( summary.made, summary.made === 1 ? 'File created' : 'Files created', 'By Mila, in its sessions',
             summary.made === 0 ? { action: null, data: {} } : { action: 'show-section', data: { section: 'project-made' } }, summary.made === 0 ? 'still' : null ),
         figure( summary.plans, summary.plans === 1 ? 'Plan' : 'Plans', summary.plans === 1 ? 'In one session' : 'In its sessions', { action: null, data: {} }, 'still' ) );
 
@@ -458,7 +448,7 @@ export function renderProject( root, state, local, now, managedRow )
 
     if ( made.length > 0 )
     {
-        const madeSection = section( 'Made', 'project-made', null );
+        const madeSection = section( 'Created', 'project-made', null );
         const madeRows = element( 'div', 'rows' );
 
         madeRows.append( ...made.map( ( entry ) => madeRow( entry, now ) ) );
