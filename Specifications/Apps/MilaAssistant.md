@@ -772,6 +772,17 @@ interrupted the reply printed after the trace line; the renderer now writes it f
    MSIX package the Store signs and updates, and to the Mac App Store. What each Store's package changes -- the
    Mila folder under MSIX's `AppData` redirection, the App Sandbox around the session and its container on the Mac --
    is in `BACKLOG.md`'s item until it is designed here.
+   *Decided 2026-12-02 (Todd), replacing the Mac half of that:* Mila Assistant for the Mac is the signed, notarized
+   download, and not in the Mac App Store. Todd: "I have no interest in Mila without commands", and commands run
+   through MXC on every platform (`../ContainedPrograms.md` decision 16). The Store requires the App Sandbox, and macOS
+   refuses a second sandbox inside it: `sandbox-exec` and `sandbox_init` both fail there (macOS 27.2.1, a probe signed
+   ad hoc), and MXC's Seatbelt backend starts every run with `sandbox_init`. Measured the same day: a program compiled
+   inside the App Sandbox is quarantined and refused, with `files.user-selected.executable` too, and `/usr/bin/git`
+   and Homebrew's tools are refused; the model store and `Documents` are the app's own container's, the person's
+   folders reached only through the picker and a security-scoped bookmark, which a running child is not given. The app
+   itself ran there, signed ad hoc on Electron's Mac App Store build: window, session, Metal, a model installed.
+   The download's certificate is Developer ID Application, Todd Thomson (47XV88ZQ6M), made 2026-12-02, and expires
+   2028-01-01: an app already signed runs on, and an update needs a new one.
    *Built 2026-11-17 (0.21.0-dev+152):* the component carries every third-party licence text in `Licences/` beside
    the session, each named in `NOTICE.md` *What Mila Assistant carries*; the install fails without one and the
    window's packaging refuses a session staged without the folder. *Changed 2026-11-17 (+153):* each text is in

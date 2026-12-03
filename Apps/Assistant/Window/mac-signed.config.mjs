@@ -11,6 +11,7 @@ export default {
     mac: {
         // Electron's and Chromium's licences, which electron-builder removes from a Mac app.
         extraResources: base.mac.extraResources,
+        executableName: base.mac.executableName,
         target: [ { target: 'dmg', arch: [ 'arm64' ] } ],
         hardenedRuntime: true,
         entitlements: 'entitlements/mac.plist',

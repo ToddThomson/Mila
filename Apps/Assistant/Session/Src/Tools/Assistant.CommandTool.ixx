@@ -1,7 +1,7 @@
 /**
  * @file Assistant.CommandTool.ixx
- * @brief Mila Assistant's command tool: one Windows PowerShell command run in the project folder through the call's
- *        grant, held to it by the grant's container (ContainedPrograms.md section 5).
+ * @brief Mila Assistant's command tool: one command in the platform's shell, run in the project folder through the
+ *        call's grant, held to it by the grant's container (ContainedPrograms.md section 5).
  */
 
 export module Assistant.CommandTool;
@@ -10,6 +10,7 @@ import std;
 import nlohmann.json;
 
 import Mila;
+import Assistant.CommandShell;
 
 namespace Mila::Assistant
 {
@@ -73,11 +74,11 @@ namespace Mila::Assistant
             if ( grant.programHome().empty() )
                 throw std::runtime_error( "this chat was given no home for its commands" );
 
-            const std::filesystem::path script_file = grant.programHome() / kScriptName;
-            std::ofstream( script_file, std::ios::binary | std::ios::trunc ) << script( command );
+            const std::filesystem::path script_file = grant.programHome() / CommandShell::kScriptName;
+            std::ofstream( script_file, std::ios::binary | std::ios::trunc ) << CommandShell::script( command );
 
             ProgramRequest request;
-            request.command_line = powershellCommandLine( script_file );
+            request.command_line = CommandShell::commandLine( script_file );
             request.time = std::chrono::seconds( seconds );
             request.output_bytes = kMostOutputBytes;
 
@@ -86,63 +87,11 @@ namespace Mila::Assistant
             return describe( result, seconds );
         }
 
-        /**
-         * @brief The command as a script, run one top-level statement at a time: a program that exits with a code
-         *        other than 0 ends the run with that code, so a failed build joined to a run by `;` reads as failed and
-         *        nothing after it runs. Otherwise the exit code is 1 when the last statement failed, else 0.
-         *
-         * Only a program's exit code stops the run: a cmdlet's error does not, since `-ErrorAction SilentlyContinue`
-         * reads as failed too and is how a step is let fail. The statements run dot-sourced, so a variable or
-         * function one defines is there for the next. The byte order mark makes Windows PowerShell 5.1 read the
-         * script as UTF-8, not the system's code page.
-         */
-        [[nodiscard]] static std::string script( const std::string& command )
-        {
-            return "\xEF\xBB\xBF[Console]::OutputEncoding = [System.Text.Encoding]::UTF8\n"
-                "$ProgressPreference = 'SilentlyContinue'\n"
-                "$milaCommand = {\n"
-                + command + "\n"
-                "}\n"
-                "$milaStepSucceeded = $true\n"
-                "foreach ( $milaStep in $milaCommand.Ast.EndBlock.Statements )\n"
-                "{\n"
-                "    $global:LASTEXITCODE = 0\n"
-                "    . ( [scriptblock]::Create( $milaStep.Extent.Text + \"`n\" + '$milaStepSucceeded = $?' ) )\n"
-                "    if ( $LASTEXITCODE )\n"
-                "    {\n"
-                "        [Console]::Error.WriteLine( \"Stopped: ``$( ( $milaStep.Extent.Text -split \"`n\" )[ 0 ].Trim() )`` "
-                "exited with code $LASTEXITCODE, so nothing after it ran.\" )\n"
-                "        exit $LASTEXITCODE\n"
-                "    }\n"
-                "}\n"
-                "if ( -not $milaStepSucceeded ) { exit 1 }\n";
-        }
-
     private:
 
         static constexpr int kDefaultSeconds = 120;
         static constexpr int kMostSeconds = 600;
         static constexpr std::size_t kMostOutputBytes = 32u * 1024u;
-
-        /// In the run's home.
-        static constexpr std::string_view kScriptName = "command.ps1";
-
-        /**
-         * @brief Windows PowerShell 5.1 running the script from its file, so no quoting of the model's text can
-         *        change the command line, and errors come back as text (`-EncodedCommand` sends them as CLIXML).
-         *
-         * Execution policy is set for this process only, so `npm`, which PowerShell finds as `npm.ps1`, runs. The
-         * script's path is Mila's own, and a Windows path holds no quotation mark.
-         */
-        static std::string powershellCommandLine( const std::filesystem::path& script_file )
-        {
-            const char* system_root = std::getenv( "SystemRoot" );
-            const std::string root = system_root != nullptr && *system_root != '\0' ? system_root : "C:\\Windows";
-            const std::u8string file = std::filesystem::path( script_file ).make_preferred().u8string();
-
-            return "\"" + root + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\" -NoLogo -NoProfile -NonInteractive "
-                "-ExecutionPolicy Bypass -File \"" + std::string( file.begin(), file.end() ) + "\"";
-        }
 
         static std::string describe( const ProgramResult& result, int seconds )
         {
@@ -165,6 +114,14 @@ namespace Mila::Assistant
 
                 for ( const std::string& name : result.withheld )
                     text += "  " + name + "\n";
+            }
+
+            if ( !result.refused_hosts.empty() )
+            {
+                text += "\nNot connected to, since a command reaches only public internet addresses:\n";
+
+                for ( const std::string& host : result.refused_hosts )
+                    text += "  " + host + "\n";
             }
 
             return text;

@@ -905,7 +905,7 @@ namespace Mila::Assistant
         std::string container_problem_;
         Mila::Agents::ProgramFolders programs_;
 
-        // What a command here can use, said to the model while run_command is offered (commandToolsLine).
+        // What a command here can use, said to the model while run_command is offered (ProgramSetup::toolsLine).
         std::string command_tools_;
         std::mutex output_mutex_;
 

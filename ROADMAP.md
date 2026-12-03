@@ -289,8 +289,8 @@ on Windows, macOS and Linux, Settings shows each device, each model that runs th
 second model resident beside the agent does Mila Assistant's background work where the machine has room, with what it
 costs the agent measured; and a frontier model is asked only on the person's explicit request, off by default, each
 send shown and approved, and its reply treated as content from outside; and Mila Assistant is submitted to the
-Microsoft Store and to the Mac App Store, and installed from each runs a model, its tools held to the grant, and
-installs a model into the store `mila-store` and Chat read (Todd, 2026-11-27).
+Microsoft Store, and installed from it runs a model, its tools held to the grant, and installs a model into the store
+`mila-store` and Chat read (Todd, 2026-11-27; a Mac gets the signed download, not the Mac App Store, 2026-12-02).
 
 ### A Developer Can Start
 

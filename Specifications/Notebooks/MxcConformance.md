@@ -204,6 +204,56 @@ granted read-write, the tools' folders read-only, no network, Windows PowerShell
   build` all ran in the container.
 - Not measured: `--preserve-symlinks` with a pnpm project, whose `node_modules` relies on real paths.
 
+### 7.2 The Mac, 2026-12-02 (phase 5's first step)
+
+MXC 1.1.0's release `libmxc_ffi.dylib` on macOS 27.2.1 (M1 Pro), through `mxc_spawn_json` with streams and `try_wait` as
+the Windows container uses it, from a program outside the App Sandbox, started over SSH. `D:\Claude\mac\mxc\checks.py`,
+36 checks on a fresh fixture each (`~/mila-work/mxc-checks/checks.log`); controls on the host where one was needed.
+
+| Access | macOS |
+|---|---|
+| Read, write inside the read-write folder; read the read-only folder; `/etc/hosts` | accepted |
+| Outside every folder; write the read-only folder; the denied folder, renamed too; a link inside leading outside, made before or during the run; a second name made during the run; write `/etc`, `/tmp` | refused |
+| A file with one name inside and one outside: read by its inside name; the same with that name in `deniedPaths` | accepted; refused, replacing it by rename too |
+| The home folder, `~/Documents`, `~/Library/Preferences`, `~/.ssh`, the repository; Finder's defaults | refused |
+| The login keychain's entries | none listed (13 on the host); `security` exits 0 either way |
+| A child reads outside; signal a host process; hand work to `launchd`; `open` an application | refused |
+| Public HTTPS and this Mac's loopback, network off | refused |
+| Network on (`egress.default: allow`): this Mac's loopback; the LAN router | refused; **accepted**, no address rule existing |
+| Network on: `curl` to public HTTPS | **refused at the certificate check**, with `com.apple.trustd` in `extraMachLookups` too; accepted with a certificate file |
+
+- **A run ends its leftovers only at `mxc_sandbox_wait`, `kill` or `free`.** After `try_wait` reports the exit, a detached
+  process (`setsid`) still runs and holds the output streams open: a caller that joins its readers first, as
+  `MxcProgramContainer.Windows` does, waits for it. With `mxc_sandbox_wait` before the readers are joined, nothing was
+  written after the run ended. A run killed at 2 s ended at 2.04 s with no process left.
+- **The host killed mid-run: the contained process went on**, and wrote inside its folder 4 s later. On Windows and Linux
+  it ended at once (section 3).
+- **Xcode's folder is Mila's to grant.** MXC grants the developer directory from `/var/db/xcode_select_link`, which this
+  Mac does not have, its Xcode being the default one: `cmake` could not open `libxcrun.dylib`. With the application bundle
+  `xcode-select -p` lies in (`/Applications/Xcode.app`) read-only, and `/opt/homebrew` read-only and first on `PATH`:
+  `clang++`, `cmake -G Ninja`, the build, the program it built (a C++23 `std::println`) and `git init`, `add` and
+  `commit` all ran, in 0.15 to 2.4 s each, the first run the longest.
+- Launch and a trivial command: 41 to 44 ms. 50 runs left the same number of files open.
+
+Not measured: the same from the packaged app, hardened and notarized, and from a project in `~/Documents`, which macOS
+asks the person about; the UI, the screen and the clipboard; AppleScript; `networkProxy`; the watcher for second names.
+
+### 7.3 The Mac's network through a loopback proxy, 2026-12-02
+
+The same library and Mac, `egress.default: deny` and `runtimeConfig.networkProxy` naming a small proxy on 127.0.0.1
+(`D:\Claude\mac\mxc\proxy_probe.py`, `cert_probe.py` to `cert_probe3.py`).
+
+| Access | Result |
+|---|---|
+| `git clone` from GitHub, Homebrew's git and Apple's; `npm install` | accepted, each through the proxy |
+| A direct connection past the proxy (`curl --noproxy '*'`); another loopback port | refused |
+| Apple's `curl` to GitHub, npm's registry, PyPI; CMake's `file(DOWNLOAD)` from GitHub | accepted |
+| Apple's `curl`, CMake and `python3`'s `urllib` to example.com | **refused at the certificate check**, its root not in `/etc/ssl/cert.pem` (123 certificates) |
+| The same with the system's 151 roots in `SSL_CERT_FILE`, `CURL_CA_BUNDLE`, `GIT_SSL_CAINFO` | accepted for `curl` and CMake; `urllib` still refused |
+| A site with a self-signed certificate, with those roots | refused |
+
+MXC sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`, upper and lower case, to the proxy.
+
 ## 8. Others using MXC
 
 Read 2026-10-27, from each project's source:

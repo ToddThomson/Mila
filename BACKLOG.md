@@ -121,6 +121,11 @@ the ring's, a memory optimization. Work: what Qwen does for its recurrent state 
 the sliding layers' last window, and a rewind to the saved position puts it back -- bounded by the window,
 not the context. Size unmeasured.
 
+Measured in Mila Assistant on the Mac (2026-12-02, 12B Q4_0, chunk 1024, the Hello World project): the first message after
+a turn that wrote about 1,300 tokens in 21 rounds waited 60 s for its first token, its whole prompt of about 6,300 read
+again; the two after it, after short replies, 3.0 s and 2.5 s. Within a turn every round after the project was made reused
+all but what it added.
+
 Gate: a turn after a reply of any length resumes without a full prefill, measured on the 12B at 128K;
 tokens equal to a fresh prefill's.
 
@@ -532,13 +537,10 @@ or by the app when the local model is stuck, never on the model's own judgement.
 
 `open` · `agents` · `apps` · `mila-src`
 
-`run_command` runs on Windows only: `Agents.MxcProgramContainer` has a Windows file and an always-absent one, and
-the Mac build compiles the second. Work: the macOS candidate file over MXC's Seatbelt backend at v1.1.0, the
-environment, shell (`/bin/zsh`) and program folders for macOS, and phase 2's refused-beside-allowed tests passing on
-the Mac as on Windows. MXC's conformance checks run on the Mac first. Two parts change the shared design, on Windows
-too: a command's network goes through a proxy of Mila's own on both platforms, since Seatbelt cannot hold it to public
-addresses (decision 14); and a file with more than one name is denied for the run on both, whatever its other names,
-since macOS cannot list them (decision 15). Stands on the grant's file checks, tested on the Mac (*Mila on Apple
+`run_command` runs on a Mac in a chat's folder, held to it, and reaches public internet addresses through Mila's proxy when
+its call asks and the person allows it (`ContainedPrograms.md` section 11). What is left: Python's downloader refuses some sites' certificates (`MxcConformance.md` 7.3); the
+grant's own tests of what it hands its container run on Windows only (`ToolGrant.Programs.cpp`); and the screen, the
+clipboard and AppleScript are not measured. Stands on the grant's file checks, tested on the Mac (*Mila on Apple
 Silicon*). Admitted by Todd, 2026-11-17 (`ContainedPrograms.md` decision 12); moved here from *Mila on Apple Silicon*
 by Todd's decision that the Mac version has full parity with Windows in this release (2026-11-27).
 
@@ -557,7 +559,7 @@ decision that running commands is a feature of all three platforms (`ContainedPr
 
 `Specifications/ContainedPrograms.md` section 8, phase 4; decision 16
 
-#### Mila Assistant cannot be installed from the Microsoft Store or the Mac App Store
+#### Mila Assistant cannot be installed from the Microsoft Store
 
 `open` · `apps` · `distribution`
 
@@ -577,10 +579,8 @@ the container may need a later one; and, installed from the package signed with 
 installed into the shared store and a contained command run, since MXC builds each run's profile from the
 `LOCALAPPDATA` it is given. Installed that way the session starts, the onboarding begins, and the app writes the
 shared `%LOCALAPPDATA%\Mila`, nothing redirected (2026-11-27). Every build carries the command container since
-2026-11-28 (`Lib/Deps/mxc`), and the package refuses to build without it. **Mac:** the Mac App Store needs the App
-Sandbox, which moves the model store into the app's container, needs a grant for each folder the agent works in, and
-holds every program the session starts, so MXC's Seatbelt container runs inside it; whether that works is unknown and
-is the first thing to find out. The Developer ID download (*Mila on Apple Silicon*) stays. **Linux:** the matching
+2026-11-28 (`Lib/Deps/mxc`), and the package refuses to build without it. **Mac:** not the Mac App Store,
+but the signed download (*Mila on Apple Silicon*): decided 2026-12-02 (`MilaAssistant.md` section 9, item 4). **Linux:** the matching
 channel, such as Flathub, is not decided. Each listing needs a privacy policy, an age rating, the GPU requirement
 stated, and the generative-AI rules of each Store read before submitting.
 

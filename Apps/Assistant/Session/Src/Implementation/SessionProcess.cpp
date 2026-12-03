@@ -7,6 +7,7 @@ module Assistant.SessionProcess;
 
 import std;
 import nlohmann.json;
+import Assistant.CommandShell;
 import Assistant.CommandTool;
 import Assistant.ConversationStore;
 import Assistant.ConversationSummary;
@@ -58,51 +59,6 @@ namespace Mila::Assistant
         // A call always gets a round after it, so a model that wrote its reply before noting wrote it twice (the
         // HelloWorld walk, 2026-11-27).
         constexpr std::string_view kNotedReply = "Now write your reply, once; if you already wrote it this turn, end here.";
-
-        /**
-         * @brief What a command here can use, said to the model: the build tools in the folders the session gives a
-         *        command, by the name a person knows them by. Empty when none was found.
-         */
-        std::string commandToolsLine( const Mila::Agents::ProgramFolders& programs )
-        {
-            static constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kTools{ {
-                { "git.exe", "Git" }, { "cmake.exe", "CMake" }, { "ninja.exe", "Ninja" },
-                { "cl.exe", "Visual Studio's C++ compiler (cl)" }, { "msbuild.exe", "MSBuild" }, { "node.exe", "Node" },
-                { "dotnet.exe", ".NET" } } };
-
-            std::vector<std::string_view> found;
-
-            for ( const auto& [ file, name ] : kTools )
-            {
-                const bool here = std::ranges::any_of( programs.folders, [file]( const std::filesystem::path& folder )
-                    {
-                        std::error_code ignored;
-
-                        return std::filesystem::exists( folder / file, ignored );
-                    } );
-
-                if ( here )
-                {
-                    found.push_back( name );
-                }
-            }
-
-            if ( found.empty() )
-            {
-                return {};
-            }
-
-            std::string listed;
-
-            for ( std::size_t index = 0; index < found.size(); ++index )
-            {
-                listed += index == 0 ? "" : index + 1 == found.size() ? " and " : ", ";
-                listed += found[ index ];
-            }
-
-            return std::format( "\n\nA command here can use {}, and no other build tools: not make, gcc or g++, which are "
-                "not on this computer for commands.", listed );
-        }
 
         /// The text without the white space around it.
         std::string trimmed( std::string_view text )
@@ -2132,6 +2088,20 @@ namespace Mila::Assistant
         prompt_ = PromptFile::load( path );
         prompt_tools_ = prompt_.tools;
 
+        // A tool that runs commands names the platform's shell.
+        for ( PromptTool& named : prompt_tools_ )
+        {
+            for ( std::string* text : { &named.description, &named.parameters } )
+            {
+                static constexpr std::string_view kShell = "{shell}";
+
+                for ( std::size_t at = text->find( kShell ); at != std::string::npos; at = text->find( kShell ) )
+                {
+                    text->replace( at, kShell.size(), CommandShell::kName );
+                }
+            }
+        }
+
         for ( PromptTool& named : prompt_tools_ )
         {
             if ( !named.description.empty() )
@@ -2492,10 +2462,16 @@ namespace Mila::Assistant
                 kept.insert( "web_search" );
             }
 
-            if ( settings_.run_commands && folders_enforced_ )
+            if ( settings_.run_commands && folders_enforced_ && container_ )
             {
                 kept.insert( "run_command" );
             }
+        }
+
+        // What the model is told of run_command is its platform's shell's (ContainedPrograms.md 11.5).
+        if ( kept.contains( "run_command" ) )
+        {
+            kept.insert( std::string( CommandShell::kPromptPart ) );
         }
 
         // Commands come with a folder, so a chat without one yet is told whether they will, and a plan made before the
@@ -3874,7 +3850,7 @@ namespace Mila::Assistant
 
     void SessionProcess::useCommands()
     {
-        auto opened = Mila::Agents::MxcProgramContainer::open( prompts_.parent_path() / "mxc_ffi.dll" );
+        auto opened = Mila::Agents::MxcProgramContainer::open( prompts_.parent_path() / ProgramSetup::kMxcLibrary );
 
         if ( !opened )
         {
@@ -3887,7 +3863,7 @@ namespace Mila::Assistant
         container_ = std::move( *opened );
         container_problem_.clear();
         programs_ = ProgramSetup::find();
-        command_tools_ = commandToolsLine( programs_ );
+        command_tools_ = ProgramSetup::toolsLine( programs_ );
 
         registerTool( std::string( CommandTool::kName ), CommandTool::needs(),
             []( const std::string& arguments, const Mila::Agents::ToolGrant& grant, std::stop_token stop )

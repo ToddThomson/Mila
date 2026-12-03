@@ -24,6 +24,12 @@ const detailChoices = [
     { value: 'all', label: 'Everything, with logs' }
 ];
 
+/** Asked when the text is built, since the settings' tests read this table where there is no window. */
+function onMac()
+{
+    return typeof navigator !== 'undefined' && /Mac/.test( navigator.platform ?? '' );
+}
+
 function switchControl( on, label, action )
 {
     const toggle = button( 'switch', null, action );
@@ -527,9 +533,9 @@ const runCommands = {
     needs: 'session',
     reads: [ 'session' ],
     note: () => 'Mila can run commands such as builds, tests and git in a container limited to the chat\'s ' +
-        'folder and the program folders below, on a desktop of their own. Each command asks first. A command has ' +
-        'no internet unless it asks and you allow it; one that has it can send what it reads. On Windows, needs ' +
-        'Windows 11 26H2 or later.',
+        'folder and the program folders below. Each command asks first. ' + ( onMac() ? '' : 'Commands run on a desktop of their own. ' ) +
+        'A command has no internet unless it asks and you allow it; one that has it can send what it reads.' +
+        ( onMac() ? '' : ' On Windows, needs Windows 11 26H2 or later.' ),
     offered: () => true,
     build: ( state ) => switchControl( state.session.run_commands === true, 'Run commands', 'run-commands' ),
     /** Under the note: why commands cannot run, the folders they can read, and the known gaps. */
@@ -554,7 +560,7 @@ const runCommands = {
 
         shown.push( element( 'p', 'setting-footer',
             'Known gaps: a file given a second name outside the folder while a command runs can be read through ' +
-            'it, and a command can read the settings programs keep for you in the registry.' ) );
+            'it' + ( onMac() ? '.' : ', and a command can read the settings programs keep for you in the registry.' ) ) );
 
         return shown;
     },

@@ -69,11 +69,20 @@ target_sources( mila-session PRIVATE
     "Src/Explorer/Implementation/ProjectExplorer.cpp"
 )
 
-# Assistant.ProgramSetup has two candidate files and exactly one is compiled, as Agents.MxcProgramContainer does:
-# commands run in a Windows container, so elsewhere there are no build tools to find.
+include( "${CMAKE_CURRENT_SOURCE_DIR}/CommandShell.cmake" )
+
+# Assistant.ProgramSetup has three candidate files, the build tools a command may use on each platform, and exactly one is
+# compiled, as Agents.MxcProgramContainer does.
+
+target_sources( mila-session PUBLIC FILE_SET module_files TYPE CXX_MODULES FILES "${MILA_SESSION_COMMAND_SHELL}" )
+
 if( WIN32 )
     target_sources( mila-session PUBLIC FILE_SET module_files TYPE CXX_MODULES FILES
         "Src/Tools/Assistant.ProgramSetup.Windows.ixx"
+    )
+elseif( APPLE )
+    target_sources( mila-session PUBLIC FILE_SET module_files TYPE CXX_MODULES FILES
+        "Src/Tools/Assistant.ProgramSetup.Apple.ixx"
     )
 else()
     target_sources( mila-session PUBLIC FILE_SET module_files TYPE CXX_MODULES FILES
@@ -172,6 +181,16 @@ if( MILA_MXC_LIBRARY AND EXISTS "${MILA_MXC_LIBRARY}" )
     )
 
     install( FILES "${MILA_MXC_LIBRARY}" DESTINATION . RENAME "${mila_mxc_name}" COMPONENT mila-session EXCLUDE_FROM_ALL )
+
+    # On macOS the program that starts each run and ends it when the session is gone lies beside the library it loads.
+    if( APPLE )
+        add_dependencies( mila-session mila-program-host )
+        add_custom_command( TARGET mila-session POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:mila-program-host>" "$<TARGET_FILE_DIR:mila-session>/mila-program-host"
+        )
+        install( PROGRAMS "$<TARGET_FILE:mila-program-host>" DESTINATION . COMPONENT mila-session EXCLUDE_FROM_ALL )
+    endif()
+
     mila_session_licence( MXC "${mila_mxc_license}" )
 endif()
 

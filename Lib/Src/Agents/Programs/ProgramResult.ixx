@@ -32,5 +32,9 @@ namespace Mila::Agents
         /// Files in the granted folders the run was not given, each by its name inside: each has another name
         /// outside them, or in a folder granted less (ContainedPrograms.md 4.3).
         std::vector<std::string> withheld;
+
+        /// Hosts the run asked for and was not connected to, having no public address. Kept where the network goes through
+        /// Mila's proxy, which is macOS (ContainedPrograms.md 11.4).
+        std::vector<std::string> refused_hosts;
     };
 }

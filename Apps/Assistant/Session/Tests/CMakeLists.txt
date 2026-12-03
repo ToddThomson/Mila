@@ -5,6 +5,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 include( GoogleTest )
 include( "${CMAKE_CURRENT_SOURCE_DIR}/../KeyStore.cmake" )
 include( "${CMAKE_CURRENT_SOURCE_DIR}/../FolderWatcher.cmake" )
+include( "${CMAKE_CURRENT_SOURCE_DIR}/../CommandShell.cmake" )
 
 add_executable( AssistantSessionTests
     "SettingsFile.cpp"
@@ -66,6 +67,7 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.Offers.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.Understanding.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.SetupSteps.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_COMMAND_SHELL}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.CommandTool.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.TaskPlan.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.GitRepository.ixx"

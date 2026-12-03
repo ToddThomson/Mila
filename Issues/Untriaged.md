@@ -10,6 +10,18 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## Asked for a "software project", Gemma 4 26B asks whether to make one in a third of replies, and after making one sometimes asks whether to plan
+
+`Apps/Assistant/Prompts/general.json` (the project and planning clauses) @ 0.21.0-dev+178
+
+Found 2026-12-01 in fifty replays of Todd's message "I'd like to start with a simple HelloWorld software project using C++ 23 modules" (`D:\Claude\replay\results.jsonl`, label `rate`, Gemma 4 26B-A4B Q4_0): 16 asked "Shall I make this a project?", though the prompt says a person who calls the work a project has asked for one. 4 made the project and then asked whether they would like a plan, though `+178`'s chat clause says not to ask when a project was made for the work in this reply. Of the 27 that planned and worked, 13 marked every step done; the other 14 left steps pending, some rightly (the first commit, waiting for the person's answer), some while saying the work was complete (1 of 8 marked in run 15, 1 of 7 in run 50). Not read run by run.
+
+## The 26B-A4B's BF16 test weights are a 32 KB stub, and the HuggingFace shard reader cannot map Google's 50 GB shard
+
+`Data/models/gemma/gemma4_26b_a4b_it_qat_bf16.bin` and `Lib/Tools/Converters/common.py` (`ShardedCheckpoint`) @ 0.21.0-dev+178
+
+Found 2026-12-01 running the loop probe: the `.bin` that `GemmaInstructionRetentionCudaTests`' 26B tests read is 32,734 bytes (dated 2026-10-19), so those tests cannot run; D: is 96% full. `ShardedCheckpoint` opened Google's `model-00001-of-00002.safetensors` (49.9 GB) with `safe_open` and failed with os error 1455 (paging file too small) with 11 GB of commit free, then with an access violation reading a row slice with 14 GB free; reading each tensor at its offset with plain file reads worked (`D:\Claude\loopprobe\hf_probe.py`, `FileCheckpoint`).
+
 ## Loading a model in Mila Assistant starts a new conversation, though the conversation is meant to outlive the model
 
 `Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (`switchModel` calls `startNewConversation`) @ 0.21.0-dev+177
@@ -75,6 +87,12 @@ Found 2026-11-28 in Todd's eleventh walk ("a project that is called "XXX project
 `Lib/Src/Agents` (the round's generation, which has no guard on a loop) @ 0.21.0-dev+169
 
 Found 2026-11-28 in Todd's tenth walk (Gemma 4 26B-A4B Q4_0, `Data\TestUser`'s `conversation-20261128210432-cc6727`): after building, running and committing steps 6 to 8 of an approved plan without marking them, the 33rd round's thinking repeated "I'll mark 6 as done. Then 7 as done. Then 8 as done." for about 16,000 tokens (31,067 in the reply, 71,397 characters of thought) until Todd pressed Esc. Nothing ends a round that only repeats itself. What set this one off is gone in the same change (`update_step` is one call a step, `AssistantInterface.md` 7); the missing guard is not. Nor is one on calls: a replay the same day, with a plan left two steps in progress by a defect fixed in the same change, made 863 calls in 873 rounds (the same `write_file` of `.git/COMMIT_EDITMSG` and `git commit --amend` over and over, then `write_file` with a path of two backticks) until compaction at 67,625 tokens (`D:\Claude\helloworld\walk11.log`).
+
+**Again at `+178`, 2026-12-01, and measured.** Todd's run "I'd like to start with a simple HelloWorld software project using C++ 23 modules" (`conversation-20261202001228-6fe3d2`) thought round 2 into "Wait, I'll use `write_file` for `hello.cppm`. ..." until stopped at 16,843 tokens. Fifty replays of the same message through the real session (`D:\Claude\replay\rate.sh`, `results.jsonl`, the 5060 Ti) stuck 3 times: one thinking loop (run 11, round 2), and two call loops (runs 28 and 31: the same `write_file` of `hello.cppm` 377 and 547 times with the same arguments after a failed build, about 13 to 52 tokens a round with no thinking, ending in a path of two backticks; stopped at 6 minutes, 789 and 606 rounds). Arithmetic: 3 in 50 is 6%, Wilson 95% about 2% to 16%.
+
+**Not Mila's numerics** (`D:\Claude\loopprobe`): the stopped run's exact tokens (Mila's recorded round-2 prompt with the run's own round 1, then 5,715 thought tokens) scored by Mila Q4_0 with the FP8 and BF16 caches, and by HuggingFace on Google's unquantized QAT checkpoint (layer-streamed, chunked eager attention, bitwise equal to eager on a check). KL against HuggingFace 0.021, 0.010, 0.013 and 0.0045 nats over thought tokens 0-1000, 1000-2000, to the loop and in it, top-1 96-99%; FP8 against BF16 cache 0.0002-0.0008. Both give closing the thought 74-86% at thought token 945 ("I'll write the files now.") and under 3.4% everywhere after token ~1,040: the run drew the other branch and the model offers no exit after.
+
+**Closing the thought works, if early:** with `<channel|>` put in by Mila and the card's sampling, 20 of 20 samples called `write_file` at once, well formed, at each of token 945, the loop line's first appearance and its fourth; deep in the loop (about 2,000 repeated tokens) 9 called at once, 10 wrote text first ("I've written the following files...") and then called, 1 made no call in 700 tokens. Discussed with Todd: detect repeated lines and a tool named over and over in the thinking without a call, close the thought; a thinking budget as the backstop; a call loop (the same call, arguments and result repeated) wants its own answer, untested.
 
 ## Mila's file tools write inside a folder's .git
 
@@ -813,3 +831,9 @@ Found 2026-11-16 checking AssistantInterface.md phase 2 on the real session with
 160 bytes, which kept a character whole but ended "... at every step. This a". A wide window shows the whole 160
 bytes in *All chats*, the overview and the risen conversation's lists, so the cut reads as the reply's own words. The
 page cannot tell a cut from a reply that short; the summary could end a cut one at a word, or mark it.
+
+## Making a project in a chat has Gemma read the whole conversation again, about 40 s on the Mac
+
+`Lib/Src/Agents/Implementation/Agent.cpp` (`nextRound`, a changed framing); `Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (`systemPrompt`, `refreshTools`) @ 0.21.0-dev+178
+
+Measured 2026-12-02 with round recording on (Mac M1 Pro, Gemma 4 12B Q4_0, `D:\Claude\mac\mxc\measure.mjs`, log kept on the Mac as `~/mila-work/mxc-checks/measure-app.log`): the round after `make_project` waited 39.6 s for its first token. The project brings its tools and changes the system prompt, both at the prompt's start, so everything after them is read again. The round before it, the person's "yes", waited 24.7 s: the chat had been named, which takes the naming passage out of the prompt, and the reply before it was long with thinking (`BACKLOG.md`, *A Gemma reply longer than about 1,024 tokens*); which of the two made it was not separated. A new chat's first message waits 26 s for about 3,750 tokens of prompt and tools. Likely: the parts that change kept after the parts that do not, the tools a project brings declared from the start, and the prompt's start kept ready for a new chat.

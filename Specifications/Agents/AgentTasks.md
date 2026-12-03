@@ -156,6 +156,11 @@ measurement, not a number to pick now.
 
 **Thought similarity** stays deferred, as `MilaProductFamily.md` has it.
 
+**Inside one response, [LoopGuard.md](LoopGuard.md) is proposed to take this over** (2026-12-01, not agreed): loops
+measured in a share of agentic replies, half of them in the thinking, which this section's two signals cannot see,
+and a measured action for each kind, where this section names none (`../Notebooks/AgentLoops.md`). Once it is agreed
+this section keeps the signal across the responses of a task (its decision 9).
+
 ## 6. The task folder
 
 **Named for what it holds, and not "workspace".** That word is taken in this library: 214 uses in `Lib/Src`, for the

@@ -33,10 +33,10 @@ namespace Mila::Agents
      */
     export inline bool isContainerVariable( std::string_view name ) noexcept
     {
-        static constexpr std::array<std::string_view, 17> kNames{
+        static constexpr std::array<std::string_view, 20> kNames{
             "SystemRoot", "windir", "ComSpec", "PATHEXT", "PATH", "TEMP", "TMP", "LOCALAPPDATA", "USERPROFILE", "HOME",
             "APPDATA", "ProgramFiles", "ProgramFiles(x86)", "CommonProgramFiles", "ProgramData", "ALLUSERSPROFILE",
-            "SystemDrive" };
+            "SystemDrive", "TMPDIR", "LANG", "SHELL" };
 
         return std::ranges::any_of( kNames, [name]( std::string_view owned )
             {

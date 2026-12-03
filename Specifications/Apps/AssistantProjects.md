@@ -540,14 +540,18 @@ records the loop will read.
 Every part above exists on Windows, macOS and Linux, each platform's mechanism named in its section, with the window
 on Linux stated as unverified since WSL runs no desktop.
 
-- **macOS, App Sandbox** (Mac App Store, `../MilaAssistant.md`, decided 2026-11-27): a root picked by the person is
+- **macOS:** the download is not sandboxed, and Mila makes `~/Documents/Mila` itself. What follows applied to the Mac
+  App Store package, which is not made (`MilaAssistant.md` section 9, item 4, 2026-12-02): a root picked by the person is
   reached after a restart only through a security-scoped bookmark, which the store keeps with the project, and the
   session inherits the access. Whether `request_folder`'s grant survives a restart in the sandbox today is checked
   first, since a project's root depends on it. **Open, to check from Apple's documentation before the Mac App Store
   package:** inside the sandbox `~/Documents` is the app's own container, not the person's Documents folder, as far as
   Claude knows, so a folder Mila makes there unasked (2.1) would not be where the person looks; the likely shape is
   the person choosing `Documents/Mila` once in the picker, kept by a bookmark, with every made folder inside it. The
-  development build is not sandboxed and makes it in `~/Documents/Mila`.
+  development build is not sandboxed and makes it in `~/Documents/Mila`. *Confirmed 2026-12-02:* in Todd's run of the
+  sandboxed package the project was made in the container's `Documents/Mila`. Apple lists no entitlement for the documents
+  folder, only for Downloads, Music, Movies and Pictures, and the picker with an app-scoped bookmark is its way to lasting
+  access; a child process is not given what the picker gave, so the session is passed a bookmark. Not built.
 - **Windows, MSIX** (Microsoft Store): a root outside the package is reached directly, and its history with it; the
   commands' homes are in the workspace, so their caches count toward the person's app data.
 - **Linux:** inotify's limit (4.4), and file names are bytes: a name that is not UTF-8 is shown escaped, recorded

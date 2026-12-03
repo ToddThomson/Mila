@@ -228,6 +228,14 @@ if(WIN32)
     target_link_libraries( MilaTests PRIVATE ws2_32 iphlpapi )
 endif()
 
+if(APPLE)
+    # The same on macOS, through mila-program-host, which the build puts beside a copy of MXC's library.
+    target_sources( MilaTests PRIVATE "Agents/ToolGrant.Programs.Apple.cpp" "Networking/PublicProxy.cpp" )
+    add_dependencies( MilaTests mila-program-host )
+    set_source_files_properties( "Agents/ToolGrant.Programs.Apple.cpp" PROPERTIES
+        COMPILE_DEFINITIONS "MILA_TEST_MXC_LIBRARY=\"${CMAKE_BINARY_DIR}/ProgramHost/libmxc_ffi.dylib\"" )
+endif()
+
 # A grant's network, and the User-Agent each transport sends, on whichever transports this build has: curl's, or a
 # Mac's own (HttpClient.md section 9). The loopback server (Common/LoopbackServer.h) is written for each platform's
 # sockets.

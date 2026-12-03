@@ -3,7 +3,7 @@
  * @brief What Mila Assistant gives the commands it runs: the folders of the build tools found on this machine and the
  *        variables they need inside the container (ContainedPrograms.md 4.6, 4.7; MxcConformance.md 7.1).
  *
- * One of two candidate files for Assistant.ProgramSetup; this one is compiled on Windows, where commands run.
+ * One of three candidate files for Assistant.ProgramSetup; this one is compiled on Windows, where commands run.
  */
 
 module;
@@ -138,6 +138,54 @@ namespace Mila::Assistant
     export class ProgramSetup
     {
     public:
+
+        /// MXC's library, beside the session.
+        static constexpr std::string_view kMxcLibrary = "mxc_ffi.dll";
+
+        /**
+         * @brief What a command here can use, said to the model: the build tools in the folders the session gives a
+         *        command, by the name a person knows them by. Empty when none was found.
+         */
+        [[nodiscard]] static std::string toolsLine( const Mila::Agents::ProgramFolders& programs )
+        {
+            static constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kTools{ {
+                { "git.exe", "Git" }, { "cmake.exe", "CMake" }, { "ninja.exe", "Ninja" },
+                { "cl.exe", "Visual Studio's C++ compiler (cl)" }, { "msbuild.exe", "MSBuild" }, { "node.exe", "Node" },
+                { "dotnet.exe", ".NET" } } };
+
+            std::vector<std::string_view> found;
+
+            for ( const auto& [ file, name ] : kTools )
+            {
+                const bool here = std::ranges::any_of( programs.folders, [file]( const std::filesystem::path& folder )
+                    {
+                        std::error_code ignored;
+
+                        return std::filesystem::exists( folder / file, ignored );
+                    } );
+
+                if ( here )
+                {
+                    found.push_back( name );
+                }
+            }
+
+            if ( found.empty() )
+            {
+                return {};
+            }
+
+            std::string listed;
+
+            for ( std::size_t index = 0; index < found.size(); ++index )
+            {
+                listed += index == 0 ? "" : index + 1 == found.size() ? " and " : ", ";
+                listed += found[ index ];
+            }
+
+            return std::format( "\n\nA command here can use {}, and no other build tools: not make, gcc or g++, which are "
+                "not on this computer for commands.", listed );
+        }
 
         [[nodiscard]] static Mila::Agents::ProgramFolders find()
         {

@@ -1368,9 +1368,8 @@ endif()
 #
 # A tool's programs run in Microsoft's MXC container, loaded at run time from a file the application
 # carries, never linked. Running commands is on by default on every platform (ContainedPrograms.md
-# decision 16), so every build carries MXC: Agents.MxcProgramContainer has two candidate source files and
-# exactly one is compiled, Windows' where its half is built; macOS's and Linux's halves are ContainedPrograms.md
-# section 11 and phase 4. Agents.SecondNameWatch and Agents.ToolDesktop are plain Windows.
+# decision 16), so every build carries MXC: Agents.MxcProgramContainer has three candidate source files and
+# exactly one is compiled, Windows' or macOS's; Linux's half is ContainedPrograms.md phase 4. Agents.SecondNameWatch and Agents.ToolDesktop are plain Windows.
 # ----------------------------------------------------------------------------
 
 # MXC's library for this platform, from Lib/Deps/mxc: on Windows an unrouted build of Mila's own, on macOS and
@@ -1423,6 +1422,31 @@ if(WIN32)
     target_link_libraries(Mila PRIVATE shell32 ole32)
 
     message(STATUS "Added program container: MXC, loaded at run time")
+elseif(APPLE)
+    target_sources(Mila
+        PUBLIC
+            FILE_SET module_files
+            TYPE CXX_MODULES FILES
+                "Src/Agents/Programs/MxcProgramContainer.Apple.ixx"
+                "Src/Networking/PublicProxy.ixx"
+        PRIVATE
+            "Src/Agents/Programs/Implementation/MxcProgramContainer.Apple.cpp"
+            "Src/Networking/Implementation/PublicProxy.Posix.cpp"
+    )
+
+    # The program that starts each run and ends it when Mila is gone (ContainedPrograms.md 11.1). An application
+    # carries it beside MXC's library, and so does the build, for the tests.
+    add_executable(mila-program-host "Src/Agents/Programs/Host/main.cpp")
+    set_target_properties(mila-program-host PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+        CXX_SCAN_FOR_MODULES OFF RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ProgramHost")
+
+    if(EXISTS "${MILA_MXC_LIBRARY}")
+        add_custom_command(TARGET mila-program-host POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MILA_MXC_LIBRARY}" "$<TARGET_FILE_DIR:mila-program-host>/libmxc_ffi.dylib"
+            VERBATIM)
+    endif()
+
+    message(STATUS "Added program container: MXC, loaded at run time by mila-program-host")
 else()
     target_sources(Mila
         PUBLIC

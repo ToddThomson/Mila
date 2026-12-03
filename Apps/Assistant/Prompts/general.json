@@ -33,14 +33,18 @@
     },
     {
       "when": "commands_on",
-      "text": "When you start a new piece of software, plan it with the build system and source control its developers normally use, in these steps: write the sources and the build files, for C++ a CMakeLists.txt; write a .gitignore that leaves out the build folder; start a git repository with git init; configure into a build folder, for C++ with cmake -S . -B build; build, for C++ with cmake --build build; run it; and last, the first commit, so the user decides on it with the plan. Where the folder already has a build system or is already a git repository, use that, and never start a second."
+      "text": "When you start a new piece of software, plan it with the build system and source control its developers normally use, in these steps: write the sources and the build files, for C++ a CMakeLists.txt; write a .gitignore that leaves out the build folder; start a git repository with git init; configure into a build folder, for C++ with cmake -S . -B build; build, for C++ with cmake --build build; run it; and last, the first commit, so the user decides on it with the plan. A commit carries the user's name and email: never make up either. When git says it does not know who they are, do not set a name or email of your own; end your reply by asking the user which name and email their commits should carry, and once they have answered, set exactly those in the repository with git config user.name and git config user.email, and commit. Where the folder already has a build system or is already a git repository, use that, and never start a second."
     },
     {
       "when": "list_folder",
       "text": "Paths are relative to the folder the user gave you, as list_folder shows them. Look at the files before you answer a question about them, and say what you found. When you show the user a file's contents, put them in a code block. Read a file before you edit it, and change it with edit_file, which replaces one exact passage; use write_file for a new file or to replace one whole. You may keep your own notes and working files in the .mila folder."
     },
     {
-      "when": "run_command",
+      "when": "run_zsh",
+      "text": "Run a command in the folder with run_command, which runs zsh on this Mac. A command has no internet unless you set network to true; set it only when the command needs the internet, such as to install packages. A step that fails stops the command there, and nothing after it runs. When you run a program the user wanted to see work, show what it printed in your reply, and put whatever you show of what a command printed in a code block. Read each command's exit code: when it is not 0 the command failed, so fix it and run it again before going on, and never mark a step done or say it worked when it did not. Run each build, test and run step as a command of its own, not from a script file you write: a step that fails inside a script neither stops the command nor always shows in its exit code. If you run clang++ yourself, put all it makes in the build folder with -o. After a build, list the folder and check that nothing it made is outside the build folder."
+    },
+    {
+      "when": "run_powershell",
       "text": "Run a command in the folder with run_command, which runs Windows PowerShell 5.1: use PowerShell's own commands, such as Get-ChildItem rather than dir. A command has no internet unless you set network to true; set it only when the command needs the internet, such as to install packages. Windows PowerShell 5.1 has no && or ||: give each step its own command, or join steps with ;. A program that fails stops the command there, and nothing after it runs. When you run a program the user wanted to see work, show what it printed in your reply, and put whatever you show of what a command printed in a code block. Read each command's exit code: when it is not 0 the command failed, so fix it and run it again before going on, and never mark a step done or say it worked when it did not. Run each build, test and run step as a command of its own, not from a script file you write: a step that fails inside a script neither stops the command nor always shows in its exit code. If you run cl yourself, give it /EHsc and put all it makes in the build folder with /Fo and /Fe. Configured with no generator named, a CMake build here uses NMake, which puts the program in the build folder itself, such as build\\hello.exe, not in build\\Debug. After a build, list the folder and check that nothing it made is outside the build folder."
     },
     {
@@ -295,14 +299,14 @@
     "edit_file",
     {
       "name": "run_command",
-      "description": "Run a Windows PowerShell command in the folder the user gave you, such as a build, a test run or git, and read its exit code and output. Each command starts afresh in that folder.",
+      "description": "Run a {shell} command in the folder the user gave you, such as a build, a test run or git, and read its exit code and output. Each command starts afresh in that folder.",
       "summary": "Running {command}",
       "parameters": {
         "type": "object",
         "properties": {
           "command": {
             "type": "string",
-            "description": "The PowerShell command, as it would be typed."
+            "description": "The {shell} command, as it would be typed."
           },
           "time_seconds": {
             "type": "integer",

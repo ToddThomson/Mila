@@ -5,8 +5,7 @@ and the first tool that does: Mila Assistant's `run_command`.
 
 **Status:** agreed 2026-10-27 (Todd, decisions 1 to 6 of section 9); phase 1 measured the same day; decisions 7
 to 11 agreed 2026-10-31, and phases 2 and 3, the library and the tool, built that day on Windows; phase 4 not begun.
-**The macOS half is missing, so phases 2 and 3 are not done** (decision 12, Todd, 2026-11-17): section 11 proposes it,
-not yet measured. Decided before it (Todd, 2026-10-27): MXC goes into
+**The macOS half is built** (2026-12-02, section 11; decision 12). Decided before it (Todd, 2026-10-27): MXC goes into
 tool calling for v0.21.0 as an experiment, behind a switch that is off by default, as long as the grant
 (`ToolCalling.md` 3.4) remains v0.21.0's safe tool calling; the design works around the two accesses MXC's policy
 accepts that no grant gives; a file that gains a second name from outside while a run is going is accepted as a
@@ -55,7 +54,7 @@ Tool.run( arguments, grant, stop )
         ProgramContainer                       the interface; the grant holds one or none
             MxcProgramContainer                Windows: mxc_ffi.dll, loaded at run time
                 one desktop of Mila's own      section 4.4
-            MxcProgramContainer                macOS: libmxc_ffi.dylib, MXC's Seatbelt backend (section 11, proposed)
+            MxcProgramContainer                macOS: mila-program-host, which loads libmxc_ffi.dylib (section 11)
 ```
 
 The container is the grant's, as its transport is (`ToolCalling.md` 9.3): a tool reaches a program only through
@@ -101,7 +100,7 @@ whole tree, one watcher per folder); before each later run only the files the wa
 again. That holds on ReFS; on NTFS, and any other file system, the folders are walked whole before every run,
 since the watcher there misses a name made outside (below). Each file whose link count is more than one has its names listed (`FindFirstFileNameW` /
 `FindNextFileNameW`). A file whose every name lies within a granted folder that gives at least the same access is
-left alone -- as built; decision 15 replaces this with denying every such file, on both platforms -- and any other is
+left alone, and any other is
 put in `deniedPaths` for that run, by its name inside, and the result names it so the model
 knows why it is unreadable. When a watcher overflows and so names nothing, its folder is walked again, and a run
 whose walk passes a bound is refused, saying why (decision 7).
@@ -126,9 +125,8 @@ whose walk passes a bound is refused, saying why (decision 7).
 - **The bound** (Todd, 2026-10-31): no count of files. A walk, the first or one after an overflow,
   is part of the run and counts against the call's own time; a walk that does not finish within it refuses the run,
   saying the folder is too large to check in the time given.
-- **macOS and Linux** have no call that lists a file's names, so a file with more than one name is denied there
-  whatever its other names; for macOS, and whether Windows keeps the rule above, see section 11.3. Linux is v0.21.0's
-  (decision 16), through MXC's bubblewrap backend, and stands on the grant's file checks there.
+- **macOS and Linux** have no call that lists a file's names; macOS keeps the same rule by counting them in the walk
+  (11.3). Linux is v0.21.0's (decision 16), through MXC's bubblewrap backend, and stands on the grant's file checks there.
 
 ### 4.4 A desktop of Mila's own
 
@@ -338,12 +336,13 @@ One type each, under `Lib/Src/Agents/` unless named:
 | `Agents.ProgramFolders` | `ProgramFolders`, the application's program folders and variables (4.6), and the names it may not give |
 | `Agents.ContainedRun` | `ContainedRun`, what the grant hands its container: the command and every folder by its final path |
 | `Agents.ProgramContainer` | `ProgramContainer`, the interface |
-| `Agents.MxcProgramContainer` | the MXC implementation, and its always-absent twin, two candidate files |
+| `Agents.MxcProgramContainer` | the MXC implementation on Windows and on macOS, and its always-absent twin, three candidate files |
 | `Agents.ToolDesktop` | the desktop of 4.4, created once and closed with the container |
 | `Agents.SecondNameWatch` | the walk and watcher of 4.3 for one granted folder: the files with a name elsewhere |
 | `Agents.ToolNeeds`, `Agents.ToolGrant` | changed: `runs_programs`; `runProgram`, the program folders and the container |
 | `Networking.PublicAddress` | changed: `nonPublicRanges()`, the deny list of 4.5 drawn from its own table (moved from `Agents`, `Network/Network.md` 4.2) |
 | `Apps/Assistant/Session/Src/Tools/Assistant.CommandTool.ixx` | `run_command` |
+| `Apps/Assistant/Session/Src/Tools/Assistant.CommandShell.*.ixx` | the shell a command runs in, and its script, per platform |
 | `Apps/Assistant/Session/Src/Tools/Assistant.ProgramSetup.ixx` | the build tools' folders and variables of section 5 |
 
 ## 8. Phases
@@ -437,10 +436,12 @@ Decided 2026-11-17 (Todd):
 Decided 2026-11-17 by Claude, Todd having left them to its call and to review later ("7,8,9 your call - I'll review
 later"):
 
-14. **A command's network goes through a proxy of Mila's own on both platforms** (11.4), deciding by `PublicAddress`;
+14. *(Windows' half replaced by 11.4, Todd, 2026-12-02.)* **A command's network goes through a proxy of Mila's own on both
+    platforms** (11.4), deciding by `PublicAddress`;
     Windows keeps the deny list of 4.5 beneath it. Not chosen: no network for commands on the Mac, which leaves the
     Mac short; the deny list alone on Windows and the proxy on the Mac, two rules for one feature.
-15. **A file with more than one name is denied for the run on both platforms, whatever its other names** (11.3), as
+15. *(Replaced by 11.3, 2026-12-02: macOS keeps Windows' rule by counting a file's names.)* **A file with more than one
+    name is denied for the run on both platforms, whatever its other names** (11.3), as
     the grant's file checks refuse one. Not chosen: Windows' rule of 4.3 beside a stricter Mac rule, two behaviours
     for one feature, and one that no grant gives in the first place.
 
@@ -464,22 +465,31 @@ Decided 2026-11-26 (Todd: "No, commands are no longer experimental. 0.21 will be
 - **`MilaAssistant.md`** 3.1 (Build & Code's tools) and 9.4 (what the installer carries) changed in phase 3.
 - **`Notebooks/MxcConformance.md`** holds the measurements this design rests on.
 
-## 11. macOS (proposed 2026-11-17, unmeasured)
+## 11. macOS (built 2026-12-02)
 
 The same interface, the same grant and the same switch, through MXC's Seatbelt backend: MXC turns the request into
-a profile for Apple's kernel sandbox and applies it between `fork()` and `exec()`, the sandbox lasting exactly as long
-as the process tree (MXC's `docs/backends/seatbelt/seatbelt-backend.md` at v1.1.0, read 2026-11-17; every statement
-about Seatbelt below is from it and waits on phase 5's checks). It needs macOS 15 or later. Seatbelt is not new in
-v1.1.0, but v1.1.0 fixes its symlink and parent-traversal enforcement (microsoft/mxc#1531), so the Mac starts there.
+a profile for Apple's kernel sandbox and applies it with `sandbox_init` between `fork()` and `exec()`. It needs macOS 15
+or later, and v1.1.0, which fixes its symlink and parent-traversal enforcement (microsoft/mxc#1531). Measured first
+(`Notebooks/MxcConformance.md` 7.2): the file, process and network-off rules hold as on Windows. It does not start inside
+the App Sandbox, so the Mac app is the download and not the Mac App Store's (`Apps/MilaAssistant.md` section 9, item 4).
 
-### 11.1 The library and the switch
+### 11.1 Each run is started by a program of its own
 
-- `Agents.MxcProgramContainer` gains a third candidate file, macOS's, beside Windows' and the always-absent one;
-  the platform selects it on Apple as on Windows. `libmxc_ffi.dylib` is loaded at run time from the
-  application's bundle, the same `repr(C)` functions as Windows' (they are one Rust crate), the version pinned the same
-  way. MXC's v1.1.0 release carries `arm64/libmxc_ffi.dylib` (about 5.6 MB) beside the Windows DLL; MXC sends no
-  telemetry on macOS, so the decision of 4.10 does not reach it.
-- The app's setting is the same setting, on by default (decision 16), with the same wording but the platform's.
+`mila-program-host` (`Lib/Src/Agents/Programs/Host/main.cpp`), beside MXC's library in the application. It loads the
+library, reads the request from its standard input, starts the run, forwards its output and, when the run is over, says
+how it ended. `MxcProgramContainer` starts one per run, with an empty environment and no descriptor of Mila's but four
+pipes, and never loads MXC itself.
+
+**Why a program, and not a call as on Windows.** MXC on macOS ends a run's processes only from the process that started
+it: a holder killed mid-run left the command, its child and a detached process all running and writing (measured). The
+helper's standard input is its life line. Mila closes it to stop a run or at its deadline, and the system closes it when
+Mila dies, however it dies; the helper then has MXC kill the run. Measured with the holder killed by `SIGKILL`: nothing it
+started wrote afterwards, a `setsid` process included. If the helper itself is killed the run goes on, still held to its
+folders. Not chosen: a watcher inside the container, which a detached process leaves and a command could kill; a process
+group killed from outside, which a detached process is not in.
+
+MXC's `try_wait` only reports an exit. The helper calls `mxc_sandbox_wait` before it joins its readers, or a process the
+run left behind holds the streams open and keeps the run waiting.
 
 ### 11.2 From the grant to Seatbelt
 
@@ -488,51 +498,76 @@ v1.1.0, but v1.1.0 fixes its symlink and parent-traversal enforcement (microsoft
 | Folders granted read-write, read-only; program folders | `readwritePaths`, `readonlyPaths`, as on Windows; MXC resolves symlinks before the profile is made and refuses a dangling one |
 | Files with more than one name | `deniedPaths` (11.3) |
 | No network | `egress.default: deny`; `ingress.default: deny`, `hostLoopback: deny` |
-| The network | not by address: Seatbelt has no address or range rule and refuses one (11.4) |
-| -- | `containment: seatbelt`; no `guiAccess`, so the UI, the clipboard and injected input are refused by the kernel, which takes the place of 4.4's desktop |
+| The network | `egress.default: deny` with `runtimeConfig.networkProxy`, Mila's proxy for the run (11.4) |
+| -- | `containment: seatbelt`; `ui.disable`, no clipboard, no injected input, no `guiAccess`, refused by the kernel, which takes the place of 4.4's desktop |
 | -- | `process.env`: Mila's, as 4.7 (11.5); Seatbelt never inherits the host's |
 
 Every sandbox also reads a baseline MXC grants itself: `/bin`, `/sbin`, `/usr/bin`, `/usr/sbin`, `/usr/lib`,
 `/usr/libexec`, `/usr/share`, `/System`, `/Library`, parts of `/private/etc` and `/private/var/db`, and the active
-developer directory; never the person's own `~/Library`. A read-write folder also lets a program connect to a socket
-already listening inside it, which is a reason the project stays the only folder granted to write.
+developer directory where a link names one (11.5); never the person's own `~/Library`. A read-write folder also lets a
+program connect to a socket already listening inside it, which is a reason the project stays the only folder granted to
+write. Not measured: the screen, the clipboard and AppleScript.
 
 ### 11.3 Files with more than one name
 
-macOS gives a file's link count and no call listing its other names, so a file in a granted folder with more than one
-name is denied for the run by its name inside, as Linux would be (4.3); a watcher keeps the walk current as 4.3's does,
-by the platform's own mechanism, measured first. **Both platforms take that rule** (decision 15): on Windows too, a
-file with more than one name is denied for the run whatever its other names, which is the rule the grant's own file
-checks already keep (`ToolCalling.md` 3.4). What it costs Windows is only a file whose every name lies inside the
-granted folders; pnpm's store and a `git clone` from elsewhere on the drive put a name outside, and so were denied
-already. Accepting a file whose names all lie inside stays filed for both platforms (decision 5, `Untriaged.md`).
+**The rule is Windows' (4.3).** macOS lists no file's names, but it gives the link count, and the folders are walked
+whole: a file as many of whose names are found inside as its link count has every name inside, and is given where each of
+those names is held with enough access; any other is denied for the run by its names inside, and named in the result.
+pnpm's store in the run's home and `git clone` from a granted folder so work as on Windows.
+
+The granted folders, the run's home and any program folder the person can write to are walked before every run, as on
+NTFS, with no watcher: Homebrew's 62,675 files take 0.28 s with `find` (M1 Pro). The walk counts against the run's time.
+
+**This replaces decision 15** (a file with more than one name denied whatever its other names), which was Claude's to make
+and which nothing needs now: Todd's to review.
 
 ### 11.4 The network
 
 Seatbelt's outbound network is on or off, with a loopback proxy as the one exception it enforces: with
-`egress.default: deny` and `runtimeConfig.networkProxy` naming a loopback port, the kernel lets the sandbox reach that
-port and nothing else; whether a program uses the proxy is its own affair, and one that does not has no network. So
-"public addresses only" (4.5) cannot come from Seatbelt. **On both platforms a command's network goes through a
-proxy of Mila's own** (decision 14), which opens each connection through the grant and so decides by `PublicAddress`
-as the grant's own transport does. The container lets the command reach the proxy's loopback port and nothing else:
-on macOS by `egress.default: deny` with `runtimeConfig.networkProxy`, on Windows by MXC's proxy mode, whose
-enforcement is measured first. Windows keeps 4.5's deny list beneath it as a second layer, which Seatbelt has no
-counterpart for; the rule a command meets is the proxy's on both. It is also the base the per-project host list of
-decision 11 needs. A program that ignores the proxy has no network, on either platform. Until the proxy exists, a Mac
-command has no network, which is a gap against Windows to close in v0.21.0, not the Mac's design.
+`egress.default: deny` and `runtimeConfig.networkProxy` naming a loopback port, the kernel lets the run reach that port
+and nothing else. So "public addresses only" (4.5) cannot come from Seatbelt, and **a Mac command's network goes through a
+proxy of Mila's own** (decision 14), `Networking.PublicProxy`: one for each run given the network, in Mila's process, on
+127.0.0.1 at a port the system picks, gone with the run.
+
+- It serves `CONNECT` and plain HTTP requests in the absolute form. It resolves each name itself, checks every address by
+  `PublicAddress`, the grant's own table, and connects to an address it has checked, never to the name again. A host with no
+  public address is answered 403 and named in the result (`ProgramResult::refused_hosts`), which the model reads. It reads
+  nothing inside a tunnel.
+- A plain HTTP request is sent on with `Connection: close`, so a second request on the connection, for another host,
+  cannot follow the first unchecked.
+- MXC writes the proxy variables (`HTTP_PROXY` and the rest), and a program that ignores them has no network.
+- Measured (`MxcConformance.md` 7.3): `git clone`, `npm install`, `curl` and CMake's downloads reach the network; a direct
+  connection, another loopback port and a name leading to this Mac are refused.
+- **Certificates.** The container does not reach the trust service, and Apple's static certificate file lacks some roots the
+  Mac trusts, so `curl` and CMake refused some sites. `Assistant.ProgramSetup` writes the system's root certificates in the
+  run's home and names the file in `SSL_CERT_FILE`, `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO`. A certificate that is not
+  trusted is still refused. Roots a person or their employer added are not in it, and Python's own downloader still refuses.
+
+**Windows keeps 4.5 as it is, with no proxy in front** (Todd, 2026-12-02: "windows already has commands!", replacing the
+Windows half of decision 14). Both platforms give a command the same network, public addresses only and only when asked, by
+different mechanisms. MXC's documentation for v1.1.0 (`docs/networking.md`, read 2026-12-02, not measured) has a proxy with
+no package identity, which Mila's would be, need `ingress.default: allow` and `hostLoopback: allow`, and calls it "intended
+primarily for development and debugging".
 
 ### 11.5 The environment, the shell and the program folders
 
-- Seatbelt starts from an empty environment. Mila writes it as 4.7 does: `PATH` of `/usr/bin:/bin:/usr/sbin:/sbin`
-  and the program folders; `HOME` as `Home` in the run's home (4.7); a temporary folder in the run's home or MXC's
-  own, to be measured as `TEMP` was on Windows (`MxcConformance.md` 7.1).
-- The shell is `/bin/zsh`, present on every supported macOS, given the command as a script the tool writes to
-  `command.sh` in the run's home, as PowerShell is given `command.ps1`.
-- **Linux** (bubblewrap, decision 16) gives a run the same home, outside the person's folders.
-- `Assistant.ProgramSetup` gains macOS's candidate: Git, CMake, Ninja, Node and .NET where the person's `PATH` finds
-  them (Homebrew's prefix included), and Xcode's tools through MXC's developer-directory grant.
+- Seatbelt starts from an empty environment. Mila writes `PATH` (the program folders, then
+  `/usr/bin:/bin:/usr/sbin:/sbin`, the person's own tools before the system's as their `PATH` has them); `HOME` as `Home`
+  in the run's home; `TMPDIR`, a folder of the run's own under `Temporary` there, removed after it; `LANG` and `SHELL`.
+- The shell is `/bin/zsh -f`, present on every supported macOS, given the command as a script the tool writes to
+  `command.sh` in the run's home (`Assistant.CommandShell`, one candidate file per platform). The script's first line
+  sets `err_exit` and `pipe_fail`, so a step that fails ends the command with its exit code and a line on standard error
+  naming it, as section 5 has PowerShell do, a build piped to `tail` included; a failure the command handles does not; and
+  `no_nomatch`, so a pattern that matches nothing stays as written.
+- `Assistant.ProgramSetup` has a macOS file: Git, CMake, Ninja, Node and .NET on the `PATH` or in Homebrew's folders, which
+  an application opened from the Finder is not given; with one of Homebrew's, the whole prefix its links lead into; and the
+  application, or the Command Line Tools folder, `xcode-select -p` lies in, since MXC grants the developer directory only
+  where `/var/db/xcode_select_link` exists. Tools in a person's own folders (nvm, pyenv) are not looked for.
+- The prompt has a passage per shell (`run_powershell`, `run_zsh`), one kept, and the tool's description names the shell.
+- **Linux** (bubblewrap, decision 16) gives a run the same home, outside the person's folders; its shell is decided with
+  its container.
 
 ### 11.6 What has no counterpart
 
-The registry gap (4.9) has none on macOS; whether the person's defaults under `~/Library/Preferences` are refused is
-one of phase 5's checks. MXC sends no telemetry on macOS (4.10).
+The registry gap (4.9) has none on macOS: the person's defaults are refused, and the login keychain lists nothing
+(measured). MXC sends no telemetry on macOS (4.10).

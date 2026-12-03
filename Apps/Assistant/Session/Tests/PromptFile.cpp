@@ -152,6 +152,10 @@ namespace Mila::Tests::Apps::Assistant
         // The first commit is offered with the plan, for the person to decide on (Todd, 2026-11-27).
         EXPECT_NE( commands_coming.find( "and last, the first commit" ), std::string::npos );
         EXPECT_NE( commands_coming.find( "git init" ), std::string::npos );
+
+        // With no git identity on the Mac, the model committed as todd@example.com (Todd, 2026-12-02).
+        EXPECT_NE( commands_coming.find( "never make up either" ), std::string::npos );
+        EXPECT_NE( commands_coming.find( "asking the user which name and email" ), std::string::npos );
         EXPECT_EQ( commands_coming.find( "turning on Commands in Settings" ), std::string::npos );
 
         before_folder.erase( "commands_on" );
@@ -173,10 +177,20 @@ namespace Mila::Tests::Apps::Assistant
 
         // With a folder and commands on, the command's passage and not the promise of one.
         std::set<std::string, std::less<>> with_commands = windows;
-        with_commands.insert( { "run_command", "commands_on" } );
+        with_commands.insert( { "run_command", "run_powershell", "commands_on" } );
         const std::string commands_here = prompt.systemPromptFor( with_commands );
 
         EXPECT_NE( commands_here.find( "no && or ||" ), std::string::npos );
+        EXPECT_EQ( commands_here.find( "runs zsh" ), std::string::npos );
+
+        // A Mac's passage in place of Windows', never both.
+        with_commands.erase( "run_powershell" );
+        with_commands.insert( "run_zsh" );
+        const std::string commands_on_mac = prompt.systemPromptFor( with_commands );
+
+        EXPECT_NE( commands_on_mac.find( "runs zsh" ), std::string::npos );
+        EXPECT_NE( commands_on_mac.find( "Read each command's exit code" ), std::string::npos );
+        EXPECT_EQ( commands_on_mac.find( "PowerShell" ), std::string::npos );
         EXPECT_NE( commands_here.find( "A program that fails stops the command there" ), std::string::npos );
 
         // New software is planned with its developers' own build system and source control (Todd, 2026-11-27).
