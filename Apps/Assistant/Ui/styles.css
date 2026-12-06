@@ -153,7 +153,7 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
 
 .menu-bar { display: flex; align-items: center; height: 100%; app-region: no-drag; }
 
-.title-bar-name { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
+.title-bar-name { flex: 1; min-width: 0; overflow: hidden; color: var(--fg); text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 
 .title-menu-head {
   height: 28px;
@@ -834,8 +834,12 @@ body.resizing-split { cursor: row-resize; user-select: none; }
   border: 1px solid var(--rule);
   border-radius: 12px;
   background: var(--surface);
-  overflow: hidden;
 }
+
+/* The list's corners are its first and last rows', not a clip: a row's menu opens past the list's edge. */
+.rows > :first-child, .rows > :first-child > .row { border-top-left-radius: 11px; border-top-right-radius: 11px; }
+
+.rows > :last-child, .rows > :last-child > .row { border-bottom-left-radius: 11px; border-bottom-right-radius: 11px; }
 
 .chat-rows { margin-top: 14px; }
 
@@ -1367,6 +1371,8 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 }
 
 .tool-question { margin-right: 4px; font-size: 13px; }
+
+.project-proposal { display: flex; flex-direction: column; gap: 3px; width: 100%; margin-bottom: 6px; font-size: 13px; overflow-wrap: anywhere; }
 
 .tool-reaches {
   display: grid;

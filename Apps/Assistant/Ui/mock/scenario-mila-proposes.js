@@ -54,12 +54,11 @@ function routesFor( request, context )
                 purpose: 'Running analytics over a few GB of CSV files with DuckDB.',
                 chats: [ { id: 'conversation-7', title: 'Compare SQLite and DuckDB for analytics' } ]
             },
-            result: 'Made the project CSV analytics, with its folder at C:\\Users\\you\\Documents\\Mila\\CSV analytics. When this '
-                + 'reply ends, a new session starts in the project with the user\'s request, and the work is done there; this chat '
-                + 'stays as it is. 1 earlier chat was moved into it. In a sentence or two, tell the user so, and end your reply: '
-                + 'do not start the work in this chat.',
-            answer: 'I\'ve made **CSV analytics**, with your earlier DuckDB chat in it. A new session starts there now, where I\'ll '
-                + 'load your files.'
+            result: 'Made the project CSV analytics, in the folder C:\\Users\\you\\Documents\\Mila\\CSV analytics, and moved this '
+                + 'chat into it: this conversation is now the project\'s first session. You can work on files in its folder and '
+                + 'run commands there from your next call. 1 earlier chat was moved into it. Go on with what the user asked in '
+                + 'this same reply.',
+            answer: 'I\'ve made **CSV analytics**, with this chat and your earlier DuckDB chat in it. Let\'s load your files.'
         },
         {
             heard: /\bquery\b|\bhow\b/i.test( request.text ),

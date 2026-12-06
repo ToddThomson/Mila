@@ -10,6 +10,18 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## After a project is made mid-reply, Gemma 4 26B can think in circles over the project's rules until stopped
+
+`Apps/Assistant/Prompts/general.json` (the project passages a chat gains when it moves into a project mid-turn) and `Lib/Src/Agents` (the repetition guard, which did not end it) @ 0.21.0-dev+180 plus the project-card change
+
+Found 2026-12-06 in replay `g7-learn-10` (`D:\Claude\greet`, the 5060 Ti): the frogs request, the card allowed at 39 s, then round 2 thought 159,711 characters (2,518 lines, 649 distinct) going through the prompt's rules one by one ("One more thing: ... (Not applicable). Ready.") and whether to call `note_understanding`, until the script's turn limit cancelled it at 388 s. Its lines vary, so the line-repetition guard did not fire. Once in 15 runs of that batch; none of the 28 runs before it took over 62 s. Not known: whether the prompt changing under the turn (the chat's move adds the project passages from the next round) sets it off.
+
+## While a reply waits on a card, opening another chat shows the waiting chat under the other's name
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (the reader queues every request but `turn.send` for the worker) and `Apps/Assistant/Ui/app.js` (`openConversation` moves to the chat pane before the answer) @ 0.21.0-dev+180
+
+Found 2026-12-06 in Todd's walk: Greetings ended, he asked "I'd like to learn about frogs", Mila called `make_project`, and with its card waiting he clicked Greetings in the Navigator, which showed the frogs chat ("the Greetings chat now is gone"). Greetings is intact on disk. From the code, not reproduced: `conversation.open` is queued behind the turn, whose worker is blocked on the card, so the session sends nothing until the card is answered, while the page has already gone to the chat pane, which still holds the frogs transcript. Anything else asked while a card waits (a project, settings that the worker answers) waits the same way.
+
 ## A plan allowed "in this conversation" lets every later plan in the chat replace it unseen, and the model is told the person approved it
 
 `Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (the approval's `every_time` list, which `propose_plan` is not on) and `Lib/Src/Agents/Tools/ToolGate.ixx` (an allowance kept by tool name) @ 0.21.0-dev+179

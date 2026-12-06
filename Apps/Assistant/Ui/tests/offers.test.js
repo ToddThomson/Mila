@@ -172,7 +172,7 @@ function scenario19AsksInWordsAndTheYesHasMilaMakeTheProject()
     assert.equal( answered.some( ( event ) => event.type === 'turn.answered' ), false, 'the app adds no line of its own' );
     assert.equal( recorded.offer.state, 'accepted' );
     assert.match( answered.find( ( event ) => event.type === 'turn.tool_result' ).result,
-        /a new session starts in the project with the user's request, and the work is done there; this chat stays as it is/ );
+        /moved this chat into it: this conversation is now the project's first session/ );
     assert.ok( answered.some( ( event ) => event.type === 'turn.text' && event.channel === 'answer' ), 'Mila says what happens next' );
 
     const project = latest( 'projects.list' ).items.find( ( candidate ) => candidate.name === 'CSV analytics' );
@@ -180,11 +180,12 @@ function scenario19AsksInWordsAndTheYesHasMilaMakeTheProject()
     assert.equal( project.undo, true );
     assert.equal( recorded.offer.project, project.id );
 
-    // The chat that asked stays where it is, and the earlier one it named is gathered (AssistantProjects.md 7.4).
+    // The chat that asked moves in, and the earlier one it named is gathered (AssistantProjects.md 7.4, Todd, 2026-12-06).
     const asking = answered.find( ( event ) => event.type === 'turn.begin' ).conversation_id;
     const chats = latest( 'conversations.list' ).items;
 
-    assert.equal( chats.find( ( item ) => item.id === asking ).project, null );
+    assert.equal( chats.find( ( item ) => item.id === asking ).project, project.id );
+    assert.equal( recorded.offer.moved, true );
     assert.equal( chats.find( ( item ) => item.id === 'conversation-7' ).project, project.id );
     assert.equal( chats.find( ( item ) => item.id === asking ).offers[ 0 ].state, 'accepted' );
     assert.equal( latest( 'activity.list' ).items.some( ( event ) => event.kind === 'suggestion.made' ), false );

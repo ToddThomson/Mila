@@ -77,6 +77,19 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( projectNameFor( "Garden", parent_ / "Garden plans" ), "Garden" ) << "only a number is the folder's";
     }
 
+    // make_project's card shows where the project would be made before it is (AssistantProjects.md 7.4, 10.1).
+    TEST_F( ProjectsFolderTest, TheFolderAProjectWouldGetIsTheOneItGetsAndNothingIsMadeToSayIt )
+    {
+        std::filesystem::create_directories( parent_ / "Frogs" );
+
+        const std::filesystem::path shown = projectFolderFor( parent_, "Frogs" );
+
+        EXPECT_EQ( shown, parent_ / "Frogs 2" );
+        EXPECT_FALSE( std::filesystem::exists( shown ) );
+        EXPECT_EQ( makeProjectFolder( parent_, "Frogs" ), shown );
+        EXPECT_EQ( projectFolderFor( parent_, "Plans: Q1?" ), parent_ / "Plans  Q1" );
+    }
+
     TEST( ProjectsFolderPlaceTest, NewProjectsAreProposedInMilaUnderTheDocumentsFolder )
     {
         const std::filesystem::path place = proposedProjectsFolder();

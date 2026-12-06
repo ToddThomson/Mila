@@ -158,6 +158,18 @@ namespace Mila::Assistant
 #endif
     }
 
+    namespace ProjectsFolderDetail
+    {
+        constexpr int kMostTried = 1000;
+
+        std::filesystem::path candidate( const std::filesystem::path& parent, const std::string& base, int number )
+        {
+            const std::string named = number == 1 ? base : std::format( "{} {}", base, number );
+
+            return parent / std::filesystem::path( std::u8string( named.begin(), named.end() ) );
+        }
+    }
+
     /**
      * @brief Makes a new, empty folder for a project in `parent`, named for it: `<name>`, else `<name> 2`, `<name> 3`
      *        and on, so a folder already there is never taken over.
@@ -166,24 +178,47 @@ namespace Mila::Assistant
      */
     export std::filesystem::path makeProjectFolder( const std::filesystem::path& parent, std::string_view name )
     {
-        const std::string base = ProjectsFolderDetail::folderName( name );
-        std::filesystem::create_directories( parent );
+        using namespace ProjectsFolderDetail;
 
-        constexpr int kMostTried = 1000;
+        const std::string base = folderName( name );
+        std::filesystem::create_directories( parent );
 
         for ( int number = 1; number <= kMostTried; ++number )
         {
-            const std::string named = number == 1 ? base : std::format( "{} {}", base, number );
-            const std::filesystem::path candidate = parent / std::filesystem::path( std::u8string( named.begin(), named.end() ) );
+            const std::filesystem::path made = candidate( parent, base, number );
 
             // create_directory reports whether it made the folder, so two at once never share one.
-            if ( std::filesystem::create_directory( candidate ) )
+            if ( std::filesystem::create_directory( made ) )
             {
-                return candidate;
+                return made;
             }
         }
 
         throw std::runtime_error( std::format( "{} folders named for the project are already in its place", kMostTried ) );
+    }
+
+    /**
+     * @brief The folder makeProjectFolder would make for `name` in `parent` as things stand, for the person to see before
+     *        it is made; nothing is made. A folder made meanwhile may move the one made to the next number.
+     */
+    export std::filesystem::path projectFolderFor( const std::filesystem::path& parent, std::string_view name )
+    {
+        using namespace ProjectsFolderDetail;
+
+        const std::string base = folderName( name );
+
+        for ( int number = 1; number <= kMostTried; ++number )
+        {
+            const std::filesystem::path next = candidate( parent, base, number );
+            std::error_code unreadable;
+
+            if ( !std::filesystem::exists( next, unreadable ) )
+            {
+                return next;
+            }
+        }
+
+        return candidate( parent, base, kMostTried + 1 );
     }
 
     /**

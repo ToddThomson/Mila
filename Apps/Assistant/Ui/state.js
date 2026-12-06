@@ -119,11 +119,6 @@ export function reduce( state, message )
         case 'turn.begin':
             return reduceTurnBegin( state, message );
 
-        // A project made in a reply begins its first session with the person's request, which opens here as its first
-        // message before the reply to it begins (AssistantProjects.md 7.4).
-        case 'conversation.started':
-            return reduceConversationStarted( state, message );
-
         // The interview's chat is open: the setup ends and the workspace opens on it (AssistantOnboarding.md 4.4).
         case 'interview':
             return { ...state, place: 'chat', barOwned: false, risen: false, setupStep: 'done' };
@@ -728,7 +723,8 @@ function reduceToolApproval( turn, message )
     const change = { choices: message.choices, reaches: message.reaches ?? null, changesFolder: message.changes_folder ?? null,
         hasRead: message.has_read ?? null, notInYourWords: message.not_in_your_words ?? null,
         projectFolders: Array.isArray( message.folders ) ? message.folders : [],
-        places: Array.isArray( message.places ) ? message.places : [] };
+        places: Array.isArray( message.places ) ? message.places : [],
+        proposed: message.project !== null && typeof message.project === 'object' ? message.project : null };
 
     return updateToolBlock( turn, message.call_id, change );
 }
@@ -861,15 +857,6 @@ function reduceTurnEnd( turn, message )
     const stored = Number.isInteger( message.message ) ? message.message : null;
 
     return { ...turn, blocks, streaming: false, finish: message.finish, answer: message.answer, message: stored };
-}
-
-function reduceConversationStarted( state, message )
-{
-    const identifier = 'entry-' + state.nextEntryNumber;
-    const request = { kind: 'user', id: identifier, text: message.text, attachments: [] };
-
-    return { ...state, place: 'chat', conversationId: null, transcript: [ request ], attachments: [],
-        nextEntryNumber: state.nextEntryNumber + 1, barOwned: false, risen: false };
 }
 
 function reduceConversationLoaded( state, message )
@@ -1824,7 +1811,8 @@ export function reachOverview( state )
 
     for ( const project of state.projects )
     {
-        if ( project.root !== null && typeof project.root === 'object' )
+        // A project of sessions alone has its folder, but Mila does not reach it until a session asks (10.1).
+        if ( project.root !== null && typeof project.root === 'object' && project.root.files !== false )
             projectFolders.push( { project, path: project.root.path, changes: project.root.access === 'read_write' } );
     }
 

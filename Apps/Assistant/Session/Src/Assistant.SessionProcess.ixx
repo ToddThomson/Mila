@@ -405,8 +405,8 @@ namespace Mila::Assistant
          *        named for the project and held at Read and change (AssistantProjects.md 2.1).
          * @param access The access a given root is held at: Read and change for one the person chose, a chat's own for
          *        the folder of the chat it is made from.
-         * @param with_folder False for a project of sessions alone, with no root until a session asks for one
-         *        (AssistantProjects.md 7.4); a root given is kept either way.
+         * @param with_folder False for a project of sessions alone: its folder is made, but its sessions do not work in
+         *        it until one asks for a folder (AssistantProjects.md 10.1); a root given is kept either way.
          * @return Its id.
          * @throws std::runtime_error when its folder cannot be made, or the one given is not a folder.
          */
@@ -416,8 +416,8 @@ namespace Mila::Assistant
 
         // ---- Projects Mila makes and moves (AssistantInterface.md 5.3, 5.4 and 6) -------------
 
-        /// make_project's work: the project made and its chats moved in, the record kept on its call and shown, and what
-        /// the model is told. In a chat that has read from outside the person was asked first, by the gate.
+        /// make_project's work, once the person allowed it on the call's card: the project made in its folder, this chat
+        /// and the earlier chats named moved in, the record kept on its call and shown, and what the model is told.
         std::string makeSuggestedProject( const std::string& arguments );
 
         /// name_chat's work: the chat named once, the list told, and the tool taken away at the turn's end (4.7).
@@ -484,10 +484,14 @@ namespace Mila::Assistant
          * @brief The folder every chat in this project holds: the project's root, at the project's access
          *        (AssistantProjects.md 2.1).
          *
-         * @return The folder in UTF-8 and its access, or nothing for a project stored before it had a root, whose
-         *         chats ask for one with request_folder.
+         * @return The folder in UTF-8 and its access, or nothing for a project stored before it had a root, or one of
+         *         sessions alone whose folder its sessions do not work in yet (10.1): their sessions ask with
+         *         request_folder.
          */
         static std::optional<std::pair<std::string, Mila::Agents::FolderAccess>> startingFolder( const nlohmann::json& project );
+
+        /// The project's folder whether or not its sessions work in it, in UTF-8; empty for a project stored without one.
+        static std::string madeOrHeldFolder( const nlohmann::json& project );
 
         /// The access the project holds a folder at, or nothing when the folder is not the project's root.
         static std::optional<Mila::Agents::FolderAccess> projectAccess( const nlohmann::json& project, std::string_view folder );
@@ -1070,16 +1074,6 @@ namespace Mila::Assistant
         // Set by the call that ended the setup: the reply that follows is the interview's last, and the chat goes on
         // under the general prompt once the turn is over (round 13).
         bool setup_ended_in_turn_{ false };
-
-        /// What the person wrote for the turn under way, which a project made in it carries to its first session.
-        std::string turn_request_;
-
-        /**
-         * @brief A project made in this turn and the request its first session starts with, once this turn's reply has
-         *        ended: work that needs a place of its own is done in a project, and the chat it was asked in stays as it
-         *        is (AssistantProjects.md 7.4, Todd, 2026-12-06).
-         */
-        std::optional<std::pair<std::string, std::string>> session_to_start_;
 
         /// The model the setup installs, the suggestion from the model hub's list; null until it is listed, or when none
         /// runs here.

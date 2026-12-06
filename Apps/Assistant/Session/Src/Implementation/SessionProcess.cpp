@@ -846,9 +846,6 @@ namespace Mila::Assistant
     void SessionProcess::respond( const nlohmann::json& request )
     {
         const std::string text = request.value( "text", std::string{} );
-        turn_request_ = text;
-        session_to_start_.reset();
-
         if ( !licenseAccepted() )
         {
             busy_ = false;
@@ -985,7 +982,6 @@ namespace Mila::Assistant
                 { "answer", turn_.answer } } );
             sendError( "Another application is using the GPU's memory, so Mila could not answer. Your message "
                 "was not added to the conversation; send it again once that application is done.", "turn" );
-            session_to_start_.reset();
 
             work_ = Work::None;
             offerToolsAtTurnEnd();
@@ -1032,17 +1028,6 @@ namespace Mila::Assistant
 
         sendState();
         sendConversations();
-
-        // The project made in this reply begins its first session with the person's request, as the reply said it
-        // would; a reply the person stopped starts none, and the project waits in the workspace.
-        if ( std::optional<std::pair<std::string, std::string>> starting = std::exchange( session_to_start_, std::nullopt );
-            starting.has_value() && !stop.stop_requested() && projectOf( starting->first ).has_value() )
-        {
-            newConversation( { { "project", starting->first } } );
-            send( "conversation.started", { { "project", starting->first }, { "text", starting->second } } );
-            busy_ = true;
-            respond( { { "text", starting->second } } );
-        }
     }
 
     void SessionProcess::onAgentEvent( const AgentEvent& event, RoundTimer& timer, const std::stop_token& stop )
@@ -1271,6 +1256,14 @@ namespace Mila::Assistant
             return ToolAnswer::Once;
         }
 
+        // A project proposed with no words to the person is not put to them: the call runs to its refusal, which tells
+        // Mila to say why first (AssistantProjects.md 7.4, Todd, 2026-12-06: "build the gate for make_project without
+        // words"). The round's answer is in turn_ before its calls are asked about.
+        if ( question.name == kMakeProjectName && projectUnexplained( turn_.answer ).has_value() )
+        {
+            return ToolAnswer::Once;
+        }
+
         // A note runs in every chat, waiting for the person when this one has read from outside; reading the project's
         // note changes nothing (5.6).
         if ( question.name == kNoteUnderstandingName || question.name == kReadProjectNotesName )
@@ -1328,10 +1321,42 @@ namespace Mila::Assistant
             { "has_read", hasRead( question ) },
             { "not_in_your_words", notInPersonsWords( question ) } };
 
-        // A chat in a project holds its root already and is never asked; the field stays for the page.
+        // A session in a project of sessions alone is offered the project's own folder first (10.1); a chat in a project
+        // that works in its folder holds it already and is never asked.
         if ( folder_asked )
         {
-            approval[ "folders" ] = nlohmann::json::array();
+            nlohmann::json offered = nlohmann::json::array();
+            const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
+
+            if ( const std::string own = project.has_value() ? madeOrHeldFolder( *project ) : std::string{}; !own.empty() )
+            {
+                offered.push_back( { { "path", own }, { "access", "read_write" } } );
+            }
+
+            approval[ "folders" ] = std::move( offered );
+        }
+
+        // The project the call would make, where its folder would be, and that this chat moves into it, in place of the
+        // call's arguments (AssistantProjects.md 7.4).
+        if ( question.name == kMakeProjectName )
+        {
+            nlohmann::json proposed = projectProposal( question.arguments, {} );
+            const std::string name = proposed.value( "name", std::string{} );
+
+            try
+            {
+                const std::filesystem::path folder = projectFolderFor( proposedProjectsFolder(), name );
+
+                // Named as it will be made: with its folder's number when the name's folder is taken (projectNameFor).
+                proposed[ "folder" ] = utf8Of( folder );
+                proposed[ "name" ] = projectNameFor( name, folder );
+            }
+            catch ( const std::exception& )
+            {
+                // No documents folder: the call says so when it runs, and the card shows no folder.
+            }
+
+            approval[ "project" ] = std::move( proposed );
         }
 
         if ( !places.empty() )
@@ -4658,17 +4683,20 @@ namespace Mila::Assistant
         nlohmann::json held;
         std::string named = name;
 
-        if ( root.empty() && !with_folder )
+        if ( root.empty() )
         {
-            // Sessions alone, until one asks for a folder (AssistantProjects.md 7.4).
-            held = nullptr;
-        }
-        else if ( root.empty() )
-        {
+            // Every project has its folder, named for it in the Workspace, since its memory is to live there; a project
+            // of sessions alone keeps it from its sessions' file and command tools until one asks for a folder
+            // (AssistantProjects.md 10.1, Todd, 2026-12-06: "make sure that projects are made in Documents/Mila").
             const std::filesystem::path folder = makeProjectFolder( proposedProjectsFolder(), name );
 
             named = projectNameFor( name, folder );
             held = { { "path", utf8Of( folder ) }, { "access", "read_write" }, { "made", true } };
+
+            if ( !with_folder )
+            {
+                held[ "files" ] = false;
+            }
         }
         else
         {
@@ -5038,7 +5066,26 @@ namespace Mila::Assistant
 
         const std::string_view named = access == Mila::Agents::FolderAccess::ReadWrite ? "read_write" : "read";
 
+        // A project of sessions alone already has the folder Mila made for it (10.1): its sessions now work in it, or in
+        // the one the person chose instead, the made folder going while nothing is in it.
+        const nlohmann::json was = project->value( "root", nlohmann::json( nullptr ) );
+        const std::string made = was.is_object() && was.value( "made", false ) ? madeOrHeldFolder( *project ) : std::string{};
+
         ( *project )[ "root" ] = { { "path", folder }, { "access", named } };
+
+        if ( !made.empty() && made == folder )
+        {
+            ( *project )[ "root" ][ "made" ] = true;
+        }
+        else if ( !made.empty() )
+        {
+            std::error_code failed;
+
+            if ( std::filesystem::is_empty( pathFromUtf8( made ), failed ) )
+            {
+                std::filesystem::remove( pathFromUtf8( made ), failed );
+            }
+        }
 
         if ( !making )
         {
@@ -5107,6 +5154,12 @@ namespace Mila::Assistant
 
     std::string SessionProcess::makeSuggestedProject( const std::string& arguments )
     {
+        // Run unasked because nothing was said to the person: nothing is made (askAboutCall).
+        if ( const std::optional<std::string> unexplained = projectUnexplained( turn_.answer ) )
+        {
+            return *unexplained;
+        }
+
         const bool names_allowed = session().exposure().empty();
         const std::vector<nlohmann::json> projects = projects_.list();
         const nlohmann::json checked = projectToMake( arguments, store_.list(), projects, conversation_id_, names_allowed );
@@ -5119,9 +5172,10 @@ namespace Mila::Assistant
         nlohmann::json offer = checked[ "offer" ];
         const std::string name = offer.value( "name", std::string{} );
 
-        // Mila makes a folder named for the project when its work needs one, which the person can change while it is
-        // empty (AssistantProjects.md 2.1); a project of sessions alone has none until a session asks (7.4). A call
-        // that does not say is taken to need one, as software, the work that most often makes a project, does.
+        // Mila makes the project's folder named for it in the Workspace, which the person can change while it is empty
+        // (AssistantProjects.md 2.1, 10.1); a project of sessions alone has it too, its sessions working in it once one
+        // asks (7.4). A call that does not say is taken to work in it, as software, the work that most often makes a
+        // project, does.
         const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
         const nlohmann::json wants = parsed.is_object() ? parsed.value( "folder", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
         const bool with_folder = !wants.is_boolean() || wants.get<bool>();
@@ -5139,8 +5193,9 @@ namespace Mila::Assistant
             return std::format( "The project was not made: {}. Tell the user, in a sentence.", failed.what() );
         }
 
-        // The chat it was asked in stays as it is, and the work begins in the project's own first session once this reply
-        // ends (AssistantProjects.md 7.4, Todd, 2026-12-06); earlier chats the model named are gathered into it.
+        // The chat it was asked in moves into the project, as its first session, and the work goes on in it (Todd,
+        // 2026-12-06: "If a project is granted than the chat moves into project"); earlier chats the model named are
+        // gathered into it too.
         nlohmann::json others = nlohmann::json::array();
 
         for ( const nlohmann::json& chat : offer.value( "chats", nlohmann::json::array() ) )
@@ -5152,21 +5207,25 @@ namespace Mila::Assistant
             }
         }
 
-        // What the offer's record says it gathered, which this chat is not.
+        // What the offer's record says it gathered from earlier chats; this one is named apart.
         const std::size_t gathered = others.size();
         offer[ "chats" ] = std::move( others );
+        offer[ "moved" ] = true;
 
-        session_to_start_ = std::pair{ made, turn_request_ };
+        // The stored chat holds this turn's message already, so it is moved now; the rest of the turn is stored in the
+        // project when it ends.
+        moveOne( conversation_id_, made, { { "suggested", "project" }, { "who", "mila" } } );
 
         const std::optional<nlohmann::json> project = projectOf( made );
         const auto root = project.has_value() ? startingFolder( *project ) : std::nullopt;
+        const std::string folder = project.has_value() ? madeOrHeldFolder( *project ) : std::string{};
 
         // The name it was made with: its folder's number joins it when the name was taken (projectNameFor).
         const std::string made_name = project.has_value() ? project->value( "name", name ) : name;
 
-        if ( root.has_value() )
+        if ( !folder.empty() )
         {
-            offer[ "root" ] = root->first;
+            offer[ "root" ] = folder;
         }
 
         offer[ "name" ] = made_name;
@@ -5175,9 +5234,10 @@ namespace Mila::Assistant
         offer[ "decided" ] = timestamp();
         keepOffer( std::move( offer ) );
 
-        std::string result = std::format( "Made the project {}{}. When this reply ends, a new session starts in the project "
-            "with the user's request, and the work is done there; this chat stays as it is.", made_name,
-            root.has_value() ? std::format( ", with its folder at {}", root->first ) : std::string( ", with no folder" ) );
+        std::string result = std::format( "Made the project {}, in the folder {}, and moved this chat into it: this "
+            "conversation is now the project's first session.{}", made_name, folder,
+            root.has_value() ? std::string( " You can work on files in its folder and run commands there from your next call." )
+                : std::string() );
 
         if ( gathered > 0 )
         {
@@ -5189,7 +5249,7 @@ namespace Mila::Assistant
             result += std::format( " Not gathered: {}.", left );
         }
 
-        return result + " In a sentence or two, tell the user so, and end your reply: do not start the work in this chat.";
+        return result + " Go on with what the user asked in this same reply.";
     }
 
     std::string SessionProcess::moveToProject( const std::string& arguments )
@@ -5321,12 +5381,13 @@ namespace Mila::Assistant
 
         // The folder Mila made for it goes too while nothing is in it; one with files, or the person's own, stays, and
         // a chat holding it keeps it as its own (AssistantProjects.md 2.1).
-        if ( const auto root = startingFolder( *project ); root.has_value() && project->value( "root", nlohmann::json::object() ).value( "made", false ) )
+        if ( const std::string root = madeOrHeldFolder( *project );
+            !root.empty() && project->value( "root", nlohmann::json::object() ).value( "made", false ) )
         {
             std::error_code failed;
 
-            if ( std::filesystem::is_empty( pathFromUtf8( root->first ), failed ) && std::filesystem::remove( pathFromUtf8( root->first ), failed )
-                && conversation_folder_ == root->first )
+            if ( std::filesystem::is_empty( pathFromUtf8( root ), failed ) && std::filesystem::remove( pathFromUtf8( root ), failed )
+                && conversation_folder_ == root )
             {
                 conversation_folder_.reset();
                 conversation_folder_access_ = Mila::Agents::FolderAccess::Read;
@@ -5370,12 +5431,32 @@ namespace Mila::Assistant
     {
         const nlohmann::json root = project.value( "root", nlohmann::json( nullptr ) );
 
-        if ( !root.is_object() || !root.contains( "path" ) || !root[ "path" ].is_string() || root[ "path" ].get<std::string>().empty() )
+        // A project of sessions alone has its folder, but its sessions do not work in it until one asks (10.1).
+        if ( !root.is_object() || !root.value( "files", true ) )
         {
             return std::nullopt;
         }
 
-        return std::pair{ root[ "path" ].get<std::string>(), folderAccessOf( root ) };
+        const std::string path = madeOrHeldFolder( project );
+
+        if ( path.empty() )
+        {
+            return std::nullopt;
+        }
+
+        return std::pair{ path, folderAccessOf( root ) };
+    }
+
+    std::string SessionProcess::madeOrHeldFolder( const nlohmann::json& project )
+    {
+        const nlohmann::json root = project.value( "root", nlohmann::json( nullptr ) );
+
+        if ( !root.is_object() || !root.contains( "path" ) || !root[ "path" ].is_string() )
+        {
+            return {};
+        }
+
+        return root[ "path" ].get<std::string>();
     }
 
     std::optional<Mila::Agents::FolderAccess> SessionProcess::projectAccess( const nlohmann::json& project, std::string_view folder )

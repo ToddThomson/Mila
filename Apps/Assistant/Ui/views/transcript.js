@@ -651,13 +651,14 @@ function toolResultText( block )
 
 /**
  * A call waiting for the person is shown open, whatever its toggle says: its arguments are what is
- * being approved.
+ * being approved. A project proposed is shown as the project instead, so its arguments stay folded.
  */
 function updateTool( built, block, expanded )
 {
     const waiting = block.choices !== null;
     const declined = block.decision === 'deny';
-    const open = expanded || waiting;
+    const shownAsProject = block.name === 'make_project' && Boolean( block.proposed );
+    const open = expanded || ( waiting && !shownAsProject );
 
     built.element.classList.toggle( 'open', open );
     built.element.classList.toggle( 'waiting', waiting );
@@ -786,8 +787,11 @@ function updateOffer( built, block )
     if ( typeof offer.purpose === 'string' && offer.purpose.length > 0 )
         built.offer.append( element( 'div', 'offer-text', offer.purpose ) );
 
-    // Only earlier chats are gathered: the chat that made the project stays where it is (AssistantProjects.md 7.4). An
-    // older offer, which gathered it too, names it by its title.
+    // The chat that made the project moved into it (Todd, 2026-12-06); earlier chats it gathered are named. An offer made
+    // between the morning and evening of that day left the chat where it was, and says nothing of it.
+    if ( offer.moved === true )
+        built.offer.append( element( 'div', 'offer-text', 'This chat moved into it.' ) );
+
     const gathered = gatheredLine( offer );
 
     if ( gathered !== null )
@@ -870,6 +874,13 @@ function updateApproval( built, block )
         return;
     }
 
+    if ( block.name === 'make_project' && block.proposed )
+    {
+        projectQuestion( built, block );
+
+        return;
+    }
+
     const words = approvalWords( block );
 
     if ( words.facts.length > 0 )
@@ -902,6 +913,43 @@ function updateApproval( built, block )
         choiceButton.dataset.decision = choice;
         built.approval.append( choiceButton );
     }
+}
+
+/**
+ * Mila proposing a project for what was asked in this chat (AssistantProjects.md 7.4, 10.1): the project as it would be
+ * made and where its folder would be, in place of the call's arguments.
+ */
+function projectQuestion( built, block )
+{
+    const proposed = block.proposed;
+    const details = element( 'div', 'project-proposal' );
+
+    details.append( element( 'div', 'offer-name', proposed.name ) );
+
+    if ( typeof proposed.purpose === 'string' && proposed.purpose.length > 0 )
+        details.append( element( 'div', 'offer-text', proposed.purpose ) );
+
+    if ( typeof proposed.folder === 'string' && proposed.folder.length > 0 )
+    {
+        const where = element( 'div', 'offer-text', 'In ' + proposed.folder );
+
+        where.title = proposed.folder;
+        details.append( where );
+    }
+
+    built.approval.append( details );
+
+    const start = button( 'chip-button', 'Start the project', 'tool-decision' );
+    start.dataset.turn = block.turnId;
+    start.dataset.call = block.callId;
+    start.dataset.decision = 'allow_once';
+
+    const decline = button( 'chip-button quiet', 'Not now', 'tool-decision' );
+    decline.dataset.turn = block.turnId;
+    decline.dataset.call = block.callId;
+    decline.dataset.decision = 'deny';
+
+    built.approval.append( start, decline );
 }
 
 /**

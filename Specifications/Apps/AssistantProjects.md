@@ -439,9 +439,9 @@ it is measured before it is proposed.
 
 **The words (decided, Todd, 2026-12-01: "Let's go with chats and project sessions"):** a conversation in a project is a
 **session**; one in no project stays a **chat**. The difference is real, not a label: a session writes to its project's
-journal (7.3) and a chat does not. Since 2026-12-06 no chat crosses the line: work that needs a project starts the
-project's own first session, and the chat it was asked in stays a chat (7.4); until then a chat that `make_project`
-moved became the project's first session. *Built first, 2026-12-01:* until Mila or the person names it, a session is titled
+journal (7.3) and a chat does not. A chat crosses the line once, when the project it asked for is made: it moves in
+as the project's first session (7.4, Todd, 2026-12-06 evening, after a morning when it stayed a chat and a new session
+started instead). *Built first, 2026-12-01:* until Mila or the person names it, a session is titled
 *New session* (a chat *New chat*), and its head says *Session* with the start of the person's first message beside the
 title as a hint, in their words and never stored as its name (Todd: "the chat title could be more informative"); a name
 from Mila within seconds waits for a second model for background work (`../Direction/MilaVision.md` 9.1). The rest of
@@ -551,11 +551,32 @@ multiple chat sessions in a project is needed (not a plan). A project can be jus
   passages about plans, reach only a project's sessions. What spans sessions is the project's, in its note and later
   its journal, never a chat's plan.
 
-*Built the same day* (`SessionProcess::makeSuggestedProject`, the session's `conversation.started` event and the page's
-reduction of it, `general.json`'s project passage). The words are kept as 7.1 decided: a conversation in a project is a
-**session**, one in none a **chat**, and Mila says so to the person in those words. Not yet: the card's buttons say
-*Allow once* and *Deny*, not the project's own *Start the project* and *Not now*; `move_to_project` still moves the chat
-it is called in.
+*Built the same day* (`SessionProcess::makeSuggestedProject`, `general.json`'s project passage). The words are kept as
+7.1 decided: a conversation in a project is a **session**, one in none a **chat**, and Mila says so to the person in those
+words.
+
+**Changed the same evening** (Todd, after his walk of "I'd like to learn about frogs", where the card came with "no
+conversation about why Mila is proposing a project", and "the card is also wrong"):
+
+- **A yes moves the chat into the project** ("If a project is granted than the chat moves into project"): it becomes the
+  project's first session, and Mila goes on with the request in the same reply. *This replaces the morning's bullet
+  above*, where the chat stayed and a new session started with the request; the `conversation.started` event that
+  carried it is gone.
+- **The card is the project's, not the call's:** the project made for what was asked, with its name as it will be
+  made, its purpose and the folder it would be made in (`Assistant.ProjectsFolder`'s `projectFolderFor` and
+  `projectNameFor`, nothing made to say it), and *Start the project* and *Not now*. The call's arguments stay folded
+  under its line.
+- **Words before the card.** Mila must tell the person the reason before it asks for their grant (Todd, the same
+  evening): the prompt's project passage and `make_project`'s own description both say to write why what they asked
+  for needs a project of its own, before the call and never without those words. The reason is the request's, not the
+  move's (Todd: "It's not really about moving the chat into a project ... It about the creation of the project because
+  of the chat"): neither Mila's words nor the card speak of the chat moving, which follows a yes. **The session holds to
+  it** (Todd, the same evening: "build
+  the gate for make_project without words"): a `make_project` call in a reply that has written the person nothing yet
+  is not put to them; it runs to a refusal that makes nothing and tells Mila to say why first and call again
+  (`Assistant.Offers`' `projectUnexplained`).
+
+`move_to_project` still moves the chat it is called in, which is now what `make_project` does too.
 
 ## 8. The project's timeline
 
@@ -640,7 +661,13 @@ Documents/Mila/                          the Workspace
 
 - **Every project has a folder,** since its memory lives in it. A project of sessions alone -- learning about frogs --
   has a folder that holds only its `.mila`; `make_project`'s `folder` now says whether its sessions are offered the
-  file and command tools, not whether a folder exists (7.4).
+  file and command tools, not whether a folder exists (7.4). *Built 2026-12-06, ahead of the rest of this section*
+  (Todd: "let's make sure that projects are made in Documents/Mila for now ( they should be able to be made anywhere
+  though )"): every project Mila makes gets its folder in the Workspace, and a project of sessions alone keeps it in
+  its root with `files: false`, so its sessions are not offered the file and command tools and a session's
+  `request_folder` offers the project's own folder first (another chosen in the picker takes its place, the made folder
+  going while it is empty). A folder the person chooses for a project, anywhere, is kept as before (2.1). The records
+  stay in `%LOCALAPPDATA%` until the `.mila` folders are built with the seal, as the last bullet says.
 - **A chat moved into a project, or gathered into one, moves its file** from the Workspace's `Chats` to the project's
   `Sessions`; deleting a project's folder deletes its sessions with it, as a container's contents go with it.
 - **Finding the projects.** `projects.json` lists each project's id and folder; a folder moved by the person is found

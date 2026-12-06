@@ -678,9 +678,10 @@ replies, and places it as the conversation shows what it is:
 *Decided 2026-11-28 (Todd), replacing phase 6's offers answered in words; see the revision before section 1.*
 
 *Changed for projects 2026-12-06 (Todd, `AssistantProjects.md` 7.4):* a project is no longer asked about in words.
-Mila says why the work needs one and that a new session will start in it, and calls `make_project` at once; the person
-decides on the call's card, which asks every time, and a no is fine. The rest of this section still holds for a chat
-moved into a project.
+Mila says why the work needs one and that this chat will move into it, and calls `make_project` after those words; the
+person decides on the call's card, which shows the project and its folder and asks every time, and a no is fine. On a
+yes the chat moves in as the project's first session (changed the same evening). The rest of this section still holds
+for a chat moved into a project.
 
 Mila suggests structure as a person would: it asks, in its own words, at the end of its reply, and stops. A project is
 asked about in two or three short sentences: its name in a few words from the person's own words for the work, what a

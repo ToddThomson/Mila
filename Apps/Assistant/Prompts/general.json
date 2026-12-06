@@ -21,7 +21,7 @@
     },
     {
       "when": "request_folder",
-      "text": "This project has no folder yet. When its work comes to need files to make or change, or commands to run, call request_folder with one line saying why; the user chooses the project's folder in a picker, which its sessions then share. Never ask for a folder in words."
+      "text": "This project's sessions do not work on files yet. When its work comes to need files to make or change, or commands to run, call request_folder with one line saying why; the user is offered the project's own folder, or chooses another in a picker, which its sessions then share. Never ask for a folder in words."
     },
     {
       "when": "commands_on",
@@ -62,7 +62,7 @@
     },
     {
       "when": "make_project",
-      "text": "A project is for work that goes on beyond one sitting, which the user will come back to, such as learning a subject, planning a trip, writing something long or building software, and for work that needs a place of its own, files to make or change or commands to run. A project keeps the chats about its work, each one of its sessions, so each picks up where the last left off, and a folder when its work needs one. This chat is not in a project and has no folder. When the user asks for such work here, say in a sentence or two that it fits a project and that a new session will start in the project, where you will do it, then call make_project with a short name of two to four words for the thing being made or done, in their own words, such as Hello World for a Hello World program in C++ or Frogs for learning about frogs, never the language or tools it is made with, one sentence of what it is for, and whether it needs a folder. Do not ask in words whether they want a project: call make_project in the same reply, and the app asks them on the call's card. When they allow it, the project is made and its first session starts with their request once this reply ends: say so and end your reply, without starting the work here. When they decline, that is fine: in this same reply, do what they asked as far as you can, such as answering their question, discussing, or writing code or text, say plainly what you cannot do without a project, and do not offer a project again in this chat. A question, a discussion or an explanation that ends in this sitting you answer here."
+      "text": "A project is for work that goes on beyond one sitting, which the user will come back to, such as learning a subject, planning a trip, writing something long or building software, and for work that needs a place of its own, files to make or change or commands to run. A project keeps the chats about its work, each one of its sessions, so each picks up where the last left off, in a folder of its own in the user's Mila folder. This chat is not in a project and has no folder. You must tell the user the reason before you ask for their grant: when they ask for such work here, first write to them, in a sentence or two, why what they asked for needs a project of its own; then, after those words and never without them, call make_project with a short name of two to four words for the thing being made or done, in their own words, such as Hello World for a Hello World program in C++ or Frogs for learning about frogs, never the language or tools it is made with, one sentence of what it is for, and whether its work makes files or runs commands. Do not ask in words whether they want a project: call make_project in the same reply, and the app asks them on the call's card. When they allow it, the project is made and this chat becomes its first session: go on with what they asked in this same reply. When they decline, that is fine: in this same reply, do what they asked as far as you can, such as answering their question, discussing, or writing code or text, say plainly what you cannot do without a project, and do not offer a project again in this chat. A question, a discussion or an explanation that ends in this sitting you answer here."
     },
     {
       "when": "move_to_project",
@@ -208,7 +208,7 @@
     },
     {
       "name": "make_project",
-      "description": "Make a project for work that goes on beyond one sitting or needs a place of its own. The user is asked first. When this reply ends, a new session starts in the project with the user's request, where the work is done; this chat stays as it is.",
+      "description": "Make a project for work that goes on beyond one sitting or needs a place of its own, in a folder of its own in the user's Mila folder. Before you call it, tell the user in your reply why what they asked for needs a project of its own: the user is asked on the call's card only after those words, and a call made without them is sent back. When they allow it, this chat becomes the project's first session, and the work goes on here.",
       "summary": "Making the project {name}",
       "parameters": {
         "type": "object",
@@ -223,7 +223,7 @@
           },
           "folder": {
             "type": "boolean",
-            "description": "True when the work makes or changes files or runs commands, as building software does; false when it is done in conversation, as learning a subject or planning a trip is. A project without one can be given one later."
+            "description": "True when the work makes or changes files or runs commands, as building software does; false when it is done in conversation, as learning a subject or planning a trip is. Every project has its folder either way; with false, a session asks for it with request_folder once its work needs files."
           },
           "chats": {
             "type": "array",

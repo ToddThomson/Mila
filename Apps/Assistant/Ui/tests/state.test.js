@@ -59,24 +59,22 @@ function bufferedTextOneMessagePerRoundRendersAsStreamedTextDoes()
 
 test( 'buffered text, one message per round, renders as streamed text does', bufferedTextOneMessagePerRoundRendersAsStreamedTextDoes );
 
-// A project made in a reply begins its first session with the person's request (AssistantProjects.md 7.4): the window
-// moves to it, showing the request, and the reply that follows is the session's.
-function aProjectsFirstSessionOpensWithThePersonsRequestAndItsReplyFollows()
+// make_project's card shows the project the session says the call would make, not the call's arguments
+// (AssistantProjects.md 7.4): its name, purpose and folder.
+function aProjectCardHoldsTheProjectTheSessionProposes()
 {
-    const asked = apply( [ begin, text( 'answer', 'This needs a project.', 1 ) ] );
-    const started = reduce( { ...asked, place: 'chat' }, { type: 'conversation.started', project: 'project-1', text: 'Build me a Hello World' } );
+    const proposed = { name: 'Frogs', purpose: 'Learning about frogs.', folder: 'C:\\Users\\p\\Documents\\Mila\\Frogs', files: false };
+    const state = apply( [ begin,
+        { type: 'turn.tool_call', turn_id: 't1', round: 1, call_id: 'call-1', name: 'make_project', summary: 'Making the project Frogs',
+            arguments: '{"name":"Frogs"}' },
+        { type: 'turn.tool_approval', turn_id: 't1', call_id: 'call-1', choices: [ 'allow_once', 'deny' ], project: proposed } ] );
+    const call = state.transcript[ 0 ].blocks.find( ( block ) => block.kind === 'tool' );
 
-    assert.equal( started.place, 'chat' );
-    assert.equal( started.conversationId, null );
-    assert.deepEqual( started.transcript.map( ( entry ) => [ entry.kind, entry.text ] ), [ [ 'user', 'Build me a Hello World' ] ] );
-
-    const replying = reduce( started, { type: 'turn.begin', turn_id: 't2', conversation_id: 'c2' } );
-
-    assert.equal( replying.conversationId, 'c2' );
-    assert.deepEqual( replying.transcript.map( ( entry ) => entry.kind ), [ 'user', 'assistant' ] );
+    assert.deepEqual( call.proposed, proposed );
+    assert.deepEqual( call.choices, [ 'allow_once', 'deny' ] );
 }
 
-test( 'a project\'s first session opens with the person\'s request, and its reply follows', aProjectsFirstSessionOpensWithThePersonsRequestAndItsReplyFollows );
+test( 'a project card holds the project the session proposes', aProjectCardHoldsTheProjectTheSessionProposes );
 
 function aThoughtBreakStartsANewThoughtBlockEvenWithNoToolCallBetween()
 {

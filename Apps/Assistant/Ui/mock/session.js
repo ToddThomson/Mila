@@ -938,7 +938,7 @@ export function createMockSession( options )
             {
                 const made = makeOffered( message.offer, session.conversationId, message.call_id );
 
-                message.offer = { ...message.offer, project: made, root: projects.get( made ).root.path };
+                message.offer = { ...message.offer, project: made, root: projects.get( made ).root.path, moved: true };
             }
 
             const call = reply.toolCalls.find( ( candidate ) => candidate.call_id === message.call_id );
@@ -1089,8 +1089,8 @@ export function createMockSession( options )
         recordEvent( { kind: 'project.made', project: identifier, name: offer.name, suggested: true, conversation: conversationId,
             root: root.path } );
 
-        // As the session's since 2026-12-06: earlier chats are gathered, and the chat that asked stays where it is; the
-        // project's first session starts once the reply ends (AssistantProjects.md 7.4).
+        // As the session's since the evening of 2026-12-06: earlier chats are gathered, and the chat that asked moves in as
+        // the project's first session (AssistantProjects.md 7.4).
         for ( const chat of offer.chats ?? [] )
         {
             const conversation = conversations.get( chat.id );
@@ -1098,6 +1098,9 @@ export function createMockSession( options )
             if ( chat.id !== conversationId && conversation !== undefined && typeof conversation.project !== 'string' )
                 moveOne( chat.id, identifier, { suggested: 'project' } );
         }
+
+        if ( conversations.has( conversationId ) )
+            moveOne( conversationId, identifier, { suggested: 'project', who: 'mila' } );
 
         return identifier;
     }
