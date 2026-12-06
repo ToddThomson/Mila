@@ -398,8 +398,12 @@ export function createPlacesView( scroller, root, actions )
         }
 
         actionsRow.append( undo );
-        notice.append( element( 'div', 'notice-kind', 'Made from Mila\'s suggestion' ), element( 'div', 'notice-title', row.project.name ),
-            element( 'div', 'notice-text', gatheredLine( row.offer ).replace( /^Gathers/, 'Gathered' ) ) );
+        notice.append( element( 'div', 'notice-kind', 'Made from Mila\'s suggestion' ), element( 'div', 'notice-title', row.project.name ) );
+
+        const gathered = gatheredLine( row.offer );
+
+        if ( gathered !== null )
+            notice.append( element( 'div', 'notice-text', gathered.replace( /^Gathers/, 'Gathered' ) ) );
 
         if ( root !== null )
         {

@@ -46,7 +46,10 @@ what lets the project's own writes run unasked (`AssistantInterface.md` 5.6, rul
 
 ### 1.1 Settled with Todd (2026-11-28)
 
-1. **Chats stay in Mila's store, not in the root.** A root under OneDrive, iCloud Drive or another sync client would
+1. *No longer holds (Todd, 2026-12-06: "It does not in my estimation"); replaced by section 10's layout, where a
+   project's sessions live in its own `.mila` and the workspace's chats in the workspace's. Its reason, cloud sync
+   carrying conversations, is answered by sealing them (`AssistantStoreProtection.md`).* As it read:
+   **Chats stay in Mila's store, not in the root.** A root under OneDrive, iCloud Drive or another sync client would
    otherwise carry the person's conversations to a cloud. *Revised 2026-11-29:* the project's history is kept in the
    root's `.mila` folder (3.5), since it holds the root's own files and so travels, is backed up and is deleted with
    them; what a version records of a chat is its ids alone, so no conversation reaches the root.
@@ -436,8 +439,9 @@ it is measured before it is proposed.
 
 **The words (decided, Todd, 2026-12-01: "Let's go with chats and project sessions"):** a conversation in a project is a
 **session**; one in no project stays a **chat**. The difference is real, not a label: a session writes to its project's
-journal (7.3) and a chat does not, and Mila, not the person, crosses the line, so a chat that `make_project` moves
-becomes the project's first session. *Built first, 2026-12-01:* until Mila or the person names it, a session is titled
+journal (7.3) and a chat does not. Since 2026-12-06 no chat crosses the line: work that needs a project starts the
+project's own first session, and the chat it was asked in stays a chat (7.4); until then a chat that `make_project`
+moved became the project's first session. *Built first, 2026-12-01:* until Mila or the person names it, a session is titled
 *New session* (a chat *New chat*), and its head says *Session* with the start of the person's first message beside the
 title as a hint, in their words and never stored as its name (Todd: "the chat title could be more informative"); a name
 from Mila within seconds waits for a second model for background work (`../Direction/MilaVision.md` 9.1). The rest of
@@ -511,6 +515,48 @@ Classified by where it lives and what happens to it, not by its subject. A first
 The classes match how this repository keeps itself: decisions are its specs, open questions its
 `Issues/Untriaged.md`, history its commits, and a chat's summary its worklog entry.
 
+### 7.4 Work that needs a place of its own is a project's
+
+**Decided, Todd, 2026-12-06,** after his walk of the morning ("If the chat request requires a container for anything
+(files, etc) then it must be a project"; "Mila should tell the user that a project is needed and tell them a new chat
+session will start in the project. If the user declines then that should also be fine ... If Mila cannot comply then it
+should say so"):
+
+- **The rule.** A request that needs a place of its own -- files to make or change, a folder, commands to run -- is
+  done in a project. A chat in no project has no folder: `request_folder` is offered to none, and work on files the
+  person already has is a project whose folder is theirs (2.1).
+- **In any chat, the same.** Mila says in a sentence or two that the work needs a project and that a new session will
+  start in it, and calls `make_project` with the project's name and purpose. The person decides on the call's card, as
+  `make_project` is always asked about (`AssistantInterface.md` 5.4).
+- **A yes** makes the project, with a folder of its own, and when the reply ends the project's first session starts with
+  the person's request as its first message, the window moving to it, and Mila works there. The chat it was asked in
+  stays where it is, a chat; earlier chats the model names are gathered into the project as before.
+- **A no is fine.** Mila goes on in the chat with what it can do without a place -- code or text in its reply -- and says
+  plainly what it cannot do there.
+- **What needs no place,** a question, a discussion, an explanation, is answered in the chat it was asked in.
+- **No chat introduces Mila again:** the person met it in Greetings (`AssistantOnboarding.md` 4.4).
+
+**Widened the same day** (Todd, after "I'd like to learn everything about frogs" was offered a plan in a chat: "Yes,
+multiple chat sessions in a project is needed (not a plan). A project can be just a set of sessions"):
+
+- **A project is also for work that goes on beyond one sitting,** files or not -- learning a subject, planning a trip,
+  writing something long -- as well as for work that needs a place of its own. What ends in one sitting, a question, a
+  discussion, an explanation, stays in the chat.
+- **A folder only when the work needs one** -- *superseded the same day by 10.1, where every project has a folder for
+  its `.mila`; `folder` then decides only whether the sessions are offered file and command tools.* As built:
+  `make_project` says whether (`folder`); a project of sessions alone has no root, and a session in it asks for one
+  with `request_folder` -- offered there and nowhere else -- when its work comes to need files or commands, the folder
+  chosen becoming the project's (2.1). A call that does not say makes a folder.
+- **No plans in a chat.** A plan is one session's steps inside a project: `propose_plan` and `update_step`, and the
+  passages about plans, reach only a project's sessions. What spans sessions is the project's, in its note and later
+  its journal, never a chat's plan.
+
+*Built the same day* (`SessionProcess::makeSuggestedProject`, the session's `conversation.started` event and the page's
+reduction of it, `general.json`'s project passage). The words are kept as 7.1 decided: a conversation in a project is a
+**session**, one in none a **chat**, and Mila says so to the person in those words. Not yet: the card's buttons say
+*Allow once* and *Deny*, not the project's own *Start the project* and *Not now*; `move_to_project` still moves the chat
+it is called in.
+
 ## 8. The project's timeline
 
 **A project's chats are a time series** (Todd, 2026-11-28: "Chats in a project are a time series ... a project then
@@ -558,6 +604,57 @@ on Linux stated as unverified since WSL runs no desktop.
   exactly, and restored exactly.
 
 ## 10. Store and schema
+
+### 10.1 The Workspace and its projects, each with its `.mila` (decided 2026-12-06)
+
+**Decided, Todd, 2026-12-06:** "a chat is a non-project session. They are contained in the Workspace 'Chats'. Projects
+have chat sessions which live in 'Sessions'. A project has a .Mila folder; a Workspace has a .Mila folder. They are for
+various things but persistent context/memory is primary." "A project is a container." The Workspace's folder is
+`Documents\Mila` ("Yes, Documents\Mila"); `~/Documents/Mila` on macOS and Linux (Linux: the XDG documents folder).
+
+```
+Documents/Mila/                          the Workspace
+    .mila/                               the Workspace's memory
+        Chats/<id>.json                  each chat: a conversation in no project
+        Chats/<id>.rounds.jsonl          its round record
+        person.json                      what Mila knows of the person (AssistantPersonRecord.md)
+        activity.jsonl                   the Workspace's events
+        projects.json                    every project: id, name, and where its folder is
+        .gitignore
+    <Project>/                           a project's folder, made by Mila, named for it
+        .mila/                           the project's memory
+            project.json                 name, purpose, instructions, created, updated
+            understanding.json           the project's note
+            history.jsonl                the project's events
+            Sessions/<id>.json           each session: a conversation in the project
+            Sessions/<id>.rounds.jsonl   its round record
+            History/                     its files' versions (3.5)
+            .gitignore                   keeps .mila out of the person's repository
+        ...                              the work's files, when it has any
+
+<a folder the person already has>/       a project on a folder the person chose: the same .mila inside it
+
+%LOCALAPPDATA%\Mila\Assistant\           what is the app's, not memory: settings.json, Window/ (Electron's own),
+                                         Commands/<id>/ (a command's home, ContainedPrograms.md 4.7)
+```
+
+- **Every project has a folder,** since its memory lives in it. A project of sessions alone -- learning about frogs --
+  has a folder that holds only its `.mila`; `make_project`'s `folder` now says whether its sessions are offered the
+  file and command tools, not whether a folder exists (7.4).
+- **A chat moved into a project, or gathered into one, moves its file** from the Workspace's `Chats` to the project's
+  `Sessions`; deleting a project's folder deletes its sessions with it, as a container's contents go with it.
+- **Finding the projects.** `projects.json` lists each project's id and folder; a folder moved by the person is found
+  again by its `.mila/project.json`'s id (2.2), and one that is gone is listed as missing, its sessions with it.
+- **Sealed.** Everything under either `.mila` is sealed as `AssistantStoreProtection.md` says, which answers why chats
+  were once kept out of a folder a sync client might carry to a cloud: what it carries cannot be read away from the
+  person's account. The `.mila` folders are denied to every command (3.6), and no file tool reads or writes them.
+- **On each platform the same,** `Documents` being the person's documents folder there; a Documents folder redirected to
+  OneDrive on Windows carries the Workspace with it, sealed.
+- **Moving an existing store** -- `Conversations`, `Projects` and `person.json` under `%LOCALAPPDATA%` -- is one step at
+  launch: each chat to `Chats` or its project's `Sessions`, each project's records into its folder's `.mila` (a project
+  with no folder gets one made, named for it), each file sealed as it is written. Built with the seal, in one change.
+
+### 10.2 As built before 2026-12-06
 
 ```
 <root>/.mila/

@@ -86,6 +86,19 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_FALSE( read.sampling.top_k.has_value() );
     }
 
+    TEST( SettingsRecordsRounds, ADevelopmentBuildAlwaysKeepsTheRoundRecordAndAReleaseAsTheSettingSays )
+    {
+        Settings settings;
+
+        EXPECT_TRUE( recordsRounds( settings, "dev+179" ) );
+        EXPECT_FALSE( recordsRounds( settings, "" ) );
+        EXPECT_FALSE( recordsRounds( settings, "beta.3" ) );
+
+        settings.record_rounds = true;
+
+        EXPECT_TRUE( recordsRounds( settings, "" ) );
+    }
+
     TEST_F( SettingsFileTest, WhatIsWrittenIsReadBack )
     {
         Settings settings;
@@ -262,6 +275,26 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( empty.person_about.empty() );
         EXPECT_TRUE( empty.person_uses.empty() );
         EXPECT_FALSE( empty.record_rounds );
+    }
+
+    TEST_F( SettingsFileTest, TheNameAndEmailForCommitsAreReadBack )
+    {
+        Settings settings;
+        settings.commit_name = "Sam \"Q\" Lee";
+        settings.commit_email = "sam@example.com";
+        SettingsFile( path() ).write( settings );
+
+        std::vector<std::string> problems;
+        const Settings read = SettingsFile( path() ).read( problems );
+
+        EXPECT_TRUE( problems.empty() );
+        EXPECT_EQ( read.commit_name, "Sam \"Q\" Lee" );
+        EXPECT_EQ( read.commit_email, "sam@example.com" );
+
+        SettingsFile( path() ).write( Settings{} );
+        const Settings empty = SettingsFile( path() ).read( problems );
+        EXPECT_TRUE( empty.commit_name.empty() );
+        EXPECT_TRUE( empty.commit_email.empty() );
     }
 
     // Round 12 kept the model to move to and a declined one; a file it wrote is read with them passed over silently.

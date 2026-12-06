@@ -164,6 +164,8 @@ namespace Mila::Assistant
             readText( stored, "person_name", settings.person_name, passOver );
             readText( stored, "person_about", settings.person_about, passOver );
             readText( stored, "person_uses", settings.person_uses, passOver );
+            readText( stored, "commit_name", settings.commit_name, passOver );
+            readText( stored, "commit_email", settings.commit_email, passOver );
             readText( stored, "last_version", settings.last_version, passOver );
 
             if ( const auto* agreed = find( stored, "download_agreed" ) )
@@ -199,6 +201,8 @@ namespace Mila::Assistant
             stored[ "effort" ] = settings.effort.empty() ? nlohmann::ordered_json( nullptr ) : nlohmann::ordered_json( settings.effort );
             stored[ "detail" ] = settings.detail;
             stored[ "run_commands" ] = settings.run_commands;
+            stored[ "commit_name" ] = textOrNull( settings.commit_name );
+            stored[ "commit_email" ] = textOrNull( settings.commit_email );
             stored[ "record_rounds" ] = settings.record_rounds;
             stored[ "sampling" ] = std::move( sampling );
             stored[ "license" ] = settings.license_accepted.empty() ? nlohmann::ordered_json( nullptr )
@@ -206,8 +210,13 @@ namespace Mila::Assistant
             stored[ "onboarding" ] = textOrNull( settings.onboarding );
             stored[ "interview_conversation" ] = textOrNull( settings.interview_conversation );
             stored[ "person_name" ] = textOrNull( settings.person_name );
-            stored[ "person_about" ] = textOrNull( settings.person_about );
-            stored[ "person_uses" ] = textOrNull( settings.person_uses );
+
+            // An older setup's text, written only while the session has not yet moved it into the person's record.
+            if ( !settings.person_about.empty() )
+                stored[ "person_about" ] = settings.person_about;
+
+            if ( !settings.person_uses.empty() )
+                stored[ "person_uses" ] = settings.person_uses;
             stored[ "download_agreed" ] = settings.download_agreed;
             stored[ "last_version" ] = textOrNull( settings.last_version );
 

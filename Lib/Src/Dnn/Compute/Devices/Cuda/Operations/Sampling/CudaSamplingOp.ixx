@@ -472,8 +472,17 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
                     "CudaSamplingOp: the presence penalty must be finite; given {}", params.presence_penalty ) );
             }
 
+            if ( params.held_token < -1 || params.held_token >= config_.getVocabularySize() )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaSamplingOp: the held token {} is outside the vocabulary of {}", params.held_token,
+                    config_.getVocabularySize() ) );
+            }
+
             SampleAdjustments adjustments{};
             adjustments.suppressed = suppressed_ ? static_cast<const std::uint8_t*>( suppressed_->rawData() ) : nullptr;
+            adjustments.held_token = params.held_token;
+            adjustments.held_rows = params.held_token >= 0 ? std::max( params.held_rows, 0 ) : 0;
 
             if ( params.presence_penalty != 0.0f )
             {

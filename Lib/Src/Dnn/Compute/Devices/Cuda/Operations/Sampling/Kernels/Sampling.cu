@@ -18,9 +18,11 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
 
         __device__ inline float negative_infinity() { return __int_as_float( static_cast<int>( 0xff800000u ) ); }
 
-        __device__ inline bool is_suppressed( const SampleAdjustments& adjustments, int i )
+        // Never chosen at `row`: a suppressed token, or the held token in the call's first held_rows rows.
+        __device__ inline bool is_suppressed( const SampleAdjustments& adjustments, int i, int row )
         {
-            return adjustments.suppressed && adjustments.suppressed[ i ];
+            return ( adjustments.suppressed && adjustments.suppressed[ i ] )
+                || ( i == adjustments.held_token && row < adjustments.held_rows );
         }
 
         // Stages the drafts row `row` of a verify also penalizes -- the round's tokens 1..row -- and returns how many:
@@ -83,7 +85,7 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
 
             for ( int i = tid; i < vocab; i += kBlock )
             {
-                if ( is_suppressed( adjustments, i ) )
+                if ( is_suppressed( adjustments, i, blockIdx.x ) )
                     continue;
 
                 float v = to_float( logits[i] );
@@ -252,7 +254,7 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
 
             for ( int i = blockIdx.x * kBlock + tid; i < vocab; i += stride )
             {
-                if ( is_suppressed( adjustments, i ) )
+                if ( is_suppressed( adjustments, i, blockIdx.y ) )
                 {
                     scratch[i] = negative_infinity();
                     continue;
@@ -976,7 +978,7 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
 
             for ( int i = tid; i < vocab; i += kBlock )
             {
-                if ( is_suppressed( adjustments, i ) )
+                if ( is_suppressed( adjustments, i, 0 ) )
                 {
                     scratch[i] = negative_infinity();
                     continue;

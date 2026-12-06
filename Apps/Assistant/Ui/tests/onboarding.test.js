@@ -61,7 +61,7 @@ function aLaunchPartWayThroughTheInterviewOpensTheWorkspaceWithItsChatWaiting()
 
     const waiting = needsYou( played.state ).find( ( row ) => row.item.id === played.state.session.setup_conversation );
     assert.ok( waiting !== undefined, 'the unfinished setup is under Needs you' );
-    assert.equal( attentionLine( waiting ), 'Still to do: what to call you and about you, and what you would like help with' );
+    assert.equal( attentionLine( waiting ), 'Still to do: what to call you' );
 
     const open = { type: 'conversation.open', id: played.state.session.setup_conversation };
     played.state = reduce( played.state, open );
@@ -144,31 +144,27 @@ function stillToDo( state )
 function anUnfinishedSetupNeedsThePersonWithWhatIsStillToDoAndShowsNoPlan()
 {
     const played = toTheInterview();
+    const asked = played.played.state;
 
-    assert.deepEqual( stillToDo( played.played.state ), [ 'What to call you', 'About you, and what you would like help with' ] );
+    // The greeting asks only the name (AssistantPersonRecord.md 6).
+    assert.deepEqual( stillToDo( asked ), [ 'What to call you' ] );
+    assert.equal( asked.session.plan, null, 'the setup is not a plan, and none is drawn' );
 
-    say( played, 'Alex' );
-
-    const named = played.played.state;
-    assert.deepEqual( stillToDo( named ), [ 'About you, and what you would like help with' ] );
-    assert.equal( named.session.plan, null, 'the setup is not a plan, and none is drawn' );
-
-    const waiting = needsYou( named ).find( ( row ) => row.item.id === named.session.setup_conversation );
+    const waiting = needsYou( asked ).find( ( row ) => row.item.id === asked.session.setup_conversation );
     assert.ok( waiting !== undefined, 'the unfinished setup is under Needs you' );
     assert.equal( waiting.kind, 'setup' );
-    assert.equal( attentionLine( waiting ), 'Still to do: about you, and what you would like help with' );
+    assert.equal( attentionLine( waiting ), 'Still to do: what to call you' );
 }
 
 test( 'an unfinished setup needs the person, with what is still to do, and shows no plan', anUnfinishedSetupNeedsThePersonWithWhatIsStillToDoAndShowsNoPlan );
 
 // Round 13: the setup downloads one model, the interview runs on it, and nothing more is asked or downloaded. Since
 // 2026-11-29 the chat the setup ran in ends with it, and the person's next message starts their first chat of their own.
-function onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatEnds()
+function onceTheNameIsAnsweredTheSetupEndsAndItsChatEnds()
 {
     const played = toTheInterview();
 
     say( played, 'Alex' );
-    say( played, 'writing and planning trips' );
 
     const { state } = played.played;
 
@@ -179,7 +175,10 @@ function onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatEnds()
     assert.equal( needsYou( state ).some( ( row ) => row.item.id === state.session.setup_conversation ), false, 'and needs nothing more' );
 
     const last = state.transcript.filter( ( entry ) => entry.kind === 'assistant' ).pop();
-    assert.match( last.answer, /What would you like to start with\?$/, 'Mila, in its own words, asks what to start with' );
+    // Greetings is for the introductions alone, so its last reply asks nothing a chat that takes no more messages would
+    // have to answer (Todd's walk, 2026-12-06).
+    assert.doesNotMatch( last.answer, /\?$/, 'the introductions end without a question' );
+    assert.match( last.answer, /When you're ready, let's start a new chat: just ask me anything\.$/ );
 
     // The setup's chat has ended: it is kept under its own name, and the bar there starts a new chat.
     assert.equal( state.session.ended, true );
@@ -200,4 +199,4 @@ function onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatEnds()
     assert.equal( first.title, 'New chat', 'named by Mila or the person, never by its first line' );
 }
 
-test( 'once both questions are answered, the setup ends and its chat ends with it', onceBothQuestionsAreAnsweredTheSetupEndsAndItsChatEnds );
+test( 'once the name is answered, the setup ends and its chat ends with it', onceTheNameIsAnsweredTheSetupEndsAndItsChatEnds );

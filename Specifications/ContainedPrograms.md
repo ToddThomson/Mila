@@ -275,8 +275,11 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
 - **A failed program stops the command** (2026-11-27, after Todd's HelloWorld walk, where `New-Item; cl ...;
   .\build\hello.exe` would have read 0 had the compile failed, and run a stale program). The script parses the
   command and runs its top-level statements one at a time, dot-sourced so what one defines the next can use; a
-  statement in which a program exits with a code other than 0 ends the command with that code and a line on
-  standard error naming it. A cmdlet's error does not stop it, since `-ErrorAction SilentlyContinue` reads as
+  statement in which a program exits with a code other than 0 ends the command with that code. The script adds
+  nothing to what the run writes (2026-12-06, Todd): it ended standard error with a line naming the statement that
+  stopped it, and with that line last in a failed build's result Gemma 4 26B wrote the build where its next call's
+  tool name goes, a call that does not parse, in 75 of 140 samples against 3 of 140 without it
+  (`Notebooks/AgentLoops.md` 12). A cmdlet's error does not stop it, since `-ErrorAction SilentlyContinue` reads as
   failed too and is how a model lets a step fail; the last statement failing still makes the exit code 1. Standard
   error reaches the model labelled as such, not "Errors", since a compiler writes its banner there on a clean build.
 - **What Mila Assistant gives a command** (`Assistant.ProgramSetup`, found once when the setting is turned on): the
@@ -287,8 +290,18 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   separate PDB process cannot be reached, embeds its debug information instead; .NET's home in the run's home
   (`DOTNET_CLI_HOME`), its first-run work and telemetry off, and its Git query off
   (`EnableSourceControlManagerQueries=false`), since that query reads the person's own `.gitconfig` and is refused.
-  None of it is the model's to know: each was measured (`MxcConformance.md` 7.1) and is set by variable. The
-  person's Git name and email, and nothing else of their Git settings, go in the run's `Home\.gitconfig`.
+  None of it is the model's to know: each was measured (`MxcConformance.md` 7.1) and is set by variable.
+- **A commit's name and email are Mila Assistant's to give, never the model's to ask for** (Todd, 2026-12-05,
+  replacing `+179`'s instruction to the model). Git records a name and an email on every commit and refuses one
+  without them. They are a setting of the person's (`MilaAssistant.md` 3.7), and the run's home is given exactly that
+  as `.gitconfig` (`Home\.gitconfig`, `Home/.gitconfig` on macOS and Linux) and nothing else of their Git settings,
+  rewritten whenever the setting changes. The model is told nothing about it. When the setting is empty and git
+  refuses a commit, the command's result keeps git's message and adds one line, that the person has given no name and
+  email for commits and can in Settings, *Build & Code*; the model reports the step as not done, and sets no name or
+  email of its own. Why it changed: `+179` told the model, whenever commands are on, to *end its reply* by asking --
+  an instruction in every reply for something a person answers once. The replays after it ended more replies with
+  nothing said (2 of 34 runs that made a project at `+178`, 24 of 132 after; p about 0.06, `AgentLoops.md` 9), a link
+  suggested and not shown; the replay after this change measures it.
 - **The run's home** is the workspace's `Commands\<id>` (`Commands/<id>` on macOS, `commands/<id>` on Linux): one per
   project, so its chats share their tools' caches, and one per chat in no project. It is removed with its project or
   chat.
@@ -296,20 +309,18 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
 - **What the model is told** (2026-11-26, after Todd's walk, where a plan wrote a `Makefile` for `g++` and said it
   could not build): while `run_command` is offered, which build tools a command can use here -- those of the program
   folders above, by name -- and none other; that Windows PowerShell 5.1 has no `&&`, and that a failed program stops a
-  command; and that a build goes outside the sources and a first commit comes with a `.gitignore` for it. Since the
-  HelloWorld walk (Todd, 2026-11-27): a new piece of software is planned with the build system and source control its
-  developers normally use, when they are here -- CMake for C++, configured into `build`, and git for any project --
-  while a folder that already has a build system or a repository keeps its own; `cl` run directly is given `/EHsc`
-  and `/Fo`/`/Fe` into the build folder; and after a build the model checks that nothing it made is outside it. How
-  new software is planned is said whenever commands are on, before the folder as well as with it, since a plan is
-  made first (the replay's plan had no git, its model never having read the passage). Build, test and run steps are
-  commands of their own, never a script the model writes: a step failing inside `build.ps1` neither stops the
-  command nor always shows in its exit code (Todd's second walk read `Exit code: 0` for a script whose last line
-  failed). The first commit is offered as the plan's last step, once the project builds and runs, so the person
-  decides on it with the plan (Todd, 2026-11-27); and a command's output shown to the person goes in a code block.
-  The 26B planned no commit in two walks running, so a plan that finishes in a folder whose repository has no commit
-  yet (`Assistant.GitRepository`, read from `.git` without running git) has its last `update_step` result ask Mila to
-  offer the first commit in its reply, made only on the person's yes. The model is told that a CMake build here,
+  command. Since the HelloWorld walk (Todd, 2026-11-27): a folder that already has a build system or a repository
+  keeps its own and never gets a second, said whenever commands are on, before the folder as well as with it; `cl` run
+  directly is given `/EHsc` and `/Fo`/`/Fe` into the build folder; and after a build the model checks that nothing it
+  made is outside it. Build, test and run steps are commands of their own, never a script the model writes: a step
+  failing inside `build.ps1` neither stops the command nor always shows in its exit code (Todd's second walk read
+  `Exit code: 0` for a script whose last line failed). A command's output shown to the person goes in a code block.
+  **What a plan holds is the model's and the person's to decide, never the prompt's** (Todd, 2026-12-06: "the
+  intelligence is in the model(s), the user and the autonomous agents"). From 2026-11-27 the prompt set out the steps of
+  new software -- CMake configured into `build`, `git init`, build, run and last the first commit -- and when a plan
+  finished in a repository with no commit, the last `update_step` result told the model to offer one. Both are gone:
+  git is a step the model proposes or the person asks for, as any other. The recipe's `cmake --build build` was also
+  the text of the call that did not parse in `Notebooks/AgentLoops.md` 12. The model is told that a CMake build here,
   configured with no generator named, uses NMake and puts the program in the build folder itself: the walk's model
   looked in `build\Debug` twice first. The chosen folder's result says it can be written as well
   as read, since "to read" alone was taken as read-only. Before the chat has a folder, the model is told that commands will come with one
@@ -556,8 +567,8 @@ primarily for development and debugging".
   in the run's home; `TMPDIR`, a folder of the run's own under `Temporary` there, removed after it; `LANG` and `SHELL`.
 - The shell is `/bin/zsh -f`, present on every supported macOS, given the command as a script the tool writes to
   `command.sh` in the run's home (`Assistant.CommandShell`, one candidate file per platform). The script's first line
-  sets `err_exit` and `pipe_fail`, so a step that fails ends the command with its exit code and a line on standard error
-  naming it, as section 5 has PowerShell do, a build piped to `tail` included; a failure the command handles does not; and
+  sets `err_exit` and `pipe_fail`, so a step that fails ends the command with its exit code, adding nothing to what it wrote,
+  as section 5 has PowerShell do, a build piped to `tail` included; a failure the command handles does not; and
   `no_nomatch`, so a pattern that matches nothing stays as written.
 - `Assistant.ProgramSetup` has a macOS file: Git, CMake, Ninja, Node and .NET on the `PATH` or in Homebrew's folders, which
   an application opened from the Finder is not given; with one of Homebrew's, the whole prefix its links lead into; and the

@@ -1064,6 +1064,17 @@ namespace Mila::ChatApp
                         case Kind::CompactionFailed:
                             reportCompaction( event );
                             break;
+
+                        // A recovery is silent; an ending is said (RepetitionGuard.md 6, Todd, 2026-12-05).
+                        case Kind::LoopInterrupted:
+                            if ( event.ends_response )
+                            {
+                                events_.info( event.call_cycle
+                                    ? "Stopped: the model kept making the same call."
+                                    : "Stopped: the model kept repeating itself." );
+                            }
+
+                            break;
                     }
                 },
                 stop_token );

@@ -85,10 +85,10 @@ namespace Mila::Dnn
         {
             // Each call is one reply: a presence penalty counts only the tokens this call produces. A model that
             // has never sampled under a penalty builds no sampler here; its first sample does.
-            if ( token_sampler_ || params.sampling.presence_penalty != 0.0f )
+            if ( token_sampler_ || params.sampling.presence_penalty != 0.0f || params.held_token >= 0 )
             {
                 ensureSampler();
-                token_sampler_->beginReply( params.sampling );
+                token_sampler_->beginReply( params.sampling, params.held_token, params.held_token_draws );
             }
 
             try
@@ -460,13 +460,17 @@ namespace Mila::Dnn
             for ( auto& uniform : uniforms )
                 uniform = token_sampler_->drawUniform();
 
-            speculative_sampler_->enqueueRound( logits, tokens, rows, params, uniforms, token_sampler_->producedTokens() );
+            speculative_sampler_->enqueueRound(
+                logits, tokens, rows, token_sampler_->heldFor( params, rows ), uniforms, token_sampler_->producedTokens() );
         }
 
         /// Block until the last enqueueSpeculativeRound()'s choice is on the host: the kept drafts, then the next token.
         std::span<const std::int32_t> awaitSpeculativeRound()
         {
-            return speculative_sampler_->awaitRound();
+            const std::span<const std::int32_t> kept = speculative_sampler_->awaitRound();
+            token_sampler_->countDraws( static_cast<dim_t>( kept.size() ) );
+
+            return kept;
         }
 
         // ====================================================================

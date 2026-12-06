@@ -677,6 +677,11 @@ replies, and places it as the conversation shows what it is:
 
 *Decided 2026-11-28 (Todd), replacing phase 6's offers answered in words; see the revision before section 1.*
 
+*Changed for projects 2026-12-06 (Todd, `AssistantProjects.md` 7.4):* a project is no longer asked about in words.
+Mila says why the work needs one and that a new session will start in it, and calls `make_project` at once; the person
+decides on the call's card, which asks every time, and a no is fine. The rest of this section still holds for a chat
+moved into a project.
+
 Mila suggests structure as a person would: it asks, in its own words, at the end of its reply, and stops. A project is
 asked about in two or three short sentences: its name in a few words from the person's own words for the work, what a
 project keeps together (this chat, a folder of its own, the files Mila makes and their later chats about it) and that
@@ -719,8 +724,10 @@ container (`../ContainedPrograms.md` 5).
 `../ToolCalling.md` 3.3), set by the app and only ever narrowed for a call, never widened by one. So a chat begins
 with:
 
-- **No folder.** When the work needs files, Mila calls the app's own `request_folder` (`why`: one line), which is
-  always asked: the person picks a folder in the window's picker, or one of the project's, and the chat's grant gains
+- **No folder.** *Replaced 2026-12-06 (Todd): a chat in no project never holds a folder, and work that needs one is
+  a project's, done in its own session (`AssistantProjects.md` 7.4); `request_folder` is offered to no chat. What
+  follows records what was built before.* When the work needs files, Mila calls the app's own `request_folder` (`why`:
+  one line), which is always asked: the person picks a folder in the window's picker, or one of the project's, and the chat's grant gains
   it, read-write, for the rest of the chat. Declined, Mila goes on without files. In a project whose chats share a
   folder, the grant holds it from the start (section 10, *standing grant*).
   **A folder starts read-only (question G),** as the vision's ladder has a source start. The first call that would change

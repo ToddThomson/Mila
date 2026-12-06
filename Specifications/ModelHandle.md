@@ -289,7 +289,8 @@ and leaves the text, so the same failure is an exception from one family and inv
 `parseReply` does neither: it does not throw, and each call span the grammar cannot read -- an unclosed one
 included -- is returned in `malformed_tool_calls` as the model wrote it, beside whatever calls did parse, and
 kept out of `content`. What a consumer does with it --
-Chat shows it, the server logs it and answers in prose -- is the consumer's; that it learns of it is not.
+the agent reports it and answers it so the model can make the call again (`ToolCalling.md` 4), the server logs it and
+answers in prose -- is the consumer's; that it learns of it is not.
 
 **A result names its tool; the loop resolves which call it answers** (decided 2026-10-14). The template
 renders a history; it does not own the tool loop. Which call a result answers is known to whoever ran the

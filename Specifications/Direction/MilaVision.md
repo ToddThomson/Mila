@@ -241,6 +241,31 @@ with no folder and asks when it needs one. How far standing access goes is secti
 The evolving representation of the person's world that lets Mila be personal without being told everything again.
 Carried from the discussion. The shape below is *proposed*.
 
+**Mila learns about the person as another person would** (*current thinking*, Todd, 2026-12-06: "I want Mila to
+learn about the user just as another person would through session exchanges (at the end of a session or during?) (but
+also through scheduled supervisor or special processes that look at the workspace projects). Said and inferred are v
+important markers"). Nothing about the person is a fixed form filled in once: the greeting asks what is needed before
+anything else, and the rest is learned from chats and project sessions, and by processes that read across the
+workspace. Every entry says whether the person **said** it or Mila **inferred** it, and from where. It came from the
+greeting's two fixed fields, said to every chat word for word, which steered chats that had nothing to do with them
+(Todd: "we are pigeonholing again"). The context Mila builds is per project (its journal, 1.1) and overall (this
+section). The design is `../Apps/AssistantPersonRecord.md` (*proposed*).
+
+**Notes, journals and learned context are one thing: Mila's persistent memory** (*current thinking*, Todd, 2026-12-06:
+"One of the short comings of working with harnesses is the amount of repeated work that is done. The Mila experience
+should be different"). A harness starts each session from nothing and redoes what an earlier one found -- reading the
+same files, rediscovering the same build, asking the same questions. Mila keeps what was learned -- a project's note
+and journal, what it knows of the person, what a run found -- and starts the next session from it, so work done once is
+not done again. Whether a session did repeat earlier work is a measure of this, to be taken on the replays.
+
+**Where it lives: the Workspace and each project, each with its `.mila`** (*decided*, Todd, 2026-12-06: "a chat is a
+non-project session. They are contained in the Workspace 'Chats'. Projects have chat sessions which live in
+'Sessions'. A project has a .Mila folder; a Workspace has a .Mila folder. They are for various things but persistent
+context/memory is primary"; "A project is a container"). The Workspace is `Documents/Mila`; its `.mila` holds the
+chats and what Mila knows of the person, and each project's folder holds its own `.mila` with its sessions, its note
+and its journal. The words are fixed with it: a **chat** is a conversation in no project, a **session** one in a
+project. The layout is `../Apps/AssistantProjects.md` 10.1, sealed as `../Apps/AssistantStoreProtection.md` says.
+
 **An index, not a second copy of someone's life.** Originals stay where they are. Everything Mila derives points back
 to its source and can be deleted and rebuilt. This is how "Mila never quietly takes ownership of your digital life"
 becomes a property of the design.

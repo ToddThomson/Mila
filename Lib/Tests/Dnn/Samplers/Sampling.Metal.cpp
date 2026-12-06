@@ -399,6 +399,44 @@ namespace Mila::Tests::Dnn::Samplers
         EXPECT_NE( fixture.draw( sampler, greedy, 0.5f ), 17 );
     }
 
+    // The close of a thought held back (RepetitionGuard.md 5.2): never drawn while held, drawn once it is not.
+    TYPED_TEST( SamplingMetal, AHeldTokenIsNeverDrawnWhileHeld )
+    {
+        std::vector<float> values = randomLogits( 257, 90 );
+        values[17] = 50.0f;
+
+        Fixture<TypeParam::value> fixture( std::move( values ) );
+
+        const auto drawn = [&]( const auto& sampler, const SamplingParams& params, float r )
+            {
+                sampler.forward( fixture.logits, fixture.token, params, r );
+                fixture.context->synchronize();
+
+                Tensor<TensorDataType::INT32, CpuMemoryResource> host( Device::Cpu(), shape_t{ 1, 1 } );
+                copy( fixture.token, host );
+
+                return host.data()[0];
+            };
+
+        for ( const float temperature : { 0.0f, 1.0f } )
+        {
+            const Settings settings{ .temperature = temperature, .top_k = 64, .top_p = 0.95f };
+            const auto sampler = fixture.op( settings );
+
+            for ( const float r : { 0.1f, 0.5f, 0.9f } )
+            {
+                SamplingParams params = Fixture<TypeParam::value>::params( settings );
+                params.held_token = 17;
+                params.held_rows = 1;
+
+                EXPECT_NE( drawn( sampler, params, r ), 17 ) << "temperature " << temperature << " r " << r;
+
+                params.held_rows = 0;
+                EXPECT_EQ( drawn( sampler, params, r ), 17 ) << "unheld, temperature " << temperature << " r " << r;
+            }
+        }
+    }
+
     TYPED_TEST( SamplingMetal, APenaltyLowersAProducedToken )
     {
         std::vector<float> values = randomLogits( 257, 89 );

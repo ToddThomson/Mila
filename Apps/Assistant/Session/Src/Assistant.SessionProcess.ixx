@@ -11,6 +11,7 @@ import nlohmann.json;
 import Assistant.CommandTool;
 import Assistant.ConversationStore;
 import Assistant.EventLog;
+import Assistant.PersonRecord;
 import Assistant.ProjectExplorer;
 import Assistant.ProjectStore;
 import Assistant.WorkspaceFolder;
@@ -168,12 +169,14 @@ namespace Mila::Assistant
         static constexpr std::string_view kReadProjectNotesName = "read_project_notes";
 
         /// The interview's own tools (AssistantOnboarding.md 4.4, rounds 11 and 13): what the person asked to be called,
-        /// what they will mostly use Mila for, and a question or the whole setup skipped. Offered only by the
-        /// interview's prompt; the setup ends in code, once its steps are answered, never by a tool the model calls to
-        /// end it.
+        /// and the name or the whole setup skipped. Offered only by the interview's prompt; the setup ends in code, once
+        /// its step is answered, never by a tool the model calls to end it.
         static constexpr std::string_view kRememberNameName = "remember_name";
-        static constexpr std::string_view kNoteUsesName = "note_uses";
         static constexpr std::string_view kSkipQuestionName = "skip_question";
+
+        /// The app's own tool that keeps something about the person in the workspace's record, said or inferred, offered
+        /// in every chat and the interview (AssistantPersonRecord.md 3).
+        static constexpr std::string_view kRememberAboutUserName = "remember_about_user";
 
         /// Requests the session's own threads put on its queue, which the reading thread never accepts from the page.
         static constexpr std::string_view kInternalPrefix = "internal.";
@@ -402,11 +405,14 @@ namespace Mila::Assistant
          *        named for the project and held at Read and change (AssistantProjects.md 2.1).
          * @param access The access a given root is held at: Read and change for one the person chose, a chat's own for
          *        the folder of the chat it is made from.
+         * @param with_folder False for a project of sessions alone, with no root until a session asks for one
+         *        (AssistantProjects.md 7.4); a root given is kept either way.
          * @return Its id.
          * @throws std::runtime_error when its folder cannot be made, or the one given is not a folder.
          */
         std::string makeProject( const std::string& name, const std::string& purpose, const nlohmann::json& suggested,
-            const std::string& root, Mila::Agents::FolderAccess access = Mila::Agents::FolderAccess::ReadWrite );
+            const std::string& root, Mila::Agents::FolderAccess access = Mila::Agents::FolderAccess::ReadWrite,
+            bool with_folder = true );
 
         // ---- Projects Mila makes and moves (AssistantInterface.md 5.3, 5.4 and 6) -------------
 
@@ -671,10 +677,16 @@ namespace Mila::Assistant
         /// remember_name: what the person asked to be called, kept in the settings, and the setup's first step done.
         std::string rememberName( const std::string& arguments );
 
-        /// note_uses: what the person will mostly use Mila for, kept in the settings, and its objective done.
-        std::string noteUses( const std::string& arguments );
+        /// remember_about_user: one statement about the person, said or inferred, kept in the record with this chat as
+        /// where it came from (AssistantPersonRecord.md 3).
+        std::string rememberAboutUser( const std::string& arguments );
 
-        /// skip_question: the name or the uses skipped, or the whole setup, which ends it.
+        /// `person.add`: the person's own entry, written in Settings; `person.forget`: an entry deleted.
+        void addAboutPerson( const nlohmann::json& request );
+
+        void forgetAboutPerson( const nlohmann::json& request );
+
+        /// skip_question: the name skipped, or the whole setup, which ends it.
         std::string skipQuestion( const std::string& arguments );
 
         /// Whether the open chat is the setup's, with the setup under way.
@@ -729,9 +741,16 @@ namespace Mila::Assistant
 
         void changeRunCommands( const nlohmann::json& value );
 
-        /// `person_name`, `person_about` or `person_uses` from Settings: what Mila keeps about the person, which every
-        /// chat's prompt carries; empty or null forgets it.
+        /// `person_name` from Settings: what Mila calls the person, which every chat's prompt carries; empty or null
+        /// forgets it.
         void changePerson( const nlohmann::json& request );
+
+        /// `commit_name` or `commit_email` from Settings: what the person's commits carry (MilaAssistant.md 3.7); empty
+        /// or null forgets it.
+        void changeCommitIdentity( const nlohmann::json& request );
+
+        /// The home commands in the open chat are given, when commands may run there; nothing otherwise.
+        std::optional<std::filesystem::path> commandsHome() const;
 
         /**
          * @brief Opens MXC from the session's own folder and finds the build tools, so a chat with a folder can offer
@@ -874,6 +893,12 @@ namespace Mila::Assistant
 
         ConversationStore store_;
         ProjectStore projects_;
+
+        /// What Mila knows of the person, beside the settings (AssistantPersonRecord.md 2).
+        PersonRecord person_record_;
+
+        /// The record as the open chat was given it when it opened, fixed for the chat (AssistantPersonRecord.md 4).
+        std::string person_view_;
 
         // Each project's, and each loose chat's, folder for its commands' home (commandsFolder).
         std::filesystem::path commands_;
@@ -1045,6 +1070,16 @@ namespace Mila::Assistant
         // Set by the call that ended the setup: the reply that follows is the interview's last, and the chat goes on
         // under the general prompt once the turn is over (round 13).
         bool setup_ended_in_turn_{ false };
+
+        /// What the person wrote for the turn under way, which a project made in it carries to its first session.
+        std::string turn_request_;
+
+        /**
+         * @brief A project made in this turn and the request its first session starts with, once this turn's reply has
+         *        ended: work that needs a place of its own is done in a project, and the chat it was asked in stays as it
+         *        is (AssistantProjects.md 7.4, Todd, 2026-12-06).
+         */
+        std::optional<std::pair<std::string, std::string>> session_to_start_;
 
         /// The model the setup installs, the suggestion from the model hub's list; null until it is listed, or when none
         /// runs here.

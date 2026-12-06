@@ -399,6 +399,28 @@ operating-system sandbox's own measurement (`Vnext.md`), not to the grant's.
   is not the response's. The calls of the last round allowed are answered as not run, since no round would read
   their results. A running call is asked to stop through a `std::stop_token`; an in-process tool can only
   cooperate, and what it returns after the stop is not given to the model.
+- **A limit reached asks instead of ending.** *Decided 2026-12-05 (Todd):* when a response reaches its rounds or its
+  reply budget, the agent asks the program, through the same path a call's question takes, whether to go on; yes gives
+  the response that limit's amount again, no ends it as above, and a program with no way to ask ends it. The program
+  answers, not necessarily a person (Todd, 2026-12-05): Mila Assistant and Chat ask the person; an autonomous task
+  answers from its policy over the trace (`Agents/AgentTasks.md` 5), and its task budget, which never asks, bounds the
+  whole run. The loop a model falls into is not left to these limits -- the repetition guard ends it
+  (`Agents/RepetitionGuard.md`) and needs no one -- so a limit reached is slow work that never repeats, which the
+  program judges. Mila Assistant keys its limits on the
+  effort a response runs at, not on the deployment's context: the rounds, the reply budget and the thinking budget per
+  round of its section 4.4, each effort's values set from that spec's phase 1 last runs on Gemma 4 26B-A4B, 12B and
+  Qwen 3.8 on a task larger than HelloWorld. It sets no time limit by default, since one depends on the machine;
+  `tool_time` still bounds a single call. Measured on 53 HelloWorld replays of the 26B: 18 rounds median and 39 at
+  most, 7,298 tokens generated at most (`Notebooks/AgentLoops.md` 7).
+- **A call that does not parse is answered, not the end of the response.** *Decided 2026-12-06 (Todd):* each span
+  the reply reader could not read (`ModelHandle.md` 3.4) is reported as written, as before, and is then answered after
+  the round's readable calls with a result saying it could not be read and nothing ran, so the next round can make it
+  again. In the history it is a call named `unknown` with no arguments -- a template renders a result only after a
+  named call, and `unknown` is the name Gemma 4's own template gives a result it cannot place -- and within the
+  response the model reads its span as it wrote it. Before, a reply whose only call did not parse ended the response,
+  the model never told: 43 of 352 HelloWorld replays ended so, with the build half done (`Notebooks/AgentLoops.md` 12).
+  A model that writes the same unreadable call again and again meets the repetition guard's call rule, since each is
+  answered alike.
 - **A result larger than the context left** is cut or refused, and the model told which; it never silently
   overflows. *Decided 2026-10-25 (Todd):* cut, by tokens, to the first that fit, with a note of how many of how
   many; refused only when none fit. The cut keeps the prompt inside the context and reserves nothing for the

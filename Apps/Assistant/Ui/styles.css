@@ -2363,6 +2363,30 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 
 .model-row .install-progress { flex-basis: 100%; margin-top: 2px; }
 
+/* What Mila knows about the person (AssistantPersonRecord.md 5): one row an entry, as a model is, its kind in words. */
+.known-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--rule);
+}
+
+.known-row:first-child { border-top: 0; }
+
+.known-words { flex: 1; min-width: 12rem; display: flex; flex-direction: column; gap: 2px; }
+
+.known-text { overflow-wrap: anywhere; }
+
+.known-row[data-kind="inferred"] .known-text { font-style: italic; }
+
+.known-meta { font-size: 13px; color: var(--muted); }
+
+.known-add { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--rule); }
+
+.known-add .known-input { flex: 1; min-width: 0; }
+
 .install-line { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
 
 .install-amount { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }

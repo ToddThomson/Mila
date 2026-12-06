@@ -37,6 +37,13 @@ namespace Mila::Assistant
         /// since 0.21 is fully agentic (Todd, 2026-11-26).
         bool run_commands{ true };
 
+        /// The name and email the person's commits carry, given to every command (ContainedPrograms.md 5); filled from
+        /// their own Git configuration while empty, never asked for by the model (Todd, 2026-12-05).
+        std::string commit_name;
+
+        /// See commit_name.
+        std::string commit_email;
+
         /// Whether each conversation keeps a record of everything its rounds read and wrote beside it (ToolCalling.md
         /// 4.1): off unless turned on, since it holds the conversation and the system prompt besides.
         bool record_rounds{ false };
@@ -59,10 +66,11 @@ namespace Mila::Assistant
         /// What the person asked to be called, from the interview; empty until they say.
         std::string person_name;
 
-        /// What the person told Mila about themselves, from the interview or Settings; empty until they say.
+        /// What an older setup kept of what the person said about themselves, and what they would like help with: read
+        /// only to be moved into the person's record at launch, then empty (AssistantPersonRecord.md 6).
         std::string person_about;
 
-        /// What the person would like Mila's help with, from the interview or Settings; empty until they say.
+        /// See person_about.
         std::string person_uses;
 
         /// The person agreed to the setup's download on *Getting Mila Ready* (AssistantOnboarding.md 4.3,
@@ -75,6 +83,16 @@ namespace Mila::Assistant
 
         Mila::Agents::SamplingOverride sampling;
     };
+
+    /**
+     * @brief Whether the conversations keep their round records: always in a development build, whose version's
+     *        pre-release tag begins "dev", so every walk can be read back (Todd, 2026-12-06); otherwise as the setting
+     *        says.
+     */
+    export inline bool recordsRounds( const Settings& settings, std::string_view prerelease_tag )
+    {
+        return settings.record_rounds || prerelease_tag.starts_with( "dev" );
+    }
 
     /// The detail levels Settings offers, in order.
     export inline constexpr std::array<std::string_view, 3> kDetailLevels{ "off", "thoughts", "all" };

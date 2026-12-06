@@ -119,6 +119,11 @@ export function reduce( state, message )
         case 'turn.begin':
             return reduceTurnBegin( state, message );
 
+        // A project made in a reply begins its first session with the person's request, which opens here as its first
+        // message before the reply to it begins (AssistantProjects.md 7.4).
+        case 'conversation.started':
+            return reduceConversationStarted( state, message );
+
         // The interview's chat is open: the setup ends and the workspace opens on it (AssistantOnboarding.md 4.4).
         case 'interview':
             return { ...state, place: 'chat', barOwned: false, risen: false, setupStep: 'done' };
@@ -856,6 +861,15 @@ function reduceTurnEnd( turn, message )
     const stored = Number.isInteger( message.message ) ? message.message : null;
 
     return { ...turn, blocks, streaming: false, finish: message.finish, answer: message.answer, message: stored };
+}
+
+function reduceConversationStarted( state, message )
+{
+    const identifier = 'entry-' + state.nextEntryNumber;
+    const request = { kind: 'user', id: identifier, text: message.text, attachments: [] };
+
+    return { ...state, place: 'chat', conversationId: null, transcript: [ request ], attachments: [],
+        nextEntryNumber: state.nextEntryNumber + 1, barOwned: false, risen: false };
 }
 
 function reduceConversationLoaded( state, message )

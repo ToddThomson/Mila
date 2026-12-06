@@ -9,7 +9,7 @@ import { codeStyles } from '../code-style.js';
 
 export const areas = [
     { id: 'models', label: 'Models', note: null },
-    { id: 'you', label: 'About you', note: 'What Mila keeps about you. Every chat is given it; change it or clear it here.' },
+    { id: 'you', label: 'About you', note: 'What Mila calls you, and what it has learned about you, each marked as said by you or inferred by Mila. New chats are given it; delete anything here.' },
     { id: 'responses', label: 'Responses', note: null },
     { id: 'sampling', label: 'Sampling', note: 'Each model opens at its publisher\'s recommended values.' },
     { id: 'search', label: 'Web search', note: null },
@@ -683,20 +683,21 @@ const codeStyle = {
 };
 
 /**
- * One thing Mila keeps about the person, from the setup or typed here (AssistantOnboarding.md 4.4). Sent when the field
- * is left, as the context is; an empty field forgets it.
+ * What Mila calls the person, from the setup or typed here (AssistantOnboarding.md 4.4), or the name and email their
+ * commits carry (MilaAssistant.md 3.7). Sent when the field is left, as the context is; an empty field
+ * forgets it.
  */
-function personSetting( key, label, terms, placeholder )
+function personSetting( key, label, terms, placeholder, area = 'you', offered = () => true )
 {
     return {
         id: key,
-        area: 'you',
+        area,
         label,
         terms,
         needs: 'session',
         reads: [ 'session' ],
         note: () => null,
-        offered: () => true,
+        offered,
         build( state )
         {
             const row = element( 'div', 'setting-row' );
@@ -725,6 +726,113 @@ function personSetting( key, label, terms, placeholder )
     };
 }
 
+/** Where an entry came from, as the person reads it: the chat by its title, the setup, or Settings. */
+function entrySource( entry )
+{
+    const from = entry.from ?? {};
+
+    if ( typeof from.title === 'string' && from.title.length > 0 )
+        return 'from ' + from.title;
+
+    if ( from.source === 'setup' )
+        return 'from the setup';
+
+    if ( from.source === 'settings' )
+        return 'written here';
+
+    return 'from a chat';
+}
+
+/**
+ * What Mila knows of the person (AssistantPersonRecord.md 5): every entry, newest first, marked said or inferred, where
+ * it came from and when, each deleted on its own; and a box to add one of their own, kept as said.
+ */
+const knownAboutYou = {
+    id: 'person_record',
+    area: 'you',
+    label: 'What Mila knows about you',
+    terms: [ 'about', 'yourself', 'know', 'learned', 'memory', 'said', 'inferred', 'person', 'forget' ],
+    needs: 'session',
+    layout: 'list',
+    reads: [ 'session' ],
+    note: ( state ) => ( state.session?.person_record ?? [] ).length === 0
+        ? 'Nothing yet. Mila learns about you as you talk, and keeps it here.' : null,
+    offered: () => true,
+    build( state, view )
+    {
+        const list = element( 'div', 'known-list' );
+
+        for ( const entry of state.session.person_record ?? [] )
+        {
+            const row = element( 'div', 'known-row' );
+            const text = element( 'span', 'known-text', entry.text );
+            const kind = entry.kind === 'inferred' ? 'Inferred by Mila' : 'Said by you';
+            const when = typeof entry.time === 'string' ? entry.time.slice( 0, 10 ) : '';
+            const meta = element( 'span', 'known-meta', [ kind, entrySource( entry ), when ].filter( ( part ) => part.length > 0 ).join( ' · ' ) );
+            const words = element( 'div', 'known-words' );
+            words.append( text, meta );
+            row.dataset.kind = entry.kind === 'inferred' ? 'inferred' : 'said';
+            row.append( words );
+
+            if ( view.local.confirmingForget === entry.id )
+            {
+                const question = element( 'span', 'confirm-question', 'Delete it? Mila will not know it again unless told.' );
+                const confirm = button( 'confirm-delete', 'Delete', 'forget-confirmed' );
+                const cancel = button( 'confirm-cancel', 'Cancel', 'forget-cancelled' );
+                confirm.dataset.id = entry.id;
+                row.append( question, confirm, cancel );
+            }
+            else
+            {
+                const forget = button( 'chip-button quiet', 'Delete', 'forget' );
+                forget.dataset.id = entry.id;
+                row.append( forget );
+            }
+
+            list.append( row );
+        }
+
+        const adding = element( 'div', 'known-add' );
+        const field = element( 'input', 'person-input known-input' );
+        field.type = 'text';
+        field.placeholder = 'Tell Mila something about yourself';
+        field.spellcheck = true;
+        field.maxLength = 300;
+        field.setAttribute( 'aria-label', 'Something about yourself for Mila to know' );
+        adding.append( field, button( 'chip-button', 'Add', 'person-add' ) );
+        list.append( adding );
+
+        return list;
+    },
+    onAction( action, target, view )
+    {
+        if ( action === 'forget' )
+            view.changeLocal( { confirmingForget: target.dataset.id } );
+
+        if ( action === 'forget-cancelled' )
+            view.changeLocal( { confirmingForget: null } );
+
+        if ( action === 'forget-confirmed' )
+        {
+            view.transmit( { type: 'person.forget', id: target.dataset.id } );
+            view.changeLocal( { confirmingForget: null } );
+        }
+
+        if ( action === 'person-add' )
+        {
+            const field = target.closest( '.known-add' )?.querySelector( '.known-input' );
+            const text = field === null || field === undefined ? '' : field.value.trim();
+
+            if ( text.length > 0 )
+            {
+                view.transmit( { type: 'person.add', text } );
+                field.value = '';
+            }
+        }
+    },
+    onChange() {}
+};
+
 /** A line in About that opens a place or a window of its own: Settings closes, and it shows. */
 function opening( id, label, terms, verb, shown )
 {
@@ -752,8 +860,7 @@ export const settings = [
     installed,
     available,
     personSetting( 'person_name', 'What Mila calls you', [ 'name', 'call', 'person' ], 'Your name' ),
-    personSetting( 'person_about', 'About you', [ 'about', 'yourself', 'work', 'person' ], 'Your work, what you do' ),
-    personSetting( 'person_uses', 'What you would like help with', [ 'help', 'uses', 'use', 'person' ], 'What Mila can help with' ),
+    knownAboutYou,
     thinking,
     effort,
     context,
@@ -764,6 +871,10 @@ export const settings = [
     seed,
     searchKey,
     runCommands,
+    personSetting( 'commit_name', 'Name for commits', [ 'git', 'commit', 'name', 'author' ], 'Your name',
+        'build', ( session ) => session.run_commands === true ),
+    personSetting( 'commit_email', 'Email for commits', [ 'git', 'commit', 'email', 'author' ], 'you@example.com',
+        'build', ( session ) => session.run_commands === true ),
     detail,
     startView,
     codeStyle,

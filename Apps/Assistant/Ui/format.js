@@ -591,8 +591,9 @@ function movedText( recorded, to, from )
 
 
 /**
- * The chats Mila's suggestion of a project gathers (AssistantInterface.md 6), each title in quotes. In the chat that made
- * the offer, @p here is its id, and it is *this chat*.
+ * The chats Mila's suggestion of a project gathers (AssistantInterface.md 6), each title in quotes; null when it gathers
+ * none, as a project made for work asked in a chat does, that chat staying as it is (AssistantProjects.md 7.4). In the chat
+ * that made an older offer, which gathered it, @p here is its id, and it is *this chat*.
  */
 export function gatheredLine( offer, here = null )
 {
@@ -602,7 +603,7 @@ export function gatheredLine( offer, here = null )
     const named = here !== null && chats.some( ( chat ) => chat.id === here ) ? [ 'this chat', ...titled ] : titled;
 
     if ( named.length === 0 )
-        return 'Gathers its chats';
+        return null;
 
     return 'Gathers ' + ( named.length === 1 ? named[ 0 ] : named.slice( 0, -1 ).join( ', ' ) + ' and ' + named.at( -1 ) );
 }

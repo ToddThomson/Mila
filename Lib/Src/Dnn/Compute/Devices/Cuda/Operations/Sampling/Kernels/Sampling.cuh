@@ -20,13 +20,16 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
     // chosen. With a non-zero `presence_penalty`, it is subtracted after the softcap and before temperature from every
     // token flagged in `produced` -- the reply's tokens so far -- and, in a rows call, row r also counts the round's
     // tokens 1..r in `round_tokens`, the drafts before it. A null `suppressed` suppresses nothing; a zero penalty reads
-    // neither `produced` nor `round_tokens`.
+    // neither `produced` nor `round_tokens`. `held_token` is never chosen in the call's first `held_rows` rows, as a
+    // suppressed token is not: the close of a thought held back (RepetitionGuard.md 5.2). -1 holds nothing.
     struct SampleAdjustments
     {
         const uint8_t* suppressed = nullptr;
         const uint8_t* produced = nullptr;
         const int32_t* round_tokens = nullptr;
         float presence_penalty = 0.0f;
+        int32_t held_token = -1;
+        int held_rows = 0;
     };
 
     // Argmax over `vocab` logits; writes the winning index as int32 to token_out[0].

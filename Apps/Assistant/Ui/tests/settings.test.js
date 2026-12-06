@@ -100,23 +100,41 @@ function withNoModelTheModelsSettingsAreListedWithNoControl()
 
 test( 'with no model, the model\'s settings are listed with no control', withNoModelTheModelsSettingsAreListedWithNoControl );
 
-function aboutYouHoldsWhatMilaKeepsAndAnEmptyFieldForgetsIt()
+// What Mila knows of the person is learned and listed, each entry said or inferred, and deleted one at a time after a
+// question (AssistantPersonRecord.md 5); only the name is a field.
+function aboutYouHoldsTheNameAndWhatMilaKnowsEachDeletedOnItsOwn()
 {
-    const state = pageState( loadedSession( { person_name: 'Todd', person_about: 'A software engineer', person_uses: '' } ) );
+    const record = [
+        { id: 'person-2', text: 'Prefers short answers', kind: 'inferred', from: { conversation: 'c-1', title: 'Trip' }, by: 'model', time: '2026-12-06T16:00:00Z' },
+        { id: 'person-1', text: 'Is a teacher in Lyon', kind: 'said', from: { source: 'setup' }, by: 'person', time: '2026-12-06T15:00:00Z' }
+    ];
+    const state = pageState( loadedSession( { person_name: 'Todd', person_record: record } ) );
 
-    assert.deepEqual( identifiers( settingsInArea( 'you', state ) ), [ 'person_name', 'person_about', 'person_uses' ] );
+    assert.deepEqual( identifiers( settingsInArea( 'you', state ) ), [ 'person_name', 'person_record' ] );
+
+    const known = settings.find( ( setting ) => setting.id === 'person_record' );
+    assert.equal( known.note( state ), null );
+    assert.match( known.note( pageState( loadedSession( { person_record: [] } ) ) ), /Nothing yet/ );
 
     const sent = [];
-    const view = { set: ( change ) => sent.push( change ) };
-    const about = settings.find( ( setting ) => setting.id === 'person_about' );
+    const local = [];
+    const view = { local: {}, transmit: ( message ) => sent.push( message ), changeLocal: ( change ) => local.push( change ) };
 
-    about.onChange( { dataset: { person: 'person_about' }, value: '  A software engineer who uses C++  ' }, view );
-    about.onChange( { dataset: { person: 'person_about' }, value: '   ' }, view );
+    known.onAction( 'forget', { dataset: { id: 'person-2' } }, view );
+    assert.deepEqual( sent, [], 'a delete asks first' );
 
-    // A change to another field is not this one's.
-    about.onChange( { dataset: { person: 'person_uses' }, value: 'Coding' }, view );
+    known.onAction( 'forget-confirmed', { dataset: { id: 'person-2' } }, view );
+    assert.deepEqual( sent, [ { type: 'person.forget', id: 'person-2' } ] );
+    assert.deepEqual( local, [ { confirmingForget: 'person-2' }, { confirmingForget: null } ] );
 
-    assert.deepEqual( sent, [ { person_about: 'A software engineer who uses C++' }, { person_about: null } ] );
+    // What the person writes is added as said; an empty box sends nothing.
+    const field = { value: '  Has a dog called Pip  ' };
+    const box = { querySelector: () => field };
+    known.onAction( 'person-add', { closest: () => box }, view );
+    known.onAction( 'person-add', { closest: () => box }, view );
+
+    assert.deepEqual( sent.slice( 1 ), [ { type: 'person.add', text: 'Has a dog called Pip' } ] );
+    assert.equal( field.value, '' );
 }
 
-test( 'About you holds what Mila keeps, and an empty field forgets it', aboutYouHoldsWhatMilaKeepsAndAnEmptyFieldForgetsIt );
+test( 'About you holds the name and what Mila knows, each entry deleted on its own', aboutYouHoldsTheNameAndWhatMilaKnowsEachDeletedOnItsOwn );

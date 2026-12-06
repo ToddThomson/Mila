@@ -12,6 +12,8 @@ import Dnn.TensorTypes;
 import Dnn.Models.Conversation.ToolCall;
 import Dnn.Models.Conversation.Reply;
 import Dnn.Models.Conversation.Turn;
+import Dnn.Models.Conversation.Repetition;
+import Dnn.Models.Conversation.CallCycle;
 import Agents.ToolDecision;
 
 namespace Mila::Agents
@@ -60,6 +62,12 @@ namespace Mila::Agents
 
             /// A compaction failed and the conversation is unchanged; the text says why.
             CompactionFailed,
+
+            /// The model was saying the same lines over and over, and the repetition guard stopped it: in its thinking,
+            /// the thought is closed and the round goes on to its answer or calls; in its answer, or a third time in
+            /// one response, the response ends (ends_response). Reported before the guard acts. The text is the
+            /// repeated block's last line.
+            LoopInterrupted,
         };
 
         Kind kind;
@@ -125,5 +133,16 @@ namespace Mila::Agents
         /// CompactionBegan and Compacted: the prompt's tokens before. Compacted: and after.
         std::optional<Mila::Dnn::dim_t> tokens_before;
         std::optional<Mila::Dnn::dim_t> tokens_after;
+
+        /// LoopInterrupted: what was repeated, on which channel, and where, for lines said over. Empty for every other
+        /// kind, and for a call loop.
+        std::optional<Mila::Dnn::Conversation::Repetition> repetition;
+
+        /// LoopInterrupted: the cycle of calls made over, for a call loop; the next round must think before it may
+        /// close its thought. Empty for every other kind, and for lines said over.
+        std::optional<Mila::Dnn::Conversation::CallCycle> call_cycle;
+
+        /// LoopInterrupted: the guard ends the response, rather than closing the thought.
+        bool ends_response{ false };
     };
 }

@@ -15,7 +15,7 @@ const streamId = 'stream-1';
 const mockFolder = 'C:\\Users\\you\\Projects\\calc';
 
 // What the setup has to accomplish, as Assistant.SetupSteps names it.
-const setupTitles = [ 'What to call you', 'About you, and what you would like help with' ];
+const setupTitles = [ 'What to call you' ];
 
 /**
  * @param options.scenario The scenario's number (section 5).
@@ -41,8 +41,28 @@ export function createMockSession( options )
     // As the session's (AssistantOnboarding.md 4.4, rounds 11 and 13): the setup's chat and the steps kept with it.
     let setupConversation = null;
     let setupSteps = null;
-    // What Mila keeps about the person, as the session's settings hold it.
-    const person = { person_name: '', person_about: '', person_uses: '' };
+    // What Mila calls the person, as the session's settings hold it, and what it knows of them, as its record holds it
+    // (AssistantPersonRecord.md 2): entries oldest first, shown newest first.
+    const person = { person_name: '' };
+    const personRecord = [];
+    let personSerial = 0;
+
+    function keepAboutPerson( text, kind, from, by )
+    {
+        const line = typeof text === 'string' ? text.trim().replace( /\s+/g, ' ' ) : '';
+
+        if ( line.length === 0 || line.length > 300 || ( kind !== 'said' && kind !== 'inferred' ) )
+            return false;
+
+        if ( !personRecord.some( ( entry ) => entry.text.toLowerCase() === line.toLowerCase() ) )
+        {
+            personSerial += 1;
+            personRecord.push( { id: `person-mock-${ personSerial }`, text: line, kind, from, by,
+                time: new Date( options.now() ).toISOString().slice( 0, 19 ) + 'Z' } );
+        }
+
+        return true;
+    }
     const startModel = scenario.model === null ? null : findModel( scenario.model );
     const startTime = options.now();
     const seeds = seedConversations( startTime );
@@ -214,8 +234,7 @@ export function createMockSession( options )
             plan: null,
             web_search: session.webSearch,
             person_name: person.person_name,
-            person_about: person.person_about,
-            person_uses: person.person_uses,
+            person_record: [ ...personRecord ].reverse(),
             busy: session.busy,
             license_accepted: licenseAccepted,
             onboarding: scenario.onboarding === undefined ? null : interviewFinished ? 'done' : publishedListed ? 'started' : 'due',
@@ -493,6 +512,27 @@ export function createMockSession( options )
             stored.setup = setupSteps.map( ( step ) => ( { ...step } ) );
     }
 
+    /** remember_about_user in any chat, the interview's included, as the session's tool keeps it (AssistantPersonRecord.md 3). */
+    function rememberCall( message )
+    {
+        if ( message.name !== 'remember_about_user' )
+            return;
+
+        let parsed = {};
+
+        try
+        {
+            parsed = JSON.parse( message.arguments );
+        }
+        catch
+        {
+            parsed = {};
+        }
+
+        const title = conversations.get( session.conversationId )?.title ?? '';
+        keepAboutPerson( parsed.text, parsed.kind, { conversation: session.conversationId, title }, session.model?.name ?? 'mock' );
+    }
+
     /** The interview's own tool calls, as the session's tools handle them. */
     function setupCall( message )
     {
@@ -516,27 +556,10 @@ export function createMockSession( options )
             markSetupStep( 0, 'done', parsed.name );
         }
 
-        // As the session's: what they said about themselves and what they would like help with, either or both.
-        if ( message.name === 'note_uses' && ( typeof parsed.uses === 'string' || typeof parsed.about === 'string' ) )
-        {
-            person.person_about = parsed.about ?? '';
-            person.person_uses = parsed.uses ?? '';
-            markSetupStep( 1, 'done', [ parsed.about, parsed.uses ].filter( ( said ) => typeof said === 'string' && said.length > 0 ).join( '; ' ) );
-        }
+        if ( message.name === 'skip_question' && ( parsed.question === 'name' || parsed.question === 'setup' ) && setupSteps[ 0 ].status === 'pending' )
+            markSetupStep( 0, 'skipped', null );
 
-        if ( message.name === 'skip_question' && ( parsed.question === 'name' || parsed.question === 'uses' ) )
-            markSetupStep( parsed.question === 'name' ? 0 : 1, 'skipped', null );
-
-        if ( message.name === 'skip_question' && parsed.question === 'setup' )
-        {
-            for ( const index of [ 0, 1 ] )
-            {
-                if ( setupSteps[ index ].status === 'pending' )
-                    markSetupStep( index, 'skipped', null );
-            }
-        }
-
-        // Both answered or skipped: the setup ends, and its chat ends after this reply (AssistantOnboarding.md 4.4).
+        // The name answered or skipped: the setup ends, and its chat ends after this reply (AssistantPersonRecord.md 6).
         if ( setupSteps.every( ( step ) => step.status !== 'pending' ) )
             interviewFinished = true;
     }
@@ -899,6 +922,7 @@ export function createMockSession( options )
             const call = { call_id: message.call_id, name: message.name, summary: message.summary, arguments: message.arguments, decision: null, result: null, is_error: false };
             reply.toolCalls.push( call );
             setupCall( message );
+            rememberCall( message );
         }
 
         if ( message.type === 'turn.tool_result' )
@@ -1065,11 +1089,13 @@ export function createMockSession( options )
         recordEvent( { kind: 'project.made', project: identifier, name: offer.name, suggested: true, conversation: conversationId,
             root: root.path } );
 
+        // As the session's since 2026-12-06: earlier chats are gathered, and the chat that asked stays where it is; the
+        // project's first session starts once the reply ends (AssistantProjects.md 7.4).
         for ( const chat of offer.chats ?? [] )
         {
             const conversation = conversations.get( chat.id );
 
-            if ( chat.id === conversationId || ( conversation !== undefined && typeof conversation.project !== 'string' ) )
+            if ( chat.id !== conversationId && conversation !== undefined && typeof conversation.project !== 'string' )
                 moveOne( chat.id, identifier, { suggested: 'project' } );
         }
 
@@ -1569,22 +1595,19 @@ export function createMockSession( options )
         if ( Object.hasOwn( request, 'seed' ) )
             return changeSeed( request.seed );
 
-        // What Mila keeps about the person, from Settings; empty or null forgets it.
-        for ( const key of [ 'person_name', 'person_about', 'person_uses' ] )
+        // What Mila calls the person, from Settings; empty or null forgets it.
+        if ( Object.hasOwn( request, 'person_name' ) )
         {
-            if ( !Object.hasOwn( request, key ) )
-                continue;
-
-            const value = request[ key ];
+            const value = request.person_name;
 
             if ( value !== null && typeof value !== 'string' )
             {
-                emitError( 'What Mila keeps about you is text, or nothing.', 'settings' );
+                emitError( 'What Mila calls you is text, or nothing.', 'settings' );
 
                 return;
             }
 
-            person[ key ] = value === null ? '' : value.trim();
+            person.person_name = value === null ? '' : value.trim();
 
             return emitState();
         }
@@ -2014,6 +2037,25 @@ export function createMockSession( options )
 
             case 'note.decide':
                 return decideNote( request );
+
+            // What Mila knows of the person, from Settings (AssistantPersonRecord.md 5).
+            case 'person.add':
+                if ( !keepAboutPerson( request.text, 'said', { source: 'settings' }, 'person' ) )
+                    return emitError( 'Write one statement about yourself, of at most 300 characters.', 'settings' );
+
+                return emitState();
+
+            case 'person.forget':
+            {
+                const at = personRecord.findIndex( ( entry ) => entry.id === request.id );
+
+                if ( at < 0 )
+                    return emitError( 'Mila keeps nothing about you under that entry.', 'settings' );
+
+                personRecord.splice( at, 1 );
+
+                return emitState();
+            }
 
             case 'project.delete':
                 return deleteProject( request );

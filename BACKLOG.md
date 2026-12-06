@@ -119,7 +119,17 @@ reasoning replies run to thousands of tokens (ContextProfile's thinking runs, 20
 prefill is about 100 s at 128K on the 12B. The window is the architecture's; the finite rewind horizon is
 the ring's, a memory optimization. Work: what Qwen does for its recurrent state -- `savePosition` copies
 the sliding layers' last window, and a rewind to the saved position puts it back -- bounded by the window,
-not the context. Size unmeasured.
+not the context. Size by arithmetic from the packages' config, the ring being 2 bytes a value whatever the global
+cache's format: 320 KB a position on the 12B (40 sliding layers x 8 heads x 256 x K and V), 335 MB a window; 200 KB and
+210 MB on the 26B-A4B. Design as discussed with Todd (2026-12-03), not yet a spec: the copy is in pinned host memory on
+CUDA (Todd), counted by the planner on the Mac; it is taken only when a write is about to overwrite the oldest row the
+return needs, so a turn that stays within the ring's spare rows costs nothing; it holds the window plus a margin, since
+with thinking off the next prompt parts a few tokens before the saved point (the empty thought the history drops); a
+restore writes the rows back to their ring slots, the global layers needing nothing. The position to protect is where
+the turn's rendered history ends (`RoundPrompt::rendered_tokens`), which the agent knows and the model cannot always
+tell (a framing changed mid-turn); a hint in `GenerateParams` reopens `PromptCaching.md` 3's "no hint", Todd's to
+decide. The Mac's reading rate is the hardware's, not Mila's: 0.99 of llama.cpp's on the 12B from empty and 0.91 after
+4,096 (`Notebooks/MetalRates.md` 7), so not reading again is the only lever there.
 
 Measured in Mila Assistant on the Mac (2026-12-02, 12B Q4_0, chunk 1024, the Hello World project): the first message after
 a turn that wrote about 1,300 tokens in 21 rounds waited 60 s for its first token, its whole prompt of about 6,300 read
@@ -585,6 +595,33 @@ channel, such as Flathub, is not decided. Each listing needs a privacy policy, a
 stated, and the generative-AI rules of each Store read before submitting.
 
 `Specifications/Apps/MilaAssistant.md` section 9, item 4
+
+#### A model that falls into a loop thinks or calls the same thing until its context is full, and nothing gets it out
+
+`in progress` · `agents` · `apps` · `mila-src`
+
+Admitted by Todd, 2026-12-05, a deliberate growth of scope: Gemma 4 26B-A4B stuck in 3 of 50 replays of a simple
+project request, once thinking the same lines and twice writing the same file hundreds of times, so the criterion that
+Mila Assistant runs every model that calls tools through a task fails a share of the time. Work, on Windows, macOS and
+Linux: phase 0, both detectors as scripts over the recorded conversations with a length rule, compaction and the
+nucleus checked beside them; phase 1, the repeated-lines watch, closing the thought, Mila Assistant's limits keyed on
+effort with a thinking budget per round, and a limit reached asking the person instead of ending the reply
+(`ToolCalling.md` 4); phase 2, the held close in the CUDA and Metal samplers and the repeated-call run. The inference
+server's guard (phase 3) follows the release.
+
+`Specifications/Agents/RepetitionGuard.md` sections 9 and 11
+
+#### What Mila remembers of a person and their work is kept on disk as plain text
+
+`open` · `apps`
+
+Admitted by Todd, 2026-12-06 ("The question on internal model 'persistent memory' being encrypted is important"): the
+person record, chats, round records and project notes are plain JSON in the workspace, readable from any copy of it.
+Sealed at rest with a key in each platform's credential store, through the one layer that owns the workspace's files,
+on Windows, macOS and Linux. Built in one change with the move of that memory into the Workspace's and each project's
+`.mila` (Todd, 2026-12-06: "A project is a container"), since both rewrite every memory file once.
+
+`Specifications/Apps/AssistantStoreProtection.md`, `Specifications/Apps/AssistantProjects.md` 10.1
 
 ### A Developer Can Start
 

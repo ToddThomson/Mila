@@ -32,6 +32,10 @@ namespace Mila::Assistant
          * reads as failed too and is how a step is let fail. The statements run dot-sourced, so a variable or
          * function one defines is there for the next. The byte order mark makes Windows PowerShell 5.1 read the
          * script as UTF-8, not the system's code page.
+         *
+         * The script adds nothing to what the run writes. A line naming the step that stopped it, last in a failed
+         * build's result, had Gemma 4 26B write that step where its next call's tool name goes
+         * (Notebooks/AgentLoops.md 12).
          */
         [[nodiscard]] static std::string script( const std::string& command )
         {
@@ -45,12 +49,7 @@ namespace Mila::Assistant
                 "{\n"
                 "    $global:LASTEXITCODE = 0\n"
                 "    . ( [scriptblock]::Create( $milaStep.Extent.Text + \"`n\" + '$milaStepSucceeded = $?' ) )\n"
-                "    if ( $LASTEXITCODE )\n"
-                "    {\n"
-                "        [Console]::Error.WriteLine( \"Stopped: ``$( ( $milaStep.Extent.Text -split \"`n\" )[ 0 ].Trim() )`` "
-                "exited with code $LASTEXITCODE, so nothing after it ran.\" )\n"
-                "        exit $LASTEXITCODE\n"
-                "    }\n"
+                "    if ( $LASTEXITCODE ) { exit $LASTEXITCODE }\n"
                 "}\n"
                 "if ( -not $milaStepSucceeded ) { exit 1 }\n";
         }

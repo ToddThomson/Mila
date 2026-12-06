@@ -156,10 +156,11 @@ measurement, not a number to pick now.
 
 **Thought similarity** stays deferred, as `MilaProductFamily.md` has it.
 
-**Inside one response, [LoopGuard.md](LoopGuard.md) is proposed to take this over** (2026-12-01, not agreed): loops
+**Inside one response, [RepetitionGuard.md](RepetitionGuard.md) owns it** (Todd, 2026-12-05, its decision 9): loops
 measured in a share of agentic replies, half of them in the thinking, which this section's two signals cannot see,
-and a measured action for each kind, where this section names none (`../Notebooks/AgentLoops.md`). Once it is agreed
-this section keeps the signal across the responses of a task (its decision 9).
+and a measured action for each kind (`../Notebooks/AgentLoops.md`). This section keeps the signal across the responses
+of a task, among them calls that change while nothing improves -- an edit, a failed build, another edit -- built only
+if the guard's phase 0 finds them in the recorded conversations.
 
 ## 6. The task folder
 

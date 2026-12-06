@@ -794,6 +794,69 @@ namespace Mila::Tests::Dnn::Samplers
     }
 
     // ------------------------------------------------------------------
+    // The held token: never chosen while held (RepetitionGuard.md 5.2)
+    // ------------------------------------------------------------------
+
+    TEST_F( SamplingCudaTests, Held_GreedyPassesOverTheHeldMaximumOnlyWhileHeld )
+    {
+        auto op = makeOp( 30.0f );
+        auto logits = deviceLogits( { 1, 2, 3, 4, 5, 6, 7, 8 } );
+
+        SamplingParams params;
+        params.temperature = 0.0f;
+        params.held_token = 7;
+        params.held_rows = 1;
+
+        EXPECT_EQ( sample( *op, logits, params, 0.5f ), 6 );
+        EXPECT_EQ( sampleReference( *op, logits, params, 0.5f ), 6 );
+
+        params.held_rows = 0;
+        EXPECT_EQ( sample( *op, logits, params, 0.5f ), 7 ) << "held for no rows holds nothing";
+
+        params.held_token = -1;
+        params.held_rows = 1;
+        EXPECT_EQ( sample( *op, logits, params, 0.5f ), 7 ) << "no token holds nothing";
+    }
+
+    // A token the distribution all but chooses is never drawn while held, and is drawn once it is not.
+    TEST_F( SamplingCudaTests, Held_SampledNeverDrawsTheHeldToken )
+    {
+        auto op = makeOp();
+        auto logits = deviceLogits( { 0, 0.5f, 0, 20, 0, 1, 0, 0 } );
+
+        SamplingParams params;
+        params.temperature = 1.0f;
+        params.top_k = 64;
+        params.top_p = 0.95f;
+
+        for ( const float r : { 0.0f, 0.1f, 0.37f, 0.5f, 0.73f, 0.9f, 0.999f } )
+        {
+            params.held_token = 3;
+            params.held_rows = 1;
+
+            EXPECT_NE( sample( *op, logits, params, r ), 3 ) << "r=" << r;
+            EXPECT_NE( sampleReference( *op, logits, params, r ), 3 ) << "reference r=" << r;
+
+            params.held_token = -1;
+            EXPECT_EQ( sample( *op, logits, params, r ), 3 ) << "unheld r=" << r;
+        }
+    }
+
+    TEST_F( SamplingCudaTests, Held_RefusesATokenOutsideTheVocabulary )
+    {
+        auto op = makeOp();
+        auto logits = deviceLogits( { 1, 2, 3, 4, 5, 6, 7, 8 } );
+
+        SamplingParams params;
+        params.held_rows = 1;
+        params.held_token = static_cast<int>( kVocab );
+        EXPECT_THROW( sample( *op, logits, params, 0.5f ), std::invalid_argument );
+
+        params.held_token = -2;
+        EXPECT_THROW( sample( *op, logits, params, 0.5f ), std::invalid_argument );
+    }
+
+    // ------------------------------------------------------------------
     // Enqueued path (decode-ahead pipeline): enqueueForward + awaitToken
     // ------------------------------------------------------------------
 
@@ -1291,6 +1354,54 @@ namespace Mila::Tests::Dnn::Samplers
         }
     }
 
+    // A verify's rows count from its first: with two rows held, rows 0 and 1 never draw the held token and the rows
+    // after them draw it as the distribution says (RepetitionGuard.md 5.2).
+    TEST_F( SamplingRowsCudaTests, Rows_HoldOnlyTheFirstHeldRows )
+    {
+        constexpr int64_t kVocabulary = kVocab * 16;
+        constexpr int32_t kHeld = 3;
+
+        Tensor<TensorDataType::FP32, CpuMemoryResource> host( Device::Cpu(), shape_t{ 1, kRows, kVocabulary } );
+
+        for ( int64_t i = 0; i < kRows * kVocabulary; ++i )
+            host.data()[ i ] = static_cast<float>( ( i * 7 ) % 11 ) * 0.1f;
+
+        for ( int64_t row = 0; row < kRows; ++row )
+            host.data()[ row * kVocabulary + kHeld ] = 30.0f;
+
+        DeviceLogits logits( Device::Cuda( 0 ), shape_t{ 1, kRows, kVocabulary } );
+        copy( host, logits, ctx_.get() );
+        ctx_->synchronize();
+
+        auto op = makeRowsOp( kRows, 0.0f, kVocabulary );
+
+        SamplingParams greedy;
+        greedy.temperature = 0.0f;
+
+        SamplingParams sampled;
+        sampled.temperature = 1.0f;
+        sampled.top_k = 64;
+        sampled.top_p = 0.95f;
+
+        for ( SamplingParams params : { greedy, sampled } )
+        {
+            params.held_token = kHeld;
+            params.held_rows = 2;
+
+            DeviceToken tokens( Device::Cuda( 0 ), shape_t{ kRows } );
+            op->enqueueRowsOnDevice( logits, tokens, kRows, params, uniformsFrom( 60, kRows ) );
+            const std::vector<int32_t> drawn = readTokens( tokens, kRows );
+
+            for ( int64_t row = 0; row < kRows; ++row )
+            {
+                if ( row < 2 )
+                    EXPECT_NE( drawn[ static_cast<size_t>( row ) ], kHeld ) << "row " << row << " is held";
+                else
+                    EXPECT_EQ( drawn[ static_cast<size_t>( row ) ], kHeld ) << "row " << row << " is not";
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
     // TokenSampler: the reply's produced tokens across draws
     // ------------------------------------------------------------------
@@ -1329,6 +1440,45 @@ namespace Mila::Tests::Dnn::Samplers
         EXPECT_EQ( sampler.producedTokens(), nullptr );
         EXPECT_EQ( sampler.sample( logits, token, off ), 3 );
         EXPECT_THROW( sampler.sample( logits, token, params ), std::logic_error );
+    }
+
+    // A reply begun with a held token never draws it among its first draws, counted across every single-token entry
+    // and a speculative round's kept tokens, and a new reply starts its count over (RepetitionGuard.md 5.2).
+    TEST_F( SamplingCudaTests, TokenSampler_HoldsATokenForTheReplysFirstDraws )
+    {
+        TokenSampler<DeviceType::Cuda, TensorDataType::FP32> sampler(
+            ctx_.get(), SamplingConfig{}.withVocabularySize( kVocab ) );
+        auto logits = deviceLogits( { 1, 2, 3, 9, 8.5f, 8, 0, 0 } );
+        DeviceToken token( Device::Cuda( 0 ), shape_t{ 1, 1 } );
+
+        SamplingParams greedy;
+        greedy.temperature = 0.0f;
+
+        sampler.beginReply( greedy, 3, 3 );
+
+        EXPECT_EQ( sampler.sample( logits, token, greedy ), 4 );
+
+        sampler.enqueueSample( logits, token, greedy );
+        EXPECT_EQ( sampler.awaitToken(), 4 );
+
+        sampler.enqueueSampleOnDevice( logits, token, greedy );
+        EXPECT_EQ( readToken( token ), 4 );
+
+        EXPECT_EQ( sampler.sample( logits, token, greedy ), 3 ) << "the fourth draw is not held";
+
+        // A round of three rows begun after one draw holds its first two.
+        sampler.beginReply( greedy, 3, 3 );
+        EXPECT_EQ( sampler.sample( logits, token, greedy ), 4 );
+
+        const SamplingParams round = sampler.heldFor( greedy, 3 );
+        EXPECT_EQ( round.held_token, 3 );
+        EXPECT_EQ( round.held_rows, 2 );
+
+        sampler.countDraws( 2 );
+        EXPECT_EQ( sampler.heldFor( greedy, 3 ).held_token, -1 ) << "three drawn: nothing held";
+
+        sampler.beginReply( greedy );
+        EXPECT_EQ( sampler.sample( logits, token, greedy ), 3 ) << "a reply begun without a hold holds nothing";
     }
 
     // Timing, not a gate: one rows call against K + 1 one-row calls at the Gemma vocabulary and Google's sampling,

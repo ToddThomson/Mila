@@ -7,25 +7,22 @@
 import { streamSteps, tokensPerSecond } from './stream.js';
 
 const opener = 'Hello, I\'m Mila, and I run here, on this computer.\n\n'
-    + 'Before we start, I\'d like to set myself up for you. A few questions, and you can skip any of them.\n\n'
-    + 'First: what should I call you?';
+    + 'If you\'d rather not give a name, that\'s fine too. Otherwise, what should I call you?';
 
 const capabilities = 'I can answer questions, plan a piece of work and carry it out once you approve it, keep your chats '
     + 'about one piece of work together in a project, find what was said in earlier chats, read web pages you point me '
     + 'to, and work with the files in a folder you choose, asking you first.';
 
-/** The person's answers, as the scripted model reads them: their name, what they will use Mila for, then a first request. */
+/**
+ * The person's answers, as the scripted model reads them: their name, which ends the setup (AssistantPersonRecord.md 6),
+ * then a first request.
+ */
 const replies = [
     ( said ) => ( {
-        answer: 'It\'s nice to meet you, ' + said + '!\n\n' + capabilities + '\n\nWhat do you expect to use me for most?',
+        answer: 'It\'s nice to meet you, ' + said + '!\n\n' + capabilities + '\n\nWhen you\'re ready, let\'s start a new chat: just ask me anything.',
         calls: [ { name: 'remember_name', summary: 'Remembering what to call you', arguments: { name: said },
-            result: 'Saved. Mila will call the user ' + said + '. Greet them back by that name. Then go on with the next question.' } ]
-    } ),
-    ( said ) => ( {
-        answer: 'Thank you, that helps: I\'ll keep in mind that you\'ll mostly use me for ' + said + '. What would you like to start with?',
-        calls: [ { name: 'note_uses', summary: 'Noting what you will use Mila for', arguments: { uses: said },
-            result: 'Kept. Every question is answered or skipped, so the setup has ended, and this chat ends with this reply: '
-                + 'what the user writes next starts a new chat.' } ]
+            result: 'Saved. Mila will call the user ' + said + '. Greet them back by that name. The introductions are done, '
+                + 'and this chat ends with this reply. Ask no question: this chat takes no more messages.' } ]
     } ),
     () => ( {
         answer: 'Happy to. Tell me a little more about it, and we\'ll take it a step at a time.',

@@ -603,6 +603,21 @@ all into 4.4"). *Its close and the handoff are superseded by round 13: the setup
   both, which the person can change or clear: what every chat is given about them is theirs to see. *A full name
   keeps the first* (the same day): told "my name is Todd Thomson", the 26B kept and used the whole; Mila now keeps the
   first name and says the person can ask to be called otherwise.
+- **Replaced 2026-12-06 (Todd, on his walk): the greeting asks only the name.** "The compound ask about the user and
+  what they want help with is not right"; the two answers went to every chat word for word and steered chats they had
+  nothing to do with ("we are pigeonholing again"). What Mila knows of the person is learned in chats and by processes,
+  each entry said or inferred (`AssistantPersonRecord.md`); the setup's one objective is *What to call you*,
+  `note_uses` is gone, and a full name offered is kept as a said entry. The two bullets above and below this one
+  record what was built before.
+- **Greetings is for introductions alone** (Todd, 2026-12-06, after the walk where the setup's last reply asked "What
+  would you like to start with?" and the answer was taken into a new chat: "This was a real setback!"; then "'Greetings'
+  is the first chat only to get introductions completed. Once done than a new chat is a new chat. The user can ask Mila
+  anything"). Mila introduces itself, asks the name, which the person may decline, greets them, says in plain words what
+  it can do, and ends in Todd's words, "When you're ready, let's start a new chat: just ask me anything" (his walk of
+  the afternoon: "'You can start..' is not quite right") -- asking no question, since the chat takes no more messages. Greetings is never moved into a project. Every later chat is an ordinary one,
+  where a request that needs a place of its own is a project's (`AssistantProjects.md` 7.4), and none introduces Mila
+  again. A request made during the introductions ends them (`skip_question` with `setup`), and the person makes it in a
+  chat of its own.
 - **The tools:** `remember_name` and `note_uses` mark their steps (`person_uses` and `person_about` join every chat's
   system prompt, as the name does); `skip_question` skips the name or the uses, or with `setup` the whole setup, which stays on the model
   and ends it; `offer_model_choice` is refused until the name and the uses are each done or skipped, and puts the choice

@@ -136,6 +136,12 @@ for the model's lifetime. The op builds a vocabulary UINT8 mask on the device on
 `LanguageModel::suppressedTokens()` supplies them: Gemma 4 names its seven image, audio and video markers, since no
 deployment carries a modality yet (`Gemma4Modality.md`); one that does drops its markers from the list.
 
+**A held token** (2026-12-05, `Agents/RepetitionGuard.md` 5.2) is suppressed for a while rather than for the model's
+life: `GenerateParams::held_token` is never drawn among the reply's first `held_token_draws` tokens. The token sampler
+counts the reply's draws on the host and tells each call `SamplingParams::held_token` and `held_rows`, the rows of the
+call it holds from the first; a held row excludes the token exactly as a suppressed one, on CUDA and Metal. An agent
+holds the close of a thought this way, so a model copying its last round thinks first.
+
 **Top-k keeps every token tied with the k-th** (Todd, 2026-10-17), as HuggingFace's `TopKLogitsWarper` does --
 it removes only what is strictly below the k-th value, so a tie at the cut can keep more than k. The reference's
 bisection dropped a tie below the largest value whole and kept fewer than k -- measured: three tokens tied under a

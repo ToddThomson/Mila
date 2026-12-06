@@ -15,6 +15,8 @@ import Dnn.SamplingParams;
 import Dnn.GenerateStatus;
 import Dnn.TensorTypes;
 import Dnn.Models.Conversation.Protocol;
+import Dnn.Models.Conversation.RepetitionWatch;
+import Dnn.Models.Conversation.CallCycle;
 import Data.BpeTokenizer;
 import Deployment.DeploymentRequest;
 import Deployment.DeploymentPlan;
@@ -31,6 +33,7 @@ import Agents.ToolOutcome;
 import Agents.ToolGate;
 import Agents.AgentEvent;
 import Agents.AgentLimits;
+import Agents.RepetitionGuard;
 import Agents.CompactionOutcome;
 import Agents.CompactionPolicy;
 import Agents.Response;
@@ -383,6 +386,9 @@ namespace Mila::Agents
         params.sampling = sampling();
 
         dim_t generated = 0;
+        const RepetitionGuard& guard = session_.repetitionGuard();
+        int thoughts_closed = 0;
+        int holds_made = 0;
 
         for ( int round = 0;; ++round )
         {
@@ -411,21 +417,44 @@ namespace Mila::Agents
 
             // Read against the prompt it continues, which may leave the reply inside the reasoning channel.
             Conversation::ReplyReader reader = handle_.protocol()->readReply( prompt );
+            Conversation::RepetitionWatch watch;
+            std::optional<Conversation::Repetition> repetition;
+
+            // Each generation of the round stops on the response's stop or on the guard's own, which stops this
+            // generation and never the response.
+            std::optional<std::stop_source> generation_stop;
 
             const auto forward = [&]( std::span<const Conversation::ReplyEvent> events )
                 {
                     for ( const auto& event : events )
                     {
                         forwardReplyEvent( event, response, emit );
+
+                        if ( guard.on && !repetition )
+                        {
+                            repetition = watch.feed( event );
+
+                            if ( repetition && generation_stop )
+                            {
+                                generation_stop->request_stop();
+                            }
+                        }
                     }
                 };
 
             std::vector<std::int32_t> reply_tokens;
             std::string reply_text;
+            const dim_t generated_before_round = generated;
 
-            const GenerateStatus status = handle_.model().generate(
-                tokens,
-                [&]( std::int32_t token )
+            // After each token: how much of the reply's text and of its reasoning had been read, so a cut in the
+            // reasoning finds the tokens it keeps.
+            std::vector<std::size_t> text_after;
+            std::vector<std::size_t> reasoning_after;
+
+            // The reasoning a close cut out, as [from, to) of the reader's reasoning; kept out of the history too.
+            std::optional<std::pair<std::size_t, std::size_t>> reasoning_cut;
+
+            const auto on_token = [&]( std::int32_t token )
                 {
                     const std::string piece = handle_.tokenizer().decode( std::span<const std::int32_t>( &token, 1 ) );
 
@@ -436,9 +465,92 @@ namespace Mila::Agents
                     produced.token = token;
                     emit( produced );
                     forward( reader.feed( piece ) );
-                },
-                params,
-                halted );
+                    text_after.push_back( reply_text.size() );
+                    reasoning_after.push_back( reader.reply().reasoning.size() );
+                };
+
+            const auto generate = [&]( const std::vector<std::int32_t>& from, const GenerateParams& with )
+                {
+                    generation_stop.emplace();
+                    const std::stop_callback forward_halt( halted, [&generation_stop] { generation_stop->request_stop(); } );
+
+                    return handle_.model().generate( from, on_token, with, generation_stop->get_token() );
+                };
+
+            GenerateStatus status = generate( tokens, params );
+
+            // A loop found: close the thought and generate on from the close, or end the response (RepetitionGuard.md 5).
+            while ( repetition && !halted.stop_requested() )
+            {
+                const Conversation::Repetition found = std::move( *repetition );
+                repetition.reset();
+
+                const std::string& close = handle_.protocol()->markers().reasoning_close;
+                const bool closes = found.channel == Conversation::ReplyEvent::Kind::Reasoning && !close.empty()
+                    && thoughts_closed < RepetitionGuard::kClosesPerResponse;
+
+                ++response.loops_interrupted;
+
+                AgentEvent interrupted{ AgentEvent::Kind::LoopInterrupted, found.line };
+                interrupted.repetition = found;
+                interrupted.ends_response = !closes;
+                emit( interrupted );
+
+                if ( !closes )
+                {
+                    status = GenerateStatus::ClientCancelled;
+                    response.ended_by_repetition_guard = true;
+                    break;
+                }
+
+                ++thoughts_closed;
+
+                // Keep the block's first time and cut what repeats it, so no later round reads a loop to copy
+                // (decision 2, revised 2026-12-05). What streamed stays streamed; only what the model reads changes.
+                if ( guard.cut )
+                {
+                    std::size_t keep = reply_tokens.size();
+
+                    while ( keep > 0 && reasoning_after[ keep - 1 ] > found.first_time_bytes )
+                    {
+                        --keep;
+                    }
+
+                    reasoning_cut = std::pair{ found.first_time_bytes, reader.reply().reasoning.size() };
+                    reply_tokens.resize( keep );
+                    reply_text.resize( keep == 0 ? 0 : text_after[ keep - 1 ] );
+                    text_after.resize( keep );
+                    reasoning_after.resize( keep );
+                }
+
+                // Read, reported and kept as if the model had written it, so the round reads the same continued as
+                // it would have read whole.
+                for ( const std::int32_t token : handle_.tokenizer().encode( close ) )
+                {
+                    on_token( token );
+                }
+
+                // The thought is closed: there is no close left to hold.
+                GenerateParams rest = params;
+                rest.held_token = -1;
+                rest.held_token_draws = 0;
+
+                if ( params.max_new_tokens )
+                {
+                    // Every token the round generated counts, the ones cut out among them.
+                    rest.max_new_tokens = *params.max_new_tokens - static_cast<int>( generated - generated_before_round );
+
+                    if ( *rest.max_new_tokens <= 0 )
+                    {
+                        status = GenerateStatus::MaxNewTokensReached;
+                        break;
+                    }
+                }
+
+                std::vector<std::int32_t> continued = tokens;
+                continued.insert( continued.end(), reply_tokens.begin(), reply_tokens.end() );
+                status = generate( continued, rest );
+            }
 
             // The round's end settles what the reader still held, and reads a call left open as written.
             forward( reader.finish() );
@@ -458,25 +570,48 @@ namespace Mila::Agents
                 emit( { AgentEvent::Kind::MalformedToolCall, span } );
             }
 
-            const bool runs_calls = !reply.tool_calls.empty() && !session_.tools().empty()
+            // A call that does not parse is answered, after those that do, rather than ending the response: one slip
+            // mid-task would otherwise end it with the work undone and the model never told (AgentLoops.md 12).
+            std::vector<Conversation::ToolCall> calls = reply.tool_calls;
+            const std::size_t readable = calls.size();
+
+            for ( std::size_t unreadable = 0; unreadable < reply.malformed_tool_calls.size(); ++unreadable )
+            {
+                calls.push_back( { std::string( kUnreadableCallName ), "{}" } );
+            }
+
+            const bool runs_calls = !calls.empty() && !session_.tools().empty()
                 && status == GenerateStatus::Success && !halted.stop_requested();
+
+            // The history keeps the reasoning the next round read: without what a close cut out.
+            std::string reasoning = reply.reasoning;
+
+            if ( reasoning_cut && reasoning_cut->second <= reasoning.size() )
+            {
+                reasoning.erase( reasoning_cut->first, reasoning_cut->second - reasoning_cut->first );
+            }
 
             if ( !runs_calls )
             {
-                history.push_back( { Conversation::Role::Assistant, reply.content, {}, {}, reply.reasoning } );
+                history.push_back( { Conversation::Role::Assistant, reply.content, {}, {}, std::move( reasoning ) } );
 
                 return response;
             }
 
             history.push_back(
-                { Conversation::Role::Assistant, reply.content, reply.tool_calls, {}, reply.reasoning } );
+                { Conversation::Role::Assistant, reply.content, calls, {}, std::move( reasoning ) } );
 
             if ( limits.rounds && round + 1 >= *limits.rounds )
             {
                 // Run now, their results would reach no round; the next response can make the calls again.
-                for ( const auto& call : reply.tool_calls )
+                for ( std::size_t index = 0; index < calls.size(); ++index )
                 {
-                    answerNotRun( call, emit );
+                    if ( index < readable )
+                    {
+                        answerNotRun( calls[ index ], emit );
+                    } else {
+                        answerUnreadable();
+                    }
                 }
 
                 response.round_limit_reached = true;
@@ -492,20 +627,59 @@ namespace Mila::Agents
                 continued_ = std::move( as_generated );
             }
 
-            for ( std::size_t index = 0; index < reply.tool_calls.size(); ++index )
+            for ( std::size_t index = 0; index < calls.size(); ++index )
             {
-                if ( !answerCall( reply.tool_calls[ index ], emit, halted, clock, compaction ) )
+                if ( index >= readable )
                 {
-                    for ( std::size_t rest = index + 1; rest < reply.tool_calls.size(); ++rest )
+                    answerUnreadable();
+                    continue;
+                }
+
+                if ( !answerCall( calls[ index ], emit, halted, clock, compaction ) )
+                {
+                    for ( std::size_t rest = index + 1; rest < calls.size(); ++rest )
                     {
                         history.push_back( { Conversation::Role::Tool,
-                            std::string( stoppedResult( clock, false ) ), {}, reply.tool_calls[ rest ].name } );
+                            std::string( stoppedResult( clock, false ) ), {}, calls[ rest ].name } );
                     }
 
                     response.status = GenerateStatus::ClientCancelled;
                     response.time_limit_reached = clock.expired();
 
                     return response;
+                }
+            }
+
+            // A call loop: the next round must think before it may close its thought, or the response ends
+            // (RepetitionGuard.md 5.2 and 5.5). The model in one copies its last round and does not read the results.
+            params.held_token = -1;
+            params.held_token_draws = 0;
+
+            if ( guard.on )
+            {
+                if ( const std::optional<Conversation::CallCycle> cycle = Conversation::repeatedCallRun( history ) )
+                {
+                    const std::optional<std::int32_t> close = thinks() ? reasoningCloseToken() : std::nullopt;
+                    const bool holds = close.has_value() && holds_made < RepetitionGuard::kHoldsPerResponse;
+
+                    ++response.loops_interrupted;
+
+                    AgentEvent interrupted{ AgentEvent::Kind::LoopInterrupted, cycle->tool };
+                    interrupted.call_cycle = *cycle;
+                    interrupted.ends_response = !holds;
+                    emit( interrupted );
+
+                    if ( !holds )
+                    {
+                        response.status = GenerateStatus::ClientCancelled;
+                        response.ended_by_repetition_guard = true;
+
+                        return response;
+                    }
+
+                    ++holds_made;
+                    params.held_token = *close;
+                    params.held_token_draws = RepetitionGuard::kHeldCloseTokens;
                 }
             }
 
@@ -735,6 +909,20 @@ namespace Mila::Agents
         const std::size_t end = reply.find_last_not_of( " \t\r\n" );
 
         return end != std::string_view::npos && reply.substr( 0, end + 1 ).ends_with( close );
+    }
+
+    std::optional<std::int32_t> Agent::reasoningCloseToken() const
+    {
+        const std::string& close = handle_.protocol()->markers().reasoning_close;
+
+        if ( close.empty() )
+        {
+            return std::nullopt;
+        }
+
+        const std::vector<std::int32_t> tokens = handle_.tokenizer().encode( close );
+
+        return tokens.size() == 1 ? std::optional<std::int32_t>( tokens.front() ) : std::nullopt;
     }
 
     Conversation::PromptOptions Agent::promptOptions() const
@@ -1374,6 +1562,12 @@ namespace Mila::Agents
         emit( called );
 
         session_.turns().push_back( { Conversation::Role::Tool, result, {}, call.name } );
+    }
+
+    void Agent::answerUnreadable()
+    {
+        session_.turns().push_back(
+            { Conversation::Role::Tool, std::string( kUnreadableCallResult ), {}, std::string( kUnreadableCallName ) } );
     }
 
     void Agent::cutToResultTokens( ToolOutcome& outcome ) const

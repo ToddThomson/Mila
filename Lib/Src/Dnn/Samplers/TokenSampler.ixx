@@ -75,10 +75,14 @@ namespace Mila::Dnn
          * @brief Start a reply sampled at @p params: with a presence penalty, no token counts as produced yet.
          *
          * Enqueued on the model's stream, so it needs no wait. A reply sampled with the penalty off tracks nothing,
-         * and a sample drawn under a penalty after one is refused.
+         * and a sample drawn under a penalty after one is refused. @p held_token, when not -1, is never drawn among
+         * the reply's first @p held_draws tokens (RepetitionGuard.md 5.2).
          */
-        void beginReply( const SamplingParams& params )
+        void beginReply( const SamplingParams& params, std::int32_t held_token = -1, int held_draws = 0 )
         {
+            held_token_ = held_token;
+            held_draws_ = held_token >= 0 ? held_draws : 0;
+            drawn_ = 0;
             tracking_ = params.presence_penalty != 0.0f;
 
             if ( !tracking_ )
@@ -99,6 +103,27 @@ namespace Mila::Dnn
             return tracking_ ? produced_.get() : nullptr;
         }
 
+        /**
+         * @brief The sampling of the reply's next `rows` draws: the caller's, with the token beginReply() holds back
+         * in those of them that come before its count is drawn.
+         */
+        SamplingParams heldFor( const SamplingParams& params, dim_t rows ) const
+        {
+            SamplingParams held = params;
+            const int left = held_draws_ - drawn_;
+
+            held.held_token = left > 0 ? held_token_ : -1;
+            held.held_rows = left > 0 ? static_cast<int>( std::min<dim_t>( left, rows ) ) : 0;
+
+            return held;
+        }
+
+        /// The reply drew @p count more tokens than the single-token entries counted: a speculative round's kept ones.
+        void countDraws( dim_t count ) noexcept
+        {
+            drawn_ += static_cast<int>( std::min<dim_t>( count, std::numeric_limits<int>::max() - drawn_ ) );
+        }
+
         std::int32_t sample(
             const ITensor& logits,
             TokenTensor& token_out,
@@ -106,7 +131,8 @@ namespace Mila::Dnn
         {
             const float r = drawUniform();
 
-            op_->forward( logits, token_out, params, r, producedFor( params ) );
+            op_->forward( logits, token_out, heldFor( params, 1 ), r, producedFor( params ) );
+            countDraws( 1 );
 
             // The op runs on the context's stream, so the readback copies on it and waits for it: the
             // host token is valid before the caller's stop-check / on_token callback.
@@ -133,7 +159,8 @@ namespace Mila::Dnn
         {
             const float r = drawUniform();
 
-            op_->enqueueForward( logits, token_out, params, r, producedFor( params ) );
+            op_->enqueueForward( logits, token_out, heldFor( params, 1 ), r, producedFor( params ) );
+            countDraws( 1 );
         }
 
         /**
@@ -154,7 +181,8 @@ namespace Mila::Dnn
         {
             const float r = drawUniform();
 
-            op_->enqueueForwardOnDevice( logits, token_out, params, r, producedFor( params ) );
+            op_->enqueueForwardOnDevice( logits, token_out, heldFor( params, 1 ), r, producedFor( params ) );
+            countDraws( 1 );
         }
 
         /**
@@ -213,5 +241,12 @@ namespace Mila::Dnn
         // One flag per vocabulary token the current reply has produced; allocated by the first reply with a penalty.
         std::unique_ptr<ProducedTensor> produced_;
         bool tracking_{ false };
+
+        // The token the reply may not draw among its first held_draws_ tokens, and how many it has drawn. Counted on
+        // the host: the sampler runs outside a replayed decode step (DecodeGraph.md 4.5), so the hold is a launch
+        // argument like the uniform.
+        std::int32_t held_token_{ -1 };
+        int held_draws_{ 0 };
+        int drawn_{ 0 };
     };
 }

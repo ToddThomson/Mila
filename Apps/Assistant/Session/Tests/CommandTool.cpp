@@ -1,7 +1,8 @@
 /**
  * @file CommandTool.cpp
  * @brief The command tool's script, run by the platform's shell, Windows PowerShell 5.1 or zsh: a step that fails stops
- *        the command with its exit code, and nothing else a command does is changed (ContainedPrograms.md section 5).
+ *        the command with its exit code, and nothing else a command does is changed; and what its result says
+ *        (ContainedPrograms.md section 5).
  */
 
 #include <gtest/gtest.h>
@@ -16,7 +17,9 @@
 #include <sys/wait.h>
 #endif
 
+import Mila;
 import Assistant.CommandShell;
+import Assistant.CommandTool;
 
 namespace Mila::Tests::Apps::Assistant
 {
@@ -98,6 +101,25 @@ namespace Mila::Tests::Apps::Assistant
         };
     }
 
+    // Who a commit is by is the person's to give in Settings; the model is told so and never asked to find out.
+    TEST( CommandToolResult, GitRefusingForWantOfANameSaysWhereThePersonGivesIt )
+    {
+        Mila::Agents::ProgramResult result;
+        result.exit_code = 128;
+        result.errors = "Author identity unknown\n\n*** Please tell me who you are.\n";
+
+        EXPECT_NE( CommandTool::describe( result, 120 ).find( "Settings, under Build & Code" ), std::string::npos );
+
+        result.errors = "error: pathspec 'main.cpp' did not match any file(s) known to git\n";
+
+        EXPECT_EQ( CommandTool::describe( result, 120 ).find( "Settings" ), std::string::npos );
+
+        result.errors = "Author identity unknown\n";
+        result.exit_code = 0;
+
+        EXPECT_EQ( CommandTool::describe( result, 120 ).find( "Settings" ), std::string::npos );
+    }
+
 #ifdef _WIN32
     TEST_F( CommandToolScript, AFailedProgramStopsTheCommandWithItsExitCode )
     {
@@ -105,7 +127,7 @@ namespace Mila::Tests::Apps::Assistant
 
         EXPECT_EQ( ran.exit_code, 3 );
         EXPECT_EQ( ran.output.find( "after" ), std::string::npos ) << ran.output;
-        EXPECT_NE( ran.errors.find( "Stopped: `cmd /c exit 3` exited with code 3" ), std::string::npos ) << ran.errors;
+        EXPECT_EQ( ran.errors, "" ) << "the script adds nothing to what the run writes";
     }
 
     TEST_F( CommandToolScript, AProgramFailingInsideABlockStopsTheCommand )
@@ -153,13 +175,13 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( run( "Write-Output before; exit 7; Write-Output after" ).exit_code, 7 );
     }
 #else
-    TEST_F( CommandToolScript, AFailedStepStopsTheCommandWithItsExitCodeAndItsLine )
+    TEST_F( CommandToolScript, AFailedStepStopsTheCommandWithItsExitCode )
     {
         const Ran ran = run( "echo before\nzsh -c 'exit 3'\necho after" );
 
         EXPECT_EQ( ran.exit_code, 3 );
         EXPECT_EQ( ran.output, "before\n" );
-        EXPECT_NE( ran.errors.find( "Stopped: line 2 exited with code 3" ), std::string::npos ) << ran.errors;
+        EXPECT_EQ( ran.errors, "" ) << "the script adds nothing to what the run writes";
     }
 
     TEST_F( CommandToolScript, AFailureInsideABlockAFunctionOrAPipelineStopsTheCommand )

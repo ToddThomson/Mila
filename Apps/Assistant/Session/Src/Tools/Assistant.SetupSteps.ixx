@@ -12,8 +12,8 @@ import nlohmann.json;
 namespace Mila::Assistant
 {
     /**
-     * @brief The setup's objectives, each pending, done or skipped: what to call the person and what they will mostly
-     *        use Mila for.
+     * @brief The setup's objectives, each pending, done or skipped: what to call the person, the one left since the
+     *        greeting asks nothing else (AssistantPersonRecord.md 6).
      *
      * Kept with the setup's chat under its own key, never as the chat's plan: the setup is not work the person
      * approved, and nothing of it is drawn in the chat. The workspace reads what is still outstanding to put an
@@ -26,7 +26,6 @@ namespace Mila::Assistant
         enum class Step
         {
             Name,
-            Uses,
         };
 
         /// Every objective pending.
@@ -117,7 +116,7 @@ namespace Mila::Assistant
         /// Whether the setup is over: every objective done or skipped.
         [[nodiscard]] bool finished() const
         {
-            return !pending( Step::Name ) && !pending( Step::Uses );
+            return !pending( Step::Name );
         }
 
         /// The objectives still pending, by their names.
@@ -152,7 +151,7 @@ namespace Mila::Assistant
 
     private:
 
-        static constexpr std::array<std::string_view, 2> kTitles{ "What to call you", "About you, and what you would like help with" };
+        static constexpr std::array<std::string_view, 1> kTitles{ "What to call you" };
 
         SetupSteps()
         {
@@ -164,7 +163,7 @@ namespace Mila::Assistant
             return static_cast<std::size_t>( step );
         }
 
-        std::array<std::string, 2> statuses_;
-        std::array<std::string, 2> said_;
+        std::array<std::string, kTitles.size()> statuses_;
+        std::array<std::string, kTitles.size()> said_;
     };
 }

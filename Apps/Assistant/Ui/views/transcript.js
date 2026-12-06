@@ -786,10 +786,12 @@ function updateOffer( built, block )
     if ( typeof offer.purpose === 'string' && offer.purpose.length > 0 )
         built.offer.append( element( 'div', 'offer-text', offer.purpose ) );
 
-    // The chat that made the project is the first it gathers.
-    const here = Array.isArray( offer.chats ) && offer.chats.length > 0 ? offer.chats[ 0 ].id : null;
+    // Only earlier chats are gathered: the chat that made the project stays where it is (AssistantProjects.md 7.4). An
+    // older offer, which gathered it too, names it by its title.
+    const gathered = gatheredLine( offer );
 
-    built.offer.append( element( 'div', 'offer-text', gatheredLine( offer, here ).replace( /^Gathers/, 'Gathered' ) ) );
+    if ( gathered !== null )
+        built.offer.append( element( 'div', 'offer-text', gathered.replace( /^Gathers/, 'Gathered' ) ) );
 
     // Where the project's files go (AssistantProjects.md 2.1).
     if ( typeof offer.root === 'string' && offer.root.length > 0 )

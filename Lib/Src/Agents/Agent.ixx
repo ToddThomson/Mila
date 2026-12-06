@@ -250,6 +250,13 @@ namespace Mila::Agents
         static constexpr std::string_view kOutOfTimeWhileRunningResult =
             "The response ran out of time while this tool call ran, so it may not have finished.";
 
+        // A call that does not parse is kept in the history under a name of its own, since a template renders a
+        // result only after a named call; Gemma 4's own template names a result it cannot place "unknown".
+        static constexpr std::string_view kUnreadableCallName = "unknown";
+        static constexpr std::string_view kUnreadableCallResult =
+            "This tool call could not be read, so nothing ran. Make it again: the name of one of your tools, then its "
+            "arguments.";
+
         // How the turn that replaces a history begins, which is also how a later compaction knows it for one.
         static constexpr std::string_view kSummaryHeading = "A summary of the conversation so far:";
         static constexpr std::string_view kKeptHeading = "Keep to these, word for word:";
@@ -318,6 +325,9 @@ namespace Mila::Agents
          *        finish followed by its result.
          */
         bool closesItsCalls( std::string_view reply ) const;
+
+        /// The token that closes a thought, when the template's close is one token: what a held round holds back.
+        std::optional<std::int32_t> reasoningCloseToken() const;
 
         Conversation::PromptOptions promptOptions() const;
 
@@ -436,6 +446,12 @@ namespace Mila::Agents
         /// A call of the last round a response may run, which is answered without running it.
         template<typename TEmit>
         void answerNotRun( const Conversation::ToolCall& call, const TEmit& emit );
+
+        /**
+         * @brief Answer a call the model wrote that does not parse, so the next round can make it again
+         *        (`ToolCalling.md` 4). Nothing runs, and no ToolCalled is reported: the span was reported as written.
+         */
+        void answerUnreadable();
 
         /// Cut a result to the most tokens its tool may give the model, and tell the model so.
         void cutToResultTokens( ToolOutcome& outcome ) const;

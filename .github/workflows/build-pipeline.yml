@@ -117,7 +117,8 @@ jobs:
             -DCMAKE_CUDA_ARCHITECTURES=86 \
             -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache \
             -DMILA_ENABLE_TESTING=ON \
-            -DMILA_ENABLE_PACKAGING_TEST=ON
+            -DMILA_ENABLE_PACKAGING_TEST=ON \
+            -DMILA_PACKAGE_ASSISTANT=OFF
 
       # Compiling lib + tests + samples under clang IS the cross-compiler portability
       # check. MSVC silently resolves includes/conformance that clang rejects. It answers

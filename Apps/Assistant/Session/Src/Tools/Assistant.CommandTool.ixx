@@ -87,13 +87,9 @@ namespace Mila::Assistant
             return describe( result, seconds );
         }
 
-    private:
-
-        static constexpr int kDefaultSeconds = 120;
-        static constexpr int kMostSeconds = 600;
-        static constexpr std::size_t kMostOutputBytes = 32u * 1024u;
-
-        static std::string describe( const ProgramResult& result, int seconds )
+        /// What the model reads of a command that ran: its exit code or how it ended, what it printed, and what the
+        /// run kept from it.
+        [[nodiscard]] static std::string describe( const ProgramResult& result, int seconds )
         {
             std::string text;
 
@@ -124,7 +120,38 @@ namespace Mila::Assistant
                     text += "  " + host + "\n";
             }
 
+            // Who a commit is by is the person's to give, in Settings, never the model's (ContainedPrograms.md 5).
+            if ( gitLacksIdentity( result ) )
+            {
+                text += "\nThe user has given Mila no name and email for commits, so git cannot commit here. They can give "
+                    "them in Mila Assistant's Settings, under Build & Code. Do not set a name or email of your own: say the "
+                    "commit was not made, and why.\n";
+            }
+
             return text;
+        }
+
+    private:
+
+        static constexpr int kDefaultSeconds = 120;
+        static constexpr int kMostSeconds = 600;
+        static constexpr std::size_t kMostOutputBytes = 32u * 1024u;
+
+        /// Whether git refused because it knows no name or email: its own words, on whichever stream it wrote them.
+        static bool gitLacksIdentity( const ProgramResult& result )
+        {
+            if ( result.stopped || result.timed_out || result.exit_code == 0 )
+                return false;
+
+            for ( const std::string* stream : { &result.errors, &result.output } )
+            {
+                if ( stream->find( "Author identity unknown" ) != std::string::npos
+                    || stream->find( "Committer identity unknown" ) != std::string::npos
+                    || stream->find( "empty ident name" ) != std::string::npos )
+                    return true;
+            }
+
+            return false;
         }
 
         static void appendStream( std::string& text, std::string_view label, const std::string& stream, std::uint64_t dropped )

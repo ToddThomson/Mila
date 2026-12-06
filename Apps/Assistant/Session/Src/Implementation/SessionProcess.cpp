@@ -34,7 +34,6 @@ import Assistant.SettingsFile;
 import Assistant.SetupSteps;
 import Assistant.StoreFile;
 import Assistant.TaskPlan;
-import Assistant.GitRepository;
 import Assistant.Understanding;
 import Assistant.WebSearch;
 import Mila;
@@ -75,22 +74,57 @@ namespace Mila::Assistant
             return std::string( text.substr( first, last - first + 1 ) );
         }
 
-        /// What the person said about themselves, kept as a phrase every chat's prompt can end with a full stop.
-        std::string personText( std::string_view text )
-        {
-            std::string kept = trimmed( text );
+        // The most of the name Mila calls the person that every prompt carries.
+        constexpr std::size_t kMostNameCharacters = 80;
 
-            while ( !kept.empty() && ( kept.back() == '.' || kept.back() == '!' ) )
+        // The most of a commit's name or email Mila keeps: far past any real one, short enough to show in Settings.
+        constexpr std::size_t kMostCommitCharacters = 200;
+
+        /// A value as a quoted Git configuration value, so a quote or backslash in a name stays the name's.
+        std::string gitConfigValue( std::string_view value )
+        {
+            std::string quoted = "\"";
+
+            for ( const char character : value )
             {
-                kept.pop_back();
+                if ( character == '"' || character == '\\' )
+                {
+                    quoted += '\\';
+                }
+
+                quoted += character;
             }
 
-            return kept;
+            return quoted + "\"";
         }
 
-        // The most of what the person tells Mila about themselves or what they want help with that every prompt carries.
-        constexpr std::size_t kMostPersonCharacters = 300;
-        constexpr std::size_t kMostNameCharacters = 80;
+        /**
+         * @brief The person's commit name and email, and nothing else of their Git settings, as the configuration of a
+         *        command's home, so a commit made there is theirs (ContainedPrograms.md 5); none when they gave neither,
+         *        and git then says it does not know who they are.
+         */
+        void writeCommitIdentity( const std::filesystem::path& home, const Settings& settings )
+        {
+            const std::filesystem::path config = home / "Home" / ".gitconfig";
+            std::error_code error;
+
+            if ( settings.commit_name.empty() && settings.commit_email.empty() )
+            {
+                std::filesystem::remove( config, error );
+
+                return;
+            }
+
+            std::filesystem::create_directories( config.parent_path(), error );
+            std::ofstream stream( config, std::ios::binary | std::ios::trunc );
+            stream << "[user]\n";
+
+            if ( !settings.commit_name.empty() )
+                stream << "\tname = " << gitConfigValue( settings.commit_name ) << "\n";
+
+            if ( !settings.commit_email.empty() )
+                stream << "\temail = " << gitConfigValue( settings.commit_email ) << "\n";
+        }
 
         // A chat's name as the list shows it whole at the sidebar's usual width (AssistantInterface.md 4.7).
         constexpr std::size_t kMostChatNameCharacters = 60;
@@ -200,12 +234,44 @@ namespace Mila::Assistant
         : settings_( std::move( settings ) ), settings_file_( std::move( settings_file ) ),
           settings_problems_( std::move( problems ) ), license_( std::move( license ) ), devices_( std::move( devices ) ),
           store_( conversationsFolder( workspace_directory ) ), projects_( projectsFolder( workspace_directory ) ),
-          commands_( commandsFolder( workspace_directory ) ), activity_( activityFile( workspace_directory ) ), prompts_( std::move( prompt_directory ) ), out_( protocol_out ),
+          person_record_( workspace_directory / "person.json" ), commands_( commandsFolder( workspace_directory ) ), activity_( activityFile( workspace_directory ) ), prompts_( std::move( prompt_directory ) ), out_( protocol_out ),
           search_key_file_( workspace_directory / "search.json" )
     {
         session().onAsk( [this]( const Mila::Agents::ToolQuestion& question ) { return askAboutCall( question ); } );
         session().withSampling( settings_.sampling );
         useDetail( settings_.detail );
+
+        // What an older setup kept about the person and what they wanted help with joins the record as said, once, and
+        // leaves the settings, so no chat is given it as a fixed line again (AssistantPersonRecord.md 6).
+        if ( !settings_.person_about.empty() || !settings_.person_uses.empty() )
+        {
+            try
+            {
+                const nlohmann::json from = { { "source", "setup" } };
+
+                if ( !settings_.person_about.empty() )
+                    person_record_.add( settings_.person_about, "said", from, "person" );
+
+                if ( !settings_.person_uses.empty() )
+                    person_record_.add( "Would like help with: " + settings_.person_uses, "said", from, "person" );
+
+                settings_.person_about.clear();
+                settings_.person_uses.clear();
+                settings_file_.write( settings_ );
+            }
+            catch ( const std::exception& failure )
+            {
+                // Left in the settings, it is moved at the next launch; nothing the person said is lost.
+                settings_problems_.push_back( std::format( "What you told Mila about yourself could not be moved yet: {}",
+                    failure.what() ) );
+            }
+        }
+
+        // While the person has given none, their own Git configuration's (MilaAssistant.md 3.7).
+        if ( settings_.commit_name.empty() && settings_.commit_email.empty() )
+        {
+            std::tie( settings_.commit_name, settings_.commit_email ) = ProgramSetup::gitIdentity();
+        }
 
         // A plan's change is shown at once, while the reply that made it is still running.
         // The plan's tools and request_folder answer in Mila's own words, so they expose nothing (ToolCalling.md 3.3).
@@ -233,14 +299,6 @@ namespace Mila::Assistant
                 {
                     result += " Every step is finished. Before you say what you did, call note_understanding with what the "
                         "project now holds, what was decided and what comes next.";
-                }
-
-                // A plan that started a repository ends by offering its first commit, which no prompt wording got the
-                // 26B to plan for (Todd's walks, 2026-11-27); the person decides, so it is offered, never made.
-                if ( plan_.finished() && conversation_folder_ && repositoryWithoutCommits( *conversation_folder_ ) )
-                {
-                    result += " The folder's git repository has no commit yet: when you say what you did, offer the user "
-                        "the first commit, and make it only if they say yes.";
                 }
 
                 return result;
@@ -316,9 +374,10 @@ namespace Mila::Assistant
                 return rememberName( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
-        registerTool( std::string( kNoteUsesName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        // Offered in every chat and the interview: a person tells Mila about themselves anywhere (AssistantPersonRecord.md 3).
+        registerTool( std::string( kRememberAboutUserName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
-                return noteUses( arguments );
+                return rememberAboutUser( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
         registerTool( std::string( kSkipQuestionName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
@@ -690,6 +749,14 @@ namespace Mila::Assistant
         {
             decideNote( request );
         }
+        else if ( type == "person.add" )
+        {
+            addAboutPerson( request );
+        }
+        else if ( type == "person.forget" )
+        {
+            forgetAboutPerson( request );
+        }
         else if ( type == "activity.open" )
         {
             const nlohmann::json before = request.value( "before", nlohmann::json( nullptr ) );
@@ -779,6 +846,8 @@ namespace Mila::Assistant
     void SessionProcess::respond( const nlohmann::json& request )
     {
         const std::string text = request.value( "text", std::string{} );
+        turn_request_ = text;
+        session_to_start_.reset();
 
         if ( !licenseAccepted() )
         {
@@ -871,7 +940,7 @@ namespace Mila::Assistant
         placing_notes_ = !placed.empty();
         round_record_.reset();
 
-        if ( settings_.record_rounds )
+        if ( recordsRounds( settings_, Mila::getAPIVersion().getPreRelease() ) )
         {
             round_record_.emplace( RoundRecord::pathFor( store_.directory(), conversation_id_ ) );
 
@@ -916,6 +985,7 @@ namespace Mila::Assistant
                 { "answer", turn_.answer } } );
             sendError( "Another application is using the GPU's memory, so Mila could not answer. Your message "
                 "was not added to the conversation; send it again once that application is done.", "turn" );
+            session_to_start_.reset();
 
             work_ = Work::None;
             offerToolsAtTurnEnd();
@@ -962,6 +1032,17 @@ namespace Mila::Assistant
 
         sendState();
         sendConversations();
+
+        // The project made in this reply begins its first session with the person's request, as the reply said it
+        // would; a reply the person stopped starts none, and the project waits in the workspace.
+        if ( std::optional<std::pair<std::string, std::string>> starting = std::exchange( session_to_start_, std::nullopt );
+            starting.has_value() && !stop.stop_requested() && projectOf( starting->first ).has_value() )
+        {
+            newConversation( { { "project", starting->first } } );
+            send( "conversation.started", { { "project", starting->first }, { "text", starting->second } } );
+            busy_ = true;
+            respond( { { "text", starting->second } } );
+        }
     }
 
     void SessionProcess::onAgentEvent( const AgentEvent& event, RoundTimer& timer, const std::stop_token& stop )
@@ -1024,6 +1105,21 @@ namespace Mila::Assistant
 
             case Kind::CompactionFailed:
                 sendCompaction( "failed", event );
+                break;
+
+            // RepetitionGuard.md 6 (Todd, 2026-12-05): a recovery is silent, marked only in the turn; an ending is said
+            // plainly, without the mechanism.
+            case Kind::LoopInterrupted:
+                send( "turn.loop_interrupted", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "round", round_ },
+                    { "kind", event.call_cycle ? "calls" : "lines" }, { "ends_response", event.ends_response } } );
+
+                if ( event.ends_response )
+                {
+                    send( "info", { { "text", event.call_cycle
+                        ? "Mila stopped this reply because the model kept making the same call."
+                        : "Mila stopped this reply because the model kept repeating itself." } } );
+                }
+
                 break;
 
             case Kind::ReasoningClosed:
@@ -1166,9 +1262,11 @@ namespace Mila::Assistant
             return ToolAnswer::Once;
         }
 
-        // Mila makes a project or moves this chat once the person agreed in words, in a chat that has not read from
-        // outside; in one that has, what came in may have asked for it, so the person is asked every time (5.4, 5.6).
-        if ( ( question.name == kMakeProjectName || question.name == kMoveToProjectName ) && question.exposure.empty() )
+        // Mila moves this chat once the person agreed in words, in a chat that has not read from outside; in one that has,
+        // what came in may have asked for it, so the person is asked every time (5.4, 5.6). A project is always asked
+        // about: Mila says why one is needed and calls at once, and the person decides on the call's card
+        // (AssistantProjects.md 7.4, Todd, 2026-12-06).
+        if ( question.name == kMoveToProjectName && question.exposure.empty() )
         {
             return ToolAnswer::Once;
         }
@@ -1828,6 +1926,9 @@ namespace Mila::Assistant
 
     void SessionProcess::useChat( const std::string& folder, Mila::Agents::FolderAccess access, bool from_project )
     {
+        // Read as the chat opens and kept for it: an entry added later would change its system prompt, and every turn
+        // after it would prefill the conversation again. What this chat learns is in its own turns.
+        person_view_ = person_record_.promptView();
         conversation_folder_.reset();
         conversation_folder_access_ = access;
         conversation_folder_from_project_ = from_project && !folder.empty();
@@ -1864,8 +1965,11 @@ namespace Mila::Assistant
         // The interview's tools keep what the person just said in the chat, so nothing is asked of them twice; they are
         // offered by the interview's prompt alone (AssistantOnboarding.md 4.4).
         rules.add( { std::string( kRememberNameName ), Mila::Agents::ToolPermission::Allow, {} } );
-        rules.add( { std::string( kNoteUsesName ), Mila::Agents::ToolPermission::Allow, {} } );
         rules.add( { std::string( kSkipQuestionName ), Mila::Agents::ToolPermission::Allow, {} } );
+
+        // It changes nothing outside Mila, its card shows in the chat and its entry in Settings, where the person deletes
+        // it (AssistantPersonRecord.md 3).
+        rules.add( { std::string( kRememberAboutUserName ), Mila::Agents::ToolPermission::Allow, {} } );
         session().withRules( std::move( rules ) );
 
         plan_.clear();
@@ -1882,20 +1986,29 @@ namespace Mila::Assistant
                 conversation_folder_access_ } );
         }
 
-        // A project's chats share its commands' home, so its caches are kept between them; a loose chat has its own.
-        const std::string& owner = conversation_project_.empty() ? conversation_id_ : conversation_project_;
-
-        if ( container_ && !folders.empty() && conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite && !owner.empty() )
+        if ( const std::optional<std::filesystem::path> home = commandsHome() )
         {
-            const std::filesystem::path home = commands_ / owner;
-            std::filesystem::create_directories( home );
-            ProgramSetup::writeGitIdentity( home );
-            session().withGrant( Mila::Agents::ToolGrant( std::move( folders ), true, ProgramSetup::forHome( programs_, home ), container_ ) );
+            std::filesystem::create_directories( *home );
+            writeCommitIdentity( *home, settings_ );
+            session().withGrant( Mila::Agents::ToolGrant( std::move( folders ), true, ProgramSetup::forHome( programs_, *home ), container_ ) );
 
             return;
         }
 
         session().withGrant( Mila::Agents::ToolGrant( std::move( folders ), true ) );
+    }
+
+    std::optional<std::filesystem::path> SessionProcess::commandsHome() const
+    {
+        // A project's chats share its commands' home, so its caches are kept between them; a loose chat has its own.
+        const std::string& owner = conversation_project_.empty() ? conversation_id_ : conversation_project_;
+
+        if ( !container_ || !conversation_folder_ || conversation_folder_access_ != Mila::Agents::FolderAccess::ReadWrite || owner.empty() )
+        {
+            return std::nullopt;
+        }
+
+        return commands_ / owner;
     }
 
     std::string SessionProcess::grantChosenFolder()
@@ -2182,15 +2295,31 @@ namespace Mila::Assistant
                 continue;
             }
 
-            // A chat holds one folder, so one that has it, a project's chat from its start, is not offered a tool to ask
-            // for another, whose offer drew a project's chat to ask for the folder it held (Todd's walk 17, 2026-11-29).
-            if ( described.name == kRequestFolderName && conversation_folder_ )
+            // Work that needs a folder is a project's, so a chat in none has no folder at all, and only a session in a
+            // project without one yet asks for its folder, which becomes the project's (AssistantProjects.md 7.4, Todd,
+            // 2026-12-06: "A project can be just a set of sessions").
+            if ( described.name == kRequestFolderName && ( conversation_project_.empty() || conversation_folder_ ) )
+            {
+                continue;
+            }
+
+            // A plan is a session's steps in a project; a chat in none has no plan (Todd, 2026-12-06: "multiple chat
+            // sessions in a project is needed (not a plan)").
+            if ( ( described.name == TaskPlan::kProposeName || described.name == TaskPlan::kUpdateName ) && conversation_project_.empty() )
             {
                 continue;
             }
 
             // A project's note is a project's, so a chat in none is offered neither (phase 7's decisions).
             if ( ( described.name == kNoteUnderstandingName || described.name == kReadProjectNotesName ) && conversation_project_.empty() )
+            {
+                continue;
+            }
+
+            // A chat already in a project is not offered a project to be made or moved into: with them came their passages,
+            // and Todd's walk of 2026-12-06 read "I've created the project ... Shall I make it?" in one reply, the model
+            // following the offer's script after making the project.
+            if ( ( described.name == kMakeProjectName || described.name == kMoveToProjectName ) && !conversation_project_.empty() )
             {
                 continue;
             }
@@ -2448,13 +2577,14 @@ namespace Mila::Assistant
         // offered, not by its own (AssistantOnboarding.md 4.4, round 11).
         std::set<std::string, std::less<>> kept = offered;
 
-        if ( std::ranges::contains( prompt_tools_, kNoteUsesName, &PromptTool::name ) )
+        if ( std::ranges::contains( prompt_tools_, kRememberNameName, &PromptTool::name ) )
         {
             kept.insert( "read_web_page" );
 
+            // A project's folder, where its sessions work with files, on a computer that can hold Mila to one.
             if ( folders_enforced_ )
             {
-                kept.insert( std::string( kRequestFolderName ) );
+                kept.insert( "project_files" );
             }
 
             if ( web_search_ )
@@ -2498,14 +2628,10 @@ namespace Mila::Assistant
             prompt += std::format( "\n\nThe user asked to be called {}.", settings_.person_name );
         }
 
-        if ( !settings_.person_about.empty() )
+        // What Mila knows of them, learned in chats, each entry marked said or concluded (AssistantPersonRecord.md 4).
+        if ( !person_view_.empty() )
         {
-            prompt += std::format( "\n\nWhat the user told you about themselves: {}.", settings_.person_about );
-        }
-
-        if ( !settings_.person_uses.empty() )
-        {
-            prompt += std::format( "\n\nWhat the user would like your help with: {}.", settings_.person_uses );
+            prompt += "\n\n" + person_view_;
         }
 
         const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
@@ -3343,45 +3469,74 @@ namespace Mila::Assistant
         return settings_.onboarding == "started" && !conversation_id_.empty() && conversation_id_ == settings_.interview_conversation;
     }
 
-    std::string SessionProcess::noteUses( const std::string& arguments )
+    std::string SessionProcess::rememberAboutUser( const std::string& arguments )
     {
-        if ( !inSetup() )
-        {
-            return "There is no setup under way, so nothing was kept.";
-        }
-
         const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
-        const std::string about = personText( parsed.is_object() ? parsed.value( "about", std::string{} ) : std::string{} );
-        const std::string uses = personText( parsed.is_object() ? parsed.value( "uses", std::string{} ) : std::string{} );
+        const std::string text = parsed.is_object() ? parsed.value( "text", std::string{} ) : std::string{};
+        const std::string kind = parsed.is_object() ? parsed.value( "kind", std::string{} ) : std::string{};
+        const nlohmann::json from = { { "conversation", conversation_id_ }, { "title", conversation_title_ } };
 
-        if ( ( about.empty() && uses.empty() ) || about.size() > kMostPersonCharacters || uses.size() > kMostPersonCharacters )
+        try
         {
-            return "Nothing was kept: give what the user said about themselves and what they would like help with, each "
-                "in a short phrase in their own words.";
+            const nlohmann::json kept = person_record_.add( text, kind, from, settings_.model );
+            sendState();
+
+            // The chat's own turns hold it from here; later chats are given it with the record (AssistantPersonRecord.md 4).
+            return kept.value( "kind", std::string{} ) == kind
+                ? std::format( "Kept as {}; the user can see and delete it in Settings. Go on with what you were doing.",
+                    kind == "said" ? "something they said" : "your conclusion" )
+                : "Already kept. Go on with what you were doing.";
         }
-
-        settings_.person_about = about;
-        settings_.person_uses = uses;
-        saveSettings();
-
-        // The system prompt says it from the next turn on.
-        tools_changed_for_next_turn_ = true;
-
-        // The step shows a short form of it; the whole is in the settings.
-        std::string shown = about.empty() ? uses : uses.empty() ? about : about + "; " + uses;
-
-        if ( shown.size() > 60 )
+        catch ( const std::invalid_argument& refused )
         {
-            const std::size_t space = shown.rfind( ' ', 60 );
-            shown = shown.substr( 0, space == std::string::npos ? 60 : space ) + "...";
+            return std::format( "Nothing was kept: {}. Give one short statement about the user, and kind said or inferred.",
+                refused.what() );
         }
+        catch ( const std::exception& failure )
+        {
+            return std::format( "Nothing was kept: {}.", failure.what() );
+        }
+    }
 
-        SetupSteps steps = SetupSteps::fromJson( setup_steps_ );
-        steps.done( SetupSteps::Step::Uses, shown );
-        setup_steps_ = steps.toJson();
-        sendState();
+    void SessionProcess::addAboutPerson( const nlohmann::json& request )
+    {
+        const std::string text = request.value( "text", std::string{} );
 
-        return afterStep( steps, "Kept." );
+        try
+        {
+            person_record_.add( text, "said", { { "source", "settings" } }, "person" );
+            sendState();
+        }
+        catch ( const std::invalid_argument& )
+        {
+            sendError( std::format( "Write one statement about yourself, of at most {} characters.",
+                PersonRecord::kMostEntryCharacters ), "settings" );
+        }
+        catch ( const std::exception& failure )
+        {
+            sendError( std::format( "That could not be kept: {}", failure.what() ), "settings" );
+        }
+    }
+
+    void SessionProcess::forgetAboutPerson( const nlohmann::json& request )
+    {
+        const std::string id = request.value( "id", std::string{} );
+
+        try
+        {
+            if ( !person_record_.remove( id ) )
+            {
+                sendError( "Mila keeps nothing about you under that entry.", "settings" );
+
+                return;
+            }
+
+            sendState();
+        }
+        catch ( const std::exception& failure )
+        {
+            sendError( std::format( "That could not be deleted: {}", failure.what() ), "settings" );
+        }
     }
 
     std::string SessionProcess::skipQuestion( const std::string& arguments )
@@ -3402,22 +3557,17 @@ namespace Mila::Assistant
                 steps.skip( SetupSteps::Step::Name );
             }
 
-            if ( steps.pending( SetupSteps::Step::Uses ) )
-            {
-                steps.skip( SetupSteps::Step::Uses );
-            }
-
             setup_steps_ = steps.toJson();
 
             return afterStep( steps, "The user skipped the rest of the setup." );
         }
 
-        if ( question != "name" && question != "uses" )
+        if ( question != "name" )
         {
-            return "Nothing was skipped: the question is name, uses or setup.";
+            return "Nothing was skipped: the question is name or setup.";
         }
 
-        steps.skip( question == "name" ? SetupSteps::Step::Name : SetupSteps::Step::Uses );
+        steps.skip( SetupSteps::Step::Name );
         setup_steps_ = steps.toJson();
         sendState();
 
@@ -3435,9 +3585,12 @@ namespace Mila::Assistant
 
         // The model says the setup's last words itself; the chat ends after them, with no line from the app, and the
         // person's next message begins their first chat of their own (AssistantOnboarding.md 4.4, 2026-11-29).
-        return std::format( "{} Every question is answered or skipped, so the setup has ended, and this chat ends with "
-            "this reply: what the user writes next starts a new chat. In a sentence or two, say what you kept, if anything, "
-            "then ask what they would like to start with. Do not start on any work here.", kept );
+        // Greetings is for the introductions alone, so its last reply asks nothing: a question here would be answered in a
+        // chat that takes no more messages (Todd's walk, 2026-12-06: "This was a real setback").
+        return std::format( "{} The introductions are done, and this chat ends with this reply, so ask no question in it. In "
+            "a few sentences, greet them by the name you kept, if any, and tell them in plain words what you can do, from "
+            "the list. Then end your reply with this sentence, word for word and nothing after it: When you're ready, let's "
+            "start a new chat: just ask me anything.", kept );
     }
 
     void SessionProcess::endSetup()
@@ -3521,9 +3674,13 @@ namespace Mila::Assistant
         {
             changeRunCommands( request[ "run_commands" ] );
         }
-        else if ( request.contains( "person_name" ) || request.contains( "person_about" ) || request.contains( "person_uses" ) )
+        else if ( request.contains( "person_name" ) )
         {
             changePerson( request );
+        }
+        else if ( request.contains( "commit_name" ) || request.contains( "commit_email" ) )
+        {
+            changeCommitIdentity( request );
         }
         else
         {
@@ -3531,32 +3688,67 @@ namespace Mila::Assistant
         }
     }
 
-    void SessionProcess::changePerson( const nlohmann::json& request )
+    void SessionProcess::changeCommitIdentity( const nlohmann::json& request )
     {
-        const char* key = request.contains( "person_name" ) ? "person_name" : request.contains( "person_about" ) ? "person_about" : "person_uses";
-        const nlohmann::json& value = request[ key ];
+        const bool name = request.contains( "commit_name" );
+        const nlohmann::json& value = request[ name ? "commit_name" : "commit_email" ];
 
         if ( !value.is_string() && !value.is_null() )
         {
-            sendError( "What Mila keeps about you is text, or nothing.", "settings" );
+            sendError( "A commit's name and email are text, or nothing.", "settings" );
 
             return;
         }
 
-        const std::string kept = value.is_null() ? std::string{} : std::string_view( key ) == "person_name"
-            ? trimmed( value.get<std::string>() ) : personText( value.get<std::string>() );
-        const std::size_t most = std::string_view( key ) == "person_name" ? kMostNameCharacters : kMostPersonCharacters;
+        const std::string kept = value.is_null() ? std::string{} : trimmed( value.get<std::string>() );
 
-        if ( kept.size() > most )
+        if ( kept.size() > kMostCommitCharacters )
         {
-            sendError( std::format( "That is longer than the {} characters Mila keeps.", most ), "settings" );
+            sendError( std::format( "That is longer than the {} characters Mila keeps.", kMostCommitCharacters ), "settings" );
 
             return;
         }
 
-        std::string& field = std::string_view( key ) == "person_name" ? settings_.person_name
-            : std::string_view( key ) == "person_about" ? settings_.person_about : settings_.person_uses;
-        field = kept;
+        if ( std::ranges::any_of( kept, []( const char character ) { return static_cast<unsigned char>( character ) < 0x20; } ) )
+        {
+            sendError( "A commit's name and email are one line each.", "settings" );
+
+            return;
+        }
+
+        ( name ? settings_.commit_name : settings_.commit_email ) = kept;
+        saveSettings();
+
+        // The open chat's commands carry it from their next command; another's when it is next opened.
+        if ( const std::optional<std::filesystem::path> home = commandsHome() )
+        {
+            writeCommitIdentity( *home, settings_ );
+        }
+
+        sendState();
+    }
+
+    void SessionProcess::changePerson( const nlohmann::json& request )
+    {
+        const nlohmann::json& value = request[ "person_name" ];
+
+        if ( !value.is_string() && !value.is_null() )
+        {
+            sendError( "What Mila calls you is text, or nothing.", "settings" );
+
+            return;
+        }
+
+        const std::string kept = value.is_null() ? std::string{} : trimmed( value.get<std::string>() );
+
+        if ( kept.size() > kMostNameCharacters )
+        {
+            sendError( std::format( "That is longer than the {} characters Mila keeps.", kMostNameCharacters ), "settings" );
+
+            return;
+        }
+
+        settings_.person_name = kept;
         saveSettings();
 
         // Every chat's prompt says it, the open one's from its next round.
@@ -4127,8 +4319,20 @@ namespace Mila::Assistant
             { "web_search", web_search_.has_value() },
             { "run_commands", settings_.run_commands },
             { "person_name", settings_.person_name },
-            { "person_about", settings_.person_about },
-            { "person_uses", settings_.person_uses },
+            { "person_record", [this]
+                {
+                    // Every entry, newest first, for Settings to show whole (AssistantPersonRecord.md 5).
+                    nlohmann::ordered_json entries = nlohmann::ordered_json::array();
+
+                    for ( const nlohmann::json& entry : person_record_.entries() )
+                    {
+                        entries.push_back( nlohmann::ordered_json::parse( entry.dump() ) );
+                    }
+
+                    return entries;
+                }() },
+            { "commit_name", settings_.commit_name },
+            { "commit_email", settings_.commit_email },
             { "run_commands_problem", container_problem_.empty()
                 ? nlohmann::ordered_json( nullptr ) : nlohmann::ordered_json( container_problem_ ) },
             { "program_folders", programFoldersShown() },
@@ -4449,12 +4653,17 @@ namespace Mila::Assistant
     }
 
     std::string SessionProcess::makeProject( const std::string& name, const std::string& purpose, const nlohmann::json& suggested,
-        const std::string& root, Mila::Agents::FolderAccess access )
+        const std::string& root, Mila::Agents::FolderAccess access, bool with_folder )
     {
         nlohmann::json held;
         std::string named = name;
 
-        if ( root.empty() )
+        if ( root.empty() && !with_folder )
+        {
+            // Sessions alone, until one asks for a folder (AssistantProjects.md 7.4).
+            held = nullptr;
+        }
+        else if ( root.empty() )
         {
             const std::filesystem::path folder = makeProjectFolder( proposedProjectsFolder(), name );
 
@@ -4910,27 +5119,44 @@ namespace Mila::Assistant
         nlohmann::json offer = checked[ "offer" ];
         const std::string name = offer.value( "name", std::string{} );
 
-        // The folder this chat works in is the project's, at the access the chat holds it with; otherwise Mila makes
-        // one named for the project, which the person can change while it is empty (AssistantProjects.md 2.1).
+        // Mila makes a folder named for the project when its work needs one, which the person can change while it is
+        // empty (AssistantProjects.md 2.1); a project of sessions alone has none until a session asks (7.4). A call
+        // that does not say is taken to need one, as software, the work that most often makes a project, does.
+        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
+        const nlohmann::json wants = parsed.is_object() ? parsed.value( "folder", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+        const bool with_folder = !wants.is_boolean() || wants.get<bool>();
         std::string made;
-        const bool had_folder = conversation_folder_.has_value();
 
         try
         {
             made = makeProject( name, offer.value( "purpose", std::string{} ),
                 { { "conversation_id", conversation_id_ }, { "call_id", announced_call_id_ } },
                 conversation_folder_.value_or( std::string{} ),
-                conversation_folder_ ? conversation_folder_access_ : Mila::Agents::FolderAccess::ReadWrite );
+                conversation_folder_ ? conversation_folder_access_ : Mila::Agents::FolderAccess::ReadWrite, with_folder );
         }
         catch ( const std::exception& failed )
         {
             return std::format( "The project was not made: {}. Tell the user, in a sentence.", failed.what() );
         }
 
+        // The chat it was asked in stays as it is, and the work begins in the project's own first session once this reply
+        // ends (AssistantProjects.md 7.4, Todd, 2026-12-06); earlier chats the model named are gathered into it.
+        nlohmann::json others = nlohmann::json::array();
+
         for ( const nlohmann::json& chat : offer.value( "chats", nlohmann::json::array() ) )
         {
-            moveOne( chat.value( "id", std::string{} ), made, { { "suggested", "project" } } );
+            if ( chat.value( "id", std::string{} ) != conversation_id_ )
+            {
+                moveOne( chat.value( "id", std::string{} ), made, { { "suggested", "project" } } );
+                others.push_back( chat );
+            }
         }
+
+        // What the offer's record says it gathered, which this chat is not.
+        const std::size_t gathered = others.size();
+        offer[ "chats" ] = std::move( others );
+
+        session_to_start_ = std::pair{ made, turn_request_ };
 
         const std::optional<nlohmann::json> project = projectOf( made );
         const auto root = project.has_value() ? startingFolder( *project ) : std::nullopt;
@@ -4949,22 +5175,21 @@ namespace Mila::Assistant
         offer[ "decided" ] = timestamp();
         keepOffer( std::move( offer ) );
 
-        // Told to go on: the person agreed before the call, so the work it is for starts in this same reply.
-        std::string result = std::format( "Made the project {} and moved {} into it. Its folder is {}, which this chat now "
-            "works in. The user can change that folder or undo the project from their workspace.", made_name,
-            checked[ "gathers" ].get<std::string>(), root.has_value() ? root->first : std::string( "not set" ) );
+        std::string result = std::format( "Made the project {}{}. When this reply ends, a new session starts in the project "
+            "with the user's request, and the work is done there; this chat stays as it is.", made_name,
+            root.has_value() ? std::format( ", with its folder at {}", root->first ) : std::string( ", with no folder" ) );
+
+        if ( gathered > 0 )
+        {
+            result += std::format( " {} earlier chat{} moved into it.", gathered, gathered == 1 ? " was" : "s were" );
+        }
 
         if ( const std::string left = checked[ "not_gathered" ].get<std::string>(); !left.empty() )
         {
             result += std::format( " Not gathered: {}.", left );
         }
 
-        if ( !had_folder && conversation_folder_.has_value() )
-        {
-            result += folderToolsSentence();
-        }
-
-        return result + " Say so in a sentence, then go on with what the user asked for in this same reply.";
+        return result + " In a sentence or two, tell the user so, and end your reply: do not start the work in this chat.";
     }
 
     std::string SessionProcess::moveToProject( const std::string& arguments )

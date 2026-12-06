@@ -86,6 +86,8 @@ add_executable( MilaTests
     # Each template's protocol against the checkpoint's own chat_template.jinja (ModelHandle.md P1).
     "Dnn/Models/ChatProtocolForArchitecture.cpp"
     "Dnn/Models/Conversation.ReplyReader.cpp"
+    "Dnn/Models/Conversation.RepetitionWatch.cpp"
+    "Dnn/Models/Conversation.CallCycle.cpp"
     "Dnn/Models/QuantizationDispatch.cpp"
     "Dnn/Models/Gemma/Gemma.ChatProtocol.cpp"
     "Dnn/Models/LlaMa/Llama.ChatProtocol.cpp"

@@ -10,6 +10,36 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## A plan allowed "in this conversation" lets every later plan in the chat replace it unseen, and the model is told the person approved it
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (the approval's `every_time` list, which `propose_plan` is not on) and `Lib/Src/Agents/Tools/ToolGate.ixx` (an allowance kept by tool name) @ 0.21.0-dev+179
+
+Found 2026-12-06 from the code, at Todd's question: the card of `propose_plan` offers *Allow in this conversation*, the gate then allows every later `propose_plan` in the chat without asking, and `TaskPlan::propose` tells the model "The user approved the plan of N steps". The replays always chose that answer, and none of the 50 recorded runs of `r4` proposed a second plan, so it has not touched a measurement. One line fixes the asking: `propose_plan` on the `every_time` list, as `make_project` is. Todd's question of how a plan is revised and approved at all (`Specifications/Notebooks/AgentLoops.md` 13) may change the shape.
+
+## Claude Code stops at its first request to MIS, which refuses the effort it sends, in words Claude Code does not read as "no effort here"
+
+`Apps/Server/src/mila_llm_server` (the Anthropic protocol's refusal of `output_config.effort`) @ 0.21.0-dev+179
+
+Found 2026-12-05 running Claude Code 2.1.337 in WSL against MIS serving Gemma 4 26B-A4B (`D:\Claude\wsl\batch.sh`, run `a0-1`): for a model it does not recognise Claude Code sends `output_config.effort`, and MIS answers 400 "output_config.effort is not a setting this model's template has", so the run ends with no round. Its documentation (code.claude.com, *LLM gateway protocol*) says it retries without effort, for the rest of the session, when the 400 says "Extra inputs are not permitted" naming `output_config.effort`, says the model does not support the effort parameter, or begins "Unexpected value(s)" naming `effort-2025-11-24`; MIS's wording matches none. The batch ran with `CLAUDE_CODE_EFFORT_LEVEL=unset`, its documented switch. The refusal itself is by design (reasoning modes are the template's); only its words are in question. In the 50 runs after it MIS also refused 104 requests, about two a run, for `thinking.display 'updates' is not supported`; every run's main turn went through, and which of Claude Code's requests these were was not checked (`D:\Claude\hermes\mis.log`).
+
+## A malformed tool call from Gemma reaches an OpenAI client as text with the template's raw call markup
+
+`Apps/Server/src/mila_llm_server` (OpenAI protocol, a reply whose call does not parse) @ 0.21.0-dev+179
+
+Found 2026-12-05 in Hermes run `h1-28` (`D:\Claude\hermes\runs\h1-28`, Gemma 4 26B-A4B through MIS): the model closed a string argument with a backtick instead of `<|"|>`, and Hermes received the whole call -- `<|tool_call>call:patch{...}<tool_call|>` -- as the reply's text, so its turn ended there. Once in 50 Hermes runs. Whether MIS or the library's reply reader decides a call that does not parse is text was not checked.
+
+## Opening another chat and coming back reads each conversation again from its start
+
+`Lib/Src/Dnn/Models/Gemma/GemmaModel.ixx` (`kv_token_history_`, one per loaded model) @ 0.21.0-dev+179
+
+Found 2026-12-03 from the code, not measured: a loaded model keeps the cache of the last prompt it read, so a second chat shares nothing with it but the system prompt and tools, and returning to the first reads it whole again. On the Mac at about 105-155 tokens a second (`Specifications/Notebooks/MetalRates.md` 7) a conversation of 6,000 tokens is about a minute each way, by arithmetic. Todd: a prefill in normal use is not affordable. Likely: a cache kept for each recent conversation, in host memory or on disk.
+
+## Qwen saves its state at the end of every round's prompt, so a turn of several rounds may leave the next turn nothing to resume from
+
+`Lib/Src/Dnn/Models/Qwen/QwenModel.ixx` (`onGenerating`, `savePosition` after each prefill) @ 0.21.0-dev+179
+
+Found 2026-12-03 from the code: the save lands after earlier rounds' thinking and calls, and Qwen's recurrent layers can return only to the saved position, so a next prompt that parts anywhere before it reads from 0. Qwen 3.8's template keeps past thinking by default (`preserve_thinking` true), so the next turn usually extends what is held and needs no return; whether the rendered history equals the generated tokens is not checked. Each reply logs "QwenModel: KV prefix reuse -- skipped N of M"; a Qwen run's log after a tool-calling turn would settle it.
+
 ## Asked for a "software project", Gemma 4 26B asks whether to make one in a third of replies, and after making one sometimes asks whether to plan
 
 `Apps/Assistant/Prompts/general.json` (the project and planning clauses) @ 0.21.0-dev+178

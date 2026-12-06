@@ -35,5 +35,13 @@ namespace Mila::Dnn
         SamplingParams sampling{};
         std::vector<TokenId> stop_tokens{};   // empty => model's default stop set
         bool reuse_kv_prefix{ true };
+
+        /**
+         * A token the reply never draws among its first held_token_draws tokens; -1 holds nothing. An agent holds
+         * the close of a thought this way, so that a model copying its last round thinks first (RepetitionGuard.md
+         * 5.2). Every other token is drawn as the sampling says.
+         */
+        TokenId held_token{ -1 };
+        int held_token_draws{ 0 };
     };
 }

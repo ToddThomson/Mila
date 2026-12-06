@@ -188,8 +188,10 @@ the overview's place while none is loaded:
 
 ### 3.6 Limits
 
-The person's caps on what Mila chose, in a small panel from the header. Every one defaults to Mila's choice, and a
-cap is a hard bound, not a preference: a reply that meets one stops and says so, with what it had done.
+The person's caps on what Mila chose, in a small panel from the header. Every one defaults to Mila's choice, keyed on
+the effort the reply runs at (`ToolCalling.md` 4, Todd, 2026-12-05). A reply that meets its rounds or its length asks
+the person whether to go on, saying what it has done; going on gives it the same again, and stopping ends it there.
+There is no time cap by default.
 
 - *Ask before* -- which of the chat's tools run without asking: the rules of `ToolCalling.md` 3.3, the
   defaults shown. Being allowed to proceed never widens what a tool may reach; that is its grant.
@@ -214,6 +216,12 @@ window under 700 px wide gives Settings all of it, the areas in a row above. Eve
 `Ui/views/settings-table.js`: its area, label, note, the words a search finds it by, what it needs (the session, or
 a loaded model) and its control. A setting the loaded model does not have (thinking, effort) is left out; with no
 model, the model's settings are listed without controls, with the way to *Models*.
+
+**Name and email for commits** (in *Build & Code*, under *Run commands*; Todd, 2026-12-05): the two a commit
+carries, kept with the session's settings. When empty, they are filled from the person's own Git configuration
+(`git config --global user.name` and `user.email`, the only Git settings Mila reads), on Windows, macOS and Linux
+alike. When there is none, turning *Run commands* on shows the two fields empty under the switch, to fill or leave;
+nothing asks again. Every command is given them (`ContainedPrograms.md` 5); the model is never asked to find them.
 
 **Web search** (in Settings, 2026-10-26): the person's own Tavily key, pasted once and shown only as set, with
 *Remove key*. The session keeps it in the operating system's credential store for the person's account
@@ -763,7 +771,14 @@ interrupted the reply printed after the trace line; the renderer now writes it f
    `resources/Session/`; the window's build refuses to run without the program and the runtime.
    *Built 2026-10-27 (Todd: "I do things in vs2026 not the command line"):* the `mila-app` CMake target
    (`Assistant/CMakeLists.txt`) builds the session, stages it afresh and runs the window's build, so the installer
-   and `Mila.exe` come from one target in Visual Studio. It is outside ALL, and needs `npm` found at configure.
+   and `Mila.exe` come from one target in Visual Studio. It needs `npm` found at configure. *Changed 2026-12-06
+   (Todd: "This is a build defect. I am happy that your build directory works, but mine MUST too"):* `mila-app` is
+   part of ALL, on every platform, and repackages only when what the package carries changed -- the session, its
+   prompts and licence, MXC's library, the page (less its tests and mock) and the window's source, icons, packaging
+   scripts and package files -- so a build that changes none of them costs about a second, and one that does about a
+   minute. Outside ALL, the person's build never made the installer, and the installers they ran were packaged from
+   another build directory. `MILA_PACKAGE_ASSISTANT` (on) turns it off, as the CI build that only compiles does;
+   `mila-app-store` is still built only when asked for.
    *Built 2026-10-31 (`ContainedPrograms.md` phase 3):* with `MILA_ENABLE_MXC` on and `MILA_MXC_LIBRARY` naming
    MXC v1.0.1's `mxc_ffi.dll` (about 6 MB, MIT), the component carries it beside the session with MXC's licence as
    `MXC-LICENSE.md`; the session loads it from there only when *Run commands* is on. Moved to MXC v1.1.0's

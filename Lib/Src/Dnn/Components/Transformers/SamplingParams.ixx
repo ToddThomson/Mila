@@ -30,5 +30,13 @@ namespace Mila::Dnn
          * counted, after the softcap and before temperature. 0 disables it. Greedy decoding takes it too.
          */
         float presence_penalty = 0.0f;
+
+        /**
+         * A token this call never draws in its first held_rows rows -- one row for an ordinary step, a verify's rows
+         * counted from its first. -1 holds nothing. The model sets it for each step from GenerateParams' hold, which
+         * is what a caller sets (RepetitionGuard.md 5.2).
+         */
+        int held_token = -1;
+        int held_rows = 0;
     };
 }

@@ -52,14 +52,14 @@ function routesFor( request, context )
                 state: 'accepted',
                 name: 'CSV analytics',
                 purpose: 'Running analytics over a few GB of CSV files with DuckDB.',
-                chats: [ { id: context.conversationId, title: context.title },
-                    { id: 'conversation-7', title: 'Compare SQLite and DuckDB for analytics' } ]
+                chats: [ { id: 'conversation-7', title: 'Compare SQLite and DuckDB for analytics' } ]
             },
-            result: 'Made the project CSV analytics and moved this chat and 1 other: Compare SQLite and DuckDB for analytics into '
-                + 'it. The user can undo it from their workspace. Say so in a sentence, then go on with what the user asked for '
-                + 'in this same reply.',
-            answer: 'I\'ve made **CSV analytics** with both chats. Next, point `read_csv` at your folder: '
-                + '`SELECT * FROM read_csv(\'data/*.csv\')`.'
+            result: 'Made the project CSV analytics, with its folder at C:\\Users\\you\\Documents\\Mila\\CSV analytics. When this '
+                + 'reply ends, a new session starts in the project with the user\'s request, and the work is done there; this chat '
+                + 'stays as it is. 1 earlier chat was moved into it. In a sentence or two, tell the user so, and end your reply: '
+                + 'do not start the work in this chat.',
+            answer: 'I\'ve made **CSV analytics**, with your earlier DuckDB chat in it. A new session starts there now, where I\'ll '
+                + 'load your files.'
         },
         {
             heard: /\bquery\b|\bhow\b/i.test( request.text ),

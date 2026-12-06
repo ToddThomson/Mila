@@ -26,17 +26,16 @@ namespace Mila::Assistant
 
         /**
          * @brief The command as a script that ends at the first step that fails, with that step's exit code, as the
-         *        Windows script does, and says so on standard error.
+         *        Windows script does.
          *
          * A failure anywhere in a pipeline is the pipeline's, so a build piped to `tail` still reads as failed. A step
          * whose failure is handled (`a || b`, `if a`) does not end it. A pattern that matches nothing stays as written,
-         * as in bash, which models write for. The setup is the first line alone, so the command's lines keep their
-         * numbers less one.
+         * as in bash, which models write for. The script adds nothing to what the run writes, as on Windows
+         * (Notebooks/AgentLoops.md 12).
          */
         [[nodiscard]] static std::string script( const std::string& command )
         {
-            return "setopt err_exit pipe_fail no_nomatch; TRAPZERR() { print -u2 -r -- \"Stopped: line "
-                "$(( ${funcfiletrace[1]##*:} - 1 )) exited with code $?, so nothing after it ran.\" }\n" + command + "\n";
+            return "setopt err_exit pipe_fail no_nomatch\n" + command + "\n";
         }
 
         /// zsh running the script from its file, reading none of the person's startup files.

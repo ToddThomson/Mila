@@ -33,6 +33,7 @@ namespace Mila::Assistant
                 case Kind::CompactionBegan: return "compaction_began";
                 case Kind::Compacted: return "compacted";
                 case Kind::CompactionFailed: return "compaction_failed";
+                case Kind::LoopInterrupted: return "loop_interrupted";
             }
 
             return "unknown";
@@ -152,6 +153,26 @@ namespace Mila::Assistant
 
                 // What the next round reads is rendered anew.
                 continues_.clear();
+                break;
+
+            case Kind::LoopInterrupted:
+                line[ "text" ] = event.text;
+                line[ "ends_response" ] = event.ends_response;
+
+                if ( event.repetition )
+                {
+                    line[ "channel" ] = event.repetition->channel == Mila::Dnn::Conversation::ReplyEvent::Kind::Answer ? "answer" : "reasoning";
+                    line[ "block_lines" ] = event.repetition->block_lines;
+                    line[ "repeats" ] = event.repetition->repeats;
+                    line[ "channel_bytes" ] = event.repetition->channel_bytes;
+                }
+
+                if ( event.call_cycle )
+                {
+                    line[ "cycle_rounds" ] = event.call_cycle->rounds;
+                    line[ "repeats" ] = event.call_cycle->repeats;
+                }
+
                 break;
 
             case Kind::ReasoningOpened:

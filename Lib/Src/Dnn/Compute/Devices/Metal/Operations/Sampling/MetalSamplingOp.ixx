@@ -203,6 +203,8 @@ namespace Mila::Dnn::Compute::Metal::Sampling
             std::int32_t partial_count;
             std::int32_t chunk_size;
             std::int32_t chunk_count;
+            std::int32_t held_token;
+            std::int32_t held_rows;
         };
 
         // Every kernel this op dispatches, resolved once when it is built: a dispatch names none.
@@ -330,6 +332,12 @@ namespace Mila::Dnn::Compute::Metal::Sampling
                 throw std::invalid_argument( std::format( "MetalSamplingOp: the presence penalty must be finite; given {}", params.presence_penalty ) );
             }
 
+            if ( params.held_token < -1 || params.held_token >= config_.getVocabularySize() )
+            {
+                throw std::invalid_argument( std::format(
+                    "MetalSamplingOp: the held token {} is outside the vocabulary of {}", params.held_token, config_.getVocabularySize() ) );
+            }
+
             const bool penalized = params.presence_penalty != 0.0f;
 
             if ( penalized )
@@ -354,7 +362,8 @@ namespace Mila::Dnn::Compute::Metal::Sampling
             Parameters parameters{
                 narrowToKernelIndex( vocab ), params.top_k, params.top_p, params.temperature,
                 config_.getFinalLogitSoftcap(), params.presence_penalty, suppressed_ ? 1u : 0u, penalized ? 1u : 0u, with_round ? 1u : 0u, {},
-                0, narrowToKernelIndex( scale_groups ), narrowToKernelIndex( chunk_size ), narrowToKernelIndex( chunk_count ) };
+                0, narrowToKernelIndex( scale_groups ), narrowToKernelIndex( chunk_size ), narrowToKernelIndex( chunk_count ),
+                params.held_token, params.held_token >= 0 ? std::max( params.held_rows, 0 ) : 0 };
 
             for ( dim_t row = 0; row < rows; ++row )
             {

@@ -58,7 +58,15 @@ struct SamplingParameters
     int partial_count;
     int chunk_size;
     int chunk_count;
+    int held_token;
+    int held_rows;
 };
+
+// Never chosen at `row`: a suppressed token, or the held token in the call's first held_rows rows (RepetitionGuard.md 5.2).
+inline bool sampling_excluded( int i, int row, device const uchar* suppressed, constant SamplingParameters& parameters )
+{
+    return ( parameters.use_suppressed != 0 && suppressed[i] != 0 ) || ( i == parameters.held_token && row < parameters.held_rows );
+}
 
 // Whether token i counts as produced for row `row`: the reply's tokens, and with a round, the drafts 1..row before the row.
 inline bool sampling_produced( int i, int row, device const uchar* produced, device const int* round, constant SamplingParameters& parameters )
@@ -188,7 +196,7 @@ kernel void sampling_greedy(
 
     for ( int i = int( thread_index ); i < parameters.vocab; i += kSamplingThreads )
     {
-        if ( parameters.use_suppressed != 0 && suppressed[i] != 0 )
+        if ( sampling_excluded( i, row, suppressed, parameters ) )
         {
             continue;
         }
@@ -269,7 +277,7 @@ kernel void sampling_scale(
 
     for ( int i = int( group.x ) * kSamplingThreads + int( thread_index ); i < vocab; i += int( groups.x ) * kSamplingThreads )
     {
-        if ( parameters.use_suppressed != 0 && suppressed[i] != 0 )
+        if ( sampling_excluded( i, row, suppressed, parameters ) )
         {
             scratch[i] = -FLT_MAX;
 

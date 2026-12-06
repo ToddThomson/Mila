@@ -15,6 +15,7 @@ import Agents.ToolGrant;
 import Agents.ToolGate;
 import Agents.ExposureSource;
 import Agents.AgentLimits;
+import Agents.RepetitionGuard;
 import Agents.CompactionPolicy;
 import Agents.SamplingOverride;
 
@@ -197,6 +198,21 @@ namespace Mila::Agents
             return std::move( *this );
         }
 
+        /// Guard each response against the model looping, or not: on unless turned off (RepetitionGuard.md).
+        Session& withRepetitionGuard( RepetitionGuard guard ) &
+        {
+            repetition_guard_ = guard;
+
+            return *this;
+        }
+
+        Session&& withRepetitionGuard( RepetitionGuard guard ) &&
+        {
+            repetition_guard_ = guard;
+
+            return std::move( *this );
+        }
+
         /// Sample with these settings over what the model's publisher recommends; empty settings are the publisher's.
         Session& withSampling( SamplingOverride sampling ) &
         {
@@ -328,6 +344,11 @@ namespace Mila::Agents
             return limits_;
         }
 
+        [[nodiscard]] const RepetitionGuard& repetitionGuard() const noexcept
+        {
+            return repetition_guard_;
+        }
+
         [[nodiscard]] const std::map<std::string, std::string>& templateVariables() const noexcept
         {
             return template_variables_;
@@ -404,6 +425,7 @@ namespace Mila::Agents
         Asker ask_;
         std::string system_prompt_;
         AgentLimits limits_;
+        RepetitionGuard repetition_guard_;
         std::map<std::string, std::string> template_variables_;
         SamplingOverride sampling_;
         std::optional<CompactionPolicy> compaction_;

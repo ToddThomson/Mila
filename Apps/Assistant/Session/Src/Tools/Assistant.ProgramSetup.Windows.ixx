@@ -256,20 +256,11 @@ namespace Mila::Assistant
             return programs;
         }
 
-        /**
-         * @brief The person's Git name and email, and nothing else of their Git settings, in the home a command is
-         *        given, so a commit it makes is theirs; left as it is when it is already there.
-         */
-        static void writeGitIdentity( const std::filesystem::path& home )
+        /// The name and email of the person's own Git configuration, and nothing else of it, each empty where it has
+        /// none (MilaAssistant.md 3.7).
+        [[nodiscard]] static std::pair<std::string, std::string> gitIdentity()
         {
             using namespace ProgramSetupDetail;
-
-            const std::filesystem::path config = home / "Home" / ".gitconfig";
-            std::error_code error;
-            std::filesystem::create_directories( config.parent_path(), error );
-
-            if ( std::filesystem::exists( config, error ) )
-                return;
 
             const auto value = []( const char* key ) -> std::string
                 {
@@ -281,20 +272,7 @@ namespace Mila::Assistant
                     return text;
                 };
 
-            const std::string name = value( "user.name" );
-            const std::string email = value( "user.email" );
-
-            if ( name.empty() && email.empty() )
-                return;
-
-            std::ofstream stream( config, std::ios::binary | std::ios::trunc );
-            stream << "[user]\n";
-
-            if ( !name.empty() )
-                stream << "\tname = " << name << "\n";
-
-            if ( !email.empty() )
-                stream << "\temail = " << email << "\n";
+            return { value( "user.name" ), value( "user.email" ) };
         }
 
     private:
