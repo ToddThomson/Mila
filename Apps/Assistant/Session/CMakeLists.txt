@@ -46,6 +46,7 @@ PUBLIC
         "Src/Tools/Assistant.WebSearch.ixx"
         "Src/Explorer/Assistant.IgnoreRules.ixx"
         "Src/Explorer/Assistant.ProjectTree.ixx"
+        "Src/Explorer/Assistant.ProjectPrograms.ixx"
         "Src/Explorer/Assistant.ProjectExplorer.ixx"
 )
 
@@ -67,6 +68,7 @@ target_sources( mila-session PRIVATE
     "Src/Tools/Implementation/Understanding.cpp"
     "Src/Explorer/Implementation/IgnoreRules.cpp"
     "Src/Explorer/Implementation/ProjectTree.cpp"
+    "Src/Explorer/Implementation/ProjectPrograms.cpp"
     "Src/Explorer/Implementation/ProjectExplorer.cpp"
 )
 

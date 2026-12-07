@@ -3,7 +3,7 @@
 
 import { createTransport } from './transport.js';
 import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, isRisen, barMode, barProject, streamIdentifier,
-    explorerRoot, projectSummaries, stepStartBlock } from './state.js';
+    explorerRoot, projectSummaries, stepStartBlock, shownSession } from './state.js';
 import { createNavigatorView, readLastProject } from './views/navigator.js';
 import { createHeaderView } from './views/header.js';
 import { createPlacesView } from './views/places.js';
@@ -207,12 +207,24 @@ function openConversation( identifier, then )
     afterOpen = then === undefined ? null : { id: identifier, text: then };
     revealStep = null;
 
+    // Back to the active chat from one viewed: as the reply left it, which the session is still writing (4.7).
+    if ( state.viewing !== null && identifier === state.viewing.activeId && afterOpen === null )
+    {
+        dispatch( { type: 'conversation.return' } );
+        changeSurface( { overlay: null, settingsOpen: false } );
+
+        return;
+    }
+
     // The chat already open is shown whole without being read again from the store, and one already asked for is not
     // asked for again: each answer redraws the conversation, and a later one would undo what the first was opened to.
+    // Opening only shows a chat; one opened to write in becomes the active chat (4.7).
     if ( identifier === state.conversationId && state.transcript.length > 0 && afterOpen === null )
         dispatch( { type: 'place.open', place: 'chat' } );
-    else if ( identifier !== state.opening || state.place !== 'chat' )
+    else if ( afterOpen !== null )
         send( { type: 'conversation.open', id: identifier } );
+    else if ( identifier !== state.opening || state.place !== 'chat' )
+        send( { type: 'conversation.view', id: identifier } );
 
     changeSurface( { overlay: null, settingsOpen: false } );
 }
@@ -352,7 +364,8 @@ function newChatRequest()
  */
 function newConversation()
 {
-    const fromProject = state.place === 'chat' && state.session !== null ? state.session.project ?? null : null;
+    const shown = shownSession( state );
+    const fromProject = state.place === 'chat' && shown !== null ? shown.project ?? null : null;
 
     if ( fromProject !== null && state.projects.some( ( project ) => project.id === fromProject ) )
         dispatch( { type: 'place.open', place: 'project', project: fromProject } );
@@ -389,7 +402,21 @@ function askForProject()
  */
 function sendTurn( text, attachmentIds )
 {
-    if ( barMode( state ) === 'start' )
+    // Writing in a chat viewed makes it the active one first, once no reply is under way (4.7); the bar sends nothing
+    // while one is. The setup's chat hands off to a new one instead (AssistantOnboarding.md 4.4).
+    const mode = barMode( state );
+
+    if ( state.viewing !== null && state.place === 'chat' && state.conversationId !== null && mode !== 'start' )
+    {
+        openConversation( state.conversationId, text );
+
+        return;
+    }
+
+    if ( state.viewing !== null )
+        dispatch( { type: 'view.end' } );
+
+    if ( mode === 'start' )
     {
         const waiting = state.attachments;
 
@@ -1006,7 +1033,8 @@ function onKeyDown( event )
         return;
     }
 
-    if ( isBusy( state ) )
+    // Looking at another chat stops nothing in the active one (4.7).
+    if ( isBusy( state ) && state.viewing === null )
     {
         stopTurn();
 
@@ -1029,6 +1057,21 @@ function onKeyDown( event )
  */
 function onLinkActivate( event )
 {
+    // A link to a heading in the same document scrolls to it, within the document it is in.
+    const inside = event.target.closest( '[data-anchor-link]' );
+
+    if ( inside !== null && ( event.type !== 'keydown' || event.key === 'Enter' ) )
+    {
+        event.preventDefault();
+
+        const container = inside.closest( '.markdown' );
+        const heading = container?.querySelector( '[data-anchor="' + CSS.escape( inside.dataset.anchorLink ) + '"]' ) ?? null;
+
+        heading?.scrollIntoView( { block: 'start', behavior: 'smooth' } );
+
+        return;
+    }
+
     const link = event.target.closest( '[data-url]' );
 
     if ( link === null )

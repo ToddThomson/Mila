@@ -10,23 +10,35 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## A program run from the Project Explorer's Programs closes its window at once on Windows
+
+`Apps/Assistant/Window/src/program-run.js` (`terminalCommands`, win32: `cmd.exe /k ""<program>""`, `detached: true`, `stdio: 'ignore'`) @ 0.21.0-dev+182
+
+Found 2026-12-07 in Todd's walk of the first try of Programs (`AssistantProjects.md` 4.6): *Run* on Hello World App's `hello.exe` "does start something, but it likely just ends and terminates the terminal window". The same command line run with `/c` and piped output printed `Hello, World!` (`D:\Claude\uiwalk\quote.mjs`), so the quoting holds; not looked into: what Node's `detached` gives a process on Windows (a console of its own, or none), and whether `/k` survives it. Todd: fix it in the next session. macOS and Linux runs are not built or tried.
+
+## Mila ran the same failing build again with nothing changed, and never looked up why it failed
+
+`Apps/Assistant/Prompts/general.json` and `Apps/Assistant/Session` (`run_command`'s result) @ 0.21.0-dev+181
+
+Found 2026-12-07 reading Todd's Hello World App session (`conversation-20261207200440-14caa6`, Gemma 4 26B-A4B Q4_0): asked to use `import std;` with CMake and Ninja, Mila changed only `cmake_minimum_required` and `CMAKE_CXX_EXTENSIONS`, and `cl` said `C2230: could not find module 'std'`. CMake 4.4.4's own help says `import std` needs the experimental `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` gate, whose value is built into `cmake.exe` and in none of the installed documentation, and `CXX_MODULE_STD` on the target; the way without the gate is the toolset's `modules/std.ixx` built as a module library, as `cmake/StdModule.cmake` does. Mila reverted to headers, rebuilt, then ran the identical failing build again (its `edit_file` of `CMakeLists.txt` refused as unchanged), ran `cl` alone, used neither `web_search` nor CMake's help, and asked Todd. Discussed, not decided: a command's result saying, as a fact, that the same command failed before with nothing changed since; and a general word in the prompt to look a failure up before trying again.
+
+## A chat shows every call Mila made, and the person cannot choose to see less
+
+`Apps/Assistant/Ui/views/transcript.js` (every call a line) and Settings @ 0.21.0-dev+181
+
+Todd, 2026-12-07: "Show everything. Later, we will introduce chat settings to allow a user to see only what they want." Every call is one quiet line today, a grant's card the only card (`MilaAssistant.md` 3.1's transcript). Not designed: which settings, chat by chat or for all.
+
+## While a reply waits on a card, a new chat, a project made from the window or a setting changed waits behind it
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (the reader queues every request but a few for the worker) @ 0.21.0-dev+181
+
+Found 2026-12-06 in Todd's walk, where opening Greetings showed the frogs chat; opening a chat is answered at once since 2026-12-07 (`AssistantInterface.md` 4.7). From the code, not reproduced: `conversation.new`, `project.new`, `settings.set` and the rest still go to the worker's queue, which is blocked inside the turn until the card is answered.
+
 ## After a project is made mid-reply, Gemma 4 26B can think in circles over the project's rules until stopped
 
 `Apps/Assistant/Prompts/general.json` (the project passages a chat gains when it moves into a project mid-turn) and `Lib/Src/Agents` (the repetition guard, which did not end it) @ 0.21.0-dev+180 plus the project-card change
 
 Found 2026-12-06 in replay `g7-learn-10` (`D:\Claude\greet`, the 5060 Ti): the frogs request, the card allowed at 39 s, then round 2 thought 159,711 characters (2,518 lines, 649 distinct) going through the prompt's rules one by one ("One more thing: ... (Not applicable). Ready.") and whether to call `note_understanding`, until the script's turn limit cancelled it at 388 s. Its lines vary, so the line-repetition guard did not fire. Once in 15 runs of that batch; none of the 28 runs before it took over 62 s. Not known: whether the prompt changing under the turn (the chat's move adds the project passages from the next round) sets it off.
-
-## While a reply waits on a card, opening another chat shows the waiting chat under the other's name
-
-`Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (the reader queues every request but `turn.send` for the worker) and `Apps/Assistant/Ui/app.js` (`openConversation` moves to the chat pane before the answer) @ 0.21.0-dev+180
-
-Found 2026-12-06 in Todd's walk: Greetings ended, he asked "I'd like to learn about frogs", Mila called `make_project`, and with its card waiting he clicked Greetings in the Navigator, which showed the frogs chat ("the Greetings chat now is gone"). Greetings is intact on disk. From the code, not reproduced: `conversation.open` is queued behind the turn, whose worker is blocked on the card, so the session sends nothing until the card is answered, while the page has already gone to the chat pane, which still holds the frogs transcript. Anything else asked while a card waits (a project, settings that the worker answers) waits the same way.
-
-## A plan allowed "in this conversation" lets every later plan in the chat replace it unseen, and the model is told the person approved it
-
-`Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (the approval's `every_time` list, which `propose_plan` is not on) and `Lib/Src/Agents/Tools/ToolGate.ixx` (an allowance kept by tool name) @ 0.21.0-dev+179
-
-Found 2026-12-06 from the code, at Todd's question: the card of `propose_plan` offers *Allow in this conversation*, the gate then allows every later `propose_plan` in the chat without asking, and `TaskPlan::propose` tells the model "The user approved the plan of N steps". The replays always chose that answer, and none of the 50 recorded runs of `r4` proposed a second plan, so it has not touched a measurement. One line fixes the asking: `propose_plan` on the `every_time` list, as `make_project` is. Todd's question of how a plan is revised and approved at all (`Specifications/Notebooks/AgentLoops.md` 13) may change the shape.
 
 ## Claude Code stops at its first request to MIS, which refuses the effort it sends, in words Claude Code does not read as "no effort here"
 

@@ -29,23 +29,15 @@ namespace Mila::Assistant
         std::span<const nlohmann::json> projects, std::string_view open_chat, bool names_allowed );
 
     /**
-     * @brief What make_project's card shows the person before it is allowed: the project's name and purpose, the folder
-     *        it would be made in, and whether its sessions work on files there (AssistantProjects.md 7.4, 10.1).
+     * @brief What make_project's card shows the person in a chat that has read from outside, where it is asked before
+     *        it runs: the project's name and purpose, the folder it would be made in, and whether its sessions work on
+     *        files there (AssistantProjects.md 7.4, 10.1).
      *
      * @param folder The folder makeProjectFolder would make for the name now, in UTF-8; empty when there is none to
      *        show.
      * @return `name`, `purpose`, `folder` and `files`; `name` empty when the call names none, which the call refuses.
      */
     export nlohmann::json projectProposal( std::string_view arguments, std::string_view folder );
-
-    /**
-     * @brief Whether make_project may go to the person's card: only once Mila has written to them in this reply, so the
-     *        card never comes without words saying why (AssistantProjects.md 7.4, Todd, 2026-12-06).
-     *
-     * @param answered The reply's answer text so far, every round of the turn.
-     * @return Nothing when it may; otherwise what the model reads instead, nothing made and the person not asked.
-     */
-    export std::optional<std::string> projectUnexplained( std::string_view answered );
 
     /**
      * @brief The project move_to_project's words name, exactly one, as open_place matches a project.

@@ -30,6 +30,29 @@ test( 'the explorer starts on the left, beside the Navigator, and Properties on 
     assert.deepEqual( siteViews( layout, 'right' ), [ 'properties' ] );
 } );
 
+// Todd's walk, 2026-12-07: "The Properties view should be collapsible ( the defaulted state ) for the file viewer".
+test( 'Properties starts folded, in a layout kept before that too, and the person\'s choice is kept after', () =>
+{
+    assert.equal( defaultDockLayout().sites.right.folded, true );
+    assert.equal( defaultDockLayout().sites.left.folded, false );
+
+    const before = memoryStorage();
+    before.setItem( 'mila.navigator.dock', JSON.stringify( { views: { explorer: 'left', properties: 'right' },
+        sites: { left: { width: 300, folded: false }, right: { width: 320, folded: false } } } ) );
+
+    const read = readDockLayout( before );
+
+    assert.equal( read.sites.right.folded, true );
+    assert.equal( read.sites.right.width, 320 );
+    assert.equal( read.sites.left.folded, false );
+
+    const opened = { ...read, sites: { ...read.sites, right: { ...read.sites.right, folded: false } } };
+    const storage = memoryStorage();
+
+    keepDockLayout( storage, opened );
+    assert.equal( readDockLayout( storage ).sites.right.folded, false, 'opened by the person, it stays open' );
+} );
+
 test( 'outside a project the explorer is in no site, its site takes no room, and the person\'s layout keeps its place', () =>
 {
     const layout = defaultDockLayout();

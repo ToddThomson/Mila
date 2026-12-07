@@ -13,6 +13,7 @@ import Assistant.ConversationStore;
 import Assistant.ConversationSummary;
 import Assistant.Creations;
 import Assistant.EventLog;
+import Assistant.IgnoreRules;
 import Assistant.KvCacheChoice;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
@@ -554,6 +555,12 @@ namespace Mila::Assistant
             {
                 // The explorer's requests read and change the disk alone, so they are answered here, while a reply runs.
             }
+            else if ( type == "conversation.view" || ( type == "conversation.open" && busy_.load() ) )
+            {
+                // Opening a chat only shows it, at once, even while a reply is under way or waits on a card; the session
+                // keeps the active chat until the person writes in another (AssistantInterface.md 4.7, Todd, 2026-12-07).
+                viewConversation( request.value( "id", std::string{} ) );
+            }
             else if ( type == "creation.open" )
             {
                 // Reads the stored conversations and the disk alone, never the reply being written, so a file Mila made
@@ -864,9 +871,10 @@ namespace Mila::Assistant
             return;
         }
 
-        // An ended chat is a record: what the person writes in it starts a new chat, in no project and with no folder,
-        // as a new chat begun from the bar does (AssistantProjects.md 7.1). The page begins one first; this holds
-        // whatever page sends.
+        // The setup's chat hands off: what the person writes there once the setup is over starts their first chat of
+        // their own, in no project and with no folder, as Mila's last words there say (AssistantOnboarding.md 4.4). Every
+        // other chat can be resumed (AssistantInterface.md 4.7). The page begins the new chat first; this holds whatever
+        // page sends.
         if ( !conversation_ended_.empty() )
         {
             newConversation( nlohmann::json::object() );
@@ -1201,6 +1209,22 @@ namespace Mila::Assistant
             return ToolAnswer::Once;
         }
 
+        // A session of a project works in the project's own folder, which the person agreed to with the project: asked
+        // for, it is used at once, with no question (Todd's walk, 2026-12-07: "The Project already has a folder that has
+        // been created by Mila").
+        if ( folder_asked )
+        {
+            const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
+
+            if ( const std::string own = project.has_value() ? madeOrHeldFolder( *project ) : std::string{}; !own.empty() )
+            {
+                std::lock_guard<std::mutex> lock( approval_mutex_ );
+                chosen_folder_ = own;
+
+                return ToolAnswer::Once;
+            }
+        }
+
         // A file call in a chat with no folder can reach nothing, since the grant holds none, so the person is not
         // asked about it: the grant refuses it, and the prompt has the model ask for a folder.
         const bool needs_folder = question.needs.reads_files || question.needs.writes_files || question.needs.runs_programs;
@@ -1247,19 +1271,10 @@ namespace Mila::Assistant
             return ToolAnswer::Once;
         }
 
-        // Mila moves this chat once the person agreed in words, in a chat that has not read from outside; in one that has,
-        // what came in may have asked for it, so the person is asked every time (5.4, 5.6). A project is always asked
-        // about: Mila says why one is needed and calls at once, and the person decides on the call's card
-        // (AssistantProjects.md 7.4, Todd, 2026-12-06).
-        if ( question.name == kMoveToProjectName && question.exposure.empty() )
-        {
-            return ToolAnswer::Once;
-        }
-
-        // A project proposed with no words to the person is not put to them: the call runs to its refusal, which tells
-        // Mila to say why first (AssistantProjects.md 7.4, Todd, 2026-12-06: "build the gate for make_project without
-        // words"). The round's answer is in turn_ before its calls are asked about.
-        if ( question.name == kMakeProjectName && projectUnexplained( turn_.answer ).has_value() )
+        // Mila makes a project, or moves this chat into one, once the person agreed in words, in a chat that has not read
+        // from outside; in one that has, what came in may have asked for it, so the person is asked every time (5.4, 5.6;
+        // AssistantProjects.md 7.4, Todd, 2026-12-07: "User interaction should be conversational when it can be").
+        if ( ( question.name == kMakeProjectName || question.name == kMoveToProjectName ) && question.exposure.empty() )
         {
             return ToolAnswer::Once;
         }
@@ -1876,6 +1891,20 @@ namespace Mila::Assistant
         sendState();
     }
 
+    void SessionProcess::viewConversation( const std::string& id )
+    {
+        const std::optional<nlohmann::json> conversation = store_.load( id );
+
+        if ( !conversation.has_value() )
+        {
+            sendError( "That conversation is no longer stored.", nullptr );
+
+            return;
+        }
+
+        send( "conversation.loaded", viewedConversation( *conversation ) );
+    }
+
     void SessionProcess::renameConversation( const std::string& id, std::string title )
     {
         const auto first = title.find_first_not_of( " \t\r\n" );
@@ -1984,7 +2013,10 @@ namespace Mila::Assistant
         usePrompt( prompts_ / "general.json" );
         session().withLimits( Mila::Agents::AgentLimits{} );
 
+        // A plan is agreed in words, not on a card: it reaches nothing, and each file it changes and command it runs is
+        // asked about as any is (AssistantInterface.md 7, Todd, 2026-12-07).
         Mila::Agents::ToolRules rules;
+        rules.add( { std::string( TaskPlan::kProposeName ), Mila::Agents::ToolPermission::Allow, {} } );
         rules.add( { std::string( TaskPlan::kUpdateName ), Mila::Agents::ToolPermission::Allow, {} } );
 
         // The interview's tools keep what the person just said in the chat, so nothing is asked of them twice; they are
@@ -2062,6 +2094,9 @@ namespace Mila::Assistant
         const std::optional<Mila::Agents::FolderAccess> held = project.has_value() ? projectAccess( *project, *chosen ) : std::nullopt;
         const bool joins = !held.has_value() && project.has_value() && !startingFolder( *project ).has_value();
 
+        // The project's own folder, which its sessions now work in (askAboutCall), rather than one the person chose.
+        const bool own = project.has_value() && madeOrHeldFolder( *project ) == *chosen;
+
         conversation_folder_ = *chosen;
         conversation_folder_access_ = joins ? Mila::Agents::FolderAccess::ReadWrite : held.value_or( Mila::Agents::FolderAccess::Read );
         conversation_folder_from_project_ = held.has_value();
@@ -2093,6 +2128,12 @@ namespace Mila::Assistant
         // The file tools are offered from the next round, now that there is a folder for them to work in (5.5).
         offerToolsWhenSafe();
         sendState();
+
+        if ( own )
+        {
+            return std::format( "You can now work in the project's own folder, {}: read, write and change its files there. "
+                "Paths are relative to it, as list_folder shows them.{}", *chosen, folderToolsSentence() );
+        }
 
         if ( conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite )
         {
@@ -2279,13 +2320,89 @@ namespace Mila::Assistant
 
     void SessionProcess::useMiloTool( Mila::Agents::Tool tool )
     {
+        const bool writes = tool.name == "write_file" || tool.name == "edit_file";
+
         registerTool( tool.name, tool.needs,
-            [run = tool.run]( const std::string& arguments, const Mila::Agents::ToolGrant& grant, std::stop_token stop )
+            [this, run = tool.run, writes]( const std::string& arguments, const Mila::Agents::ToolGrant& grant, std::stop_token stop )
             {
-                return run( arguments, grant, stop );
+                Mila::Agents::ToolResult result = run( arguments, grant, stop );
+
+                if ( writes )
+                {
+                    result.text += ignoredNote( arguments );
+                }
+
+                return result;
             }, tool.result_origin );
 
         milo_tools_.push_back( std::move( tool ) );
+    }
+
+    std::string SessionProcess::ignoredNote( const std::string& arguments ) const
+    {
+        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
+        const std::string path = parsed.is_object() ? parsed.value( "path", std::string{} ) : std::string{};
+        const std::size_t slash = path.find_last_of( "/\\" );
+        std::string name = slash == std::string::npos ? path : path.substr( slash + 1 );
+
+        std::ranges::transform( name, name.begin(), []( unsigned char character ) { return static_cast<char>( std::tolower( character ) ); } );
+
+        // Only a write to an ignore file changes what is ignored.
+        if ( name != ".gitignore" || !conversation_folder_ )
+        {
+            return {};
+        }
+
+        std::vector<std::string> written;
+
+        const auto collect = [&written]( const nlohmann::json& calls )
+            {
+                for ( const nlohmann::json& call : calls.is_array() ? calls : nlohmann::json::array() )
+                {
+                    const std::string tool = call.is_object() ? call.value( "name", std::string{} ) : std::string{};
+
+                    if ( ( tool != "write_file" && tool != "edit_file" ) || call.value( "is_error", false ) )
+                    {
+                        continue;
+                    }
+
+                    const nlohmann::json given = nlohmann::json::parse( call.value( "arguments", std::string{} ), nullptr, false );
+
+                    if ( given.is_object() && given.value( "path", nlohmann::json( nullptr ) ).is_string() )
+                    {
+                        written.push_back( given[ "path" ].get<std::string>() );
+                    }
+                }
+            };
+
+        for ( const nlohmann::json& message : conversation_messages_ )
+        {
+            collect( message.is_object() ? message.value( "tool_calls", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr ) );
+        }
+
+        collect( turn_calls_ );
+
+        const std::string& root = *conversation_folder_;
+        const std::vector<std::string> ignored = ignoredOf( std::filesystem::path( std::u8string( root.begin(), root.end() ) ), written );
+
+        if ( ignored.empty() )
+        {
+            return {};
+        }
+
+        std::string listed;
+
+        for ( const std::string& each : ignored )
+        {
+            listed += listed.empty() ? each : ", " + each;
+        }
+
+        // Said as what the write did, not what to do about it (Todd's walk, 2026-12-07: Mila's .gitignore left out src/).
+        return ignored.size() == 1
+            ? std::format( " With this .gitignore, a file you wrote is now ignored, so git and the project's history will not "
+                "keep it: {}.", listed )
+            : std::format( " With this .gitignore, files you wrote are now ignored, so git and the project's history will not "
+                "keep them: {}.", listed );
     }
 
     void SessionProcess::offerTools()
@@ -5154,12 +5271,6 @@ namespace Mila::Assistant
 
     std::string SessionProcess::makeSuggestedProject( const std::string& arguments )
     {
-        // Run unasked because nothing was said to the person: nothing is made (askAboutCall).
-        if ( const std::optional<std::string> unexplained = projectUnexplained( turn_.answer ) )
-        {
-            return *unexplained;
-        }
-
         const bool names_allowed = session().exposure().empty();
         const std::vector<nlohmann::json> projects = projects_.list();
         const nlohmann::json checked = projectToMake( arguments, store_.list(), projects, conversation_id_, names_allowed );
@@ -5177,7 +5288,7 @@ namespace Mila::Assistant
         // asks (7.4). A call that does not say is taken to work in it, as software, the work that most often makes a
         // project, does.
         const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
-        const nlohmann::json wants = parsed.is_object() ? parsed.value( "folder", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+        const nlohmann::json wants = parsed.is_object() ? parsed.value( "works_on_files", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
         const bool with_folder = !wants.is_boolean() || wants.get<bool>();
         std::string made;
 

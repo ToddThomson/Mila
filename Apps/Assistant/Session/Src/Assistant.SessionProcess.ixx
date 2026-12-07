@@ -347,7 +347,12 @@ namespace Mila::Assistant
         /// allowed for the open chat. A request waits for any reply being written, so it applies from the next.
         void removeReach( const nlohmann::json& request );
 
+        /// The stored chat @p id made the one the session holds, the active chat.
         void openConversation( const std::string& id );
+
+        /// The stored chat @p id sent to the window to be viewed, on the request reader while a reply is under way; the
+        /// session keeps the chat it holds (AssistantInterface.md 4.7).
+        void viewConversation( const std::string& id );
 
         void renameConversation( const std::string& id, std::string title );
 
@@ -416,8 +421,9 @@ namespace Mila::Assistant
 
         // ---- Projects Mila makes and moves (AssistantInterface.md 5.3, 5.4 and 6) -------------
 
-        /// make_project's work, once the person allowed it on the call's card: the project made in its folder, this chat
-        /// and the earlier chats named moved in, the record kept on its call and shown, and what the model is told.
+        /// make_project's work, once the person agreed in words (on its card, in a chat that has read from outside): the
+        /// project made in its folder, this chat and the earlier chats named moved in, the record kept on its call and
+        /// shown, and what the model is told.
         std::string makeSuggestedProject( const std::string& arguments );
 
         /// name_chat's work: the chat named once, the list told, and the tool taken away at the turn's end (4.7).
@@ -581,6 +587,13 @@ namespace Mila::Assistant
 
         /// A tool Mila::Agents provides, which a prompt names rather than describes.
         void useMiloTool( Mila::Agents::Tool tool );
+
+        /**
+         * @brief What a write to a `.gitignore` did to the files Mila wrote in this chat: a sentence naming those now
+         *        ignored, which git and the project's history will not keep, appended to the write's result; empty for
+         *        any other write or none ignored (AssistantProjects.md 4.2).
+         */
+        [[nodiscard]] std::string ignoredNote( const std::string& arguments ) const;
 
         /**
          * @brief Offer exactly the tools the prompt describes and the session can run here, and the system prompt's
@@ -1040,8 +1053,8 @@ namespace Mila::Assistant
         bool commands_allowed_for_chat_ = false;
         std::string conversation_created_;
 
-        // When the chat ended, or empty while it goes on: an ended chat is a record, and what the person writes next
-        // starts a new one (AssistantProjects.md 7.1). Only the setup's chat ends so far (AssistantOnboarding.md 4.4).
+        // When the setup's chat ended with the setup, or empty: what the person writes there next starts their first chat
+        // of their own (AssistantOnboarding.md 4.4). Every other chat can be resumed (AssistantInterface.md 4.7).
         std::string conversation_ended_;
 
         // The project the chat is in, or empty for none.

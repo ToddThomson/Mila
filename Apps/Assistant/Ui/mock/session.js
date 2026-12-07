@@ -638,7 +638,7 @@ export function createMockSession( options )
             return;
         }
 
-        // As the session's: what is written in an ended chat starts a new one, in no project.
+        // As the session's: the setup's chat hands off, and what is written there starts a new one, in no project.
         if ( session.conversationId !== null && typeof conversations.get( session.conversationId )?.ended === 'string' )
             newConversation();
 
@@ -1520,6 +1520,17 @@ export function createMockSession( options )
             return;
         }
 
+        // As the session's: a chat viewed, or opened while a reply is under way, is read as stored and only shown, the
+        // session keeping the active chat (AssistantInterface.md 4.7).
+        if ( request.type === 'conversation.view' || session.busy )
+        {
+            emit( { type: 'conversation.loaded', id: conversation.id, title: conversation.title, model: conversation.model,
+                folder: conversation.folder ?? null, project: conversation.project ?? null, messages: conversation.messages,
+                ended: typeof conversation.ended === 'string', view: true } );
+
+            return;
+        }
+
         // A chat stored with an activity opens like any other, its folder kept; the activity is not read. One in a
         // project holds the project's root at the project's access (AssistantProjects.md 2.1).
         const project = conversation.project ? projects.get( conversation.project ) ?? null : null;
@@ -2071,6 +2082,7 @@ export function createMockSession( options )
                 return emit( { type: 'folder.chosen', path: mockFolder } );
 
             case 'conversation.open':
+            case 'conversation.view':
                 return openConversation( request );
 
             case 'conversation.rename':
@@ -2094,9 +2106,14 @@ export function createMockSession( options )
             case 'project.file_open':
                 return openTreeFile( request );
 
-            // Nothing changes on a mock's disk but what the explorer changes, which says so; the window shows a file.
+            case 'project.programs':
+                return listPrograms( request );
+
+            // Nothing changes on a mock's disk but what the explorer changes, which says so; the window shows a file and
+            // runs a program.
             case 'project.watch':
             case 'project.reveal':
+            case 'project.run_program':
                 return undefined;
 
             case 'conversation.delete':
@@ -2180,7 +2197,9 @@ export function createMockSession( options )
             'calc.py': 'def parse( text ):\n    return eval( text )\n',
             '__pycache__': { 'calc.cpython-313.pyc': '' },
             tests: { 'test_calc.py': 'def test_add(): ...\n' },
-            docs: {}
+            docs: {},
+            // A build's program, and one a build system made for itself, which is not listed (AssistantProjects.md 4.6).
+            build: { 'calc.exe': '', CMakeFiles: { 'CompilerIdCXX.exe': '' } }
         };
 
         for ( const [ path, text ] of Object.entries( files ) )
@@ -2233,6 +2252,32 @@ export function createMockSession( options )
         }
 
         return at;
+    }
+
+    /** As the session's Assistant.ProjectPrograms: each .exe in the root, a build system's own folders not searched. */
+    function listPrograms( request )
+    {
+        const root = treeRoot( request );
+
+        if ( root === null )
+            return;
+
+        const programs = [];
+        const walk = ( folder, path ) =>
+        {
+            for ( const [ name, value ] of Object.entries( folder ) )
+            {
+                const at = path === '' ? name : path + '/' + name;
+
+                if ( typeof value === 'object' && name !== 'CMakeFiles' && name !== '.git' )
+                    walk( value, at );
+                else if ( typeof value === 'string' && name.toLowerCase().endsWith( '.exe' ) )
+                    programs.push( { path: at, name, built: new Date( options.now() ).toISOString() } );
+            }
+        };
+
+        walk( treeOf( root ), '' );
+        emit( { type: 'project.programs_listed', ...root.names, programs } );
     }
 
     function listTree( request )

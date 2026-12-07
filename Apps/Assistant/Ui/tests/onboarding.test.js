@@ -180,7 +180,9 @@ function onceTheNameIsAnsweredTheSetupEndsAndItsChatEnds()
     assert.doesNotMatch( last.answer, /\?$/, 'the introductions end without a question' );
     assert.match( last.answer, /When you're ready, let's start a new chat: just ask me anything\.$/ );
 
-    // The setup's chat has ended: it is kept under its own name, and the bar there starts a new chat.
+    // The setup's chat has ended: it is kept under its own name, and the bar there starts a new chat. Every other chat
+    // can be resumed; this one hands off (Todd, 2026-12-07: "the transitioning from Greetings is now broken!", when a
+    // message written there after the setup stayed in it).
     assert.equal( state.session.ended, true );
     assert.equal( barMode( { ...state, place: 'chat' } ), 'start' );
 
@@ -196,7 +198,8 @@ function onceTheNameIsAnsweredTheSetupEndsAndItsChatEnds()
     const first = after.conversations.find( ( conversation ) => conversation.id === after.conversationId );
     assert.equal( setup.title, 'Greetings' );
     assert.equal( typeof setup.ended, 'string' );
+    assert.equal( setup.messages === undefined || !setup.messages.some( ( message ) => message.content === 'Help me plan a weekend away' ), true );
     assert.equal( first.title, 'New chat', 'named by Mila or the person, never by its first line' );
 }
 
-test( 'once the name is answered, the setup ends and its chat ends with it', onceTheNameIsAnsweredTheSetupEndsAndItsChatEnds );
+test( 'once the name is answered, the setup ends and its chat hands off to a new one', onceTheNameIsAnsweredTheSetupEndsAndItsChatEnds );

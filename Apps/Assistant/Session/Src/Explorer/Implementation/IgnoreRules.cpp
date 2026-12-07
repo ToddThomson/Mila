@@ -347,4 +347,65 @@ namespace Mila::Assistant
     {
         return sameName( name, ".git" ) || sameName( name, ".mila" );
     }
+
+    std::vector<std::string> foldersToReread( std::string_view path, bool named, const std::set<std::string>& open )
+    {
+        const std::size_t slash = path.rfind( '/' );
+        const std::string folder( slash == std::string_view::npos ? std::string_view() : path.substr( 0, slash ) );
+        const std::string_view name = slash == std::string_view::npos ? path : path.substr( slash + 1 );
+
+        std::vector<std::string> folders;
+
+        if ( named && open.contains( folder ) )
+        {
+            folders.push_back( folder );
+        }
+
+        if ( sameName( name, ".gitignore" ) )
+        {
+            for ( const std::string& each : open )
+            {
+                const bool below = folder.empty() || each == folder || ( each.size() > folder.size() && each.starts_with( folder )
+                    && each[ folder.size() ] == '/' );
+
+                if ( below && std::ranges::find( folders, each ) == folders.end() )
+                {
+                    folders.push_back( each );
+                }
+            }
+        }
+
+        return folders;
+    }
+
+    std::vector<std::string> ignoredOf( const std::filesystem::path& root, std::span<const std::string> written )
+    {
+        std::vector<std::string> ignored;
+
+        for ( const std::string& given : written )
+        {
+            std::string path = given;
+            std::ranges::replace( path, '\\', '/' );
+
+            while ( path.starts_with( "./" ) )
+            {
+                path.erase( 0, 2 );
+            }
+
+            if ( path.empty() || path.starts_with( '/' ) || std::ranges::find( ignored, path ) != ignored.end() )
+            {
+                continue;
+            }
+
+            const std::size_t slash = path.rfind( '/' );
+            const std::string folder = slash == std::string::npos ? std::string() : path.substr( 0, slash );
+
+            if ( IgnoreRules::forFolder( root, folder ).ignoresWithin( path, false ) )
+            {
+                ignored.push_back( std::move( path ) );
+            }
+        }
+
+        return ignored;
+    }
 }

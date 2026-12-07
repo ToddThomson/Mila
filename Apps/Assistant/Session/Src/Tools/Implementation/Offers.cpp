@@ -121,24 +121,11 @@ namespace Mila::Assistant
     nlohmann::json projectProposal( std::string_view arguments, std::string_view folder )
     {
         const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
-        const nlohmann::json wants = parsed.is_object() ? parsed.value( "folder", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+        const nlohmann::json wants = parsed.is_object() ? parsed.value( "works_on_files", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
 
         // A call that does not say works in its folder, as makeSuggestedProject takes it.
         return { { "name", trimmed( text( parsed, "name" ) ) }, { "purpose", trimmed( text( parsed, "purpose" ) ) },
             { "folder", std::string( folder ) }, { "files", !wants.is_boolean() || wants.get<bool>() } };
-    }
-
-    std::optional<std::string> projectUnexplained( std::string_view answered )
-    {
-        if ( !trimmed( answered ).empty() )
-        {
-            return std::nullopt;
-        }
-
-        return "Nothing was made, and the user was not asked: they have not been told why. Now write to them, in a "
-            "sentence or two, why what they asked for needs a project of its own. Then, in this same "
-            "reply, call make_project again with the same name, purpose and folder; the user answers on its card. Do not "
-            "start on their request before that call, and do not end your reply without it.";
     }
 
     nlohmann::json projectToMake( std::string_view arguments, const nlohmann::json& chats,

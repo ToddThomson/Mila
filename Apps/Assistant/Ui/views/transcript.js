@@ -4,7 +4,7 @@
 
 import { element, button, iconButton, setIcon, clear, previewOrIcon } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
-import { summarizeTurn, isBusy, emptyScreen, setupPane } from '../state.js';
+import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections } from '../state.js';
 import { thoughtLabel, statsLine, finishNotice, readableJson, readableArguments, namedLine, formatBytes, modelTitle, approvalWords, folderName, planProgress,
     gatheredLine, compactionLine, compactionDetail } from '../format.js';
 
@@ -114,11 +114,22 @@ export function createTranscriptView( scroller, container, actions )
         const seen = new Set();
         const children = [];
 
+        // The plan a reply works through: the latest proposed before it or in it, whose steps name its sections.
+        let plan = null;
+
         for ( const entry of state.transcript )
         {
             seen.add( entry.id );
 
-            const record = renderEntry( entry, surface );
+            if ( entry.kind === 'assistant' )
+            {
+                const proposed = entry.blocks.filter( ( block ) => block.kind === 'tool' && block.name === 'propose_plan' && !block.isError ).pop();
+
+                if ( proposed !== undefined )
+                    plan = planSteps( proposed );
+            }
+
+            const record = renderEntry( entry, surface, plan );
             children.push( record.element );
         }
 
@@ -250,7 +261,7 @@ export function createTranscriptView( scroller, container, actions )
         emptyState.append( heading, detail, choose );
     }
 
-    function renderEntry( entry, surface )
+    function renderEntry( entry, surface, plan )
     {
         const existing = records.get( entry.id );
 
@@ -267,7 +278,7 @@ export function createTranscriptView( scroller, container, actions )
         }
 
         const record = existing !== undefined ? existing : createAssistantRecord( entry );
-        updateAssistant( record, entry, surface );
+        updateAssistant( record, entry, surface, plan );
         records.set( entry.id, record );
 
         return record;
@@ -276,12 +287,22 @@ export function createTranscriptView( scroller, container, actions )
     /** The call @p identifier (a block id) scrolled to and marked for a moment; whether it is drawn. */
     function reveal( identifier )
     {
-        const card = container.querySelector( '.tool-card[data-block="' + CSS.escape( identifier ) + '"]' );
+        const card = container.querySelector( '.tool-call[data-block="' + CSS.escape( identifier ) + '"]' );
 
         if ( card === null )
             return false;
 
-        for ( const marked of container.querySelectorAll( '.tool-card.revealed' ) )
+        // A call in a folded step is shown with its step opened.
+        const step = card.closest( '.plan-run-step:not(.open)' );
+
+        if ( step !== null )
+        {
+            actions.toggleExpanded( step.dataset.step );
+            step.classList.add( 'open' );
+            step.querySelector( '.plan-run-body' ).hidden = false;
+        }
+
+        for ( const marked of container.querySelectorAll( '.tool-call.revealed' ) )
             marked.classList.remove( 'revealed' );
 
         card.scrollIntoView( { block: 'center' } );
@@ -373,34 +394,60 @@ function createAssistantRecord( entry )
     footer.append( copy, stats );
     turn.append( body, notice, footer );
 
-    return { entry: null, element: turn, body, notice, footer, stats, blocks: new Map() };
+    return { entry: null, element: turn, body, notice, footer, stats, blocks: new Map(), steps: new Map() };
 }
 
-function updateAssistant( record, entry, surface )
+function updateAssistant( record, entry, surface, plan )
 {
     const lastIndex = entry.blocks.length - 1;
     const children = [];
+    const indexOf = new Map( entry.blocks.map( ( block, index ) => [ block.id, index ] ) );
 
-    for ( let index = 0; index < entry.blocks.length; index = index + 1 )
+    const drawn = ( block ) =>
     {
-        const block = entry.blocks[ index ];
-        const live = entry.streaming && index === lastIndex;
-        const expanded = surface.expanded.has( block.id );
-        const blockRecord = renderBlock( record, block, live, expanded );
-        children.push( blockRecord.element );
-    }
+        const live = entry.streaming && indexOf.get( block.id ) === lastIndex;
+
+        return renderBlock( record, block, live, surface.expanded.has( block.id ) ).element;
+    };
 
     // Before the first token, and after a call's result, the model is reading what it will answer.
     const last = entry.blocks.length > 0 ? entry.blocks[ entry.blocks.length - 1 ] : null;
     const reading = last === null || ( last.kind === 'tool' && last.result !== null );
 
-    if ( entry.streaming && reading )
-    {
-        if ( record.readingLine === undefined )
-            record.readingLine = readingLine();
+    if ( entry.streaming && reading && record.readingLine === undefined )
+        record.readingLine = readingLine();
 
-        children.push( record.readingLine );
+    // A plan's run, one section a step (MilaAssistant.md 3.1): the step under way open while the reply runs, the others
+    // folded, each opened or folded by the person from its line.
+    const items = planRunSections( entry.id, entry.blocks, plan );
+    const lastItem = items.length > 0 ? items[ items.length - 1 ] : null;
+
+    for ( const item of items )
+    {
+        if ( item.kind === 'block' )
+        {
+            children.push( drawn( item.block ) );
+
+            continue;
+        }
+
+        const working = entry.streaming && item === lastItem;
+        const open = working !== surface.expanded.has( item.id );
+        const built = record.steps.get( item.id ) ?? createStepRecord( item );
+        const inside = item.blocks.map( drawn );
+
+        // The model reads in the step it is working in.
+        if ( working && entry.streaming && reading )
+            inside.push( record.readingLine );
+
+        updateStep( built, item, open, working );
+        placeChildren( built.body, open ? inside : [] );
+        record.steps.set( item.id, built );
+        children.push( built.element );
     }
+
+    if ( entry.streaming && reading && !( lastItem !== null && lastItem.kind === 'step' ) )
+        children.push( record.readingLine );
 
     placeChildren( record.body, children );
 
@@ -506,6 +553,47 @@ function readingLine()
     return line;
 }
 
+// ---- A plan's steps, as the reply works through them ------------------------------------------
+
+/** One step of a plan's run: a quiet line with its mark and its words, opening to what was done in it. */
+function createStepRecord( item )
+{
+    const container = element( 'div', 'plan-run-step' );
+    const toggle = button( 'plan-run-toggle', null, 'toggle' );
+    const chevron = element( 'span', 'chevron' );
+    const mark = element( 'span', 'plan-run-mark' );
+    const label = element( 'span', 'plan-run-text' );
+    const body = element( 'div', 'plan-run-body' );
+
+    container.dataset.step = item.id;
+    toggle.dataset.identifier = item.id;
+    setIcon( chevron, 'chevronRight' );
+    mark.setAttribute( 'aria-hidden', 'true' );
+    toggle.append( chevron, mark, label );
+    container.append( toggle, body );
+
+    return { element: container, toggle, mark, label, body, key: null };
+}
+
+function updateStep( built, item, open, working )
+{
+    built.element.classList.toggle( 'open', open );
+    built.body.hidden = !open;
+    built.toggle.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
+
+    const key = JSON.stringify( [ item.status, item.text, working ] );
+
+    if ( built.key === key )
+        return;
+
+    built.key = key;
+    built.element.classList.remove( 'done', 'skipped', 'in_progress' );
+    built.element.classList.add( item.status );
+    built.element.classList.toggle( 'working', working );
+    built.mark.textContent = planMarks[ item.status ] ?? planMarks.pending;
+    built.label.textContent = item.text;
+}
+
 // ---- Thought blocks --------------------------------------------------------------------------
 
 function createThoughtRecord( block )
@@ -550,7 +638,7 @@ function updateThought( built, block, live, expanded )
 /** A compaction in the turn's flow, one line like a call, its numbers in its detail. */
 function createCompactionRecord( block )
 {
-    const card = element( 'div', 'tool-card compaction-card' );
+    const card = element( 'div', 'tool-call compaction-card' );
     const toggle = button( 'tool-toggle', null, 'toggle' );
     const icon = element( 'span', 'tool-icon' );
     const summary = element( 'span', 'tool-summary' );
@@ -580,13 +668,17 @@ function updateCompaction( built, block, expanded )
     built.body.textContent = compactionDetail( block );
 }
 
+/**
+ * A call, as one quiet line in the reply (MilaAssistant.md 3.1): its summary in plain words, and opened, the tool's name,
+ * arguments and result. Only a call waiting on the person's grant is drawn as a card, with its question.
+ */
 function createToolRecord( block )
 {
-    const card = element( 'div', 'tool-card' );
+    const card = element( 'div', 'tool-call' );
     const toggle = button( 'tool-toggle', null, 'toggle' );
     const icon = element( 'span', 'tool-icon' );
     const summary = element( 'span', 'tool-summary', block.summary );
-    const name = element( 'span', 'tool-name', block.name );
+    const name = element( 'div', 'tool-name', block.name );
     const status = element( 'span', 'tool-status' );
     const chevron = element( 'span', 'chevron' );
     const detail = element( 'div', 'tool-detail' );
@@ -596,7 +688,7 @@ function createToolRecord( block )
     const resultBody = element( 'pre', 'tool-text' );
 
     const approval = element( 'div', 'tool-approval' );
-    const made = button( 'link tool-made', 'Where it came from', 'open-made-file' );
+    const made = button( 'link tool-made', 'Open', 'open-made-file' );
     const offer = element( 'div', 'tool-offer' );
     const plan = element( 'div', 'tool-plan' );
 
@@ -607,8 +699,8 @@ function createToolRecord( block )
     toggle.dataset.identifier = block.id;
     setIcon( icon, 'tool' );
     setIcon( chevron, 'chevronRight' );
-    toggle.append( icon, summary, name, status, chevron );
-    detail.append( argumentsLabel, argumentsBody, resultLabel, resultBody );
+    toggle.append( icon, summary, status, chevron );
+    detail.append( name, argumentsLabel, argumentsBody, resultLabel, resultBody );
     card.append( toggle, plan, made, offer, detail, approval );
 
     return { element: card, toggle, summary, status, detail, argumentsBody, resultBody, approval, made, offer, plan, planKey: null,
@@ -621,10 +713,11 @@ const choiceLabels = {
     deny: 'Deny'
 };
 
+/** A word after the line only where the call did not simply run; a card waiting on the person needs none. */
 function toolStatus( block )
 {
     if ( block.choices !== null )
-        return 'Waiting for you';
+        return '';
 
     if ( block.decision === 'deny' && block.result !== null )
         return 'Declined';
@@ -674,7 +767,8 @@ function updateTool( built, block, expanded )
         built.summary.textContent = line;
 
     built.detail.hidden = !open;
-    built.argumentsBody.textContent = readableArguments( block.arguments );
+    built.argumentsBody.textContent = readableArguments( block.arguments,
+        block.name === 'write_file' && !waiting ? [ 'content' ] : [] );
     built.resultBody.textContent = toolResultText( block );
     updateMadeLink( built, block );
     updatePlan( built, block );
@@ -806,11 +900,15 @@ function updateOffer( built, block )
         built.offer.append( where );
     }
 
+    // No link to the project this chat moved into, whose head already names it (Todd's walk, 2026-12-07).
     if ( offer.state === 'accepted' && typeof offer.project === 'string' )
     {
-        const open = button( 'link', 'Open ' + offer.name, 'offer-open-project' );
-        open.dataset.project = offer.project;
-        built.offer.append( open );
+        if ( offer.moved !== true )
+        {
+            const open = button( 'link', 'Open ' + offer.name, 'offer-open-project' );
+            open.dataset.project = offer.project;
+            built.offer.append( open );
+        }
     }
     else
     {
@@ -843,7 +941,7 @@ function updateMadeLink( built, block )
     if ( path !== null )
     {
         built.made.dataset.path = path;
-        built.made.setAttribute( 'aria-label', 'Where ' + folderName( path ) + ' came from' );
+        built.made.setAttribute( 'aria-label', 'Open ' + folderName( path ) );
     }
 }
 
@@ -916,8 +1014,9 @@ function updateApproval( built, block )
 }
 
 /**
- * Mila proposing a project for what was asked in this chat (AssistantProjects.md 7.4, 10.1): the project as it would be
- * made and where its folder would be, in place of the call's arguments.
+ * A project Mila would make, put to the person in a chat that has read from outside (AssistantProjects.md 7.4, 10.1;
+ * elsewhere the person's yes in words is enough): the project as it would be made and where its folder would be, in
+ * place of the call's arguments.
  */
 function projectQuestion( built, block )
 {
@@ -939,7 +1038,7 @@ function projectQuestion( built, block )
 
     built.approval.append( details );
 
-    const start = button( 'chip-button', 'Start the project', 'tool-decision' );
+    const start = button( 'chip-button', 'Make the project', 'tool-decision' );
     start.dataset.turn = block.turnId;
     start.dataset.call = block.callId;
     start.dataset.decision = 'allow_once';
@@ -974,7 +1073,7 @@ function folderQuestion( built, block )
 
     for ( const folder of offered )
     {
-        const pick = button( 'chip-button', folderName( folder.path ) + ( folder.access === 'read_write' ? ' (read and change)' : ' (read)' ), 'tool-decision' );
+        const pick = button( 'chip-button', folderName( folder.path ) + ( folder.access === 'read_write' ? ' (read and write)' : ' (read)' ), 'tool-decision' );
         pick.dataset.turn = block.turnId;
         pick.dataset.call = block.callId;
         pick.dataset.decision = 'allow_once';

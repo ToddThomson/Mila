@@ -3,7 +3,7 @@
 // transcript's.
 
 import { element, button, iconButton, clear } from '../dom.js';
-import { workspaceOverview, listedChats, activityDays, activityKinds, reachOverview, projectOfChat } from '../state.js';
+import { workspaceOverview, listedChats, activityDays, activityKinds, reachOverview, projectOfChat, activeChatId } from '../state.js';
 import { attentionLine, activityText, longDate, dayLabel, clockLabel, toolWord, folderName, gatheredLine } from '../format.js';
 import { head, section, chatRow, figure } from './place-parts.js';
 import { renderProjects, renderProject, projectCard } from './projects.js';
@@ -493,6 +493,7 @@ export function createPlacesView( scroller, root, actions )
             root.append( recent );
         }
 
+        // All of the section's chats, as *All projects* is all of the projects; the list it opens is called *Chats* (4.6).
         const all = button( 'link', 'All chats', 'open-place' );
         all.dataset.place = 'chats';
 
@@ -503,13 +504,13 @@ export function createPlacesView( scroller, root, actions )
         if ( overview.chats.length === 0 )
             rows.append( element( 'div', 'empty', 'No chats yet.' ) );
         else
-            rows.append( ...overview.chats.map( ( item ) => chatRow( item, now, null ) ) );
+            rows.append( ...overview.chats.map( ( item ) => chatRow( item, now, null, item.id === activeChatId( state ) ) ) );
 
         chats.append( rows );
         root.append( chats );
     }
 
-    // ---- All chats (4.6) --------------------------------------------------------------------------
+    // ---- Chats (4.6) ------------------------------------------------------------------------------
 
     /** The chat's menu's list of where it can move: each project but its own, and no project when it is in one. */
     function moveMenu( item )
@@ -572,7 +573,7 @@ export function createPlacesView( scroller, root, actions )
 
         const menuButton = iconButton( 'row-menu-button quiet-icon', 'more', 'Chat options', 'row-menu' );
         menuButton.dataset.identifier = item.id;
-        holder.append( chatRow( item, now, where ), menuButton );
+        holder.append( chatRow( item, now, where, item.id === activeChatId( actions.getState() ) ), menuButton );
 
         if ( local.menuFor === item.id && local.movingFor === item.id )
         {
@@ -615,7 +616,7 @@ export function createPlacesView( scroller, root, actions )
         else
             list.append( ...shown.map( ( item ) => managedRow( item, now, null ) ) );
 
-        root.append( head( 'Workspace', 'All chats' ), tools, list );
+        root.append( head( 'Workspace', 'Chats' ), tools, list );
 
         const input = list.querySelector( '.rename-input' );
 
@@ -762,7 +763,7 @@ export function createPlacesView( scroller, root, actions )
         for ( const folder of reach.projectFolders )
         {
             const open = button( 'button quiet', 'Open project', 'open-project' );
-            const access = folder.changes ? 'Read and change' : 'Read';
+            const access = folder.changes ? 'Read and write' : 'Read';
 
             open.dataset.project = folder.project.id;
             folderRows.append( reachRow( folder.path, access + ' · every chat in ' + folder.project.name, open ) );
@@ -771,7 +772,7 @@ export function createPlacesView( scroller, root, actions )
         for ( const folder of reach.folders )
         {
             const remove = button( 'button quiet', 'Remove', 'remove-folder' );
-            const access = folder.changes ? 'Read and change' : 'Read';
+            const access = folder.changes ? 'Read and write' : 'Read';
 
             if ( folder.id !== null )
                 remove.dataset.identifier = folder.id;
@@ -824,7 +825,8 @@ export function createPlacesView( scroller, root, actions )
         const session = state.session;
         const reachKey = session === null ? null : [ session.folder, session.folder_access, session.allowed_for_chat, session.web_search, session.run_commands ];
         const key = JSON.stringify( [ place, state.projectId, state.projects, state.events, state.eventsBefore, state.conversations,
-            state.conversationId, session === null ? null : [ session.busy, session.project ], reachKey, local, now.getMinutes() ] );
+            state.conversationId, activeChatId( state ), session === null ? null : [ session.busy, session.project ], reachKey, local,
+            now.getMinutes() ] );
 
         if ( key === lastKey )
             return;

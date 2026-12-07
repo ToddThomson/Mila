@@ -43,9 +43,9 @@ export function madeTitle( creation )
 
 /**
  * A file's lines with their numbers, as a code view shows them, coloured when its name says its language; Markdown is
- * drawn as it reads.
+ * drawn as it reads, or as written when @p source asks for it.
  */
-export function contentsOf( loaded, made, path )
+export function contentsOf( loaded, made, path, source = false )
 {
     const box = element( 'div', 'file-contents' );
     const text = loaded.content;
@@ -58,7 +58,7 @@ export function contentsOf( loaded, made, path )
         return box;
     }
 
-    if ( loaded.content_kind === 'markdown' )
+    if ( loaded.content_kind === 'markdown' && !source )
     {
         const body = element( 'div', 'markdown file-markdown' );
         body.innerHTML = renderMarkdown( text );
@@ -97,23 +97,55 @@ export function contentsOf( loaded, made, path )
     return box;
 }
 
-/** The main view's file: its name and folder, a word when the disk differs from Mila's last write, and its contents. */
+/**
+ * The main view's file: its name and folder, a word when the disk differs from Mila's last write, and its contents; a
+ * Markdown file drawn as it reads, with *Source* to see it as written, and a button that shows its Properties, folded
+ * until asked for (Todd's walk, 2026-12-07).
+ */
 export function createFileView( root, actions )
 {
     let shown = null;
+    let shownFolded = null;
+
+    // The file whose source is shown: a file opened is drawn as it reads.
+    let sourceOf = null;
 
     root.addEventListener( 'click', ( event ) =>
     {
         if ( event.target.closest( '[data-action="close-file"]' ) !== null )
             actions.closeFile();
+
+        if ( event.target.closest( '[data-action="toggle-properties"]' ) !== null )
+            actions.foldView( 'properties' );
+
+        if ( event.target.closest( '[data-action="toggle-source"]' ) !== null )
+        {
+            sourceOf = sourceOf === shown ? null : shown;
+            shown = undefined;
+            render( actions.getState() );
+        }
     } );
+
+    function propertiesFolded()
+    {
+        const layout = actions.dockLayout();
+        const site = layout.views.properties;
+
+        return site === null || site === undefined || layout.sites[ site ].folded;
+    }
 
     function render( state )
     {
-        if ( state.creation === shown )
+        const folded = propertiesFolded();
+
+        if ( state.creation === shown && folded === shownFolded )
             return;
 
+        if ( state.creation !== shown && shown !== undefined )
+            sourceOf = null;
+
         shown = state.creation;
+        shownFolded = folded;
         clear( root );
 
         if ( shown === null )
@@ -130,7 +162,22 @@ export function createFileView( root, actions )
         if ( made !== null )
             words.append( element( 'div', 'file-path', made.location ?? made.path ) );
 
-        head.append( words, iconButton( 'quiet-icon', 'close', 'Close (Esc)', 'close-file' ) );
+        const tools = element( 'div', 'file-head-tools' );
+        const source = sourceOf !== null && sourceOf === shown;
+
+        if ( shown.loaded?.content_kind === 'markdown' )
+        {
+            const toggle = button( 'chip-button quiet file-source', 'Source', 'toggle-source' );
+
+            toggle.setAttribute( 'aria-pressed', source ? 'true' : 'false' );
+            tools.append( toggle );
+        }
+
+        const properties = iconButton( 'quiet-icon', 'sidebarRight', 'Properties', 'toggle-properties' );
+
+        properties.setAttribute( 'aria-pressed', folded ? 'false' : 'true' );
+        tools.append( properties, iconButton( 'quiet-icon', 'close', 'Close (Esc)', 'close-file' ) );
+        head.append( words, tools );
         root.append( head );
 
         if ( shown.problem !== null )
@@ -152,7 +199,7 @@ export function createFileView( root, actions )
         if ( disk !== null )
             root.append( element( 'p', 'made-disk', disk ) );
 
-        root.append( contentsOf( shown.loaded, made, made.path ?? shown.request.path ) );
+        root.append( contentsOf( shown.loaded, made, made.path ?? shown.request.path, source ) );
     }
 
     return { render };

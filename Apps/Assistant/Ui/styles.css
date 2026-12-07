@@ -17,6 +17,8 @@
   --accent-2: #0d818c;
   --attention: #a8520b;
   --attention-soft: #fbeee2;
+  /* The chat Mila is active in (AssistantInterface.md 4.7; Todd, 2026-12-07: "green marked"). */
+  --live: #1a7f37;
   --code-bg: #f6f6f8;
   --sidebar-bg: #f6f6f8;
   --hover: rgba(23, 23, 26, .05);
@@ -61,6 +63,7 @@
     --accent-2: #13c1d3;
     --attention: #f0a35b;
     --attention-soft: #2b1f14;
+    --live: #4cc76a;
     --code-bg: #1a1a1f;
     --sidebar-bg: #17171b;
     --hover: rgba(232, 232, 236, .06);
@@ -412,6 +415,31 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
   background: var(--accent-2);
 }
 
+/* The chat Mila is active in (AssistantInterface.md 4.7): one green dot, on its icon, row or session. */
+.navigator-item.active-chat::after {
+  content: "";
+  position: absolute;
+  right: 5px;
+  bottom: 5px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--sidebar-bg);
+  border-radius: 50%;
+  background: var(--live);
+}
+
+.row.active-chat .row-title::before,
+.explorer-row.active-chat .explorer-name::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 7px 1px 0;
+  border-radius: 50%;
+  background: var(--live);
+  vertical-align: middle;
+}
+
 .navigator-rule { flex: none; width: 24px; height: 1px; margin: 4px 0; background: var(--rule); }
 
 /* A project's menu opens from the strip over the panel beside it. */
@@ -660,6 +688,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .explorer-row-more svg { width: 14px; height: 14px; }
 
 .explorer-row:hover .explorer-row-more, .explorer-row:focus-within .explorer-row-more { opacity: 1; }
+
+/* A program's Run, at its row's end (AssistantProjects.md 4.6). */
+.explorer-run { flex: none; margin-left: auto; padding: 0 8px; font-size: 12px; line-height: 20px; }
 
 .explorer-note-row { color: var(--faint-text); font-size: 12.5px; }
 
@@ -1284,9 +1315,55 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .link-button:hover { text-decoration: underline; }
 
+/* A reply's blocks -- thought, words, a call's line, a card -- each the same distance from the next. */
+.turn-body { display: flex; flex-direction: column; gap: 12px; }
+
+.turn-body > .reading { align-self: flex-start; }
+
+/* A plan's run, one quiet line a step, opening to what was done in it (MilaAssistant.md 3.1). */
+.plan-run-step { min-width: 0; }
+
+.plan-run-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 2px 8px 2px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  font-size: 14px;
+  color: var(--fg);
+}
+
+.plan-run-toggle:hover { background: var(--hover); }
+
+.plan-run-step.open .plan-run-toggle .chevron svg { transform: rotate(90deg); }
+
+.plan-run-mark { flex: none; width: 1em; color: var(--accent-2); text-align: center; }
+
+.plan-run-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.plan-run-step.done .plan-run-text, .plan-run-step.skipped .plan-run-text { color: var(--muted); }
+
+.plan-run-step.skipped .plan-run-text { text-decoration: line-through; }
+
+.plan-run-step.working .plan-run-text { font-weight: 600; }
+
+.plan-run-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 8px 0 4px 6px;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--rule);
+}
+
 /* Thought blocks */
 
-.thought { margin: 0 0 12px; }
+.thought { margin: 0; }
 
 .thought-toggle {
   display: inline-flex;
@@ -1313,53 +1390,67 @@ body.resizing-split { cursor: row-resize; user-select: none; }
   font-size: 14px;
 }
 
-/* Tool cards */
+/* A call: one quiet line, like a thought's, opening to the tool's name, arguments and result. Only a call waiting on the
+   person's grant is a card, its accent border saying it waits (MilaAssistant.md 3.1). */
 
-.tool-card {
-  margin: 0 0 12px;
-  border: 1px solid var(--rule);
+.tool-call { min-width: 0; border-radius: 6px; }
+
+.tool-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 2px 8px 2px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+.tool-toggle:hover { background: var(--hover); color: var(--fg); }
+
+.tool-icon { flex: none; color: var(--accent); }
+
+.tool-icon svg { width: 14px; height: 14px; }
+
+.tool-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tool-status { flex: none; font-size: 12px; color: var(--faint-text); }
+
+.tool-status:empty { display: none; }
+
+.tool-call.failed .tool-status { color: var(--error); }
+
+.tool-call.waiting {
+  border: 1px solid var(--accent);
   border-radius: 10px;
   background: var(--faint);
   overflow: hidden;
 }
 
-.tool-toggle {
+.tool-call.waiting .tool-toggle {
   display: flex;
-  align-items: center;
   gap: 9px;
   width: 100%;
+  margin: 0;
   padding: 8px 12px;
-  border: 0;
-  background: none;
-  text-align: left;
+  border-radius: 0;
   font-size: 14px;
+  color: var(--fg);
 }
 
-.tool-toggle:hover { background: var(--hover); }
-
-.tool-icon { color: var(--accent); }
-
-.tool-icon svg { width: 16px; height: 16px; }
-
-.tool-summary { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-.tool-name { font: 12px var(--mono); color: var(--faint-text); white-space: nowrap; }
-
-.tool-status { margin-left: auto; font-size: 12px; color: var(--faint-text); }
-
-.tool-card.failed .tool-status { color: var(--error); }
-
-.tool-card.waiting { border-color: var(--accent); }
+.tool-call.waiting .tool-icon svg { width: 16px; height: 16px; }
 
 /* The call a plan's step began at, opened to from the Project Explorer: marked for a moment, then as any other. */
-.tool-card.revealed { animation: tool-revealed 2.4s ease-out; }
+.tool-call.revealed { animation: tool-revealed 2.4s ease-out; }
 
 @keyframes tool-revealed {
-  0%, 40% { border-color: var(--accent-2); box-shadow: 0 0 0 2px var(--accent-2); }
+  0%, 40% { box-shadow: 0 0 0 2px var(--accent-2); }
   100% { box-shadow: 0 0 0 2px transparent; }
 }
-
-.tool-card.waiting .tool-status { color: var(--accent); }
 
 .tool-approval {
   display: flex;
@@ -1391,9 +1482,13 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .tool-program-folders summary { cursor: pointer; font-family: var(--sans); color: var(--muted); }
 
-.tool-card.open .tool-toggle .chevron svg { transform: rotate(90deg); }
+.tool-call.open .tool-toggle .chevron svg { transform: rotate(90deg); }
 
-.tool-detail { padding: 2px 12px 10px 37px; border-top: 1px solid var(--rule); }
+.tool-detail { margin: 6px 0 4px 6px; padding: 2px 0 2px 14px; border-left: 2px solid var(--rule); }
+
+.tool-call.waiting .tool-detail { margin: 0; padding: 2px 12px 10px 37px; border-left: 0; border-top: 1px solid var(--rule); }
+
+.tool-name { margin: 6px 0 0; font: 12px var(--mono); color: var(--faint-text); }
 
 .tool-section-label { margin: 8px 0 3px; font-size: 12px; color: var(--faint-text); }
 
@@ -1634,7 +1729,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 }
 
 /* A plan is drawn on the call that proposed it, in the conversation, as it stands (MilaAssistant.md 3.1). */
-.tool-plan { padding: 2px 14px 10px 40px; }
+.tool-plan { padding: 2px 0 0 21px; }
+
+.tool-call.waiting .tool-plan { padding: 2px 14px 10px 40px; }
 
 .plan-progress { font-size: 12.5px; color: var(--faint-text); }
 
@@ -1752,7 +1849,6 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .composer-hint { display: none; font-size: 12px; color: var(--faint-text); white-space: nowrap; }
 
 .app.busy .composer-hint { display: inline; }
-
 .send-button {
   display: inline-flex;
   align-items: center;
@@ -1769,6 +1865,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .send-button svg { width: 16px; height: 16px; }
 
 .send-button.stop { background: var(--fg); color: var(--bg); }
+
+/* Send waits while Mila's reply in the active chat runs, in a chat only viewed (AssistantInterface.md 4.7). */
+.send-button:disabled { opacity: .4; cursor: default; }
 
 .drop-overlay {
   position: absolute;
@@ -1900,6 +1999,10 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .file-head-words { flex: 1; min-width: 0; }
 
+.file-head-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+
+.file-source[aria-pressed="true"], .file-head-tools .quiet-icon[aria-pressed="true"] { background: var(--active); color: var(--fg); }
+
 .file-title { margin: 4px 0 0; font-size: 26px; font-weight: 680; letter-spacing: -.02em; line-height: 1.2; overflow-wrap: anywhere; }
 
 .file-path { margin-top: 6px; color: var(--faint-text); font: 12px var(--mono); overflow-wrap: anywhere; }
@@ -1984,10 +2087,10 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .row-sub.made-changed { color: var(--attention); }
 
 /* Where a file a call wrote came from. */
-.tool-made { display: block; margin: -2px 12px 8px 37px; font-size: 12.5px; }
+.tool-made { display: block; margin: 4px 0 0 21px; font-size: 12.5px; }
 
 /* What Mila made or moved by a call (AssistantInterface.md 5.4 and 6), under its line. */
-.tool-offer { display: flex; flex-direction: column; gap: 3px; margin: -2px 12px 10px 37px; font-size: 13px; }
+.tool-offer { display: flex; flex-direction: column; gap: 3px; margin: 6px 0 0 21px; font-size: 13px; }
 
 .offer-name { font-weight: 600; }
 

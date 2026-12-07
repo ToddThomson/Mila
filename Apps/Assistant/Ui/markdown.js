@@ -37,7 +37,55 @@ export function renderMarkdown( text, options )
     const lines = normalized.split( '\n' );
     const blocks = parseBlocks( lines );
 
-    return renderBlocks( blocks, caret );
+    anchorsUsed = new Map();
+
+    try
+    {
+        return renderBlocks( blocks, caret );
+    } finally {
+        anchorsUsed = null;
+    }
+}
+
+// The anchors given to one document's headings so far, so a repeated heading gets the next one (`-1`, `-2`).
+let anchorsUsed = null;
+
+/**
+ * A heading's anchor as GitHub and most Markdown viewers make it, which is what a document's own `[...](#...)` links
+ * name (Todd's walk, 2026-12-07: a model's index of `#anatomy-and-physiology` links went nowhere): its words lowercased,
+ * punctuation dropped and spaces made hyphens.
+ */
+export function anchorOf( text )
+{
+    return text.replace( /[*_~`]|\[|\]\([^)]*\)|\]/g, '' ).trim().toLowerCase().replace( /[^\p{L}\p{N}\s-]/gu, '' )
+        .replace( /\s/g, '-' );
+}
+
+function uniqueAnchor( text )
+{
+    const base = anchorOf( text );
+
+    if ( anchorsUsed === null )
+        return base;
+
+    const count = anchorsUsed.get( base ) ?? 0;
+    anchorsUsed.set( base, count + 1 );
+
+    return count === 0 ? base : base + '-' + count;
+}
+
+/** A link's `#fragment` as a heading's anchor, or null for one that is not in the document. */
+function fragmentOf( destination )
+{
+    if ( !destination.startsWith( '#' ) || destination.length < 2 )
+        return null;
+
+    try
+    {
+        return decodeURIComponent( destination.slice( 1 ) ).toLowerCase();
+    } catch {
+        return destination.slice( 1 ).toLowerCase();
+    }
 }
 
 // ---- Blocks ----------------------------------------------------------------------------------
@@ -412,8 +460,10 @@ function renderBlock( block, caret, tight )
 
     switch ( block.kind )
     {
+        // Anchored as data, never as an id, since several documents share the page.
         case 'heading':
-            return '<h' + block.level + '>' + renderInline( block.text ) + tail + '</h' + block.level + '>';
+            return '<h' + block.level + ' data-anchor="' + escapeHtml( uniqueAnchor( block.text ) ) + '">' + renderInline( block.text ) + tail
+                + '</h' + block.level + '>';
 
         case 'rule':
             return '<hr>' + tail;
@@ -691,6 +741,18 @@ export function renderInline( text )
             {
                 const label = renderInline( link.label );
                 html = html + renderLink( label, link.destination );
+                at = link.next;
+
+                continue;
+            }
+
+            // A link within the document goes to its heading, in place; it leaves nothing.
+            const fragment = link === null ? null : fragmentOf( link.destination );
+
+            if ( fragment !== null )
+            {
+                html = html + '<a class="link" role="link" tabindex="0" data-anchor-link="' + escapeHtml( fragment ) + '">'
+                    + renderInline( link.label ) + '</a>';
                 at = link.next;
 
                 continue;

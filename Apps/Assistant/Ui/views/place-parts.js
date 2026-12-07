@@ -32,16 +32,27 @@ export function section( title, identifier, aside )
     return made;
 }
 
-/** A chat as a row: its title, where it is when given, the start of Mila's last reply, and when. */
-export function chatRow( item, now, where )
+/**
+ * A chat as a row: its title, where it is when given, the start of Mila's last reply, and when; marked when it is the
+ * chat Mila is active in (AssistantInterface.md 4.7).
+ */
+export function chatRow( item, now, where, active = false )
 {
     const row = button( 'row', null, 'open-conversation' );
     const main = element( 'span', 'row-main' );
+    const title = element( 'span', 'row-title', item.title );
     const preview = plainLine( item.reply_start );
     const sub = preview.length > 0 ? preview : 'No reply yet';
 
     row.dataset.identifier = item.id;
-    main.append( element( 'span', 'row-title', item.title ) );
+
+    if ( active )
+    {
+        row.classList.add( 'active-chat' );
+        title.title = 'Active';
+    }
+
+    main.append( title );
     main.append( element( 'span', 'row-sub', where ? where + ' · ' + sub : sub ) );
     row.append( main, element( 'span', 'row-when', whenLabel( item.updated, now ) ) );
 

@@ -71,4 +71,22 @@ namespace Mila::Assistant
         std::vector<Rule> rules_;
         bool fold_case_;
     };
+
+    /**
+     * @brief Of the files @p written, paths relative to @p root with `/` or `\` between their parts, those the root's
+     *        ignore rules now leave out, each once, in the order given: what git and the project's history would not
+     *        keep (AssistantProjects.md 4.2; Todd's walk, 2026-12-07, a `.gitignore` Mila wrote that left out `src/`).
+     */
+    export std::vector<std::string> ignoredOf( const std::filesystem::path& root, std::span<const std::string> written );
+
+    /**
+     * @brief The open folders a change to the entry @p path asks the Project Explorer to read again, each once: the
+     *        folder that lists it, when it was added, removed or renamed (@p named); and when it is a `.gitignore`,
+     *        however it changed, every open folder at or below its own, whose entries it may now leave out or bring back
+     *        (Todd's walk, 2026-12-07: a `.gitignore` Mila rewrote left the tree as it was).
+     *
+     * @param path The entry, relative to the root with `/` between its parts.
+     * @param open The folders open in the tree, `""` for the root.
+     */
+    export std::vector<std::string> foldersToReread( std::string_view path, bool named, const std::set<std::string>& open );
 }

@@ -131,10 +131,12 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( on_mac.find( "read_web_page" ), std::string::npos );
         EXPECT_NE( on_mac.find( "You cannot search the web" ), std::string::npos );
 
-        // Only a session in a project whose sessions do not work on files yet asks for a folder, offered the project's own
-        // first (AssistantProjects.md 7.4, 10.1, Todd, 2026-12-06); the session offers the tool there alone.
+        // Only a session in a project whose sessions do not work on files yet calls request_folder, and it then works in
+        // the project's own folder, unasked (AssistantProjects.md 7.4, 10.1; Todd's walk, 2026-12-07: "The Project
+        // already has a folder"); the session offers the tool there alone.
         EXPECT_NE( on_windows.find( "This project's sessions do not work on files yet" ), std::string::npos );
-        EXPECT_NE( on_windows.find( "offered the project's own folder" ), std::string::npos );
+        EXPECT_NE( on_windows.find( "you then work in the project's own folder" ), std::string::npos );
+        EXPECT_EQ( on_windows.find( "picker" ), std::string::npos );
         EXPECT_NE( on_windows.find( "web_search" ), std::string::npos );
 
         // The person met Mila in Greetings, so no later chat opens with an introduction (Todd's walk, 2026-12-06).
@@ -232,24 +234,27 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( proposing.find( "call move_to_project" ), std::string::npos );
         EXPECT_EQ( with_workspace.find( "make_project" ), std::string::npos );
 
-        // Work that needs a place of its own is a project's: Mila says why in words before the call, the person decides on
-        // the call's card, and a no is fine (Todd, 2026-12-06: the card came with "no conversation about why"). On a yes
-        // the chat moves into the project and the work goes on in it (Todd, the same evening). No offer is scripted word
-        // for word: the script was followed after the project was made ("I've created the project ... Shall I make it?").
-        // And work that goes on beyond one sitting, files or not: "learn everything about frogs" was offered a plan in a
-        // chat, where a project of sessions was wanted (Todd, 2026-12-06: "A project can be just a set of sessions").
+        // Work that needs a place of its own is a project's, asked about in conversation: Mila says why, asks, and ends its
+        // reply; the person's yes in words is what make_project follows, and a no is fine (Todd, 2026-12-07: "User
+        // interaction should be conversational when it can be", replacing the card of 2026-12-06). On a yes the chat
+        // moves into the project and the work goes on in it. No offer is scripted word for word: the script was followed
+        // after the project was made ("I've created the project ... Shall I make it?"). And work that goes on beyond one
+        // sitting, files or not (Todd, 2026-12-06: "A project can be just a set of sessions").
         EXPECT_NE( proposing.find( "A project is for work that goes on beyond one sitting" ), std::string::npos );
         EXPECT_NE( proposing.find( "learning a subject" ), std::string::npos );
         EXPECT_NE( proposing.find( "whether its work makes files or runs commands" ), std::string::npos );
-        EXPECT_NE( proposing.find( "after those words and never without them, call make_project" ), std::string::npos );
-        EXPECT_NE( proposing.find( "You must tell the user the reason before you ask for their grant" ), std::string::npos );
+        EXPECT_NE( proposing.find( "ask whether you should make one, and end your reply there" ), std::string::npos );
+        EXPECT_NE( proposing.find( "When they say yes, in any words, or when they ask for a project themselves, call make_project" ),
+            std::string::npos );
+        EXPECT_EQ( proposing.find( "the call's card" ), std::string::npos );
+        EXPECT_EQ( proposing.find( "ask for their grant" ), std::string::npos );
         // The reason is the request's: the project is made because of what was asked, and the chat joining it follows
         // (Todd, 2026-12-06: "It's not really about moving the chat into a project ... It about the creation of the
         // project because of the chat").
-        EXPECT_NE( proposing.find( "why what they asked for needs a project of its own" ), std::string::npos );
+        EXPECT_NE( proposing.find( "why it needs a project of its own" ), std::string::npos );
         EXPECT_NE( proposing.find( "this chat becomes its first session" ), std::string::npos );
         EXPECT_EQ( proposing.find( "that this chat will move" ), std::string::npos );
-        EXPECT_NE( proposing.find( "When they decline, that is fine" ), std::string::npos );
+        EXPECT_NE( proposing.find( "When they say no, that is fine" ), std::string::npos );
         EXPECT_EQ( proposing.find( "a new session will start" ), std::string::npos );
         EXPECT_EQ( proposing.find( "Shall I make it?" ), std::string::npos );
         EXPECT_EQ( proposing.find( "offer_answered" ), std::string::npos );
@@ -301,7 +306,11 @@ namespace Mila::Tests::Apps::Assistant
 
         EXPECT_NE( in_project.find( "neither does a discussion" ), std::string::npos );
         EXPECT_NE( in_project.find( "mark that step done only once they have answered, never for them" ), std::string::npos );
-        EXPECT_NE( in_project.find( "first propose a plan with propose_plan" ), std::string::npos );
+        // Whether there is a plan arises in conversation, never by rule (Todd's walk, 2026-12-07: "It should be organic and
+        // arise through conversation with the user").
+        EXPECT_NE( in_project.find( "Whether there is a plan is for you and the user to decide as you talk" ), std::string::npos );
+        EXPECT_EQ( in_project.find( "first propose a plan" ), std::string::npos );
+        EXPECT_NE( in_project.find( "ask them in one short sentence whether to start, and end your reply" ), std::string::npos );
 
         EXPECT_EQ( in_chat.find( "propose_plan" ), std::string::npos ) << "a chat in no project is told of no plan";
         EXPECT_EQ( in_chat.find( "neither does a discussion" ), std::string::npos );

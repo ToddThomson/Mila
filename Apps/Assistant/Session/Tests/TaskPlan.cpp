@@ -28,14 +28,19 @@ namespace Mila::Tests::Apps::Assistant
         }
     }
 
-    TEST( TaskPlan, AnApprovedPlanStartsAtItsFirstStep )
+    // Todd, 2026-12-07: "Why is this a card at all? ... Why does a plan even a grant?" A plan is agreed in words.
+    TEST( TaskPlan, APlanProposedWaitsForThePersonToSayStart )
     {
         TaskPlan plan;
         const std::string result = plan.propose( R"({"steps":"Write main.cpp\nBuild it"})" );
 
-        EXPECT_EQ( statusOf( plan, 1 ), "in_progress" );
+        EXPECT_EQ( statusOf( plan, 1 ), "pending" );
         EXPECT_EQ( statusOf( plan, 2 ), "pending" );
-        EXPECT_NE( result.find( "mark each done with update_step as you finish it, which starts the next" ), std::string::npos ) << result;
+        EXPECT_NE( result.find( "ask them in one short sentence whether to start, and end your reply there" ), std::string::npos ) << result;
+        EXPECT_EQ( result.find( "approved" ), std::string::npos ) << result;
+
+        EXPECT_EQ( plan.update( marking( 1, "in_progress" ) ), "Step 1 is in_progress; 0 of 2 steps are finished." );
+        EXPECT_EQ( statusOf( plan, 1 ), "in_progress" );
     }
 
     TEST( TaskPlan, FinishingAStepStartsTheNext )

@@ -471,12 +471,42 @@ still not built.
 Every chat, newest first: a search, a filter (*All*, *Not in a project*, *In a project*) when the workspace has
 projects, and one row each with its project, or *No project*, the start of Mila's last reply, and when.
 
+*Changed 2026-12-01 and 2026-12-07 (Todd):* a chat is a conversation in no project, and a project's are its sessions,
+listed with it ("There is a chat and a session in a project"), so this place lists chats alone, with no filter, and is
+called *Chats*, as the Workspace's section and the path are (Todd's walk 2026-12-07: the list "shows just non-project
+chats but says All chats").
+
 ### 4.7 A chat
 
 A chat opened from anywhere has the pane to itself: *Chat*, its title, where it is (*In Kyoto in November*, or *Not in a
 project*) and when, then the conversation in a reading column, the transcript of `../MilaAssistant.md` 3.5. The Mila bar
 below becomes its reply box (*Reply to Mila*). A chat begun in the risen conversation (section 5) opens whole from that
 conversation's expand control.
+
+**The active chat, and any other viewed at any time** (Todd, 2026-12-07, after his walk: clicking *Greetings* while the
+frogs session waited on a plan's card showed the frogs session under Greetings' name, because opening a chat waited in
+the session's queue behind the reply, which waited on the card; "There should be an "active chat" (green marked)"; "an
+"Inactive" "Done" or "Completed" chat should be viewable/switched to at any time"):
+
+- **The active chat** is the one Mila works in, the conversation the session holds. It carries a green mark wherever
+  a chat or session is listed: the Navigator, the Project Explorer, the Workspace and *Chats*; its tooltip says
+  *Active*.
+- **Opening a chat only shows it, and never waits.** The session reads the chat asked for from the store at once, on
+  the thread that reads requests, and the window shows it; the active chat stays the active one, a reply in it going
+  on and a card in it still waiting. Opening the active chat again shows it as it stands.
+- **Writing in a chat makes it the active one** and sends the message there. Switching means the model reads the
+  chat whole, which the person chooses by writing; telling them while it reads is for later (Todd, 2026-12-07: "Let's
+  worry about that later"). While a reply is under way in the active chat, the bar in another chat is the usual reply
+  box, its send waiting until that reply ends, with no words about it: the green mark says where Mila is. Nothing in
+  the active chat is stopped or declined by looking elsewhere. After a restart no chat is active until the person
+  writes.
+- **Every chat can be resumed** (Todd, 2026-12-07, choosing it over a chat that ends: "Either a chat can resume or
+  cannot"). A chat has no *Ended* state and no label for not being active. **The one exception is the setup's
+  *Greetings*, which hands off** (`AssistantOnboarding.md` 4.4): once the setup is over, what is written there starts
+  the person's first chat of their own, as Mila's last words there say, and its bar says *Start a new chat*. Built for
+  an hour as resumable, a first request written there stayed in it (Todd's walk the same day: "the transitioning from
+  Greetings is now broken!"). A project's session ending with its summary (`AssistantProjects.md` 7.1, phase 6) is not
+  built, and is decided again when it is.
 
 **Mila names the chat** (Todd, 2026-11-28, walk 9). Until it is named, a chat is *New chat* (revised 2026-11-29, Todd:
 a title from the app "certainly should not have been the harness/app"; before it, the person's first line cut at a
@@ -514,6 +544,18 @@ lists each page read, search, link opened and network command: exactly what went
 allowed it.
 
 ### 4.9 Drawers
+
+*Changed 2026-12-07 (Todd's walk of a guide Mila wrote, `Frogs_Comprehensive_Guide.md`), for the file view in the main
+pane that replaced the drawer on 2026-11-30:*
+
+- **A Markdown file's own links go to its headings.** Each heading is anchored as GitHub and most viewers make it, its
+  words lowercased, punctuation dropped and spaces made hyphens, a repeated one numbered; a link to `#anchor` scrolls to
+  its heading in the same document and leaves nothing ("The index links are wrong").
+- **Markdown is drawn as it reads, with *Source*** in the file's head to see it as written, numbered and coloured.
+- **Properties is folded until asked for** ("The Properties view should be collapsible ( the defaulted state )"): a
+  button in the file's head opens and folds it, and the person's choice is kept; a layout kept before starts folded.
+- **A write's line in the conversation opens the file** (*Open*), and its details give the path, not the whole text it
+  wrote; a write waiting on the person's grant still shows all of it.
 
 Over the pane, from the right, closed by Esc or outside it:
 
@@ -682,6 +724,11 @@ Mila says why the work needs one and that this chat will move into it, and calls
 person decides on the call's card, which shows the project and its folder and asks every time, and a no is fine. On a
 yes the chat moves in as the project's first session (changed the same evening). The rest of this section still holds
 for a chat moved into a project.
+
+*Changed back 2026-12-07 (Todd, `AssistantProjects.md` 7.4: "User interaction should be conversational when it can
+be"):* a project is asked about in words again, as this section says, Mila giving why the work needs one; on a yes
+`make_project` makes it and moves this chat into it as its first session. A card is only for a call waiting on the
+person's grant: here, only in a chat that has read from outside.
 
 Mila suggests structure as a person would: it asks, in its own words, at the end of its reply, and stops. A project is
 asked about in two or three short sentences: its name in a few words from the person's own words for the work, what a
@@ -955,6 +1002,18 @@ a step the model left without finishing shows done once it marks a later one, so
 rather than what it checked. In a project chat, the result that finishes the plan asks for the project's note first
 (Todd's HelloWorld walks, 2026-11-27: no note written in three walks). *Run again* starts a new chat in the project with the plan's goal and
 steps already approved: the person's press is the approval `propose_plan` would have asked for.
+
+**A plan is agreed in words** (Todd, 2026-12-07: "Why is this a card at all? We just decided that a chat is
+conversational. Why does a plan even a grant?"). `propose_plan` runs unasked: it shows the steps in the conversation,
+each pending, and its result has Mila ask in a sentence whether to start and end its reply. The person's yes, in any
+words, has Mila start step 1 with `update_step`; their changes have it propose again. A plan reaches nothing, and each
+file it changes and command it runs is asked through the gate as before, so its card guarded nothing; its *Allow in
+this conversation*, which let later plans through unseen, goes with it.
+
+**Whether there is a plan arises in conversation** (Todd's walk, 2026-12-07: whether a learning project needs a plan
+"should be up to the model and user to decide. It should be organic and arise through conversation with the user").
+The prompt no longer asks for a plan before work of several steps; it says a plan may be proposed when it would help
+the two of them keep track, and that whether there is one is theirs to decide as they talk.
 
 **When the library has tasks** (`../Agents/AgentTasks.md` section 8): a run is a task, its record the trace, read from
 `trace.jsonl` with the page's schema unchanged; the task folder lives in the app's store beside the project, never in a

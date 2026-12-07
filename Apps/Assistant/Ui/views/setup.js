@@ -437,7 +437,7 @@ export function createSetupView( layer, sheet, actions )
         if ( entry.agentic_here )
         {
             lines.push( 'Work through a task for you, step by step' );
-            lines.push( 'Read and change files in the folders you choose, asking before it changes anything' );
+            lines.push( 'Read and write files in the folders you choose, asking before it changes anything' );
             lines.push( 'Find what your earlier chats said, and keep related chats together in projects' );
         }
         else

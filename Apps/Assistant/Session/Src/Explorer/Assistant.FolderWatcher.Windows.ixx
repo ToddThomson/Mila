@@ -14,13 +14,15 @@ module;
 export module Assistant.FolderWatcher;
 
 import std;
+import Assistant.IgnoreRules;
 
 namespace Mila::Assistant
 {
     /**
      * @brief Watches a root while the Project Explorer shows it, and says which of its open folders changed: an entry
-     *        added, removed or renamed in one. Changes that arrive together are said once, a short moment after the
-     *        last; a buffer that overflowed says every open folder.
+     *        added, removed or renamed in one, and, for a `.gitignore` changed in any way, every open folder below it.
+     *        Changes that arrive together are said once, a short moment after the last; a buffer that overflowed says
+     *        every open folder.
      *
      * The callback runs on the watcher's own thread, and must not wait on anything that destroys the watcher.
      */
@@ -110,21 +112,21 @@ namespace Mila::Assistant
             overlapped = {};
             overlapped.hEvent = ready_;
 
+            // A write is watched too, for a .gitignore rewritten in place, which changes what the tree leaves out.
             return ::ReadDirectoryChangesW( directory_, buffer_.data(), static_cast<DWORD>( buffer_.size() * sizeof( DWORD ) ), TRUE,
-                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME, nullptr, &overlapped, nullptr ) != FALSE;
+                FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_DIR_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE, nullptr, &overlapped,
+                nullptr ) != FALSE;
         }
 
-        /// The folder that lists a changed entry, when it is open.
-        void noteEntry( std::wstring_view name )
+        /// The open folders a changed entry asks to be read again (Assistant.IgnoreRules' foldersToReread).
+        void noteEntry( std::wstring_view name, DWORD action )
         {
             const std::u8string text = std::filesystem::path( name ).generic_u8string();
-            std::string path( text.begin(), text.end() );
-            const std::size_t slash = path.rfind( '/' );
-            std::string folder = slash == std::string::npos ? std::string() : path.substr( 0, slash );
+            const std::string path( text.begin(), text.end() );
 
             std::lock_guard<std::mutex> lock( mutex_ );
 
-            if ( open_.contains( folder ) )
+            for ( std::string& folder : foldersToReread( path, action != FILE_ACTION_MODIFIED, open_ ) )
             {
                 pending_.insert( std::move( folder ) );
             }
@@ -205,7 +207,8 @@ namespace Mila::Assistant
                     {
                         const auto* information = reinterpret_cast<const FILE_NOTIFY_INFORMATION*>( at );
 
-                        noteEntry( std::wstring_view( information->FileName, information->FileNameLength / sizeof( wchar_t ) ) );
+                        noteEntry( std::wstring_view( information->FileName, information->FileNameLength / sizeof( wchar_t ) ),
+                            information->Action );
 
                         if ( information->NextEntryOffset == 0 )
                         {

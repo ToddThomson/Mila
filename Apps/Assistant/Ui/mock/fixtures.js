@@ -135,6 +135,13 @@ function fileCall( name, path, result )
         decision: 'allow_once', result, is_error: false };
 }
 
+/** A plan's call as the store keeps it: proposing the plan, or marking one of its steps. */
+function planCall( name, args, summary, result )
+{
+    return { call_id: 'call-' + name + '-' + ( args.step ?? 'proposed' ) + '-' + ( args.status ?? '' ), name, summary,
+        arguments: JSON.stringify( args ), decision: 'allow_once', result, is_error: false };
+}
+
 function assistantWithCalls( content, calls, replyStats )
 {
     return { role: 'assistant', content, thought: null, tool_calls: calls, attachments: null, stats: replyStats };
@@ -269,22 +276,27 @@ export function seedMade( conversations, now )
 
     if ( calculator !== undefined )
     {
-        const reply = calculator.messages.find( ( message ) => message.role === 'assistant' );
+        // The reply that ran the plan, its last; its first proposed it.
+        const reply = calculator.messages.filter( ( message ) => message.role === 'assistant' ).pop();
         const read = { call_id: 'call-read', name: 'read_file', summary: 'Reading tests/test_calc.py', arguments: JSON.stringify( { path: 'tests/test_calc.py' } ),
             decision: 'allow_once', result: 'def test_add(): ...', is_error: false, exposes: true, time: at( 5 * hourMilliseconds + 9 * 60000 ) };
-        const [ parser, notes ] = reply.tool_calls;
+        const parser = reply.tool_calls.find( ( call ) => call.name === 'write_file' && call.arguments.includes( 'test_parser' ) );
+        const notes = reply.tool_calls.find( ( call ) => call.name === 'write_file' && call.arguments.includes( 'TESTING' ) );
 
         Object.assign( parser, { time: at( 5 * hourMilliseconds + 6 * 60000 ), model: 'gemma-4-12b-it-fp4',
             step: 'Move the parser cases into their own file', written: record( 'a1' ) } );
         Object.assign( notes, { time: at( 5 * hourMilliseconds + 2 * 60000 ), model: 'gemma-4-12b-it-fp4',
             step: 'Move the parser cases into their own file', written: record( 'b2' ), mock_disk: 'changed' } );
-        reply.tool_calls = [ read, parser, notes ];
+        // Mila read the tests in step 1, before marking it done.
+        reply.tool_calls = [ read, ...reply.tool_calls ];
         reply.model = 'gemma-4-12b-it-fp4';
     }
 
     return {
         'tests/test_parser.py': 'from calc import parse\n\n\ndef test_numbers():\n    assert parse( "12" ) == 12\n\n\ndef test_sum():\n    assert parse( "1 + 2" ) == 3\n',
-        'TESTING.md': '# Testing\n\nRun the suite with `pytest`.\n\n- `tests/test_parser.py`: the parser\n- `tests/test_calc.py`: the arithmetic\n\nYou added a note here after Mila wrote it.\n'
+        'TESTING.md': '# Testing\n\n1. [Running the tests](#running-the-tests)\n2. [What each file covers](#what-each-file-covers)\n\n'
+            + '## Running the tests\n\nRun the suite with `pytest`.\n\n'
+            + '## What each file covers\n\n- `tests/test_parser.py`: the parser\n- `tests/test_calc.py`: the arithmetic\n\nYou added a note here after Mila wrote it.\n'
     };
 }
 
@@ -346,10 +358,19 @@ export function seedConversations( now )
             ],
             messages: [
                 userMessage( 'Tidy the calculator project\'s tests: group them, fill the gaps, make them pass.' ),
+                // A plan agreed in words, then run a step at a time (AssistantInterface.md 7; MilaAssistant.md 3.1).
+                assistantWithCalls( 'Here is the plan. Shall I start?',
+                    [ planCall( 'propose_plan', { steps: 'Read the tests and list what each covers\nMove the parser cases into their own file\n'
+                        + 'Add cases for division by zero\nRun the suite and fix what fails\nSummarize the changes' }, 'Proposing a plan',
+                    'The plan of 5 steps is shown to the user, each step pending.' ) ],
+                    stats( 380, 37.0, 240, 'stop' ) ),
+                userMessage( 'Yes' ),
                 assistantWithCalls(
                     'The parser cases are in `tests/test_parser.py` now, and the suite\'s notes are in `TESTING.md`. Next is division by zero.',
-                    [ fileCall( 'write_file', 'tests/test_parser.py', 'Wrote tests/test_parser.py.' ),
-                        fileCall( 'write_file', 'TESTING.md', 'Wrote TESTING.md.' ) ],
+                    [ planCall( 'update_step', { step: 1, status: 'done' }, 'Step 1: done', 'Step 1 is done; step 2 is now in progress; 1 of 5 steps are finished.' ),
+                        fileCall( 'write_file', 'tests/test_parser.py', 'Wrote tests/test_parser.py.' ),
+                        fileCall( 'write_file', 'TESTING.md', 'Wrote TESTING.md.' ),
+                        planCall( 'update_step', { step: 2, status: 'done' }, 'Step 2: done', 'Step 2 is done; step 3 is now in progress; 2 of 5 steps are finished.' ) ],
                     stats( 410, 36.2, 1820, 'stop' ) )
             ]
         },

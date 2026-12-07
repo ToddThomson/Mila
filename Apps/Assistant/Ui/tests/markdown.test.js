@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { renderMarkdown, renderInline } from '../markdown.js';
+import { renderMarkdown, renderInline, anchorOf } from '../markdown.js';
 
 function rawHtmlRendersAsText()
 {
@@ -47,13 +47,28 @@ function headingsEmphasisAndInlineCode()
 {
     const html = renderMarkdown( '## Title\n\nSome **bold**, *italic* and `code <b>`.' );
 
-    assert.ok( html.includes( '<h2>Title</h2>' ) );
+    assert.ok( html.includes( '<h2 data-anchor="title">Title</h2>' ) );
     assert.ok( html.includes( '<strong>bold</strong>' ) );
     assert.ok( html.includes( '<em>italic</em>' ) );
     assert.ok( html.includes( '<code>code &lt;b&gt;</code>' ) );
 }
 
 test( 'headings, emphasis and inline code', headingsEmphasisAndInlineCode );
+
+// Todd's walk, 2026-12-07: a guide Mila wrote opened with an index of links to its own sections, and they went nowhere.
+function aDocumentsOwnLinksGoToItsHeadings()
+{
+    const html = renderMarkdown( '## Index\n1. [Behavior, Diet, and Defense](#behavior-diet-and-defense)\n\n'
+        + '## Behavior, Diet, and Defense\n\nText.\n\n## Notes\n\n## Notes' );
+
+    assert.ok( html.includes( '<a class="link" role="link" tabindex="0" data-anchor-link="behavior-diet-and-defense">Behavior, Diet, and Defense</a>' ), html );
+    assert.ok( html.includes( '<h2 data-anchor="behavior-diet-and-defense">' ) );
+    assert.ok( html.includes( '<h2 data-anchor="notes">' ) && html.includes( '<h2 data-anchor="notes-1">' ), 'a repeated heading is numbered' );
+    assert.ok( !html.includes( 'data-url="#' ), 'a link within the document never leaves it' );
+    assert.equal( anchorOf( 'Life Cycle **and** `Metamorphosis`' ), 'life-cycle-and-metamorphosis' );
+}
+
+test( "a document's own links go to its headings", aDocumentsOwnLinksGoToItsHeadings );
 
 function underscoresInsideAWordAreNotEmphasis()
 {

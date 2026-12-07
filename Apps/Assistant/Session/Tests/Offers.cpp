@@ -76,7 +76,7 @@ namespace Mila::Tests::Apps::Assistant
     // its work makes files is taken to, as makeSuggestedProject takes it.
     TEST( OffersTest, AProposalIsTheProjectsNamePurposeFolderAndWhetherItsSessionsWorkOnFiles )
     {
-        const nlohmann::json frogs = projectProposal( R"({"name":"  Frogs ","purpose":"Learning about frogs.","folder":false})", "D:/Mila/Frogs" );
+        const nlohmann::json frogs = projectProposal( R"({"name":"  Frogs ","purpose":"Learning about frogs.","works_on_files":false})", "D:/Mila/Frogs" );
 
         EXPECT_EQ( frogs[ "name" ], "Frogs" );
         EXPECT_EQ( frogs[ "purpose" ], "Learning about frogs." );
@@ -84,22 +84,6 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( frogs[ "files" ], false );
         EXPECT_EQ( projectProposal( R"({"name":"Hello World"})", "" )[ "files" ], true );
         EXPECT_EQ( projectProposal( "not json", "" )[ "name" ], "" );
-    }
-
-    // Todd's walk, 2026-12-06: the card came with "no conversation about why Mila is proposing a project".
-    TEST( OffersTest, AProjectIsPutToThePersonOnlyOnceMilaHasWrittenToThem )
-    {
-        EXPECT_FALSE( projectUnexplained( "This goes on beyond today, so it fits a project; this chat will move into it." ).has_value() );
-
-        for ( const std::string_view silent : { std::string_view( "" ), std::string_view( " \n\t " ) } )
-        {
-            const std::optional<std::string> refused = projectUnexplained( silent );
-
-            ASSERT_TRUE( refused.has_value() );
-            EXPECT_NE( refused->find( "Nothing was made, and the user was not asked" ), std::string::npos );
-            EXPECT_NE( refused->find( "in this same reply, call make_project again" ), std::string::npos );
-            EXPECT_NE( refused->find( "do not end your reply without it" ), std::string::npos );
-        }
     }
 
     TEST( OffersTest, AProjectGathersTheAskingChatFirstThenEachChatNamedByItsTitle )

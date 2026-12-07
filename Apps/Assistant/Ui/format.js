@@ -254,7 +254,7 @@ export function namedLine( block )
  * any other value as JSON (Todd's walk, 2026-11-29: a plan's steps showed "\n2", "\n3"). Arguments that are not an
  * object read as JSON does.
  */
-export function readableArguments( text )
+export function readableArguments( text, omitted = [] )
 {
     let parsed;
 
@@ -270,7 +270,11 @@ export function readableArguments( text )
     if ( parsed === null || typeof parsed !== 'object' || Array.isArray( parsed ) )
         return readableJson( text );
 
-    return Object.entries( parsed ).map( ( [ name, value ] ) =>
+    // A file written is opened from its line, drawn as it reads, rather than shown here as written (Todd's walk,
+    // 2026-12-07); a write waiting on the person still shows all of it, since that is what they allow.
+    const shown = omitted.length === 0 ? Object.entries( parsed ) : Object.entries( parsed ).filter( ( [ name ] ) => !omitted.includes( name ) );
+
+    return shown.map( ( [ name, value ] ) =>
     {
         if ( typeof value !== 'string' )
             return name + ': ' + JSON.stringify( value, null, 2 );
@@ -375,7 +379,7 @@ export function titleHint( transcript, most = 72 )
  */
 export function barPrompt( place, projectName, askingForProject = false, ended = false )
 {
-    // An ended chat takes no reply; what is written there starts a new chat (AssistantProjects.md 7.1).
+    // The setup's chat hands off: what is written there starts a new chat (AssistantOnboarding.md 4.4).
     if ( place === 'chat' && ended )
         return 'Start a new chat';
 
@@ -552,7 +556,7 @@ export function projectEventText( recorded, to, from )
         case 'project.renamed': return typeof recorded.name === 'string' ? 'Renamed a project to ' + recorded.name : 'Renamed a project';
         case 'project.purpose': return 'Changed what ' + project + ' is for';
         case 'project.instructions': return 'Changed the instructions of ' + project;
-        case 'project.folder_added': return 'Gave ' + project + ' the folder ' + folder + ( recorded.access === 'read_write' ? ', to read and change' : ', to read' );
+        case 'project.folder_added': return 'Gave ' + project + ' the folder ' + folder + ( recorded.access === 'read_write' ? ', to read and write' : ', to read' );
         case 'project.folder_access': return ( recorded.access === 'read_write' ? 'Let ' + project + ' change files in ' : 'Kept ' + project + ' to reading ' ) + folder;
         case 'project.folder_removed': return 'Took the folder ' + folder + ' from ' + project;
         case 'project.folder_changed': return 'Gave ' + project + ' the folder ' + folder + ', in place of the one Mila made';

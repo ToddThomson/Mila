@@ -360,4 +360,21 @@ namespace Mila::Assistant
             { "sent", whatWasSent( conversation, messages ) }, { "offers", offersIn( messages ) },
             { "setup", SetupSteps::outstandingIn( conversation.value( "setup", nlohmann::json( nullptr ) ) ) } };
     }
+
+    nlohmann::json viewedConversation( const nlohmann::json& conversation )
+    {
+        const auto textOrNull = [&conversation]( std::string_view key )
+            {
+                const nlohmann::json value = conversation.value( key, nlohmann::json( nullptr ) );
+
+                return value.is_string() && !value.get<std::string>().empty() ? value : nlohmann::json( nullptr );
+            };
+
+        const nlohmann::json stored = conversation.value( "messages", nlohmann::json( nullptr ) );
+
+        return { { "id", textOrNull( "id" ) }, { "title", conversation.value( "title", std::string{} ) },
+            { "model", conversation.value( "model", std::string{} ) }, { "folder", textOrNull( "folder" ) },
+            { "project", textOrNull( "project" ) }, { "messages", stored.is_array() ? stored : nlohmann::json::array() },
+            { "ended", textOrNull( "ended" ).is_string() }, { "view", true } };
+    }
 }

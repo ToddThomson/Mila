@@ -17,11 +17,15 @@ const viewUsual = { explorer: 280, properties: 300 };
 // Kept under a new name with the Navigator, whose explorer starts beside it on the left.
 const layoutKey = 'mila.navigator.dock';
 
+// The layout's version: at 2 the Properties' site starts folded (Todd's walk, 2026-12-07: "The Properties view should be
+// collapsible ( the defaulted state ) for the file viewer"), so a layout kept before it is read with that site folded.
+const layoutVersion = 2;
+
 export function defaultDockLayout()
 {
     return {
         views: { explorer: 'left', properties: 'right' },
-        sites: { left: { width: viewUsual.explorer, folded: false }, right: { width: viewUsual.properties, folded: false } },
+        sites: { left: { width: viewUsual.explorer, folded: false }, right: { width: viewUsual.properties, folded: true } },
         split: { left: 0.5, right: 0.5 }
     };
 }
@@ -122,10 +126,11 @@ function checked( stored )
     for ( const site of [ 'left', 'right' ] )
     {
         const kept = stored.sites?.[ site ];
+        const folded = stored.v === layoutVersion ? kept?.folded === true : kept?.folded === true || layout.views.properties === site;
 
         layout.sites[ site ] = {
             width: clampSiteWidth( layout, site, Number( kept?.width ) ),
-            folded: kept?.folded === true
+            folded
         };
         layout.split[ site ] = clampSplit( Number( stored.split?.[ site ] ) );
     }
@@ -149,7 +154,7 @@ export function keepDockLayout( storage, layout )
 {
     try
     {
-        storage.setItem( layoutKey, JSON.stringify( { views: layout.views, sites: layout.sites, split: layout.split } ) );
+        storage.setItem( layoutKey, JSON.stringify( { v: layoutVersion, views: layout.views, sites: layout.sites, split: layout.split } ) );
     } catch {
         // Not kept: the window opens on the defaults next time.
     }

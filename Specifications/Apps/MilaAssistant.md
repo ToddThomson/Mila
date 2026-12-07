@@ -165,10 +165,14 @@ the overview's place while none is loaded:
 - *Transcript:*
   - User turns, right-aligned, with their attachments as thumbnails (image) or a small player (audio).
   - Assistant turns, full width. The reasoning channel is a collapsed block above the answer ("Thought
-    for 412 tokens"), expandable, streamed live when open. Tool calls are compact cards in order of
-    occurrence: the tool's name and summary, the result expandable. A call waiting for the person's
-    approval is open, shows its arguments in full and "Waiting for you", and offers *Allow once*, *Allow in
-    this conversation* and *Deny*; a declined call says "Declined".
+    for 412 tokens"), expandable, streamed live when open. Every tool call is shown, in order of occurrence
+    (Todd, 2026-12-07: "Show everything"; a chat setting choosing what is shown is for later). A call that
+    needs nothing from the person is one quiet line, its summary in plain words, like the thought's line:
+    opened, it shows the tool's name, its arguments and its result. Only a call waiting for the person's
+    grant is a card, open, its arguments in full, offering *Allow once*, *Allow in this conversation* and
+    *Deny*, its border saying it waits, with no words saying so; once answered it is a line again, and a
+    declined one says "Declined". Each block of a reply -- thought, words, line, card -- is the same
+    distance from the next.
   - Markdown rendered: headings, emphasis, lists, tables, links, inline code, fenced code with a
     language label and a copy button. Math is shown as its source in phase 1 (section 9).
   - Below each finished reply: copy, and a quiet stats line on hover (prefill ms, tok/s, tokens, rounds).
@@ -176,15 +180,22 @@ the overview's place while none is loaded:
 - *Log drawer:* at detail `all` only, a collapsed "Log" bar above the composer, with the count of lines; opened,
   the session's `log` lines in monospace, newest at the bottom.
 - *A plan* is part of the conversation (Todd, 2026-11-26: "The model output should show the plan but as part of the
-  input output flow"): the card of the `propose_plan` call that proposed it lists every step, and the chat's current
+  input output flow"): the line of the `propose_plan` call that proposed it lists every step, agreed in words and
+  never on a card (`AssistantInterface.md` 7, 2026-12-07). **A plan's run is one line a step** (Todd, 2026-12-07: "the
+  multi turn plans that Mila carries out should be condensed into a better flow to the user", after a five-step run drawn
+  as some thirty lines): the step's mark and its words from the plan, opening to the thoughts and calls made during it
+  and its `update_step` calls, the step being worked in open while the reply runs and the others folded; Mila's words
+  stay outside the steps, and what a reply did before its first `update_step` is the step it marks (state.js'
+  `planRunSections`). The chat's current
   plan is marked there as the model works (pending, under way, done, skipped) from `session.state.plan`. Until that
   day it was a panel pinned above the composer for as long as the chat had a plan, which covered the newest reply and
   stayed when every step was done.
 - *Composer:* the Mila bar (`Apps/AssistantInterface.md` 5.1) at the foot of every screen, Mila's mark beside a
   multi-line box (Enter sends, Shift+Enter is a newline), an attach button, drop anywhere on the pane to attach,
   attachments as removable chips above the box. In a chat it says *Reply to Mila*. While a reply is generating,
-  *Send* becomes *Stop* and the bar says *Esc stops the reply*. Attach is disabled with a tooltip naming why for a
-  model without that modality.
+  *Send* becomes *Stop* and the bar says *Esc stops the reply*; in another chat, viewed meanwhile, *Send* waits
+  instead (`AssistantInterface.md` 4.7). Attach is disabled with a tooltip naming why for a model without that
+  modality.
 
 ### 3.6 Limits
 
@@ -312,7 +323,7 @@ its own, `about`, when the page says `ready`.
 | `projects.list` | `items` (each project's record: `v`, `id`, `name`, `purpose`, `instructions`, `folders` [{`path`, `access`}], `created`, `updated`, `suggested` for one made from Mila's offer, `undo`, whether it can still be undone, `understanding`, the current note or null, and `waiting`, the note waiting for the person or null, each a note's record: `id`, `kind`, `made`, `source`, `derived_from`, `exposed`, `summary`, `questions`, `next`, and `edited` or `accepted` where so), the most recently changed first | Reply to `ready`, and after any change to a project, its note, or where a chat is (`Apps/AssistantInterface.md` 10). |
 | `project.made` | `id` | After `project.new`'s `projects.list`: the project made, which the page opens. |
 | `activity.list` | `items` (the workspace's and every project's events, newest first, at most 200: {`time`, `who`, `kind`} and any of `project`, `from`, `conversation`, `name`, `path`, `access`), `before` (the time to page back from, or null) | Reply to `ready` and `activity.open`, and after any change that records an event (`Apps/AssistantInterface.md` 10). |
-| `conversation.loaded` | `id`, `title`, `model`, `folder`, `project`, `messages` (section 4.3) | The conversation now in the main pane. |
+| `conversation.loaded` | `id`, `title`, `model`, `folder`, `project`, `messages` (section 4.3); `view` when only viewed | The conversation now in the main pane. With `view` true, it was only read for the window, and the session still holds the active chat (`AssistantInterface.md` 4.7). |
 | `creation.loaded` | `creation` (a file: `kind` `"file"`, `conversation_id`, `title`, `project`, `path`, `location`, `made`, `writes` [{`call_id`, `tool`, `time`, `model`, `step`, `sha256`}], `read_before`, `read_before_total`, `exposed`), `content` (a text file's text, or null), `content_kind` (`"markdown"`, `"text"` or null), `disk` (as `wrote`'s) | The answer to `creation.open`: the file view and its Properties (`Apps/AssistantInterface.md` 4.9). A creation no longer stored is `error`. |
 | `attachment.accepted` | `attachment_id`, `kind`, `name`, `size_bytes` | The session has read and decoded the file. |
 | `attachment.refused` | `attachment_id`, `reason` | Not found, not decodable, too large, or no such modality on this model. |
@@ -343,7 +354,8 @@ its own, `about`, when the page says `ready`.
 | `project.undo` | `id` | A project made from an offer goes while `undo` is true, its chats back in no project and its folders untouched; otherwise `error`. |
 | `folder.choose` | -- | Handled by the window, which shows the system's folder picker and answers `folder.chosen`. |
 | `licence.open` | `id` (one `about` gave) | Handled by the window: Chromium's opens in the system browser, being a web page of hundreds of projects, and every other's text comes back as `licence.text`. An id the window did not give opens nothing. |
-| `conversation.open` | `id` | Replace the session's history with that conversation's. |
+| `conversation.open` | `id` | Replace the session's history with that conversation's, making it the active chat: the window sends it before the person's first message in a chat only viewed. While a reply is under way it is answered as `conversation.view` is. |
+| `conversation.view` | `id` | Answered at once, on the thread that reads requests, with the stored chat as `conversation.loaded` with `view` true; the session's history is kept (`AssistantInterface.md` 4.7). |
 | `creation.open` | `conversation_id`, `path` (a file the chat wrote, as its call named it) | Answered with `creation.loaded`. Only files a stored call wrote are read, by the location the call recorded. |
 | ~~`creation.keep`~~ | | Gone 2026-12-01 (Todd's walk: "Remove the keep button"): a reply is no longer kept as made. |
 | `conversation.rename` | `id`, `title` | |

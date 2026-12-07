@@ -807,6 +807,9 @@ setup's context, with no project asked, and renamed the setup's chat under the p
   bar in the ended chat says *Start a new chat*. Round 12's *the chat just ended abruptly* is answered by Mila's own
   closing words and the bar taking the next message, not by carrying the chat on.
 - *Set me up again*, when it is built, begins a new setup chat rather than reopening this one.
+- *2026-12-07:* every other chat can be resumed (`AssistantInterface.md` 4.7), and *Greetings* still hands off as
+  above. For an hour it was resumable too, and Todd's first request after the setup stayed in it ("the transitioning
+  from Greetings is now broken!"); the hand-off was restored the same day.
 
 **Built, Claude, 2026-11-26, on Windows.** As above. Run on the real session (the local model hub, a throwaway Mila
 folder, the 16 GB card): the setup picked the 26B-A4B, downloaded and loaded it in about 55 s at 75,776 tokens, the

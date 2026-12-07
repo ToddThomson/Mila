@@ -6,7 +6,7 @@
 // marked, and a project's explorer is the panel beside the strip; activating that project's icon again folds it away.
 
 import { element, button, setIcon, clear } from '../dom.js';
-import { projectHere } from '../state.js';
+import { projectHere, activeChatId } from '../state.js';
 import { openViewMenu } from './view-menu.js';
 
 const lastKey = 'mila.navigator.last';
@@ -54,18 +54,22 @@ export function navigatorItems( state, opened, chat )
     const loose = chatHere( state );
     const items = [ { kind: 'workspace', id: null, label: 'Workspace', current: here === null && loose === null } ];
 
+    // Mila's active chat (AssistantInterface.md 4.7), marked on the project it is in or on the Chat that is it.
+    const active = activeChatId( state );
+    const activeProject = active === null ? null : state.conversations.find( ( candidate ) => candidate.id === active )?.project ?? null;
+
     for ( const id of opened )
     {
         const project = state.projects.find( ( candidate ) => candidate.id === id );
 
         if ( project !== undefined )
-            items.push( { kind: 'project', id, label: project.name, current: id === here } );
+            items.push( { kind: 'project', id, label: project.name, current: id === here, active: id === activeProject } );
     }
 
     const item = chat === null ? undefined : state.conversations.find( ( candidate ) => candidate.id === chat );
 
     if ( item !== undefined && ( item.project ?? null ) === null )
-        items.push( { kind: 'chat', id: chat, label: item.title ?? 'New chat', current: chat === loose } );
+        items.push( { kind: 'chat', id: chat, label: item.title ?? 'New chat', current: chat === loose, active: chat === active } );
 
     return items;
 }
@@ -206,6 +210,12 @@ export function createNavigatorView( root, storage, actions )
                 made.dataset.project = item.id;
             else
                 made.dataset.chat = item.id;
+
+            if ( item.active )
+            {
+                made.classList.add( 'active-chat' );
+                made.title = item.label + ' · Active';
+            }
 
             strip.append( made );
         }

@@ -6,19 +6,22 @@
 // (section 5).
 
 import { element, button, iconButton, setIcon, clear } from '../dom.js';
-import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot } from '../state.js';
+import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId } from '../state.js';
 import { openViewMenu } from './view-menu.js';
 import { sessionDetails } from '../format.js';
 
-const ignoredKey = 'mila.explorer.ignored';
+// Ignored files are shown, dimmed, until the person hides them (Todd's walk, 2026-12-07: src/ went from the tree mid-turn
+// when Mila's .gitignore listed it, and nothing said why). Kept under a new name, so a choice made when hiding was the
+// default does not carry over.
+const hiddenKey = 'mila.explorer.ignoredHidden';
 
 function readIgnored( storage )
 {
     try
     {
-        return storage.getItem( ignoredKey ) === 'true';
+        return storage.getItem( hiddenKey ) !== 'true';
     } catch {
-        return false;
+        return true;
     }
 }
 
@@ -26,9 +29,9 @@ function keepIgnored( storage, shown )
 {
     try
     {
-        storage.setItem( ignoredKey, shown ? 'true' : 'false' );
+        storage.setItem( hiddenKey, shown ? 'false' : 'true' );
     } catch {
-        // Not kept: ignored files are hidden again next time.
+        // Not kept: ignored files are shown again next time.
     }
 }
 
@@ -81,6 +84,11 @@ export function createExplorerView( root, storage, actions )
 
     // The roots whose Sessions, and whose project row, the person closed; open otherwise.
     const chatsClosed = new Set();
+    const programsClosed = new Set();
+
+    // What the programs were last asked for at: the root, the tree's changes and whether a reply was under way, any of
+    // which can make or remove one (AssistantProjects.md 4.6).
+    let programsAsked = '';
     const projectsClosed = new Set();
 
     // The sessions the person opened to their details, and those whose plan they opened, as root key and session id;
@@ -392,6 +400,27 @@ export function createExplorerView( root, storage, actions )
         if ( action === 'explorer-chats' )
         {
             toggleChats();
+
+            return;
+        }
+
+        if ( action === 'explorer-programs' )
+        {
+            if ( programsClosed.has( shownRoot.key ) )
+                programsClosed.delete( shownRoot.key );
+            else
+                programsClosed.add( shownRoot.key );
+
+            rerender();
+
+            return;
+        }
+
+        // Only the session's check passed, the window runs it (AssistantProjects.md 4.6).
+        if ( action === 'explorer-run' )
+        {
+            event.stopPropagation();
+            actions.send( { type: 'project.run_program', ...shownRoot.request, path: row.dataset.program } );
 
             return;
         }
@@ -723,12 +752,68 @@ export function createExplorerView( root, storage, actions )
         const writable = shown.access === 'read_write';
 
         line.classList.add( 'explorer-folder-root' );
-        line.title = shown.path + '\n' + ( writable ? 'Mila can read and change it' : 'Mila can read it' );
+        line.title = shown.path + '\n' + ( writable ? 'Mila can read and write it' : 'Mila can read it' );
 
         if ( !writable )
             line.querySelector( '.explorer-name' )?.after( element( 'span', 'explorer-count', 'Read only' ) );
 
         return line;
+    }
+
+    /**
+     * The programs the project's build made, newest first, under its sessions (AssistantProjects.md 4.6): each runs in a
+     * terminal window of its own from its *Run*, never from a click on its row. Not drawn while there are none.
+     */
+    function programRows( shown, state, out )
+    {
+        const programs = state.programs !== null && state.programs.key === shown.key ? state.programs.items : [];
+
+        if ( programs.length === 0 )
+            return;
+
+        const open = !programsClosed.has( shown.key );
+        const group = element( 'div', 'explorer-row explorer-group' );
+        const arrow = element( 'span', 'explorer-arrow' );
+        const kind = element( 'span', 'explorer-kind' );
+
+        group.dataset.action = 'explorer-programs';
+        group.dataset.kind = 'programs';
+        group.dataset.path = '\u0001programs';
+        group.style.setProperty( '--depth', '1' );
+        group.tabIndex = 0;
+        group.setAttribute( 'role', 'treeitem' );
+        group.setAttribute( 'aria-level', '2' );
+        group.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
+        setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
+        setIcon( kind, 'play' );
+        group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Programs' ),
+            element( 'span', 'explorer-count', String( programs.length ) ) );
+        out.push( group );
+
+        if ( !open )
+            return;
+
+        for ( const program of programs )
+        {
+            const line = element( 'div', 'explorer-row explorer-program' );
+            const icon = element( 'span', 'explorer-kind' );
+            const run = button( 'chip-button quiet explorer-run', 'Run', 'explorer-run' );
+
+            line.dataset.kind = 'program';
+            line.dataset.path = '\u0001program/' + program.path;
+            line.dataset.program = program.path;
+            line.style.setProperty( '--depth', '2' );
+            line.tabIndex = 0;
+            line.setAttribute( 'role', 'treeitem' );
+            line.setAttribute( 'aria-level', '3' );
+            line.title = program.path;
+            run.title = 'Run ' + program.name + ' in a terminal';
+            run.tabIndex = -1;
+            setIcon( icon, 'document' );
+            line.append( element( 'span', 'explorer-arrow' ), element( 'span', 'explorer-status' ), icon,
+                element( 'span', 'explorer-name', program.name ), run );
+            out.push( line );
+        }
     }
 
     /** The project's sessions, newest first, beside its folder: each opens as its row in the Navigator's lists does. */
@@ -788,6 +873,13 @@ export function createExplorerView( root, storage, actions )
 
             if ( state.place === 'chat' && item.id === state.conversationId && state.creation === null )
                 line.setAttribute( 'aria-current', 'page' );
+
+            // The session Mila is active in (AssistantInterface.md 4.7).
+            if ( item.id === activeChatId( state ) )
+            {
+                line.classList.add( 'active-chat' );
+                line.title = item.title + ' · Active';
+            }
 
             out.push( line );
 
@@ -982,13 +1074,22 @@ export function createExplorerView( root, storage, actions )
 
         watch( shown, showing );
 
+        // A build makes or removes a program: asked again when the root shows, its tree changes or a reply ends.
+        const programsWanted = shown === null || !showing ? ''
+            : JSON.stringify( [ shown.key, held?.changed.serial ?? 0, state.session?.busy === true ] );
+
+        if ( programsWanted !== '' && programsWanted !== programsAsked )
+            actions.send( { type: 'project.programs', ...shown.request } );
+
+        programsAsked = programsWanted;
+
         const key = JSON.stringify( [ shown, folded, showing, site, showIgnored, editing === null ? null : [ editing.kind, editing.path ],
             selected, state.creation?.request ?? null,
             state.conversations.map( ( item ) => [ item.id, item.title, item.project, item.wrote?.length ?? 0,
                 ( item.plan ?? [] ).map( ( step ) => step.status ).join() ] ),
             state.projects.map( ( project ) => [ project.id, project.name, project.waiting?.id ?? null ] ), Array.from( sessionsOpen ),
             Array.from( plansOpen ), mainView, chatsClosed.has( shown?.key ), projectsClosed.has( shown?.key ),
-            Array.from( opened.get( shown?.key ) ?? [] ) ] );
+            Array.from( opened.get( shown?.key ) ?? [] ), activeChatId( state ), state.programs, programsClosed.has( shown?.key ) ] );
 
         if ( key === lastKey && state.tree === lastTree )
             return;
@@ -1034,6 +1135,7 @@ export function createExplorerView( root, storage, actions )
                 rowsOf( shown, state, milaFilesInRoot( state, shown ), folders, '', 2, rows );
 
             chatRows( shown, state, rows );
+            programRows( shown, state, rows );
         }
         drawing = true;
         tree.replaceChildren( ...rows );

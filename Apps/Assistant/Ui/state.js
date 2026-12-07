@@ -13,6 +13,9 @@ export function createInitialState()
         conversationId: null,
         // The chat asked for and not yet loaded: until it is, conversationId is still the one before it.
         opening: null,
+        // A chat shown while a reply is under way in the active one (AssistantInterface.md 4.7): `{activeId, held, project,
+        // folder, ended}`, `held` the active chat's transcript, which the reply's messages go on writing; null otherwise.
+        viewing: null,
         // The workspace's projects and events (AssistantInterface.md phase 4), and the project open in the pane.
         projects: [],
         events: [],
@@ -57,7 +60,10 @@ export function createInitialState()
         // The sidebar's *New project* asked Mila for one (4.1), so the bar says what to tell it until something is sent.
         askingForProject: false,
         // The Project Explorer's folders as the session listed them, for one root at a time (AssistantProjects.md 4).
-        tree: null
+        tree: null,
+        // The programs a project's build made, as the session listed them for the explorer's *Programs*
+        // (AssistantProjects.md 4.6): `{key, items}`, `items` each `{path, name, built}`.
+        programs: null
     };
 }
 
@@ -65,6 +71,10 @@ export const places = [ 'workspace', 'projects', 'project', 'chats', 'activity',
 
 export function reduce( state, message )
 {
+    // A reply's messages are the active chat's, kept aside while another chat is shown (4.7).
+    if ( state.viewing !== null && typeof message.type === 'string' && message.type.startsWith( 'turn.' ) )
+        return reduceInActiveChat( state, message );
+
     switch ( message.type )
     {
         case 'session.state':
@@ -102,7 +112,17 @@ export function reduce( state, message )
             return { ...state, place: 'project', projectId: message.id, risen: false };
 
         case 'conversation.loaded':
-            return planInTranscript( reduceConversationLoaded( { ...state, opening: null }, message ) );
+            return message.view === true ? reduceConversationViewed( { ...state, opening: null }, message )
+                : planInTranscript( reduceConversationLoaded( { ...state, opening: null, viewing: null }, message ) );
+
+        // The page's alone: what is shown is what the bar goes on with, the active chat's reply having ended (4.7).
+        case 'view.end':
+            return { ...state, viewing: null };
+
+        // The page's alone: back to the active chat from one viewed, as the reply left it (4.7).
+        case 'conversation.return':
+            return state.viewing === null ? { ...state, place: 'chat' } : planInTranscript( { ...state, place: 'chat',
+                opening: null, conversationId: state.viewing.activeId, transcript: state.viewing.held, viewing: null } );
 
         case 'creation.loaded':
             return state.creation === null ? state : { ...state, creation: { ...state.creation, loaded: message, problem: null } };
@@ -112,6 +132,10 @@ export function reduce( state, message )
 
         case 'project.tree_changed':
             return reduceTreeChanged( state, message );
+
+        case 'project.programs_listed':
+            return treeKey( message ) === null ? state : { ...state, programs: { key: treeKey( message ),
+                items: Array.isArray( message.programs ) ? message.programs.filter( ( program ) => typeof program?.path === 'string' ) : [] } };
 
         case 'project.file_done':
             return reduceFileDone( state, message );
@@ -181,11 +205,13 @@ export function reduce( state, message )
             return updateTurn( state, message.turn_id, reduceToolDecision, message );
 
         // Every new conversation is the bar's: it goes on there wherever the person goes, until another is opened.
+        // While another chat's reply is under way, the active chat's transcript stays held for it (4.7).
         case 'conversation.new':
             return { ...state, conversationId: null, transcript: [], attachments: [], barOwned: true, risen: false, barWentTo: null,
-                askingForProject: false };
+                askingForProject: false, viewing: state.viewing === null ? null : { ...state.viewing, project: null, folder: null, ended: false } };
 
         case 'conversation.open':
+        case 'conversation.view':
             return { ...state, place: 'chat', barOwned: false, risen: false, barWentTo: null, askingForProject: false, creation: null,
                 opening: typeof message.id === 'string' && message.id !== state.conversationId ? message.id : null };
 
@@ -324,7 +350,65 @@ function reduceSessionState( state, message )
     const screensOver = message.panes_done === true && typeof message.setup_conversation === 'string';
     const setupStep = screensOver ? 'done' : state.setupStep;
 
-    return { ...state, session: message, conversationId, transcript, attachments, progress, installAsked, setupStep };
+    // A chat viewed stays shown; the session's chat is the active one, its transcript held (4.7). Once the session holds
+    // the chat shown, nothing is viewed.
+    if ( state.viewing !== null && conversationId !== state.conversationId )
+    {
+        const viewing = { ...state.viewing, activeId: conversationId, held: modelChanged ? [] : state.viewing.held };
+
+        return { ...state, session: message, viewing, transcript, attachments, progress, installAsked, setupStep };
+    }
+
+    return { ...state, session: message, conversationId, transcript, attachments, progress, installAsked, setupStep, viewing: null };
+}
+
+/** A reply's message, reduced into the active chat's transcript held aside while another chat is shown (4.7). */
+function reduceInActiveChat( state, message )
+{
+    const viewing = state.viewing;
+    const reduced = reduce( { ...state, viewing: null, conversationId: viewing.activeId, transcript: viewing.held }, message );
+
+    return { ...reduced, conversationId: state.conversationId, transcript: state.transcript,
+        viewing: { ...viewing, activeId: reduced.conversationId, held: reduced.transcript } };
+}
+
+/**
+ * A chat opened, which only shows it (4.7): the active chat's transcript is held for any reply to go on writing, and the
+ * active chat asked for again is the one held.
+ */
+function reduceConversationViewed( state, message )
+{
+    const activeId = state.viewing === null ? activeChatId( state ) : state.viewing.activeId;
+    const held = state.viewing === null ? state.transcript : state.viewing.held;
+
+    if ( message.id === activeId )
+        return state.viewing === null ? { ...state, place: 'chat' } : reduce( state, { type: 'conversation.return' } );
+
+    const shown = reduceConversationLoaded( state, message );
+    const viewing = { activeId, held, project: message.project ?? null, folder: message.folder ?? null, ended: message.ended === true };
+
+    return { ...shown, place: 'chat', viewing };
+}
+
+/** The chat Mila works in, the one the session holds (4.7), or null. */
+export function activeChatId( state )
+{
+    const streams = state.session === null || !Array.isArray( state.session.streams ) ? [] : state.session.streams;
+
+    return streams.length > 0 ? streams[ 0 ].conversation_id ?? null : null;
+}
+
+/**
+ * The session as the shown chat has it: the session's own, or, for a chat viewed, its project, folder and whether it is
+ * the setup's, ended, with nothing allowed and no plan, since the session does not hold it (4.7).
+ */
+export function shownSession( state )
+{
+    if ( state.session === null || state.viewing === null )
+        return state.session;
+
+    return { ...state.session, project: state.viewing.project, folder: state.viewing.folder, folder_access: 'read',
+        folder_from_project: false, ended: state.viewing.ended, plan: null, allowed_for_chat: [] };
 }
 
 /**
@@ -336,7 +420,8 @@ function planInTranscript( state )
 {
     const plan = state.session === null || !Array.isArray( state.session.plan ) ? null : state.session.plan;
 
-    if ( plan === null )
+    // The session's plan is the active chat's, never a chat only viewed (4.7).
+    if ( plan === null || state.viewing !== null )
         return state;
 
     for ( let index = state.transcript.length - 1; index >= 0; index = index - 1 )
@@ -1305,6 +1390,126 @@ export function installUnderWay( state )
     return progress;
 }
 
+/**
+ * A reply's blocks as the conversation draws them while a plan runs (Todd's walk, 2026-12-07: "the multi turn plans
+ * that Mila carries out should be condensed into a better flow to the user"): each step of the plan one section, in
+ * the order the reply reached it, holding the thoughts and calls made during it and its own `update_step` calls; Mila's
+ * words stay in the flow. What the reply did before its first `update_step` is the step that call marks. A reply that
+ * marks no step is its blocks as they are.
+ *
+ * A block belongs to the step in progress when it was made: marked in progress, or the next one once a step is marked
+ * done or skipped, as the session's plan starts it (MilaAssistant.md 3.1). A step marked closes the steps before it that
+ * were still open, as the session's plan closes them.
+ *
+ * @param steps The plan's steps, `[{text}]`, for their words; a step with none is named by its number.
+ * @return `[{kind: 'block', block}]` and `[{kind: 'step', id, number, text, status, blocks}]`, `status` `in_progress`,
+ *         `done` or `skipped`.
+ */
+export function planRunSections( entryId, blocks, steps )
+{
+    const marking = ( block ) =>
+    {
+        if ( block.kind !== 'tool' || block.name !== 'update_step' || block.isError )
+            return null;
+
+        try
+        {
+            const parsed = JSON.parse( block.arguments );
+
+            return Number.isInteger( parsed.step ) && typeof parsed.status === 'string' ? parsed : null;
+        }
+        catch
+        {
+            return null;
+        }
+    };
+
+    if ( !blocks.some( ( block ) => marking( block ) !== null ) )
+        return blocks.map( ( block ) => ( { kind: 'block', block } ) );
+
+    const items = [];
+    const sections = new Map();
+    const known = Array.isArray( steps ) ? steps.length : 0;
+    let current = null;
+
+    // What the reply did before its first marking was that step's work, done before it was marked.
+    let before = [];
+
+    const sectionOf = ( number ) =>
+    {
+        if ( !sections.has( number ) )
+        {
+            const text = Array.isArray( steps ) && typeof steps[ number - 1 ]?.text === 'string' ? steps[ number - 1 ].text : 'Step ' + number;
+            const section = { kind: 'step', id: entryId + ':step:' + number, number, text, status: 'in_progress', blocks: [] };
+
+            sections.set( number, section );
+            items.push( section );
+        }
+
+        return sections.get( number );
+    };
+
+    for ( const block of blocks )
+    {
+        const marked = marking( block );
+
+        if ( marked !== null )
+        {
+            const section = sectionOf( marked.step );
+
+            section.blocks.push( ...before, block );
+            before = [];
+
+            if ( marked.status === 'in_progress' )
+            {
+                section.status = 'in_progress';
+                current = marked.step;
+
+                continue;
+            }
+
+            section.status = marked.status === 'skipped' ? 'skipped' : 'done';
+
+            for ( const [ number, earlier ] of sections )
+            {
+                if ( number < marked.step && earlier.status === 'in_progress' )
+                    earlier.status = 'done';
+            }
+
+            current = known === 0 || marked.step < known ? marked.step + 1 : null;
+
+            continue;
+        }
+
+        // Mila's words are said to the person, never folded into a step.
+        if ( block.kind === 'answer' || block.kind === 'app' )
+        {
+            items.push( { kind: 'block', block } );
+
+            continue;
+        }
+
+        if ( current === null && sections.size === 0 )
+        {
+            before.push( block );
+
+            continue;
+        }
+
+        if ( current === null )
+        {
+            items.push( { kind: 'block', block } );
+
+            continue;
+        }
+
+        sectionOf( current ).blocks.push( block );
+    }
+
+    // A reply still before its first marking shows what it has done so far as it is.
+    return [ ...items, ...before.map( ( block ) => ( { kind: 'block', block } ) ) ];
+}
+
 export function isBusy( state )
 {
     return state.session !== null && state.session.busy;
@@ -1400,7 +1605,7 @@ export function madeInProject( state, projectId )
  */
 export function needsYou( state )
 {
-    const working = isBusy( state ) ? state.conversationId : null;
+    const working = isBusy( state ) ? activeChatId( state ) : null;
     const idle = chatsNewestFirst( state ).filter( ( item ) => item.id !== working );
     const rows = [];
 
@@ -1604,7 +1809,8 @@ export function projectOfChat( state, item )
 /** The project the open chat is in, as the session holds it, or null. */
 export function openChatProject( state )
 {
-    const named = state.session === null ? null : state.session.project ?? null;
+    const session = shownSession( state );
+    const named = session === null ? null : session.project ?? null;
 
     return named === null ? null : state.projects.find( ( project ) => project.id === named ) ?? null;
 }
@@ -1635,8 +1841,8 @@ export function projectState( state, projectId )
     if ( waiting )
         return 'waiting';
 
-    const replying = isBusy( state ) && ( state.session.project === projectId
-        || chats.some( ( item ) => item.id === state.conversationId ) );
+    const active = activeChatId( state );
+    const replying = isBusy( state ) && ( state.session.project === projectId || chats.some( ( item ) => item.id === active ) );
 
     return replying ? 'active' : 'quiet';
 }
@@ -1913,14 +2119,16 @@ export function activityDays( state, kind )
  */
 export function barMode( state )
 {
-    // An ended chat is a record: what is written there starts a new chat (AssistantProjects.md 7.1).
+    // Every chat can be resumed but the setup's, which hands off: what is written there starts the person's first chat of
+    // their own (4.7; AssistantOnboarding.md 4.4).
     if ( state.place === 'chat' )
         return chatEnded( state ) ? 'start' : 'reply';
 
     if ( !state.barOwned )
         return 'start';
 
-    const sessionProject = state.session === null ? null : state.session.project ?? null;
+    const shown = shownSession( state );
+    const sessionProject = shown === null ? null : shown.project ?? null;
     const here = state.place === 'project' ? state.projectId : null;
 
     // A conversation not yet begun takes the place it is begun in.
@@ -1930,10 +2138,12 @@ export function barMode( state )
     return here === null || sessionProject === here || state.barWentTo === here ? 'continue' : 'start';
 }
 
-/** Whether the chat the session holds has ended, as the setup's does once the setup is over. */
+/** Whether the chat shown is the setup's, ended with the setup, which hands off to a new chat (AssistantOnboarding.md 4.4). */
 export function chatEnded( state )
 {
-    return state.session !== null && state.session.ended === true;
+    const shown = shownSession( state );
+
+    return shown !== null && shown.ended === true;
 }
 
 /** The project a chat begun from the bar here belongs to: the project open in the pane, or none. */

@@ -36,4 +36,11 @@ namespace Mila::Assistant
      * Anything the conversation holds in another shape is read as absent, so one malformed call hides nothing else.
      */
     export nlohmann::json summarizeConversation( const nlohmann::json& conversation );
+
+    /**
+     * @brief `conversation.loaded` for a chat only viewed, read from the store, the session keeping the active chat
+     *        (AssistantInterface.md 4.7): `id`, `title`, `model`, `folder` (as stored), `project`, `messages`, `ended`
+     *        (the setup's chat, which hands off to a new chat) and `view` true.
+     */
+    export nlohmann::json viewedConversation( const nlohmann::json& conversation );
 }

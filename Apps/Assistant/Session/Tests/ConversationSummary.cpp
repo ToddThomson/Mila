@@ -104,6 +104,32 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( summary[ "wrote" ].empty() );
     }
 
+    // Todd's walk, 2026-12-07: Greetings opened while the frogs session waited on a card showed the frogs session.
+    TEST( ConversationSummaryTest, AChatViewedIsSentAsStoredAndMarkedViewed )
+    {
+        const nlohmann::json greetings = { { "id", "conversation-1" }, { "title", "Greetings" }, { "model", "gemma" },
+            { "project", nullptr }, { "folder", nullptr }, { "ended", "2026-12-07T17:37:03.000Z" },
+            { "messages", nlohmann::json::array( { { { "role", "assistant" }, { "content", "Hello" } } } ) } };
+
+        const nlohmann::json viewed = viewedConversation( greetings );
+
+        EXPECT_EQ( viewed[ "id" ], "conversation-1" );
+        EXPECT_EQ( viewed[ "title" ], "Greetings" );
+        EXPECT_EQ( viewed[ "view" ], true );
+        EXPECT_EQ( viewed[ "ended" ], true );
+        EXPECT_TRUE( viewed[ "project" ].is_null() );
+        EXPECT_TRUE( viewed[ "folder" ].is_null() );
+        EXPECT_EQ( viewed[ "messages" ].size(), 1u );
+
+        const nlohmann::json session = viewedConversation( { { "id", "conversation-2" }, { "project", "project-1" },
+            { "folder", "" } } );
+
+        EXPECT_EQ( session[ "ended" ], false );
+        EXPECT_EQ( session[ "project" ], "project-1" );
+        EXPECT_TRUE( session[ "folder" ].is_null() );
+        EXPECT_TRUE( session[ "messages" ].empty() );
+    }
+
     TEST( ConversationSummaryTest, TheLastReplySaysHowItEnded )
     {
         const nlohmann::json conversation = { { "id", "conversation-1" }, { "messages", nlohmann::json::array( {

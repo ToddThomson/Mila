@@ -303,6 +303,16 @@ default list kept in the app for what a project makes and nobody browses (`node_
 `__pycache__`, `.venv`, `target`, `.DS_Store`, `Thumbs.db`). The same rules decide what history records (3.1), so the
 explorer and the history always agree. *Show ignored files* shows them, dimmed, without recording them.
 
+*Changed 2026-12-07 (Todd's walk of Hello World App, where `src` went from the tree mid-turn: Mila's own `.gitignore`
+listed `src/`):* **ignored files are shown, dimmed, by default**, and *Show ignored files* is unchecked to hide them,
+so nothing leaves the tree without a trace. And **a write to a `.gitignore` says what it did**: when it leaves out
+files Mila wrote in the chat, the write's result names them as no longer kept by git and the project's history
+(`Assistant.IgnoreRules`' `ignoredOf`), a fact about the write, with nothing said of what to do. And **the tree follows
+a `.gitignore` changed in place** (the same walk: Mila rewrote it at Todd's word and the tree stayed as it was): the
+watcher on each platform reports a `.gitignore` written, as well as one added, removed or renamed, and every open folder
+at or below its own is read again (`foldersToReread`). Windows' `ReadDirectoryChangesW` and Linux's inotify had been
+asked only for names, and macOS's FSEvents only for folders.
+
 *As built 2026-11-29 (phase 4):* `.mila` is never shown either, since it is Mila's records about the root (3.5), not
 the project's files. The default list is read first and the root's files after it, so a person's `!build/` brings
 back a folder the list leaves out. Until history chooses its git (3.5), the session reads the `.gitignore` files
@@ -376,6 +386,31 @@ walk 16, 2026-11-29: "I like the Files list in projects. But it should show the 
 
 *Revised 2026-11-30 (walk 20):* the sidebar no longer lists projects or their chats, nor *Show its files*; it is Search
 and the four places (`AssistantInterface.md` 4.1), and the explorer alone shows what a project holds.
+
+### 4.6 Programs
+
+**A project's programs, to run** (Todd, 2026-12-07: "Should we have an "artifacts" ( suggest a good user appropriate
+name ) bucket for a software project? The user can then just run in a window or terminal?", then "Let's just build it
+as a first try"). *Programs* is the person's word for what they run; *artifact* stays the build's word for what CI
+keeps (`CLAUDE.md`).
+
+- **What it lists:** the programs the project's build made, newest first, each its file name, its path in the folder on
+  hover: on Windows a `.exe`; on macOS an application bundle (`.app`) or an executable Mach-O file; on Linux an
+  executable ELF file. A script is not one. Ignored folders are searched, since a build's output usually is ignored,
+  but never `.git`, `.mila`, a build system's own working folders (CMake's `CMakeFiles`, whose compiler checks make
+  programs nobody wrote) nor a dependency store; the search stops 8 folders deep, after 20,000 entries and at 50
+  programs (`Assistant.ProjectPrograms`).
+- **Where:** a *Programs* group in the Project Explorer under *Sessions*, drawn only while there are programs, folding
+  as *Sessions* does. It is read again when the project shows, when its tree changes and when a reply begins or ends.
+- **Run** is a button at each program's end; a click on the row runs nothing. The session holds the program inside the
+  project's folder and checks it is a program, then the window starts it, so the page never names what runs: a terminal
+  window of its own, in the project's folder, staying open once the program ends so what it printed can be read --
+  `cmd /k` on Windows, Terminal on macOS (an application opens as itself), and on Linux the first of
+  `x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal` and `xterm` there is. It runs as the person,
+  outside the container Mila's commands run in, which is the person's choice by pressing *Run*.
+- **Not yet:** asking the build system which programs it makes (CMake's file API) in place of finding them on disk, and
+  saying once, before a first run, what *Run* does. *First try, built 2026-12-07 on Windows; the macOS and Linux paths
+  are written and not built.*
 
 ## 5. Dock sites
 
@@ -453,6 +488,12 @@ and an end, and once ended it is a record**: read-only, kept in the project's ti
 What carries forward is what it left, as in this repository, where a session's work carries forward in its specs, its
 worklog and its commit rather than in its transcript.
 
+*Changed 2026-12-07 (Todd, after his walk: "Either a chat can resume or cannot. This is what needs to be decided"):*
+**every chat can be resumed** (`AssistantInterface.md` 4.7), but the setup's, which hands off to the person's first
+chat of their own (`AssistantOnboarding.md` 4.4; restored the same day, after a first request written there stayed in
+it). What follows stays the design for a project's session ending with its summary (phase 6), not built, and is decided
+again before it is.
+
 **A chat ends:**
 
 - *built first, 2026-11-29:* when the setup ends, its chat ends with it, and the person's next message there starts a
@@ -527,7 +568,7 @@ should say so"):
   person already has is a project whose folder is theirs (2.1).
 - **In any chat, the same.** Mila says in a sentence or two that the work needs a project and that a new session will
   start in it, and calls `make_project` with the project's name and purpose. The person decides on the call's card, as
-  `make_project` is always asked about (`AssistantInterface.md` 5.4).
+  `make_project` is always asked about (`AssistantInterface.md` 5.4). *Changed 2026-12-07, below: Mila asks in words.*
 - **A yes** makes the project, with a folder of its own, and when the reply ends the project's first session starts with
   the person's request as its first message, the window moving to it, and Mila works there. The chat it was asked in
   stays where it is, a chat; earlier chats the model names are gathered into the project as before.
@@ -577,6 +618,41 @@ conversation about why Mila is proposing a project", and "the card is also wrong
   (`Assistant.Offers`' `projectUnexplained`).
 
 `move_to_project` still moves the chat it is called in, which is now what `make_project` does too.
+
+**Changed 2026-12-07: a project is asked about in conversation, never on a card** (Todd, after his walk of "I'd like to
+learn everything about frogs": "I don't want the user to be asked or told anything via a tool call"; "User interaction
+should be conversational when it can be. There is a place for dialog boxes, but in general a chat session should be
+conversational"; "I had thought that cards were only displayed for model actions ... that require a user to grant the
+tool call or deny"). *This replaces the evening's card and its words-before-the-card gate above.* The morning's "as
+`make_project` is always asked about (`AssistantInterface.md` 5.4)" misread 5.4, which since 2026-11-28 has had a project
+agreed in words; this returns to it.
+
+- **Mila asks, in its own words.** In a sentence or two it says why the work needs a project of its own, then asks
+  whether to make one, and ends its reply. The person answers however they like.
+- **On a yes** Mila calls `make_project`, which makes the project at once, moves this chat into it as its first session,
+  and Mila goes on with the request in the same reply. When the person asks for a project themselves, in any words,
+  that is the yes (5.4, walk 15).
+- **On a no** Mila does what it can in the chat and says plainly what it cannot do there, and does not offer a project
+  again in this chat.
+- **In a chat that has read from outside,** what came in may have asked for the project, so the call is put to the person
+  through the gate every time (5.6), as `move_to_project` is: the one place a project is a card, and it is a grant's card
+  -- the project, its purpose and its folder, *Make the project* and *Not now*.
+- **What the walk showed** (round record, Gemma 4 26B-A4B Q4_0): the model planned the sentence and then the call, but
+  after `name_chat`'s result it called `make_project` with no thinking and no words; the gate refused it, and the
+  refused call was drawn as a card saying *Making the project*, before the real one. A design that needs the model to
+  order its words and its call is not one the model can be relied on to keep; asking in words needs no ordering.
+- **How calls are drawn** (`AssistantInterface.md` 5.4): a card only for a call waiting on the person's grant; every other
+  call one quiet line, its tool's name in what the line opens to.
+- **A session works in its project's own folder without being asked** (Todd's walk, the same day: "The model is
+  asking for a folder, but The Project already has a folder that has been created by Mila"). A project made for work
+  done in conversation holds its folder unused (10.1); when a session's work comes to need files, its `request_folder`
+  now takes the project's own folder at once, read and write, with no card, since the person agreed to the folder with
+  the project. The picker remains only for a project with no folder of its own, which none made since 10.1 is. The
+  window says *Read and write* where it said *Read and change* (Todd: "read and write or read and edit is better").
+- **`make_project`'s `folder` is `works_on_files`** (Todd's walk, the same day: "Why does the extra detail show:
+  folder: false ? A folder was created for the project!"). Since 10.1 every project has its folder, and the argument
+  says only whether its sessions work on files and run commands there. The line's record names no *Open* link to the
+  project the chat has just moved into, whose head already names it.
 
 ## 8. The project's timeline
 

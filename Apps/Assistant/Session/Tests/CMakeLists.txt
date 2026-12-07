@@ -46,6 +46,7 @@ add_executable( AssistantSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/Understanding.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/IgnoreRules.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/ProjectTree.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/ProjectPrograms.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/ProjectExplorer.cpp"
 )
 
@@ -86,6 +87,7 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_KEY_STORE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.IgnoreRules.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.ProjectTree.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.ProjectPrograms.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.ProjectExplorer.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_FOLDER_WATCHER}"
 )

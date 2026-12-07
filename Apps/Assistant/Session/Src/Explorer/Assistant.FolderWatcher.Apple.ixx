@@ -3,8 +3,8 @@
  * @brief Assistant.FolderWatcher on macOS: FSEvents on the root, delivered on a queue of its own
  *        (AssistantProjects.md 4.4).
  *
- * One of three candidate files for Assistant.FolderWatcher, one per platform. FSEvents says which folders changed,
- * coalescing what arrives within its latency, so the folders are said as it gives them.
+ * One of three candidate files for Assistant.FolderWatcher, one per platform. FSEvents says which entries changed,
+ * coalescing what arrives within its latency, so the folders that list them are said as it gives them.
  */
 
 module;
@@ -15,12 +15,14 @@ module;
 export module Assistant.FolderWatcher;
 
 import std;
+import Assistant.IgnoreRules;
 
 namespace Mila::Assistant
 {
     /**
-     * @brief Watches a root while the Project Explorer shows it, and says which of its open folders changed. A history
-     *        FSEvents could not keep, or a change to the root itself, says every open folder.
+     * @brief Watches a root while the Project Explorer shows it, and says which of its open folders changed: an entry
+     *        added, removed or renamed in one, and, for a `.gitignore` changed in any way, every open folder below it. A
+     *        history FSEvents could not keep, or a change to the root itself, says every open folder.
      *
      * The callback runs on the watcher's own queue, and must not wait on anything that destroys the watcher.
      */
@@ -53,8 +55,9 @@ namespace Mila::Assistant
             CFArrayRef paths = ::CFArrayCreate( nullptr, values, 1, &kCFTypeArrayCallBacks );
             FSEventStreamContext context{ 0, this, nullptr, nullptr, nullptr };
 
+            // Item events, each naming its entry, so a .gitignore rewritten in place is told from any other write.
             stream_ = ::FSEventStreamCreate( nullptr, &FolderWatcher::onEvents, &context, paths, kFSEventStreamEventIdSinceNow, 0.15,
-                kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagNoDefer );
+                kFSEventStreamCreateFlagWatchRoot | kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagFileEvents );
             ::CFRelease( paths );
             ::CFRelease( path );
 
@@ -131,22 +134,18 @@ namespace Mila::Assistant
                         path.pop_back();
                     }
 
-                    std::string folder;
-
-                    if ( path == root_ )
-                    {
-                        folder = std::string();
-                    }
-                    else if ( path.starts_with( root_ + "/" ) )
-                    {
-                        folder = path.substr( root_.size() + 1 );
-                    }
-                    else
+                    // An entry of the root, relative to it; the root itself is said by its own flag above.
+                    if ( !path.starts_with( root_ + "/" ) )
                     {
                         continue;
                     }
 
-                    if ( open_.contains( folder ) )
+                    const std::string entry = path.substr( root_.size() + 1 );
+                    const bool named = ( flags[ index ] & ( kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemRemoved
+                        | kFSEventStreamEventFlagItemRenamed ) ) != 0;
+
+                    // What it asks to be read again (Assistant.IgnoreRules' foldersToReread).
+                    for ( std::string& folder : foldersToReread( entry, named, open_ ) )
                     {
                         changed.insert( std::move( folder ) );
                     }

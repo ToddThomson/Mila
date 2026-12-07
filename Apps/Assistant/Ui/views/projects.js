@@ -181,7 +181,7 @@ export function rootRow( project, root )
     const main = element( 'div', 'reach-main' );
     const access = element( 'select', 'folder-access' );
 
-    for ( const [ value, label ] of [ [ 'read', 'Read' ], [ 'read_write', 'Read and change' ] ] )
+    for ( const [ value, label ] of [ [ 'read', 'Read' ], [ 'read_write', 'Read and write' ] ] )
     {
         const option = element( 'option', null, label );
         option.value = value;

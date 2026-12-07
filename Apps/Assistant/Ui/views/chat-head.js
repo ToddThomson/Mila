@@ -2,7 +2,7 @@
 // conversation.
 
 import { element, button, clear } from '../dom.js';
-import { currentChat, projectOfChat, openChatProject } from '../state.js';
+import { currentChat, projectOfChat, openChatProject, shownSession } from '../state.js';
 import { whenLabel, folderName, unnamedTitle, titleHint } from '../format.js';
 
 export function createChatHeadView( root, actions )
@@ -76,11 +76,12 @@ export function createChatHeadView( root, actions )
         const title = unnamed ? unnamedTitle( project !== null ) : chat.title;
         const hint = unnamed ? titleHint( state.transcript ) : '';
         const parts = [];
-        const folder = state.session === null ? null : state.session.folder;
+        const session = shownSession( state );
+        const folder = session === null ? null : session.folder;
 
         // A folder is read until the person allows a change in it.
         if ( folder )
-            parts.push( ( state.session.folder_access === 'read_write' ? 'Working in ' : 'Reading ' ) + folderName( folder ) );
+            parts.push( ( session.folder_access === 'read_write' ? 'Working in ' : 'Reading ' ) + folderName( folder ) );
 
         if ( chat !== null )
             parts.push( whenLabel( chat.updated, now ) );

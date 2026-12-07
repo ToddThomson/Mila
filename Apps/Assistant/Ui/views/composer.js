@@ -80,7 +80,8 @@ export function createComposerView( root, dropZone, actions )
 
         const state = actions.getState();
 
-        if ( isBusy( state ) )
+        // In a chat viewed while the active one's reply runs, Send waits for that reply; nothing there is stopped (4.7).
+        if ( isBusy( state ) && state.viewing === null )
         {
             stopTurn();
 
@@ -304,7 +305,9 @@ export function createComposerView( root, dropZone, actions )
 
     function render( state )
     {
-        const busy = isBusy( state );
+        // A reply under way in the active chat is this bar's to stop only in that chat; in one viewed, Send waits (4.7).
+        const elsewhere = isBusy( state ) && state.viewing !== null;
+        const busy = isBusy( state ) && !elsewhere;
         const session = state.session;
         const loaded = session !== null && session.model !== null;
 
@@ -321,9 +324,11 @@ export function createComposerView( root, dropZone, actions )
         // part way through the interview reads the hub for before it loads (Todd's walk, 2026-12-01).
         const waiting = session !== null && ( Boolean( session.loading ) || onboardingRunning( state ) );
 
-        input.placeholder = loaded ? barPrompt( state.place, project === null ? null : project.name, state.askingForProject,
-            chatEnded( state ) ) : waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation';
+        input.placeholder = loaded ? barPrompt( state.place, project === null ? null : project.name, state.askingForProject, chatEnded( state ) )
+            : waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation';
         input.disabled = !loaded;
+        submit.disabled = elsewhere;
+        hint.hidden = elsewhere;
 
         // Drawn only when it changes: a reply renders every frame, and an icon replaced between a press and its release
         // leaves Chromium no element to click, so Stop did nothing while a reply streamed (Todd's walk 10, 2026-11-28).

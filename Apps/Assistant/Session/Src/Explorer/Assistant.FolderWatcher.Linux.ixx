@@ -17,13 +17,15 @@ module;
 export module Assistant.FolderWatcher;
 
 import std;
+import Assistant.IgnoreRules;
 
 namespace Mila::Assistant
 {
     /**
      * @brief Watches a root while the Project Explorer shows it, and says which of its open folders changed: an entry
-     *        added, removed or renamed in one. Changes that arrive together are said once, a short moment after the
-     *        last; a queue that overflowed says every open folder.
+     *        added, removed or renamed in one, and, for a `.gitignore` changed in any way, every open folder below it.
+     *        Changes that arrive together are said once, a short moment after the last; a queue that overflowed says
+     *        every open folder.
      *
      * The callback runs on the watcher's own thread, and must not wait on anything that destroys the watcher.
      */
@@ -96,8 +98,10 @@ namespace Mila::Assistant
                 }
 
                 const std::filesystem::path path = root_ / std::filesystem::path( std::u8string( folder.begin(), folder.end() ) );
+                // A finished write is watched too, for a .gitignore rewritten in place, which changes what the tree leaves out.
                 const int descriptor = ::inotify_add_watch( notify_, path.c_str(),
-                    IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR | IN_DONT_FOLLOW );
+                    IN_CREATE | IN_DELETE | IN_MOVED_FROM | IN_MOVED_TO | IN_CLOSE_WRITE | IN_DELETE_SELF | IN_MOVE_SELF | IN_ONLYDIR
+                        | IN_DONT_FOLLOW );
 
                 if ( descriptor >= 0 )
                 {
@@ -179,7 +183,27 @@ namespace Mila::Assistant
                     }
 
                     // A folder that went is said by the folder above it, which listed it.
-                    pending_.insert( ( event->mask & ( IN_DELETE_SELF | IN_MOVE_SELF ) ) != 0 ? parentOf( found->second ) : found->second );
+                    if ( ( event->mask & ( IN_DELETE_SELF | IN_MOVE_SELF ) ) != 0 || event->len == 0 )
+                    {
+                        pending_.insert( ( event->mask & ( IN_DELETE_SELF | IN_MOVE_SELF ) ) != 0 ? parentOf( found->second ) : found->second );
+
+                        continue;
+                    }
+
+                    // An entry in a watched folder: what it asks to be read again (Assistant.IgnoreRules' foldersToReread).
+                    const std::string name( event->name );
+                    const std::string path = found->second.empty() ? name : found->second + "/" + name;
+                    std::set<std::string> open;
+
+                    for ( const auto& entry : folders_ )
+                    {
+                        open.insert( entry.second );
+                    }
+
+                    for ( std::string& folder : foldersToReread( path, ( event->mask & IN_CLOSE_WRITE ) == 0, open ) )
+                    {
+                        pending_.insert( std::move( folder ) );
+                    }
                 }
             }
         }

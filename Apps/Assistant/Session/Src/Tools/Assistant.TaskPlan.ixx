@@ -1,6 +1,6 @@
 /**
  * @file Assistant.TaskPlan.ixx
- * @brief Get Things Done's plan: the steps the model proposed and the person approved, each pending, in progress,
+ * @brief Get Things Done's plan: the steps the model proposed and the person agreed to, each pending, in progress,
  *        done or skipped (MilaAssistant.md 3.1).
  */
 
@@ -14,9 +14,9 @@ namespace Mila::Assistant
     /**
      * @brief The plan of one conversation, kept by the two tools that change it.
      *
-     * `propose_plan` replaces the plan, and the session asks the person first, so no plan is worked through that the
-     * person did not see. `update_step` marks a step, one call a step, and runs without asking, since it changes
-     * nothing outside Mila.
+     * `propose_plan` replaces the plan, its steps pending, and the model asks the person in words whether to start, so
+     * no plan is worked through that the person did not agree to. Both run without asking, since they change nothing
+     * outside Mila; `update_step` marks a step, one call a step, and marking step 1 in progress starts the plan.
      * A failure throws, and the model reads its message.
      */
     export class TaskPlan
@@ -50,17 +50,10 @@ namespace Mila::Assistant
 
             steps_ = std::move( steps );
 
-            // Approved is started: the person sees step 1 under way at once, and the model marks only what it finishes.
-            steps_.front().status = "in_progress";
-
-            // Said plainly, as Gemma 4 26B-A4B took the approval for a request to wait for one and ended the turn
-            // (Todd's walk, 2026-11-26). A step only the person can finish waits for them: told only to go on, the same
-            // model marked a design discussion's last three steps done in one reply with no word from Todd (2026-12-01).
-            return std::format( "The user approved the plan of {} steps, and step 1 is in progress. Start it now, in this "
-                "reply, without waiting for another message; work through the steps in order, and mark each done with "
-                "update_step as you finish it, which starts the next. When a step needs the user's answer or decision, "
-                "ask for it and end your reply; mark that step done only once they have answered, never for them.",
-                steps_.size() );
+            // Agreed in words, not on a card (AssistantInterface.md 7, Todd, 2026-12-07: "Why does a plan even a grant?"):
+            // every step waits until the person says to start.
+            return std::format( "The plan of {} steps is shown to the user, each step pending. Now ask them in one short "
+                "sentence whether to start, and end your reply there.", steps_.size() );
         }
 
         /**

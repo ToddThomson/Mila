@@ -10,6 +10,7 @@ import std;
 import nlohmann.json;
 import Assistant.Creations;
 import Assistant.FolderWatcher;
+import Assistant.ProjectPrograms;
 import Assistant.ProjectTree;
 
 namespace Mila::Assistant
@@ -83,7 +84,8 @@ namespace Mila::Assistant
             return true;
         }
 
-        if ( type != "project.tree" && type != "project.file_action" && type != "project.file_open" && type != "project.reveal" )
+        if ( type != "project.tree" && type != "project.file_action" && type != "project.file_open" && type != "project.reveal"
+            && type != "project.programs" && type != "project.run_program" )
         {
             return false;
         }
@@ -111,6 +113,14 @@ namespace Mila::Assistant
         else if ( type == "project.file_open" )
         {
             open( *root, request );
+        }
+        else if ( type == "project.programs" )
+        {
+            programs( *root );
+        }
+        else if ( type == "project.run_program" )
+        {
+            run( *root, request );
         }
         else
         {
@@ -344,5 +354,28 @@ namespace Mila::Assistant
         {
             send_( "path.reveal", { { "location", utf8Of( *named ) } } );
         }
+    }
+
+    void ProjectExplorer::programs( const Root& root )
+    {
+        nlohmann::ordered_json fields = root.names;
+        fields[ "programs" ] = nlohmann::ordered_json::parse( findPrograms( root.path ).dump() );
+
+        send_( "project.programs_listed", std::move( fields ) );
+    }
+
+    void ProjectExplorer::run( const Root& root, const nlohmann::json& request )
+    {
+        // Held inside the root and a program, whatever the page says: the window runs only what the session names.
+        const std::optional<std::filesystem::path> named = pathInRoot( root.path, text( request, "path" ) );
+
+        if ( !named.has_value() || !isProgram( *named ) )
+        {
+            send_( "error", { { "text", "That program is no longer there." }, { "during", nullptr } } );
+
+            return;
+        }
+
+        send_( "program.run", { { "location", utf8Of( *named ) }, { "folder", utf8Of( root.path ) } } );
     }
 }

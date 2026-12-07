@@ -13,11 +13,14 @@
 #include <format>
 #include <fstream>
 #include <mutex>
+#include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 import nlohmann.json;
 import Assistant.IgnoreRules;
+import Assistant.ProjectPrograms;
 import Assistant.ProjectTree;
 import Assistant.ProjectExplorer;
 
@@ -168,6 +171,23 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( rules.ignores( "notes.txt", false ) );
         EXPECT_FALSE( rules.ignores( "docs/notes.txt", false ) );
         EXPECT_TRUE( rules.ignores( "docs/other.txt", false ) );
+    }
+
+    // Todd's walk, 2026-12-07: Mila's .gitignore for Hello World App listed src/, its own source, and nothing said so.
+    TEST_F( ProjectExplorerTest, TheFilesAWriteLeftIgnoredAreNamedOnceEach )
+    {
+        write( "src/main.cpp" );
+        write( "CMakeLists.txt" );
+        write( "build/hello.exe" );
+        write( ".gitignore", "build/\nsrc/\n*.obj\n" );
+
+        const std::vector<std::string> written{ "src/main.cpp", "CMakeLists.txt", ".\\src\\main.cpp", "./CMakeLists.txt", ".gitignore",
+            "build/hello.exe" };
+
+        EXPECT_EQ( ignoredOf( root_, written ), ( std::vector<std::string>{ "src/main.cpp", "build/hello.exe" } ) );
+
+        write( ".gitignore", "build/\n*.obj\n" );
+        EXPECT_EQ( ignoredOf( root_, written ), ( std::vector<std::string>{ "build/hello.exe" } ) );
     }
 
     TEST_F( ProjectExplorerTest, PathsStayInsideTheRoot )
@@ -339,5 +359,125 @@ namespace Mila::Tests::Apps::Assistant
         forget();
         write( "src/later.cpp" );
         EXPECT_FALSE( awaitEvent( "project.tree_changed" ) );
+    }
+
+    // Todd's walk, 2026-12-07: Mila rewrote a .gitignore that had left out src/, and the tree stayed as it was.
+    TEST_F( ProjectExplorerTest, AGitignoreRewrittenInPlaceReadsAgainEveryOpenFolderBelowIt )
+    {
+        write( "src/main.cpp" );
+        write( ".gitignore", "build/\nsrc/\n" );
+
+        ProjectExplorer& shown = explorer();
+
+        shown.handle( { { "type", "project.watch" }, { "project", "p" }, { "folders", { "", "src" } } } );
+
+        // Let the watch settle, so only the rewrite below is said.
+        std::this_thread::sleep_for( std::chrono::milliseconds( 300 ) );
+        forget();
+
+        {
+            std::ofstream rewritten( root_ / ".gitignore", std::ios::binary | std::ios::in | std::ios::out );
+            rewritten << "build/\n#src/\n";
+        }
+
+        ASSERT_TRUE( awaitEvent( "project.tree_changed" ) );
+
+        const nlohmann::json paths = last( "project.tree_changed" )[ "paths" ];
+
+        EXPECT_NE( std::ranges::find( paths, nlohmann::json( "" ) ), paths.end() ) << paths.dump();
+        EXPECT_NE( std::ranges::find( paths, nlohmann::json( "src" ) ), paths.end() ) << paths.dump();
+    }
+
+    namespace
+    {
+        /// A program as this computer runs one, named @p stem: a .exe on Windows, an executable ELF or Mach-O file elsewhere.
+        std::string programName( std::string_view stem )
+        {
+#if defined( _WIN32 )
+            return std::string( stem ) + ".exe";
+#else
+            return std::string( stem );
+#endif
+        }
+
+        void makeProgram( const std::filesystem::path& file )
+        {
+            std::filesystem::create_directories( file.parent_path() );
+
+            {
+                std::ofstream out( file, std::ios::binary );
+#if defined( __APPLE__ )
+                out << "\xcf\xfa\xed\xfe" << std::string( 60, '\0' );
+#else
+                out << "\x7f" "ELF" << std::string( 60, '\0' );
+#endif
+            }
+
+#if !defined( _WIN32 )
+            std::filesystem::permissions( file, std::filesystem::perms::owner_all, std::filesystem::perm_options::add );
+#endif
+        }
+    }
+
+    // Todd, 2026-12-07: a project's programs listed for the person to run ("Let's just build it as a first try").
+    TEST_F( ProjectExplorerTest, TheProgramsABuildMadeAreListedAndTheCompilersChecksAreNot )
+    {
+        makeProgram( root_ / "build" / programName( "hello" ) );
+        makeProgram( root_ / "build" / "CMakeFiles" / "4.4.4" / "CompilerIdCXX" / programName( "CMakeCXXCompilerId" ) );
+        makeProgram( root_ / ".git" / programName( "hook" ) );
+        write( "src/main.cpp", "int main() {}" );
+        write( "run.sh", "#!/bin/sh\necho hi\n" );
+
+        const nlohmann::json programs = findPrograms( root_ );
+
+        ASSERT_EQ( programs.size(), 1u ) << programs.dump();
+        EXPECT_EQ( programs[ 0 ][ "path" ], "build/" + programName( "hello" ) );
+        EXPECT_EQ( programs[ 0 ][ "name" ], programName( "hello" ) );
+        EXPECT_TRUE( programs[ 0 ][ "built" ].get<std::string>().ends_with( "Z" ) );
+
+        EXPECT_TRUE( isProgram( root_ / "build" / programName( "hello" ) ) );
+        EXPECT_FALSE( isProgram( root_ / "src" / "main.cpp" ) );
+        EXPECT_FALSE( isProgram( root_ / "run.sh" ) ) << "a script is not a program the terminal runs as one";
+    }
+
+    TEST_F( ProjectExplorerTest, OnlyAProgramInsideTheRootIsRunAndTheWindowIsGivenItsWholePath )
+    {
+        makeProgram( root_ / "build" / programName( "hello" ) );
+        write( "src/main.cpp" );
+
+        ProjectExplorer& shown = explorer();
+
+        shown.handle( { { "type", "project.programs" }, { "project", "p" } } );
+        ASSERT_TRUE( awaitEvent( "project.programs_listed" ) );
+        EXPECT_EQ( last( "project.programs_listed" )[ "programs" ].size(), 1u );
+
+        shown.handle( { { "type", "project.run_program" }, { "project", "p" }, { "path", "build/" + programName( "hello" ) } } );
+        ASSERT_TRUE( awaitEvent( "program.run" ) );
+
+        const nlohmann::json run = last( "program.run" );
+        const std::u8string location = ( root_ / "build" / programName( "hello" ) ).u8string();
+
+        EXPECT_EQ( run[ "location" ], std::string( location.begin(), location.end() ) );
+
+        for ( const char* refused : { "src/main.cpp", "../outside.exe", "build/missing.exe" } )
+        {
+            forget();
+            shown.handle( { { "type", "project.run_program" }, { "project", "p" }, { "path", refused } } );
+
+            EXPECT_TRUE( last( "program.run" ).is_null() ) << refused;
+            EXPECT_FALSE( last( "error" ).is_null() ) << refused;
+        }
+    }
+
+    TEST( IgnorePatternsTest, AChangeReadsAgainTheFolderThatListsItAndAGitignoreEveryOpenFolderBelowIt )
+    {
+        const std::set<std::string> open{ "", "src", "src/detail", "docs" };
+
+        EXPECT_EQ( foldersToReread( "src/main.cpp", true, open ), ( std::vector<std::string>{ "src" } ) );
+        EXPECT_TRUE( foldersToReread( "src/main.cpp", false, open ).empty() ) << "a write changes no name";
+        EXPECT_TRUE( foldersToReread( "build/out.o", true, open ).empty() ) << "a folder not open is not read";
+        EXPECT_EQ( foldersToReread( ".gitignore", false, open ), ( std::vector<std::string>{ "", "docs", "src", "src/detail" } ) );
+        EXPECT_EQ( foldersToReread( "src/.gitignore", true, open ), ( std::vector<std::string>{ "src", "src/detail" } ) );
+        EXPECT_EQ( foldersToReread( "src/.GitIgnore", false, open ), ( std::vector<std::string>{ "src", "src/detail" } ) );
     }
 }
