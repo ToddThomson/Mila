@@ -559,6 +559,10 @@ namespace Mila::Assistant
             {
                 // A program, asked about or started in a window of its own, never waits on a reply either.
             }
+            else if ( git_status_.handle( request ) )
+            {
+                // Queued for the reader's own thread: git's time is spent on neither this thread nor a reply.
+            }
             else if ( type == "conversation.view" || ( type == "conversation.open" && busy_.load() ) )
             {
                 // Opening a chat only shows it, at once, even while a reply is under way or waits on a card; the session
@@ -4680,6 +4684,7 @@ namespace Mila::Assistant
         }
 
         program_runner_.setRoots( roots );
+        git_status_.setRoots( roots );
         explorer_.setRoots( std::move( roots ) );
         send( "projects.list", { { "items", std::move( items ) } } );
     }

@@ -63,7 +63,10 @@ export function createInitialState()
         tree: null,
         // The programs a project's build made, as the session listed them for the explorer's *Programs*
         // (AssistantProjects.md 4.6): `{key, items}`, `items` each `{path, name, built}`.
-        programs: null
+        programs: null,
+        // The person's own git status of the root shown, for the explorer's status column (AssistantProjects.md 4.1):
+        // `{key, repository, files}`, `files` each relative path in lower case to `modified` or `new`.
+        gitStatus: null
     };
 }
 
@@ -132,6 +135,9 @@ export function reduce( state, message )
 
         case 'project.tree_changed':
             return reduceTreeChanged( state, message );
+
+        case 'project.git_status_listed':
+            return reduceGitStatusListed( state, message );
 
         case 'project.programs_listed':
             return treeKey( message ) === null ? state : { ...state, programs: { key: treeKey( message ),
@@ -2164,6 +2170,46 @@ export function isRisen( state )
 export function treeKey( message )
 {
     return typeof message.project === 'string' && message.project.length > 0 ? 'project:' + message.project : null;
+}
+
+/**
+ * The person's git status of a root as the session read it. A root that is not their repository, or whose status could
+ * not be read, holds no marks; only the root shown is held.
+ */
+function reduceGitStatusListed( state, message )
+{
+    const key = treeKey( message );
+
+    if ( key === null )
+        return state;
+
+    const files = {};
+    const repository = message.repository === true;
+
+    if ( repository && message.files !== null && typeof message.files === 'object' )
+    {
+        for ( const [ path, status ] of Object.entries( message.files ) )
+        {
+            if ( status === 'modified' || status === 'new' )
+                files[ path.toLowerCase() ] = status;
+        }
+    }
+
+    return { ...state, gitStatus: { key, repository, files } };
+}
+
+/**
+ * The person's git status of @p path under the root shown as @p key: `modified`, `new`, or null for a file unchanged,
+ * a root that is not their repository, or a status not yet read (AssistantProjects.md 4.1).
+ */
+export function gitStatusOf( state, key, path )
+{
+    const held = state.gitStatus;
+
+    if ( held === null || held.key !== key || !held.repository )
+        return null;
+
+    return Object.hasOwn( held.files, path.toLowerCase() ) ? held.files[ path.toLowerCase() ] : null;
 }
 
 /** A tree held for @p key, or a fresh one when what the page held was another root's. */

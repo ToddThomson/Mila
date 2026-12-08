@@ -312,7 +312,24 @@ The root's tree: folders first, then files, each by name with an icon by kind, f
   status runs the program the repository's own `core.fsmonitor` names (git-config's documentation: "most Git
   commands" run it, `git status` among them), and a contained command can write that configuration, so run as the
   person it would let a command leave its container.
-  *Proposed, Claude, 2026-12-08, after Todd asked whether a dependency is needed at all; not built.* ~~A file
+  *Proposed, Claude, 2026-12-08, after Todd asked whether a dependency is needed at all; built the same day
+  (`Assistant.GitStatus`) and seen on Windows; macOS's not yet built or run there.* The run is a command's: the root to read only whatever the project
+  holds, the program folders, a home in Mila's programs folder and no network, through the container `ProgramRunner`
+  uses (`Assistant.ProgramRunSetup`). Its command line is `git --no-optional-locks -c core.fsmonitor=false -c
+  safe.directory=<root> status --porcelain=v2 -z --untracked-files=all`: no optional locks, so the index is never
+  written back; the monitor off as well as contained; and the root named safe, since the container's user need not own
+  the folder (git-config's documentation: `safe.directory` is honoured on the command line, a protected scope). The
+  marks are Visual Studio's, which the person reads in its Solution Explorer every day (Todd, 2026-12-08: "I prefer the
+  standard marks VS uses"): a red tick for *changed* and a green plus for *new*, each saying which on hover. They are
+  the one place the window's two colours are left (`AssistantInterface.md` 4.7), since their colour is their meaning.
+  Visual Studio's blue lock for a file unchanged is not drawn; whether it should be is open. A rename's new
+  name and a file added to the index are *new*; a merge conflict is *changed*; a deleted file has no row to mark; a
+  folder is unmarked but a submodule's, which git reports as the folder. The page asks at the moments it asks for the
+  programs -- the root shown, its tree changed, a reply ended -- and the session reads on a thread of its own, a
+  project asked again while it waits being read once. A root whose status cannot be read shows no marks and says
+  nothing; the tree is right without them. **Linux has no marks yet:** it has no container until
+  `../ContainedPrograms.md` phase 4, and the status is never read uncontained, so this part of the feature waits on that
+  phase there. ~~A file
   changed since the latest version is marked *changed*.~~ ~~A file Mila wrote carries Mila's mark.~~ *Removed
   2026-12-08* (Todd: "No one cares about that level of detail"); what Mila wrote is in its session.
 - **Its head:** the root's name, a menu (*Show ignored files*, *Open in Explorer* / *Finder* / *Files*, *History*),
@@ -922,6 +939,7 @@ Messages, added to `AssistantInterface.md` 10 when built:
 | `project.file_action` | `project`, `action` (`new_folder`, `rename`; `move`, `delete` with phase 2), `path`, `name` | The person's change in the explorer, answered by `project.file_done` (`problem` or null) |
 | `project.file_open` | `project`, `path` | A file for the drawer: `creation.loaded` with a `creation` of kind `root_file` |
 | `project.reveal` | `project`, `path` | The session names the place, as `path.reveal`, which the window shows in the file manager and never passes on |
+| `project.git_status` | `project` | The person's own git status of the root (4.1), answered by `project.git_status_listed` (`repository`, `files` of path to `modified` or `new`, `problem` or null) |
 | `history.list` | `project`, `path` or none, `before`, `limit` | Versions, newest first |
 | `history.version` | `project`, `id` | One version's files and changes |
 | `history.restore` | `project`, `id`, `paths` or none | Restores, recording a new version |
@@ -982,7 +1000,8 @@ lands on Windows, macOS and Linux.
 4. **The Project Explorer.** The tree, ignore rules, the session's listing and watching on each platform, the
    person's actions recorded, the sidebar's *Files* group replaced (section 4). Needs D. *Built 2026-11-29 but what
    needs history* (4.3's held list): built and tested on Windows; the Linux watcher and the macOS watcher written and
-   not yet compiled there.
+   not yet compiled there. The person's git status in the tree (4.1) built 2026-12-08 on Windows, macOS's written and
+   not yet built there; Linux's waits on the container (`../ContainedPrograms.md` phase 4).
 5. **The structure together.** The tools of section 6 and a rearrangement as a plan. Needs F.
 6. **A chat's lifetime.** Ending (7.1), `end_chat`, *End chat*, *Continue from this*, the end-of-chat update with
    `record_chat_summary` and the project's summary rewritten from it, `note_understanding` retired, the waiting

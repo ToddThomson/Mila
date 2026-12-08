@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createInitialState, reduce, explorerRoot, pathInRoot, milaFilesInRoot, treeKey, stepStartBlock } from '../state.js';
+import { createInitialState, reduce, explorerRoot, pathInRoot, milaFilesInRoot, treeKey, stepStartBlock, gitStatusOf } from '../state.js';
 import { nameProblem } from '../views/explorer.js';
 import { sessionDetails } from '../format.js';
 import { createMockSession } from '../mock/session.js';
@@ -158,6 +158,48 @@ test( 'the mock lists a project\'s folder, makes a folder and renames, and opens
 
     assert.equal( opened.creation.kind, 'root_file' );
     assert.equal( opened.content_kind, 'markdown' );
+} );
+
+// Todd, 2026-12-08: "Only the user's git status, not Mila's History" -- marked only where the root is their repository.
+test( 'the person\'s git status marks a file modified or new, in the root shown alone, whatever the case of its path', () =>
+{
+    const listed = apply( [ { type: 'project.git_status_listed', project: 'p-calc', repository: true, problem: null,
+        files: { 'src/Main.cpp': 'modified', 'notes.md': 'new', 'odd.txt': 'conflicted' } } ] );
+
+    assert.equal( gitStatusOf( listed, 'project:p-calc', 'src/main.cpp' ), 'modified' );
+    assert.equal( gitStatusOf( listed, 'project:p-calc', 'notes.md' ), 'new' );
+    assert.equal( gitStatusOf( listed, 'project:p-calc', 'odd.txt' ), null, 'only modified and new are marks' );
+    assert.equal( gitStatusOf( listed, 'project:p-calc', 'README.md' ), null );
+    assert.equal( gitStatusOf( listed, 'project:p-other', 'notes.md' ), null, 'another root\'s status is not this one\'s' );
+
+    const none = apply( [ { type: 'project.git_status_listed', project: 'p-calc', repository: false, files: { 'notes.md': 'new' }, problem: null } ], listed );
+
+    assert.equal( gitStatusOf( none, 'project:p-calc', 'notes.md' ), null, 'a root that is not their repository shows no marks' );
+    assert.equal( gitStatusOf( createInitialState(), 'project:p-calc', 'notes.md' ), null );
+} );
+
+test( 'the mock answers a project\'s git status, and a file renamed in the explorer is new under its name', () =>
+{
+    const clock = createClock( now );
+    const events = [];
+    const session = createMockSession( { scenario: 17, emit: ( message ) => events.push( message ), schedule: clock.schedule, cancel: clock.cancel, now: clock.now } );
+
+    session.handle( { type: 'ready' } );
+    clock.run();
+
+    const project = events.find( ( event ) => event.type === 'projects.list' ).items.find( ( item ) => item.root !== null && item.root.access === 'read_write' );
+    const last = () => events.filter( ( event ) => event.type === 'project.git_status_listed' ).at( -1 );
+
+    session.handle( { type: 'project.git_status', project: project.id } );
+
+    assert.equal( last().repository, true );
+    assert.equal( last().files[ 'calc.py' ], 'modified' );
+
+    session.handle( { type: 'project.file_action', project: project.id, action: 'rename', path: 'calc.py', name: 'calculator.py' } );
+    session.handle( { type: 'project.git_status', project: project.id } );
+
+    assert.equal( last().files[ 'calculator.py' ], 'new' );
+    assert.equal( last().files[ 'calc.py' ], undefined );
 } );
 
 // Todd, 2026-12-01: "Can we see 'plans', etc" -- a session opens in the explorer to what it did; then the same day: the

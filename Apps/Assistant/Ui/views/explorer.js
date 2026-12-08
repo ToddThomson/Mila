@@ -6,7 +6,7 @@
 // (section 5).
 
 import { element, iconButton, setIcon, clear, stepMark } from '../dom.js';
-import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy } from '../state.js';
+import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy, gitStatusOf } from '../state.js';
 import { openViewMenu } from './view-menu.js';
 import { sessionDetails } from '../format.js';
 
@@ -89,6 +89,7 @@ export function createExplorerView( root, storage, actions )
     // What the programs were last asked for at: the root, the tree's changes and whether a reply was under way, any of
     // which can make or remove one (AssistantProjects.md 4.6).
     let programsAsked = '';
+    let gitAsked = '';
     const projectsClosed = new Set();
 
     // The sessions the person opened to their details, and those whose plan they opened, as root key and session id;
@@ -672,8 +673,19 @@ export function createExplorerView( root, storage, actions )
             setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
         }
 
-        // A file's status sits at its left, before its icon, kept for history's marks (4.1).
+        // A file's status sits at its left, before its icon: the person's own git status, never Mila's history's (4.1).
         const status = element( 'span', 'explorer-status' );
+        const change = shownRoot === null || entry.kind === 'link' ? null : gitStatusOf( state, shownRoot.key, path );
+
+        // Visual Studio's marks, which the person reads every day in its Solution Explorer (Todd, 2026-12-08): a red
+        // tick for a changed file, a green plus for a new one.
+        if ( change !== null )
+        {
+            setIcon( status, change === 'new' ? 'plus' : 'check' );
+            status.dataset.git = change;
+            status.title = change === 'new' ? 'New since the last commit' : 'Changed since the last commit';
+            status.setAttribute( 'aria-label', change === 'new' ? 'New' : 'Changed' );
+        }
 
         setIcon( kind, folder ? ( open ? 'folderOpen' : 'folder' ) : 'document' );
         line.append( arrow, status, kind );
@@ -1120,13 +1132,19 @@ export function createExplorerView( root, storage, actions )
 
         programsAsked = programsWanted;
 
+        // The person's git status changes as the files do, so it is asked at the same moments as the programs (4.1).
+        if ( programsWanted !== '' && programsWanted !== gitAsked )
+            actions.send( { type: 'project.git_status', ...shown.request } );
+
+        gitAsked = programsWanted;
+
         const key = JSON.stringify( [ shown, folded, showing, site, showIgnored, editing === null ? null : [ editing.kind, editing.path ],
             selected, state.creation?.request ?? null,
             state.conversations.map( ( item ) => [ item.id, item.title, item.project, item.wrote?.length ?? 0,
                 ( item.plan ?? [] ).map( ( step ) => step.status ).join() ] ),
             state.projects.map( ( project ) => [ project.id, project.name, project.waiting?.id ?? null ] ), Array.from( sessionsOpen ),
             Array.from( plansOpen ), mainView, chatsClosed.has( shown?.key ), projectsClosed.has( shown?.key ),
-            Array.from( opened.get( shown?.key ) ?? [] ), activeChatId( state ), state.programs, programsClosed.has( shown?.key ) ] );
+            Array.from( opened.get( shown?.key ) ?? [] ), activeChatId( state ), state.programs, programsClosed.has( shown?.key ), state.gitStatus ] );
 
         if ( key === lastKey && state.tree === lastTree )
             return;

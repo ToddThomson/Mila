@@ -9,6 +9,7 @@ export module Assistant.ProgramRunner;
 import std;
 import nlohmann.json;
 import Mila;
+import Assistant.ProgramRunSetup;
 
 namespace Mila::Assistant
 {
@@ -34,12 +35,8 @@ namespace Mila::Assistant
         /// Each project's root by the project's id: its folder, and whether it is held to read and change.
         using Roots = std::map<std::string, std::pair<std::filesystem::path, bool>, std::less<>>;
 
-        /// The container and the program folders a run is given, or why there is none here.
-        struct Setup
-        {
-            std::shared_ptr<const Mila::Agents::ProgramContainer> container;
-            Mila::Agents::ProgramFolders programs;
-        };
+        /// The container and the program folders a run is given.
+        using Setup = ProgramRunSetup;
 
         /// Asked once, when the first program runs.
         using OpenSetup = std::function<std::expected<Setup, std::string>()>;

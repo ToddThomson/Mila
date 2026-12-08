@@ -2109,6 +2109,9 @@ export function createMockSession( options )
             case 'project.programs':
                 return listPrograms( request );
 
+            case 'project.git_status':
+                return listGitStatus( request );
+
             // Nothing changes on a mock's disk but what the explorer changes, which says so; the window shows a file.
             case 'project.watch':
             case 'project.reveal':
@@ -2194,6 +2197,10 @@ export function createMockSession( options )
 
     // Each root's files as the mock holds them: a folder is an object, a file its text.
     const trees = new Map();
+
+    // Each root's git status, as the person's own Git would read it: the sample's root is their repository with one file
+    // changed and one new since the last commit, and a file the explorer renames is new under its name (4.1).
+    const gitChanges = new Map();
     const treeIgnored = new Set( [ 'node_modules', 'out', 'build', '.vs', '__pycache__', '.venv', 'target', '.DS_Store', 'Thumbs.db' ] );
 
     /** A small project's folder, with the files Mila wrote in the fixtures where its chats wrote them. */
@@ -2260,6 +2267,25 @@ export function createMockSession( options )
         }
 
         return at;
+    }
+
+    function changesOf( root )
+    {
+        if ( !gitChanges.has( root.path ) )
+            gitChanges.set( root.path, { 'calc.py': 'modified', 'tests/test_calc.py': 'new' } );
+
+        return gitChanges.get( root.path );
+    }
+
+    /** As the session's Assistant.GitStatus: the root's changed files, read with nothing of the session's own waiting. */
+    function listGitStatus( request )
+    {
+        const root = treeRoot( request );
+
+        if ( root === null )
+            return;
+
+        emit( { type: 'project.git_status_listed', ...root.names, repository: true, files: { ...changesOf( root ) }, problem: null } );
     }
 
     /** As the session's Assistant.ProjectPrograms: each .exe in the root, a build system's own folders not searched. */
@@ -2354,9 +2380,16 @@ export function createMockSession( options )
         else if ( request.action === 'rename' )
         {
             const moved = parent[ own ];
+            const changes = changesOf( root );
 
             delete parent[ own ];
             parent[ name ] = moved;
+
+            if ( typeof moved === 'string' )
+            {
+                delete changes[ path ];
+                changes[ parentPath === '' ? name : parentPath + '/' + name ] = 'new';
+            }
         }
         else
         {
