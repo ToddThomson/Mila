@@ -2109,12 +2109,20 @@ export function createMockSession( options )
             case 'project.programs':
                 return listPrograms( request );
 
-            // Nothing changes on a mock's disk but what the explorer changes, which says so; the window shows a file and
-            // runs a program.
+            // Nothing changes on a mock's disk but what the explorer changes, which says so; the window shows a file.
             case 'project.watch':
             case 'project.reveal':
-            case 'project.run_program':
                 return undefined;
+
+            // A mock's program is never granted before, and runs nowhere once it is.
+            case 'project.run_program':
+                return emit( { type: 'program.grant_asked', project: request.project, path: request.path,
+                    name: String( request.path ).split( '/' ).pop(), identity: 'mock-build-1', built: '2026-12-07T20:00:00Z',
+                    libraries: [], writes_project: true } );
+
+            case 'project.grant_program':
+                return emit( { type: 'program.started', project: request.project, path: request.path,
+                    name: String( request.path ).split( '/' ).pop() } );
 
             case 'conversation.delete':
                 return deleteConversation( request );

@@ -213,8 +213,24 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   (MIT, about 8 MB at v1.1.0) beside `mila-session`. **Moved to v1.1.0 on 2026-11-17:** the eleven functions Mila
   calls and the error detail it mirrors are unchanged from v1.0.1 (the FFI crate's source at both tags compared);
   v1.1.0 adds `mxc_spawn_extended_json`, `mxc_register_runtime_directory` and two state-aware calls, none used.
+  **Moved to v1.2.0 on 2026-12-07** (Todd: "Let's move to this right away"): the interface crate's source at both tags
+  compared (`error_detail.rs`, `lib.rs`, `streaming.rs`), and nothing Mila calls or mirrors changed -- v1.2.0 only
+  adds `MXC_SPAWN_STDIO_MERGED_PIPES`, `mxc_prepare_policy_json` (experimental) and `mxc_sandbox_try_wait_with_error`
+  and `mxc_sandbox_wait_with_error`, while `try_wait` and `wait` return the same values as before. Both telemetry
+  documents are unchanged. For Mila the release also deprecates Seatbelt's `guiAccess` for lists of specific grants
+  (which R2's window programs on the Mac meet, `Apps/AssistantProjects.md` 4.6.1), hardens bubblewrap (every
+  capability dropped, no user namespaces, no host environment) for Linux's container, and refuses a ProcessContainer
+  path that is not fully qualified.
 - **The version is pinned.** MXC publishes no C header (microsoft/mxc#1449), so Mila mirrors the `repr(C)` layouts of
   one version, checks `mxc_version()` on load, and refuses any other.
+- **One request contract on every platform, the latest: `1.1.0-alpha`** (Todd, 2026-12-07: "MXC is a parity item -
+  everything should be on the latest 1.1"). Until then every request said `1.0.0`, MXC's one stable contract; the Mac's
+  refusal record exists only in `1.1.0-alpha` (`Notebooks/MxcConformance.md` 7.6), which is how the gap showed. It is
+  MXC's development contract, closed but not frozen: neither v1.1.0 nor v1.2.0 (2026-12-05) makes 1.1 stable, so a
+  move to a new MXC version checks Mila's requests against its contract again, as the pinned version already makes a
+  deliberate step. Measured under it on both platforms before the change: Mila's request with and without the network
+  (Windows' deny list, the Mac's proxy), and the record; the four Required events are the same for every contract, and
+  `MXC.VerboseDenials` is suppressed under it as under `1.0.0` (`docs/development/architecture/telemetry.md`).
 - **Availability is asked, not assumed:** `mxc_platform_support_json` at load; on a Windows build older than
   26300.9550 the container is absent and so is the tool.
 - **Telemetry stays off.** Microsoft's builds of MXC can send diagnostic events; one is sent only when the run's

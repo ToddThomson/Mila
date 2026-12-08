@@ -555,6 +555,10 @@ namespace Mila::Assistant
             {
                 // The explorer's requests read and change the disk alone, so they are answered here, while a reply runs.
             }
+            else if ( program_runner_.handle( request ) )
+            {
+                // A program, asked about or started in a window of its own, never waits on a reply either.
+            }
             else if ( type == "conversation.view" || ( type == "conversation.open" && busy_.load() ) )
             {
                 // Opening a chat only shows it, at once, even while a reply is under way or waits on a card; the session
@@ -4182,6 +4186,18 @@ namespace Mila::Assistant
         }
     }
 
+    std::expected<ProgramRunner::Setup, std::string> SessionProcess::openProgramSetup() const
+    {
+        auto opened = Mila::Agents::MxcProgramContainer::open( prompts_.parent_path() / ProgramSetup::kMxcLibrary );
+
+        if ( !opened )
+        {
+            return std::unexpected( opened.error() );
+        }
+
+        return ProgramRunner::Setup{ std::move( *opened ), ProgramSetup::find() };
+    }
+
     void SessionProcess::useCommands()
     {
         auto opened = Mila::Agents::MxcProgramContainer::open( prompts_.parent_path() / ProgramSetup::kMxcLibrary );
@@ -4663,6 +4679,7 @@ namespace Mila::Assistant
             }
         }
 
+        program_runner_.setRoots( roots );
         explorer_.setRoots( std::move( roots ) );
         send( "projects.list", { { "items", std::move( items ) } } );
     }

@@ -25,7 +25,7 @@
 
 namespace
 {
-    // Layouts mirror src/ffi/mxc_ffi/src/error_detail.rs and streaming.rs at microsoft/mxc v1.1.0 (#[repr(C)]), as
+    // Layouts mirror src/ffi/mxc_ffi/src/error_detail.rs and streaming.rs at microsoft/mxc v1.2.0 (#[repr(C)]), as
     // MxcProgramContainer.Windows.ixx mirrors them; MXC publishes no C header (microsoft/mxc#1449).
     struct ErrorDetail
     {

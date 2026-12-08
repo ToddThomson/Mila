@@ -30,7 +30,7 @@ namespace Mila::Agents
     namespace
     {
         // The only version whose layouts mila-program-host mirrors.
-        constexpr std::string_view kVersion = "1.1.0";
+        constexpr std::string_view kVersion = "1.2.0";
 
         constexpr std::string_view kHostName = "mila-program-host";
 
@@ -391,8 +391,8 @@ namespace Mila::Agents
             std::filesystem::path path_;
         };
 
-        /// The MXC 1.0.0 request for one run (ContainedPrograms.md 11.2); with a proxy, its port is the run's only way to the
-        /// network (11.4).
+        /// The MXC request for one run, in contract 1.1.0-alpha, the one every platform sends (ContainedPrograms.md 11.2,
+        /// 4.10); with a proxy, its port is the run's only way to the network (11.4).
         nlohmann::json makeRequest( const ContainedRun& run, const std::vector<std::string>& denied, const std::filesystem::path& temporary,
             std::chrono::milliseconds left, const Mila::Networking::PublicProxy* proxy )
         {
@@ -431,7 +431,7 @@ namespace Mila::Agents
             }
 
             nlohmann::json request = {
-                { "version", "1.0.0" },
+                { "version", "1.1.0-alpha" },
                 { "containment", "seatbelt" },
                 { "process", {
                     { "commandLine", run.command_line },

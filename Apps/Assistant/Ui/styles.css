@@ -689,7 +689,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-row:hover .explorer-row-more, .explorer-row:focus-within .explorer-row-more { opacity: 1; }
 
-/* A program's Run, at its row's end (AssistantProjects.md 4.6). */
+/* A program's Run, at its row's end (AssistantProjects.md 4.6.1). */
 .explorer-run { flex: none; margin-left: auto; padding: 0 8px; font-size: 12px; line-height: 20px; }
 
 .explorer-note-row { color: var(--faint-text); font-size: 12.5px; }
@@ -1984,6 +1984,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .link-facts dd { margin: 0; font-family: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .link-note { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+
+/* The warning before a program Mila built runs (AssistantProjects.md 4.6.1). */
+.program-grant-warning { margin: 10px 0 0; font-size: 13.5px; }
 
 /* A file over the place, in the main view (Todd's walk 24, 2026-11-30): its head, then its contents as wide as a place's
    column, so the bar below lines up with it. Where it came from is the Properties view's. */

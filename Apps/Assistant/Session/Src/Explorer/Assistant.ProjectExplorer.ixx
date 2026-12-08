@@ -15,8 +15,8 @@ namespace Mila::Assistant
 {
     /**
      * @brief The roots the page may show and what it asks of them: `project.tree`, `project.watch`,
-     *        `project.file_action`, `project.file_open`, `project.reveal`, `project.programs` and `project.run_program`,
-     *        each naming its project by `project`, its id.
+     *        `project.file_action`, `project.file_open`, `project.reveal` and `project.programs`, each naming its project
+     *        by `project`, its id. It runs no program: one runs only contained and granted (AssistantProjects.md 4.6).
      *
      * The session's thread says which roots there are, as projects change; the reading thread asks.
      * Every path a request names is relative to its root and held inside it (Assistant.ProjectTree's pathInRoot), so
@@ -26,7 +26,7 @@ namespace Mila::Assistant
     {
     public:
 
-        /// One event to the page, or to the window for `path.reveal` and `program.run`, which it acts on and never passes on.
+        /// One event to the page, or to the window for `path.reveal`, which it acts on and never passes on.
         using Send = std::function<void( std::string_view type, nlohmann::ordered_json fields )>;
 
         /// Each project's root by the project's id: its folder, and whether it is held to read and change.
@@ -70,10 +70,6 @@ namespace Mila::Assistant
 
         /// The root's programs, as `project.programs_listed` (Assistant.ProjectPrograms).
         void programs( const Root& root );
-
-        /// A program of the root run in a terminal window of its own, by the window, once it is held inside the root and
-        /// is a program; the folder it runs in is the root (AssistantProjects.md 4.6).
-        void run( const Root& root, const nlohmann::json& request );
 
         Send send_;
 

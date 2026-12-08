@@ -389,7 +389,7 @@ and the four places (`AssistantInterface.md` 4.1), and the explorer alone shows 
 
 ### 4.6 Programs
 
-**A project's programs, to run** (Todd, 2026-12-07: "Should we have an "artifacts" ( suggest a good user appropriate
+**A project's programs, listed, and run once that is safe** (Todd, 2026-12-07: "Should we have an "artifacts" ( suggest a good user appropriate
 name ) bucket for a software project? The user can then just run in a window or terminal?", then "Let's just build it
 as a first try"). *Programs* is the person's word for what they run; *artifact* stays the build's word for what CI
 keeps (`CLAUDE.md`).
@@ -402,15 +402,103 @@ keeps (`CLAUDE.md`).
   programs (`Assistant.ProjectPrograms`).
 - **Where:** a *Programs* group in the Project Explorer under *Sessions*, drawn only while there are programs, folding
   as *Sessions* does. It is read again when the project shows, when its tree changes and when a reply begins or ends.
-- **Run** is a button at each program's end; a click on the row runs nothing. The session holds the program inside the
-  project's folder and checks it is a program, then the window starts it, so the page never names what runs: a terminal
-  window of its own, in the project's folder, staying open once the program ends so what it printed can be read --
-  `cmd /k` on Windows, Terminal on macOS (an application opens as itself), and on Linux the first of
-  `x-terminal-emulator`, `gnome-terminal`, `konsole`, `xfce4-terminal` and `xterm` there is. It runs as the person,
-  outside the container Mila's commands run in, which is the person's choice by pressing *Run*.
-- **Not yet:** asking the build system which programs it makes (CMake's file API) in place of finding them on disk, and
-  saying once, before a first run, what *Run* does. *First try, built 2026-12-07 on Windows; the macOS and Linux paths
-  are written and not built.*
+- **A program runs only contained and granted** (4.6.1, R1). The first try's *Run* started it in a terminal as the
+  person, outside the container, with no grant asked; it was removed the same day (Todd, 2026-12-07: "Today's run is to
+  be removed. It is not secure. One of Mila's promises is security"), and *Run* came back as R1.
+- **Not yet:** asking the build system which programs it makes (CMake's file API) in place of finding them on disk.
+  *The list built 2026-12-07 on Windows; its macOS and Linux halves are written and not tried.*
+- **Decided (Todd, 2026-12-07):** a program Mila built, and every dependency it pulled in, is untrusted until the
+  person grants it rights: "We definitely do need to guard against malicious deps and code. It cannot be trusted until
+  the user has granted rights." Running it is a grant of the harness, given only after the person is warned: "Running a
+  Mila program is a harness grant. The user MUST be warned and a grant must be given. I still feel the run feature is
+  right but it is critical security risk!" It runs in the container with **every vector stopped** -- files outside the
+  project, the network, the screen, the keyboard, other programs' windows, the clipboard, injected input -- and
+  anything wider is a grant of its own, with its own warning. **Every build is a new app** (Todd, 2026-12-07: "Every
+  built is a new app which retriggers the warnings and grants"): a grant holds for the build it was given to, and a
+  rebuilt program is warned about and granted again, the wider grants with it. Open: what identifies a build -- the
+  program file's contents alone, or with the libraries beside it it loads, since a dependency can change while the
+  program's own file does not.
+- **What the measurements give that** (`Notebooks/MxcConformance.md` 7.4, 7.5; Windows only so far): a program in a
+  terminal has its console on the person's desktop while it runs on Mila's, every vector stopped; a program with a
+  window has every vector stopped only on a desktop of Mila's own, shown while it runs -- on the person's desktop it can
+  still read the screen and draw over it, so running it there is one of the wider grants. To be measured before it is
+  built: windows from toolkits and the GPU, the mouse, more than one monitor, Ctrl+Alt+Del and the lock screen while
+  Mila's desktop is shown, and the Mac and Linux, which keep the same rule by their own mechanisms. On the Mac a
+  contained terminal program is measured too (7.7).
+- **Still proposed:** a double click and *Run with...* (arguments, saved in the project), after the grant is built.
+
+#### 4.6.1 The contained run, by phases (proposed, Claude, 2026-12-07; Todd: "Let's get it done!")
+
+Containment is the guarantee; the record, the facts and a review only tell, and none of them ever widens a grant or
+stands in for one. Each phase is done on Windows and the Mac together; Linux has no container (`ContainedPrograms.md`
+decision 16), so there *Run* says this computer cannot run Mila's programs yet, and every phase lists that gap.
+
+- **R1, a terminal program, contained and granted.** *Built 2026-12-07 on Windows* (Todd: "let's prioritize win
+  please"), the defaults below Claude's while decisions 1, 3 and 4 wait: checked end to end through the real session,
+  container and host (`D:\Claude\r1\drive.py`) -- asked first; on the yes run in a console of its own on Mila's
+  desktop, typed into, its write outside the project and its copy of the screen refused; the window closed on Enter;
+  the same build run again unasked; the program ended with its host; a rebuild asked again; a yes given to the old
+  build refused. *Not yet on the Mac* (its container refuses with "this computer cannot run a program in a window of
+  its own yet", the default of `ProgramContainer::runInConsole`) *nor on Linux* (no container).
+  - *The grant.* *Run* is a button that asks first, with a sheet like a link's: the program, when it was built, the
+    libraries built with it, what it can (read and change the project's folder, or read it, as the project holds it)
+    and cannot (the internet, the screen, other programs, any other folder) reach, and the warning in plain words:
+    Mila built it, and nobody has checked what it does or what it brought in. *Not now* or *Run it contained*. The
+    grant is kept by the build's identity in the project's record in Mila's workspace (`granted-programs.json`), so the
+    same build runs again without asking and a new build asks again. **Never in the project's own folder**, `.mila`
+    included (found building it): a project cloned from elsewhere could arrive with a grant for its own program, and
+    `.mila`'s denial to runs (3.6) is not built yet. A yes is acted on only while the build is the one shown.
+  - *Its home* is a folder of its own in the workspace (`Programs/<project>`), apart from the commands' home, so a
+    program cannot leave settings a later command reads.
+  - *The build's identity:* SHA-256 of the program file and of each library beside it that it may load (`.dll` on
+    Windows; on the Mac a `.dylib` beside it, and for a bundle every file under `Contents`); on Linux `.so`, when it
+    has a container.
+  - *Windows, as built:* the session's `Assistant.ProgramRunner` hands the run to its container's `runInConsole`,
+    which checks the folders for second names as for a command, writes MXC's request (no time limit) to a file in the
+    session's temporary folder -- which no run reaches, unlike the run's home, where one run could rewrite the next
+    one's policy -- and starts `mila-program-host.exe` (`Host/main.Windows.cpp`, beside MXC's library) with a console
+    of its own. The host reads and deletes the request, makes a desktop as `ToolDesktop` does, starts the run from a
+    thread on it with MXC's `INHERIT` (7.4), says what the program cannot reach, and keeps the window until Enter.
+    Ctrl+C is the program's; closing the window ends the run. The run is not tied to Mila's: closing Mila leaves it
+    open. *The Mac, to build:* Terminal runs the same host, which starts the run with `INHERIT` or its
+    pseudo-terminal (7.7). The policy is a command's: the project's folder, the run's home, the program folders
+    read-only, no network, Mila's environment.
+  - *Not chosen:* the run inside `mila-session`, which has no console the person can type into.
+- **R2, a program with a window.** *Windows:* the run on Mila's desktop, the display switched to it while the program
+  runs, with a bar of Mila's own on that desktop to switch back and to end the program, and a watchdog that switches
+  back if Mila's side ends (7.5). *The Mac:* to be measured first -- Seatbelt's `guiAccess`, what it opens, and whether
+  macOS's own Screen Recording and Input Monitoring permissions already hold a windowed program from the screen and
+  keyboard. Before building: windows from Qt, WinForms, WPF and Electron, one drawing with the GPU, the mouse, two
+  monitors, Ctrl+Alt+Del and the lock screen.
+- **R3, refusals recorded and told.** Every contained run carries MXC's record (7.6). After the run, the refusals
+  that are signs -- a file outside the granted folders and the program folders, the network, a credential store --
+  are told in the chat and on the program's row ("hello.exe tried to read C:\Users\...\.gitconfig, and was refused"),
+  set apart from the refusals every program makes, which are listed by measurement per platform and kept in the code
+  with the measurement that found each. A build with a sign is marked, and the next grant for any build of it says
+  so. Mila's own proxy, where a run has the network, is the one live signal: a host refused there may end the run
+  at once.
+- **R4, facts in the warning.** Before the card: the dependencies added or changed since the last granted build, read
+  from the project's own lock files; any that runs a script when installed; a name one edit from a well-known
+  package; and, in the project's own sources, what opens sockets, starts programs or names a path outside the project.
+  Facts read by code, not a model's opinion.
+- **R5, a review by a model, as advice.** A model with no tools and no grants reads the project's own code changed
+  since the last granted build and says what it does that the person might not expect; its answer is quoted on the
+  card as Mila's reading, never as a pass. Which model, local or the frontier model of `MilaVision.md` 9.1, is decided
+  when this phase starts.
+
+**Todd's to decide before R1 is built:**
+
+1. *What a run may write.* The project's folder read-write, as a command has -- or the project read-only and a folder
+   of the run's own, so a program cannot rewrite the sources it came from.
+2. *Decided (Todd, 2026-12-07):* every platform sends MXC's latest contract, `1.1.0-alpha`, so the Mac has the record
+   as Windows does (`ContainedPrograms.md` 4.10).
+3. *The record on commands too.* The build is where a dependency's install script runs, so Mila's commands want the
+   record as much as *Run*; it costs about 1 to 1.3 s a command on Windows and 0.36 s on the Mac (7.6).
+4. *The build's identity* as written above, the program and the libraries beside it.
+
+R1 was built with Claude's defaults for 1, 3 and 4 (Todd asked for the contained run next, with these still open):
+the project's folder to write, as a command has; the record not yet on (it is R3); the identity as above. Each is a
+small change when decided.
 
 ## 5. Dock sites
 

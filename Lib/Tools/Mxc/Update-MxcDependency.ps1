@@ -8,7 +8,7 @@
 # Needs git, the Visual Studio developer environment (MSVC's linker) and rustup's cargo on PATH; MXC pins its own
 # Rust toolchain (src/rust-toolchain.toml), which rustup installs on first use.
 #
-#   Lib/Tools/Mxc/Update-MxcDependency.ps1 -Version 1.1.0 -WorkFolder D:\Work\mxc
+#   Lib/Tools/Mxc/Update-MxcDependency.ps1 -Version 1.2.0 -WorkFolder D:\Work\mxc
 
 param(
     [Parameter( Mandatory )] [string] $Version,

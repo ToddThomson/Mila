@@ -17,6 +17,7 @@ import { createSearchView } from './views/search.js';
 import { createLicenseView } from './views/license.js';
 import { createAboutView } from './views/about.js';
 import { createLinkView } from './views/link.js';
+import { createProgramGrantView } from './views/program-grant.js';
 import { createNewProjectView } from './views/new-project.js';
 import { createDevelopmentView } from './views/development.js';
 import { createLogView } from './views/log.js';
@@ -479,6 +480,14 @@ function onTransportMessage( message )
         return;
     }
 
+    // A program's build not yet granted: the person is warned and asked before it runs (AssistantProjects.md 4.6.1).
+    if ( message.type === 'program.grant_asked' )
+    {
+        programSheet.open( message );
+
+        return;
+    }
+
     dispatch( message );
 
     if ( message.type === 'projects.list' )
@@ -577,6 +586,12 @@ function folderChosen( path )
     }
 
     decideTool( asking.turnId, asking.callId, 'allow_once', path );
+}
+
+/** The person's yes to the build they were shown; the session runs it only if it is still that build. */
+function grantProgram( asked )
+{
+    send( { type: 'project.grant_program', project: asked.project, path: asked.path, identity: asked.identity } );
 }
 
 /** A link opens once the person has seen where it goes; the window opens it and the chat keeps that it did. */
@@ -726,6 +741,7 @@ const actions = {
     decideTool,
     chooseFolder,
     linkConfirmed,
+    grantProgram,
     openCreation,
     menuChosen,
     shortcutLabel,
@@ -760,6 +776,7 @@ const search = createSearchView( document.getElementById( 'search' ), actions );
 const license = createLicenseView( document.getElementById( 'license-window' ), actions );
 const about = createAboutView( document.getElementById( 'about-window' ), actions );
 const linkSheet = createLinkView( document.getElementById( 'link-window' ), actions );
+const programSheet = createProgramGrantView( document.getElementById( 'program-window' ), actions );
 const newProjectSheet = createNewProjectView( document.getElementById( 'project-window' ), actions );
 const development = createDevelopmentView( document.getElementById( 'development' ), transport.development, composer );
 const log = createLogView( logElement, actions );
@@ -1012,8 +1029,8 @@ function onKeyDown( event )
     if ( event.key !== 'Escape' )
         return;
 
-    // Search, the licence, About, a link's sheet and New project are dialogs, which Esc closes itself.
-    if ( search.isOpen() || license.isOpen() || about.isOpen() || linkSheet.isOpen() || newProjectSheet.isOpen() )
+    // Search, the licence, About, a link's sheet, a program's sheet and New project are dialogs, which Esc closes itself.
+    if ( search.isOpen() || license.isOpen() || about.isOpen() || linkSheet.isOpen() || programSheet.isOpen() || newProjectSheet.isOpen() )
         return;
 
     // Settings is over everything, so Esc closes it before it stops a reply.

@@ -440,10 +440,11 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_FALSE( isProgram( root_ / "run.sh" ) ) << "a script is not a program the terminal runs as one";
     }
 
-    TEST_F( ProjectExplorerTest, OnlyAProgramInsideTheRootIsRunAndTheWindowIsGivenItsWholePath )
+    // Todd, 2026-12-07: "Today's run is to be removed. It is not secure." A program Mila built runs only contained and
+    // granted (AssistantProjects.md 4.6), so the explorer lists programs and runs none.
+    TEST_F( ProjectExplorerTest, AProgramIsListedAndTheExplorerRunsNone )
     {
         makeProgram( root_ / "build" / programName( "hello" ) );
-        write( "src/main.cpp" );
 
         ProjectExplorer& shown = explorer();
 
@@ -451,22 +452,10 @@ namespace Mila::Tests::Apps::Assistant
         ASSERT_TRUE( awaitEvent( "project.programs_listed" ) );
         EXPECT_EQ( last( "project.programs_listed" )[ "programs" ].size(), 1u );
 
-        shown.handle( { { "type", "project.run_program" }, { "project", "p" }, { "path", "build/" + programName( "hello" ) } } );
-        ASSERT_TRUE( awaitEvent( "program.run" ) );
+        forget();
 
-        const nlohmann::json run = last( "program.run" );
-        const std::u8string location = ( root_ / "build" / programName( "hello" ) ).u8string();
-
-        EXPECT_EQ( run[ "location" ], std::string( location.begin(), location.end() ) );
-
-        for ( const char* refused : { "src/main.cpp", "../outside.exe", "build/missing.exe" } )
-        {
-            forget();
-            shown.handle( { { "type", "project.run_program" }, { "project", "p" }, { "path", refused } } );
-
-            EXPECT_TRUE( last( "program.run" ).is_null() ) << refused;
-            EXPECT_FALSE( last( "error" ).is_null() ) << refused;
-        }
+        EXPECT_FALSE( shown.handle( { { "type", "project.run_program" }, { "project", "p" }, { "path", "build/" + programName( "hello" ) } } ) );
+        EXPECT_TRUE( last( "program.run" ).is_null() );
     }
 
     TEST( IgnorePatternsTest, AChangeReadsAgainTheFolderThatListsItAndAGitignoreEveryOpenFolderBelowIt )

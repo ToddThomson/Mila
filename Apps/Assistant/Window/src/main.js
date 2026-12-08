@@ -1,6 +1,6 @@
 // Mila's window: starts the session, hosts the page, and relays messages between them
 // unchanged, except link.open, folder.choose, licence.open, app.quit, setup.showing, launch.recents and the menu's
-// edit.do, view.zoom and window.full_screen, which it handles itself, the session's path.reveal and program.run, which it
+// edit.do, view.zoom and window.full_screen, which it handles itself, the session's path.reveal, which it
 // acts on and never passes to the page, about and window.frame, which it sends the page when the page is ready, and launch.open,
 // which it sends once the page has the session's lists (MilaAssistant.md 6.2, AssistantMenu.md 3 and 10). The page reaches nothing else: no Node, no navigation, no new windows, no permissions but the
 // clipboard.
@@ -13,7 +13,6 @@ import { registerPageScheme, servePage, isPageUrl, pageUrl } from './page-protoc
 import { startSessionProcess } from './session-process.js';
 import { licenceLocations, findLicences, describeLicences, readLicence } from './licences.js';
 import { windowDataFolder } from './window-folder.js';
-import { terminalCommands, runFirst } from './program-run.js';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) );
 const windowRoot = path.resolve( here, '..' );
@@ -259,22 +258,6 @@ function onSessionMessage( message )
     {
         if ( typeof message.location === 'string' && message.location.length > 0 )
             shell.showItemInFolder( message.location );
-
-        return;
-    }
-
-    // A project's program run in a terminal window of its own (AssistantProjects.md 4.6), named by the session, which
-    // holds it inside the project's folder and checks it is a program; the page never names what the window runs.
-    if ( message !== null && typeof message === 'object' && message.type === 'program.run' )
-    {
-        if ( typeof message.location === 'string' && path.isAbsolute( message.location ) && typeof message.folder === 'string' )
-        {
-            runFirst( terminalCommands( process.platform, message.location, message.folder ) ).then( ( started ) =>
-            {
-                if ( !started )
-                    deliver( { v: 1, type: 'error', text: 'No terminal was found to run ' + path.basename( message.location ) + ' in.', during: null } );
-            } );
-        }
 
         return;
     }

@@ -10,12 +10,6 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
-## A program run from the Project Explorer's Programs closes its window at once on Windows
-
-`Apps/Assistant/Window/src/program-run.js` (`terminalCommands`, win32: `cmd.exe /k ""<program>""`, `detached: true`, `stdio: 'ignore'`) @ 0.21.0-dev+182
-
-Found 2026-12-07 in Todd's walk of the first try of Programs (`AssistantProjects.md` 4.6): *Run* on Hello World App's `hello.exe` "does start something, but it likely just ends and terminates the terminal window". The same command line run with `/c` and piped output printed `Hello, World!` (`D:\Claude\uiwalk\quote.mjs`), so the quoting holds; not looked into: what Node's `detached` gives a process on Windows (a console of its own, or none), and whether `/k` survives it. Todd: fix it in the next session. macOS and Linux runs are not built or tried.
-
 ## Mila ran the same failing build again with nothing changed, and never looked up why it failed
 
 `Apps/Assistant/Prompts/general.json` and `Apps/Assistant/Session` (`run_command`'s result) @ 0.21.0-dev+181

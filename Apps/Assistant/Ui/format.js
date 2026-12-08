@@ -691,6 +691,38 @@ export function linkDescription( url )
     return { title: 'Open this page?', action: 'Open', facts: [ [ 'Site', parsed.host ], [ 'Full address', url ] ], note };
 }
 
+const builtFormat = new Intl.DateTimeFormat( 'en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' } );
+
+/**
+ * What the sheet before a project's program runs says (AssistantProjects.md 4.6.1): the build it is about, what it may
+ * and may not reach, and that nobody has checked it. Null for a request that names no program.
+ */
+export function programGrantWords( asked )
+{
+    if ( asked === null || typeof asked !== 'object' || typeof asked.name !== 'string' || typeof asked.path !== 'string' )
+        return null;
+
+    const facts = [ [ 'Program', asked.path ] ];
+    const built = typeof asked.built === 'string' ? new Date( asked.built ) : null;
+
+    if ( built !== null && !Number.isNaN( built.getTime() ) )
+        facts.push( [ 'Built', builtFormat.format( built ) ] );
+
+    if ( Array.isArray( asked.libraries ) && asked.libraries.length > 0 )
+        facts.push( [ 'Built with', asked.libraries.join( ', ' ) ] );
+
+    facts.push( [ 'It can', asked.writes_project === false ? 'Read this project\'s folder' : 'Read and change this project\'s folder' ] );
+    facts.push( [ 'It cannot', 'Reach the internet, your screen, your other programs or any other folder' ] );
+
+    return {
+        title: 'Run ' + asked.name + '?',
+        warning: 'Mila built this program, and nobody has checked what it does or what it brought in to be built.',
+        facts,
+        note: 'It opens in a window of its own. When it is built again, Mila asks again.',
+        action: 'Run it contained'
+    };
+}
+
 function argumentsOf( block )
 {
     try

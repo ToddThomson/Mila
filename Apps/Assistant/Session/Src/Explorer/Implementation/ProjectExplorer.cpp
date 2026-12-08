@@ -85,7 +85,7 @@ namespace Mila::Assistant
         }
 
         if ( type != "project.tree" && type != "project.file_action" && type != "project.file_open" && type != "project.reveal"
-            && type != "project.programs" && type != "project.run_program" )
+            && type != "project.programs" )
         {
             return false;
         }
@@ -117,10 +117,6 @@ namespace Mila::Assistant
         else if ( type == "project.programs" )
         {
             programs( *root );
-        }
-        else if ( type == "project.run_program" )
-        {
-            run( *root, request );
         }
         else
         {
@@ -362,20 +358,5 @@ namespace Mila::Assistant
         fields[ "programs" ] = nlohmann::ordered_json::parse( findPrograms( root.path ).dump() );
 
         send_( "project.programs_listed", std::move( fields ) );
-    }
-
-    void ProjectExplorer::run( const Root& root, const nlohmann::json& request )
-    {
-        // Held inside the root and a program, whatever the page says: the window runs only what the session names.
-        const std::optional<std::filesystem::path> named = pathInRoot( root.path, text( request, "path" ) );
-
-        if ( !named.has_value() || !isProgram( *named ) )
-        {
-            send_( "error", { { "text", "That program is no longer there." }, { "during", nullptr } } );
-
-            return;
-        }
-
-        send_( "program.run", { { "location", utf8Of( *named ) }, { "folder", utf8Of( root.path ) } } );
     }
 }

@@ -55,6 +55,20 @@ namespace Mila::Assistant
 #endif
     }
 
+    /**
+     * @brief One folder per project, named by its id: the home, settings and caches of the programs its builds made,
+     *        apart from its commands' (AssistantProjects.md 4.6.1), so a program cannot leave settings a later command
+     *        reads.
+     */
+    export std::filesystem::path programsFolder( const std::filesystem::path& workspace )
+    {
+#if defined( _WIN32 ) || defined( __APPLE__ )
+        return workspace / "Programs";
+#else
+        return workspace / "programs";
+#endif
+    }
+
     /// The workspace's events that belong to no project.
     export std::filesystem::path activityFile( const std::filesystem::path& workspace )
     {

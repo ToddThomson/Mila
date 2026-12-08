@@ -416,7 +416,7 @@ export function createExplorerView( root, storage, actions )
             return;
         }
 
-        // Only the session's check passed, the window runs it (AssistantProjects.md 4.6).
+        // The session asks the person before a build it has not been granted runs (AssistantProjects.md 4.6.1).
         if ( action === 'explorer-run' )
         {
             event.stopPropagation();
@@ -807,7 +807,7 @@ export function createExplorerView( root, storage, actions )
             line.setAttribute( 'role', 'treeitem' );
             line.setAttribute( 'aria-level', '3' );
             line.title = program.path;
-            run.title = 'Run ' + program.name + ' in a terminal';
+            run.title = 'Run ' + program.name + ' contained, in a window of its own';
             run.tabIndex = -1;
             setIcon( icon, 'document' );
             line.append( element( 'span', 'explorer-arrow' ), element( 'span', 'explorer-status' ), icon,

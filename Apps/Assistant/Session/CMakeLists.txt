@@ -48,6 +48,8 @@ PUBLIC
         "Src/Explorer/Assistant.ProjectTree.ixx"
         "Src/Explorer/Assistant.ProjectPrograms.ixx"
         "Src/Explorer/Assistant.ProjectExplorer.ixx"
+        "Src/Explorer/Assistant.BuildIdentity.ixx"
+        "Src/Explorer/Assistant.ProgramRunner.ixx"
 )
 
 target_sources( mila-session PRIVATE
@@ -70,6 +72,8 @@ target_sources( mila-session PRIVATE
     "Src/Explorer/Implementation/ProjectTree.cpp"
     "Src/Explorer/Implementation/ProjectPrograms.cpp"
     "Src/Explorer/Implementation/ProjectExplorer.cpp"
+    "Src/Explorer/Implementation/BuildIdentity.cpp"
+    "Src/Explorer/Implementation/ProgramRunner.cpp"
 )
 
 include( "${CMAKE_CURRENT_SOURCE_DIR}/CommandShell.cmake" )
@@ -185,11 +189,12 @@ if( MILA_MXC_LIBRARY AND EXISTS "${MILA_MXC_LIBRARY}" )
 
     install( FILES "${MILA_MXC_LIBRARY}" DESTINATION . RENAME "${mila_mxc_name}" COMPONENT mila-session EXCLUDE_FROM_ALL )
 
-    # On macOS the program that starts each run and ends it when the session is gone lies beside the library it loads.
-    if( APPLE )
+    # mila-program-host lies beside the library it loads: on macOS it starts each run and ends it when the session is
+    # gone, on Windows it runs a project's program in a console window of its own.
+    if( APPLE OR WIN32 )
         add_dependencies( mila-session mila-program-host )
         add_custom_command( TARGET mila-session POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:mila-program-host>" "$<TARGET_FILE_DIR:mila-session>/mila-program-host"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:mila-program-host>" "$<TARGET_FILE_DIR:mila-session>/$<TARGET_FILE_NAME:mila-program-host>"
         )
         install( PROGRAMS "$<TARGET_FILE:mila-program-host>" DESTINATION . COMPONENT mila-session EXCLUDE_FROM_ALL )
     endif()

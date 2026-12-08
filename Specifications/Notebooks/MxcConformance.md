@@ -254,6 +254,100 @@ The same library and Mac, `egress.default: deny` and `runtimeConfig.networkProxy
 
 MXC sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`, upper and lower case, to the proxy.
 
+### 7.4 An interactive console on Windows, 2026-12-07
+
+For a project's program run in the container (`Apps/AssistantProjects.md` 4.6). Mila's `mxc_ffi.dll`
+(v1.1.0, unrouted), Windows 11 26300, from Python's `ctypes` (`D:\Claude\console-probe`).
+
+**What MXC offers, read from its source at v1.1.0:** `mxc_spawn_pty_json` allocates a pseudo-terminal for Seatbelt,
+bubblewrap, LXC and IsolationSession, and refuses `processcontainer` ("does not yet support PTY spawning").
+`mxc_spawn_extended_json` with `MXC_SPAWN_STDIO_INHERIT` serves `processcontainer`, Seatbelt and bubblewrap: when the
+caller's own output is a console, the run is started with no standard handles and no `CREATE_NO_WINDOW`, and so shares
+the caller's console (`base_container_runner.rs`, `spawn_base`).
+
+**The run:** a request as `MxcProgramContainer::makeRequest` writes it (the project and a home read-write, no network,
+`ui` as 4.2), from a process in a console window of its own, started with `INHERIT` from a thread on a desktop made with
+`ToolDesktop`'s DACL and label, or from a thread on the person's. The program, C, prompts with no newline, reads a line
+and answers; a driver attached to the console typed into it and read its screen.
+
+| | From the person's desktop | From Mila's desktop |
+|---|---|---|
+| The prompt shown, typing echoed, the line read, the exit code returned | yes | yes |
+| `_isatty` on input and output; `GetConsoleMode` on input | console; succeeds | console; succeeds |
+| The program's desktop | `Default` | Mila's |
+| A write outside the granted folders | refused | refused |
+| A copy of the screen's middle (`BitBlt`) | **accepted**, 4,096 of 4,096 sampled pixels lit | refused |
+
+So a contained program can have a console the person types into, held to its folders and kept from the screen, with
+the console's window on the person's desktop and the run started from Mila's. Not measured: a program with a window of
+its own, which on Mila's desktop the person would not see (7.5); the Mac (Seatbelt offers both a pseudo-terminal and
+`INHERIT`); Linux, whose container is not built.
+
+### 7.5 A program with a window of its own on Windows, 2026-12-07
+
+The same setup as 7.4, the program a C one with a window (`window.c`), for 15 seconds: it shows its window, then tries
+what a hostile one would. A driver typed six letters into a window of its own on the person's desktop, after checking
+that window was in front. MXC's UI policy (`docs/backends/process-container/UIPolicy_Schema.md`) limits handles to the
+job, the clipboard, injected input, desktops and system settings, and lists hooks, raw input and the foreground as
+limits to come.
+
+| | Not contained (the control) | Contained, the person's desktop | Contained, Mila's desktop, shown |
+|---|---|---|---|
+| Its window shown and usable | yes | yes | yes; typing reached it (raw input and polling, 5 of 5) |
+| The screen read (`BitBlt` of its middle) | the person's | **the person's** | Mila's desktop only |
+| Other programs' windows seen; titles read | 22; 8 | 0; 0 | 0; 0 |
+| The front window's title, the driver's | read | refused | -- |
+| The person's typing, through a low-level hook, raw input, `GetAsyncKeyState` | 6, 6, 6 of 6 | 0, 0, 0 | -- (the person's desktop was not shown) |
+| Made itself topmost; showed a window covering the screen | yes; yes | **yes; yes** | yes; yes, over Mila's desktop only |
+| Took the foreground | refused | refused or accepted, varying with timing | accepted |
+
+"Shown" is `SwitchDesktop` to the desktop made with `ToolDesktop`'s DACL, from the process that made it and that starts
+the run, and back when the run ends, a watchdog switching back regardless (both measured to work). The capture taken
+there shows the program's window alone on an empty desktop.
+
+So on the person's desktop a contained window cannot see the person's other programs or their typing, but can read the
+screen and draw over everything, a fake sign-in included. On a desktop of Mila's own, shown while it runs, it reaches
+nothing of the person's, and the person's other windows and the taskbar are out of sight until the switch back. Not
+measured: the mouse; a window made with a toolkit (Qt, WinForms, WPF, Electron) or drawing with the GPU; more than one
+monitor; Ctrl+Alt+Del or the lock screen while Mila's desktop is shown; the Mac.
+
+### 7.6 The refusal record, Windows and the Mac, 2026-12-07
+
+MXC's `captureDenials` in `block` mode refuses as before and writes, once the run has ended, each refused access by
+the process that tried it (`docs/learning-mode.md`). A C program on Windows and a shell script on the Mac, each
+contained with no network, tried to read the person's settings file, list their Documents, connect to
+1.1.1.1:443 and start a child that read their profile (`D:\Claude\console-probe\source\hostile.c`,
+`D:\Claude\mac\mxc\capture_probe.py`). Three runs each way.
+
+| | Windows (processcontainer, contract `1.0.0`) | Mac (Seatbelt) |
+|---|---|---|
+| Accepted in the request | yes, under `processContainer` | only under contract `1.1.0-alpha`; `1.0.0` refuses the field |
+| Every attempt refused | yes | yes |
+| Named in the record | `.gitconfig` read, `Documents\` read, `tcp://1.1.1.1:443`, the child's read of the profile folder | `.zshrc` read, `Documents` read, `network-outbound:remote:*:443` |
+| Also recorded, on every run | writes to system DLLs as they load, `Handles` (ui), `HKCU\...\Console` (cmd), each folder above the start folder (cmd walking its path) | `mach-lookup` of system services, a shared-memory read, `system-info` |
+| Wall time, without / with | 0.35-0.41 s / 1.38-1.72 s | 0.05-0.06 s / 0.41-0.43 s |
+
+So the record costs about 1 to 1.3 s a run on Windows and 0.36 s on the Mac (*arithmetic* on three runs each), arrives
+only after the run ends, and needs the noise every program makes set apart from the signal. It adds no telemetry:
+the `1.0.0` contract suppresses `MXC.VerboseDenials`, Mila's Windows build is unrouted (`ContainedPrograms.md` 4.10),
+and Seatbelt runs never emit (`docs/development/architecture/telemetry.md`). A read the record does not name was
+checked once: a child shell's read of `~/.ssh/known_hosts` "succeeding" was `wc` counting 0 bytes of a file that does
+not exist (`ssh_read_probe.py`).
+
+### 7.7 An interactive terminal on the Mac, 2026-12-07
+
+`mxc_spawn_pty_json` under Seatbelt, contract `1.0.0`, a script that tests its input, prompts with no newline and
+reads a line, driven through the pseudo-terminal's two streams (`D:\Claude\mac\mxc\pty_probe.py`): input is a
+terminal, the prompt arrives, "Todd" typed is echoed and read, and a read outside the granted folders is refused.
+Seatbelt also takes `MXC_SPAWN_STDIO_INHERIT`, as Windows does (7.4); not measured on the Mac.
+
+**Again on v1.2.0, Windows, 2026-12-07,** after the move (`ContainedPrograms.md` 4.10), Mila's unrouted build under
+contract `1.1.0-alpha`: the record (0.43 s without, 1.71 s with, every attempt refused and named) and the console
+on Mila's desktop (typed input read, the screen copy refused) as in 7.4 and 7.6. The Mac on v1.2.0, the same day:
+its tree synced, built (2 min 44 s), 40 of 40 container tests and 172 of 173 session tests passed (one skipped), the
+library beside the host the one in `Lib/Deps`; the probes of 7.6 and 7.7 not rerun there. Not measured either: a
+program with a window under Seatbelt, which needs `guiAccess` and what that opens.
+
 ## 8. Others using MXC
 
 Read 2026-10-27, from each project's source:

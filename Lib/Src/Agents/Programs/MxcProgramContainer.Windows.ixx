@@ -36,9 +36,9 @@ namespace Mila::Agents
     namespace MxcDetail
     {
         // The only version whose layouts are mirrored here: MXC publishes no C header (microsoft/mxc#1449).
-        inline constexpr std::string_view kVersion = "1.1.0";
+        inline constexpr std::string_view kVersion = "1.2.0";
 
-        // Layouts mirror src/ffi/mxc_ffi/src/error_detail.rs and streaming.rs at microsoft/mxc v1.1.0 (#[repr(C)]).
+        // Layouts mirror src/ffi/mxc_ffi/src/error_detail.rs and streaming.rs at microsoft/mxc v1.2.0 (#[repr(C)]).
         struct ErrorDetail
         {
             char* message_utf8;
@@ -264,7 +264,7 @@ namespace Mila::Agents
                 functions.stream_free = MxcDetail::resolve<MxcDetail::ReadStreamFreeFunction>( module, "mxc_read_stream_free" );
                 functions.error_free = MxcDetail::resolve<MxcDetail::ErrorDetailFreeFunction>( module, "mxc_error_detail_free" );
 
-                return std::shared_ptr<const MxcProgramContainer>( new MxcProgramContainer( functions ) );
+                return std::shared_ptr<const MxcProgramContainer>( new MxcProgramContainer( functions, std::filesystem::absolute( library ) ) );
             } catch ( const std::exception& error ) {
                 FreeLibrary( module );
 
@@ -339,10 +339,81 @@ namespace Mila::Agents
             return result;
         }
 
+        /**
+         * @brief Starts the program in a console window of its own through mila-program-host, which lies beside MXC's
+         *        library: the host makes a desktop of Mila's own for the run, as a command's run has (4.4), starts it
+         *        sharing the host's console, so the person reads and types into it on their desktop while the program
+         *        sees no more of it than its console (Notebooks/MxcConformance.md 7.4), and keeps the window open once
+         *        it ends. The policy is a command's, with no time limit.
+         */
+        std::expected<void, std::string> runInConsole( const ContainedRun& run, std::string_view title ) const override
+        {
+            if ( run.home.empty() )
+            {
+                return std::unexpected( std::string( "a program runs only with a home the application gives, where its settings and caches go" ) );
+            }
+
+            const std::filesystem::path host = library_path_.parent_path() / L"mila-program-host.exe";
+
+            if ( !std::filesystem::is_regular_file( host ) )
+            {
+                return std::unexpected( std::string( "mila-program-host.exe is not beside MXC's library" ) );
+            }
+
+            ProgramResult checked;
+            std::vector<std::wstring> denied;
+
+            if ( !withhold( run, std::chrono::steady_clock::now() + run.time, {}, denied, checked.withheld ) )
+            {
+                return std::unexpected( std::string( "the program's folders are too large to check for files with a second name in time" ) );
+            }
+
+            // In this process's temporary folder, which no run reaches, and never the run's home: a program running there
+            // could rewrite the next run's policy before its host read it.
+            static std::atomic<unsigned> made{ 0 };
+            const std::filesystem::path request_file = std::filesystem::temp_directory_path()
+                / std::format( L"mila-run-{}-{}.json", GetCurrentProcessId(), made++ );
+
+            {
+                std::ofstream out( request_file, std::ios::binary | std::ios::trunc );
+                out << makeRequest( run, denied, std::nullopt ).dump();
+
+                if ( !out )
+                {
+                    return std::unexpected( std::string( "the program's container could not be described to its host" ) );
+                }
+            }
+
+            // No name in Windows holds a quote, so each argument is quoted whole.
+            const std::wstring title_text = std::filesystem::path( std::u8string( title.begin(), title.end() ) ).wstring();
+            std::wstring command_line = std::format( L"\"{}\" --console \"{}\" \"{}\" \"{}\"", host.wstring(), request_file.wstring(),
+                library_path_.wstring(), title_text );
+
+            STARTUPINFOW startup{};
+            startup.cb = sizeof( startup );
+            PROCESS_INFORMATION process{};
+            const std::wstring start_folder = MxcDetail::plain( run.start_folder );
+
+            if ( !CreateProcessW( host.c_str(), command_line.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT,
+                nullptr, start_folder.c_str(), &startup, &process ) )
+            {
+                const DWORD error = GetLastError();
+                std::error_code ignored;
+                std::filesystem::remove( request_file, ignored );
+
+                return std::unexpected( std::format( "the program's window could not be opened (error {})", error ) );
+            }
+
+            CloseHandle( process.hThread );
+            CloseHandle( process.hProcess );
+
+            return {};
+        }
+
     private:
 
-        explicit MxcProgramContainer( const MxcDetail::Library& library )
-            : library_( library ), desktop_( std::make_unique<ToolDesktop>() )
+        MxcProgramContainer( const MxcDetail::Library& library, std::filesystem::path library_path )
+            : library_( library ), library_path_( std::move( library_path ) ), desktop_( std::make_unique<ToolDesktop>() )
         {
         }
 
@@ -444,8 +515,9 @@ namespace Mila::Agents
             return true;
         }
 
-        /// The MXC 1.0.0 request for one run (ContainedPrograms.md 4.2).
-        static nlohmann::json makeRequest( const ContainedRun& run, const std::vector<std::wstring>& denied, std::chrono::milliseconds left )
+        /// The MXC request for one run, in contract 1.1.0-alpha, the one every platform sends (ContainedPrograms.md 4.2, 4.10).
+        static nlohmann::json makeRequest( const ContainedRun& run, const std::vector<std::wstring>& denied,
+            std::optional<std::chrono::milliseconds> left )
         {
             nlohmann::json read_write = nlohmann::json::array();
             nlohmann::json read_only = nlohmann::json::array();
@@ -541,15 +613,21 @@ namespace Mila::Agents
                 egress[ "deny" ] = nlohmann::json::array( { { { "to", to } } } );
             }
 
+            nlohmann::json process = {
+                { "commandLine", run.command_line },
+                { "cwd", MxcDetail::utf8( std::filesystem::path( MxcDetail::plain( run.start_folder ) ) ) },
+                { "env", std::move( environment ) } };
+
+            if ( left.has_value() )
+            {
+                process[ "timeout" ] = left->count();
+            }
+
             return {
-                { "version", "1.0.0" },
+                { "version", "1.1.0-alpha" },
                 { "containment", "processcontainer" },
                 { "lifecycle", { { "destroyOnExit", true } } },
-                { "process", {
-                    { "commandLine", run.command_line },
-                    { "cwd", MxcDetail::utf8( std::filesystem::path( MxcDetail::plain( run.start_folder ) ) ) },
-                    { "timeout", left.count() },
-                    { "env", std::move( environment ) } } },
+                { "process", std::move( process ) },
                 { "filesystem", { { "readwritePaths", read_write }, { "readonlyPaths", read_only }, { "deniedPaths", denied_paths } } },
                 { "network", { { "egress", egress }, { "ingress", { { "default", "deny" }, { "hostLoopback", "deny" } } } } },
                 { "ui", { { "disable", false }, { "clipboard", "none" }, { "injection", false } } },
@@ -640,6 +718,7 @@ namespace Mila::Agents
         }
 
         MxcDetail::Library library_;
+        std::filesystem::path library_path_;
         std::unique_ptr<ToolDesktop> desktop_;
 
         // One watch per folder, kept across runs; refreshed one run at a time.

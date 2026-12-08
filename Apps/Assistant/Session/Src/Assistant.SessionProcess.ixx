@@ -13,6 +13,7 @@ import Assistant.ConversationStore;
 import Assistant.EventLog;
 import Assistant.PersonRecord;
 import Assistant.ProjectExplorer;
+import Assistant.ProgramRunner;
 import Assistant.ProjectStore;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
@@ -831,6 +832,9 @@ namespace Mila::Assistant
         /// The folders commands are given to read, for Settings to show; none while commands are off.
         nlohmann::ordered_json programFoldersShown() const;
 
+        /// The container and program folders a project's program runs with, opened apart from the commands' own.
+        std::expected<ProgramRunner::Setup, std::string> openProgramSetup() const;
+
         nlohmann::json conversationFolder() const;
 
         /// The tools the person allowed for the open chat, by name.
@@ -1108,6 +1112,12 @@ namespace Mila::Assistant
         // The Project Explorer's listing and watching, answered on the reading thread (AssistantProjects.md 4.4); it
         // stops watching before anything it writes to goes.
         ProjectExplorer explorer_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
+
+        // A project's programs, run in the container once granted, answered on the reading thread too (AssistantProjects.md
+        // 4.6.1). Its container is its own, opened at its first run, so running a program does not hang on the commands
+        // setting. The workspace is the folder commands_ lies in.
+        ProgramRunner program_runner_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); },
+            commands_.parent_path(), [this] { return openProgramSetup(); } };
 
         // Last, so it is joined before anything it uses is destroyed.
         std::jthread onboarding_worker_;

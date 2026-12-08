@@ -1425,6 +1425,13 @@ if(WIN32)
     # The person's local application data folder, asked of the shell (SHGetKnownFolderPath).
     target_link_libraries(Mila PRIVATE shell32 ole32)
 
+    # The program that runs a program Mila built in a console window of its own (Apps/AssistantProjects.md 4.6.1). An
+    # application carries it beside MXC's library.
+    add_executable(mila-program-host "Src/Agents/Programs/Host/main.Windows.cpp")
+    set_target_properties(mila-program-host PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON CXX_EXTENSIONS OFF
+        CXX_SCAN_FOR_MODULES OFF RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/ProgramHost")
+    target_link_libraries(mila-program-host PRIVATE advapi32 user32)
+
     message(STATUS "Added program container: MXC, loaded at run time")
 elseif(APPLE)
     target_sources(Mila

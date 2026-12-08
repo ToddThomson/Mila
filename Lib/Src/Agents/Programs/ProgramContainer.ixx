@@ -30,5 +30,18 @@ namespace Mila::Agents
          *         its time; the message says which.
          */
         virtual ProgramResult run( const ContainedRun& run, std::stop_token stop ) const = 0;
+
+        /**
+         * @brief Starts a program in a console window of its own, the person's to read and type into, held as a run is
+         *        held, and returns once it has started; the window stays open after the program ends
+         *        (Apps/AssistantProjects.md 4.6.1). The program has no time limit: it ends when it ends or the person
+         *        closes its window. `run.time` bounds only the check of its folders.
+         *
+         * @return Nothing once it has started, or why it could not be; a container that has no such window says so.
+         */
+        virtual std::expected<void, std::string> runInConsole( const ContainedRun&, std::string_view ) const
+        {
+            return std::unexpected( std::string( "this computer cannot run a program in a window of its own yet" ) );
+        }
     };
 }
