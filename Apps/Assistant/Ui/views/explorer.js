@@ -5,8 +5,8 @@
 // the session watches the root and the tree follows the disk. A view in a dock site, moved and folded from its head
 // (section 5).
 
-import { element, button, iconButton, setIcon, clear } from '../dom.js';
-import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId } from '../state.js';
+import { element, iconButton, setIcon, clear, stepMark } from '../dom.js';
+import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy } from '../state.js';
 import { openViewMenu } from './view-menu.js';
 import { sessionDetails } from '../format.js';
 
@@ -252,8 +252,24 @@ export function createExplorerView( root, storage, actions )
         actions.send( { type: 'project.reveal', ...shownRoot.request, path } );
     }
 
+    // The session asks the person before a build it has not been granted runs (AssistantProjects.md 4.6.1).
+    function runProgram( path )
+    {
+        actions.send( { type: 'project.run_program', ...shownRoot.request, path } );
+    }
+
     function rowMenu( row, at )
     {
+        if ( row.dataset.kind === 'program' )
+        {
+            const program = row.dataset.program;
+
+            openViewMenu( root, row, [ { label: 'Run', choose: () => runProgram( program ) },
+                { label: 'Show in ' + fileManager, choose: () => reveal( program ) } ], at );
+
+            return;
+        }
+
         const path = row.dataset.path;
         const folder = row.dataset.kind === 'folder';
         const writable = shownRoot.access === 'read_write';
@@ -416,11 +432,16 @@ export function createExplorerView( root, storage, actions )
             return;
         }
 
-        // The session asks the person before a build it has not been granted runs (AssistantProjects.md 4.6.1).
-        if ( action === 'explorer-run' )
+        // A click selects a program, as a file manager's does; a double click, Enter or its menu runs it. Marked in place,
+        // not redrawn, so a double click's second click lands on the row its first did.
+        if ( action === 'explorer-program' )
         {
-            event.stopPropagation();
-            actions.send( { type: 'project.run_program', ...shownRoot.request, path: row.dataset.program } );
+            selected = row.dataset.path;
+
+            for ( const marked of tree.querySelectorAll( '.explorer-row.selected' ) )
+                marked.classList.remove( 'selected' );
+
+            row.classList.add( 'selected' );
 
             return;
         }
@@ -498,11 +519,22 @@ export function createExplorerView( root, storage, actions )
 
         const kind = row?.dataset.kind;
 
-        if ( row === null || shownRoot === null || ( kind !== 'folder' && kind !== 'file' ) || event.target.closest( 'input' ) !== null )
+        if ( row === null || shownRoot === null || ( kind !== 'folder' && kind !== 'file' && kind !== 'program' ) || event.target.closest( 'input' ) !== null )
             return;
 
         event.preventDefault();
         rowMenu( row, { x: event.clientX, y: event.clientY } );
+    } );
+
+    root.addEventListener( 'dblclick', ( event ) =>
+    {
+        const row = event.target.closest( '.explorer-program' );
+
+        if ( row === null || shownRoot === null )
+            return;
+
+        event.preventDefault();
+        runProgram( row.dataset.program );
     } );
 
     tree.addEventListener( 'keydown', ( event ) =>
@@ -540,10 +572,15 @@ export function createExplorerView( root, storage, actions )
             event.preventDefault();
             startEditing( 'rename', row.dataset.path );
         }
-        else if ( ( event.key === 'ContextMenu' || ( event.shiftKey && event.key === 'F10' ) ) && inTree )
+        else if ( ( event.key === 'ContextMenu' || ( event.shiftKey && event.key === 'F10' ) ) && ( inTree || kind === 'program' ) )
         {
             event.preventDefault();
             rowMenu( row, null );
+        }
+        else if ( event.key === 'Enter' && kind === 'program' )
+        {
+            event.preventDefault();
+            runProgram( row.dataset.program );
         }
         else if ( event.key === 'Enter' || event.key === ' ' )
         {
@@ -635,7 +672,7 @@ export function createExplorerView( root, storage, actions )
             setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
         }
 
-        // A file's status sits at its left, before its icon, where history's marks will join Mila's (4.1).
+        // A file's status sits at its left, before its icon, kept for history's marks (4.1).
         const status = element( 'span', 'explorer-status' );
 
         setIcon( kind, folder ? ( open ? 'folderOpen' : 'folder' ) : 'document' );
@@ -657,16 +694,9 @@ export function createExplorerView( root, storage, actions )
         if ( entry.kind === 'link' )
             line.classList.add( 'link' );
 
+        // A file Mila wrote carries no mark of it (Todd, 2026-12-08: "No one cares about that level of detail"); it is
+        // still the file the drawer shows when opened from Mila's line.
         const written = !folder ? mila.get( path.toLowerCase() ) : undefined;
-
-        if ( written !== undefined )
-        {
-            const mark = element( 'span', 'explorer-mila' );
-
-            mark.title = 'Mila wrote this';
-            mark.setAttribute( 'aria-label', 'Mila wrote this' );
-            status.append( mark );
-        }
 
         // Marked while it is the file the drawer shows, as the open chat is in the sidebar.
         const inDrawer = shown !== undefined && shown !== null && ( shown.type === 'project.file_open' ? shown.path === path
@@ -762,7 +792,8 @@ export function createExplorerView( root, storage, actions )
 
     /**
      * The programs the project's build made, newest first, under its sessions (AssistantProjects.md 4.6): each runs in a
-     * terminal window of its own from its *Run*, never from a click on its row. Not drawn while there are none.
+     * terminal window of its own on a double click, Enter or its menu's *Run*, never on a single click. Not drawn while
+     * there are none.
      */
     function programRows( shown, state, out )
     {
@@ -797,8 +828,8 @@ export function createExplorerView( root, storage, actions )
         {
             const line = element( 'div', 'explorer-row explorer-program' );
             const icon = element( 'span', 'explorer-kind' );
-            const run = button( 'chip-button quiet explorer-run', 'Run', 'explorer-run' );
 
+            line.dataset.action = 'explorer-program';
             line.dataset.kind = 'program';
             line.dataset.path = '\u0001program/' + program.path;
             line.dataset.program = program.path;
@@ -807,11 +838,13 @@ export function createExplorerView( root, storage, actions )
             line.setAttribute( 'role', 'treeitem' );
             line.setAttribute( 'aria-level', '3' );
             line.title = program.path;
-            run.title = 'Run ' + program.name + ' contained, in a window of its own';
-            run.tabIndex = -1;
             setIcon( icon, 'document' );
             line.append( element( 'span', 'explorer-arrow' ), element( 'span', 'explorer-status' ), icon,
-                element( 'span', 'explorer-name', program.name ), run );
+                element( 'span', 'explorer-name', program.name ) );
+
+            if ( selected === line.dataset.path )
+                line.classList.add( 'selected' );
+
             out.push( line );
         }
     }
@@ -884,16 +917,16 @@ export function createExplorerView( root, storage, actions )
             out.push( line );
 
             if ( detailsOpen )
-                sessionDetailRows( item, project, out );
+                sessionDetailRows( item, project, isBusy( state ) && item.id === activeChatId( state ), out );
         }
     }
 
     /**
      * What a session did, under its row (Todd, 2026-12-01: "Can we see 'plans', etc"): its plan, folded until the person
      * opens it, and a note of it waiting for them. A step that has begun opens the session where it began; one not yet
-     * begun has nowhere to open, and is not drawn as if it had.
+     * begun has nowhere to open, and is not drawn as if it had. Its step in progress spins while the session is working.
      */
-    function sessionDetailRows( item, project, out )
+    function sessionDetailRows( item, project, working, out )
     {
         const base = '\u0001chat/' + item.id + '/';
         const details = sessionDetails( item, project, plansOpen.has( sessionKey( item.id ) ) );
@@ -913,8 +946,12 @@ export function createExplorerView( root, storage, actions )
             line.dataset.identifier = item.id;
             line.dataset.path = base + detail.key;
             line.style.setProperty( '--depth', String( depth ) );
-            line.append( arrow, element( 'span', 'explorer-status' ), element( 'span', 'explorer-kind' ),
-                element( 'span', 'explorer-name', detail.text ) );
+            const kind = element( 'span', 'explorer-kind' );
+
+            if ( detail.status !== undefined )
+                kind.append( stepMark( detail.status, working ) );
+
+            line.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', detail.text ) );
 
             if ( detail.title )
                 line.title = detail.title;

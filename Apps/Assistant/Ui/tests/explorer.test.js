@@ -180,9 +180,10 @@ test( 'a session shows its plan folded and the note it left waiting; a step open
 
     const open = sessionDetails( item, project, true );
 
-    assert.deepEqual( open.map( ( row ) => row.text ), [ 'Plan · 1 of 3 done', '● Write the sources', '◐ Build', '○ Commit',
-        'Note waiting for you' ] );
-    assert.deepEqual( open.slice( 1, 4 ).map( ( row ) => [ row.step, row.opens ] ), [ [ 0, true ], [ 1, true ], [ 2, false ] ] );
+    assert.deepEqual( open.map( ( row ) => row.text ), [ 'Plan · 1 of 3 done', 'Write the sources', 'Build', 'Commit',
+        'Note waiting for you' ], 'a step is its words; its mark is drawn from its status' );
+    assert.deepEqual( open.slice( 1, 4 ).map( ( row ) => [ row.step, row.status, row.opens ] ),
+        [ [ 0, 'done', true ], [ 1, 'in_progress', true ], [ 2, 'pending', false ] ] );
 
     const quiet = sessionDetails( { id: 'conversation-2', commands: { ran: 3, failed: 2, latest: [] } }, project );
 

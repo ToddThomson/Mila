@@ -2,7 +2,7 @@
 // and the session's quiet lines. An entry or a block is rebuilt only when the reducer gave it a
 // new object, so a streamed token touches one element.
 
-import { element, button, iconButton, setIcon, clear, previewOrIcon } from '../dom.js';
+import { element, button, iconButton, setIcon, clear, previewOrIcon, stepMark } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
 import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections } from '../state.js';
 import { thoughtLabel, statsLine, finishNotice, readableJson, readableArguments, namedLine, formatBytes, modelTitle, approvalWords, folderName, planProgress,
@@ -116,6 +116,7 @@ export function createTranscriptView( scroller, container, actions )
 
         // The plan a reply works through: the latest proposed before it or in it, whose steps name its sections.
         let plan = null;
+        const busy = state.transcript.some( ( entry ) => entry.kind === 'assistant' && entry.streaming );
 
         for ( const entry of state.transcript )
         {
@@ -129,7 +130,7 @@ export function createTranscriptView( scroller, container, actions )
                     plan = planSteps( proposed );
             }
 
-            const record = renderEntry( entry, surface, plan );
+            const record = renderEntry( entry, surface, plan, busy );
             children.push( record.element );
         }
 
@@ -261,7 +262,7 @@ export function createTranscriptView( scroller, container, actions )
         emptyState.append( heading, detail, choose );
     }
 
-    function renderEntry( entry, surface, plan )
+    function renderEntry( entry, surface, plan, busy )
     {
         const existing = records.get( entry.id );
 
@@ -278,7 +279,7 @@ export function createTranscriptView( scroller, container, actions )
         }
 
         const record = existing !== undefined ? existing : createAssistantRecord( entry );
-        updateAssistant( record, entry, surface, plan );
+        updateAssistant( record, entry, surface, plan, busy );
         records.set( entry.id, record );
 
         return record;
@@ -397,7 +398,8 @@ function createAssistantRecord( entry )
     return { entry: null, element: turn, body, notice, footer, stats, blocks: new Map(), steps: new Map() };
 }
 
-function updateAssistant( record, entry, surface, plan )
+/** @param busy Whether a reply is under way in this chat, which a plan's step in progress spins for. */
+function updateAssistant( record, entry, surface, plan, busy )
 {
     const lastIndex = entry.blocks.length - 1;
     const children = [];
@@ -407,7 +409,7 @@ function updateAssistant( record, entry, surface, plan )
     {
         const live = entry.streaming && indexOf.get( block.id ) === lastIndex;
 
-        return renderBlock( record, block, live, surface.expanded.has( block.id ) ).element;
+        return renderBlock( record, block, live, surface.expanded.has( block.id ), busy ).element;
     };
 
     // Before the first token, and after a call's result, the model is reading what it will answer.
@@ -469,18 +471,19 @@ function updateAssistant( record, entry, surface, plan )
     record.stats.textContent = statsLine( summary );
 }
 
-function renderBlock( record, block, live, expanded )
+function renderBlock( record, block, live, expanded, busy )
 {
     const existing = record.blocks.get( block.id );
 
-    if ( existing !== undefined && existing.block === block && existing.live === live && existing.expanded === expanded )
+    if ( existing !== undefined && existing.block === block && existing.live === live && existing.expanded === expanded && existing.busy === busy )
         return existing;
 
     const built = existing !== undefined ? existing : createBlockRecord( block );
     built.block = block;
     built.live = live;
     built.expanded = expanded;
-    updateBlock( built, block, live, expanded );
+    built.busy = busy;
+    updateBlock( built, block, live, expanded, busy );
     record.blocks.set( block.id, built );
 
     return built;
@@ -505,7 +508,7 @@ function createBlockRecord( block )
     return { element: answer };
 }
 
-function updateBlock( built, block, live, expanded )
+function updateBlock( built, block, live, expanded, busy )
 {
     if ( block.kind === 'thought' )
     {
@@ -516,7 +519,7 @@ function updateBlock( built, block, live, expanded )
 
     if ( block.kind === 'tool' )
     {
-        updateTool( built, block, expanded );
+        updateTool( built, block, expanded, busy );
 
         return;
     }
@@ -561,14 +564,13 @@ function createStepRecord( item )
     const container = element( 'div', 'plan-run-step' );
     const toggle = button( 'plan-run-toggle', null, 'toggle' );
     const chevron = element( 'span', 'chevron' );
-    const mark = element( 'span', 'plan-run-mark' );
+    const mark = stepMark( item.status, false );
     const label = element( 'span', 'plan-run-text' );
     const body = element( 'div', 'plan-run-body' );
 
     container.dataset.step = item.id;
     toggle.dataset.identifier = item.id;
     setIcon( chevron, 'chevronRight' );
-    mark.setAttribute( 'aria-hidden', 'true' );
     toggle.append( chevron, mark, label );
     container.append( toggle, body );
 
@@ -590,7 +592,10 @@ function updateStep( built, item, open, working )
     built.element.classList.remove( 'done', 'skipped', 'in_progress' );
     built.element.classList.add( item.status );
     built.element.classList.toggle( 'working', working );
-    built.mark.textContent = planMarks[ item.status ] ?? planMarks.pending;
+
+    const mark = stepMark( item.status, working );
+    built.mark.replaceWith( mark );
+    built.mark = mark;
     built.label.textContent = item.text;
 }
 
@@ -746,7 +751,7 @@ function toolResultText( block )
  * A call waiting for the person is shown open, whatever its toggle says: its arguments are what is
  * being approved. A project proposed is shown as the project instead, so its arguments stay folded.
  */
-function updateTool( built, block, expanded )
+function updateTool( built, block, expanded, busy )
 {
     const waiting = block.choices !== null;
     const declined = block.decision === 'deny';
@@ -771,12 +776,10 @@ function updateTool( built, block, expanded )
         block.name === 'write_file' && !waiting ? [ 'content' ] : [] );
     built.resultBody.textContent = toolResultText( block );
     updateMadeLink( built, block );
-    updatePlan( built, block );
+    updatePlan( built, block, busy );
     updateOffer( built, block );
     updateApproval( built, block );
 }
-
-const planMarks = { pending: '○', in_progress: '◐', done: '●', skipped: '–' };
 
 /**
  * The steps a propose_plan call proposed, as they stand: the session's plan where this call's is the chat's current one,
@@ -803,11 +806,14 @@ function planSteps( block )
         .map( ( line ) => ( { text: line, status: 'pending' } ) );
 }
 
-/** A plan in the conversation where it was proposed (MilaAssistant.md 3.1): every step, marked as the model works. */
-function updatePlan( built, block )
+/**
+ * A plan in the conversation where it was proposed (MilaAssistant.md 3.1): every step, marked as the model works; a
+ * step spins only while the chat is working.
+ */
+function updatePlan( built, block, working )
 {
     const steps = block.name === 'propose_plan' ? planSteps( block ) : [];
-    const key = JSON.stringify( [ steps, Array.isArray( block.plan ) ] );
+    const key = JSON.stringify( [ steps, Array.isArray( block.plan ), working ] );
 
     if ( built.planKey === key )
         return;
@@ -827,11 +833,9 @@ function updatePlan( built, block )
     for ( const step of steps )
     {
         const item = element( 'li', 'plan-step' );
-        const mark = element( 'span', 'plan-mark', planMarks[ step.status ] ?? planMarks.pending );
 
         item.classList.add( step.status );
-        mark.setAttribute( 'aria-hidden', 'true' );
-        item.append( mark, element( 'span', 'plan-text', step.text ) );
+        item.append( stepMark( step.status, working ), element( 'span', 'plan-text', step.text ) );
         list.append( item );
     }
 

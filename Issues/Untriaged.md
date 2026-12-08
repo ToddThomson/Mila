@@ -10,6 +10,12 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## A project's page says the work is done and waiting on the person, while its plan says it stopped part-way
+
+`Apps/Assistant/Ui` (the project page's *Summary* and *Next*) and the session's plan record @ 0.21.0-dev+183
+
+Found 2026-12-08 in Todd's screenshot of Hello World App: the plan reads 3 of 5 done, stopped at "Build the project using Ninja"; *What Mila understands* says the application "was successfully built with Ninja and verified"; *Next* says "No further steps required for this task" and offers *Answer and continue*; the header says *Waiting on you*. Likely, not checked: Mila did the work and never marked steps 4 and 5 done, so the plan counts as stopped.
+
 ## Mila ran the same failing build again with nothing changed, and never looked up why it failed
 
 `Apps/Assistant/Prompts/general.json` and `Apps/Assistant/Session` (`run_command`'s result) @ 0.21.0-dev+181

@@ -98,8 +98,33 @@ export const icons = {
     chevronUpDown: svg( '<path d="m8 9 4-4 4 4M16 15l-4 4-4-4"/>' ),
     expand: svg( '<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>' ),
     tree: svg( '<path d="M5.5 4v12.5a1.5 1.5 0 0 0 1.5 1.5h4M5.5 9.5h5.5"/><rect x="12" y="6.5" width="7.5" height="6" rx="1.5"/><rect x="12" y="15" width="7.5" height="6" rx="1.5"/>' ),
-    refresh: svg( '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>' )
+    refresh: svg( '<path d="M20 11a8 8 0 0 0-14.5-4.5L4 8M4 4v4h4M4 13a8 8 0 0 0 14.5 4.5L20 16M20 20v-4h-4"/>' ),
+    stepPending: svg( '<circle cx="12" cy="12" r="7" stroke-dasharray="2.75 2.75"/>' ),
+    stepCurrent: svg( '<circle cx="12" cy="12" r="7" stroke-width="3.25"/>' ),
+    stepDone: svg( '<circle cx="12" cy="12" r="7" fill="currentColor"/>' ),
+    stepSkipped: svg( '<circle cx="12" cy="12" r="7"/><line x1="7.05" y1="16.95" x2="16.95" y2="7.05"/>' )
 };
+
+const stepIcons = { pending: 'stepPending', in_progress: 'stepCurrent', done: 'stepDone', skipped: 'stepSkipped' };
+
+/**
+ * A plan step's mark, one wherever a step is drawn (Todd, 2026-12-08): dashed not begun, a bold ring in progress,
+ * filled once done and struck through when skipped, so the marks read in order; Mila's spinner takes the bold ring's
+ * place while it works in the step.
+ */
+export function stepMark( status, working )
+{
+    const mark = element( 'span', 'step-mark ' + status );
+
+    if ( status === 'in_progress' && working )
+        mark.append( element( 'span', 'caret' ) );
+    else
+        mark.innerHTML = icons[ stepIcons[ status ] ?? 'stepPending' ];
+
+    mark.setAttribute( 'aria-hidden', 'true' );
+
+    return mark;
+}
 
 /** Mila's mark, the page's own file. */
 export function milaMark( className )

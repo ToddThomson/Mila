@@ -490,7 +490,10 @@ the session's queue behind the reply, which waited on the card; "There should be
 
 - **The active chat** is the one Mila works in, the conversation the session holds. It carries a green mark wherever
   a chat or session is listed: the Navigator, the Project Explorer, the Workspace and *Chats*; its tooltip says
-  *Active*.
+  *Active*. The green is the mark's teal-green, `--accent-2` (Todd, 2026-12-08: "you say teal, I say green ... The
+  Mila Assistant UI 2 color theme should be based on the mark colors"): the window's colours are the mark's blue and
+  teal-green, with amber for what waits on the person and red for errors; a green of its own, used until then, is
+  gone.
 - **Opening a chat only shows it, and never waits.** The session reads the chat asked for from the store at once, on
   the thread that reads requests, and the window shows it; the active chat stays the active one, a reply in it going
   on and a card in it still waiting. Opening the active chat again shows it as it stands.

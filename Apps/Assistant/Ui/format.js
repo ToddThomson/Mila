@@ -283,15 +283,13 @@ export function readableArguments( text, omitted = [] )
     } ).join( '\n' );
 }
 
-const stepMarks = { pending: '○', in_progress: '◐', done: '●', skipped: '–' };
-
 /**
  * A session's details in the project explorer, from its record in the list (Todd, 2026-12-01: "Can we see 'plans',
  * etc"): its plan, folded under a heading that says how far it came, and its note when that waits for the person. Not
- * its files, which the tree above already lists with Mila's mark, nor the commands it ran, whose failures are how a
- * build goes rather than something for the person to do (Todd, the same day). Each row is `{key, depth, text,
- * className}`, its depth counted from the session's row; the heading has `toggle` and `open`, a step `step`, its index,
- * and `opens` once the step has begun, and the note `note`.
+ * its files, which the tree above already lists, nor the commands it ran, whose failures are how a build goes rather
+ * than something for the person to do (Todd, the same day). Each row is `{key, depth, text, className}`, its depth
+ * counted from the session's row; the heading has `toggle` and `open`, a step `step`, its index, `status`, for its
+ * mark, and `opens` once the step has begun, and the note `note`.
  */
 export function sessionDetails( item, project, planOpen = false )
 {
@@ -307,7 +305,7 @@ export function sessionDetails( item, project, planOpen = false )
 
         if ( planOpen )
         {
-            plan.forEach( ( step, index ) => rows.push( { key: 'plan/' + index, depth: 2, text: ( stepMarks[ step.status ] ?? '○' ) + ' ' + step.text,
+            plan.forEach( ( step, index ) => rows.push( { key: 'plan/' + index, depth: 2, text: step.text, status: step.status ?? 'pending',
                 className: 'step ' + step.status, title: step.text, step: index, opens: step.status !== 'pending' } ) );
         }
     }

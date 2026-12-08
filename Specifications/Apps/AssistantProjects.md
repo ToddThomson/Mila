@@ -261,6 +261,33 @@ Windows is measured through `Agents.MxcProgramContainer` before history records 
 - **The Made drawer's writes** each gain *Restore this version*.
 - **The transcript** keeps showing each call as today; a restore's line names its version.
 
+### 3.8 History beside the person's git (open, question K)
+
+*Raised 2026-12-08; Todd: "I need to think the Mila History feature through in a full session ... The user Git repo
+for a 'Software' project is sufficient for now."* Until that session, a project the person chose git for has git's
+commits and nothing between them, and every other project has no undo; both are as today. Commands stay asked until
+history exists (phase 2), and the explorer's git status (4.1) does not wait for it.
+
+In a software project the person's repository and Mila's history record the same files. What was said, for that
+session to start from (Claude's view, not decided):
+
+- **The cost of both:** two histories of one tree and two ideas for the person; the disk they take (text compresses
+  and deltas well, not measured); a branch switch or pull recorded as one large version; a restore leaving files the
+  person's git shows as modified, which its confirmation says (3.5).
+- **Why both, each with its own job:** git is what the person chose to keep, with their messages, branches and
+  remote; history is every change between, the person's uncommitted work included, which git cannot give back. History
+  also undoes damage to the work tree from git itself -- a `git reset --hard` or `git checkout .` that drops
+  uncommitted work changes files, so it is a version, restorable. And *undo that* works the same in every project.
+- **How they would sit together:** separate words (*History*, *Version*, *Restore* for Mila's; *commit*, *branch*,
+  *push* only for the person's); the tree shows git's status and never history's (4.1); and perhaps the person's
+  commits as landmarks in *History* ("this version is where you committed 'Add parser'"), read from their log in the
+  container, the one link between the two, and itself in question.
+- **Mila commits only when asked**, or when the project's instructions say so, never after each step, so the person's
+  log stays theirs. What Mila does today has not been checked: it commits through commands when the model chooses.
+- **Not chosen, each for a reason:** history turned off where the person has git (uncommitted work and a bad reset
+  would have no undo); Mila's versions kept in the person's `.git` under a ref of Mila's own, sharing its objects
+  (breaks rule 2, shows Mila's versions in the person's tools, and a mirror push carries them off).
+
 ## 4. The Project Explorer
 
 ### 4.1 What it shows
@@ -273,8 +300,21 @@ The root's tree: folders first, then files, each by name with an icon by kind, f
   project"): **outside a project the explorer is not shown and takes no room**, a chat's own folder included; a site it
   empties takes none either, and it returns where the person put it when a project is shown. Its key does nothing
   there.
-- **Marks:** a file Mila wrote carries Mila's mark, opening its Made drawer; a file changed since the latest version
-  is marked *changed*; a file open in the drawer is marked as the open chat is in the sidebar.
+- **Marks:** a file open in the drawer is marked as the open chat is in the sidebar. **A file's change status is the
+  person's own git's, and only where the root is their repository** (Todd, 2026-12-08: "Only the user's git status, not
+  Mila's History"): in the status column, *modified* and *new* against the repository's last commit, read without
+  writing anything of theirs; ignored files stay dimmed. A root with no repository of the person's shows no change
+  marks. Mila's history marks nothing in the tree: it records a version after each of Mila's changes, so it would
+  mark only what the person changed since, which they act on nowhere; it is reached from *History* and a file's
+  properties. **The person's own git reads it**, the Git that made their repository and that commands already reach on
+  each platform (`Assistant.ProgramSetup`), so it needs no library of Mila's and does not wait for history's (3.5).
+  It runs **contained, as a command does** (`git status --porcelain=v2 -z`, no network, the root read-only): git
+  status runs the program the repository's own `core.fsmonitor` names (git-config's documentation: "most Git
+  commands" run it, `git status` among them), and a contained command can write that configuration, so run as the
+  person it would let a command leave its container.
+  *Proposed, Claude, 2026-12-08, after Todd asked whether a dependency is needed at all; not built.* ~~A file
+  changed since the latest version is marked *changed*.~~ ~~A file Mila wrote carries Mila's mark.~~ *Removed
+  2026-12-08* (Todd: "No one cares about that level of detail"); what Mila wrote is in its session.
 - **Its head:** the root's name, a menu (*Show ignored files*, *Open in Explorer* / *Finder* / *Files*, *History*),
   and the view's own *Move to the right* or *Move to the left* and fold (section 5).
 
@@ -285,8 +325,8 @@ the project's folder**, by its own name, its path on hover, open by default, wit
 menu but *Rename*, since renaming it would take it from the project (2.2). **After it, *Chats*,** the project's chats
 newest first with their count, each opening as its row in the sidebar does, marked while it is the chat open; the
 person folds the group as they fold a folder. Chats are Mila's records, not files in the root, so they are a group of
-their own beside the folder, never inside it. **A row's status is at its left**, in a column before its icon: Mila's
-mark today, history's *changed* and *new* when phase 2 brings them. Enter or Space opens a row, as a click does.
+their own beside the folder, never inside it. **A row's status is at its left**, in a column before its icon, for
+the person's git status, *modified* and *new* (revised 2026-12-08: not Mila's history's). Enter or Space opens a row, as a click does.
 Other things a project holds (what Mila made, its plans) may join *Chats* as groups of their own; none is built.
 
 *Revised and built 2026-11-30* (Todd's walk 20: the project was named three times on the left). **The head names the
@@ -347,8 +387,7 @@ never overwrite. A file Mila wrote opens its Made drawer; any other opens the dr
 - **Open with its app** waits for a rule on what may open: the system opens a program by running it, outside any
   container, so a file a command or a page led Mila to write would run unasked. *Show in Explorer* selects the file in
   the file manager and opens nothing.
-- **The person's changes are not recorded** until history exists, and **the *changed* mark** (4.1) needs a version to
-  compare with.
+- **The person's changes are not recorded** until history exists.
 - **Paths are checked by the session**, `Assistant.ProjectTree`'s `pathInRoot`: relative, no `..`, no `.git` or
   `.mila`, and links resolved before it is held inside the root, so a link in the root does not take the explorer
   elsewhere.
@@ -425,7 +464,7 @@ keeps (`CLAUDE.md`).
   built: windows from toolkits and the GPU, the mouse, more than one monitor, Ctrl+Alt+Del and the lock screen while
   Mila's desktop is shown, and the Mac and Linux, which keep the same rule by their own mechanisms. On the Mac a
   contained terminal program is measured too (7.7).
-- **Still proposed:** a double click and *Run with...* (arguments, saved in the project), after the grant is built.
+- **Still proposed:** *Run with...* (arguments, saved in the project). A double click runs a program (4.6.1).
 
 #### 4.6.1 The contained run, by phases (proposed, Claude, 2026-12-07; Todd: "Let's get it done!")
 
@@ -440,7 +479,13 @@ decision 16), so there *Run* says this computer cannot run Mila's programs yet, 
   the same build run again unasked; the program ended with its host; a rebuild asked again; a yes given to the old
   build refused. *Not yet on the Mac* (its container refuses with "this computer cannot run a program in a window of
   its own yet", the default of `ProgramContainer::runInConsole`) *nor on Linux* (no container).
-  - *The grant.* *Run* is a button that asks first, with a sheet like a link's: the program, when it was built, the
+  - *Starting it* (Todd, 2026-12-08): a double click on the program's row, Enter, or *Run* in its menu (right click),
+    beside *Show in Explorer* or *Finder*; a single click selects it, as a file manager's does. No control on the row.
+  - *The window* (Todd, 2026-12-08), as Visual Studio's console after a run: titled with the program's name, it holds
+    the program's output, then `hello.exe exited with code 0.` and `Press any key to close this window.` Nothing
+    about the container: the grant said it, and the window does not say it again. A run that cannot start says why in
+    one line, with the same last line.
+  - *The grant.* *Run* asks first, with a sheet like a link's: the program, when it was built, the
     libraries built with it, what it can (read and change the project's folder, or read it, as the project holds it)
     and cannot (the internet, the screen, other programs, any other folder) reach, and the warning in plain words:
     Mila built it, and nobody has checked what it does or what it brought in. *Not now* or *Run it contained*. The
@@ -458,7 +503,7 @@ decision 16), so there *Run* says this computer cannot run Mila's programs yet, 
     session's temporary folder -- which no run reaches, unlike the run's home, where one run could rewrite the next
     one's policy -- and starts `mila-program-host.exe` (`Host/main.Windows.cpp`, beside MXC's library) with a console
     of its own. The host reads and deletes the request, makes a desktop as `ToolDesktop` does, starts the run from a
-    thread on it with MXC's `INHERIT` (7.4), says what the program cannot reach, and keeps the window until Enter.
+    thread on it with MXC's `INHERIT` (7.4), and keeps the window until a key is pressed.
     Ctrl+C is the program's; closing the window ends the run. The run is not tied to Mila's: closing Mila leaves it
     open. *The Mac, to build:* Terminal runs the same host, which starts the run with `INHERIT` or its
     pseudo-terminal (7.7). The policy is a command's: the project's folder, the run's home, the program folders
@@ -916,6 +961,8 @@ Open, each for Todd:
   the alternative is that the whole update waits, which asks after nearly every chat.
 - **J. Whether an ended chat may ever be reopened**, for a person who does want to add to one. Lean: no, *Continue
   from this* instead, revisited at the walk-through if it is missed.
+- **K. History beside the person's git** in a software project (3.8): whether both run, how they meet in the window,
+  and when Mila commits. Open until Todd's session on history; the person's git alone until then.
 
 ## 12. Phases
 

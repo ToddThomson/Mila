@@ -1,5 +1,6 @@
-/* Mila's page. Palette and type from the website (Web/layouts/_default/baseof.html), quieter:
-   --accent is structure, --accent-2 is everything clickable, --attention is what waits on the person. The pane is
+/* Mila's page. Palette and type from the website (Web/layouts/_default/baseof.html), quieter. Two colours, the mark's
+   own (mila-mark.svg; Todd, 2026-12-08): --accent, its blue, is structure; --accent-2, its teal-green, is everything
+   clickable and where Mila is at work (the active chat, a plan's steps). --attention is what waits on the person. The pane is
    --ground, what sits on it --surface (AssistantInterface.prototype.html). Light and dark follow the system. */
 
 :root {
@@ -17,8 +18,6 @@
   --accent-2: #0d818c;
   --attention: #a8520b;
   --attention-soft: #fbeee2;
-  /* The chat Mila is active in (AssistantInterface.md 4.7; Todd, 2026-12-07: "green marked"). */
-  --live: #1a7f37;
   --code-bg: #f6f6f8;
   --sidebar-bg: #f6f6f8;
   --hover: rgba(23, 23, 26, .05);
@@ -63,7 +62,6 @@
     --accent-2: #13c1d3;
     --attention: #f0a35b;
     --attention-soft: #2b1f14;
-    --live: #4cc76a;
     --code-bg: #1a1a1f;
     --sidebar-bg: #17171b;
     --hover: rgba(232, 232, 236, .06);
@@ -425,7 +423,7 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
   height: 8px;
   border: 2px solid var(--sidebar-bg);
   border-radius: 50%;
-  background: var(--live);
+  background: var(--accent-2);
 }
 
 .row.active-chat .row-title::before,
@@ -436,7 +434,7 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
   height: 7px;
   margin: 0 7px 1px 0;
   border-radius: 50%;
-  background: var(--live);
+  background: var(--accent-2);
   vertical-align: middle;
 }
 
@@ -667,10 +665,8 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-row.link .explorer-name { font-style: italic; }
 
-/* A row's status, at its left before its icon: Mila's mark on a file Mila wrote (4.1), and history's marks to come. */
+/* A row's status, at its left before its icon, kept for history's marks (4.1). */
 .explorer-status { display: inline-flex; flex: none; width: 8px; justify-content: center; }
-
-.explorer-mila { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-2); }
 
 /* The project, the tree's first row, and in it its folder and its sessions. */
 .explorer-root { color: var(--fg); font-weight: 600; }
@@ -688,9 +684,6 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .explorer-row-more svg { width: 14px; height: 14px; }
 
 .explorer-row:hover .explorer-row-more, .explorer-row:focus-within .explorer-row-more { opacity: 1; }
-
-/* A program's Run, at its row's end (AssistantProjects.md 4.6.1). */
-.explorer-run { flex: none; margin-left: auto; padding: 0 8px; font-size: 12px; line-height: 20px; }
 
 .explorer-note-row { color: var(--faint-text); font-size: 12.5px; }
 
@@ -715,7 +708,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-detail.step.done, .explorer-detail.step.skipped { color: var(--faint-text); }
 
-.explorer-detail.step.in_progress { color: var(--fg); }
+.explorer-detail.step.skipped .explorer-name { text-decoration: line-through; }
+
+.explorer-detail.step.in_progress { color: var(--fg); font-weight: 600; }
 
 .explorer-detail.failed { color: var(--error); }
 
@@ -1342,15 +1337,14 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .plan-run-step.open .plan-run-toggle .chevron svg { transform: rotate(90deg); }
 
-.plan-run-mark { flex: none; width: 1em; color: var(--accent-2); text-align: center; }
-
 .plan-run-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .plan-run-step.done .plan-run-text, .plan-run-step.skipped .plan-run-text { color: var(--muted); }
 
 .plan-run-step.skipped .plan-run-text { text-decoration: line-through; }
 
-.plan-run-step.working .plan-run-text { font-weight: 600; }
+/* The step under way, or the one a stopped reply left (Todd, 2026-12-08): bold, its mark saying which. */
+.plan-run-step.in_progress .plan-run-text { font-weight: 600; }
 
 .plan-run-body {
   display: flex;
@@ -1543,6 +1537,18 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .caret[hidden], .chevron[hidden] { display: none; }
 
+/* A plan step's mark (dom.js stepMark), the same in the chat and the explorer, in Mila's green (Todd, 2026-12-08). */
+.step-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1em; height: 1lh; color: var(--accent-2); }
+
+.step-mark svg { width: 1em; height: 1em; }
+
+.step-mark .caret {
+  width: .62em;
+  height: .62em;
+  margin: 0;
+  border: 1.5px solid color-mix(in srgb, var(--accent-2) 22%, transparent);
+  border-top-color: var(--accent-2);
+}
 @keyframes caret-spin { to { transform: rotate(360deg); } }
 
 /* ---- Rendered markdown ------------------------------------------------------------------- */
@@ -1743,8 +1749,6 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 }
 
 .plan-step { display: flex; gap: 8px; padding: 2px 0; }
-
-.plan-mark { flex: none; width: 1em; color: var(--accent-2); text-align: center; }
 
 .plan-step.done .plan-text, .plan-step.skipped .plan-text { color: var(--faint-text); }
 

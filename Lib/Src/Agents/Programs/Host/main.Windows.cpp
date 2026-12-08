@@ -64,14 +64,36 @@ namespace
         return result;
     }
 
-    /// Waits for Enter, so what the program printed stays to be read; the person may also close the window.
+    bool isModifier( WORD key )
+    {
+        return key == VK_SHIFT || key == VK_CONTROL || key == VK_MENU || key == VK_LWIN || key == VK_RWIN || key == VK_CAPITAL
+            || key == VK_NUMLOCK || key == VK_SCROLL;
+    }
+
+    /// Waits for a key, so what the program printed stays to be read; the person may also close the window. Keys typed
+    /// before the prompt, which the program left unread, do not count.
     int closeWhenAsked( int code )
     {
-        say( L"\r\nPress Enter to close this window.\r\n" );
+        say( L"Press any key to close this window.\r\n" );
 
-        wchar_t buffer[ 64 ];
-        DWORD read = 0;
-        ReadConsoleW( GetStdHandle( STD_INPUT_HANDLE ), buffer, 64, &read, nullptr );
+        const HANDLE input = GetStdHandle( STD_INPUT_HANDLE );
+        FlushConsoleInputBuffer( input );
+
+        for ( ;; )
+        {
+            INPUT_RECORD record{};
+            DWORD read = 0;
+
+            if ( !ReadConsoleInputW( input, &record, 1, &read ) || read == 0 )
+            {
+                break;
+            }
+
+            if ( record.EventType == KEY_EVENT && record.Event.KeyEvent.bKeyDown && !isModifier( record.Event.KeyEvent.wVirtualKeyCode ) )
+            {
+                break;
+            }
+        }
 
         return code;
     }
@@ -149,7 +171,7 @@ int wmain( int count, wchar_t** arguments )
     }
 
     const std::wstring title = arguments[ 4 ];
-    SetConsoleTitleW( ( title + L" - run by Mila, contained" ).c_str() );
+    SetConsoleTitleW( title.c_str() );
     SetConsoleCtrlHandler( keepRunning, TRUE );
 
     std::string request;
@@ -190,9 +212,7 @@ int wmain( int count, wchar_t** arguments )
         return closeWhenAsked( 1 );
     }
 
-    say( L"Mila is running " + title + L" in its container: it can change only its project's folder, and it cannot reach the "
-        L"internet, your screen or your other programs.\r\n\r\n" );
-
+    // What the run can reach was said when it was granted, so the window holds only the program's own output.
     std::wstring outcome;
 
     // A thread of its own, which owns no window, so it can take the desktop the program lands on.
@@ -220,7 +240,7 @@ int wmain( int count, wchar_t** arguments )
             std::int32_t timed_out = 0;
             wait( sandbox, &code, &timed_out );
             sandbox_free( sandbox );
-            outcome = title + L" ended with exit code " + std::to_wstring( code ) + L".";
+            outcome = title + L" exited with code " + std::to_wstring( code ) + L".";
         } );
 
     runner.join();

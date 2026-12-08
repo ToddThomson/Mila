@@ -187,7 +187,13 @@ the overview's place while none is loaded:
   and its `update_step` calls, the step being worked in open while the reply runs and the others folded; Mila's words
   stay outside the steps, and what a reply did before its first `update_step` is the step it marks (state.js'
   `planRunSections`). The chat's current
-  plan is marked there as the model works (pending, under way, done, skipped) from `session.state.plan`. Until that
+  plan is marked there as the model works (pending, under way, done, skipped) from `session.state.plan`. *The marks*
+  (Todd, 2026-12-08), the same in the chat and the Project Explorer (`dom.js` `stepMark`), read in order: a dashed
+  ring not begun, a bold ring in progress, its words bold, with Mila's spinner in its place while the chat is working
+  in the step (a still spinner, and fainter rings for steps to come, were tried and read as nothing), a filled ring
+  done and a
+  ring struck through skipped, all in Mila's green, the spinner too; the step's words are greyed once done or skipped, and
+  struck through when skipped. Until that
   day it was a panel pinned above the composer for as long as the chat had a plan, which covered the newest reply and
   stayed when every step was done.
 - *Composer:* the Mila bar (`Apps/AssistantInterface.md` 5.1) at the foot of every screen, Mila's mark beside a
