@@ -339,7 +339,7 @@ not exist (`ssh_read_probe.py`).
 `mxc_spawn_pty_json` under Seatbelt, contract `1.0.0`, a script that tests its input, prompts with no newline and
 reads a line, driven through the pseudo-terminal's two streams (`D:\Claude\mac\mxc\pty_probe.py`): input is a
 terminal, the prompt arrives, "Todd" typed is echoed and read, and a read outside the granted folders is refused.
-Seatbelt also takes `MXC_SPAWN_STDIO_INHERIT`, as Windows does (7.4); not measured on the Mac.
+Seatbelt also takes `MXC_SPAWN_STDIO_INHERIT`, as Windows does (7.4); measured on the Mac in 7.8.
 
 **Again on v1.2.0, Windows, 2026-12-07,** after the move (`ContainedPrograms.md` 4.10), Mila's unrouted build under
 contract `1.1.0-alpha`: the record (0.43 s without, 1.71 s with, every attempt refused and named) and the console
@@ -347,6 +347,31 @@ on Mila's desktop (typed input read, the screen copy refused) as in 7.4 and 7.6.
 its tree synced, built (2 min 44 s), 40 of 40 container tests and 172 of 173 session tests passed (one skipped), the
 library beside the host the one in `Lib/Deps`; the probes of 7.6 and 7.7 not rerun there. Not measured either: a
 program with a window under Seatbelt, which needs `guiAccess` and what that opens.
+
+### 7.8 A terminal shared with `INHERIT` on the Mac, 2026-12-09
+
+For R1 on the Mac (`Apps/AssistantProjects.md` 4.6.1). Mila's `libmxc_ffi.dylib` v1.2.0, contract `1.1.0-alpha`,
+macOS 27.2 on the M1 Pro, from Python's `ctypes` in a pseudo-terminal of the measurement's own, as Terminal gives one
+(`D:\Claude\mac\r1`: `probe.c`, `inherit_probe.py`, `pty_drive.py`, `tmp_probe.py`). The request is shaped as
+`MxcProgramContainer`'s for a command (`ui` disabled, the clipboard none, no network); the starter handles SIGINT,
+as the host does. The program, C, reports what it reaches, prompts with no newline and reads a
+line; the driver typed a name, or Ctrl+C.
+
+| | Not contained (the control) | Contained, `mxc_spawn_extended_json` with `INHERIT` |
+|---|---|---|
+| Input and output a terminal; the program in its foreground process group | yes; yes | yes; yes |
+| The prompt shown, the typed line read | yes | yes |
+| Ctrl+C | reaches the program; the starter goes on | the same |
+| A file outside the granted folders | read | refused |
+| The window server: its list of windows; the main display's width | 48 windows; 1,512 | none (the call fails); 0 |
+| The clipboard, opened and its items counted (never read) | opened | refused (`PasteboardCreate` -4960) |
+| A new file, an append and a read in the person's temporary folder (`DARWIN_USER_TEMP_DIR`) | -- | each refused |
+
+So on the Mac a contained program can share a terminal the person types into and keep nothing else of theirs: unlike
+Windows (7.4), the screen needs no desktop of Mila's, since the window server is closed to the run, and the person's
+temporary folder is closed too, so a run's request can wait there for its host. Not measured: the same in a Terminal
+window a person types into (the host's run there was checked to start, write in its project and clean up, not typed
+into); whether macOS asks the person if Terminal may reach a project in Documents.
 
 ## 8. Others using MXC
 

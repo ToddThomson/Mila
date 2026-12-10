@@ -46,6 +46,14 @@ namespace Mila::Agents
 
         ProgramResult run( const ContainedRun& run, std::stop_token stop ) const override;
 
+        /**
+         * @brief Starts the program in a Terminal window of its own through mila-program-host, which shares that
+         *        window's terminal with the run (Notebooks/MxcConformance.md 7.8), so the person reads and types into it
+         *        while the program reaches nothing outside its folders, the window server and the clipboard included,
+         *        and keeps the window open once it ends. The policy is a command's, with no time limit and no network.
+         */
+        std::expected<void, std::string> runInConsole( const ContainedRun& run, std::string_view title ) const override;
+
     private:
 
         MxcProgramContainer( std::filesystem::path library, std::filesystem::path host );

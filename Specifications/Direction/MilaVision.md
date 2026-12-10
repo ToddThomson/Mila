@@ -145,7 +145,10 @@ knowledge, conversations and sources, and Health understanding what none of them
 
 - **The Workspace is the root node, and every project is a node beneath it.** A node is a container with what it knows,
   its conversations, its sources and the connectors that reach them, and the intelligence that works on them. Nodes
-  hold nodes.
+  hold nodes. **The chats are nodes too** (*decided*, Todd, later the same day): "the workspace is a graph of projects
+  AND non-project chats ( only a chat that lives in a project is a session ( chat session )", and "Everything in the
+  workspace should be avail to a chat." Then: "Knowledge, applied intelligence is stored in every node. Each node
+  should be able to search every other node."
 - **The rules are fixed; the structure is free** (Todd's words above; the line between the two *proposed*). The
   engineering fixes only what any structure needs:
   1. a node's identity and its container, its `.mila`, which outlive a move or a new name;
@@ -324,10 +327,12 @@ not done again. Whether a session did repeat earlier work is a measure of this, 
 **Where it lives: the Workspace and each project, each with its `.mila`** (*decided*, Todd, 2026-12-06: "a chat is a
 non-project session. They are contained in the Workspace 'Chats'. Projects have chat sessions which live in
 'Sessions'. A project has a .Mila folder; a Workspace has a .Mila folder. They are for various things but persistent
-context/memory is primary"; "A project is a container"). The Workspace is `Documents/Mila`; its `.mila` holds the
-chats and what Mila knows of the person, and each project's folder holds its own `.mila` with its sessions, its note
-and its journal. The words are fixed with it: a **chat** is a conversation in no project, a **session** one in a
-project. The layout is `../Apps/AssistantProjects.md` 10.1, sealed as `../Apps/AssistantStoreProtection.md` says.
+context/memory is primary"; "A project is a container"). The Workspace is `Documents/Mila`; its `.mila` holds what
+Mila knows of the person, and each project's folder holds its own `.mila` with its note and its journal: `.mila` is
+the harness's and Mila's own. The conversations lie beside it, the chats in the Workspace's `Chats` and a project's
+sessions in its `Sessions`, which the model may read and only Mila writes (Todd, 2026-12-09). The words are fixed with
+it: a **chat** is one in no project, any number of them at the Workspace's top level, where nothing may come of one or
+it is promoted to a project; a **session** is one of a project's chat sessions, in time order. The layout is `../Apps/AssistantProjects.md` 10.1, sealed as `../Apps/AssistantStoreProtection.md` says.
 
 **An index, not a second copy of someone's life.** Originals stay where they are. Everything Mila derives points back
 to its source and can be deleted and rebuilt. This is how "Mila never quietly takes ownership of your digital life"

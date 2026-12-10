@@ -38,7 +38,9 @@ namespace Mila::Assistant
 
         std::string isoTime( std::filesystem::file_time_type written )
         {
-            const auto system = std::chrono::clock_cast<std::chrono::system_clock>( written );
+            // Measured from now on both clocks, as ProjectPrograms does: libc++ offers no clock_cast from the file clock.
+            const auto system = std::chrono::system_clock::now()
+                + std::chrono::duration_cast<std::chrono::system_clock::duration>( written - std::filesystem::file_time_type::clock::now() );
 
             return std::format( "{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>( system ) );
         }
@@ -115,6 +117,17 @@ namespace Mila::Assistant
         if ( !named.has_value() || !isProgram( *named ) )
         {
             send_( "error", { { "text", "That program is no longer there." }, { "during", nullptr } } );
+
+            return std::nullopt;
+        }
+
+        // An application bundle has a window of its own, which runs only once R2 is built (AssistantProjects.md 4.6.1).
+        std::error_code error;
+
+        if ( std::filesystem::is_directory( *named, error ) )
+        {
+            send_( "error", { { "text", std::format( "{} has a window of its own, which Mila cannot run yet.", utf8Of( named->filename() ) ) },
+                { "during", nullptr } } );
 
             return std::nullopt;
         }

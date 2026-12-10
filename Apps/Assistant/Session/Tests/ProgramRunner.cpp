@@ -6,6 +6,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>
@@ -19,6 +20,7 @@ import nlohmann.json;
 import Mila;
 import Assistant.BuildIdentity;
 import Assistant.ProgramRunner;
+import Assistant.WorkspaceFolder;
 
 namespace Mila::Tests::Apps::Assistant
 {
@@ -198,7 +200,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( run.program_folders, std::vector<std::filesystem::path>{ base_ / "Tools" } );
         EXPECT_EQ( run.environment, std::vector<std::string>{ "TOOL=1" } );
         EXPECT_FALSE( run.home.empty() );
-        EXPECT_NE( run.home.string().find( "Programs" ), std::string::npos ) << run.home << ": apart from the commands' home";
+        EXPECT_EQ( run.home, programsFolder( workspace_ ) / "p" ) << "apart from the commands' home";
         EXPECT_EQ( container_->titles[ 0 ], programName( "hello" ) );
         EXPECT_FALSE( last( "program.started" ).is_null() );
     }
@@ -209,8 +211,7 @@ namespace Mila::Tests::Apps::Assistant
         ask( "project.run_program" );
         ask( "project.grant_program", last( "program.grant_asked" )[ "identity" ].get<std::string>() );
 
-        EXPECT_TRUE( std::filesystem::exists( workspace_ / "Projects" / "p" / "granted-programs.json" )
-            || std::filesystem::exists( workspace_ / "projects" / "p" / "granted-programs.json" ) );
+        EXPECT_TRUE( std::filesystem::exists( projectsFolder( workspace_ ) / "p" / "granted-programs.json" ) );
 
         for ( const auto& entry : std::filesystem::recursive_directory_iterator( root_ ) )
         {
@@ -270,7 +271,7 @@ namespace Mila::Tests::Apps::Assistant
 
         EXPECT_TRUE( container_->runs.empty() );
         EXPECT_FALSE( last( "error" ).is_null() );
-        EXPECT_FALSE( std::filesystem::exists( workspace_ / "Projects" / "p" / "granted-programs.json" ) );
+        EXPECT_FALSE( std::filesystem::exists( projectsFolder( workspace_ ) / "p" / "granted-programs.json" ) );
     }
 
     TEST_F( ProgramRunnerTest, OnlyAProgramInsideTheProjectIsRunOrAskedAbout )
@@ -299,4 +300,19 @@ namespace Mila::Tests::Apps::Assistant
         ASSERT_EQ( container_->runs.size(), 1u );
         EXPECT_EQ( container_->runs[ 0 ].folders[ 0 ].access, Mila::Agents::FolderAccess::Read );
     }
+
+#if defined( __APPLE__ )
+    // A bundle is a program with a window of its own, which a terminal cannot run (AssistantProjects.md 4.6.1, R2).
+    TEST_F( ProgramRunnerTest, AnApplicationBundleIsRefusedInWordsAndNeverAskedAbout )
+    {
+        runner();
+        std::filesystem::create_directories( root_ / "build" / "Hello.app" / "Contents" / "MacOS" );
+        EXPECT_TRUE( runner_->handle( { { "type", "project.run_program" }, { "project", "p" }, { "path", "build/Hello.app" } } ) );
+
+        EXPECT_TRUE( last( "program.grant_asked" ).is_null() );
+        ASSERT_FALSE( last( "error" ).is_null() );
+        EXPECT_NE( last( "error" )[ "text" ].get<std::string>().find( "Hello.app has a window of its own" ), std::string::npos );
+        EXPECT_TRUE( container_->runs.empty() );
+    }
+#endif
 }

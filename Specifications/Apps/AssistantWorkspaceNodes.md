@@ -20,6 +20,12 @@ change based on the structure itself."
 So the engineering fixes the smallest envelope any structure needs, and everything inside it is content the structure
 holds about itself and changes. *Node* is a word for the specs; the person sees *project* and *the Workspace*.
 
+**Chats are nodes too** (Todd, 2026-12-09): "the workspace is a graph of projects AND non-project chats ( only a chat
+that lives in a project is a session ( chat session )". The Workspace holds any number of chats at its top level; a
+chat belongs to no project, and one promoted into a project becomes one of its sessions (`AssistantProjects.md` 10.1).
+`within` (section 5) is the part of the graph built so far, and places projects alone; how chats take part in it, and
+what else links nodes, is still to be designed.
+
 ## 2. What a node fixes
 
 1. **Identity:** an `id` that never changes, and `within`, the one node that holds it. The Workspace holds every node
@@ -99,35 +105,41 @@ its journal, so it can be deleted and rebuilt, as MilaVision 6 asks of everythin
 
 *Neither built nor yet designed in detail; MilaVision 1.2 has the picture.* Up, a node's *where it stands* is what the
 node above reads; down, accepted lessons and what Mila knows of the person; across, what a node retrieves by search,
-over one node, a node and everything it holds, or the workspace. The first step down -- a session in a project told
+over one node, a node and everything it holds, or the workspace. **Every node searches every other** (Todd,
+2026-12-09: "Knowledge, applied intelligence is stored in every node. Each node should be able to search every other
+node"; earlier, "Everything in the workspace should be avail to a chat"). The first step down -- a session in a project told
 the projects that hold it -- changes what every session's prompt says, so it is measured before it is kept
 (`CLAUDE.md`, *Measurement*).
 
 ## 7. The memory's move into the `.mila` folders: waiting on its precondition
 
-`AssistantProjects.md` 10.1 moves a project's records and sessions into its folder's `.mila`. **It is not built here,
+`AssistantProjects.md` 10.1 moves a project's records into its folder's `.mila` and its sessions into the folder's
+`Sessions` beside it, which the model may read and only Mila writes (corrected 2026-12-09). **It is not built here,
 because its precondition is not built:** 3.6 there closes `.mila` to every command and to the model's file tools, and
 neither is closed yet -- the file tools are `Mila::Agents`' (`Lib/Src`), and the deny for commands is that
-section's phase 2. Moved now, a person's sessions would lie where a model's command could read or delete them. Its
+section's phase 2. Moved now, a person's sessions would lie where a model's command could change or delete them,
+and Mila's records where it could read them. Its
 tie to sealing (`AssistantStoreProtection.md`) is no longer a reason to wait: sealing is the person's choice (Todd,
 2026-12-06), so a workspace without it is an ordinary one, and Todd set encryption aside on 2026-12-09.
 
 *What closing it takes* (read 2026-12-09, *proposed*): every path a file tool takes is opened through the grant
 (`Lib/Src/Agents/ProvidedTools/FileTools.ixx`, `ToolCalling.md` 3.4), and today the only name it keeps from the model
 is `.git`, and only in a walk. A grant that refuses names the application gives it -- Mila Assistant giving `.mila` --
-closes `.mila` to every file tool in one place without the library knowing what the folder is for; the commands'
-deny is the container's (`AssistantProjects.md` 3.6), measured on Windows through `Agents.MxcProgramContainer` before
-anything is kept there. Both are `Lib/Src` changes, and so Todd's to direct.
+closes `.mila` to every file tool in one place without the library knowing what the folder is for, and the same
+grant holding `Sessions` to read keeps the model's file tools from writing a session; the commands' deny of `.mila` and
+read-only `Sessions` are the container's (`AssistantProjects.md` 3.6, 10.1), measured on each platform through
+`Agents.MxcProgramContainer` before anything is kept there. Both are `Lib/Src` changes, and so Todd's to direct.
 
-The Workspace's own half -- `Chats`, `person.json`, `activity.jsonl` and the projects' list in `Documents/Mila/.mila` --
+The Workspace's own half -- `Chats`, and `person.json`, `activity.jsonl` and the projects' list in its `.mila` --
 lies outside every project's folder, where no command or file tool is given it, so it could move first; the window's
 picker does not yet refuse a project's folder that holds the Workspace, which would need to.
 
 ## 8. On every platform
 
 The session's store and the page are the same code on Windows, macOS and Linux, with no platform mechanism in either
-part. Built and tested on Windows first (Todd, 2026-12-09); **macOS and Linux are not yet built or run with it**, and
-the feature is not done until they are.
+part. Built and tested on Windows first (Todd, 2026-12-09), then on macOS and Linux the same day (section 9's
+checks). Linux's `mila-session` is not built in WSL, whose build has no GPU backend, so the session was driven on the
+Mac and Windows; the window on Linux is unverified, since WSL runs no desktop.
 
 ## 9. Phases
 
@@ -144,7 +156,11 @@ the feature is not done until they are.
    project's journal started, and a lost `project.json` rebuilt (24 checks). Every target built in
    `x64-claude-verify`, and the full suite ran: `MilaTests` 2,652 passed and the four failures already in `BACKLOG.md`
    (the Gemma 4 12B drafter's greedy check and the 26B-A4B test weights' stub), `AgentsHtmlTextTests` 10,
-   `ChatRichTextTests` 33, `AssistantSessionTests` 212. Not Todd's `x64-profile`. *Not yet looked at in the window.*
+   `ChatRichTextTests` 33, `AssistantSessionTests` 212. Not Todd's `x64-profile`. Looked at in the window by Todd.
+   *macOS and Linux, 2026-12-09:* every target built on the Mac and in WSL (WSL's build without a GPU backend);
+   `AssistantSessionTests` 209 on the Mac with one skipped (the keychain, out of reach over SSH) and 204 in WSL with
+   five skipped (no libsecret, no zsh there); the page's 230 and the window's 12 tests on both; the same 24 checks
+   through the built `mila-session` on the Mac.
 4. **The memory into the `.mila` folders** (section 7), once 3.6's deny is built.
 5. **Search at three scopes** over the journals, by words.
 6. **A node above reads the nodes it holds,** the supervisor as the Workspace's agent (MilaVision 9.3), and the first
@@ -169,8 +185,8 @@ Open, each for Todd:
   proposes a structure unasked, as the supervisor might.
 - **C. Deleting a node with nodes in it:** they move up to where it was (as built); or the person is asked, as for its
   sessions.
-- **D. Reading across:** every node may search every other (Claude's lean, since it is all the person's), or only the
-  nodes it holds and those that hold it.
+- ~~**D. Reading across.**~~ *Answered* (Todd, 2026-12-09): every node searches every other, a chat and a project's
+  sessions alike (section 6).
 
 ## 12. Relationship to other specs
 

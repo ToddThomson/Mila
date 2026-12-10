@@ -47,7 +47,8 @@ what lets the project's own writes run unasked (`AssistantInterface.md` 5.6, rul
 ### 1.1 Settled with Todd (2026-11-28)
 
 1. *No longer holds (Todd, 2026-12-06: "It does not in my estimation"); replaced by section 10's layout, where a
-   project's sessions live in its own `.mila` and the workspace's chats in the workspace's. Its reason, cloud sync
+   project's sessions live in its own folder and the workspace's chats in the workspace's (corrected 2026-12-09:
+   beside `.mila`, not in it). Its reason, cloud sync
    carrying conversations, is answered by sealing them (`AssistantStoreProtection.md`).* As it read:
    **Chats stay in Mila's store, not in the root.** A root under OneDrive, iCloud Drive or another sync client would
    otherwise carry the person's conversations to a cloud. *Revised 2026-11-29:* the project's history is kept in the
@@ -238,7 +239,8 @@ History must survive what it undoes. A command runs in its container with the ro
 whole**, and Mila's own file tools refuse `.mila/History`. The commands' home, settings and script, which were in
 `.mila`, moved to Mila's store first (`../ContainedPrograms.md` 4.7, built at `0.21.0-dev+171`); the deny itself is
 built with phase 2, and with it the model's own notes, which its prompt keeps in `.mila` today, move where commands
-can still read them.
+can still read them. The project's `Sessions`, beside `.mila`, is held to read rather than denied (10.1): the model may
+read a session, and only Mila writes one.
 
 **Whole, because the Mac needs it** (measured 2026-11-29 with each sandbox given the rules MXC 1.1.0's documentation
 says its backend writes, not yet through Mila's own container, which macOS and Linux do not have yet):
@@ -313,7 +315,9 @@ The root's tree: folders first, then files, each by name with an icon by kind, f
   commands" run it, `git status` among them), and a contained command can write that configuration, so run as the
   person it would let a command leave its container.
   *Proposed, Claude, 2026-12-08, after Todd asked whether a dependency is needed at all; built the same day
-  (`Assistant.GitStatus`) and seen on Windows; macOS's not yet built or run there.* The run is a command's: the root to read only whatever the project
+  (`Assistant.GitStatus`) and seen on Windows; built and run on the Mac 2026-12-09, through the built `mila-session`
+  and the Mac's container with the person's own `/usr/bin/git`, a changed file and a new one marked, an unchanged
+  file and an ignored folder not.* The run is a command's: the root to read only whatever the project
   holds, the program folders, a home in Mila's programs folder and no network, through the container `ProgramRunner`
   uses (`Assistant.ProgramRunSetup`). Its command line is `git --no-optional-locks -c core.fsmonitor=false -c
   safe.directory=<root> status --porcelain=v2 -z --untracked-files=all`: no optional locks, so the index is never
@@ -462,7 +466,8 @@ keeps (`CLAUDE.md`).
   person, outside the container, with no grant asked; it was removed the same day (Todd, 2026-12-07: "Today's run is to
   be removed. It is not secure. One of Mila's promises is security"), and *Run* came back as R1.
 - **Not yet:** asking the build system which programs it makes (CMake's file API) in place of finding them on disk.
-  *The list built 2026-12-07 on Windows; its macOS and Linux halves are written and not tried.*
+  *The list built 2026-12-07 on Windows; its macOS and Linux halves built and their tests run 2026-12-09, and on the
+  Mac a program a C compiler made was taken for one and run through the built session.*
 - **Decided (Todd, 2026-12-07):** a program Mila built, and every dependency it pulled in, is untrusted until the
   person grants it rights: "We definitely do need to guard against malicious deps and code. It cannot be trusted until
   the user has granted rights." Running it is a grant of the harness, given only after the person is warned: "Running a
@@ -494,8 +499,12 @@ decision 16), so there *Run* says this computer cannot run Mila's programs yet, 
   container and host (`D:\Claude\r1\drive.py`) -- asked first; on the yes run in a console of its own on Mila's
   desktop, typed into, its write outside the project and its copy of the screen refused; the window closed on Enter;
   the same build run again unasked; the program ended with its host; a rebuild asked again; a yes given to the old
-  build refused. *Not yet on the Mac* (its container refuses with "this computer cannot run a program in a window of
-  its own yet", the default of `ProgramContainer::runInConsole`) *nor on Linux* (no container).
+  build refused. *Built on the Mac 2026-12-09* (Todd: "Let's do 2 now", the platforms brought level), measured first
+  (`Notebooks/MxcConformance.md` 7.8) and checked through the built session, container and host
+  (`D:\Claude\nodes-e2e\gitdrive.py`): asked first; on the yes run in a Terminal window of its own titled with its
+  name, its write in the project made, its request, launcher and temporary folder gone, the window kept for a key.
+  Typing, Ctrl+C and the refusals were measured through the same host's way of starting a run, in a terminal of the
+  measurement's own, not yet by a person in that window. *Not on Linux* (no container).
   - *Starting it* (Todd, 2026-12-08): a double click on the program's row, Enter, or *Run* in its menu (right click),
     beside *Show in Explorer* or *Finder*; a single click selects it, as a file manager's does. No control on the row.
   - *The window* (Todd, 2026-12-08), as Visual Studio's console after a run: titled with the program's name, it holds
@@ -522,9 +531,19 @@ decision 16), so there *Run* says this computer cannot run Mila's programs yet, 
     of its own. The host reads and deletes the request, makes a desktop as `ToolDesktop` does, starts the run from a
     thread on it with MXC's `INHERIT` (7.4), and keeps the window until a key is pressed.
     Ctrl+C is the program's; closing the window ends the run. The run is not tied to Mila's: closing Mila leaves it
-    open. *The Mac, to build:* Terminal runs the same host, which starts the run with `INHERIT` or its
-    pseudo-terminal (7.7). The policy is a command's: the project's folder, the run's home, the program folders
-    read-only, no network, Mila's environment.
+    open. The policy is a command's: the project's folder, the run's home, the program folders read-only, no network,
+    Mila's environment.
+  - *The Mac, as built:* the same session hands the run to the Mac container's `runInConsole`, which checks the
+    folders for second names, makes the run's temporary folder in its home, and writes the request and a `.command`
+    launcher to the person's temporary folder, which no run reaches (7.8); `open -a Terminal` runs the launcher in a
+    window of its own, with the person's own Terminal settings. The launcher deletes itself and starts
+    `mila-program-host --console` (`Host/main.cpp`), which reads and deletes the request, titles the window, starts the
+    run sharing Terminal's terminal with MXC's `INHERIT`, removes the run's temporary folder once it ends, and keeps the
+    window until a key is pressed. Ctrl+C and Ctrl+\ are the program's; closing the window ends the run; closing Mila
+    leaves it open, as on Windows. An application bundle has a window of its own, so it is refused in words until R2
+    ("Hello.app has a window of its own, which Mila cannot run yet"). *Not yet seen:* whether macOS asks the person
+    if Terminal may reach a project in Documents, since Terminal starts the run; the check ran in a folder macOS does
+    not ask about.
   - *Not chosen:* the run inside `mila-session`, which has no console the person can type into.
 - **R2, a program with a window.** *Windows:* the run on Mila's desktop, the display switched to it while the program
   runs, with a bar of Mila's own on that desktop to switch back and to end the program, and a watchdog that switches
@@ -734,7 +753,7 @@ multiple chat sessions in a project is needed (not a plan). A project can be jus
   writing something long -- as well as for work that needs a place of its own. What ends in one sitting, a question, a
   discussion, an explanation, stays in the chat.
 - **A folder only when the work needs one** -- *superseded the same day by 10.1, where every project has a folder for
-  its `.mila`; `folder` then decides only whether the sessions are offered file and command tools.* As built:
+  its sessions and its `.mila`; `folder` then decides only whether the sessions are offered file and command tools.* As built:
   `make_project` says whether (`folder`); a project of sessions alone has no root, and a session in it asks for one
   with `request_folder` -- offered there and nowhere else -- when its work comes to need files or commands, the folder
   chosen becoming the project's (2.1). A call that does not say makes a folder.
@@ -859,34 +878,59 @@ have chat sessions which live in 'Sessions'. A project has a .Mila folder; a Wor
 various things but persistent context/memory is primary." "A project is a container." The Workspace's folder is
 `Documents\Mila` ("Yes, Documents\Mila"); `~/Documents/Mila` on macOS and Linux (Linux: the XDG documents folder).
 
+*Corrected 2026-12-09 (Todd: "The chat sessions are an important project component and are listed in each project by
+the explorer. These are user interactions with Mila. Memories that Mila stores would go into .mila. Isn't .mila just for
+the harness and the Mila model to store configuration, memories / context, etc?"; asked where sessions live, "My
+thought has always been 3": a folder of the project's own, which the model may read and only Mila writes).* The layout
+below first put `Sessions` inside `.mila`, a misreading of the words above: `Sessions` is the project's, beside `.mila`,
+and `.mila` is the harness's and Mila's own. The Workspace's chats are likewise at its top level, in `Chats`, outside
+its `.mila` (Todd, the same day).
+
 ```
 Documents/Mila/                          the Workspace
-    .mila/                               the Workspace's memory
-        Chats/<id>.json                  each chat: a conversation in no project
-        Chats/<id>.rounds.jsonl          its round record
+    Chats/                               the chats: any number, each in no project (Todd, 2026-12-09)
+        <id>.json, <id>.rounds.jsonl     a chat and its round record
+    .mila/                               the harness's and Mila's own for the Workspace
         person.json                      what Mila knows of the person (AssistantPersonRecord.md)
         activity.jsonl                   the Workspace's events
         projects.json                    every project: id, name, and where its folder is
         .gitignore
     <Project>/                           a project's folder, made by Mila, named for it
-        .mila/                           the project's memory
+        Sessions/                        the project's sessions: the person's conversations with Mila in it
+            <id>.json                    a session
+            <id>.rounds.jsonl            its round record
+            .gitignore                   keeps the sessions out of the person's repository, as .mila's does
+        .mila/                           the harness's and Mila's own: configuration, memory and context
             project.json                 name, purpose, instructions, created, updated
             understanding.json           the project's note
-            history.jsonl                the project's events
-            Sessions/<id>.json           each session: a conversation in the project
-            Sessions/<id>.rounds.jsonl   its round record
+            history.jsonl                the project's journal (AssistantWorkspaceNodes.md 3)
             History/                     its files' versions (3.5)
             .gitignore                   keeps .mila out of the person's repository
         ...                              the work's files, when it has any
 
-<a folder the person already has>/       a project on a folder the person chose: the same .mila inside it
+<a folder the person already has>/       a project on a folder the person chose: the same Sessions and .mila inside it
 
 %LOCALAPPDATA%\Mila\Assistant\           what is the app's, not memory: settings.json, Window/ (Electron's own),
                                          Commands/<id>/ (a command's home, ContainedPrograms.md 4.7)
 ```
 
-- **Every project has a folder,** since its memory lives in it. A project of sessions alone -- learning about frogs --
-  has a folder that holds only its `.mila`; `make_project`'s `folder` now says whether its sessions are offered the
+- **`Sessions` is read by the model and written by Mila alone** (Todd, 2026-12-09). The explorer lists it as it lists
+  the sessions today. The model's file tools may read a session and never write one; a command is given `Sessions` to
+  read inside a root it may change, so a `git clean -fdx` or `rm -rf` in the root leaves it. How each container holds
+  a read-only folder inside a writable one, and whether a command can rename it away first (as Seatbelt allowed for a
+  folder inside a denied one, 3.6), is measured on each platform before anything is kept there.
+- **A session grows only** (Todd, 2026-12-09: "A session is a linear progression. It can grow only"). Mila appends to
+  it and never rewrites, shortens or reorders what is there; a compaction shortens what the model is given, never the
+  session. *Found the same day:* today a conversation is one JSON file Mila rewrites whole at every save
+  (`ConversationStore::save`), its title and naming among its fields (`rename`), so the move changes its form to an
+  append-only record, as the journal already is (`AssistantWorkspaceNodes.md` 3), with a rename an entry appended.
+  *Proposed:* History (3.5) leaves `Sessions` out, since a record that only grows has no earlier version to restore.
+- **`.mila` is closed to the model whole** (3.6): no file tool reads or writes it and no command reaches it.
+- *Open:* a folder the person chose may already hold a `Sessions` of its own (a web project's, say); what Mila's is
+  then named.
+
+- **Every project has a folder,** since its sessions and memory live in it. A project of sessions alone -- learning
+  about frogs -- has a folder that holds only its `Sessions` and `.mila`; `make_project`'s `folder` now says whether its sessions are offered the
   file and command tools, not whether a folder exists (7.4). *Built 2026-12-06, ahead of the rest of this section*
   (Todd: "let's make sure that projects are made in Documents/Mila for now ( they should be able to be made anywhere
   though )"): every project Mila makes gets its folder in the Workspace, and a project of sessions alone keeps it in
@@ -894,17 +938,26 @@ Documents/Mila/                          the Workspace
   `request_folder` offers the project's own folder first (another chosen in the picker takes its place, the made folder
   going while it is empty). A folder the person chooses for a project, anywhere, is kept as before (2.1). The records
   stay in `%LOCALAPPDATA%` until the `.mila` folders are built with the seal, as the last bullet says.
-- **A chat moved into a project, or gathered into one, moves its file** from the Workspace's `Chats` to the project's
-  `Sessions`; deleting a project's folder deletes its sessions with it, as a container's contents go with it.
+- **The Workspace holds any number of chats, at its top level** (Todd, 2026-12-09: "Who knows the user might want to
+  investigate a topic and ask questions. It is a chat. Nothing may come of it or perhaps after a while the user will
+  promote to a project"). A chat and a session differ: a session is one of a project's chat sessions, in time order,
+  and a chat belongs to no project.
+- **A chat promoted to a project, or gathered into one, moves its file** from the Workspace's `Chats` to the project's
+  `Sessions`, where it becomes one of its sessions; deleting a project's folder deletes its sessions with it, as a
+  container's contents go with it.
 - **Finding the projects.** `projects.json` lists each project's id and folder; a folder moved by the person is found
   again by its `.mila/project.json`'s id (2.2), and one that is gone is listed as missing, its sessions with it.
-- **Sealed.** Everything under either `.mila` is sealed as `AssistantStoreProtection.md` says, which answers why chats
-  were once kept out of a folder a sync client might carry to a cloud: what it carries cannot be read away from the
-  person's account. The `.mila` folders are denied to every command (3.6), and no file tool reads or writes them.
+- **Sealed.** The chats, the sessions and everything under either `.mila` are sealed as `AssistantStoreProtection.md`
+  says, when the person seals their workspace, which answers why chats were once kept out of a folder a sync client
+  might carry to a cloud: what it carries cannot be read away from the person's account. The `.mila` folders are
+  denied to every command (3.6), and no file tool reads or writes them; `Sessions` is the model's to read alone, and
+  `Chats` is written by Mila alone. Every node, a chat or a project, searches every other (Todd,
+  2026-12-09; `AssistantWorkspaceNodes.md` 6).
 - **On each platform the same,** `Documents` being the person's documents folder there; a Documents folder redirected to
   OneDrive on Windows carries the Workspace with it, sealed.
 - **Moving an existing store** -- `Conversations`, `Projects` and `person.json` under `%LOCALAPPDATA%` -- is one step at
-  launch: each chat to `Chats` or its project's `Sessions`, each project's records into its folder's `.mila` (a project
+  launch: each chat to the Workspace's `Chats` or its project's `Sessions`, each project's records into its folder's
+  `.mila` (a project
   with no folder gets one made, named for it), each file sealed as it is written. Built with the seal, in one change.
 
 ### 10.2 As built before 2026-12-06
@@ -990,7 +1043,8 @@ lands on Windows, macOS and Linux.
 1. **The root.** `root` in `project.json`, the folder proposed at making (2.1), every chat holding it, a file outside
    read only, development stores converted (2.4). *Built 2026-11-29 on Windows, except a folder outside the root for
    one chat (2.3):* a chat holds one folder, so in a project it holds the root alone until the session holds two;
-   macOS and Linux compile the same code, not yet built or run there.
+   macOS and Linux compile the same code, built and its tests run on both 2026-12-09, and the session driven with
+   projects' roots on the Mac; Linux's `mila-session` is not built there, since WSL's build has no GPU backend.
 2. **History.** Which git (3.5) first, and Windows' deny measured (3.6); then `.mila` denied to commands, recording,
    the comparison, restore, `read_history`, `restore_version`, and the project's *History*. Needs C and E. With it,
    commands with no network in the root run without asking, which until then are offered *Allow for this chat*
@@ -999,9 +1053,10 @@ lands on Windows, macOS and Linux.
    windows (section 5). *Built 2026-11-29* (the page alone, which runs alike on each platform).
 4. **The Project Explorer.** The tree, ignore rules, the session's listing and watching on each platform, the
    person's actions recorded, the sidebar's *Files* group replaced (section 4). Needs D. *Built 2026-11-29 but what
-   needs history* (4.3's held list): built and tested on Windows; the Linux watcher and the macOS watcher written and
-   not yet compiled there. The person's git status in the tree (4.1) built 2026-12-08 on Windows, macOS's written and
-   not yet built there; Linux's waits on the container (`../ContainedPrograms.md` phase 4).
+   needs history* (4.3's held list): built and tested on Windows; the Linux watcher and the macOS watcher built and
+   their tests run there 2026-12-09. The person's git status in the tree (4.1) built 2026-12-08 on Windows and
+   2026-12-09 on the Mac; Linux's waits on the container (`../ContainedPrograms.md` phase 4). R1 (4.6.1) likewise:
+   Windows and the Mac, Linux waiting on its container; the *Programs* list itself is on all three.
 5. **The structure together.** The tools of section 6 and a rearrangement as a plan. Needs F.
 6. **A chat's lifetime.** Ending (7.1), `end_chat`, *End chat*, *Continue from this*, the end-of-chat update with
    `record_chat_summary` and the project's summary rewritten from it, `note_understanding` retired, the waiting

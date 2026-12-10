@@ -79,13 +79,16 @@ Everything Mila writes about the person and their work in the workspace, through
 (`Assistant.StoreFile`, AssistantInterface.md 8: "so that sealing them changes one place"):
 
 Since 2026-12-06 Mila's memory lives in two kinds of folder (`AssistantProjects.md` 10.1): the Workspace's `.mila`
-in `Documents/Mila`, and each project's `.mila` in its folder. Built with this spec, in one change, since both rewrite
+in `Documents/Mila`, and each project's `.mila` in its folder; the conversations lie beside them, the Workspace's chats
+in its `Chats` and a project's sessions in its `Sessions` (corrected 2026-12-09). Built with this spec, in one change, since both rewrite
 every memory file once.
 
 | File | Sealed |
 |---|---|
-| Workspace `.mila/`: `Chats/*.json`, `*.rounds.jsonl`, `person.json`, `activity.jsonl`, `projects.json` | yes; the round record moves onto `StoreFile` first, as it writes its own stream today |
-| Project `.mila/`: `project.json`, `understanding.json`, `history.jsonl`, `Sessions/*.json`, `*.rounds.jsonl` | yes |
+| Workspace `Chats/`: `*.json`, `*.rounds.jsonl` | yes; the round record moves onto `StoreFile` first, as it writes its own stream today |
+| Workspace `.mila/`: `person.json`, `activity.jsonl`, `projects.json` | yes |
+| Project `Sessions/`: `*.json`, `*.rounds.jsonl` | yes |
+| Project `.mila/`: `project.json`, `understanding.json`, `history.jsonl` | yes |
 | Project `.mila/History/` | no: git's own objects, the versions of the person's files, which are plain in the folder beside it; to be decided with history (section 9) |
 | `%LOCALAPPDATA%` `settings.json` | yes: it holds the person's name and the name and email for commits |
 | `%LOCALAPPDATA%` `Commands/<id>/` | no: a command's home, given to the programs a command runs (the git name and email, tool caches); removed with its project or chat |

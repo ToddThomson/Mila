@@ -5,6 +5,7 @@
 
 module;
 
+#include <crt_externs.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <fts.h>
@@ -392,9 +393,10 @@ namespace Mila::Agents
         };
 
         /// The MXC request for one run, in contract 1.1.0-alpha, the one every platform sends (ContainedPrograms.md 11.2,
-        /// 4.10); with a proxy, its port is the run's only way to the network (11.4).
+        /// 4.10); with a proxy, its port is the run's only way to the network (11.4). With no time left given, the run
+        /// has no limit.
         nlohmann::json makeRequest( const ContainedRun& run, const std::vector<std::string>& denied, const std::filesystem::path& temporary,
-            std::chrono::milliseconds left, const Mila::Networking::PublicProxy* proxy )
+            std::optional<std::chrono::milliseconds> left, const Mila::Networking::PublicProxy* proxy )
         {
             nlohmann::json read_write = nlohmann::json::array();
             nlohmann::json read_only = nlohmann::json::array();
@@ -436,7 +438,6 @@ namespace Mila::Agents
                 { "process", {
                     { "commandLine", run.command_line },
                     { "cwd", run.start_folder.string() },
-                    { "timeout", left.count() },
                     { "env", std::move( environment ) } } },
                 { "filesystem", { { "readwritePaths", read_write }, { "readonlyPaths", read_only }, { "deniedPaths", denied } } },
                 { "network", { { "egress", { { "default", "deny" } } }, { "ingress", { { "default", "deny" }, { "hostLoopback", "deny" } } } } },
@@ -444,12 +445,86 @@ namespace Mila::Agents
                 { "telemetry", { { "enabled", false } } },
             };
 
+            if ( left.has_value() )
+            {
+                request[ "process" ][ "timeout" ] = left->count();
+            }
+
             if ( proxy != nullptr )
             {
                 request[ "runtimeConfig" ] = { { "networkProxy", std::format( "http://127.0.0.1:{}", proxy->port() ) } };
             }
 
             return request;
+        }
+
+        /// The folders a run is held to, for the check of second names: the granted ones, the home it writes, and each
+        /// program folder the person can write to.
+        std::vector<HeldFolder> heldFolders( const ContainedRun& run )
+        {
+            std::vector<HeldFolder> held;
+
+            for ( const GrantFolder& granted : run.folders )
+            {
+                held.push_back( { granted.folder.string(), granted.access } );
+            }
+
+            // The home is written by the run, so a cache there that links into the project (pnpm's store) is held.
+            held.push_back( { run.home.string(), FolderAccess::ReadWrite } );
+
+            for ( const auto& folder : run.program_folders )
+            {
+                // A program folder only an administrator can write to cannot be given a second name inside.
+                if ( access( folder.c_str(), W_OK ) == 0 )
+                {
+                    held.push_back( { folder.string(), FolderAccess::Read } );
+                }
+            }
+
+            return held;
+        }
+
+        /// @p text as one word of a POSIX shell, whatever it holds.
+        std::string shellWord( std::string_view text )
+        {
+            std::string word = "'";
+
+            for ( const char character : text )
+            {
+                word += character == '\'' ? std::string( "'\\''" ) : std::string( 1, character );
+            }
+
+            return word + "'";
+        }
+
+        /// A file only this user can read or write, made new under @p name; false when it could not be made whole.
+        bool writeNewFile( const std::filesystem::path& name, std::string_view bytes, mode_t mode )
+        {
+            const Descriptor file( ::open( name.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode ) );
+
+            if ( file.get() < 0 )
+            {
+                return false;
+            }
+
+            while ( !bytes.empty() )
+            {
+                const ssize_t written = write( file.get(), bytes.data(), bytes.size() );
+
+                if ( written < 0 && errno == EINTR )
+                {
+                    continue;
+                }
+
+                if ( written <= 0 )
+                {
+                    return false;
+                }
+
+                bytes.remove_prefix( static_cast<std::size_t>( written ) );
+            }
+
+            return true;
         }
     }
 
@@ -522,29 +597,9 @@ namespace Mila::Agents
         }
 
         const auto deadline = std::chrono::steady_clock::now() + run.time;
-
-        std::vector<HeldFolder> held;
-
-        for ( const GrantFolder& granted : run.folders )
-        {
-            held.push_back( { granted.folder.string(), granted.access } );
-        }
-
-        // The home is written by the run, so a cache there that links into the project (pnpm's store) is held.
-        held.push_back( { run.home.string(), FolderAccess::ReadWrite } );
-
-        for ( const auto& folder : run.program_folders )
-        {
-            // A program folder only an administrator can write to cannot be given a second name inside.
-            if ( access( folder.c_str(), W_OK ) == 0 )
-            {
-                held.push_back( { folder.string(), FolderAccess::Read } );
-            }
-        }
-
         ProgramResult result;
 
-        if ( !findSecondNames( held, deadline, stop, result.withheld ) )
+        if ( !findSecondNames( heldFolders( run ), deadline, stop, result.withheld ) )
         {
             if ( stop.stop_requested() )
             {
@@ -649,5 +704,93 @@ namespace Mila::Agents
         }
 
         return result;
+    }
+
+    std::expected<void, std::string> MxcProgramContainer::runInConsole( const ContainedRun& run, std::string_view title ) const
+    {
+        if ( run.home.empty() )
+        {
+            return std::unexpected( std::string( "a program runs only with a home the application gives, where its settings and caches go" ) );
+        }
+
+        // Its proxy would end with this call, long before the program.
+        if ( run.network )
+        {
+            return std::unexpected( std::string( "a program in a window of its own is given no network" ) );
+        }
+
+        try
+        {
+            std::vector<std::string> denied;
+
+            if ( !findSecondNames( heldFolders( run ), std::chrono::steady_clock::now() + run.time, {}, denied ) )
+            {
+                return std::unexpected( std::string( "the program's folders are too large to check for files with a second name in time" ) );
+            }
+
+            // The host removes it once the run has ended; the run cannot outlive this call's view of it otherwise.
+            const std::filesystem::path parent = run.home / "Temporary";
+            std::filesystem::create_directories( parent );
+            std::string pattern = ( parent / "run-XXXXXX" ).string();
+
+            if ( mkdtemp( pattern.data() ) == nullptr )
+            {
+                return std::unexpected( std::format( "the program's temporary folder could not be made: {}", systemMessage( errno ) ) );
+            }
+
+            const std::filesystem::path temporary = pattern;
+
+            // In the person's own temporary folder, which no run reaches (Notebooks/MxcConformance.md 7.8), and never the
+            // run's home: a program running there could rewrite the next run's policy before its host read it.
+            static std::atomic<unsigned> made{ 0 };
+            const unsigned number = made++;
+            const std::filesystem::path folder = std::filesystem::temp_directory_path();
+            const std::filesystem::path request_file = folder / std::format( "mila-run-{}-{}.json", getpid(), number );
+            const std::filesystem::path launcher = folder / std::format( "mila-run-{}-{}.command", getpid(), number );
+
+            // A file's name can hold a terminal's control characters, which the window's title must not carry.
+            std::string shown;
+
+            for ( const char character : title )
+            {
+                const unsigned char code = static_cast<unsigned char>( character );
+                shown += code < 0x20 || code == 0x7f ? '?' : character;
+            }
+
+            const std::string script = std::format( "#!/bin/sh\nrm -f -- \"$0\"\nexec {} --console {} {} {} {}\n", shellWord( host_.string() ),
+                shellWord( request_file.string() ), shellWord( library_.string() ), shellWord( shown ), shellWord( temporary.string() ) );
+
+            std::error_code ignored;
+
+            if ( !writeNewFile( request_file, makeRequest( run, denied, temporary, std::nullopt, nullptr ).dump(), 0600 )
+                || !writeNewFile( launcher, script, 0700 ) )
+            {
+                std::filesystem::remove( request_file, ignored );
+                std::filesystem::remove( launcher, ignored );
+                std::filesystem::remove_all( temporary, ignored );
+
+                return std::unexpected( std::string( "the program's container could not be described to its host" ) );
+            }
+
+            // Terminal runs a .command file in a window of its own, with the person's own terminal settings.
+            const char* argv[] = { "open", "-a", "Terminal", launcher.c_str(), nullptr };
+            pid_t opener = -1;
+            const int failed = posix_spawn( &opener, "/usr/bin/open", nullptr, nullptr, const_cast<char* const*>( argv ), *_NSGetEnviron() );
+
+            if ( failed != 0 || reap( opener ) != 0 )
+            {
+                std::filesystem::remove( request_file, ignored );
+                std::filesystem::remove( launcher, ignored );
+                std::filesystem::remove_all( temporary, ignored );
+
+                return std::unexpected( failed != 0
+                    ? std::format( "Terminal could not be asked to open the program's window: {}", systemMessage( failed ) )
+                    : std::string( "Terminal did not open the program's window" ) );
+            }
+
+            return {};
+        } catch ( const std::exception& error ) {
+            return std::unexpected( std::string( error.what() ) );
+        }
     }
 }

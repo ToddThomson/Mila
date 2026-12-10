@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 #include <chrono>
 #include <condition_variable>
+#include <expected>
 #include <filesystem>
 #include <format>
 #include <fstream>

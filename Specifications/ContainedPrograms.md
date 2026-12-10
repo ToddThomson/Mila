@@ -518,6 +518,10 @@ group killed from outside, which a detached process is not in.
 MXC's `try_wait` only reports an exit. The helper calls `mxc_sandbox_wait` before it joins its readers, or a process the
 run left behind holds the streams open and keeps the run waiting.
 
+The same program has a second way in, `--console`, for a project's program the person runs in a Terminal window
+(`Apps/AssistantProjects.md` 4.6.1, R1): Terminal starts it, it shares that window's terminal with the run, and the
+window, not Mila, is the run's life line (`Notebooks/MxcConformance.md` 7.8).
+
 ### 11.2 From the grant to Seatbelt
 
 | Grant | MXC request on macOS |
