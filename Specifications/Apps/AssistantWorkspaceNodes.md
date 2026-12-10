@@ -7,6 +7,7 @@ fixes, what it holds as content it may change, the journal every node keeps, and
 as the start ("I think that is a good start. Let's see where it takes us!") and asked for it built on Windows first
 ("Just build for win first"). Everything below is *proposed* in MilaVision's sense unless it quotes Todd, and is
 expected to move as it is built and used (MilaVision 1.2, *How we get there*). Section 9 lists what is built.
+Section 5.1, the Workspace Explorer, was designed with Todd on 2026-12-10.
 
 ---
 
@@ -101,6 +102,101 @@ its journal, so it can be deleted and rebuilt, as MilaVision 6 asks of everythin
 - **In the window:** a project's page names what holds it and lists the projects within it, and *All projects* says
   under each row what holds it.
 
+### 5.1 The Workspace Explorer
+
+*Designed 2026-12-10 with Todd; not built.* How the person finds a node in the workspace and goes to it (Todd: "The
+workspace explorer is a project finder/selector. It helps the user navigate the workspace graph of intelligence
+nodes"). It shows the structure and selects within it; what a project holds stays the Project Explorer's
+(`AssistantProjects.md` 4).
+
+- **Where:** the Navigator's panel for the Workspace (Todd: "There is now a Workspace Explorer in the navigator"). The
+  Navigator's Workspace icon opens it beside the strip, as a project's icon opens that project's Project Explorer. The
+  panel is always that of what the strip marks, so a chat in no project, marked on the strip, has no Workspace
+  Explorer beside it.
+- **A tree whose levels open and close:** the Workspace as its first row, the projects beneath it by `within`, each
+  opened by its arrow to show the projects it holds. A workspace is expected to be broad and shallow (Todd: "Depth is
+  likely 4 or 5 at most"), so a tree, not columns.
+- **Chats at the root, as one row** (Todd: "chats not in a project are at the root of the workspace. They should show,
+  but there could be quite a few!"; then "the workspace explorer has a Chats and the selector lives in the preview
+  content area"): *Chats* sits under the Workspace beside its projects, with no count on it or on *Projects* (Todd's
+  review the same day: "The numbers for projects and chats in the Workspace Explorer need to go"), and the chats are
+  listed by its selector in the pane, not in the tree. A project's sessions are not in this tree; they are its Project
+  Explorer's.
+- **A click selects and the main pane shows the preview** of what is selected (Todd: "The main content view would show
+  the preview"). *Proposed:* a project's preview is its name, purpose, state, *where it stands*, the nodes it holds and
+  its latest work, as its summary page shows today. Selecting the Workspace's own row shows the Workspace's dashboard
+  (below).
+- **The selector lives in the pane, for chats and projects alike** (Todd: "the selector lives in the preview content
+  area. This is the same for projects too"): the tree shows the structure, and finding among many is the pane's. With
+  *Chats* selected the pane is a selector of the Workspace's chats, with search and filters (Todd: "There should be
+  filters and search"), each chat its title, the start of Mila's last reply and when. *Proposed, to be checked with
+  Todd:* the same selector for projects is shown in a project's preview, and the Workspace's, over the projects it
+  holds; the search matches names as `open_place` does (every word, case folded), Esc clears it, and the filters are
+  by state (*Waiting on you*, *Active*, *Quiet*), and for chats by time.
+- **A double click opens** (Todd: "Double click opens the project"); so does Enter, in the tree and in a selector. A
+  project opened joins the Navigator's strip and its Project Explorer takes the panel; a chat opened takes the pane, as
+  it does from anywhere.
+- **Marks** are the window's own: the active chat's green, and on a project the badge of its state, waiting on the
+  person or under way (`AssistantInterface.md` 4.1, 4.7).
+- **Kept per window:** which levels are open, in the window's storage, as the Project Explorer keeps its own.
+- **The keys:** the arrow keys move and Left and Right fold and open, as in the Project Explorer.
+
+**The Workspace view becomes a dashboard** (Todd: "I feel the current workspace view becomes an overall dashboard.
+We'll need to work on this a bit"). What it shows is a discussion for a later session with Todd (question F); the
+overview of `AssistantInterface.md` 4.3 is where it starts.
+
+**On every platform:** the panel is page code, the same on Windows, macOS and Linux, and reads `projects.list` and
+`conversations.list` as they are; nothing in it is a platform's. The window on Linux is unverified, as everywhere.
+
+### 5.2 Mila changes the workspace as the person can
+
+*Built 2026-12-10, first iteration* (Todd: "Mila must be able to do whatever manual project can be done in the UI. For
+example: Hey Mila, create a "Health" project and move the "Running" project into it"; then "Let's just implement this").
+
+- **The tools.** `make_project` gains `within` and `move_this_chat` (required: false makes a project to hold other work
+  and leaves this chat where it is). `change_project` changes a project's name, purpose, instructions or what holds it.
+  `move_chat` moves any chat, or this one, into a project or out of every project. `rename_chat` renames any chat, or
+  this one. `delete_from_workspace` deletes a project, its chats kept and its folder untouched, or a chat other than
+  this one. Names are matched as `open_place` matches them (`Assistant.WorkspaceChanges`); none or several fitting
+  changes nothing and says so, with counts only in a chat that has read from outside.
+- **Asking.** The changes run unasked in a chat that has not read from outside, as `make_project` did, and are asked on
+  their card every time in one that has. A deletion is asked every time, since it cannot be undone. Every change is in
+  the journal as Mila's.
+- **What stays the person's:** running a program, accepting or declining a waiting note, a project's folder and its
+  access, and undoing a project Mila made, each a check on Mila or a widening of what it can reach.
+- **Not yet:** `make_project` is not offered in a project's sessions (its passage is a chat's); new folders and moving
+  files are the file tools' (`AssistantProjects.md` 6, `Lib/Src`).
+- **Checked** with Gemma 4 12B FP4 through the built session (`D:\Claude\workspace-tools\drive.py`): the example, a
+  rename and a deletion (asked), this chat moved and renamed, 7 of 8 checks. The eighth: the model left
+  `move_this_chat` out and this chat went into Health, so the parameter became required; not yet run again, since the
+  run made its projects' folders in the person's own `Documents\Mila` (filed in `Issues/Untriaged.md`).
+
+### 5.3 A request and a chat, and one conversation beside the place
+
+*Built 2026-12-10, first iteration, from Todd's review in the window* ("There now appears to the user that there are 2
+chats going on"; "Mila can be navigated by an interaction from the Workspace by using the Chat box. It always creates a
+"Chat""; then "Yes, that sounds right. Let's build it and see").
+
+- **A request leaves no chat.** A conversation whose one exchange so far only took the person somewhere or changed the
+  workspace -- every call `open_place`, `change_project`, `move_chat` or `rename_chat` of another chat,
+  `delete_from_workspace`, or `make_project` with `move_this_chat` false; `name_chat` ignored -- is removed from the store
+  when its turn ends (`SessionProcess::turnWasRequest`). What it changed is in Activity. A reply makes it a chat, stored
+  whole. Filing or naming this conversation itself, or a project made for its work, keeps it.
+- **One input, written to the conversation shown.** With an exchange to show, the conversation is a view in a dock site
+  (`conversation`, the right site by default), beside the place and never over it, and the input is in it; its head
+  names the conversation (*Mila* until it is a kept, named chat) and where it lives, *Workspace* or its project, with
+  *Open as a whole chat* and *New conversation*. With none, there is no panel (Todd: "No RHS sidebar in this context
+  please claude. It is clutter") and the input is at the foot of the place. A chat opened whole has the pane, with its
+  input beneath it; a narrow window keeps the input at the foot.
+- **Where a message goes** (`barMode`): a kept chat goes on from any place; a request left behind is not continued
+  elsewhere, so after *Open the Whales project* the next message on Whales begins a session there; *New conversation*
+  begins one where the person is.
+- **Open:** a kept chat Mila did not name in its first reply. Asking the model for a name outside the conversation would
+  replace what the model holds of it, and the conversation would be read again in full at the next turn; naming in one
+  extra round, dropped afterwards, needs an agent change in `Lib/Src` (Todd's to direct). Todd: "An "un-named" chat must
+  be named given the first user interaction." Seen in the window by Todd as far as the panel; a request run in the window
+  not yet seen.
+
 ## 6. What passes between nodes, and search
 
 *Neither built nor yet designed in detail; MilaVision 1.2 has the picture.* Up, a node's *where it stands* is what the
@@ -165,6 +261,31 @@ Mac and Windows; the window on Linux is unverified, since WSL runs no desktop.
 5. **Search at three scopes** over the journals, by words.
 6. **A node above reads the nodes it holds,** the supervisor as the Workspace's agent (MilaVision 9.3), and the first
    step down, measured.
+7. **The Workspace Explorer** (section 5.1): the panel, its tree with *Chats* at the root, the preview and the
+   selectors in the pane, and the hand-off to the Project Explorer. The dashboard follows once question F is answered.
+
+   *First iteration, 2026-12-10, for review* (Todd: "Let's get a first iteration in front of us for review"): page code
+   only, the same on every platform (`views/workspace-explorer.js`, the `preview` place, `renderProjectPreview`). The
+   tree is *Workspace*, then *Projects* -- a row of its own whose selector is the existing *All projects* place, its
+   projects beneath it by `within`, siblings by name -- then *Chats*, whose selector is the existing *Chats* place. A
+   click on a project previews it (where it sits, purpose, state, figures, *What Mila understands* and *Next* read-only,
+   the projects within it, its five latest sessions, *Open project*); a double click or Enter, in the tree or in the
+   projects' selector, opens it. The Navigator's Workspace icon opens the panel and, on the Workspace already, folds it.
+   The panel is the one of what the Navigator marks: the Workspace Explorer while the Workspace is, and not while a
+   chat in no project is (Todd's review the same day: a chat opened from the *Chats* selector was marked on the strip
+   with the Workspace Explorer still beside it). Checked: the page's 238 tests, 8 of them new; seen by Todd in the
+   window over the mock's projects scenario, the chat fix not yet.
+
+   *Review in the window, the same day (Todd, on his own workspace):* no counts on *Projects*, *Chats* or *Sessions*;
+   the Project Explorer gains *Projects*, the projects a project holds, first under it; its folder row reads *Files*;
+   the path is the full one, *Workspace / Creatures / Whales*, with no *Projects* step; a project's page shows Mila's
+   note as plain lines under its purpose with no heading, the section *Parent* (the person's word; not *Parent project*,
+   since a top-level project's parent is the Workspace), and no line explaining the page -- an explanation is behind a
+   small circle with an italic *i* in Mila blue (`helpMark`); headings in title case (*At a Glance*, *Recent Projects*,
+   *Recent Chats*); a reload of the page returns to the place it was on.
+8. **Mila changes the workspace, and a request is not a chat** (sections 5.2, 5.3). *First iteration built on Windows,
+   2026-12-10; the page is the same code on every platform, and the session's change is platform-free, but neither has
+   been built or run on the Mac or in WSL yet.*
 
 ## 10. Schema
 
@@ -181,12 +302,18 @@ Open, each for Todd:
 
 - **A. The memory's move** (section 7): build 3.6's deny first -- the file tools' refusal of `.mila` in `Mila::Agents`
   and the commands' deny -- then the move; or move the Workspace's half first.
-- **B. Mila placing projects:** when a `place_project` tool and `make_project`'s `within` come, and whether Mila
-  proposes a structure unasked, as the supervisor might.
+- ~~**B. Mila placing projects.**~~ *Answered* (Todd, 2026-12-10): "Mila must be able to do whatever manual project
+  can be done in the UI. For example: Hey Mila, create a "Health" project and move the "Running" project into it." The
+  tools that do it, and which of the window's actions stay the person's alone, are being proposed. Whether Mila
+  proposes a structure unasked, as the supervisor might, is still open.
 - **C. Deleting a node with nodes in it:** they move up to where it was (as built); or the person is asked, as for its
   sessions.
 - ~~**D. Reading across.**~~ *Answered* (Todd, 2026-12-09): every node searches every other, a chat and a project's
   sessions alike (section 6).
+- **E. The Workspace Explorer's order:** sibling projects by name, so a node keeps its place in the tree, or by latest
+  work; and whether *All projects* and *Chats* stay as places once the tree and the pane's selectors exist (section 5.1).
+- **F. The dashboard:** what the Workspace view shows once finding and selecting are the explorer's (section 5.1). For
+  a later session with Todd (2026-12-10).
 
 ## 12. Relationship to other specs
 

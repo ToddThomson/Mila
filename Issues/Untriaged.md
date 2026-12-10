@@ -10,6 +10,12 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## A session started on a workspace of its own still makes its projects' folders in the person's own Documents\Mila
+
+`Apps/Assistant/Session/Src/Store/Assistant.ProjectsFolder.ixx` (`proposedProjectsFolder`), `SessionProcess::makeProject` @ 0.21.0-dev+187
+
+Found 2026-12-10 driving the built `mila-session --workspace D:\Claude\workspace-tools\run\ws`: its records went to that folder, and the three projects it made (`project.new` twice, `make_project` once) were made as empty folders in `C:\Users\ToddT\Documents\Mila`, beside the person's own projects; removed by hand the same day. `--workspace` moves the records and not the projects' folder, so any test or second workspace writes into the person's. Likely: the projects' folder is taken from the workspace the session was given, Documents\Mila being the default workspace's.
+
 ## A project's page says the work is done and waiting on the person, while its plan says it stopped part-way
 
 `Apps/Assistant/Ui` (the project page's *Summary* and *Next*) and the session's plan record @ 0.21.0-dev+183

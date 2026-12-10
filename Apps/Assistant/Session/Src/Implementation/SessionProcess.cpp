@@ -24,6 +24,7 @@ import Assistant.MemoryHolder;
 import Assistant.MilaLicense;
 import Assistant.Models;
 import Assistant.Offers;
+import Assistant.WorkspaceChanges;
 import Assistant.PromptFile;
 import Assistant.ProgramSetup;
 import Assistant.PromptTool;
@@ -74,6 +75,22 @@ namespace Mila::Assistant
             const auto last = text.find_last_not_of( " \t\r\n" );
 
             return std::string( text.substr( first, last - first + 1 ) );
+        }
+
+        /// A workspace tool's text argument, or empty when the call gave none.
+        std::string argumentText( const nlohmann::json& parsed, const char* key )
+        {
+            return parsed.is_object() && parsed.contains( key ) && parsed[ key ].is_string() ? parsed[ key ].get<std::string>() : std::string{};
+        }
+
+        /// Whether a workspace tool's words name the conversation the call is made in.
+        bool namesThisChat( std::string_view words )
+        {
+            std::string lower = trimmed( words );
+
+            std::ranges::transform( lower, lower.begin(), []( unsigned char character ) { return static_cast<char>( std::tolower( character ) ); } );
+
+            return lower == "this chat" || lower == "this conversation" || lower == "this session";
         }
 
         // The most of the name Mila calls the person that every prompt carries.
@@ -357,6 +374,24 @@ namespace Mila::Assistant
             {
                 return nameChat( arguments );
             }, Mila::Agents::ResultOrigin::Application );
+
+        // Mila changes the workspace as the person can in the window (AssistantWorkspaceNodes.md 5.2), and the window is
+        // told at once, as for make_project.
+        const auto workspaceTool = [this]( std::string_view name, std::string ( SessionProcess::*work )( const std::string& ) )
+            {
+                registerTool( std::string( name ), {}, [this, work]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+                    {
+                        std::string result = ( this->*work )( arguments );
+                        sendWorkspace();
+
+                        return result;
+                    }, Mila::Agents::ResultOrigin::Application );
+            };
+
+        workspaceTool( kChangeProjectName, &SessionProcess::changeProjectByMila );
+        workspaceTool( kMoveChatName, &SessionProcess::moveChatByMila );
+        workspaceTool( kRenameChatName, &SessionProcess::renameChatByMila );
+        workspaceTool( kDeleteName, &SessionProcess::deleteByMila );
 
         // A note is written in Mila's own words about the store; the notes read say per call where they came from (5.6).
         registerTool( std::string( kNoteUnderstandingName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
@@ -903,6 +938,9 @@ namespace Mila::Assistant
         conversation_messages_.push_back( { { "role", "user" }, { "content", text }, { "thought", nullptr },
             { "tool_calls", nullptr }, { "attachments", nullptr }, { "stats", nullptr } } );
 
+        // A reply to a request makes it a chat, stored whole from here (AssistantWorkspaceNodes.md 5.3).
+        conversation_is_request_ = false;
+
         Turn sent;
         sent.role = Role::User;
         sent.content = text;
@@ -1042,10 +1080,74 @@ namespace Mila::Assistant
         }
 
         recordTurn();
+
+        // A request leaves no chat behind: what it changed is in Activity, and the exchange stays on screen until the
+        // conversation is left (Todd, 2026-12-10: every request from the Workspace's box made a chat).
+        if ( turnWasRequest() )
+        {
+            store_.remove( conversation_id_ );
+            conversation_is_request_ = true;
+        }
+
         busy_ = false;
 
         sendState();
         sendConversations();
+    }
+
+    bool SessionProcess::turnWasRequest() const
+    {
+        // Calls that only take the person somewhere or change the workspace's structure; anything else -- an answer
+        // written, a page read, a file made -- is work, and work is kept.
+        static const std::set<std::string_view> kRequestCalls{ kOpenPlaceName, kChangeProjectName, kMoveChatName,
+            kRenameChatName, kDeleteName, kNameChatName, kMakeProjectName };
+
+        const std::size_t people = static_cast<std::size_t>( std::ranges::count_if( conversation_messages_,
+            []( const nlohmann::json& message ) { return message.value( "role", std::string{} ) == "user"; } ) );
+
+        if ( people != 1 || turnFinish() != "stop" || conversation_id_.empty() )
+        {
+            return false;
+        }
+
+        bool any = false;
+
+        for ( const nlohmann::json& call : turn_calls_ )
+        {
+            const std::string name = call.value( "name", std::string{} );
+
+            if ( name == kNameChatName )
+            {
+                continue;
+            }
+
+            if ( !kRequestCalls.contains( name ) )
+            {
+                return false;
+            }
+
+            const nlohmann::json arguments = nlohmann::json::parse( call.value( "arguments", std::string{} ), nullptr, false );
+
+            // A project made for this conversation's own work makes it the project's session, which is kept.
+            if ( name == kMakeProjectName && ( !arguments.is_object() || arguments.value( "move_this_chat", true ) ) )
+            {
+                return false;
+            }
+
+            // Filing or naming this very conversation is keeping it.
+            const bool about_this_chat = ( name == kMoveChatName || name == kRenameChatName ) && arguments.is_object()
+                && ( !arguments.contains( "chat" ) || !arguments[ "chat" ].is_string()
+                    || namesThisChat( arguments[ "chat" ].get<std::string>() ) || trimmed( arguments[ "chat" ].get<std::string>() ).empty() );
+
+            if ( about_this_chat )
+            {
+                return false;
+            }
+
+            any = true;
+        }
+
+        return any;
     }
 
     void SessionProcess::onAgentEvent( const AgentEvent& event, RoundTimer& timer, const std::stop_token& stop )
@@ -1284,7 +1386,12 @@ namespace Mila::Assistant
         // Mila makes a project, or moves this chat into one, once the person agreed in words, in a chat that has not read
         // from outside; in one that has, what came in may have asked for it, so the person is asked every time (5.4, 5.6;
         // AssistantProjects.md 7.4, Todd, 2026-12-07: "User interaction should be conversational when it can be").
-        if ( ( question.name == kMakeProjectName || question.name == kMoveToProjectName ) && question.exposure.empty() )
+        // The workspace's structure is changed as the person changes it in the window, unasked in a chat that has not read
+        // from outside (Todd, 2026-12-10); a deletion cannot be undone, so it is always asked, below.
+        const bool changes_structure = question.name == kMakeProjectName || question.name == kMoveToProjectName
+            || question.name == kChangeProjectName || question.name == kMoveChatName || question.name == kRenameChatName;
+
+        if ( changes_structure && question.exposure.empty() )
         {
             return ToolAnswer::Once;
         }
@@ -1316,8 +1423,7 @@ namespace Mila::Assistant
         // call that writes or runs (5.6), as the gate decides.
         const bool exposed_and_acting = !question.exposure.empty() && ( question.needs.writes_files || question.needs.runs_programs );
         const bool every_time = !offline_project_command && ( question.needs.uses_network || folder_asked || exposed_and_acting
-            || question.name == kFindRecordsName || question.name == kMakeProjectName || question.name == kMoveToProjectName
-            || !places.empty() );
+            || question.name == kFindRecordsName || changes_structure || question.name == kDeleteName || !places.empty() );
 
         // A folder starts read-only, so the first call that changes a file also asks to change files there.
         const bool changes_folder = question.needs.writes_files && conversation_folder_
@@ -1713,6 +1819,7 @@ namespace Mila::Assistant
         conversation_id_.clear();
         conversation_title_.clear();
         conversation_named_ = true;
+        conversation_is_request_ = false;
         conversation_named_by_.clear();
         conversation_created_.clear();
         conversation_ended_.clear();
@@ -1859,6 +1966,7 @@ namespace Mila::Assistant
         conversation_id_ = id;
         conversation_title_ = conversation->value( "title", std::string{} );
         conversation_named_ = conversation->value( "named", true );
+        conversation_is_request_ = false;
         conversation_created_ = conversation->value( "created", std::string{} );
 
         const nlohmann::json named_by = conversation->value( "named_by", nlohmann::json( nullptr ) );
@@ -5332,11 +5440,35 @@ namespace Mila::Assistant
     {
         const bool names_allowed = session().exposure().empty();
         const std::vector<nlohmann::json> projects = projects_.list();
-        const nlohmann::json checked = projectToMake( arguments, store_.list(), projects, conversation_id_, names_allowed );
+        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
+
+        // A project made to hold other work leaves this chat where it is (Todd, 2026-12-10: "create a "Health" project
+        // and move the "Running" project into it"); a call that does not say moves it, as a project made for this
+        // chat's work does.
+        const nlohmann::json keeps = parsed.is_object() ? parsed.value( "move_this_chat", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+        const bool moves_this_chat = !keeps.is_boolean() || keeps.get<bool>();
+        const nlohmann::json checked = projectToMake( arguments, store_.list(), projects, conversation_id_, names_allowed, moves_this_chat );
 
         if ( !checked[ "offer" ].is_object() )
         {
             return checked[ "result" ].get<std::string>();
+        }
+
+        // The project to hold it, found before anything is made, so a name that fits none or several makes nothing.
+        const std::string within_words = parsed.is_object() && parsed.contains( "within" ) && parsed[ "within" ].is_string()
+            ? parsed[ "within" ].get<std::string>() : std::string{};
+        std::string within;
+
+        if ( !namesWorkspace( within_words ) )
+        {
+            const nlohmann::json holder = projectNamed( within_words, projects, "nothing was made", names_allowed );
+
+            if ( !holder.contains( "project" ) )
+            {
+                return holder[ "result" ].get<std::string>();
+            }
+
+            within = holder[ "project" ][ "id" ].get<std::string>();
         }
 
         nlohmann::json offer = checked[ "offer" ];
@@ -5345,22 +5477,72 @@ namespace Mila::Assistant
         // Mila makes the project's folder named for it in the Workspace, which the person can change while it is empty
         // (AssistantProjects.md 2.1, 10.1); a project of sessions alone has it too, its sessions working in it once one
         // asks (7.4). A call that does not say is taken to work in it, as software, the work that most often makes a
-        // project, does.
-        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
+        // project, does. A project this chat does not move into takes nothing of this chat's folder.
         const nlohmann::json wants = parsed.is_object() ? parsed.value( "works_on_files", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
         const bool with_folder = !wants.is_boolean() || wants.get<bool>();
+        const bool takes_folder = moves_this_chat && conversation_folder_.has_value();
         std::string made;
 
         try
         {
             made = makeProject( name, offer.value( "purpose", std::string{} ),
                 { { "conversation_id", conversation_id_ }, { "call_id", announced_call_id_ } },
-                conversation_folder_.value_or( std::string{} ),
-                conversation_folder_ ? conversation_folder_access_ : Mila::Agents::FolderAccess::ReadWrite, with_folder );
+                takes_folder ? *conversation_folder_ : std::string{},
+                takes_folder ? conversation_folder_access_ : Mila::Agents::FolderAccess::ReadWrite, with_folder );
         }
         catch ( const std::exception& failed )
         {
             return std::format( "The project was not made: {}. Tell the user, in a sentence.", failed.what() );
+        }
+
+        std::string placed;
+
+        if ( !within.empty() )
+        {
+            if ( const std::optional<nlohmann::json> project = projectOf( made ) )
+            {
+                placeProject( *project, within, { { "who", "mila" } } );
+                placed = std::format( ", within {}", projectOf( within ).value_or( nlohmann::json::object() ).value( "name", std::string{} ) );
+            }
+        }
+
+        if ( !moves_this_chat )
+        {
+            const std::optional<nlohmann::json> project = projectOf( made );
+            const std::string made_name = project.has_value() ? project->value( "name", name ) : name;
+            const std::size_t gathered = offer.value( "chats", nlohmann::json::array() ).size();
+
+            for ( const nlohmann::json& chat : offer.value( "chats", nlohmann::json::array() ) )
+            {
+                moveOne( chat.value( "id", std::string{} ), made, { { "suggested", "project" }, { "who", "mila" } } );
+            }
+
+            offer[ "name" ] = made_name;
+            offer[ "moved" ] = false;
+            offer[ "state" ] = "accepted";
+            offer[ "project" ] = made;
+            offer[ "decided" ] = timestamp();
+
+            if ( project.has_value() )
+            {
+                offer[ "root" ] = madeOrHeldFolder( *project );
+            }
+
+            keepOffer( std::move( offer ) );
+
+            std::string result = std::format( "Made the project {}{}. This chat stays where it is.", made_name, placed );
+
+            if ( gathered > 0 )
+            {
+                result += std::format( " {} chat{} moved into it.", gathered, gathered == 1 ? " was" : "s were" );
+            }
+
+            if ( const std::string left = checked[ "not_gathered" ].get<std::string>(); !left.empty() )
+            {
+                result += std::format( " Not gathered: {}.", left );
+            }
+
+            return result + " Go on with what the user asked in this same reply.";
         }
 
         // The chat it was asked in moves into the project, as its first session, and the work goes on in it (Todd,
@@ -5404,8 +5586,8 @@ namespace Mila::Assistant
         offer[ "decided" ] = timestamp();
         keepOffer( std::move( offer ) );
 
-        std::string result = std::format( "Made the project {}, in the folder {}, and moved this chat into it: this "
-            "conversation is now the project's first session.{}", made_name, folder,
+        std::string result = std::format( "Made the project {}{}, in the folder {}, and moved this chat into it: this "
+            "conversation is now the project's first session.{}", made_name, placed, folder,
             root.has_value() ? std::string( " You can work on files in its folder and run commands there from your next call." )
                 : std::string() );
 
@@ -5457,6 +5639,275 @@ namespace Mila::Assistant
 
         return std::format( "Moved this chat into the project {}. Say so in a sentence, then go on with what the user "
             "asked for in this same reply.", name );
+    }
+
+    std::string SessionProcess::changeProjectByMila( const std::string& arguments )
+    {
+        const bool names_allowed = session().exposure().empty();
+        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
+        const std::vector<nlohmann::json> projects = projects_.list();
+        const nlohmann::json found = projectNamed( argumentText( parsed, "project" ), projects, "nothing was changed", names_allowed );
+
+        if ( !found.contains( "project" ) )
+        {
+            return found[ "result" ].get<std::string>();
+        }
+
+        const std::string id = found[ "project" ][ "id" ].get<std::string>();
+        std::optional<nlohmann::json> project = projectOf( id );
+
+        if ( !project.has_value() )
+        {
+            return "That project is no longer stored, and nothing was changed.";
+        }
+
+        std::vector<std::string> done;
+
+        // Where it sits first, by the same check the person's own placing takes: never within itself or what it holds.
+        if ( parsed.is_object() && parsed.contains( "within" ) && parsed[ "within" ].is_string() )
+        {
+            std::string within;
+
+            if ( !namesWorkspace( parsed[ "within" ].get<std::string>() ) )
+            {
+                const nlohmann::json holder = projectNamed( parsed[ "within" ].get<std::string>(), projects, "nothing was changed", names_allowed );
+
+                if ( !holder.contains( "project" ) )
+                {
+                    return holder[ "result" ].get<std::string>();
+                }
+
+                within = holder[ "project" ][ "id" ].get<std::string>();
+            }
+
+            if ( const std::optional<std::string> problem = placementProblem( id, within, projects ) )
+            {
+                return std::format( "{} was not moved: {}.", project->value( "name", std::string{} ), *problem );
+            }
+
+            placeProject( *project, within, { { "who", "mila" } } );
+            project = projectOf( id );
+            done.push_back( within.empty() ? std::string( "placed in the Workspace" )
+                : std::format( "placed within {}", projectOf( within ).value_or( nlohmann::json::object() ).value( "name", std::string{} ) ) );
+        }
+
+        const nlohmann::json before = *project;
+        std::vector<nlohmann::json> events;
+
+        if ( const std::string name = trimmed( argumentText( parsed, "name" ) ); !name.empty() && name != project->value( "name", std::string{} ) )
+        {
+            ( *project )[ "name" ] = name;
+            events.push_back( { { "kind", "project.renamed" }, { "name", name } } );
+            done.push_back( std::format( "renamed {}", name ) );
+        }
+
+        if ( parsed.is_object() && parsed.contains( "purpose" ) && parsed[ "purpose" ].is_string() )
+        {
+            ( *project )[ "purpose" ] = trimmed( parsed[ "purpose" ].get<std::string>() );
+            events.push_back( { { "kind", "project.purpose" }, { "name", project->value( "name", std::string{} ) } } );
+            done.push_back( "its purpose written" );
+        }
+
+        // The instructions end every session's system prompt, so in a chat that has read from outside the person was
+        // asked on the call's card before this ran (the gate's every-time rule).
+        if ( parsed.is_object() && parsed.contains( "instructions" ) && parsed[ "instructions" ].is_string() )
+        {
+            ( *project )[ "instructions" ] = parsed[ "instructions" ].get<std::string>();
+            events.push_back( { { "kind", "project.instructions" }, { "name", project->value( "name", std::string{} ) } } );
+            done.push_back( "its instructions written" );
+        }
+
+        if ( !events.empty() )
+        {
+            ( *project )[ "updated" ] = timestamp();
+            projects_.save( *project );
+            events.front().update( recordChanges( before, *project ) );
+
+            for ( nlohmann::json& event : events )
+            {
+                event[ "project" ] = id;
+                event[ "who" ] = "mila";
+                recordEvent( std::move( event ) );
+            }
+
+            // The open chat reads the project as it now stands from its next response, as a change in the window does.
+            if ( conversation_project_ == id )
+            {
+                std::set<std::string, std::less<>> offered;
+
+                for ( const Mila::Agents::Tool& tool : session().tools() )
+                {
+                    offered.insert( tool.name );
+                }
+
+                session().withSystemPrompt( systemPrompt( offered ) );
+            }
+        }
+
+        if ( done.empty() )
+        {
+            return "Nothing was asked to change, so the project is as it was. Say what the user wants changed: name, purpose, "
+                "instructions or within.";
+        }
+
+        std::string said;
+
+        for ( const std::string& each : done )
+        {
+            said += said.empty() ? each : "; " + each;
+        }
+
+        return std::format( "Changed the project {}: {}. Say so in a sentence, then go on.", before.value( "name", std::string{} ), said );
+    }
+
+    std::string SessionProcess::moveChatByMila( const std::string& arguments )
+    {
+        const bool names_allowed = session().exposure().empty();
+        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
+        const std::string chat_words = trimmed( argumentText( parsed, "chat" ) );
+        std::string id;
+        std::string title;
+
+        if ( chat_words.empty() || namesThisChat( chat_words ) )
+        {
+            if ( conversation_id_.empty() )
+            {
+                return "This chat is not stored yet, so it was not moved.";
+            }
+
+            id = conversation_id_;
+            title = conversation_title_;
+        }
+        else
+        {
+            const nlohmann::json found = chatNamedBy( chat_words, store_.list(), conversation_id_, "nothing was moved", names_allowed );
+
+            if ( !found.contains( "chat" ) )
+            {
+                return found[ "result" ].get<std::string>();
+            }
+
+            id = found[ "chat" ][ "id" ].get<std::string>();
+            title = found[ "chat" ][ "title" ].get<std::string>();
+        }
+
+        std::string project;
+        std::string project_name;
+
+        if ( !namesNoProject( argumentText( parsed, "project" ) ) )
+        {
+            const nlohmann::json found = projectNamed( argumentText( parsed, "project" ), projects_.list(), "nothing was moved", names_allowed );
+
+            if ( !found.contains( "project" ) )
+            {
+                return found[ "result" ].get<std::string>();
+            }
+
+            project = found[ "project" ][ "id" ].get<std::string>();
+            project_name = found[ "project" ][ "name" ].get<std::string>();
+        }
+
+        moveOne( id, project, { { "who", "mila" } } );
+
+        const std::string where = project.empty() ? std::string( "out of every project, into the Workspace's chats" )
+            : std::format( "into the project {}", project_name );
+
+        return std::format( "Moved {} {}. Say so in a sentence, then go on.", id == conversation_id_ ? std::string( "this chat" )
+            : std::format( "the chat {}", title ), where );
+    }
+
+    std::string SessionProcess::renameChatByMila( const std::string& arguments )
+    {
+        const bool names_allowed = session().exposure().empty();
+        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
+        const std::string name = chatName( argumentText( parsed, "name" ) );
+
+        if ( name.empty() || name.size() > kMostChatNameCharacters )
+        {
+            return "The chat was not renamed: give it a name of two to five words.";
+        }
+
+        const std::string chat_words = trimmed( argumentText( parsed, "chat" ) );
+        std::string id = conversation_id_;
+
+        if ( !chat_words.empty() && !namesThisChat( chat_words ) )
+        {
+            const nlohmann::json found = chatNamedBy( chat_words, store_.list(), conversation_id_, "nothing was renamed", names_allowed );
+
+            if ( !found.contains( "chat" ) )
+            {
+                return found[ "result" ].get<std::string>();
+            }
+
+            id = found[ "chat" ][ "id" ].get<std::string>();
+        }
+
+        if ( id.empty() || !store_.rename( id, name, "mila" ) )
+        {
+            return "That chat is not stored, so it was not renamed.";
+        }
+
+        if ( id == conversation_id_ )
+        {
+            conversation_title_ = name;
+            conversation_named_by_ = "mila";
+
+            // name_chat leaves the prompt between turns, never in the middle of one (nameChat).
+            if ( !std::exchange( conversation_named_, true ) )
+            {
+                tools_changed_for_next_turn_ = true;
+            }
+        }
+
+        sendConversations();
+
+        return std::format( "Renamed {} to {}. Say so in a sentence, then go on.", id == conversation_id_ ? "this chat" : "the chat", name );
+    }
+
+    std::string SessionProcess::deleteByMila( const std::string& arguments )
+    {
+        const bool names_allowed = session().exposure().empty();
+        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
+        const std::string kind = argumentText( parsed, "kind" );
+        const std::string words = argumentText( parsed, "name" );
+
+        if ( kind == "project" )
+        {
+            const nlohmann::json found = projectNamed( words, projects_.list(), "nothing was deleted", names_allowed );
+
+            if ( !found.contains( "project" ) )
+            {
+                return found[ "result" ].get<std::string>();
+            }
+
+            // Its sessions are kept, in no project, and the projects it held move up to what held it, as the window's
+            // *Delete, keep its chats* does; its folder and the files in it are not touched.
+            deleteProject( { { "id", found[ "project" ][ "id" ] }, { "conversations", "keep" } } );
+
+            return std::format( "Deleted the project {}. Its sessions are kept as chats, the projects it held moved up, and "
+                "its folder and files were not touched. Say so in a sentence.", found[ "project" ][ "name" ].get<std::string>() );
+        }
+
+        if ( kind == "chat" )
+        {
+            if ( namesThisChat( words ) )
+            {
+                return "This chat cannot delete itself; nothing was deleted. The user can delete it from its menu.";
+            }
+
+            const nlohmann::json found = chatNamedBy( words, store_.list(), conversation_id_, "nothing was deleted", names_allowed );
+
+            if ( !found.contains( "chat" ) )
+            {
+                return found[ "result" ].get<std::string>();
+            }
+
+            deleteConversation( found[ "chat" ][ "id" ].get<std::string>() );
+
+            return std::format( "Deleted the chat {}. Say so in a sentence.", found[ "chat" ][ "title" ].get<std::string>() );
+        }
+
+        return "Say whether a project or a chat is to be deleted; nothing was deleted.";
     }
 
     void SessionProcess::keepOffer( nlohmann::json offer )

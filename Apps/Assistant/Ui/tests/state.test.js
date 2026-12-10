@@ -396,7 +396,7 @@ function theBarStartsAChatGoesOnWithItAndRepliesInAnOpenOne()
     assert.equal( reduce( back, { type: 'place.open', place: 'nowhere' } ), back );
 
     assert.equal( barPrompt( 'chat' ), 'Reply to Mila' );
-    assert.equal( barPrompt( 'workspace' ), 'Ask Mila anything, or open one of your chats' );
+    assert.equal( barPrompt( 'workspace' ), 'Ask Mila anything' );
 }
 
 test( 'the bar starts a chat, goes on with it, and replies in an open one', theBarStartsAChatGoesOnWithItAndRepliesInAnOpenOne );

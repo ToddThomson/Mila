@@ -66,11 +66,14 @@ export function createInitialState()
         programs: null,
         // The person's own git status of the root shown, for the explorer's status column (AssistantProjects.md 4.1):
         // `{key, repository, files}`, `files` each relative path in lower case to `modified` or `new`.
-        gitStatus: null
+        gitStatus: null,
+        // The project the Workspace Explorer selected, previewed in the pane without the person going into it
+        // (AssistantWorkspaceNodes.md 5.1).
+        previewId: null
     };
 }
 
-export const places = [ 'workspace', 'projects', 'project', 'chats', 'activity', 'reach', 'chat' ];
+export const places = [ 'workspace', 'projects', 'project', 'preview', 'chats', 'activity', 'reach', 'chat' ];
 
 export function reduce( state, message )
 {
@@ -629,26 +632,31 @@ function reducePlaceOpen( state, message )
     if ( message.place === 'chat' )
         return { ...state, place: 'chat', risen: false };
 
-    // A project opens by its id, and only while it is stored.
-    if ( message.place === 'project' && !state.projects.some( ( project ) => project.id === message.project ) )
+    // A project opens, or is previewed, by its id, and only while it is stored.
+    const named = message.place === 'project' || message.place === 'preview';
+
+    if ( named && !state.projects.some( ( project ) => project.id === message.project ) )
         return state;
 
     const leavingReply = state.place === 'chat' && isBusy( state ) && state.transcript.length > 0;
     const projectId = message.place === 'project' ? message.project : state.projectId;
+    const previewId = message.place === 'preview' ? message.project : state.previewId ?? null;
 
-    return { ...state, place: message.place, projectId, risen: state.risen || leavingReply };
+    return { ...state, place: message.place, projectId, previewId, risen: state.risen || leavingReply };
 }
 
 /** A project that is no longer stored is not shown: its page goes back to all projects. */
 function reduceProjectsList( state, message )
 {
     const items = Array.isArray( message.items ) ? message.items : [];
+    const previewGone = state.place === 'preview' && !items.some( ( project ) => project.id === state.previewId );
+    const listed = previewGone ? { ...state, projects: items, place: 'projects', previewId: null } : { ...state, projects: items };
     const stillThere = state.projectId !== null && items.some( ( project ) => project.id === state.projectId );
 
     if ( stillThere || state.projectId === null )
-        return { ...state, projects: items };
+        return listed;
 
-    return { ...state, projects: items, projectId: null, place: state.place === 'project' ? 'projects' : state.place };
+    return { ...listed, projectId: null, place: listed.place === 'project' ? 'projects' : listed.place };
 }
 
 /** The latest events replace what was shown; a page asked for further back is added after them. */
@@ -1803,6 +1811,15 @@ export function currentProject( state )
     return state.projects.find( ( project ) => project.id === state.projectId ) ?? null;
 }
 
+/** The project the Workspace Explorer selected and the pane previews, or null (AssistantWorkspaceNodes.md 5.1). */
+export function previewedProject( state )
+{
+    if ( state.place !== 'preview' )
+        return null;
+
+    return state.projects.find( ( project ) => project.id === state.previewId ) ?? null;
+}
+
 /**
  * The project that holds the project @p id, or null for one in the Workspace; a `within` naming no stored project is
  * the Workspace, as the session reads it (AssistantWorkspaceNodes.md 5).
@@ -2183,7 +2200,21 @@ export function barMode( state )
     if ( state.transcript.length === 0 )
         return sessionProject === here ? 'continue' : 'start';
 
-    return here === null || sessionProject === here || state.barWentTo === here ? 'continue' : 'start';
+    // The one input writes to the conversation shown beside the place, wherever the person goes (Todd's review,
+    // 2026-12-10: a second conversation begun on a project's page beside the one shown read as two chats). A request
+    // left no chat to go on with (AssistantWorkspaceNodes.md 5.3): somewhere else, the next message begins anew there.
+    const kept = state.conversations.some( ( item ) => item.id === state.conversationId );
+
+    if ( !kept && !isBusy( state ) && sessionProject !== here )
+        return 'start';
+
+    return 'continue';
+}
+
+/** Whether the conversation beside the place shows its exchange: one the next message goes on with, or one under way. */
+export function conversationShowsExchange( state )
+{
+    return state.transcript.length > 0 && ( barMode( state ) !== 'start' || isBusy( state ) );
 }
 
 /** Whether the chat shown is the setup's, ended with the setup, which hands off to a new chat (AssistantOnboarding.md 4.4). */

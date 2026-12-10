@@ -5,14 +5,18 @@
 export const siteNarrowest = 200;
 export const siteFoldedWidth = 56;
 
-/** The views a site can hold, in the order they stack. The sidebar became the Navigator, a strip outside the sites. */
-export const viewNames = [ 'explorer', 'properties' ];
+/**
+ * The views a site can hold, in the order they stack. The sidebar became the Navigator, a strip outside the sites. The
+ * conversation with Mila is one, beside the place rather than over it (Todd's review, 2026-12-10: the conversation risen
+ * over a project's page covered it, and lowered it was nowhere to be seen).
+ */
+export const viewNames = [ 'conversation', 'explorer', 'properties' ];
 
 /** How wide a site may be dragged, by the widest of the views in it. */
-const viewWidest = { explorer: 600, properties: 520 };
+const viewWidest = { conversation: 760, explorer: 600, properties: 520 };
 
 /** A site's width at a double click on its edge, and when it is first shown, by the first view in it. */
-const viewUsual = { explorer: 280, properties: 300 };
+const viewUsual = { conversation: 420, explorer: 280, properties: 300 };
 
 // Kept under a new name with the Navigator, whose explorer starts beside it on the left.
 const layoutKey = 'mila.navigator.dock';
@@ -24,8 +28,8 @@ const layoutVersion = 2;
 export function defaultDockLayout()
 {
     return {
-        views: { explorer: 'left', properties: 'right' },
-        sites: { left: { width: viewUsual.explorer, folded: false }, right: { width: viewUsual.properties, folded: true } },
+        views: { conversation: 'right', explorer: 'left', properties: 'right' },
+        sites: { left: { width: viewUsual.explorer, folded: false }, right: { width: viewUsual.conversation, folded: true } },
         split: { left: 0.5, right: 0.5 }
     };
 }

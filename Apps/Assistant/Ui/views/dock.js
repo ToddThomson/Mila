@@ -1,22 +1,37 @@
-// The conversation risen over the pane above the Mila bar (AssistantInterface.md 5.1): its head says what it is,
-// with Open as a whole chat, New conversation and lower. The conversation itself is the transcript, which the page
-// moves here while it is risen.
+// The conversation with Mila beside the place, in a dock site, holding the window's one input (Todd's review,
+// 2026-12-10: risen over a project's page it covered the page, and the bar under the page beside it read as a second
+// chat). Its head names the conversation and where it lives, with Open as a whole chat and New conversation; it is never
+// closed, since the input is in it. The conversation itself is the transcript, which the page moves here while it shows.
 
 import { element, iconButton, clear } from '../dom.js';
-import { currentChat, projectOfChat, openChatProject } from '../state.js';
+import { currentChat, projectOfChat, openChatProject, conversationShowsExchange, barProject } from '../state.js';
+
+/**
+ * What the head says: the conversation's name once it is a kept chat, else *Mila*; and where it lives, the Workspace or
+ * its project -- for one not yet begun, where the next message begins it.
+ */
+export function conversationHeading( state )
+{
+    const showing = conversationShowsExchange( state );
+    const chat = showing ? currentChat( state ) : null;
+    const project = showing
+        ? ( chat === null ? openChatProject( state ) : projectOfChat( state, chat ) )
+        : state.projects.find( ( candidate ) => candidate.id === barProject( state ) ) ?? null;
+
+    return { title: chat !== null && chat.named !== false ? chat.title : 'Mila', where: project === null ? 'Workspace' : project.name };
+}
 
 export function createDockView( head, actions )
 {
     const context = element( 'div', 'conversation-context' );
     const title = element( 'div', 'conversation-title' );
-    const placement = element( 'div', 'conversation-placement', 'Not in a project' );
+    const placement = element( 'div', 'conversation-placement' );
     const expand = iconButton( 'quiet-icon', 'expand', 'Open as a whole chat', 'expand-conversation' );
     const fresh = iconButton( 'quiet-icon', 'plus', 'New conversation', 'new-conversation' );
-    const lower = iconButton( 'quiet-icon', 'chevronDown', 'Lower the conversation', 'lower-conversation' );
 
     context.append( title, placement );
     clear( head );
-    head.append( context, expand, fresh, lower );
+    head.append( context, expand, fresh );
 
     function onClick( event )
     {
@@ -32,30 +47,27 @@ export function createDockView( head, actions )
 
         if ( action === 'new-conversation' )
             actions.newConversation();
-
-        if ( action === 'lower-conversation' )
-            actions.dispatch( { type: 'conversation.raise', risen: false } );
     }
 
     head.addEventListener( 'click', onClick );
 
     function render( state )
     {
-        const chat = currentChat( state );
-        const named = chat === null ? 'New chat' : chat.title;
-        const project = chat === null ? openChatProject( state ) : projectOfChat( state, chat );
-        const where = project === null ? 'Not in a project' : 'In ' + project.name;
+        const heading = conversationHeading( state );
 
-        if ( title.textContent !== named )
+        if ( title.textContent !== heading.title )
         {
-            title.textContent = named;
-            title.title = named;
+            title.textContent = heading.title;
+            title.title = heading.title;
         }
 
-        if ( placement.textContent !== where )
-            placement.textContent = where;
+        if ( placement.textContent !== heading.where )
+            placement.textContent = heading.where;
 
-        expand.hidden = state.transcript.length === 0;
+        const showing = conversationShowsExchange( state );
+
+        expand.hidden = !showing;
+        fresh.hidden = !showing;
     }
 
     return { render };

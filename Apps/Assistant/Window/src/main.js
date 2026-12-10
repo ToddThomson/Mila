@@ -13,6 +13,7 @@ import { registerPageScheme, servePage, isPageUrl, pageUrl } from './page-protoc
 import { startSessionProcess } from './session-process.js';
 import { licenceLocations, findLicences, describeLicences, readLicence } from './licences.js';
 import { windowDataFolder } from './window-folder.js';
+import { watchPage } from './page-reload.js';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) );
 const windowRoot = path.resolve( here, '..' );
@@ -594,6 +595,19 @@ function createWindow()
     contents.setWindowOpenHandler( denyWindow );
     mainWindow.once( 'ready-to-show', show );
     mainWindow.loadURL( pageUrl );
+
+    // A development run shows a change to the page as soon as it is saved; the session goes on as it was.
+    if ( !app.isPackaged )
+    {
+        const window = mainWindow;
+        const stop = watchPage( pageRoot, () =>
+        {
+            if ( !window.isDestroyed() )
+                window.webContents.reloadIgnoringCache();
+        } );
+
+        window.on( 'closed', stop );
+    }
 }
 
 function startSession()

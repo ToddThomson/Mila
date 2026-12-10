@@ -736,6 +736,17 @@ body.resizing-split { cursor: row-resize; user-select: none; }
   font-size: 13px;
 }
 
+/* The Workspace Explorer (AssistantWorkspaceNodes.md 5.1): the Workspace, its Projects within one another, its Chats. */
+.workspace-workspace { color: var(--fg); font-weight: 600; }
+
+.workspace-workspace .explorer-kind, .workspace-project .explorer-kind { color: var(--accent); }
+
+.workspace-projects, .workspace-chats { color: var(--fg); }
+
+.workspace-projects .explorer-kind, .workspace-chats .explorer-kind { color: var(--faint-text); }
+
+.explorer-status .state-dot { width: 7px; height: 7px; }
+
 /* Folded, the explorer is its icon in the site's rail, which opens it again. */
 .explorer-rail { display: none; }
 
@@ -1701,23 +1712,12 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 }
 
 
-/* The conversation rises over the pane from the top of the bar's strip, while the person talks (5.1). */
-.conversation {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: calc(100% + 8px);
-  display: none;
-  flex-direction: column;
-  max-height: min(50vh, 520px);
-  overflow: hidden;
-  border: 1px solid var(--rule);
-  border-radius: 16px;
-  background: var(--surface);
-  box-shadow: var(--lift);
-}
+/* The conversation beside the place, in its dock site, the whole height of the window (Todd's review, 2026-12-10: risen
+   over the pane it covered the page). */
+.conversation { overflow: hidden; background: var(--surface); }
 
-.app.risen .conversation { display: flex; }
+/* The window's one input, at the foot of the conversation beside the place. */
+.conversation > .composer-area { margin-top: auto; padding: 10px 12px 12px; }
 
 .conversation-head { display: flex; align-items: center; gap: 6px; flex: none; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--rule); }
 
@@ -2217,6 +2217,75 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 .note-summary, .note-next, .project-instructions-text { margin: 0 0 8px; overflow-wrap: anywhere; white-space: pre-wrap; }
 
 .note-questions { margin: 4px 0 8px; padding-left: 20px; }
+
+/* An explanation the person asks for: the standard circle with an i, opening its text beneath it (Todd's review,
+   2026-12-10). */
+.help-mark { position: relative; display: inline-block; vertical-align: middle; }
+
+/* Sized from the text beside it, and in Mila blue, the window's colour for what can be pressed (Todd's review,
+   2026-12-10: "too large for the text it sits besides and should indicate by the color that it is clickable"). */
+.help-mark-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: .85em;
+  height: .85em;
+  padding: 0;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  overflow: hidden;
+  color: var(--accent);
+  font-size: inherit;
+  line-height: 1;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+
+/* The letter well inside the circle and its border: about half the circle's height, italic as the info mark is. */
+.help-mark-glyph {
+  display: block;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: .56em;
+  font-style: italic;
+  font-weight: 700;
+  line-height: 1;
+  transform: translateX(-.04em);
+}
+
+.help-mark-button::-webkit-details-marker { display: none; }
+
+.help-mark-button:hover, .help-mark[open] > .help-mark-button { background: var(--accent); color: var(--on-accent); }
+
+.help-mark-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.help-mark-text {
+  position: absolute;
+  z-index: 20;
+  top: 22px;
+  left: -8px;
+  width: max-content;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.4;
+  box-shadow: 0 6px 18px rgb(0 0 0 / 0.25);
+}
+
+/* The mark's middle on the middle of the heading's letters (Todd's review, 2026-12-10: it sat below the text, then above
+   it): its bottom set at the text's bottom and lifted a little, which holds for any heading size. */
+.section-title .help-mark { display: inline-block; vertical-align: text-bottom; margin: 0 0 .06em .35em; }
+
+/* The project's note under its purpose, with no heading of its own (Todd's review, 2026-12-10). */
+.project-note { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--rule); }
+
+.project-note-source { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; }
 
 .note-questions li { overflow-wrap: anywhere; }
 

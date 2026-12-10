@@ -2,8 +2,10 @@
 // animation frame however many messages arrived in it.
 
 import { createTransport } from './transport.js';
-import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, isRisen, barMode, barProject, streamIdentifier,
-    explorerRoot, projectSummaries, stepStartBlock, shownSession } from './state.js';
+import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, barMode, barProject, streamIdentifier,
+    explorerRoot, projectSummaries, stepStartBlock, shownSession, conversationShowsExchange } from './state.js';
+import { createWorkspaceExplorerView, workspaceExplorerShown as isWorkspaceExplorerShown } from './views/workspace-explorer.js';
+import { keepPlace, takeKeptPlace, placeToRestore } from './reload-place.js';
 import { createNavigatorView, readLastProject } from './views/navigator.js';
 import { createHeaderView } from './views/header.js';
 import { createPlacesView } from './views/places.js';
@@ -138,8 +140,9 @@ function changeLayout( layout, keep )
  */
 function foldView( view )
 {
-    // Outside a project there is no explorer to show or fold (Todd's walk 17, 2026-11-29).
-    if ( view === 'explorer' && explorerRoot( state ) === null )
+    // Outside a project the panel is the Workspace Explorer's; a project with no folder has nothing to show or fold
+    // (Todd's walk 17, 2026-11-29).
+    if ( view === 'explorer' && explorerRoot( state ) === null && !workspaceExplorerShown() )
         return;
 
     const site = surface.layout.views[ view ];
@@ -246,15 +249,52 @@ function openProject( identifier )
     changeSurface( { overlay: null, settingsOpen: false } );
 }
 
-/** A project from the Navigator or a recent list: its page, with its explorer beside the strip, unfolded. */
-function openProjectPanel( identifier )
+/** The panel beside the Navigator's strip, unfolded. */
+function unfoldPanel()
 {
-    openProject( identifier );
-
     const site = surface.layout.views.explorer;
 
     if ( !surface.narrow && site !== null && surface.layout.sites[ site ].folded )
         changeLayout( { ...surface.layout, sites: { ...surface.layout.sites, [ site ]: { ...surface.layout.sites[ site ], folded: false } } }, true );
+}
+
+/** A project from the Navigator or a recent list: its page, with its explorer beside the strip, unfolded. */
+function openProjectPanel( identifier )
+{
+    openProject( identifier );
+    unfoldPanel();
+}
+
+function workspaceExplorerShown()
+{
+    return isWorkspaceExplorerShown( state );
+}
+
+/** A project the Workspace Explorer or a selector chose: previewed in the pane, the person still in the Workspace. */
+function previewProject( identifier )
+{
+    dispatch( { type: 'place.open', place: 'preview', project: identifier } );
+    changeSurface( { overlay: null, settingsOpen: false } );
+}
+
+/**
+ * The Navigator's Workspace: the overview with the Workspace Explorer beside the strip; activated again on the overview
+ * it folds the panel away, as a project's icon does.
+ */
+function openWorkspacePanel()
+{
+    const site = surface.layout.views.explorer;
+    const showing = site !== null && !surface.layout.sites[ site ].folded;
+
+    if ( state.place === 'workspace' && showing && !surface.narrow )
+    {
+        foldView( 'explorer' );
+
+        return;
+    }
+
+    openPlace( 'workspace' );
+    unfoldPanel();
 }
 
 const startKey = 'mila.navigator.start';
@@ -297,13 +337,47 @@ let started = false;
 let projectsListed = false;
 let conversationsListed = false;
 
-/** Once the projects are known after the setup, a window set to open on the last project opens it. */
+function sessionStore()
+{
+    try
+    {
+        return window.sessionStorage;
+    } catch {
+        return null;
+    }
+}
+
+// Before a reload, where the person is, for the page that follows to go back to.
+window.addEventListener( 'pagehide', () => keepPlace( sessionStore(), state ) );
+
+const keptPlace = takeKeptPlace( sessionStore() );
+
+/**
+ * Once the projects and chats are known after the setup: back to the place a reload left, or else, for a window set to
+ * open on the last project, that project.
+ */
 function applyStartView()
 {
-    if ( started || !projectsListed || isStarting( state ) || isWelcoming( state ) )
+    if ( started || !projectsListed || !conversationsListed || isStarting( state ) || isWelcoming( state ) )
         return;
 
     started = true;
+
+    const back = placeToRestore( keptPlace, state );
+
+    if ( back !== null )
+    {
+        if ( back.place === 'project' )
+            openProjectPanel( back.id );
+        else if ( back.place === 'preview' )
+            previewProject( back.id );
+        else if ( back.place === 'chat' )
+            openConversation( back.id );
+        else
+            openPlace( back.place );
+
+        return;
+    }
 
     if ( startView() !== 'project' || state.place !== 'workspace' )
         return;
@@ -719,6 +793,8 @@ const actions = {
     openPlace,
     openProject,
     openProjectPanel,
+    previewProject,
+    openWorkspacePanel,
     closeFile,
     startView,
     setStartView,
@@ -762,8 +838,10 @@ const titleBarElement = document.getElementById( 'title-bar' );
 const menuBar = createMenuBarView( titleBarElement, actions );
 const navigatorView = createNavigatorView( document.getElementById( 'navigator' ), windowStorage(), actions );
 const explorer = createExplorerView( document.getElementById( 'explorer' ), windowStorage(), actions );
+const workspaceExplorer = createWorkspaceExplorerView( document.getElementById( 'workspace-explorer' ), windowStorage(), actions );
 const sites = createSitesView( { left: document.getElementById( 'site-left' ), right: document.getElementById( 'site-right' ) },
-    { explorer: document.getElementById( 'explorer' ), properties: document.getElementById( 'properties' ) }, actions );
+    { explorer: document.getElementById( 'explorer' ), workspace: document.getElementById( 'workspace-explorer' ),
+        properties: document.getElementById( 'properties' ), conversation: document.getElementById( 'conversation' ) }, actions );
 const header = createHeaderView( document.getElementById( 'header' ), actions );
 const places = createPlacesView( paneScroller, document.getElementById( 'pane' ), actions );
 const chatHead = createChatHeadView( document.getElementById( 'chat-head' ), actions );
@@ -807,30 +885,78 @@ function paneMode()
 }
 
 /**
- * The surface as the sites draw it: the explorer is a project's view, so outside a project it is in no site and takes
- * no room (Todd's walk 17, 2026-11-29: "There is absolutely no need to show the project view when there is no
- * project"), and a narrow window's emptied site does not slide over the pane.
+ * The surface as the sites draw it. The Navigator's panel is the Project Explorer in a project and the Workspace
+ * Explorer in none (AssistantWorkspaceNodes.md 5.1), `workspace` saying which; a project with no folder has no panel
+ * and takes no room (Todd's walk 17, 2026-11-29), and a narrow window's emptied site does not slide over the pane.
  */
 function shownSurface()
 {
     let layout = surface.layout;
+    const workspace = workspaceExplorerShown();
 
-    if ( explorerRoot( state ) === null )
+    if ( explorerRoot( state ) === null && !workspace )
         layout = withoutView( layout, 'explorer' );
 
     // Properties tells of the file open over the place, so it shows only while one is (Todd's walk 24, 2026-11-30).
     if ( state.creation === null )
         layout = withoutView( layout, 'properties' );
 
-    if ( layout === surface.layout )
+    // The conversation shows beside a place while the bar has one going; in a chat the chat is the pane itself.
+    if ( !conversationBeside() )
+        layout = withoutView( layout, 'conversation' );
+
+    if ( layout === surface.layout && !workspace )
         return surface;
 
     const overlay = surface.overlay !== null && siteViews( layout, surface.overlay ).length === 0 ? null : surface.overlay;
 
-    return { ...surface, layout, overlay };
+    return { ...surface, layout, overlay, workspace };
 }
 
-/** The transcript is the chat's pane, or the risen conversation's: one element, moved to where it shows. */
+/**
+ * Whether the conversation shows in its dock site beside the place, holding the window's one input (Todd's review,
+ * 2026-12-10: the bar under a place and a conversation beside it read as two chats). In a chat the chat has the pane and
+ * its input beneath it, and a narrow window keeps the input at the foot of the pane, since its sites slide away.
+ */
+function conversationBeside()
+{
+    // Only with an exchange to show: an empty panel is clutter (Todd's review, 2026-12-10), so with none the input is at
+    // the foot of the place, and it moves into the panel when a conversation begins.
+    return paneMode() === 'place' && !surface.narrow && conversationShowsExchange( state );
+}
+
+const composerArea = document.getElementById( 'composer-area' );
+
+/** The one input goes with the conversation: in its panel beside a place, else beneath the chat. */
+function placeComposer( beside )
+{
+    if ( beside && composerArea.parentElement !== conversationElement )
+        conversationElement.append( composerArea );
+    else if ( !beside && composerArea.parentElement !== dockElement )
+        dockElement.append( composerArea );
+
+    // Last in the panel, under the exchange however the transcript moved.
+    if ( beside && conversationElement.lastElementChild !== composerArea )
+        conversationElement.append( composerArea );
+
+    dockElement.hidden = beside;
+}
+
+let conversationWasBeside = false;
+
+/** A conversation that comes to show beside the place opens its site, which the person may have folded for Properties. */
+function openConversationSite()
+{
+    const beside = conversationBeside();
+    const site = surface.layout.views.conversation;
+
+    if ( beside && !conversationWasBeside && site !== null && !surface.narrow && surface.layout.sites[ site ].folded )
+        changeLayout( { ...surface.layout, sites: { ...surface.layout.sites, [ site ]: { ...surface.layout.sites[ site ], folded: false } } }, false );
+
+    conversationWasBeside = beside;
+}
+
+/** The transcript is the chat's pane, or the conversation's beside the place: one element, moved to where it shows. */
 function placeTranscript( risen )
 {
     const home = risen ? conversationElement : mainElement;
@@ -851,7 +977,12 @@ function render()
     renderPending = false;
 
     const mode = paneMode();
-    const risen = mode === 'place' && isRisen( state );
+
+    openConversationSite();
+
+    const beside = conversationBeside();
+
+    const risen = beside;
 
     application.dataset.mode = mode;
     application.classList.toggle( 'risen', risen );
@@ -890,6 +1021,8 @@ function render()
 
     const moved = placeTranscript( risen );
 
+    placeComposer( beside );
+
     if ( surface.titleBar )
         menuBar.render( menuDefinition( menuShown( shown ) ) );
 
@@ -897,6 +1030,7 @@ function render()
     applyStartView();
     navigatorView.render( state );
     explorer.render( state, surface );
+    workspaceExplorer.render( state, shown );
     header.render( state, shown );
     places.render( state );
     chatHead.render( state );
@@ -1058,13 +1192,7 @@ function onKeyDown( event )
         return;
     }
 
-    if ( isRisen( state ) )
-    {
-        dispatch( { type: 'conversation.raise', risen: false } );
-
-        return;
-    }
-
+    // The conversation beside the place is closed from its own head, never by Esc, so it does not vanish unasked.
     closeOverlay();
 }
 

@@ -65,6 +65,14 @@
       "text": "A project is for work that goes on beyond one sitting, which the user will come back to, such as learning a subject, planning a trip, writing something long or building software, and for work that needs a place of its own, files to make or change or commands to run. A project keeps the chats about its work, each one of its sessions, so each picks up where the last left off, in a folder of its own in the user's Mila folder. This chat is not in a project and has no folder. When the user asks for such work here, tell them in a sentence or two why it needs a project of its own, ask whether you should make one, and end your reply there; do not start the work. When they say yes, in any words, or when they ask for a project themselves, call make_project with a short name of two to four words for the thing being made or done, in their own words, such as Hello World for a Hello World program in C++ or Frogs for learning about frogs, never the language or tools it is made with, one sentence of what it is for, and whether its work makes files or runs commands. The project is made and this chat becomes its first session: go on with what they asked in this same reply. When they say no, that is fine: do what they asked as far as you can, such as answering their question, discussing, or writing code or text, say plainly what you cannot do without a project, and do not offer a project again in this chat. A question, a discussion or an explanation that ends in this sitting you answer here."
     },
     {
+      "when": "change_project",
+      "text": "The user can arrange their workspace by asking you, as they can in the window: place a project within another, rename a project or change what it is for, move a chat into a project or out of one, rename a chat, or delete a project or a chat. When they ask for such a change, make it at once with change_project, move_chat, rename_chat or delete_from_workspace, one call for each change, and say what you did in a sentence. Make no change they did not ask for."
+    },
+    {
+      "when": "make_project",
+      "text": "When the user asks for a project to hold other work, such as other projects or chats, rather than this conversation's work, call make_project with move_this_chat false, and within when they named a project to make it in; this chat stays where it is. Then make the rest of the changes they asked for."
+    },
+    {
       "when": "move_to_project",
       "text": "When this chat looks like it belongs in one of the user's projects, ask the user in one short question, naming the project, and end your reply. When they agree, or when they say themselves that it belongs there, call move_to_project with the project's name."
     },
@@ -231,9 +239,121 @@
               "type": "string"
             },
             "description": "The titles of the user's earlier chats about the same work to gather into it, as find_records or open_place showed them; empty for none."
+          },
+          "within": {
+            "type": "string",
+            "description": "The name of the project to make it within, when the user asked for that; leave it out for the Workspace."
+          },
+          "move_this_chat": {
+            "type": "boolean",
+            "description": "True when this conversation's work is the project's, so this chat becomes its first session; false when the user asked for a project to hold other work, such as other projects or chats."
           }
         },
         "required": [
+          "name",
+          "move_this_chat"
+        ]
+      }
+    },
+    {
+      "name": "change_project",
+      "description": "Change one of the user's projects as the user asked: its name, its purpose, its instructions, or the project it sits within. Give only what changes.",
+      "summary": "Changing the project {project}",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "type": "string",
+            "description": "The project's name as it is now."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its new name."
+          },
+          "purpose": {
+            "type": "string",
+            "description": "One sentence saying what it is for."
+          },
+          "instructions": {
+            "type": "string",
+            "description": "The instructions for Mila in this project's sessions, in the user's own words."
+          },
+          "within": {
+            "type": "string",
+            "description": "The name of the project to place it within, or workspace to take it out of every project."
+          }
+        },
+        "required": [
+          "project"
+        ]
+      }
+    },
+    {
+      "name": "move_chat",
+      "description": "Move one of the user's chats into a project, or out of its project into the Workspace's chats, as the user asked.",
+      "summary": "Moving {chat} to {project}",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat's name, or this chat."
+          },
+          "project": {
+            "type": "string",
+            "description": "The project's name, or none to take it out of every project."
+          }
+        },
+        "required": [
+          "chat",
+          "project"
+        ]
+      }
+    },
+    {
+      "name": "rename_chat",
+      "description": "Give one of the user's chats a new name, as the user asked.",
+      "summary": "Renaming {chat} to {name}",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "The chat's name as it is now, or this chat."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its new name, in two to five words."
+          }
+        },
+        "required": [
+          "chat",
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "delete_from_workspace",
+      "description": "Delete one of the user's projects or chats, when the user asked. The user is asked to confirm before it is deleted. A project's chats are kept, and its folder and files are not touched.",
+      "summary": "Deleting the {kind} {name}",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project",
+              "chat"
+            ],
+            "description": "project or chat."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          }
+        },
+        "required": [
+          "kind",
           "name"
         ]
       }

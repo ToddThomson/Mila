@@ -394,6 +394,9 @@ switch of view, no search.
 
 ### 4.3 The workspace overview
 
+*To become the Workspace's dashboard* (Todd, 2026-12-10), once the Workspace Explorer finds and selects nodes
+(`AssistantWorkspaceNodes.md` 5.1); what it shows then is that document's question F.
+
 What the window opens on. Top to bottom, a section left out when it has nothing:
 
 1. **The date and *Workspace*.**
@@ -617,6 +620,11 @@ the head of a chat with a folder; since 2026-11-25 Settings' *About* opens it in
 ## 5. Mila: the bar, and moving through the workspace by talking
 
 ### 5.1 The bar and the conversation
+
+*Revised 2026-12-10* (`AssistantWorkspaceNodes.md` 5.3): the conversation no longer rises over the pane. With an
+exchange to show it is a view in a dock site beside the place, holding the window's one input; with none there is no
+panel and the input is at the foot of the place. A request (Mila only moving the person or changing the workspace)
+leaves no chat. Where this section and that one disagree, that one decides.
 
 **The Mila bar** sits at the foot of every screen, centred in the pane: Mila's mark and one line saying what can be
 asked here (*Ask Mila: open a project, see what changed, or start something new*; in a project *Ask Mila about

@@ -6,7 +6,7 @@ import { element, button, iconButton, clear } from '../dom.js';
 import { workspaceOverview, listedChats, activityDays, activityKinds, reachOverview, projectOfChat, activeChatId } from '../state.js';
 import { attentionLine, activityText, longDate, dayLabel, clockLabel, toolWord, folderName, gatheredLine } from '../format.js';
 import { head, section, chatRow, figure } from './place-parts.js';
-import { renderProjects, renderProject, projectCard } from './projects.js';
+import { renderProjects, renderProject, renderProjectPreview, projectCard } from './projects.js';
 
 const activityFilters = { all: 'Everything', project: 'Projects', chat: 'Chats', file: 'Created', plan: 'Plans', sent: 'Sent from this computer' };
 
@@ -147,6 +147,12 @@ export function createPlacesView( scroller, root, actions )
 
         if ( action === 'open-project' )
             actions.openProject( project );
+
+        if ( action === 'preview-project' )
+            actions.previewProject( project );
+
+        if ( action === 'open-project-panel' )
+            actions.openProjectPanel( project );
 
         if ( action === 'new-project' )
             actions.newProject();
@@ -323,6 +329,19 @@ export function createPlacesView( scroller, root, actions )
     }
 
     root.addEventListener( 'click', onClick );
+
+    // A project in a selector opens on a double click, as in the Workspace Explorer (AssistantWorkspaceNodes.md 5.1).
+    root.addEventListener( 'dblclick', ( event ) =>
+    {
+        const row = event.target.closest( '[data-action="preview-project"]' );
+
+        if ( row === null || !root.contains( row ) )
+            return;
+
+        event.preventDefault();
+        actions.openProjectPanel( row.dataset.project );
+    } );
+
     root.addEventListener( 'change', onChange );
     root.addEventListener( 'keydown', onKeyDown );
     root.addEventListener( 'focusout', onFocusOut );
@@ -508,7 +527,8 @@ export function createPlacesView( scroller, root, actions )
         all.dataset.place = 'chats';
 
         // A chat is a session in no project; a project's sessions are listed with it.
-        const chats = section( 'Chats', 'chats', overview.chatCount > 0 ? all : null );
+        // Named as Recent projects is, since it holds only the newest (Todd's review, 2026-12-10).
+        const chats = section( 'Recent chats', 'chats', overview.chatCount > 0 ? all : null );
         const rows = element( 'div', 'rows' );
 
         if ( overview.chats.length === 0 )
@@ -834,7 +854,7 @@ export function createPlacesView( scroller, root, actions )
         const now = new Date();
         const session = state.session;
         const reachKey = session === null ? null : [ session.folder, session.folder_access, session.allowed_for_chat, session.web_search, session.run_commands ];
-        const key = JSON.stringify( [ place, state.projectId, state.projects, state.events, state.eventsBefore, state.conversations,
+        const key = JSON.stringify( [ place, state.projectId, state.previewId, state.projects, state.events, state.eventsBefore, state.conversations,
             state.conversationId, activeChatId( state ), session === null ? null : [ session.busy, session.project ], reachKey, local,
             now.getMinutes() ] );
 
@@ -855,6 +875,8 @@ export function createPlacesView( scroller, root, actions )
             renderProjects( root, state, local, now, projectSearch );
         else if ( place === 'project' )
             renderProject( root, state, local, now, managedRow );
+        else if ( place === 'preview' )
+            renderProjectPreview( root, state, now );
         else if ( place === 'activity' )
             renderActivity( state, now );
         else if ( place === 'reach' )

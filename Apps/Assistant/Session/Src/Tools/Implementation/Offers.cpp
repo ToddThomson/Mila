@@ -129,7 +129,7 @@ namespace Mila::Assistant
     }
 
     nlohmann::json projectToMake( std::string_view arguments, const nlohmann::json& chats,
-        std::span<const nlohmann::json> projects, std::string_view open_chat, bool names_allowed )
+        std::span<const nlohmann::json> projects, std::string_view open_chat, bool names_allowed, bool gathers_asking )
     {
         const auto refused = []( std::string result ) -> nlohmann::json
             {
@@ -154,19 +154,26 @@ namespace Mila::Assistant
             }
         }
 
-        const nlohmann::json* asking = chatNamed( chats, open_chat );
+        nlohmann::json gathered = nlohmann::json::array();
 
-        if ( asking == nullptr )
+        // A project made to hold other work leaves the chat asking where it is (Todd, 2026-12-10: "create a "Health"
+        // project and move the "Running" project into it").
+        if ( gathers_asking )
         {
-            return refused( "This chat is not stored yet, so nothing was made." );
-        }
+            const nlohmann::json* asking = chatNamed( chats, open_chat );
 
-        if ( inProject( *asking ) )
-        {
-            return refused( "This chat is already in a project, so nothing was made." );
-        }
+            if ( asking == nullptr )
+            {
+                return refused( "This chat is not stored yet, so nothing was made." );
+            }
 
-        nlohmann::json gathered = nlohmann::json::array( { { { "id", open_chat }, { "title", text( *asking, "title" ) } } } );
+            if ( inProject( *asking ) )
+            {
+                return refused( "This chat is already in a project, so nothing was made." );
+            }
+
+            gathered.push_back( { { "id", open_chat }, { "title", text( *asking, "title" ) } } );
+        }
         std::vector<std::string> problems;
 
         // A list of titles, as the schema asks and Gemma 4 26B-A4B wrote it (Todd's walk, 2026-11-27), or one a line.

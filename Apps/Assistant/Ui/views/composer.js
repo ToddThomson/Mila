@@ -3,7 +3,7 @@
 // conversation begun here, or begins a chat. A file dropped anywhere on the main pane attaches.
 
 import { element, iconButton, setIcon, clear, previewOrIcon, milaMark } from '../dom.js';
-import { isBusy, currentProject, chatEnded, onboardingRunning } from '../state.js';
+import { isBusy, currentProject, chatEnded, onboardingRunning, conversationShowsExchange } from '../state.js';
 import { barPrompt } from '../format.js';
 
 const maximumRows = 12;
@@ -324,8 +324,12 @@ export function createComposerView( root, dropZone, actions )
         // part way through the interview reads the hub for before it loads (Todd's walk, 2026-12-01).
         const waiting = session !== null && ( Boolean( session.loading ) || onboardingRunning( state ) );
 
-        input.placeholder = loaded ? barPrompt( state.place, project === null ? null : project.name, state.askingForProject, chatEnded( state ) )
-            : waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation';
+        // Going on with the conversation shown, it is a reply, wherever the person is (Todd's review, 2026-12-10).
+        const replying = state.place !== 'chat' && conversationShowsExchange( state );
+
+        input.placeholder = !loaded ? ( waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation' )
+            : replying ? 'Reply to Mila'
+            : barPrompt( state.place, project === null ? null : project.name, state.askingForProject, chatEnded( state ) );
         input.disabled = !loaded;
         submit.disabled = elsewhere;
         hint.hidden = elsewhere;

@@ -22,12 +22,14 @@ const refusing = {
     setItem: () => { throw new Error( 'refused' ); }
 };
 
-test( 'the explorer starts on the left, beside the Navigator, and Properties on the right', () =>
+// The conversation beside the place, not over it (Todd's review, 2026-12-10), starts on the right above Properties.
+test( 'the explorer starts on the left, beside the Navigator, and the conversation and Properties on the right', () =>
 {
     const layout = defaultDockLayout();
 
     assert.deepEqual( siteViews( layout, 'left' ), [ 'explorer' ] );
-    assert.deepEqual( siteViews( layout, 'right' ), [ 'properties' ] );
+    assert.deepEqual( siteViews( layout, 'right' ), [ 'conversation', 'properties' ] );
+    assert.equal( layout.sites.right.width, 420, 'the conversation\'s usual width, the first view there' );
 } );
 
 // Todd's walk, 2026-12-07: "The Properties view should be collapsible ( the defaulted state ) for the file viewer".
@@ -77,6 +79,11 @@ test( 'a view moved into an empty site starts it at its usual width, unfolded, a
     let layout = moveView( defaultDockLayout(), 'properties', 'left' );
 
     assert.deepEqual( siteViews( layout, 'left' ), [ 'explorer', 'properties' ] );
+    assert.deepEqual( siteViews( layout, 'right' ), [ 'conversation' ] );
+
+    layout = moveView( layout, 'conversation', 'left' );
+
+    assert.deepEqual( siteViews( layout, 'left' ), [ 'conversation', 'explorer', 'properties' ] );
     assert.deepEqual( siteViews( layout, 'right' ), [] );
 
     layout = moveView( layout, 'explorer', 'right' );

@@ -16,17 +16,18 @@ namespace Mila::Assistant
      *
      * Each line of `chats` names one chat by its title or words from it, matched as open_place matches; a chat in a
      * project is never gathered, nor one that several fit. Nothing is made for a name a project already has, or from a
-     * chat in a project.
+     * chat in a project that would gather it.
      *
      * @param chats `conversations.list`'s items.
-     * @param open_chat The asking chat, which is gathered first.
+     * @param open_chat The asking chat, which is gathered first unless @p gathers_asking is false.
      * @param names_allowed False in a chat that has read from outside: the model is told no title it did not write.
+     * @param gathers_asking False for a project made to hold other work, which leaves the asking chat where it is.
      * @return `offer` (`kind`, `name`, `purpose`, `chats` [{`id`, `title`}]), `gathers` (the chats in words, for the
      *         model) and `not_gathered` (empty, or why a named chat was left out); or `offer` null and `result`, what
      *         the model reads, when nothing can be made.
      */
     export nlohmann::json projectToMake( std::string_view arguments, const nlohmann::json& chats,
-        std::span<const nlohmann::json> projects, std::string_view open_chat, bool names_allowed );
+        std::span<const nlohmann::json> projects, std::string_view open_chat, bool names_allowed, bool gathers_asking = true );
 
     /**
      * @brief What make_project's card shows the person in a chat that has read from outside, where it is asked before

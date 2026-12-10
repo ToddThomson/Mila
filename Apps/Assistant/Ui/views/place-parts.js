@@ -6,10 +6,30 @@ import { whenLabel, plainLine } from '../format.js';
 
 export const stateWords = { waiting: 'Waiting on you', active: 'Active', quiet: 'Quiet' };
 
+// The small words a heading keeps in lower case unless it begins with one.
+const minorWords = new Set( [ 'a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'so', 'yet', 'at', 'by', 'in', 'of', 'on',
+    'to', 'as', 'per', 'via' ] );
+
+/**
+ * A heading in title case (Todd's review, 2026-12-10: "I prefer Titles and Headings to Use proper capitalization rules.
+ * For example "Recent Projects", "Recent Chats", "At a Glance""): every word capitalized but the small joining words,
+ * which are capitalized only first. Only the page's own words are headings so; a project's name is the person's.
+ */
+export function titleCase( text )
+{
+    return String( text ).split( ' ' ).map( ( word, index ) =>
+    {
+        if ( word.length === 0 || ( index > 0 && minorWords.has( word.toLowerCase() ) ) )
+            return word;
+
+        return word[ 0 ].toUpperCase() + word.slice( 1 );
+    } ).join( ' ' );
+}
+
 export function head( eyebrow, title )
 {
     const made = element( 'div', 'place-head' );
-    made.append( element( 'div', 'eyebrow', eyebrow ), element( 'h1', 'place-title', title ) );
+    made.append( element( 'div', 'eyebrow', eyebrow ), element( 'h1', 'place-title', titleCase( title ) ) );
 
     return made;
 }
@@ -22,7 +42,7 @@ export function section( title, identifier, aside )
     if ( identifier )
         made.id = identifier;
 
-    top.append( element( 'h2', 'section-title', title ) );
+    top.append( element( 'h2', 'section-title', titleCase( title ) ) );
 
     if ( aside )
         top.append( aside );
@@ -68,6 +88,47 @@ export function figure( value, label, note, action, modifier )
         element( 'span', 'figure-note', note ) );
 
     return made;
+}
+
+/**
+ * An explanation the person asks for: the standard small circle with an *i*, which opens @p text beside it and closes
+ * again (Todd's review, 2026-12-10: "A UI can have explanation if needed but it should be with a small, standard UI item
+ * that is universally know by the user to press it", then "The standard is an circle with an "i" for a tooltip"). The
+ * page explains nothing in text of its own.
+ */
+export function helpMark( text, label = 'What this is' )
+{
+    const holder = element( 'details', 'help-mark' );
+    const mark = element( 'summary', 'help-mark-button' );
+
+    // The letter in a box of its own, sized within the circle and its border.
+    mark.append( element( 'span', 'help-mark-glyph', 'i' ) );
+    mark.setAttribute( 'aria-label', label );
+    mark.title = label;
+    holder.append( mark, element( 'div', 'help-mark-text', text ) );
+
+    return holder;
+}
+
+// An open explanation closes on a click anywhere else in the window, and on Esc, as a tooltip does (Todd's review,
+// 2026-12-10: "A tooltip should close on any UI click not just it's button").
+function closeHelpMarks( keep )
+{
+    for ( const open of document.querySelectorAll( 'details.help-mark[open]' ) )
+    {
+        if ( open !== keep )
+            open.removeAttribute( 'open' );
+    }
+}
+
+if ( typeof document !== 'undefined' )
+{
+    document.addEventListener( 'click', ( event ) => closeHelpMarks( event.target.closest?.( 'details.help-mark' ) ?? null ), true );
+    document.addEventListener( 'keydown', ( event ) =>
+    {
+        if ( event.key === 'Escape' )
+            closeHelpMarks( null );
+    } );
 }
 
 /** A project's state as a dot: amber waiting on the person, teal active, grey quiet (4.1). */

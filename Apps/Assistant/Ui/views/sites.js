@@ -142,10 +142,14 @@ export function createSitesView( sites, views, actions )
         actions.splitSite( site, clampSplit( actions.dockLayout().split[ site ] + step ), true );
     }
 
-    /** Each view in its site, in stacking order, with the boundary between two; the views move as the layout says. */
+    /**
+     * Each view in its site, in stacking order, with the boundary between two; the views move as the layout says. The
+     * explorer's place holds the Workspace Explorer while the person is in no project (AssistantWorkspaceNodes.md 5.1).
+     */
     function render( surface )
     {
         const layout = surface.layout;
+        const viewOf = ( view ) => ( view === 'explorer' && surface.workspace === true ? views.workspace : views[ view ] );
 
         for ( const site of [ 'left', 'right' ] )
         {
@@ -159,7 +163,7 @@ export function createSitesView( sites, views, actions )
                 if ( index > 0 )
                     wanted.push( splits[ site ] );
 
-                wanted.push( views[ view ] );
+                wanted.push( viewOf( view ) );
             } );
 
             wanted.push( handles[ site ] );
@@ -178,12 +182,12 @@ export function createSitesView( sites, views, actions )
             holder.dataset.views = placed.join( ' ' );
 
             for ( const view of placed )
-                views[ view ].style.flex = '';
+                viewOf( view ).style.flex = '';
 
             if ( placed.length > 1 && !folded )
             {
-                views[ placed[ 0 ] ].style.flex = layout.split[ site ] + ' 1 0';
-                views[ placed[ 1 ] ].style.flex = ( 1 - layout.split[ site ] ) + ' 1 0';
+                viewOf( placed[ 0 ] ).style.flex = layout.split[ site ] + ' 1 0';
+                viewOf( placed[ 1 ] ).style.flex = ( 1 - layout.split[ site ] ) + ' 1 0';
             }
 
             handles[ site ].setAttribute( 'aria-valuemax', String( siteWidest( layout, site ) ) );

@@ -392,7 +392,7 @@ export function barPrompt( place, projectName, askingForProject = false, ended =
     if ( place === 'project' && projectName )
         return 'Ask Mila about ' + projectName;
 
-    return 'Ask Mila anything, or open one of your chats';
+    return 'Ask Mila anything';
 }
 
 /**

@@ -162,6 +162,14 @@ namespace Mila::Assistant
         /// The app's own tool that names the chat, offered while it has no name (AssistantInterface.md 4.7).
         static constexpr std::string_view kNameChatName = "name_chat";
 
+        /// Mila changes the workspace as the person can in the window (AssistantWorkspaceNodes.md 5.2; Todd, 2026-12-10:
+        /// "Mila must be able to do whatever manual project can be done in the UI"): a project's name, purpose,
+        /// instructions and what holds it; any chat moved or renamed; a project or chat deleted, asked every time.
+        static constexpr std::string_view kChangeProjectName = "change_project";
+        static constexpr std::string_view kMoveChatName = "move_chat";
+        static constexpr std::string_view kRenameChatName = "rename_chat";
+        static constexpr std::string_view kDeleteName = "delete_from_workspace";
+
         /// The app's own tool that rewrites what Mila understands of the chat's project, offered only in a chat in a
         /// project (AssistantInterface.md 6 and phase 7's decisions).
         static constexpr std::string_view kNoteUnderstandingName = "note_understanding";
@@ -438,6 +446,24 @@ namespace Mila::Assistant
         /// move_to_project's work: this chat moved into a project, the record kept on its call; in a chat that has read
         /// from outside the person was asked first.
         std::string moveToProject( const std::string& arguments );
+
+        /// Whether the turn just ended made the conversation a request, not a chat: its first exchange, every call in it
+        /// one that only moves the person or changes the workspace, and at least one call (AssistantWorkspaceNodes.md 5.3).
+        bool turnWasRequest() const;
+
+        /// change_project's work: the project the words name renamed, its purpose or instructions written, or placed
+        /// within another or the Workspace, each change in its journal as Mila's.
+        std::string changeProjectByMila( const std::string& arguments );
+
+        /// move_chat's work: a chat the words name, or this one, moved into a project or out of every project.
+        std::string moveChatByMila( const std::string& arguments );
+
+        /// rename_chat's work: a chat the words name, or this one, given a new name.
+        std::string renameChatByMila( const std::string& arguments );
+
+        /// delete_from_workspace's work, once the person said yes on its card: a project, its chats kept in no project,
+        /// or a chat other than this one.
+        std::string deleteByMila( const std::string& arguments );
 
         /// The record of what the call being run did, kept on its call and shown in the chat.
         void keepOffer( nlohmann::json offer );
@@ -1064,6 +1090,10 @@ namespace Mila::Assistant
 
         // Named by Mila or the person; a chat stored before names were kept counts as named (AssistantInterface.md 4.7).
         bool conversation_named_ = true;
+
+        // Its one exchange so far was a request -- Mila only moved the person somewhere or changed the workspace -- so it
+        // is not kept among the chats; a reply makes it a chat, stored whole (Todd, 2026-12-10).
+        bool conversation_is_request_ = false;
 
         // Who named it, `mila` or `person`, shown beside its title; empty for one stored before it was kept.
         std::string conversation_named_by_;

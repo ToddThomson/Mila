@@ -3,12 +3,12 @@
 // narrow window's dock sites slide over the pane from a button at each end (AssistantProjects.md 5).
 
 import { element, button, iconButton, setIcon, clear } from '../dom.js';
-import { currentChat, currentProject, projectOfChat, openChatProject, appStatus } from '../state.js';
+import { currentChat, currentProject, projectOfChat, openChatProject, appStatus, previewedProject, projectHolder } from '../state.js';
 import { contextShare, contextDetails, thinkingFact, namedTitle } from '../format.js';
 import { siteViews } from './dock-layout.js';
 import { madeTitle } from './made.js';
 
-const viewWords = { explorer: 'the project', properties: 'its properties' };
+const viewWords = { conversation: 'the conversation', explorer: 'the project', properties: 'its properties' };
 
 /** What a site's button shows: *Show the sidebar*, *Show the project*, or both. */
 function siteLabel( layout, site )
@@ -70,6 +70,8 @@ export function createHeaderView( root, actions )
 
         if ( action === 'open-place' && target.dataset.project )
             actions.openProject( target.dataset.project );
+        else if ( action === 'open-place' && target.dataset.preview )
+            actions.previewProject( target.dataset.preview );
         else if ( action === 'open-place' )
             actions.openPlace( target.dataset.place );
     }
@@ -110,9 +112,11 @@ export function createHeaderView( root, actions )
 
         const made = button( 'crumb', label, 'open-place' );
 
-        // A project's step names the project: `project:<id>`.
+        // A project's step names the project: `project:<id>`, or `preview:<id>` for one previewed.
         if ( place.startsWith( 'project:' ) )
             made.dataset.project = place.slice( 'project:'.length );
+        else if ( place.startsWith( 'preview:' ) )
+            made.dataset.preview = place.slice( 'preview:'.length );
         else
             made.dataset.place = place;
 
@@ -140,11 +144,34 @@ export function createHeaderView( root, actions )
         if ( state.place === 'workspace' )
             return [ [ null, 'Workspace' ] ];
 
+        // A project's path is the projects that hold it, outermost first, each a step to it (Todd's review, 2026-12-10:
+        // "The Breadcrumb does not show the full path to the project. Projects is likely not needed now"); a project
+        // previewed steps to previews, as the person is still in the Workspace.
+        const holdersOf = ( project ) =>
+        {
+            const holders = [];
+
+            for ( let holder = project === null ? null : projectHolder( state, project.id ); holder !== null && !holders.includes( holder );
+                holder = projectHolder( state, holder.id ) )
+                holders.unshift( holder );
+
+            return holders;
+        };
+
         if ( state.place === 'project' )
         {
             const project = currentProject( state );
 
-            return [ [ 'workspace', 'Workspace' ], [ 'projects', 'Projects' ], [ null, project === null ? 'Project' : project.name ] ];
+            return [ [ 'workspace', 'Workspace' ], ...holdersOf( project ).map( ( holder ) => [ 'project:' + holder.id, holder.name ] ),
+                [ null, project === null ? 'Project' : project.name ] ];
+        }
+
+        if ( state.place === 'preview' )
+        {
+            const project = previewedProject( state );
+
+            return [ [ 'workspace', 'Workspace' ], ...holdersOf( project ).map( ( holder ) => [ 'preview:' + holder.id, holder.name ] ),
+                [ null, project === null ? 'Project' : project.name ] ];
         }
 
         if ( state.place === 'chat' )
@@ -154,7 +181,8 @@ export function createHeaderView( root, actions )
             const title = chat === null ? 'New chat' : chat.title;
 
             if ( project !== null )
-                return [ [ 'workspace', 'Workspace' ], [ 'project:' + project.id, project.name ], [ null, title ] ];
+                return [ [ 'workspace', 'Workspace' ], ...holdersOf( project ).map( ( holder ) => [ 'project:' + holder.id, holder.name ] ),
+                    [ 'project:' + project.id, project.name ], [ null, title ] ];
 
             return [ [ 'workspace', 'Workspace' ], [ 'chats', 'Chats' ], [ null, title ] ];
         }

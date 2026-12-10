@@ -93,8 +93,9 @@ namespace Mila::Tests::Apps::Assistant
 
         // offer_answered went when Mila came to read the person's answer itself, name_chat came when Mila came to name the
         // chat (AssistantInterface.md 5.4 and 4.2), and remember_about_user when Mila came to learn about the person
-        // (AssistantPersonRecord.md 3).
-        EXPECT_EQ( prompt.tools.size(), 20u );
+        // (AssistantPersonRecord.md 3); change_project, move_chat, rename_chat and delete_from_workspace when Mila came to
+        // change the workspace as the person can (AssistantWorkspaceNodes.md 5.2).
+        EXPECT_EQ( prompt.tools.size(), 24u );
 
         for ( const PromptTool& tool : prompt.tools )
         {

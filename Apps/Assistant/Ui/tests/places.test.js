@@ -74,17 +74,23 @@ function theBarGoesOnWithTheConversationInTheProjectItOpened()
         { type: 'session.state', model: 'm', busy: false, project: null, streams: [ { stream_id: 'stream-1', conversation_id: 'c-bar' } ] } ],
         turnWithACall() );
 
-    assert.equal( barMode( went ), 'continue', 'the next question began a chat in the project Mila opened' );
+    // A request -- the exchange that only opened the project -- left no chat to go on with, so the next message begins a
+    // session in the project Mila opened (Todd's review, 2026-12-10; AssistantWorkspaceNodes.md 5.3).
+    assert.equal( barMode( went ), 'start', 'the next question begins a session in the project Mila opened' );
 
-    // A project the person clicks into is still the place a new chat begins in.
+    // A kept chat is the one the input writes to, wherever the person goes.
+    const kept = apply( [ { type: 'conversations.list', items: [ { id: 'c-bar', title: 'Planning', project: null, named: true } ] } ], went );
+
+    assert.equal( barMode( kept ), 'continue' );
+
     const other = { ...project, id: 'p-other', name: 'Other' };
-    const clicked = apply( [ { type: 'projects.list', items: [ project, other ] }, { type: 'place.open', place: 'project', project: 'p-other' } ], went );
+    const clicked = apply( [ { type: 'projects.list', items: [ project, other ] }, { type: 'place.open', place: 'project', project: 'p-other' } ], kept );
 
-    assert.equal( barMode( clicked ), 'start' );
+    assert.equal( barMode( clicked ), 'continue', 'one conversation, written to from any place' );
     assert.equal( reduce( went, { type: 'conversation.new' } ).barWentTo, null );
 }
 
-test( 'the bar goes on with the conversation in the project Mila opened for it, and not in one clicked into', theBarGoesOnWithTheConversationInTheProjectItOpened );
+test( 'after a request a project Mila opened begins its own session, and a kept chat goes on from any place', theBarGoesOnWithTheConversationInTheProjectItOpened );
 
 function askedFromTheWholeChatTheChatRisesOverThePlace()
 {

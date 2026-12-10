@@ -3,7 +3,8 @@
 // opened in this run, from the workspace, a recent list or Mila, and stays until the person closes it here or the window
 // closes (Todd's walk 28: a project kept from the last run showed "but no project has actually be chosen"). A Chat, a
 // session in no project, joins it the same way, one at a time: the last opened, until closed. What the person is in is
-// marked, and a project's explorer is the panel beside the strip; activating that project's icon again folds it away.
+// marked, and the panel beside the strip is the project's explorer, or the Workspace Explorer outside any project
+// (AssistantWorkspaceNodes.md 5.1); activating the icon of the place shown again folds it away.
 
 import { element, button, setIcon, clear } from '../dom.js';
 import { projectHere, activeChatId } from '../state.js';
@@ -117,7 +118,7 @@ export function createNavigatorView( root, storage, actions )
             return;
 
         if ( target.dataset.action === 'navigator-workspace' )
-            actions.openPlace( 'workspace' );
+            actions.openWorkspacePanel();
 
         if ( target.dataset.action === 'navigator-chat' )
             actions.openConversation( target.dataset.chat );

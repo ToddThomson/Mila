@@ -6,7 +6,8 @@
 // (section 5).
 
 import { element, iconButton, setIcon, clear, stepMark } from '../dom.js';
-import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy, gitStatusOf } from '../state.js';
+import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy, gitStatusOf, projectsWithin, projectState } from '../state.js';
+import { stateDot } from './place-parts.js';
 import { openViewMenu } from './view-menu.js';
 import { sessionDetails } from '../format.js';
 
@@ -55,13 +56,6 @@ function joined( folder, name )
     return folder.length === 0 ? name : folder + '/' + name;
 }
 
-/** A folder's own name, the last part of its path. */
-function folderName( path )
-{
-    const parts = path.split( /[\\/]/ ).filter( ( part ) => part.length > 0 );
-
-    return parts.length === 0 ? path : parts[ parts.length - 1 ];
-}
 
 export function createExplorerView( root, storage, actions )
 {
@@ -85,6 +79,7 @@ export function createExplorerView( root, storage, actions )
     // The roots whose Sessions, and whose project row, the person closed; open otherwise.
     const chatsClosed = new Set();
     const programsClosed = new Set();
+    const heldClosed = new Set();
 
     // What the programs were last asked for at: the root, the tree's changes and whether a reply was under way, any of
     // which can make or remove one (AssistantProjects.md 4.6).
@@ -433,9 +428,22 @@ export function createExplorerView( root, storage, actions )
             return;
         }
 
-        // A click selects a program, as a file manager's does; a double click, Enter or its menu runs it. Marked in place,
-        // not redrawn, so a double click's second click lands on the row its first did.
-        if ( action === 'explorer-program' )
+        if ( action === 'explorer-held' )
+        {
+            if ( heldClosed.has( shownRoot.key ) )
+                heldClosed.delete( shownRoot.key );
+            else
+                heldClosed.add( shownRoot.key );
+
+            rerender();
+
+            return;
+        }
+
+        // A click selects a program or a project held here, as a file manager's does; a double click or Enter runs the
+        // program or opens the project. Marked in place, not redrawn, so a double click's second click lands on the row
+        // its first did.
+        if ( action === 'explorer-program' || action === 'explorer-held-project' )
         {
             selected = row.dataset.path;
 
@@ -529,6 +537,16 @@ export function createExplorerView( root, storage, actions )
 
     root.addEventListener( 'dblclick', ( event ) =>
     {
+        const held = event.target.closest( '.explorer-held-project' );
+
+        if ( held !== null )
+        {
+            event.preventDefault();
+            actions.openProjectPanel( held.dataset.identifier );
+
+            return;
+        }
+
         const row = event.target.closest( '.explorer-program' );
 
         if ( row === null || shownRoot === null )
@@ -583,8 +601,21 @@ export function createExplorerView( root, storage, actions )
             event.preventDefault();
             runProgram( row.dataset.program );
         }
+        else if ( event.key === 'Enter' && kind === 'held-project' )
+        {
+            event.preventDefault();
+            actions.openProjectPanel( row.dataset.identifier );
+        }
         else if ( event.key === 'Enter' || event.key === ' ' )
         {
+            event.preventDefault();
+            row.click();
+        }
+        else if ( ( event.key === 'ArrowRight' || event.key === 'ArrowLeft' ) && kind === 'held' )
+        {
+            if ( heldClosed.has( shownRoot.key ) !== ( event.key === 'ArrowLeft' ) )
+                return;
+
             event.preventDefault();
             row.click();
         }
@@ -790,7 +821,9 @@ export function createExplorerView( root, storage, actions )
      */
     function folderRow( shown, state, folders )
     {
-        const line = row( { name: folderName( shown.path ), kind: 'folder', ignored: false }, '', 1, state, new Map(), folders );
+        // Named *Files*, not by the folder's own name, which is usually the project's and read as the project twice (Todd's
+        // review, 2026-12-10: "the Project name and folder view are the same"); the folder's path is on hover.
+        const line = row( { name: 'Files', kind: 'folder', ignored: false }, '', 1, state, new Map(), folders );
         const writable = shown.access === 'read_write';
 
         line.classList.add( 'explorer-folder-root' );
@@ -829,8 +862,7 @@ export function createExplorerView( root, storage, actions )
         group.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
         setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
         setIcon( kind, 'play' );
-        group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Programs' ),
-            element( 'span', 'explorer-count', String( programs.length ) ) );
+        group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Programs' ) );
         out.push( group );
 
         if ( !open )
@@ -861,6 +893,71 @@ export function createExplorerView( root, storage, actions )
         }
     }
 
+    /**
+     * The projects this one holds, by name, first under it and drawn only while there are any (Todd's review, 2026-12-10:
+     * "The Project Explorer is missing its "Projects""): a click selects one, and a double click or Enter opens it, as in
+     * the Workspace Explorer (AssistantWorkspaceNodes.md 5.1).
+     */
+    function heldProjectRows( shown, state, out )
+    {
+        const held = projectsWithin( state, shown.project ).slice()
+            .sort( ( left, right ) => left.name.localeCompare( right.name, undefined, { sensitivity: 'base' } ) );
+
+        if ( held.length === 0 )
+            return;
+
+        const open = !heldClosed.has( shown.key );
+        const group = element( 'div', 'explorer-row explorer-group' );
+        const arrow = element( 'span', 'explorer-arrow' );
+        const kind = element( 'span', 'explorer-kind' );
+
+        group.dataset.action = 'explorer-held';
+        group.dataset.kind = 'held';
+        group.dataset.path = '\u0001projects';
+        group.style.setProperty( '--depth', '1' );
+        group.tabIndex = 0;
+        group.setAttribute( 'role', 'treeitem' );
+        group.setAttribute( 'aria-level', '2' );
+        group.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
+        setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
+        setIcon( kind, 'projects' );
+        group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Projects' ) );
+        out.push( group );
+
+        if ( !open )
+            return;
+
+        for ( const project of held )
+        {
+            const line = element( 'div', 'explorer-row explorer-held-project' );
+            const status = element( 'span', 'explorer-status' );
+            const icon = element( 'span', 'explorer-kind' );
+            const standing = projectState( state, project.id );
+
+            line.dataset.action = 'explorer-held-project';
+            line.dataset.kind = 'held-project';
+            line.dataset.identifier = project.id;
+            line.dataset.path = '\u0001project/' + project.id;
+            line.style.setProperty( '--depth', '2' );
+            line.tabIndex = 0;
+            line.title = project.name;
+            line.setAttribute( 'role', 'treeitem' );
+            line.setAttribute( 'aria-level', '3' );
+
+            // Its state, waiting on the person or under way, as the Workspace Explorer marks it.
+            if ( standing === 'waiting' || standing === 'active' )
+                status.append( stateDot( standing ) );
+
+            setIcon( icon, 'projects' );
+            line.append( element( 'span', 'explorer-arrow' ), status, icon, element( 'span', 'explorer-name', project.name ) );
+
+            if ( selected === line.dataset.path )
+                line.classList.add( 'selected' );
+
+            out.push( line );
+        }
+    }
+
     /** The project's sessions, newest first, beside its folder: each opens as its row in the Navigator's lists does. */
     function chatRows( shown, state, out )
     {
@@ -881,8 +978,8 @@ export function createExplorerView( root, storage, actions )
         setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
         setIcon( kind, 'chats' );
         // A project's conversations are its sessions (AssistantProjects.md 7.1).
-        group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Sessions' ),
-            element( 'span', 'explorer-count', String( chats.length ) ) );
+        // No count (Todd's review, 2026-12-10: "please remove the session count in the Sessions").
+        group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Sessions' ) );
         out.push( group );
 
         if ( !open )
@@ -1142,7 +1239,8 @@ export function createExplorerView( root, storage, actions )
             selected, state.creation?.request ?? null,
             state.conversations.map( ( item ) => [ item.id, item.title, item.project, item.wrote?.length ?? 0,
                 ( item.plan ?? [] ).map( ( step ) => step.status ).join() ] ),
-            state.projects.map( ( project ) => [ project.id, project.name, project.waiting?.id ?? null ] ), Array.from( sessionsOpen ),
+            state.projects.map( ( project ) => [ project.id, project.name, project.waiting?.id ?? null, project.within ?? null ] ),
+            Array.from( sessionsOpen ), heldClosed.has( shownRoot?.key ), state.session?.busy === true,
             Array.from( plansOpen ), mainView, chatsClosed.has( shown?.key ), projectsClosed.has( shown?.key ),
             Array.from( opened.get( shown?.key ) ?? [] ), activeChatId( state ), state.programs, programsClosed.has( shown?.key ), state.gitStatus ] );
 
@@ -1184,6 +1282,7 @@ export function createExplorerView( root, storage, actions )
 
         if ( !projectsClosed.has( shown.key ) )
         {
+            heldProjectRows( shown, state, rows );
             rows.push( folderRow( shown, state, folders ) );
 
             if ( folders.has( '' ) )
