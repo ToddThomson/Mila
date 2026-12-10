@@ -1803,6 +1803,48 @@ export function currentProject( state )
     return state.projects.find( ( project ) => project.id === state.projectId ) ?? null;
 }
 
+/**
+ * The project that holds the project @p id, or null for one in the Workspace; a `within` naming no stored project is
+ * the Workspace, as the session reads it (AssistantWorkspaceNodes.md 5).
+ */
+export function projectHolder( state, id )
+{
+    const within = state.projects.find( ( project ) => project.id === id )?.within ?? null;
+
+    return typeof within === 'string' ? state.projects.find( ( project ) => project.id === within ) ?? null : null;
+}
+
+/** The projects the project @p id holds directly, in the order of the list; null for the Workspace's own. */
+export function projectsWithin( state, id )
+{
+    return state.projects.filter( ( project ) => ( projectHolder( state, project.id )?.id ?? null ) === id );
+}
+
+/** The projects @p id may be placed within: every one but itself and those it holds, at any depth. */
+export function placesForProject( state, id )
+{
+    const held = new Set( [ id ] );
+    let grew = true;
+
+    while ( grew )
+    {
+        grew = false;
+
+        for ( const project of state.projects )
+        {
+            const holder = projectHolder( state, project.id );
+
+            if ( holder !== null && held.has( holder.id ) && !held.has( project.id ) )
+            {
+                held.add( project.id );
+                grew = true;
+            }
+        }
+    }
+
+    return state.projects.filter( ( project ) => !held.has( project.id ) );
+}
+
 /** The project a chat is in, or null for one in none or in a project no longer stored. */
 export function projectOfChat( state, item )
 {

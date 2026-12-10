@@ -221,6 +221,16 @@ export function createPlacesView( scroller, root, actions )
     /** What Mila may do in a project's folder, which every chat in it holds (AssistantProjects.md 2.1). */
     function onChange( event )
     {
+        const within = event.target.closest( '.project-within-choice' );
+
+        // What holds the project (AssistantWorkspaceNodes.md 5): an empty value is the Workspace.
+        if ( within !== null )
+        {
+            actions.send( { type: 'project.update', id: within.dataset.project, within: within.value === '' ? null : within.value } );
+
+            return;
+        }
+
         const select = event.target.closest( '.folder-access' );
 
         if ( select === null )

@@ -2,7 +2,8 @@
 // The places view owns the pane, its clicks and the rows' menus; this draws what a project's places show.
 
 import { element, button, iconButton } from '../dom.js';
-import { matchingProjects, projectFilters, projectSummaries, currentProject, madeInProject, projectNextAction } from '../state.js';
+import { matchingProjects, projectFilters, projectSummaries, currentProject, madeInProject, projectNextAction, projectHolder, projectsWithin,
+    placesForProject } from '../state.js';
 import { whenLabel, folderName, activityText, dayLabel, clockLabel } from '../format.js';
 import { head, section, figure, stateDot, stateWords, pulseStrip, countsLine } from './place-parts.js';
 
@@ -50,15 +51,17 @@ function projectEvent( recorded, project )
     return { kind: 'project', recorded, to: name( recorded.project ), from: name( recorded.from ) };
 }
 
-function projectRow( summary, now )
+function projectRow( summary, now, state )
 {
     const row = button( 'row project-row', null, 'open-project' );
     const main = element( 'span', 'row-main' );
     const purpose = summary.project.purpose ? summary.project.purpose : 'No purpose written';
+    const holder = projectHolder( state, summary.project.id );
+    const within = holder === null ? '' : 'Within ' + holder.name + ' · ';
 
     row.dataset.project = summary.project.id;
     main.append( element( 'span', 'row-title', summary.project.name ),
-        element( 'span', 'row-sub', purpose + ' · ' + latestLine( summary, now ) ) );
+        element( 'span', 'row-sub', within + purpose + ' · ' + latestLine( summary, now ) ) );
     row.append( stateDot( summary.state ), main, element( 'span', 'row-when', countsLine( summary ) ) );
 
     return row;
@@ -116,7 +119,7 @@ export function renderProjects( root, state, local, now, search )
     if ( shown.length === 0 )
         list.append( element( 'div', 'empty', state.projects.length === 0 ? 'No projects yet.' : 'No project matches.' ) );
     else
-        list.append( ...shown.map( ( summary ) => projectRow( summary, now ) ) );
+        list.append( ...shown.map( ( summary ) => projectRow( summary, now, state ) ) );
 
     root.append( top, tools, list );
 }
@@ -370,6 +373,51 @@ function summaryOf( state, local, project, now )
     return holder;
 }
 
+/**
+ * What holds the project (AssistantWorkspaceNodes.md 5): the Workspace or another project, chosen from those that do not
+ * sit within this one.
+ */
+function withinOf( state, project )
+{
+    const holder = section( 'Within', 'project-within', null );
+    const row = element( 'div', 'reach-row' );
+    const main = element( 'div', 'reach-main' );
+    const choice = element( 'select', 'project-within-choice' );
+    const current = projectHolder( state, project.id )?.id ?? '';
+    const options = [ [ '', 'The Workspace' ], ...placesForProject( state, project.id ).map( ( other ) => [ other.id, other.name ] ) ];
+
+    for ( const [ value, label ] of options )
+    {
+        const option = element( 'option', null, label );
+        option.value = value;
+        option.selected = value === current;
+        choice.append( option );
+    }
+
+    choice.dataset.project = project.id;
+    choice.setAttribute( 'aria-label', 'What holds ' + project.name );
+    main.append( element( 'div', 'reach-title', current === '' ? 'The Workspace' : projectHolder( state, project.id ).name ),
+        element( 'div', 'row-sub reach-note', 'A project can sit within another, which shows it there.' ) );
+    row.append( main, choice );
+    holder.append( row );
+
+    return holder;
+}
+
+/** A project within this one, by its name and purpose; it opens that project. */
+function heldRow( project )
+{
+    const row = button( 'row project-row', null, 'open-project' );
+    const main = element( 'span', 'row-main' );
+
+    row.dataset.project = project.id;
+    main.append( element( 'span', 'row-title', project.name ),
+        element( 'span', 'row-sub', project.purpose ? project.purpose : 'No purpose written' ) );
+    row.append( main );
+
+    return row;
+}
+
 /** A project (4.5): its head, its figures, its summary, its folders, its chats and its history. */
 export function renderProject( root, state, local, now, managedRow )
 {
@@ -430,7 +478,19 @@ export function renderProject( root, state, local, now, managedRow )
         folderRows.append( rootRow( project, project.root ) );
 
     folder.append( folderRows );
-    root.append( folder );
+    root.append( folder, withinOf( state, project ) );
+
+    const held = projectsWithin( state, project.id );
+
+    if ( held.length > 0 )
+    {
+        const heldSection = section( 'Projects within it', 'project-held', null );
+        const heldRows = element( 'div', 'rows' );
+
+        heldRows.append( ...held.map( ( inner ) => heldRow( inner ) ) );
+        heldSection.append( heldRows );
+        root.append( heldSection );
+    }
 
     // A project's conversations are its sessions; a chat is one in no project (MilaVision 1.1).
     const chats = section( 'Sessions', 'project-chats', null );

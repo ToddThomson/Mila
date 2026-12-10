@@ -1477,7 +1477,8 @@ The rest, in the proposed order:
   8); (c) the project store, `history.jsonl` and `activity.jsonl`, and section 10's messages; (d) the page; (e) mock
   scenarios, then the real session. *Built 2026-11-19 (`0.21.0-dev+158`)*, as sections 4.1, 4.5, 8 and 10 record: the
   store layer is `Assistant.StoreFile` (whole-file writes and records a line), `Assistant.WorkspaceFolder`,
-  `Assistant.ConversationStore`, `Assistant.ProjectStore` and `Assistant.EventLog`, in `Apps/Assistant/Session/Src/Store/`; the
+  `Assistant.ConversationStore`, `Assistant.ProjectStore` and `Assistant.EventLog` (since 2026-12-09 `Assistant.Journal`,
+  `AssistantWorkspaceNodes.md` 3), in `Apps/Assistant/Session/Src/Store/`; the
   page's projects are `views/projects.js` and `views/new-project.js` over `state.js`; mock scenario 16 is a workspace
   with three projects. Checked on Windows: the session's tests (55, the store's 15 new), the page's 122 and the window's
   9, every target built in `x64-claude-verify`; the session over stdio with no model (a project made, a chat moved in, a

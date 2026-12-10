@@ -1,7 +1,8 @@
 /**
  * @file ProjectStore.cpp
  * @brief The workspace keeps each project in a folder of its own, named only by an id it gave, in the folder each
- *        platform keeps an application's data in (AssistantInterface.md 8).
+ *        platform keeps an application's data in (AssistantInterface.md 8); its record is a snapshot its journal
+ *        rebuilds (AssistantWorkspaceNodes.md 4).
  */
 
 #include <gtest/gtest.h>
@@ -14,6 +15,7 @@
 #include <system_error>
 
 import nlohmann.json;
+import Assistant.Journal;
 import Assistant.ProjectStore;
 import Assistant.StoreFile;
 import Assistant.WorkspaceFolder;
@@ -152,13 +154,133 @@ namespace Mila::Tests::Apps::Assistant
         const std::string id = store.newIdentifier();
 
         store.save( project( id, "Kyoto in November", "2026-11-19T10:00:00.000Z" ) );
-        store.history( id ).append( { { "kind", "project.made" }, { "time", "2026-11-19T10:00:00.000Z" } } );
+        nlohmann::json made = { { "kind", "project.made" }, { "time", "2026-11-19T10:00:00.000Z" } };
+        completeAsAppFact( made );
+        store.history( id ).append( made );
 
         ASSERT_EQ( store.history( id ).read().size(), 1u );
         EXPECT_TRUE( store.remove( id ) );
         EXPECT_FALSE( std::filesystem::exists( folder_ / id ) );
         EXPECT_FALSE( store.load( id ).has_value() );
         EXPECT_FALSE( store.remove( id ) );
+    }
+
+    TEST( ProjectFromJournalTest, TheLastRecordAndTheChangesAfterItRebuildTheRecord )
+    {
+        const nlohmann::json first = { { "id", "project-a" }, { "name", "Health" }, { "purpose", "" } };
+        const nlohmann::json second = { { "id", "project-a" }, { "name", "Health and fitness" }, { "purpose", "Feel well" },
+            { "within", nullptr }, { "suggested", true } };
+
+        const std::vector<nlohmann::json> entries = {
+            { { "kind", "project.renamed" }, { "changes", { { "name", "Before any record" } } } },
+            { { "kind", "project.made" }, { "record", first } },
+            { { "kind", "project.renamed" }, { "changes", { { "name", "Ignored, a later record replaces it" } } } },
+            { { "kind", "project.recorded" }, { "record", second } },
+            { { "kind", "chat.moved" }, { "conversation", "conversation-c" } },
+            { { "kind", "project.purpose" }, { "changes", { { "purpose", "Run a marathon" }, { "updated", "2026-12-09T10:00:00.000Z" } } } },
+            { { "kind", "project.placed" }, { "changes", { { "within", "project-life" } } }, { "removed", { "suggested" } } } };
+
+        const nlohmann::json expected = { { "id", "project-a" }, { "name", "Health and fitness" }, { "purpose", "Run a marathon" },
+            { "within", "project-life" }, { "updated", "2026-12-09T10:00:00.000Z" } };
+
+        EXPECT_EQ( projectFromJournal( entries ), expected );
+        EXPECT_FALSE( projectFromJournal( std::vector<nlohmann::json>( 1, entries[ 0 ] ) ).has_value() ) << "a record was made from changes alone";
+        EXPECT_FALSE( projectFromJournal( std::vector<nlohmann::json>() ).has_value() );
+    }
+
+    TEST( ProjectFromJournalTest, AChangeNamesWhatItSetAndWhatItTookAway )
+    {
+        const nlohmann::json before = { { "name", "Health" }, { "purpose", "" }, { "suggested", { { "call_id", "c" } } } };
+        const nlohmann::json after = { { "name", "Health" }, { "purpose", "Feel well" }, { "within", nullptr } };
+
+        const nlohmann::json held = recordChanges( before, after );
+
+        EXPECT_EQ( held[ "changes" ], ( nlohmann::json{ { "purpose", "Feel well" }, { "within", nullptr } } ) );
+        EXPECT_EQ( held[ "removed" ], nlohmann::json::array( { "suggested" } ) );
+        EXPECT_EQ( recordChanges( after, after ), nlohmann::json::object() ) << "no change named something";
+
+        // What a change names, applied to the record before it, is the record after it.
+        const std::vector<nlohmann::json> entries = { { { "record", before } }, held };
+        EXPECT_EQ( projectFromJournal( entries ), after );
+    }
+
+    TEST_F( ProjectStoreTest, AProjectWhoseRecordIsLostIsRebuiltFromItsJournal )
+    {
+        const ProjectStore store( folder_ );
+        const std::string id = store.newIdentifier();
+
+        nlohmann::json record = project( id, "Health", "2026-12-09T10:00:00.000Z" );
+        record.erase( "folders" );
+        record[ "root" ] = nullptr;
+        store.save( record );
+
+        nlohmann::json made = { { "time", "2026-12-09T10:00:00.000Z" }, { "kind", "project.made" }, { "project", id }, { "record", record } };
+        completeAsAppFact( made );
+        store.history( id ).append( made );
+
+        nlohmann::json renamed = record;
+        renamed[ "name" ] = "Health and fitness";
+        renamed[ "updated" ] = "2026-12-09T11:00:00.000Z";
+        store.save( renamed );
+
+        nlohmann::json change = { { "time", "2026-12-09T11:00:00.000Z" }, { "kind", "project.renamed" }, { "project", id } };
+        change.update( recordChanges( record, renamed ) );
+        completeAsAppFact( change );
+        store.history( id ).append( change );
+
+        std::filesystem::remove( folder_ / id / "project.json" );
+
+        EXPECT_EQ( store.load( id ), renamed );
+        ASSERT_EQ( store.list().size(), 1u );
+        EXPECT_EQ( store.list()[ 0 ][ "name" ], "Health and fitness" );
+        EXPECT_FALSE( store.alignJournal( id ) ) << "a journal that rebuilds the record was started again";
+    }
+
+    TEST_F( ProjectStoreTest, AnOlderProjectsJournalIsStartedFromItsRecordOnce )
+    {
+        const ProjectStore store( folder_ );
+        const std::string id = store.newIdentifier();
+
+        nlohmann::json record = project( id, "Calculator app", "2026-11-19T10:00:00.000Z" );
+        record.erase( "folders" );
+        record[ "root" ] = { { "path", "C:\\calc" }, { "access", "read_write" } };
+        store.save( record );
+
+        // As a session before the journal wrote it: no envelope, no record.
+        appendStoreLine( folder_ / id / "history.jsonl", { { "time", "2026-11-19T10:00:00.000Z" }, { "who", "you" },
+            { "kind", "project.made" }, { "project", id }, { "name", "Calculator app" } } );
+
+        ASSERT_TRUE( store.alignJournal( id ) );
+
+        const auto entries = store.history( id ).read();
+
+        ASSERT_EQ( entries.size(), 2u );
+        EXPECT_FALSE( envelopeProblem( entries[ 0 ] ).has_value() ) << "the older line was not brought to the envelope";
+        EXPECT_EQ( entries[ 1 ][ "kind" ], "project.recorded" );
+        EXPECT_FALSE( envelopeProblem( entries[ 1 ] ).has_value() );
+        EXPECT_EQ( projectFromJournal( entries ), store.load( id ) );
+
+        EXPECT_FALSE( store.alignJournal( id ) ) << "the journal was started twice";
+        EXPECT_EQ( store.history( id ).read().size(), 2u );
+    }
+
+    TEST_F( ProjectStoreTest, ARecordChangedWithoutItsEntryIsCaughtUpAtTheStart )
+    {
+        const ProjectStore store( folder_ );
+        const std::string id = store.newIdentifier();
+
+        nlohmann::json record = project( id, "Garden", "2026-11-19T10:00:00.000Z" );
+        record.erase( "folders" );
+        record[ "root" ] = nullptr;
+        store.save( record );
+        ASSERT_TRUE( store.alignJournal( id ) );
+
+        // A crash between the record's write and its entry's.
+        record[ "name" ] = "Back garden";
+        store.save( record );
+
+        ASSERT_TRUE( store.alignJournal( id ) );
+        EXPECT_EQ( projectFromJournal( store.history( id ).read() ), record );
     }
 
     TEST( StoreFileTest, AnIdIsItsKindTheTimeAndHexInTheCharactersAnIdMayHave )

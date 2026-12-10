@@ -127,6 +127,69 @@ cause in 5 of 5 runs at about 50 seconds each; Qwen 3.8 27B fp4-cb3, reflecting 
 ranked it after more of what had already failed, in 465 seconds (one run). Small samples; whether an attempt started
 from a review then finishes is the next measurement.
 
+### 1.2 The Workspace: intelligent nodes, fixed rules, free structure (2026-12-09)
+
+**Current thinking (Todd, 2026-12-09):** "The Workspace is the root node. A "project" is an intelligent node. Each
+project is a container with general information, knowledge, connectors to datasources, etc." And: "I don't want
+constraining structure ... From an engineering/implementation view we need some structure but the vision should be
+structure that is free to change based on the structure itself." On how we get there: "This is fairly "grand" in scope
+and will require iterative design and implementation ... we will adjust course ( pretty much how we want the mila
+system to work )."
+
+It came from a discussion of the workspace as a tree of projects, each with intelligence of its own, the Workspace
+being the collective; a ChatGPT session Todd brought to it was read as input under advisement, and what is taken from
+it below is marked *proposed*. Its example: a Health node holding Running, Sleep and Nutrition, each with its own
+knowledge, conversations and sources, and Health understanding what none of them sees alone.
+
+**The picture, as it stands** (*current thinking* where Todd's words are quoted, *proposed* elsewhere):
+
+- **The Workspace is the root node, and every project is a node beneath it.** A node is a container with what it knows,
+  its conversations, its sources and the connectors that reach them, and the intelligence that works on them. Nodes
+  hold nodes.
+- **The rules are fixed; the structure is free** (Todd's words above; the line between the two *proposed*). The
+  engineering fixes only what any structure needs:
+  1. a node's identity and its container, its `.mila`, which outlive a move or a new name;
+  2. its record, the journal (1.1), append-only, so every change to the structure is seen and can be undone;
+  3. that nodes hold nodes, with the Workspace at the root;
+  4. the labels on every entry: who wrote it, said or inferred, fact or belief, and whether it came from outside
+     (sections 6 and 8);
+  5. the rules themselves: the gate, the local promise (section 3), and what may direct Mila (section 8).
+
+  Everything else is what the structure holds about itself, and changes: whether a node ends or goes on (a check that
+  says it is done is something a node may hold, not a kind of node), which nodes it holds, its links to others, its
+  sources, and how its knowledge is arranged.
+- **Changing the structure is work like any other** (*proposed*): splitting a node, joining two, moving one under
+  another, or carrying a lesson up to where more nodes can use it. Mila proposes it in words, the person agrees, the
+  journal records it, and it can be undone. This is `../Apps/AssistantProjects.md` 6, the structure worked on together,
+  taken from one folder to the whole workspace. A structure that changes itself can drift until the person no longer
+  recognises it, so nothing about the structure changes unseen.
+- **The tree is a record, not the folders** (*proposed*): each node's record names the node that holds it, and its
+  folder stays where it is. A tree read from nested folders would move the person's files at every reorganisation, and
+  could not hold a project on a folder the person chose elsewhere (`../Apps/AssistantProjects.md` 2.1, 10.1). Section
+  6's "originals stay where they are" holds for the structure too.
+- **The nodes form a tree; what they know relates as a graph, by evidence only** (*proposed*, from the ChatGPT
+  session). Running's data bears on Sleep, and Nutrition on both, without making one the parent of another. Every link
+  points at what showed it and can be deleted, so section 6's caution about a graph of a local model's extractions, and
+  `../Apps/AssistantInterface.md` 9's held-back links, still hold.
+- **What passes between nodes** (*proposed*): **up**, a node's *where it stands* (1.1, layer 1) is what the node above
+  reads; **down**, accepted lessons and what Mila knows of the person; **across**, what a node retrieves when it asks,
+  by search, never pushed into its context. A node that has read from outside carries that label into whatever it
+  passes on: one that read a web page cannot steer its neighbours through a summary (section 8).
+- **Search is the way into the whole** (*proposed*): over one node, a node and everything it holds, or the workspace,
+  available in every session wherever the person is, and answering from cited records (section 6), with what was
+  measured kept apart from what is supposed. Searching by words needs nothing new; searching by meaning needs an
+  embedding model the library does not run today, which is library work (section 2, rule 1).
+- **The knowledge underneath is a service, not a model** (*proposed*): indexing, scopes, links, provenance and labels
+  are deterministic, and the models interpret, reason and write. It sits on section 14 question 4's line: labels and
+  their enforcement in `Mila::Agents`, the store and connectors in the app.
+- **The root's intelligence is the supervisor** (*proposed*): 9.3's supervisor is the Workspace node's own agent, and
+  a node above others reads its nodes as the supervisor reads journals. On the 16 GB reference card one model takes each
+  node's part in turn (9.1), so the collective is shared time, not agents running side by side; a machine with room may
+  do more.
+- **How we get there** (Todd, above): iteratively, learning along the way and changing course, as Mila itself is meant
+  to work. Nothing here is fixed ahead of being built and used. Each step is a small design, built, used and measured
+  (section 11), and this section is rewritten as the picture moves, as 1.1 is.
+
 ## 2. One stack, two equal halves
 
 ```
@@ -463,7 +526,8 @@ the record shows it never wrote. The aim behind it is iterative project learning
 tries again.
 
 This is who notices. Section 9.1 has a frontier model used "by the app when the local model is stuck", and 9.2 has work
-running as experiments, but neither says what finds work that has stopped.
+running as experiments, but neither says what finds work that has stopped. *Since 2026-12-09* (1.2, *proposed*): the
+supervisor is the Workspace node's own agent, the root of the workspace's nodes.
 
 **Proposed (Claude's, 2026-11-30):**
 
@@ -634,7 +698,13 @@ Todd's. Claude's recommendation is that v0.21.0 takes the small corrections (ste
     check as what differs. A check a machine can run (a build passes) lets the ladder go on with nobody there; a check
     that is the person's judgement (a letter, a plan) goes only as far as a draft; a standing goal (keeping up with mail)
     has no done, only a recurring check; and acting in the world is held at the approval whatever the project. A
-    question answered in a reply needs no container (section 1).
+    question answered in a reply needs no container (section 1). *Since 2026-12-09* (1.2): a node that goes on, such
+    as Health, is the same node as one that ends, holding no check that says it is done.
+11. **The workspace's nodes** (1.2, 2026-12-09): exactly what is fixed in a node and what it holds as content; how a
+    node above reads the nodes it holds; whether search over the workspace, the knowledge service or a node's own
+    structure comes first; and how the projects built today, a folder with its `.mila` in `Documents/Mila`, become the
+    first nodes. *Taken up 2026-12-09* (Todd: "I think that is a good start"): `../Apps/AssistantWorkspaceNodes.md`
+    designs it, its journal and tree built first.
 
 ## 15. Relationship to other specs
 

@@ -397,6 +397,16 @@ export function createMockSession( options )
 
             if ( event.from === identifier )
                 delete event.from;
+
+            // A project placed within the deleted one, or moved out of it, keeps neither its id nor its name.
+            for ( const field of [ 'within', 'from_within' ] )
+            {
+                if ( event[ field ] === identifier )
+                {
+                    event[ field ] = null;
+                    delete event[ field + '_name' ];
+                }
+            }
         }
     }
 
@@ -1146,6 +1156,7 @@ export function createMockSession( options )
         if ( call !== null )
             call.offer.state = 'undone';
 
+        releaseHeld( project );
         projects.delete( project.id );
         forgetEverywhere( project.id );
         recordEvent( { kind: 'project.undone', name: project.name } );
@@ -1345,6 +1356,68 @@ export function createMockSession( options )
         return true;
     }
 
+    /** The id of the project that holds @p project, or null for the Workspace, as the session reads `within`. */
+    function holderOf( project )
+    {
+        return typeof project.within === 'string' && projects.has( project.within ) ? project.within : null;
+    }
+
+    /** As the session's placementProblem: a project is never within itself or within a project it holds. */
+    function placementProblem( project, within )
+    {
+        if ( within === null )
+            return null;
+
+        const holder = projects.get( within );
+
+        if ( holder === undefined )
+            return 'The project to place it in is no longer stored.';
+
+        if ( within === project.id )
+            return 'A project cannot be within itself.';
+
+        const seen = new Set( [ within ] );
+
+        for ( let at = holderOf( holder ); at !== null && !seen.has( at ); at = holderOf( projects.get( at ) ) )
+        {
+            if ( at === project.id )
+                return 'The project ' + holder.name + ' is within this one, so this one cannot be within it.';
+
+            seen.add( at );
+        }
+
+        return null;
+    }
+
+    /** As the session's placeProject: the change and a `project.placed` event with the holders' names as they were. */
+    function placeProject( project, within, details = {} )
+    {
+        const was = holderOf( project );
+        const event = { kind: 'project.placed', project: project.id, name: project.name, within, from_within: was, ...details };
+
+        if ( within !== null )
+            event.within_name = projects.get( within ).name;
+
+        if ( was !== null )
+            event.from_within_name = projects.get( was ).name;
+
+        project.within = within;
+        project.updated = new Date( options.now() ).toISOString();
+        recordEvent( event );
+    }
+
+    /** Before a project goes, the projects it holds move to where it is. */
+    function releaseHeld( project )
+    {
+        const to = holderOf( project );
+
+        for ( const held of projects.values() )
+        {
+            if ( held.id !== project.id && holderOf( held ) === project.id )
+                placeProject( held, to, { because: 'holder_removed' } );
+        }
+    }
+
     function updateProject( request )
     {
         const project = projects.get( request.id );
@@ -1352,6 +1425,26 @@ export function createMockSession( options )
         if ( project === undefined )
         {
             emitError( 'That project is no longer stored.', null );
+
+            return;
+        }
+
+        if ( Object.hasOwn( request, 'within' ) )
+        {
+            const within = typeof request.within === 'string' ? request.within : null;
+            const problem = placementProblem( project, within );
+
+            if ( problem !== null )
+            {
+                emitError( problem, null );
+                emitProjects();
+
+                return;
+            }
+
+            placeProject( project, within );
+            project.changed = true;
+            emitWorkspace();
 
             return;
         }
@@ -1445,6 +1538,7 @@ export function createMockSession( options )
             session.folderFromProject = false;
         }
 
+        releaseHeld( project );
         projects.delete( project.id );
         forgetEverywhere( project.id );
         recordEvent( { kind: 'project.deleted' } );

@@ -12,9 +12,10 @@ import Assistant.CommandTool;
 import Assistant.ConversationStore;
 import Assistant.ConversationSummary;
 import Assistant.Creations;
-import Assistant.EventLog;
+import Assistant.Journal;
 import Assistant.IgnoreRules;
 import Assistant.KvCacheChoice;
+import Assistant.ProjectPlacement;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
 import Assistant.WorkspaceFolder;
@@ -428,6 +429,7 @@ namespace Mila::Assistant
             sendError( problem, nullptr );
         }
 
+        alignJournals();
         useChat( {} );
 
         const std::string current_version = Mila::getAPIVersion().toString();
@@ -4711,6 +4713,12 @@ namespace Mila::Assistant
         {
             const std::string time = event.value( "time", std::string{} );
 
+            // The journal's starting record is the app's bookkeeping, not something that happened.
+            if ( event.value( "kind", std::string{} ) == "project.recorded" )
+            {
+                continue;
+            }
+
             if ( ( !before.empty() && !( time < before ) ) || !seen.insert( event.dump() ).second )
             {
                 continue;
@@ -4862,7 +4870,8 @@ namespace Mila::Assistant
             { "created", now },
             { "updated", now } };
 
-        // Not its folder's path: the folder is named for the project, and a deleted project's name is forgotten.
+        // Not its folder's path: the folder is named for the project, and a deleted project's name is forgotten. The
+        // record as made is the journal's start, from which the record is rebuilt (AssistantWorkspaceNodes.md 4).
         nlohmann::json event = { { "kind", "project.made" }, { "project", id }, { "name", named } };
 
         // Kept so the project can be undone while nothing has changed it (AssistantInterface.md 6).
@@ -4873,6 +4882,7 @@ namespace Mila::Assistant
             event[ "conversation" ] = suggested.value( "conversation_id", std::string{} );
         }
 
+        event[ "record" ] = project;
         projects_.save( project );
         recordEvent( std::move( event ) );
 
@@ -4927,9 +4937,29 @@ namespace Mila::Assistant
             return;
         }
 
+        const nlohmann::json before = *project;
         std::vector<nlohmann::json> events;
 
-        if ( request.contains( "name" ) )
+        if ( request.contains( "within" ) )
+        {
+            const nlohmann::json named = request[ "within" ];
+            const std::string within = named.is_string() ? named.get<std::string>() : std::string{};
+
+            if ( const std::optional<std::string> problem = placementProblem( id, within, projects_.list() ) )
+            {
+                sendError( *problem, nullptr );
+                sendProjects();
+
+                return;
+            }
+
+            placeProject( *project, within, nlohmann::json::object() );
+            sendProjects();
+            sendActivity( {} );
+
+            return;
+        }
+        else if ( request.contains( "name" ) )
         {
             const std::string name = trimmed( request[ "name" ].is_string() ? request[ "name" ].get<std::string>() : std::string{} );
 
@@ -4984,6 +5014,9 @@ namespace Mila::Assistant
 
         ( *project )[ "updated" ] = timestamp();
         projects_.save( *project );
+
+        // What changed rides on the change's own entry, so the journal rebuilds the record.
+        events.front().update( recordChanges( before, *project ) );
 
         for ( nlohmann::json& event : events )
         {
@@ -5069,6 +5102,7 @@ namespace Mila::Assistant
             }
         }
 
+        releaseHeldProjects( id );
         projects_.remove( id );
         removeCommandsHome( id );
         forgetEverywhere( id );
@@ -5203,6 +5237,8 @@ namespace Mila::Assistant
             return false;
         }
 
+        const nlohmann::json before = *project;
+
         const std::string_view named = access == Mila::Agents::FolderAccess::ReadWrite ? "read_write" : "read";
 
         // A project of sessions alone already has the folder Mila made for it (10.1): its sessions now work in it, or in
@@ -5235,6 +5271,7 @@ namespace Mila::Assistant
 
         nlohmann::json event = { { "kind", "project.folder_added" }, { "project", project_id }, { "path", folder },
             { "access", named }, { "conversation", conversation } };
+        event.update( recordChanges( before, *project ) );
 
         if ( making )
         {
@@ -5528,6 +5565,7 @@ namespace Mila::Assistant
             }
         }
 
+        releaseHeldProjects( id );
         projects_.remove( id );
         forgetEverywhere( id );
         recordEvent( { { "kind", "project.undone" }, { "name", name } } );
@@ -5616,6 +5654,9 @@ namespace Mila::Assistant
             event[ "who" ] = "you";
         }
 
+        // Completed once, so an event kept in two journals has one id in both.
+        completeAsAppFact( event );
+
         const auto storedProject = [this, &event]( const char* field )
             {
                 return event.contains( field ) && event[ field ].is_string() && projectOf( event[ field ].get<std::string>() ).has_value()
@@ -5662,6 +5703,71 @@ namespace Mila::Assistant
         catch ( const std::exception& failure )
         {
             sendError( std::format( "Activity could not forget what was deleted: {}", failure.what() ), nullptr );
+        }
+    }
+
+    void SessionProcess::alignJournals()
+    {
+        try
+        {
+            activity_.upgrade();
+
+            for ( const nlohmann::json& project : projects_.list() )
+            {
+                projects_.alignJournal( project.value( "id", std::string{} ) );
+            }
+        }
+        catch ( const std::exception& failure )
+        {
+            sendError( std::format( "A project's history could not be brought up to date: {}", failure.what() ), nullptr );
+        }
+    }
+
+    void SessionProcess::placeProject( nlohmann::json project, const std::string& within, nlohmann::json details )
+    {
+        const nlohmann::json before = project;
+        const nlohmann::json was = project.value( "within", nlohmann::json( nullptr ) );
+
+        project[ "within" ] = within.empty() ? nlohmann::json( nullptr ) : nlohmann::json( within );
+        project[ "updated" ] = timestamp();
+        projects_.save( project );
+
+        nlohmann::json event = { { "kind", "project.placed" }, { "project", project.value( "id", std::string{} ) },
+            { "name", project.value( "name", std::string{} ) }, { "within", project[ "within" ] },
+            { "from_within", was.is_string() ? was : nlohmann::json( nullptr ) } };
+
+        // The holders' names as they were, for the line Activity shows; forgotten with the holder.
+        for ( const auto& [ field, named ] : { std::pair{ "within_name", within }, std::pair{ "from_within_name", was.is_string() ? was.get<std::string>() : std::string{} } } )
+        {
+            if ( const std::optional<nlohmann::json> holder = projectOf( named ) )
+            {
+                event[ field ] = holder->value( "name", std::string{} );
+            }
+        }
+
+        event.update( recordChanges( before, project ) );
+        event.update( details );
+        recordEvent( std::move( event ) );
+    }
+
+    void SessionProcess::releaseHeldProjects( const std::string& id )
+    {
+        const std::vector<nlohmann::json> projects = projects_.list();
+        const auto going = std::ranges::find_if( projects, [&id]( const nlohmann::json& project ) { return project.value( "id", std::string{} ) == id; } );
+
+        if ( going == projects.end() )
+        {
+            return;
+        }
+
+        const std::string to = holderOf( *going, projects );
+
+        for ( const std::string& held : heldBy( id, projects ) )
+        {
+            if ( const std::optional<nlohmann::json> project = projectOf( held ) )
+            {
+                placeProject( *project, to, { { "because", "holder_removed" } } );
+            }
         }
     }
 

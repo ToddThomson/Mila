@@ -10,7 +10,7 @@ import std;
 import nlohmann.json;
 import Assistant.CommandTool;
 import Assistant.ConversationStore;
-import Assistant.EventLog;
+import Assistant.Journal;
 import Assistant.PersonRecord;
 import Assistant.ProjectExplorer;
 import Assistant.ProgramRunner;
@@ -504,9 +504,24 @@ namespace Mila::Assistant
         /// The access the project holds a folder at, or nothing when the folder is not the project's root.
         static std::optional<Mila::Agents::FolderAccess> projectAccess( const nlohmann::json& project, std::string_view folder );
 
-        /// An event, by the person unless it says otherwise: in the history of each stored project it names, as
-        /// `project` or `from`, else in the workspace's activity.
+        /// An event, by the person unless it says otherwise, as an app's fact in the journal's envelope: in the
+        /// journal of each stored project it names, as `project` or `from`, else in the workspace's activity.
         void recordEvent( nlohmann::json event );
+
+        /**
+         * @brief Bring every journal to the envelope, and start each project's from its record where it does not rebuild
+         *        it (AssistantWorkspaceNodes.md 3, 4). Done once, as the session starts.
+         */
+        void alignJournals();
+
+        /**
+         * @brief Place a stored project within another, or in the Workspace when @p within is empty, recording a
+         *        `project.placed` entry with what changed. The placement must already be allowed (placementProblem).
+         */
+        void placeProject( nlohmann::json project, const std::string& within, nlohmann::json details );
+
+        /// Move the projects held by @p id to where it is, before it goes, so deleting a project deletes none it holds.
+        void releaseHeldProjects( const std::string& id );
 
         /// Forget a deleted project or chat in every event that names it (AssistantInterface.md 8, *Deleting*).
         void forgetEverywhere( const std::string& id );
@@ -925,8 +940,8 @@ namespace Mila::Assistant
         // Each project's, and each loose chat's, folder for its commands' home (commandsFolder).
         std::filesystem::path commands_;
 
-        // The workspace's events that belong to no project (AssistantInterface.md 8).
-        EventLog activity_;
+        // The Workspace's journal: its events that belong to no project (AssistantWorkspaceNodes.md 2).
+        Journal activity_;
         std::filesystem::path prompts_;
         std::ostream& out_;
         SearchKeyStore search_key_store_;

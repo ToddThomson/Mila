@@ -7,7 +7,7 @@ module Assistant.ProjectStore;
 
 import std;
 import nlohmann.json;
-import Assistant.EventLog;
+import Assistant.Journal;
 import Assistant.StoreFile;
 
 namespace Mila::Assistant
@@ -21,6 +21,12 @@ namespace Mila::Assistant
         nlohmann::json noUnderstanding()
         {
             return { { "v", 1 }, { "current", nullptr }, { "waiting", nullptr } };
+        }
+
+        /// ISO 8601 in UTC to the millisecond, as every entry's time is written.
+        std::string now()
+        {
+            return std::format( "{:%Y-%m-%dT%H:%M:%S}Z", std::chrono::floor<std::chrono::milliseconds>( std::chrono::system_clock::now() ) );
         }
     }
 
@@ -77,6 +83,12 @@ namespace Mila::Assistant
 
         std::optional<nlohmann::json> project = readStoreObject( folderOf( id ) / kRecordName );
 
+        // The record is a snapshot of the journal, so a lost one is rebuilt from it (AssistantWorkspaceNodes.md 4).
+        if ( !project.has_value() )
+        {
+            project = projectFromJournal( readStoreLines( folderOf( id ) / kHistoryName ) );
+        }
+
         // A record that names another id is not this project's.
         if ( !project.has_value() || project->value( "id", std::string{} ) != id )
         {
@@ -129,14 +141,33 @@ namespace Mila::Assistant
         return std::filesystem::remove_all( folderOf( id ), failed ) > 0;
     }
 
-    EventLog ProjectStore::history( const std::string& id ) const
+    bool ProjectStore::alignJournal( const std::string& id ) const
+    {
+        const Journal journal = history( id );
+        journal.upgrade();
+
+        const std::optional<nlohmann::json> record = load( id );
+
+        if ( !record.has_value() || projectFromJournal( journal.read() ) == record )
+        {
+            return false;
+        }
+
+        nlohmann::json entry = { { "time", now() }, { "kind", "project.recorded" }, { "project", id }, { "record", *record } };
+        completeAsAppFact( entry );
+        journal.append( entry );
+
+        return true;
+    }
+
+    Journal ProjectStore::history( const std::string& id ) const
     {
         if ( !isStoreIdentifier( id ) )
         {
             throw std::invalid_argument( std::format( "'{}' is not a project id this store gives", id ) );
         }
 
-        return EventLog( folderOf( id ) / kHistoryName );
+        return Journal( folderOf( id ) / kHistoryName );
     }
 
     nlohmann::json ProjectStore::understanding( const std::string& id ) const
@@ -178,5 +209,84 @@ namespace Mila::Assistant
     std::filesystem::path ProjectStore::folderOf( const std::string& id ) const
     {
         return directory_ / id;
+    }
+
+    std::optional<nlohmann::json> projectFromJournal( const std::vector<nlohmann::json>& entries )
+    {
+        std::optional<nlohmann::json> record;
+
+        for ( const nlohmann::json& entry : entries )
+        {
+            if ( entry.contains( "record" ) && entry[ "record" ].is_object() )
+            {
+                record = entry[ "record" ];
+
+                continue;
+            }
+
+            if ( !record.has_value() )
+            {
+                continue;
+            }
+
+            if ( entry.contains( "changes" ) && entry[ "changes" ].is_object() )
+            {
+                const nlohmann::json& changes = entry[ "changes" ];
+
+                for ( auto field = changes.begin(); field != changes.end(); ++field )
+                {
+                    ( *record )[ field.key() ] = field.value();
+                }
+            }
+
+            if ( entry.contains( "removed" ) && entry[ "removed" ].is_array() )
+            {
+                for ( const nlohmann::json& field : entry[ "removed" ] )
+                {
+                    if ( field.is_string() )
+                    {
+                        record->erase( field.get<std::string>() );
+                    }
+                }
+            }
+        }
+
+        return record;
+    }
+
+    nlohmann::json recordChanges( const nlohmann::json& before, const nlohmann::json& after )
+    {
+        nlohmann::json changes = nlohmann::json::object();
+        nlohmann::json removed = nlohmann::json::array();
+
+        for ( auto field = after.begin(); field != after.end(); ++field )
+        {
+            if ( !before.contains( field.key() ) || before[ field.key() ] != field.value() )
+            {
+                changes[ field.key() ] = field.value();
+            }
+        }
+
+        for ( auto field = before.begin(); field != before.end(); ++field )
+        {
+            if ( !after.contains( field.key() ) )
+            {
+                removed.push_back( field.key() );
+            }
+        }
+
+        nlohmann::json held = nlohmann::json::object();
+
+        if ( !changes.empty() )
+        {
+            held[ "changes" ] = std::move( changes );
+        }
+
+        if ( !removed.empty() )
+        {
+            held[ "removed" ] = std::move( removed );
+        }
+
+        return held;
     }
 }

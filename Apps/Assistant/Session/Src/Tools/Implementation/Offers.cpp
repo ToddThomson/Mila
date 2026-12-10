@@ -426,8 +426,9 @@ namespace Mila::Assistant
                 const std::string kind = text( event, "kind" );
 
                 // Mila's offers are not the person's changes; a chat gathered into it is the making itself, and so is the
-                // folder that chat held, which became the project's as it was made.
-                return kind == "project.made" || kind == "suggestion.made" || kind == "suggestion.declined"
+                // folder that chat held, which became the project's as it was made. The journal's starting record
+                // changes nothing (AssistantWorkspaceNodes.md 4).
+                return kind == "project.made" || kind == "project.recorded" || kind == "suggestion.made" || kind == "suggestion.declined"
                     || ( ( kind == "chat.moved" || kind == "project.folder_added" ) && text( event, "suggested" ) == "project" );
             } );
     }

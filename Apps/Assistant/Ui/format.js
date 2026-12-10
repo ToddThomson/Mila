@@ -559,6 +559,7 @@ export function projectEventText( recorded, to, from )
         case 'project.folder_removed': return 'Took the folder ' + folder + ' from ' + project;
         case 'project.folder_changed': return 'Gave ' + project + ' the folder ' + folder + ', in place of the one Mila made';
         case 'project.deleted': return 'Deleted a project';
+        case 'project.placed': return placedText( recorded, project );
         case 'chat.moved': return movedText( recorded, to, from );
         case 'suggestion.made': return to !== null ? 'Suggested moving a chat into ' + to : 'Suggested a project: ' + ( recorded.name ?? '' );
         case 'suggestion.declined': return to !== null ? 'Kept a chat out of ' + to : 'Declined the project ' + ( recorded.name ?? '' );
@@ -573,6 +574,17 @@ export function projectEventText( recorded, to, from )
             : 'Cleared what Mila understands of ' + project;
         default: return 'Changed a project';
     }
+}
+
+/** A project placed within another or in the Workspace (AssistantWorkspaceNodes.md 5), by the holders' names as they were. */
+function placedText( recorded, project )
+{
+    const holder = typeof recorded.within_name === 'string' ? recorded.within_name : null;
+    const placed = holder !== null ? 'Placed ' + project + ' within ' + holder
+        : typeof recorded.within === 'string' ? 'Placed ' + project + ' within another project'
+            : 'Moved ' + project + ' to the Workspace';
+
+    return recorded.because === 'holder_removed' ? placed + ', since the project holding it went' : placed;
 }
 
 function movedText( recorded, to, from )

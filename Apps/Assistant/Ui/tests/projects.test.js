@@ -5,7 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, projectState, workspaceOverview, barMode, barProject, activityDays, searchResults,
-    reachOverview, projectSummaries, matchingProjects, listedChats, projectHere, projectFiles } from '../state.js';
+    reachOverview, projectSummaries, matchingProjects, listedChats, projectHere, projectFiles, projectHolder, projectsWithin,
+    placesForProject } from '../state.js';
 import { projectEventText, unnamedTitle, titleHint } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
@@ -404,3 +405,97 @@ function aProjectsFilesAreMilasEachPathOnceNewestFirst()
 }
 
 test( 'the files Mila wrote in a project are each path once at its latest write', aProjectsFilesAreMilasEachPathOnceNewestFirst );
+
+// ---- The tree of projects (AssistantWorkspaceNodes.md 5) --------------------------------------
+
+function nested()
+{
+    const health = project( 'p-health', 'Health' );
+    const running = { ...project( 'p-running', 'Running' ), within: 'p-health' };
+    const marathon = { ...project( 'p-marathon', 'Marathon' ), within: 'p-running' };
+    const orphan = { ...project( 'p-orphan', 'Orphan' ), within: 'p-deleted' };
+
+    return apply( [ sessionState( {} ), { type: 'projects.list', items: [ health, running, marathon, orphan ] } ] );
+}
+
+function aProjectNamesWhatHoldsItAndWhatItHolds()
+{
+    const state = nested();
+
+    assert.equal( projectHolder( state, 'p-running' ).id, 'p-health' );
+    assert.equal( projectHolder( state, 'p-health' ), null );
+    assert.equal( projectHolder( state, 'p-orphan' ), null, 'a within naming no stored project is the Workspace' );
+    assert.deepEqual( projectsWithin( state, 'p-health' ).map( ( item ) => item.id ), [ 'p-running' ] );
+    assert.deepEqual( projectsWithin( state, null ).map( ( item ) => item.id ), [ 'p-health', 'p-orphan' ] );
+    assert.deepEqual( placesForProject( state, 'p-health' ).map( ( item ) => item.id ), [ 'p-orphan' ],
+        'a project was offered a place within itself or a project it holds' );
+    assert.deepEqual( placesForProject( state, 'p-marathon' ).map( ( item ) => item.id ), [ 'p-health', 'p-running', 'p-orphan' ] );
+}
+
+test( 'a project names what holds it and what it holds, and is offered no place within itself', aProjectNamesWhatHoldsItAndWhatItHolds );
+
+function aPlacementSaysWhereTheProjectWent()
+{
+    assert.equal( projectEventText( { kind: 'project.placed', within: 'p-health', within_name: 'Health' }, 'Running', null ),
+        'Placed Running within Health' );
+    assert.equal( projectEventText( { kind: 'project.placed', within: null, from_within: 'p-health' }, 'Running', null ),
+        'Moved Running to the Workspace' );
+    assert.equal( projectEventText( { kind: 'project.placed', within: null, because: 'holder_removed' }, 'Running', null ),
+        'Moved Running to the Workspace, since the project holding it went' );
+    assert.equal( projectEventText( { kind: 'project.placed', within: 'p-x' }, 'Running', null ), 'Placed Running within another project' );
+}
+
+test( 'a placement says where the project went', aPlacementSaysWhereTheProjectWent );
+
+function theMockPlacesAProjectAndRefusesALoop()
+{
+    const { events, session } = startMock();
+
+    session.handle( { v: 1, type: 'project.update', id: 'project-mock-kyoto', within: 'project-mock-llms' } );
+
+    let listed = latest( events, 'projects.list' ).items;
+
+    assert.equal( listed.find( ( item ) => item.id === 'project-mock-kyoto' ).within, 'project-mock-llms' );
+
+    const placed = latest( events, 'activity.list' ).items.find( ( item ) => item.kind === 'project.placed' );
+
+    assert.equal( placed.within_name, listed.find( ( item ) => item.id === 'project-mock-llms' ).name );
+
+    const errors = events.filter( ( event ) => event.type === 'error' ).length;
+
+    session.handle( { v: 1, type: 'project.update', id: 'project-mock-llms', within: 'project-mock-kyoto' } );
+
+    assert.equal( events.filter( ( event ) => event.type === 'error' ).length, errors + 1 );
+    assert.match( latest( events, 'error' ).text, /is within this one/ );
+    listed = latest( events, 'projects.list' ).items;
+    assert.equal( listed.find( ( item ) => item.id === 'project-mock-llms' ).within ?? null, null, 'a loop was made' );
+
+    session.handle( { v: 1, type: 'project.update', id: 'project-mock-kyoto', within: null } );
+
+    assert.equal( latest( events, 'projects.list' ).items.find( ( item ) => item.id === 'project-mock-kyoto' ).within, null );
+}
+
+test( 'the mock places a project within another, refuses a loop, and moves it back to the Workspace', theMockPlacesAProjectAndRefusesALoop );
+
+function deletingAProjectMovesTheProjectsItHoldsToWhereItWas()
+{
+    const { events, session } = startMock();
+
+    session.handle( { v: 1, type: 'project.update', id: 'project-mock-llms', within: 'project-mock-calculator' } );
+    session.handle( { v: 1, type: 'project.update', id: 'project-mock-kyoto', within: 'project-mock-llms' } );
+    session.handle( { v: 1, type: 'project.delete', id: 'project-mock-llms', conversations: 'keep' } );
+
+    const listed = latest( events, 'projects.list' ).items;
+
+    assert.equal( listed.length, 2 );
+    assert.equal( listed.find( ( item ) => item.id === 'project-mock-kyoto' ).within, 'project-mock-calculator',
+        'a project held by the deleted one went with it, or to the Workspace' );
+
+    const moved = latest( events, 'activity.list' ).items.filter( ( item ) => item.kind === 'project.placed' && item.because === 'holder_removed' );
+
+    assert.equal( moved.length, 1 );
+    assert.equal( moved[ 0 ].from_within, null, 'the deleted project is still named' );
+    assert.equal( moved[ 0 ].from_within_name, undefined );
+}
+
+test( 'deleting a project moves the projects it holds to where it was, and forgets it', deletingAProjectMovesTheProjectsItHoldsToWhereItWas );

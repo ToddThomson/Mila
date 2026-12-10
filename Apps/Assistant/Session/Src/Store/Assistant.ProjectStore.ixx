@@ -1,14 +1,14 @@
 /**
  * @file Assistant.ProjectStore.ixx
  * @brief The workspace's projects: a folder each, named by its id, holding `project.json`, `understanding.json` and
- *        `history.jsonl` (AssistantInterface.md 8).
+ *        `history.jsonl`, its journal (AssistantInterface.md 8, AssistantWorkspaceNodes.md 4).
  */
 
 export module Assistant.ProjectStore;
 
 import std;
 import nlohmann.json;
-import Assistant.EventLog;
+import Assistant.Journal;
 
 namespace Mila::Assistant
 {
@@ -17,10 +17,11 @@ namespace Mila::Assistant
      *
      * `project.json` holds `v`, `id`, `name`, `purpose`, `instructions` (the person's, which end each of its chats'
      * system prompt), `root` (`{path, access}`, `access` `read` or `read_write`, and `made` when Mila made the folder;
-     * null only for a project stored before it had one), `created` and `updated` (AssistantProjects.md 2.1).
-     * `understanding.json` holds `v`, `current` and `waiting`, each a note or null (Assistant.Understanding). Ids arrive
-     * from the page, so one names a folder only when it is made of the characters this store gives ids; any other
-     * names no project.
+     * null only for a project stored before it had one), `within` (the project that holds it, absent or null for the
+     * Workspace), `created` and `updated` (AssistantProjects.md 2.1). It is a snapshot of what the journal records, and
+     * is rebuilt from it when missing (projectFromJournal). `understanding.json` holds `v`, `current` and `waiting`,
+     * each a note or null (Assistant.Understanding). Ids arrive from the page, so one names a folder only when it is
+     * made of the characters this store gives ids; any other names no project.
      */
     export class ProjectStore
     {
@@ -36,7 +37,17 @@ namespace Mila::Assistant
         /// Every stored project's record, the most recently updated first. A folder that holds none is skipped.
         std::vector<nlohmann::json> list() const;
 
+        /// The project's record; when `project.json` is missing, the one its journal rebuilds.
         std::optional<nlohmann::json> load( const std::string& id ) const;
+
+        /**
+         * @brief Bring the project's journal to the envelope, and start it from the record where it does not rebuild it:
+         *        a project made before its journal held records, or a crash between a record's write and its entry.
+         *
+         * @return Whether a `project.recorded` entry was written.
+         * @throws std::runtime_error when the journal cannot be written.
+         */
+        bool alignJournal( const std::string& id ) const;
 
         /**
          * @brief Write a project's record whole, replacing what its id held.
@@ -48,8 +59,8 @@ namespace Mila::Assistant
         /// Remove the project's folder and everything in it. @return False when no project has that id.
         bool remove( const std::string& id ) const;
 
-        /// The project's history. @throws std::invalid_argument when the id is not one this store gave.
-        EventLog history( const std::string& id ) const;
+        /// The project's journal. @throws std::invalid_argument when the id is not one this store gave.
+        Journal history( const std::string& id ) const;
 
         /// The project's understanding, or an empty one when it has none or the id names no project.
         nlohmann::json understanding( const std::string& id ) const;
@@ -67,4 +78,17 @@ namespace Mila::Assistant
 
         std::filesystem::path directory_;
     };
+
+    /**
+     * @brief A project's record as its journal holds it: the last entry with a `record`, then every later entry's
+     *        `changes` (fields set) and `removed` (fields taken away), in order. Nothing when no entry holds a record.
+     */
+    export std::optional<nlohmann::json> projectFromJournal( const std::vector<nlohmann::json>& entries );
+
+    /**
+     * @brief What a change to a project's record did, for its journal entry: `changes`, the fields @p after sets to a
+     *        value @p before did not hold, and `removed`, the fields @p before had and @p after has not; either is
+     *        left out when empty.
+     */
+    export nlohmann::json recordChanges( const nlohmann::json& before, const nlohmann::json& after );
 }
