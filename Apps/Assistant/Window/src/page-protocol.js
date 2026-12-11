@@ -1,9 +1,11 @@
 // Serves the page's own files at mila://app/, so the page has a real origin: its modules load,
-// its 'self' means its own folder, and every message from it can be checked against that origin.
+// its 'self' means its own folder, and every message from it can be checked against that origin; and each project's
+// app's proxy at mila-app://<project id>/ (app-frame.js), an origin of its own.
 
 import { protocol } from 'electron';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { appScheme, appFile, appFramePolicy } from './app-frame.js';
 
 export const pageScheme = 'mila';
 export const pageHost = 'app';
@@ -19,15 +21,15 @@ const contentTypes = {
 };
 
 /**
- * Called before the app is ready, as Electron requires: a standard, secure scheme resolves
- * relative URLs and is a secure context.
+ * Called before the app is ready, as Electron requires, and once for both schemes: a standard, secure scheme resolves
+ * relative URLs, has an origin per host and is a secure context. Only the page fetches.
  */
-export function registerPageScheme()
+export function registerPageSchemes()
 {
-    const privileges = { standard: true, secure: true, supportFetchAPI: true };
-    const scheme = { scheme: pageScheme, privileges };
+    const page = { scheme: pageScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } };
+    const apps = { scheme: appScheme, privileges: { standard: true, secure: true } };
 
-    protocol.registerSchemesAsPrivileged( [ scheme ] );
+    protocol.registerSchemesAsPrivileged( [ page, apps ] );
 }
 
 export function isPageUrl( text )
@@ -86,4 +88,40 @@ export function servePage( pageRoot )
     }
 
     protocol.handle( pageScheme, handle );
+}
+
+/**
+ * The proxy's two files, from the page's `app-frame` folder, for any project: the project is the origin, not a folder.
+ * The proxy's page carries the app's fixed policy (AssistantProjectApps.md 4.5).
+ */
+export function serveApps( pageRoot )
+{
+    const folder = path.join( pageRoot, 'app-frame' );
+
+    async function handle( request )
+    {
+        const file = appFile( request.url );
+
+        if ( file === null )
+            return notFound();
+
+        try
+        {
+            const body = await readFile( path.join( folder, file ) );
+            const headers = { 'content-type': contentTypes[ path.extname( file ) ] };
+
+            if ( file === 'proxy.html' )
+                headers[ 'content-security-policy' ] = appFramePolicy;
+
+            const options = { headers };
+
+            return new Response( body, options );
+        }
+        catch
+        {
+            return notFound();
+        }
+    }
+
+    protocol.handle( appScheme, handle );
 }

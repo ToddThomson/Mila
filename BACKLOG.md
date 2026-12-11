@@ -545,7 +545,7 @@ or by the app when the local model is stuck, never on the model's own judgement.
 
 #### A project shows only its summary, and Mila cannot build the person a view of what the project is about
 
-`open` · `apps`
+`in progress` · `apps`
 
 Admitted by Todd on 2026-12-11 ("Everything goes into 0.21"). Mila writes each project an app from a kit of its own
 parts, shown in a frame that reaches nothing but the window, checked before it replaces the one shown, each version

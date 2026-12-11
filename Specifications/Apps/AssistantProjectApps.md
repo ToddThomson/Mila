@@ -4,8 +4,9 @@ How a project node gets an app of its own: a view Mila writes and keeps changing
 built from a kit of Mila's parts, shown in a frame that holds it, and fed by connectors that bring data into the
 project. Running, with a watch's activity files, is the worked example; nothing here is specific to it.
 
-**Status:** design, round 1 (2026-12-11), in v0.21.0 (12.1). Nothing is built. Todd set the direction the same day,
-and section 2 is what he decided; everything else is *proposed* in `../Direction/MilaVision.md`'s sense unless it
+**Status:** design, round 1 (2026-12-11), in v0.21.0 (12.1). Step 1 of the plan (the frame, over the mock) is built
+on Windows, its checks passing, and not yet seen by Todd; macOS and Linux are not yet run (12.2). Todd set the
+direction the same day, and section 2 is what he decided; everything else is *proposed* in `../Direction/MilaVision.md`'s sense unless it
 quotes Todd, and is expected to move as it is built and used (MilaVision 1.2, *How we get there*). Section 12 is the
 implementation plan, built on Windows first; section 13 lists the questions for Todd.
 
@@ -167,6 +168,29 @@ Everything the app gets, it asks the window for, and the window answers from the
 - **Every message is checked and recorded:** malformed ones refused, every call the app makes in the project's journal
   with the app as its source.
 - **Limits:** memory and time for a frame, so an app that loops is stopped and Mila is told (4.6).
+
+**Measured on Windows, Electron 44, 2026-12-11** (step 1; kept as `npm run test:frame` in `Apps/Assistant/Window`, 42
+checks, each made to fail once by removing what it checks):
+
+- **Every frame has a process of its own.** The page, each project's proxy and each app ran in four different
+  processes, and an app looping for four seconds left the page's timers on time (its largest gap 24 ms against a 20 ms
+  beat). So the app stays a frame of the page, and the `WebContentsView` of step 1 is not needed.
+- **The policy closes what it names.** Fetch, XHR, images, styles and fonts, scripts, WebSocket, EventSource, a beacon,
+  prefetch, a frame of the app's own and a form all failed and reached nothing, and the app's attempt to navigate
+  itself was refused by the proxy's `frame-src` before the window saw it. The parent's and the window's documents, the
+  page's bridge, `window.open`, navigating the window, every storage (local, session, IndexedDB, cookies, cache), the
+  camera, location and downloads were all refused; the app's origin is opaque, so two projects' apps share nothing.
+- **WebRTC is the way out a policy does not close.** An app reached a listener on this computer over UDP; held to a
+  proxy, it still reached one over TCP. With WebRTC held to a proxy *and* the window's proxy an address on this computer
+  where nothing is offered, loopback included, nothing was reached by any of the ways above. The window now does both
+  (`Window/src/app-frame.js`); nothing in the window uses the network, since the session's process makes every request
+  Mila makes.
+- **As MCP Apps requires,** the proxy's own frame has scripts and its origin (`allow-scripts allow-same-origin`), and
+  only the app's frame inside it has scripts alone. A permission the page has (writing the clipboard) is now given to
+  the page's own document only, never to a frame inside it.
+
+Not measured: a name looked up by a WebRTC server address, which goes to the proxy unresolved if Chromium does as its
+SOCKS 5 handling says; and anything on macOS or Linux.
 
 **Whether the frame needs the person's grant is question C.** `AssistantProjects.md` 4.6 makes running a program Mila
 built a grant of the harness, warned and given per build, because a program reaches what the person can. The frame is
@@ -381,6 +405,15 @@ Todd's, each with Claude's lean; steps 1 and 2 need only the first.
 - *Checked:* the page's and the window's tests, and the window on Windows; *Todd looks at it in the window.* Then the
   Mac in its window, and Linux built and tested with its window unverified.
 
+*As built, Windows, 2026-12-11:* the measurements are in 4.5 and decided the frame (no `WebContentsView`) and the
+window's refusal of WebRTC. The page asks for an open project's app with `app.open` and is answered `app.loaded`
+(`{project, app}`, `app` null for none; *proposed* names, the session's side being step 3), which the real session
+ignores today with a line on its error stream. A project with an app opens on it (question B, built as its lean for
+Todd to try), Mila's edge naming it and *Project page* beside it, the page's *Open app* back. The example app is the
+mock's (scenario 23, `Ui/mock/apps/running.js`), five weeks of runs written into it, since the data tools are step 3.
+The host refuses in words what is not offered yet (`tools/call`, `ui/message` and the rest) and records each refusal
+in the log. *Not yet:* Todd's look; the Mac's window and Linux's tests.
+
 **Step 2 -- the kit.** Page code, every platform alike.
 - `Ui/app-kit/`: a figure, a table, a chart over time, a list, a form, a route drawn as a line; the page's theme
   through MCP Apps' variables; a version number; a short description of each part, written for the model.
@@ -455,7 +488,8 @@ Open, each for Todd:
 - **B. Where it shows:** the project opens on its app, with the summary a click away; or on its summary, with the app
   beside it. Todd's tablet frame (section 1) points to the first: on a tablet, opening an app opens the app.
 - **C. A grant for the frame:** the app runs without one once phase 1 measures the frame holding every vector (4.5); or
-  it is a harness grant, like *Run*.
+  it is a harness grant, like *Run*. *Measured on Windows:* every vector tried was held, WebRTC once the window refused
+  it (4.5); macOS and Linux to come.
 - **D. Mila making an app unasked:** only when the person asks; or offered by Mila when a project's data would gain from
   one.
 - **E. The app's folder:** `App/`, visible, read by the model and written only by Mila, like `Sessions`; or inside

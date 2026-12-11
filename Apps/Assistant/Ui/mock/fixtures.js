@@ -474,6 +474,21 @@ export function seedProjects( now )
     return { projects, placements, events };
 }
 
+/**
+ * A project with an app (AssistantProjectApps.md 12, step 1): Running, made a month ago, whose app the mock holds by the
+ * project's id.
+ */
+export function seedRunningProject( now )
+{
+    const at = ( age ) => new Date( now - age ).toISOString();
+    const project = { v: 1, id: 'project-mock-running', name: 'Running', purpose: 'Training for a half marathon in March.',
+        instructions: '', root: { path: 'C:\\Users\\you\\Documents\\Mila\\Running', access: 'read_write', made: true },
+        created: at( 36 * dayMilliseconds ), updated: at( dayMilliseconds ) };
+    const event = { time: at( 36 * dayMilliseconds ), who: 'you', kind: 'project.made', project: project.id, name: project.name };
+
+    return { project, event };
+}
+
 function storedConversation( seed, now )
 {
     const updated = new Date( now - seed.age );

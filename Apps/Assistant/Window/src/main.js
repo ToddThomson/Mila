@@ -3,13 +3,14 @@
 // edit.do, view.zoom and window.full_screen, which it handles itself, the session's path.reveal, which it
 // acts on and never passes to the page, about and window.frame, which it sends the page when the page is ready, and launch.open,
 // which it sends once the page has the session's lists (MilaAssistant.md 6.2, AssistantMenu.md 3 and 10). The page reaches nothing else: no Node, no navigation, no new windows, no permissions but the
-// clipboard.
+// clipboard. A project's app is held in a frame of the page that reaches only the page's messages (app-frame.js).
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, shell } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { registerPageScheme, servePage, isPageUrl, pageUrl } from './page-protocol.js';
+import { registerPageSchemes, servePage, serveApps, isPageUrl, pageUrl } from './page-protocol.js';
+import { frameMayLoad, refuseNetwork, webRtcPolicy } from './app-frame.js';
 import { startSessionProcess } from './session-process.js';
 import { licenceLocations, findLicences, describeLicences, readLicence } from './licences.js';
 import { windowDataFolder } from './window-folder.js';
@@ -532,21 +533,34 @@ function denyNavigation( event )
     event.preventDefault();
 }
 
+/** A frame inside the page goes only to a project's app (AssistantProjectApps.md 4.5). */
+function denyFrameNavigation( event )
+{
+    if ( !event.isMainFrame && !frameMayLoad( event.url ) )
+        event.preventDefault();
+}
+
 function denyWindow()
 {
     return { action: 'deny' };
 }
 
-function onPermissionRequest( contents, permission, callback )
+/** Only the page itself is given a permission, never a frame inside it such as a project's app. */
+function pageAsks( details )
 {
-    const allowed = allowedPermissions.includes( permission );
+    return details !== undefined && details.isMainFrame === true && isPageUrl( details.requestingUrl );
+}
+
+function onPermissionRequest( contents, permission, callback, details )
+{
+    const allowed = allowedPermissions.includes( permission ) && pageAsks( details );
 
     callback( allowed );
 }
 
-function onPermissionCheck( contents, permission )
+function onPermissionCheck( contents, permission, requestingOrigin, details )
 {
-    return allowedPermissions.includes( permission );
+    return allowedPermissions.includes( permission ) && pageAsks( details );
 }
 
 function createWindow()
@@ -592,6 +606,8 @@ function createWindow()
 
     contents.on( 'will-navigate', denyNavigation );
     contents.on( 'will-redirect', denyNavigation );
+    contents.on( 'will-frame-navigate', denyFrameNavigation );
+    contents.setWebRTCIPHandlingPolicy( webRtcPolicy );
     contents.setWindowOpenHandler( denyWindow );
     mainWindow.once( 'ready-to-show', show );
     mainWindow.loadURL( pageUrl );
@@ -671,7 +687,7 @@ function watchUse()
     powerMonitor.on( 'suspend', onBackground );
 }
 
-function onReady()
+async function onReady()
 {
     // The jump list is kept under the identity the installer gave Mila's shortcuts; a Store package's is its own.
     if ( process.platform === 'win32' && app.isPackaged && !process.windowsStore )
@@ -684,7 +700,9 @@ function onReady()
     licences = findLicences( locations );
     session.defaultSession.setPermissionRequestHandler( onPermissionRequest );
     session.defaultSession.setPermissionCheckHandler( onPermissionCheck );
+    await refuseNetwork( session.defaultSession );
     servePage( pageRoot );
+    serveApps( pageRoot );
     buildMenu();
 
     // The window's buttons follow the page's colours as the system's theme changes.
@@ -711,7 +729,7 @@ if ( !app.requestSingleInstanceLock() )
 }
 else
 {
-    registerPageScheme();
+    registerPageSchemes();
     app.on( 'second-instance', onSecondInstance );
     app.on( 'window-all-closed', onAllClosed );
     app.on( 'before-quit', onBeforeQuit );

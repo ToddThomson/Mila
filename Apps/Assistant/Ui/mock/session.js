@@ -3,7 +3,8 @@
 // and no timers of its own -- the host passes a clock -- so one implementation serves the page in
 // a browser, a Node wrapper on stdio, and node --test.
 
-import { describeCreation, findModel as findFixture, mockLicense, models as fixtureModels, seedConversations, seedMade, seedProjects, onboardingModel, summarizeConversation } from './fixtures.js';
+import { describeCreation, findModel as findFixture, mockLicense, models as fixtureModels, seedConversations, seedMade, seedProjects, seedRunningProject, onboardingModel, summarizeConversation } from './fixtures.js';
+import { runningApp } from './apps/running.js';
 
 // As the session's: only Mila or the person names a chat, which is a new chat until one does (MilaAssistant.md 6.3).
 // A conversation's title until it is named: a session in a project, a chat in none (AssistantProjects.md 7.1).
@@ -124,6 +125,20 @@ export function createMockSession( options )
 
         events.push( ...seeded.events );
         nextProjectNumber = seeded.projects.length + 1;
+    }
+
+    // A scenario of a project's app (AssistantProjectApps.md 12, step 1) adds Running and the app Mila wrote for it.
+    const apps = new Map();
+
+    if ( scenario.apps === true )
+    {
+        const running = seedRunningProject( startTime );
+
+        projects.set( running.project.id, running.project );
+        events.push( running.event );
+        events.sort( ( left, right ) => ( left.time < right.time ? -1 : 1 ) );
+        apps.set( running.project.id, { name: 'Running', html: runningApp( startTime ) } );
+        nextProjectNumber = nextProjectNumber + 1;
     }
 
     // A scenario of what Mila understands (phase 7) gives some projects their notes.
@@ -2193,6 +2208,10 @@ export function createMockSession( options )
 
             case 'project.tree':
                 return listTree( request );
+
+            // A project's app, or that it has none (AssistantProjectApps.md 4.1).
+            case 'app.open':
+                return emit( { type: 'app.loaded', project: request.project, app: apps.get( request.project ) ?? null } );
 
             case 'project.file_action':
                 return changeTree( request );

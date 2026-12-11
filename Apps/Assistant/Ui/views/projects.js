@@ -3,7 +3,7 @@
 
 import { element, button, iconButton } from '../dom.js';
 import { matchingProjects, projectFilters, projectSummaries, currentProject, madeInProject, projectNextAction, projectHolder, projectsWithin,
-    placesForProject, previewedProject, activeChatId } from '../state.js';
+    placesForProject, previewedProject, activeChatId, projectApp } from '../state.js';
 import { whenLabel, folderName, activityText, dayLabel, clockLabel } from '../format.js';
 import { head, section, figure, stateDot, stateWords, pulseStrip, countsLine, chatRow, helpMark } from './place-parts.js';
 
@@ -546,6 +546,10 @@ export function renderProject( root, state, local, now, managedRow )
 
     if ( act !== null )
         facts.append( act );
+
+    // Back to the app the project opened on (AssistantProjectApps.md 4.1).
+    if ( projectApp( state ) !== null )
+        facts.append( button( 'button', 'Open app', 'app-show' ) );
 
     top.append( facts );
 

@@ -502,7 +502,10 @@ tool the person has not allowed is asked about.
   22. Launching again part way through the interview (`Apps/AssistantOnboarding.md` 4.4): the terms accepted, the
       model installed, the panes gone through and the interview's chat stored on an earlier launch; the Workspace, the
       chat waiting under *Needs you*, with no pane shown.
-- **Tests:** `node --test` over `state.js`, the markdown renderer and the mock's scenario scripts. No
+  23. A project's app (`Apps/AssistantProjectApps.md` 12.2, step 1): scenario 16's workspace with a Running project
+      that opens on its app, written by hand as Mila would write it, showing five weeks of runs in the window's theme.
+- **Tests:** `node --test` over `state.js`, the markdown renderer and the mock's scenario scripts; the window's frame
+  for a project's app is checked in Electron itself (`npm run test:frame`, `Apps/AssistantProjectApps.md` 4.5). No
   committed test dependency beyond Node itself. The visual checks of phase 1's gate may use whatever
   headless browser the building session has, with nothing of it committed.
 

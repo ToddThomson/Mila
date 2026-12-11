@@ -12,6 +12,7 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test",
+    "test:frame": "electron tests/frame-checks/main.mjs",
     "prebuild:windows": "node -e \"['session/mila-session.exe', 'session/vcruntime140.dll', 'session/mxc_ffi.dll', 'session/Licences/MXC'].every(require('node:fs').existsSync) || (console.error('No session, or one staged without its licence texts or MXC, to package: run cmake --install <build directory> --component mila-session --prefix session first.'), process.exit(1))\"",
     "build:windows": "electron-builder --win --x64 --publish never",
     "postbuild:windows": "node packaging/check-licences.mjs windows",

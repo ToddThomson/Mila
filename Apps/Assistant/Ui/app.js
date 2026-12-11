@@ -3,7 +3,7 @@
 
 import { createTransport } from './transport.js';
 import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, barMode, barProject, streamIdentifier,
-    explorerRoot, projectSummaries, stepStartBlock, shownSession, conversationShowsExchange } from './state.js';
+    explorerRoot, projectSummaries, stepStartBlock, shownSession, conversationShowsExchange, shownApp, projectAppToAsk } from './state.js';
 import { createWorkspaceExplorerView, workspaceExplorerShown as isWorkspaceExplorerShown } from './views/workspace-explorer.js';
 import { keepPlace, takeKeptPlace, placeToRestore } from './reload-place.js';
 import { createNavigatorView, readLastProject } from './views/navigator.js';
@@ -24,6 +24,7 @@ import { createNewProjectView } from './views/new-project.js';
 import { createDevelopmentView } from './views/development.js';
 import { createLogView } from './views/log.js';
 import { createFileView, createPropertiesView } from './views/made.js';
+import { createProjectAppView } from './views/project-app.js';
 import { createExplorerView } from './views/explorer.js';
 import { createSitesView } from './views/sites.js';
 import { readDockLayout, keepDockLayout, moveView as layoutWithView, clampSplit, siteViews, withoutView }
@@ -860,6 +861,7 @@ const development = createDevelopmentView( document.getElementById( 'development
 const log = createLogView( logElement, actions );
 const fileView = createFileView( document.getElementById( 'file-view' ), actions );
 const propertiesView = createPropertiesView( document.getElementById( 'properties' ), actions );
+const projectAppView = createProjectAppView( document.getElementById( 'app-view' ), actions );
 
 /**
  * What the window shows: nothing while it cannot yet tell whether the first-run setup is due; the setup's sheet
@@ -880,6 +882,10 @@ function paneMode()
     // A file opened from anywhere is shown over the place, which stays the place the person is in.
     if ( state.creation !== null )
         return 'file';
+
+    // A project with an app opens on it (AssistantProjectApps.md 4.1).
+    if ( shownApp( state ) !== null )
+        return 'app';
 
     return state.place === 'chat' ? 'chat' : 'place';
 }
@@ -922,7 +928,9 @@ function conversationBeside()
 {
     // Only with an exchange to show: an empty panel is clutter (Todd's review, 2026-12-10), so with none the input is at
     // the foot of the place, and it moves into the panel when a conversation begins.
-    return paneMode() === 'place' && !surface.narrow && conversationShowsExchange( state );
+    const mode = paneMode();
+
+    return ( mode === 'place' || mode === 'app' ) && !surface.narrow && conversationShowsExchange( state );
 }
 
 const composerArea = document.getElementById( 'composer-area' );
@@ -975,6 +983,12 @@ function placeTranscript( risen )
 function render()
 {
     renderPending = false;
+
+    // The open project's app is asked of the session once; a session that has none for it says so.
+    const appProject = projectAppToAsk( state );
+
+    if ( appProject !== null )
+        send( { type: 'app.open', project: appProject } );
 
     const mode = paneMode();
 
@@ -1042,6 +1056,7 @@ function render()
     log.render( state, surface );
     fileView.render( state );
     propertiesView.render( state );
+    projectAppView.render( state, mode === 'app' );
 
     // A moved transcript starts again at its latest turn.
     if ( moved )

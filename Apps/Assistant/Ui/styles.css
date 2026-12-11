@@ -2012,6 +2012,26 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .file-view { max-width: 960px; margin: 0 auto; padding: 24px 24px 40px; }
 
+/* A project's app (AssistantProjectApps.md 4.1, 4.5): the whole pane below Mila's edge, which names it so nothing the
+   app draws can pass for the window's own. The app's own ground is its own; the frame holding it is transparent. */
+.app-view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.app:not([data-mode="app"]) .app-view { display: none; }
+
+.app[data-mode="app"] .main > .transcript-scroll { display: none; }
+
+.app-edge { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--rule); background: var(--surface); }
+
+.app-edge:empty { display: none; }
+
+.app-edge-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+
+.app-edge-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.app-holder { flex: 1; min-height: 0; position: relative; }
+
+.app-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; }
+
 .file-head { display: flex; align-items: flex-start; gap: 12px; }
 
 .file-head-words { flex: 1; min-width: 0; }

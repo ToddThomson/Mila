@@ -13,6 +13,7 @@ import { goingSomewhere } from './scenario-going-somewhere.js';
 import { milaProposes } from './scenario-mila-proposes.js';
 import { whatMilaUnderstands } from './scenario-understanding.js';
 import { onboardingFirstRun, onboardingReturning } from './scenario-onboarding.js';
+import { projectApp } from './scenario-project-app.js';
 
 export const scenarios = [
     streamedReply,
@@ -30,7 +31,8 @@ export const scenarios = [
     milaProposes,
     whatMilaUnderstands,
     onboardingFirstRun,
-    onboardingReturning
+    onboardingReturning,
+    projectApp
 ];
 
 export function findScenario( number )

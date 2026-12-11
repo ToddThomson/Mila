@@ -154,6 +154,9 @@ export function createPlacesView( scroller, root, actions )
         if ( action === 'open-project-panel' )
             actions.openProjectPanel( project );
 
+        if ( action === 'app-show' )
+            actions.dispatch( { type: 'app.show' } );
+
         if ( action === 'new-project' )
             actions.newProject();
 

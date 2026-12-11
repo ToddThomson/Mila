@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob:; frame-src mila-app:">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
 <title>Mila Assistant</title>
@@ -35,6 +35,7 @@
     <div class="file-scroll" id="file-scroll">
       <article class="file-view" id="file-view"></article>
     </div>
+    <section class="app-view" id="app-view" aria-label="The project's app"></section>
     <div class="dock" id="dock">
       <section class="log-drawer" id="log-drawer" aria-label="Log" hidden></section>
       <div class="composer-area" id="composer-area"></div>

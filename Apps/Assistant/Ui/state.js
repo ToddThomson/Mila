@@ -69,7 +69,12 @@ export function createInitialState()
         gitStatus: null,
         // The project the Workspace Explorer selected, previewed in the pane without the person going into it
         // (AssistantWorkspaceNodes.md 5.1).
-        previewId: null
+        previewId: null,
+        // Each project's app as the session gave it (AssistantProjectApps.md 4.1), by the project's id: `asked` until
+        // the session answers, null for a project with none, else `{name, html}`.
+        apps: {},
+        // A project with an app opens on it, the person working in it; false while they look at its page instead.
+        appShown: true
     };
 }
 
@@ -135,6 +140,9 @@ export function reduce( state, message )
 
         case 'project.tree_listed':
             return reduceTreeListed( state, message );
+
+        case 'app.loaded':
+            return reduceAppLoaded( state, message );
 
         case 'project.tree_changed':
             return reduceTreeChanged( state, message );
@@ -206,6 +214,15 @@ export function reduce( state, message )
 
         case 'ready':
             return { ...state, connected: true };
+
+        case 'app.open':
+            return typeof message.project === 'string' ? { ...state, apps: { ...state.apps, [ message.project ]: 'asked' } } : state;
+
+        case 'app.show':
+            return { ...state, appShown: true };
+
+        case 'app.hide':
+            return { ...state, appShown: false };
 
         case 'turn.send':
             return { ...reduceTurnSend( state, message ), askingForProject: false };
@@ -642,7 +659,23 @@ function reducePlaceOpen( state, message )
     const projectId = message.place === 'project' ? message.project : state.projectId;
     const previewId = message.place === 'preview' ? message.project : state.previewId ?? null;
 
-    return { ...state, place: message.place, projectId, previewId, risen: state.risen || leavingReply };
+    // A project opened anew opens on its app, if it has one (AssistantProjectApps.md 4.1).
+    const appShown = message.place === 'project' && projectId !== state.projectId ? true : state.appShown;
+
+    return { ...state, place: message.place, projectId, previewId, risen: state.risen || leavingReply, appShown };
+}
+
+/** A project's app, or that it has none; anything else from the session is no app. */
+function reduceAppLoaded( state, message )
+{
+    if ( typeof message.project !== 'string' )
+        return state;
+
+    const app = message.app;
+    const given = app !== null && typeof app === 'object' && typeof app.html === 'string'
+        ? { name: typeof app.name === 'string' && app.name.length > 0 ? app.name : 'App', html: app.html } : null;
+
+    return { ...state, apps: { ...state.apps, [ message.project ]: given } };
 }
 
 /** A project that is no longer stored is not shown: its page goes back to all projects. */
@@ -2223,6 +2256,32 @@ export function chatEnded( state )
     const shown = shownSession( state );
 
     return shown !== null && shown.ended === true;
+}
+
+/** The project open in the pane whose app the session has not been asked for, or null. */
+export function projectAppToAsk( state )
+{
+    if ( state.place !== 'project' || state.projectId === null || state.apps[ state.projectId ] !== undefined )
+        return null;
+
+    return state.projectId;
+}
+
+/** The open project's app, `{name, html}`, or null when it has none or none is known yet. */
+export function projectApp( state )
+{
+    if ( state.place !== 'project' || state.projectId === null )
+        return null;
+
+    const app = state.apps[ state.projectId ];
+
+    return app !== null && typeof app === 'object' ? app : null;
+}
+
+/** The app the pane shows, when the person is in a project that has one and has not turned to its page. */
+export function shownApp( state )
+{
+    return state.appShown ? projectApp( state ) : null;
 }
 
 /** The project a chat begun from the bar here belongs to: the project open in the pane, or none. */
