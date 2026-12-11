@@ -543,6 +543,47 @@ or by the app when the local model is stuck, never on the model's own judgement.
 
 `Specifications/Direction/MilaVision.md` section 9.1, step 4
 
+#### A project shows only its summary, and Mila cannot build the person a view of what the project is about
+
+`open` · `apps`
+
+Admitted by Todd on 2026-12-11 ("Everything goes into 0.21"). Mila writes each project an app from a kit of its own
+parts, shown in a frame that reaches nothing but the window, checked before it replaces the one shown, each version
+in the journal and the project's history; the project's data read through data tools that compute, never the model.
+Windows first with Gemma 4 26B-A4B, Gemma 4 12B measured for computers under 16 GB; then macOS and Linux.
+
+`Specifications/Apps/AssistantProjectApps.md` section 12.2, steps 1 to 5
+
+#### A person cannot change what a project's app shows by talking to Mila
+
+`open` · `apps`
+
+Admitted by Todd on 2026-12-11. The conversation beside the app is its input: Mila answers from what the person is
+looking at, drives what the app shows through one fixed tool so opening a project costs no prefill, and rewrites the
+app only when it must; a few fixed controls where a touch is quicker, the ones that act through the gate.
+
+`Specifications/Apps/AssistantProjectApps.md` sections 4.7, 12.3 and 12.6
+
+#### Mila cannot take data from another program's tool server
+
+`open` · `agents` · `apps` · `mila-src`
+
+Admitted by Todd on 2026-12-11 ("They could be MCP based"). There is no MCP client: `ToolCalling.md` section 6 left
+it for later. The client goes in `Mila::Agents`, a server's tools joining the gate with everything it says untrusted,
+and a connector Mila did not write runs in the command's container, on each platform that has one.
+
+`Specifications/Apps/AssistantProjectApps.md` sections 6, 12.4
+
+#### A watch plugged into the computer brings nothing into a project
+
+`open` · `apps`
+
+Admitted by Todd on 2026-12-11, with running as the example. How the watch appears (a disk or an MTP device) and
+each platform's notice of a device arriving are measured first, on Windows, macOS and Linux; then a connector reads
+its activities into the project that reads them, while Mila is open.
+
+`Specifications/Apps/AssistantProjectApps.md` sections 6, 12.5
+
 #### On a Mac Mila Assistant cannot run a command in a chat's folder
 
 `open` · `agents` · `apps` · `mila-src`

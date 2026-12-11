@@ -189,6 +189,14 @@ knowledge, conversations and sources, and Health understanding what none of them
   a node above others reads its nodes as the supervisor reads journals. On the 16 GB reference card one model takes each
   node's part in turn (9.1), so the collective is shared time, not agents running side by side; a machine with room may
   do more.
+- **A project has an app of its own, and the Workspace is where they live** (*current thinking*, Todd, 2026-12-11):
+  "a project app is your local, private, secure app tailored to you. Brought to you by Mila. Your workspace is your
+  iPad. In essence this is a new operating system centered around you, for you. All local, private secure." Then:
+  "The workspace is the user's own. Semantic and structured search for the human user and Mila agents are allowed at
+  any level", and what sets such an app apart from an old-style one: "the mila app input is conversational ( perhaps
+  there are could be some static nav/function)". Mila writes each app for the person and changes it as they talk;
+  connectors bring the project its data. The design is
+  `../Apps/AssistantProjectApps.md`, project nodes first, the Workspace's own later.
 - **How we get there** (Todd, above): iteratively, learning along the way and changing course, as Mila itself is meant
   to work. Nothing here is fixed ahead of being built and used. Each step is a small design, built, used and measured
   (section 11), and this section is rewritten as the picture moves, as 1.1 is.

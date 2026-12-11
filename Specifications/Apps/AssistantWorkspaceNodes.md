@@ -322,3 +322,5 @@ Open, each for Todd:
   journal's kinds to come.
 - `AssistantInterface.md` 8 and 9 -- the events this journal grows from, deleting, and links held back.
 - `AssistantStoreProtection.md` -- sealing, set aside.
+- `AssistantProjectApps.md` -- a project node's app and its connectors; the Workspace's dashboard (question F) may
+  later take the same form.

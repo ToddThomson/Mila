@@ -259,7 +259,12 @@ approved. The grant's checks hold on Windows and on a Mac, each tested on both (
 2026-11-15); on Linux a tool runs only once its checks are tested there. **A project becomes one folder with its
 history** (Todd, 2026-11-28, `AssistantProjects.md`): everything its work makes lives under the project's root, every
 change there is recorded and can be restored, whoever made it, and the person sees the root's tree in a view docked
-at the window's left or right, arranging it with Mila.
+at the window's left or right, arranging it with Mila. **And a project gets an app of its own** (Todd, 2026-12-11,
+`AssistantProjectApps.md`: "your local, private, secure app tailored to you. Brought to you by Mila"): Mila writes it
+for the person from a kit of its own parts, shows it in a frame that reaches nothing but the window, changes it as the
+person talks with it, and fills it from the project's data, brought in by the person's files and by connectors -- tool
+servers speaking MCP, and a device plugged in. What a computer that runs only a smaller model is offered of it is
+decided by measurement.
 
 **Success criteria:** on Windows, Mila Assistant runs every model this release publishes that calls tools through a
 task that reads files in the chosen folder, edits one, and reads a web page, each call allowed or asked by the
@@ -284,7 +289,12 @@ allowed, on both (`ContainedPrograms.md` decision 12, Todd, 2026-11-17); and on 
 Assistant project has one root folder, every change Mila or the person makes in it is recorded, and any one of them
 is restored from the project's history or by asking Mila, with nothing of Mila's written into the root and a `.git`
 there untouched, and the root's whole tree is shown in a Project Explorer that the person docks at the window's left
-or right beside the sidebar (`AssistantProjects.md`, Todd, 2026-11-28); and, tentatively (`MilaVision.md` 9.1),
+or right beside the sidebar (`AssistantProjects.md`, Todd, 2026-11-28); and on Windows, macOS and Linux, Mila writes a
+project an app from its data in one session and changes it in later ones, each version restored from the project's
+history, its frame refusing the network, the window and another project's storage by a test per kind, and a change
+of what it shows asked in words reaching the app with no change to the model's tools, measured on Gemma 4 26B-A4B and
+Gemma 4 12B; a connector run as an MCP server brings data into a project, contained; and a watch plugged in brings its
+activities into the project that reads them (`AssistantProjectApps.md`, Todd, 2026-12-11); and, tentatively (`MilaVision.md` 9.1),
 on Windows, macOS and Linux, Settings shows each device, each model that runs there and what it is measured to do; a
 second model resident beside the agent does Mila Assistant's background work where the machine has room, with what it
 costs the agent measured; and a frontier model is asked only on the person's explicit request, off by default, each
