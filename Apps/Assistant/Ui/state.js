@@ -74,7 +74,10 @@ export function createInitialState()
         // the session answers, null for a project with none, else `{name, html}`.
         apps: {},
         // A project with an app opens on it, the person working in it; false while they look at its page instead.
-        appShown: true
+        appShown: true,
+        // What each project's app last told Mila the person sees, `{text, structured}`, by project id
+        // (AssistantProjectApps.md 4.7): given back to the app when it opens again, and to Mila with the next message.
+        appViews: {}
     };
 }
 
@@ -223,6 +226,10 @@ export function reduce( state, message )
 
         case 'app.hide':
             return { ...state, appShown: false };
+
+        case 'app.viewed':
+            return typeof message.project !== 'string' ? state
+                : { ...state, appViews: { ...state.appViews, [ message.project ]: { text: String( message.text ?? '' ), structured: message.structured ?? null } } };
 
         case 'turn.send':
             return { ...reduceTurnSend( state, message ), askingForProject: false };
@@ -671,9 +678,11 @@ function reduceAppLoaded( state, message )
     if ( typeof message.project !== 'string' )
         return state;
 
+    // `kit` is the version of the kit the app was written for, or null for an app that draws without it.
     const app = message.app;
     const given = app !== null && typeof app === 'object' && typeof app.html === 'string'
-        ? { name: typeof app.name === 'string' && app.name.length > 0 ? app.name : 'App', html: app.html } : null;
+        ? { name: typeof app.name === 'string' && app.name.length > 0 ? app.name : 'App', html: app.html,
+            kit: Number.isSafeInteger( app.kit ) ? app.kit : null } : null;
 
     return { ...state, apps: { ...state.apps, [ message.project ]: given } };
 }
@@ -2267,7 +2276,7 @@ export function projectAppToAsk( state )
     return state.projectId;
 }
 
-/** The open project's app, `{name, html}`, or null when it has none or none is known yet. */
+/** The open project's app, `{name, html, kit}`, or null when it has none or none is known yet. */
 export function projectApp( state )
 {
     if ( state.place !== 'project' || state.projectId === null )
@@ -2276,6 +2285,12 @@ export function projectApp( state )
     const app = state.apps[ state.projectId ];
 
     return app !== null && typeof app === 'object' ? app : null;
+}
+
+/** What the app of project @p projectId last told Mila the person sees, `{text, structured}`, or null. */
+export function lastAppView( state, projectId )
+{
+    return state.appViews?.[ projectId ] ?? null;
 }
 
 /** The app the pane shows, when the person is in a project that has one and has not turned to its page. */

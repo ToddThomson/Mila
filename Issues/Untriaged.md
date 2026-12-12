@@ -10,6 +10,12 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## On the Mac, Electron's helper says it was not allowed to open its own Resources folder to its sandbox
+
+`Apps/Assistant/Window` on macOS (Electron 44.9.3, unpackaged; seen packaged in Mila Desktop at 0.21.0-dev+138) @ 0.21.0-dev+190
+
+Found 2026-12-12 running `npm run test:frame` and scenario 23 on the Mac over ssh: each start prints `sandbox_extension_issue_file failed for .../Electron Helper.app/Contents/Resources: 1 (Operation not permitted)`. The 42 frame checks pass regardless. Not known: whether the helpers' renderer sandbox is weakened by it, or whether a signed, packaged Mila Assistant prints it; it bears on 4.5 of `Specifications/Apps/AssistantProjectApps.md`, where the operating system's sandbox around a frame is not yet measured on any platform.
+
 ## A session started on a workspace of its own still makes its projects' folders in the person's own Documents\Mila
 
 `Apps/Assistant/Session/Src/Store/Assistant.ProjectsFolder.ixx` (`proposedProjectsFolder`), `SessionProcess::makeProject` @ 0.21.0-dev+187

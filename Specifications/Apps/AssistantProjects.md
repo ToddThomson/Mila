@@ -900,6 +900,8 @@ Documents/Mila/                          the Workspace
             <id>.json                    a session
             <id>.rounds.jsonl            its round record
             .gitignore                   keeps the sessions out of the person's repository, as .mila's does
+        App/                             the project's app, Mila's writing (AssistantProjectApps.md 4.2, 2026-12-12)
+        Data/                            what Mila makes of the project's originals: records, readers (5, 2026-12-12)
         .mila/                           the harness's and Mila's own: configuration, memory and context
             project.json                 name, purpose, instructions, created, updated
             understanding.json           the project's note

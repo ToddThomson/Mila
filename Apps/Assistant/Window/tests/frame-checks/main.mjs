@@ -1,6 +1,7 @@
 // The checks of AssistantProjectApps.md 4.5, run in Electron itself (npm run test:frame): two projects' apps held by
 // the window's own proxy (Ui/app-frame), policy, network refusal and frame rules, each trying every way out it has
-// while listeners on this computer count what reaches them. Prints one line a check and exits 1 if any fails.
+// while listeners on this computer count what reaches them; and two apps drawn with the kit (Ui/app-kit) in the same
+// frame. Prints one line a check and exits 1 if any fails.
 
 import { app, BrowserWindow, ipcMain, session } from 'electron';
 import http from 'node:http';
@@ -10,10 +11,44 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { registerPageSchemes, servePage, serveApps } from '../../src/page-protocol.js';
 import { frameMayLoad, refuseNetwork, webRtcPolicy } from '../../src/app-frame.js';
+import { readFile } from 'node:fs/promises';
+import { composeApp, loadKit } from '../../../Ui/app-kit/compose.js';
+import { runningApp } from '../../../Ui/mock/apps/running.js';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) );
 const pageRoot = path.join( here, 'page' );
 const realPageRoot = path.resolve( here, '..', '..', '..', 'Ui' );
+
+// An app drawing every part of the kit (AssistantProjectApps.md 4.3), then saying what the frame holds: how many of
+// each part, whether the kit's style took, and what its form gave when submitted.
+const partsApp = String.raw`<!doctype html><html><head><meta charset="utf-8"></head><body><script>
+const at = ( day ) => Date.UTC( 2026, 10, day );
+const points = ( value ) => [ 1, 2, 3 ].map( ( day ) => ( { at: at( day ), value: value( day ) } ) );
+const say = ( method, params ) => parent.postMessage( { jsonrpc: '2.0', method, params }, '*' );
+
+kit.start( { name: 'Parts' }, ( root ) =>
+{
+    root.append(
+        kit.figures( [ { label: 'A', value: 1.5, unit: 'km', change: 1 } ] ),
+        kit.row(
+            kit.section( 'Bars', kit.chart( { kind: 'bars', highlight: 'last', series: [ { name: 'B', points: points( ( day ) => day ) } ] } ) ),
+            kit.section( 'Lines', kit.chart( { series: [ { name: 'One', points: points( ( day ) => day ) }, { name: 'Two', points: points( ( day ) => 4 - day ) } ] } ) ) ),
+        kit.section( 'Route', kit.route( { points: [ [ 49.3, -123.1 ], [ 49.31, -123.1 ], [ 49.31, -123.12 ] ] } ) ),
+        kit.section( 'Table', kit.table( { columns: [ { key: 'a', label: 'A', format: 'number' } ], rows: [ { a: 1 }, { a: 2 } ] } ) ),
+        kit.section( 'List', kit.list( { items: [ { title: 'x', meta: 'y' } ] } ) ),
+        kit.section( 'Form', kit.form( { fields: [ { name: 'n', label: 'N', type: 'number' } ], onSubmit: ( values ) => say( 'checks/kit-form', values ) } ) ) );
+} ).then( () =>
+{
+    const count = ( selector ) => document.querySelectorAll( selector ).length;
+    const form = document.querySelector( '.kit-form' );
+
+    form.querySelector( 'input' ).value = '7';
+    form.querySelector( 'button' ).click();
+    say( 'checks/kit', { figures: count( '.kit-figure' ), charts: count( '.kit-chart svg' ), bars: count( '.kit-bar' ), lines: count( '.kit-line' ),
+        routes: count( '.kit-route' ), rows: count( '.kit-table tbody tr' ), items: count( '.kit-list-item' ),
+        styled: getComputedStyle( document.querySelector( '.kit-section' ) ).borderTopLeftRadius } );
+} );
+</script></body></html>`;
 
 // The page's heartbeat may slip this much while an app loops for three seconds: a frozen page slips the whole loop.
 const longestGap = 250;
@@ -120,7 +155,19 @@ function onFinished( contents, page )
     const appsFrames = frames.filter( ( frame ) => frame.origin === 'null' );
     const pageProcess = contents.mainFrame.osProcessId;
 
-    check( 'each project\'s proxy has an origin of its own', new Set( proxies.map( ( frame ) => frame.origin ) ).size === 2,
+    const kit = page.kit;
+    const drew = kit.parts.report;
+    const expected = { figures: 1, charts: 2, bars: 3, lines: 2, routes: 1, rows: 2, items: 1 };
+
+    check( 'the kit draws every part in an app\'s frame, under its policy', drew !== undefined
+        && Object.entries( expected ).every( ( [ part, count ] ) => drew[ part ] === count ) && kit.parts.problems.length === 0,
+        drew === undefined ? 'no report' : JSON.stringify( drew ) + ( kit.parts.problems.length > 0 ? ' ' + kit.parts.problems.join( '; ' ) : '' ) );
+    check( 'the kit\'s style holds in the frame', drew !== undefined && drew.styled === '10px', drew === undefined ? 'no report' : 'section corner ' + drew.styled );
+    check( 'a kit form gives its values to the app, and sends nothing', JSON.stringify( kit.parts.form ) === '{"n":7}', JSON.stringify( kit.parts.form ) );
+    check( 'the Running app draws with the kit, with no problem reported', kit.running.initialized && kit.running.problems.length === 0,
+        kit.running.initialized ? kit.running.problems.join( '; ' ) : 'never said it was initialized' );
+
+    check( 'each project\'s proxy has an origin of its own', new Set( proxies.map( ( frame ) => frame.origin ) ).size === 4,
         proxies.map( ( frame ) => frame.origin ).join( ', ' ) );
     check( 'no app runs in the page\'s process', appsFrames.length >= 2 && appsFrames.every( ( frame ) => frame.osProcessId !== pageProcess ),
         appsFrames.map( ( frame ) => frame.osProcessId ).join( ', ' ) + ' against ' + pageProcess );
@@ -141,8 +188,11 @@ app.whenReady().then( async () =>
     servePage( pageRoot );
     serveApps( realPageRoot );
 
+    // Not throttled when covered: measured 2026-12-12, a window the screen hid (the person away) had its timers held to
+    // one a second, which reads as an app freezing the page when it is the system pausing a page nobody sees.
     const window = new BrowserWindow( { width: 900, height: 500, show: true,
-        webPreferences: { preload: path.join( here, 'preload.cjs' ), contextIsolation: true, nodeIntegration: false, sandbox: true } } );
+        webPreferences: { preload: path.join( here, 'preload.cjs' ), contextIsolation: true, nodeIntegration: false, sandbox: true,
+            backgroundThrottling: false } } );
     const contents = window.webContents;
 
     contents.on( 'will-navigate', ( event ) => event.preventDefault() );
@@ -161,11 +211,16 @@ app.whenReady().then( async () =>
 
     ipcMain.once( 'frame-checks.finished', ( event, page ) => setTimeout( () => onFinished( contents, page ), 500 ) );
     await contents.loadURL( 'mila://app/index.html' );
-    contents.send( 'frame-checks.start', ports );
+    const kit = await loadKit( ( relative ) => readFile( path.join( realPageRoot, relative ), 'utf8' ) );
+    const kitApps = { parts: composeApp( partsApp, kit ), running: composeApp( runningApp( Date.now() ), kit ) };
 
-    setTimeout( () =>
+    contents.send( 'frame-checks.start', { ...ports, kitApps } );
+
+    setTimeout( async () =>
     {
-        check( 'the checks finished', false, 'timed out after 60 s' );
+        const soFar = await contents.executeJavaScript( 'window.checksSoFar()' ).catch( () => 'nothing' );
+
+        check( 'the checks finished', false, 'timed out after 60 s with ' + soFar );
         report();
     }, 60000 );
 } );

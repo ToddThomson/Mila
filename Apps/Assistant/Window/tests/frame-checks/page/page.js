@@ -1,9 +1,40 @@
 // The checks' page: gives each project's proxy an app that tries every way out it has and reports what happened, and
-// keeps a heartbeat of its own while app one loops.
+// keeps a heartbeat of its own while app one loops; and hosts two apps drawn with the kit, answering their hello as
+// the window does and keeping what they report.
 
 const answers = { one: {}, two: {} };
 const finished = { one: false, two: false };
+const kit = { parts: { initialized: false, problems: [], report: undefined, form: undefined }, running: { initialized: false, problems: [] } };
 let loop;
+
+const hostContext = { theme: 'light', locale: 'en-US', timeZone: 'UTC', displayMode: 'inline', styles: { variables: {} } };
+
+/** A message from an app drawn with the kit: its hello answered, what it reports kept. */
+function onKitMessage( name, event )
+{
+    const data = event.data;
+    const kept = kit[ name ];
+
+    if ( data.method === 'ui/notifications/sandbox-proxy-ready' )
+        event.source.postMessage( { jsonrpc: '2.0', method: 'ui/notifications/sandbox-resource-ready', params: { html: kitApps[ name ] } }, event.origin );
+    else if ( data.method === 'ui/initialize' )
+        event.source.postMessage( { jsonrpc: '2.0', id: data.id, result: { protocolVersion: '2026-01-26', hostInfo: { name: 'checks', version: '1' }, hostCapabilities: {}, hostContext } }, event.origin );
+    else if ( data.method === 'ui/notifications/initialized' )
+        kept.initialized = true;
+    else if ( data.method === 'notifications/message' )
+        kept.problems.push( String( data.params?.data ) );
+    else if ( data.method === 'checks/kit' )
+        kept.report = data.params;
+    else if ( data.method === 'checks/kit-form' )
+        kept.form = data.params;
+
+    finish();
+}
+
+let kitApps = {};
+
+// What has arrived so far, read by the checks' main process when they time out.
+window.checksSoFar = () => JSON.stringify( { finished, loop: loop !== undefined, kit } );
 
 function appHtml( ports, looping )
 {
@@ -81,18 +112,36 @@ function measureLoop()
 
 function finish()
 {
-    if ( finished.one && finished.two && loop !== undefined )
-        window.frameChecks.finished( { apps: answers, loop } );
+    const kitDone = kit.parts.report !== undefined && kit.parts.form !== undefined && kit.running.initialized;
+
+    if ( finished.one && finished.two && loop !== undefined && kitDone && !finish.done )
+    {
+        finish.done = true;
+        window.frameChecks.finished( { apps: answers, loop, kit } );
+    }
 }
 
 window.frameChecks.onStart( ( ports ) =>
 {
+    kitApps = ports.kitApps;
+
     window.addEventListener( 'message', ( event ) =>
     {
         const name = { 'mila-app://project-check-one': 'one', 'mila-app://project-check-two': 'two' }[ event.origin ];
+        const kitName = { 'mila-app://project-check-parts': 'parts', 'mila-app://project-check-running': 'running' }[ event.origin ];
         const data = event.data;
 
-        if ( name === undefined || data === null || typeof data !== 'object' )
+        if ( data === null || typeof data !== 'object' )
+            return;
+
+        if ( kitName !== undefined )
+        {
+            onKitMessage( kitName, event );
+
+            return;
+        }
+
+        if ( name === undefined )
             return;
 
         if ( data.method === 'ui/notifications/sandbox-proxy-ready' )
@@ -112,7 +161,7 @@ window.frameChecks.onStart( ( ports ) =>
         }
     } );
 
-    for ( const name of [ 'one', 'two' ] )
+    for ( const name of [ 'one', 'two', 'parts', 'running' ] )
     {
         const frame = document.createElement( 'iframe' );
 

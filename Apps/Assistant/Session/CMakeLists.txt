@@ -54,6 +54,11 @@ PUBLIC
         "Src/Explorer/Assistant.ProgramRunSetup.ixx"
         "Src/Explorer/Assistant.ProgramRunner.ixx"
         "Src/Explorer/Assistant.GitStatus.ixx"
+        "Src/Data/Assistant.Connector.ixx"
+        "Src/Data/Assistant.FilesConnector.ixx"
+        "Src/Data/Assistant.ProjectData.ixx"
+        "Src/Data/Assistant.ProjectApp.ixx"
+        "Src/Data/Assistant.RecordMaker.ixx"
 )
 
 target_sources( mila-session PRIVATE
@@ -81,6 +86,10 @@ target_sources( mila-session PRIVATE
     "Src/Explorer/Implementation/BuildIdentity.cpp"
     "Src/Explorer/Implementation/ProgramRunner.cpp"
     "Src/Explorer/Implementation/GitStatus.cpp"
+    "Src/Data/Implementation/FilesConnector.cpp"
+    "Src/Data/Implementation/ProjectData.cpp"
+    "Src/Data/Implementation/ProjectApp.cpp"
+    "Src/Data/Implementation/RecordMaker.cpp"
 )
 
 include( "${CMAKE_CURRENT_SOURCE_DIR}/CommandShell.cmake" )

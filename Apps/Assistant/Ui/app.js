@@ -32,6 +32,8 @@ import { readDockLayout, keepDockLayout, moveView as layoutWithView, clampSplit,
 import { menuDefinition } from './menu.js';
 import { createMenuBarView } from './views/menu-bar.js';
 import { readCodeStyle, keepCodeStyle, applyCodeStyle } from './code-style.js';
+import { createReaderFrames } from './reader-frames.js';
+import { readersOffered } from './readers/index.js';
 
 const narrowQuery = window.matchMedia( '(max-width: 899.98px)' );
 
@@ -525,8 +527,34 @@ function closeSettings()
     changeSurface( { settingsOpen: false } );
 }
 
+// A project's files read into records, each by its reader in a hidden frame (AssistantProjectApps.md 5, step 3).
+const readerHolder = document.createElement( 'div' );
+
+readerHolder.hidden = true;
+document.body.append( readerHolder );
+
+const readerFrames = createReaderFrames( {
+    holder: readerHolder,
+    send: ( message ) => transport.send( message ),
+    readText: ( path ) => fetch( path ).then( ( response ) =>
+    {
+        if ( !response.ok )
+            throw new Error( path + ' answered ' + response.status );
+
+        return response.text();
+    } ),
+    log: ( text ) => dispatch( { type: 'log', level: 'warning', text } )
+} );
+
 function onTransportMessage( message )
 {
+    if ( message.type === 'data.read' )
+    {
+        readerFrames.read( message );
+
+        return;
+    }
+
     if ( message.type === 'folder.chosen' )
     {
         folderChosen( message.path );
@@ -564,6 +592,10 @@ function onTransportMessage( message )
     }
 
     dispatch( message );
+
+    // The open project's files changed: its records are brought up to date.
+    if ( message.type === 'project.tree_changed' && state.place === 'project' && message.project === state.projectId )
+        transport.send( { type: 'data.scan', project: message.project } );
 
     if ( message.type === 'projects.list' )
         projectsListed = true;
@@ -1265,3 +1297,6 @@ development.render();
 render();
 
 send( { type: 'ready' } );
+
+// The readers the page runs, so the session knows which files it can make records of.
+transport.send( { type: 'data.readers', readers: readersOffered() } );

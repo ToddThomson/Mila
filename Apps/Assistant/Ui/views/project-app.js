@@ -3,8 +3,9 @@
 // torn down when either changes, so a redraw of the page never reloads it.
 
 import { element, button } from '../dom.js';
-import { currentProject, projectApp } from '../state.js';
+import { currentProject, projectApp, lastAppView } from '../state.js';
 import { createAppHost, hostContext, themeValues } from '../app-host.js';
+import { composeApp, kitServes, loadKit } from '../app-kit/compose.js';
 
 const appScheme = 'mila-app';
 
@@ -30,11 +31,38 @@ export function createProjectAppView( root, actions )
     const edge = element( 'div', 'app-edge' );
     const holder = element( 'div', 'app-holder' );
     let live = null;
+    let kit = null;
+    let lastRender = null;
 
     root.append( edge, holder );
 
+    // The kit is read once; an app written with it waits for it, then the last render is done again.
+    const readText = ( path ) => fetch( path ).then( ( response ) =>
+    {
+        if ( !response.ok )
+            throw new Error( path + ' answered ' + response.status );
+
+        return response.text();
+    } );
+
+    loadKit( readText ).then( ( files ) =>
+    {
+        kit = files;
+
+        if ( lastRender !== null )
+            render( ...lastRender );
+    } ).catch( ( error ) => actions.dispatch( { type: 'log', level: 'error', text: 'The kit for projects’ apps could not be read: ' + error.message } ) );
+
     function record( projectName, entry )
     {
+        if ( entry.said !== undefined )
+        {
+            if ( entry.level === 'error' || entry.level === 'warning' )
+                actions.dispatch( { type: 'log', level: 'warning', text: projectName + '’s app reported: ' + entry.said } );
+
+            return;
+        }
+
         // Every message is recorded; only what was refused is worth a line in the log.
         if ( entry.problem === undefined )
             return;
@@ -93,8 +121,26 @@ export function createProjectAppView( root, actions )
         going.host.teardown( reason ).then( () => going.frame.remove() );
     }
 
+    /** An app written for a newer kit than this page's: named, not shown. */
+    function startUnserved( project, app )
+    {
+        const notice = element( 'p', 'app-notice', 'This app was written for a newer Mila Assistant, so it is not shown here.' );
+        const host = { receive() {}, contextChanged() {}, teardown: () => Promise.resolve( false ) };
+
+        live = { projectId: project.id, html: app.html, frame: notice, host, size: containerSize() };
+        holder.append( notice );
+    }
+
     function start( project, app, version )
     {
+        if ( app.kit !== null && !kitServes( app.kit ) )
+        {
+            startUnserved( project, app );
+
+            return;
+        }
+
+        const html = app.kit === null ? app.html : composeApp( app.html, kit );
         const frame = element( 'iframe', 'app-frame' );
         const started = { projectId: project.id, html: app.html, frame, host: null, size: containerSize() };
         const post = ( message ) => frame.contentWindow?.postMessage( message, proxyOrigin( project.id ) );
@@ -106,7 +152,18 @@ export function createProjectAppView( root, actions )
                 locale: navigator.language, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } );
         };
 
-        started.host = createAppHost( { html: app.html, post, record: ( entry ) => record( project.name, entry ), context, version } );
+        // Mila in the loop (AssistantProjectApps.md 4.7): what the app says the person sees is kept for the project, and
+        // when it opens again Mila shows it the page they were on.
+        const onModelContext = ( told ) => actions.dispatch( { type: 'app.viewed', project: project.id, text: told.text, structured: told.structured } );
+        const onRunning = () =>
+        {
+            const last = lastRender === null ? null : lastAppView( lastRender[ 0 ], project.id );
+
+            if ( last !== null && typeof last.structured?.page === 'string' )
+                started.host.show( { page: last.structured.page, params: last.structured.params ?? {} } );
+        };
+
+        started.host = createAppHost( { html, post, record: ( entry ) => record( project.name, entry ), context, version, onModelContext, onRunning } );
 
         // The proxy is held as MCP Apps holds it, with scripts and its own origin; the app inside it has scripts only.
         frame.setAttribute( 'sandbox', 'allow-scripts allow-same-origin' );
@@ -149,6 +206,8 @@ export function createProjectAppView( root, actions )
     /** The open project's app, started, kept or torn down; drawn when @p shown. */
     function render( state, shown )
     {
+        lastRender = [ state, shown ];
+
         const project = currentProject( state );
         const app = projectApp( state );
 
@@ -165,8 +224,8 @@ export function createProjectAppView( root, actions )
 
         renderEdge( project, app, shown );
 
-        // Started once it shows, so its first size is the pane's.
-        if ( live === null && shown )
+        // Started once it shows, so its first size is the pane's, and once the kit is read if it was written with it.
+        if ( live === null && shown && ( app.kit === null || kit !== null || !kitServes( app.kit ) ) )
             start( project, app, state.about?.version ?? '' );
     }
 

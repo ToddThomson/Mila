@@ -12,13 +12,43 @@ export const unknownMethodCode = -32601;
 // A message longer than this, as JSON, is refused unread: an app's messages are calls and small notices.
 export const messageLimit = 1024 * 1024;
 
+// The most of what an app reports that is kept: a line in the log, not the app's own record.
+export const saidLimit = 2000;
+
 // How long a teardown waits for the app to answer before its frame goes anyway.
 export const teardownMilliseconds = 1000;
 
 // What an app may ask of the page that is not offered yet, refused in words the app can show (AssistantProjectApps.md
 // 12, steps 3 and 6).
 const notYetOffered = [ 'tools/call', 'resources/read', 'resources/list', 'tools/list', 'ui/message', 'ui/open-link',
-    'ui/update-model-context', 'ui/request-display-mode' ];
+    'ui/request-display-mode' ];
+
+// What an app may tell Mila of what the person sees: a few lines and a small structure, not a copy of its data.
+export const contextTextLimit = 2000;
+export const contextStructureLimit = 8192;
+
+/**
+ * An app's `ui/update-model-context` read as `{text, structured}` (MCP Apps: text content blocks, and structured content),
+ * or `{problem}` saying why it is refused.
+ */
+export function readModelContext( params )
+{
+    const content = params.content ?? [];
+    const structured = params.structuredContent ?? null;
+
+    if ( !Array.isArray( content ) || !content.every( ( block ) => block !== null && typeof block === 'object' && block.type === 'text' && typeof block.text === 'string' ) )
+        return { problem: 'Invalid content format' };
+
+    if ( structured !== null && ( typeof structured !== 'object' || Array.isArray( structured ) ) )
+        return { problem: 'Invalid content format' };
+
+    const text = content.map( ( block ) => block.text ).join( '\n' );
+
+    if ( text.length > contextTextLimit || JSON.stringify( structured ).length > contextStructureLimit )
+        return { problem: 'Context update denied: more than an app may tell Mila at once' };
+
+    return { text, structured };
+}
 
 /**
  * MCP Apps' theme variables (its McpUiStyleVariableKey), each given the value of the page's own variable that means the
@@ -143,12 +173,16 @@ export function readMessage( data )
 /**
  * One app's conversation with the page, from the proxy's first word to its teardown.
  *
- * @p post sends a message to the proxy; @p record is told of each message in and out, `{direction, method, problem}`;
+ * @p post sends a message to the proxy; @p record is told of each message in and out, `{direction, method, problem}`,
+ * and of what the app reports, `{direction, method, level, said}`; @p onModelContext is given what the app tells Mila
+ * the person sees, `{text, structured}`, each replacing the last; @p onRunning is called once the app says it is
+ * initialized, when the page may show it a page;
  * @p context gives the host context when the app asks; @p html is the app's document; @p version is Mila Assistant's,
  * told to the app as MCP Apps' hostInfo. The page sends the app nothing
  * of its own until the app says it is initialized, as MCP Apps requires.
  */
-export function createAppHost( { html, post, record, context, version = '', schedule = setTimeout, cancel = clearTimeout } )
+export function createAppHost( { html, post, record, context, version = '', schedule = setTimeout, cancel = clearTimeout,
+    onModelContext = () => {}, onRunning = () => {} } )
 {
     const hostInfo = { name: 'Mila Assistant', version };
     let phase = 'waiting';
@@ -197,6 +231,23 @@ export function createAppHost( { html, post, record, context, version = '', sche
             return;
         }
 
+        if ( message.method === 'ui/update-model-context' )
+        {
+            const read = readModelContext( message.params );
+
+            if ( read.problem !== undefined )
+            {
+                refuse( message.id, refusedCode, read.problem, message.method );
+
+                return;
+            }
+
+            answer( message.id, {}, message.method );
+            onModelContext( read );
+
+            return;
+        }
+
         if ( notYetOffered.includes( message.method ) )
         {
             refuse( message.id, refusedCode, 'Mila does not offer this to an app yet.', message.method );
@@ -223,6 +274,18 @@ export function createAppHost( { html, post, record, context, version = '', sche
         if ( message.method === 'ui/notifications/initialized' && phase === 'initializing' )
         {
             phase = 'running';
+            onRunning();
+
+            return;
+        }
+
+        // MCP's log message: how an app tells the page what went wrong in it, the kit's own way of reporting.
+        if ( message.method === 'notifications/message' )
+        {
+            const data = message.params.data;
+            const said = typeof data === 'string' ? data : JSON.stringify( data ) ?? '';
+
+            record( { direction: 'in', method: message.method, level: String( message.params.level ?? 'info' ), said: said.slice( 0, saidLimit ) } );
 
             return;
         }
@@ -318,9 +381,17 @@ export function createAppHost( { html, post, record, context, version = '', sche
         } );
     }
 
+    /** Mila shows the app a page, `{page, params}`, as a tool's input (AssistantProjectApps.md 4.7); only to an app running. */
+    function show( given )
+    {
+        if ( phase === 'running' )
+            send( { method: 'ui/notifications/tool-input', params: { arguments: given } }, 'ui/notifications/tool-input' );
+    }
+
     return {
         receive,
         contextChanged,
+        show,
         teardown,
         phase: () => phase,
         size: () => size

@@ -127,7 +127,8 @@ export function createMockSession( options )
         nextProjectNumber = seeded.projects.length + 1;
     }
 
-    // A scenario of a project's app (AssistantProjectApps.md 12, step 1) adds Running and the app Mila wrote for it.
+    // A scenario of a project's app (AssistantProjectApps.md 12, steps 1 and 2) adds Running and the app Mila wrote for
+    // it with the kit.
     const apps = new Map();
 
     if ( scenario.apps === true )
@@ -137,7 +138,7 @@ export function createMockSession( options )
         projects.set( running.project.id, running.project );
         events.push( running.event );
         events.sort( ( left, right ) => ( left.time < right.time ? -1 : 1 ) );
-        apps.set( running.project.id, { name: 'Running', html: runningApp( startTime ) } );
+        apps.set( running.project.id, { name: 'Running', html: runningApp( startTime ), kit: 1 } );
         nextProjectNumber = nextProjectNumber + 1;
     }
 
@@ -2212,6 +2213,11 @@ export function createMockSession( options )
             // A project's app, or that it has none (AssistantProjectApps.md 4.1).
             case 'app.open':
                 return emit( { type: 'app.loaded', project: request.project, app: apps.get( request.project ) ?? null } );
+
+            // The mock's projects have no files to read into records (AssistantProjectApps.md 5): nothing to answer.
+            case 'data.readers':
+            case 'data.scan':
+                return undefined;
 
             case 'project.file_action':
                 return changeTree( request );

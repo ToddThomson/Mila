@@ -34,6 +34,8 @@ add_executable( AssistantSessionTests
     "ProjectExplorer.cpp"
     "ProgramRunner.cpp"
     "GitStatus.cpp"
+    "ProjectData.cpp"
+    "RecordMaker.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Settings/Implementation/MilaLicense.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Implementation/ConversationSummary.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Implementation/Creations.cpp"
@@ -57,6 +59,10 @@ add_executable( AssistantSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/BuildIdentity.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/ProgramRunner.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/GitStatus.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/FilesConnector.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/ProjectData.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/ProjectApp.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/RecordMaker.cpp"
 )
 
 # BASE_DIRS is explicit because a module file set otherwise roots itself at this directory, and the modules being tested
@@ -104,6 +110,11 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.ProgramRunSetup.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.ProgramRunner.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.GitStatus.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.Connector.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.FilesConnector.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.ProjectData.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.ProjectApp.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.RecordMaker.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_FOLDER_WATCHER}"
 )
 

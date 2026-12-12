@@ -5,7 +5,10 @@ built from a kit of Mila's parts, shown in a frame that holds it, and fed by con
 project. Running, with a watch's activity files, is the worked example; nothing here is specific to it.
 
 **Status:** design, round 1 (2026-12-11), in v0.21.0 (12.1). Step 1 of the plan (the frame, over the mock) is built
-on Windows, its checks passing, and not yet seen by Todd; macOS and Linux are not yet run (12.2). Todd set the
+on Windows and the Mac, its checks passing on both, and seen by Todd on Windows; on Linux the page's and the window's
+tests pass and the frame's checks are not yet run. Step 2 (the kit, 4.3) is built on Windows with its checks passing,
+and seen by Todd there, and pages with Mila in the loop (4.7) are built on it; step 3a (records from the project's
+files, read in frames, section 5) is built on Windows; 3b, step 4 and a first run are next (12.2). Todd set the
 direction the same day, and section 2 is what he decided; everything else is *proposed* in `../Direction/MilaVision.md`'s sense unless it
 quotes Todd, and is expected to move as it is built and used (MilaVision 1.2, *How we get there*). Section 12 is the
 implementation plan, built on Windows first; section 13 lists the questions for Todd.
@@ -49,8 +52,7 @@ section 8), wherever it is read from.
 the mila app input is conversational ( perhaps there are could be some static nav/function)". Section 4.7.
 
 Two consequences follow. **An app runs without the model:** it is code over data tools, so opening a project's app
-costs no inference, and the model is used only to change the app or to talk about what it shows: no prefill to open
-a view (Todd, 2026-12-03: "We just cannot afford a prefill"). And **the promise is held by
+costs no inference, and the model is used only to change the app or to talk about what it shows. And **the promise is held by
 Mila on top of the computer's own system,** not instead of it: Mila's guarantees are what its frames, gate and
 containers enforce, and they cannot exceed what Windows, macOS or Linux enforce beneath them.
 
@@ -78,7 +80,7 @@ containers enforce, and they cannot exceed what Windows, macOS or Linux enforce 
 | Part | What it is | Whose |
 |---|---|---|
 | **The connector** | What brings data into the project: files the person puts there, a device plugged in, a service | The app's (Mila Assistant), possibly an MCP server (section 6) |
-| **The project's data** | The originals as they came, and what is derived from them for asking questions of | Originals the person's, in the project; derived Mila's, rebuilt from them (section 5) |
+| **The project's data** | The originals as they came, and what is derived from them for asking questions of | Originals the person's, where they came; what Mila makes of them in the project's `Data/`, made again from them (section 5) |
 | **The app** | What is drawn and what the person does in it, changed in sessions | Mila's writing, in the project, recorded in its history (section 4) |
 
 **Numbers come from code, never from the model's arithmetic.** Weekly distance, a pace trend, a sum: the app asks the
@@ -102,7 +104,8 @@ about it. This is MilaVision 1.2's "the knowledge underneath is a service, not a
 
 ### 4.2 Where it lives
 
-*Proposed:* in a visible folder of the project, `App/`, beside `Sessions/` and under the same rule (`AssistantProjects.md`
+*Decided* (Todd, 2026-12-12: "I see the project app as an artifact that would travel with a project. The App folder is
+right"): in a visible folder of the project, `App/`, beside `Sessions/` and under the same rule (`AssistantProjects.md`
 10.1, as corrected 2026-12-09): **the model may read it, and only Mila writes it**, through the one tool of 4.6. So:
 
 - **The person sees what Mila made** and can take it away with the project; it is in the project's history, so any
@@ -112,7 +115,7 @@ about it. This is MilaVision 1.2's "the knowledge underneath is a service, not a
 - **It waits on the same precondition as `Sessions`:** a grant that holds a folder read-only to the file tools, and the
   commands' container doing the same (`AssistantWorkspaceNodes.md` 7). Until that is built, 4.6's tool is the only path
   Mila *offers*, and the folder is not yet closed to the others; phase 1 says so.
-- **Open,** as for `Sessions`: a chosen folder that already has an `App/` of its own (question E).
+- **Open,** as for `Sessions`: a chosen folder that already has an `App/` of its own.
 
 What is in it: `app.html`, any files it loads, and `app.json` -- the app's name, the kit's version it was written for,
 and the data tools it uses (4.4). No other structure is fixed.
@@ -132,6 +135,29 @@ Mila ships a small set of parts the app imports, in the window's look (the mark'
 - **The kit is versioned,** and `app.json` names the version an app was written for, so a change to the kit does not
   silently break an app; an app on an older version is offered to Mila for an update in its next session.
 
+**As built, version 1, 2026-12-12** (`Ui/app-kit/`, step 2):
+
+- **The page writes the kit into the app's document,** its style and script first in the head (`compose.js`), since
+  the frame loads nothing. It is one classic script leaving one global, `kit`, frozen; an app's own script calls
+  `kit.start( { name, version }, draw )`, and the kit does MCP Apps' hello, takes the window's theme, locale and time
+  zone, answers the teardown and reports its size. An app the session gives without a kit version runs as written, so
+  a connector's own view needs none.
+- **Parts:** `figure` and `figures`, `table`, `list`, `form`, `chart` (a line or bars over time), `route`, with
+  `section`, `row` and `note` to lay them out and `kit.format` for numbers, dates, durations and clock times in the
+  person's locale. Charts and routes are drawn again at the width they are given, so their text keeps its size.
+- **A wrong use is refused in words naming the part** (`kit.chart: at most 2 series ...`), written for the model. An
+  error while drawing is shown in the app's place and sent to the page as MCP's `notifications/message`, which the page
+  writes to its log; step 4's check reads the same message.
+- **Two colours, measured:** the window's blue and teal-green, run through a palette check as two series, are too
+  close to tell apart in the dark theme (a colour difference of 13.3 where 15 is the floor) and the teal reads nearly grey in the light one. So a chart
+  draws one series in blue with the teal as emphasis (the latest point, the current week), and a second series is
+  dashed and named at its end; a third is refused, rather than a colour the window does not have.
+- **The frame has no forms,** so Chromium never fires a form's submit event there, measured when the frame checks
+  waited on one: `kit.form` is a group of fields whose button and Enter key give the values to the app, and nothing is
+  ever sent.
+- **For the model:** `description.md`, one page, version in its title; how it reaches the model is step 4's
+  `read_app`.
+
 ### 4.4 What the app can ask for
 
 Everything the app gets, it asks the window for, and the window answers from the project alone:
@@ -140,7 +166,7 @@ Everything the app gets, it asks the window for, and the window answers from the
   (`_meta.ui.visibility: ["app"]`), so the model's tool list is not crowded by them, and `resources/read` for the
   project's own resources. Only the tools `app.json` names are answered. **Their reach is the workspace's, at any
   level** (Todd, section 1): an app asks of its own project, a node it holds, or any other node, as the person and Mila
-  can (`AssistantWorkspaceNodes.md` 6), by structure (the data tools' tables) or by meaning (search). What it reads
+  can (`AssistantWorkspaceNodes.md` 6), by structure (the data tools' records) or by meaning (search). What it reads
   keeps its labels, and an app only shows; anything that acts is Mila's, through the gate (below).
 - **What the person is looking at, given to Mila** through `ui/update-model-context`: the run selected, the range shown.
   It reaches the session at the next message, as MCP Apps allows, so a click costs no model work; the person sees that
@@ -189,8 +215,14 @@ checks, each made to fail once by removing what it checks):
   only the app's frame inside it has scripts alone. A permission the page has (writing the clipboard) is now given to
   the page's own document only, never to a frame inside it.
 
+**Measured on macOS, the same checks, 2026-12-12** (M1 Pro, Electron 44): all 42 pass, the window's refusal of
+WebRTC included; the looping app left the page's largest gap at 10 ms. Each run printed Chromium's
+`sandbox_extension_issue_file failed ... Electron Helper.app/Contents/Resources: 1 (Operation not permitted)`, as the
+packaged Mila Desktop did at `+138`; what it says about the helpers' own sandbox is not yet known (`Issues/Untriaged.md`).
+
 Not measured: a name looked up by a WebRTC server address, which goes to the proxy unresolved if Chromium does as its
-SOCKS 5 handling says; and anything on macOS or Linux.
+SOCKS 5 handling says; the operating system's own sandbox around a frame's process, on any platform; and the frame's
+checks on Linux.
 
 **Whether the frame needs the person's grant is question C.** `AssistantProjects.md` 4.6 makes running a program Mila
 built a grant of the harness, warned and given per build, because a program reaches what the person can. The frame is
@@ -224,13 +256,10 @@ is driven by its controls; a project's app is driven by talking with Mila, and i
   1. **Mila answers in words,** from the same data the app reads, knowing what the person is looking at (4.4).
   2. **Mila changes what the app shows** -- "show me last March", "compare it with my long runs" -- by calling tools
      the app offers, with no change to the app's code. The call's arguments reach the app as MCP Apps delivers a
-     tool's input to its view (`ui/notifications/tool-input`, then `tool-result`). **The model's tool list does not
-     change with the app:** a change to the offered tools, like one to the system prompt, makes the next round read the
-     whole conversation again (MilaVision 1.1, *Measured cost of changing it mid-turn*: 47,390 tokens in the retry), and
-     opening a project must cost no prefill. So the session offers one fixed tool, *proposed* `show_in_app` (a command's
-     name and its arguments), and the commands an app takes are listed in its `app.json` and given to the model as data,
-     in `read_app`'s result. MCP Apps also lets a view declare tools of its own (`appCapabilities.tools`); Mila does not
-     offer those to the model as tools, for the same reason.
+     tool's input to its view (`ui/notifications/tool-input`, then `tool-result`). How the model reaches an app's
+     commands is *open*, decided when step 6 is built: one tool of the session's, *proposed* `show_in_app` (a command's
+     name and its arguments), with the commands an app takes listed in its `app.json` and given in `read_app`'s result;
+     or the commands offered as tools of their own, as MCP Apps lets a view declare (`appCapabilities.tools`).
   3. **Mila changes the app** (4.6), when what is asked is something the app cannot yet show or do.
   Telling 2 from 3 is the model's, and is measured in phase 2: a view changed by rewriting the app every time is slow
   and wears the app out.
@@ -239,29 +268,90 @@ is driven by its controls; a project's app is driven by talking with Mila, and i
   touch.
 - **The input is the window's,** never the app's: the app draws no text box that speaks to Mila, so what is typed to
   Mila is always typed in Mila's own input, and what the app shows can never pass for it.
+- **An app is pages, not a dashboard** (*decided*, Todd, 2026-12-12: "My original thought for a project app was for it
+  to navigated through possible multiple pages or tabs. So far we have more of a dashboard"; then "I'd have a RHS
+  tabs"). The kit gives an app pages, listed as tabs in a column at its right, and pages of one item -- a run, a
+  message -- opened from a row and left by *Back*. The tabs are the app's own, inside its frame; Mila's edge around it
+  stays Mila's.
+- **An app always has Mila in the loop** (*decided*, Todd, the same day: "An app should always have Mila in the loop").
+  Both ways, in MCP Apps' own messages (read 2026-12-11 and again 2026-12-12):
+  - **The app tells Mila where the person is:** each move between pages, and each item opened, is
+    `ui/update-model-context` -- words saying it, and the page and item as structured content. The standard has each
+    replace the last and lets the host hold it until the person's next message; so the window keeps the last one for
+    each project, and the session gives it with the person's next message there (step 6).
+  - **Mila shows the app a page:** `ui/notifications/tool-input` with `{page, params}`, the channel 4.7's second way
+    already uses. When a project's app opens again, the window sends the last view it kept, so the person returns to
+    where they were: the standard has no way to keep a view's state (its host context has no room for one, and keeping
+    state is its future work), and Mila showing the last view is that way.
+
+  *As built, Windows, 2026-12-12* (page code, kit version 1, its additions keeping every app written for it): `kit.pages`
+  (tabs in a 176-pixel column at the right, a row along the top below 620 pixels), `kit.open`, `kit.back`, an item's
+  page named by `of` with *Back* to its tab, a page that fails drawn in its own place, and `kit.table`'s `onRow`. Each
+  page shown is told as `ui/update-model-context`, words from the page's `about` and `{page, params}`; the host takes it
+  (no longer refused), checks it (text blocks only, 2,000 characters and an 8 KB structure), and the window keeps the
+  last for each project (`app.viewed`, `lastAppView`); when the app says it is initialized the window shows it that page
+  again as `ui/notifications/tool-input`. The Running app is four pages: Overview, Runs (each row opening the run),
+  Training (the longest run each week, long runs' pace against the rest) and a run's own page with its route. *Checked:*
+  the page's tests (287: pages, Back, wrong uses, the context taken and refused, a page shown only to an app running,
+  views kept per project, and the Running app driven through every page), `npm run test:frame` (46), and the pages
+  rendered offscreen in both themes and narrow. *Not yet:* the session given the last view with the person's next
+  message (step 6), Mila showing a page when asked (step 6's tool), Todd's look.
 
 ## 5. The project's data
 
 - **Originals stay as they came,** where the person can see them: files the person put in the project stay where they
   put them, and a device's are copied in unchanged, since a device need not keep its own (MilaVision 6 keeps originals
   where they are; a device that may forget them is the exception), in a folder the connector and Mila choose with the
-  person (no fixed `Data/`). They are the person's, and deleting one removes what was derived from it.
-- **What is derived is Mila's,** in the project's `.mila`, rebuilt from the originals whenever it is lost or the parser
-  changes: tables of what the originals hold (for running: activities, laps, samples).
-- **The data tools are code, not a model:** list what there is, describe a table, and ask a question of it, answered
-  deterministically; and search, by words and by meaning, over any node or the workspace (section 1). **Search by
+  person; `Data/` below holds only what Mila makes from them. They are the person's, and deleting one removes what was
+  derived from it.
+- **No database: records, in JSON** (*decided*, Todd, 2026-12-12, on 12.1 decision 4: "Old means reaching for a tool
+  that in the past (years ago) would have been right but now is too restrictive and can be handled better with modern
+  tools. An app results organically and is a single persons owned data. JSON xml based data tools are likely lighter
+  and more appropriate"). An app grows from one person's own data, so nothing fixes a schema ahead of it: no tables
+  designed per source, no query engine underneath.
+- **The project's data is in a visible `Data/`** (*decided*, Todd, 2026-12-12: "Mila is a personal assistant -only.
+  Data folder is right"), beside `App/` and `Sessions/` and under the same rule: the model reads it, only Mila writes
+  it. What Mila makes from the originals is the person's data in another shape, not Mila's memory, so it is not kept
+  in `.mila`, which is Mila's own and may be removed without the project losing anything it relies on. It travels with
+  the project, so an app opened elsewhere has its data at once, and the person can open any record and see what Mila
+  made of a file.
+- **What is in it** (*proposed*): one record for each original, in JSON, saying what it holds (for a run: the activity,
+  its laps and its samples), made again whenever it is lost or its reader changes. Each record carries the fixed
+  labels -- the original it came from and its hash, the reader and its version, who wrote it, whether it came from
+  outside (MilaVision 6, *Each record says*) -- and its contents are free. The readers Mila writes for the project are
+  kept there too, so its records can always be made again. Records are plain, as the originals they come from are
+  (`AssistantStoreProtection.md` 2: the person's own files are not sealed). Deleting an original deletes its record.
+  `.mila` keeps what is Mila's: what it has learned of the data, and the journal saying when, and from what, each
+  record was made.
+- **Readers are JavaScript, run in a frame like the app's** (*decided*, Todd, 2026-12-12): no network, no files, nothing
+  but the window's messages (4.5). A reader is given an original's bytes and gives back what it holds; the session checks
+  what comes back and adds the labels itself, so a reader cannot say where a file came from. Mila Assistant ships
+  readers for common formats; for any other, Mila writes one, kept in the project's `Data/`, and the first records a
+  reader Mila wrote makes are shown to the person before they are relied on. The frame brings Chromium's own parsers,
+  XML among them, so no reader library is added to the session. A record is made only while the window is open, since
+  the frame is the window's.
+- **Numbers come from code Mila writes over the records** (*proposed*): the app's own script over the records it is
+  given, and for a number asked in conversation, code Mila writes and runs, never the model's arithmetic (section 3).
+  Whether that code is quick and right enough, against the model's own reading of a record, is measured in step 5.
+- **The data tools are code, not a model:** list what there is, describe a record, read one, and search, by words and
+  by meaning, over any node or the workspace (section 1). **Search by
   meaning is required for the whole to come together, and is not yet designed** (Todd, 2026-12-11: "semantic search is
   required for this to all come together, but we have not yet designed it. It's coming"). It needs an embedding model
   the library does not run today, which is library work (MilaVision 1.2, *Search is the way into the whole*), and its
   design is its own; this one uses it through the data tools once it exists. Phase 1 searches by words and structure.
-  The same tools are offered to the model in the project's sessions, so Mila and the app read the same numbers.
-  *Open:* the store and the query language, 12.1 decision 4.
+  The same tools are offered to the model in the project's sessions, so Mila and the app read the same records.
 - **How data is labelled:** the journal's `exposed` and `standing` carry over. A watch's samples are the person's own
   record; text in an original (an activity's name, a note) is content that may not direct Mila until question F is
   answered, as the person's own files are today (`AssistantInterface.md` 5.6).
 
 ## 6. Connectors
 
+- **One connector abstraction, two kinds behind it** (*decided*, Todd, 2026-12-12: "My lean for internal connectors is
+  also through session modules. Just the abstraction needed is important"). *Internal* connectors are the ones Mila
+  ships -- the person's files first, then mail, calendar and contacts over their open standards -- and are modules of
+  the session, reaching the network as Mila's own requests do. *External* connectors are code Mila did not ship, a
+  third party's MCP server or one Mila writes, and are reached through the MCP client. The records, the data tools and
+  the app see one interface whichever kind is behind it; what that interface is, is designed with step 3.
 - **The first connector is the person's own files:** files put in the project, read by Mila's parsers. It needs no
   process and no protocol, and it is enough to try the app (phase 1).
 - **Connectors are MCP servers after that** (Todd, section 2): a server's tools and resources join the session's tools
@@ -271,7 +361,8 @@ is driven by its controls; a project's app is driven by talking with Mila, and i
   to do the same (MilaVision section 2's second rule); this moves `../ToolCalling.md` 6's "later" forward. It is a
   `Lib/Src` change, Todd's to direct (question G). The window as a host of views, the kit and the stores are Mila
   Assistant's.
-- **A connector Mila did not write is outside code** running with the person's rights, so it runs in the container a
+- **An external connector is outside code** running with the person's rights, whether a third party's or written by Mila
+  in a session, so it runs in the container a
   command runs in (`../ContainedPrograms.md`), with only the folders and network its grant names, and installing one is
   a grant the person gives. Linux's container is the gap `AssistantProjects.md` 4.6.1 records for *Run*, and it applies
   here the same way.
@@ -303,7 +394,7 @@ promises:
 
 | MCP Apps | Mila |
 |---|---|
-| A view starts from a tool call and lives in the conversation; state and restoring it are future work | A project's app is shown whenever the project is, with no call behind it; the window starts it as if its own call had returned (section 4.1) |
+| A view starts from a tool call and lives in the conversation; state and restoring it are future work | A project's app is shown whenever the project is, with no call behind it; the window starts it as if its own call had returned (section 4.1), and gives it back the last view it reported, as a tool's input (4.7) |
 | A host may add `ui/message` to the conversation, asking consent or not | Put in the input for the person to send (4.4) |
 | A view may declare outside domains, which a host should warn about | None (4.5) |
 | A host may hold a view's tool calls for approval | Every call is Mila's through the gate (4.4) |
@@ -315,7 +406,7 @@ differ, and the deprecated flat `ui/resourceUri` key is said to be removed "befo
 ## 9. Running, worked through
 
 The person makes a *Running* project and copies a month of the watch's activity files into it. In its first session:
-"Can you make me something to see my running?" Mila reads the files' tables through the data tools, and writes an app:
+"Can you make me something to see my running?" Mila reads the files' records through the data tools, and writes an app:
 this week's distance against last week's, a chart of distance by week, a table of runs. The app opens beside the
 conversation.
 
@@ -327,8 +418,8 @@ already knows which run is selected (4.4) and answers from its laps. "Show me th
 app shows through its own tools, and the app's code stays as it was (4.7). "Did my sleep the night before matter?"
 reads the *Sleep* project's records beside Running's, since the workspace is open at every level.
 
-Later, with a connector: the watch is plugged in, its new activities are copied into the project and the derived tables
-rebuilt; the app shows them the next time it is opened, and nothing about the app changed to allow it.
+Later, with a connector: the watch is plugged in, its new activities are copied into the project and their records
+made; the app shows them the next time it is opened, and nothing about the app changed to allow it.
 
 ## 10. Library and app
 
@@ -376,13 +467,29 @@ Todd's, each with Claude's lean; steps 1 and 2 need only the first.
    Desktop Agent* in `BACKLOG.md`, with a success criterion in `ROADMAP.md`; phase 5 is in the second item. What is
    drawn back goes to `Issues/Vnext.md`, as any item does.
 2. **Question C,** a grant for the frame. *Lean:* build without one and let step 1's checks decide.
-3. **Question E,** the app's folder. *Lean:* `App/` visible, with the same unbuilt precondition as `Sessions` stated
-   (4.2).
-4. **The derived store.** No database or XML parser is in the tree today. *Lean:* SQLite (public domain, one C file,
-   built on all three platforms), whose SQL is also the data tools' query language; the alternative is tables kept as
-   JSON with a query of Mila's own.
-5. **The first activity format,** read by step 3's importer. *Lean:* the one Todd's own watch writes and exports, once
-   the FIT SDK's licence is read; GPX needs no licence and an XML reader.
+3. ~~**Question E,** the app's folder.~~ *Answered* (Todd, 2026-12-12): `App/`, visible, travelling with the project
+   (4.2), with the same unbuilt precondition as `Sessions` stated there.
+4. ~~**The derived store.**~~ *Answered* (Todd, 2026-12-12): no database; records in JSON, one per original
+   (section 5). The lean put to him was SQLite.
+   *Read 2026-12-12, before the answer* (sqlite.org's copyright and amalgamation pages): public domain, nothing asked of a program that
+   embeds it, a "Warranty of Title" sold where public domain is not recognised; one file, `sqlite3.c`, compiled with the
+   program. The tree fetches its dependencies with CPM at pinned versions (miniz, nlohmann/json), and has no database
+   and no XML reader today.
+5. ~~**The first activity format,** read by step 3's importer.~~ *Answered, wider* (Todd, 2026-12-12, after asking for
+   connectors in general rather than one source: "JS readers in the frame, and those four readers first"): readers are
+   JavaScript run in a frame like the app's (section 5), and step 3's first four read a calendar file (`.ics`), a mail
+   message (`.eml`), a table (CSV) and an activity (*proposed:* GPX, open and carrying a route), chosen to show the
+   records and data tools on four different kinds of data. FIT waits on Garmin's answer, below.
+   *Read 2026-12-12* (the FIT Protocol License Agreement, `LICENSE.txt` of `garmin/fit-javascript-sdk`, updated
+   2022-10-12): the "Licensed Technology" is the SDK's code *and* the documentation describing the protocol; the grant
+   is for the licensee's "internal business purposes", non-transferable and non-sublicensable; 2(c) bars making it or
+   its features available to a third party; 2(d) bars any part, or a derivative, coming under a licence that lets
+   others modify it, so no SDK code can be in Mila, which is MIT; section 4 makes the licensed material confidential,
+   with an exception for what is independently developed without reference to it; Garmin may end it, and every copy is
+   then deleted. Whether a decoder Mila writes from that documentation may ship is not settled by the text and is
+   Garmin's to answer. What else a Garmin watch's records come as, from forum reports and not Garmin's own pages:
+   Garmin Connect exports one activity at a time as GPX or TCX (TCX keeps heart rate, cadence and laps; GPX less), in
+   bulk only as CSV summaries, and the account's full export returns the original FIT files.
 
 ### 12.2 Phase 1: the app, shown and changed
 
@@ -412,7 +519,12 @@ ignores today with a line on its error stream. A project with an app opens on it
 Todd to try), Mila's edge naming it and *Project page* beside it, the page's *Open app* back. The example app is the
 mock's (scenario 23, `Ui/mock/apps/running.js`), five weeks of runs written into it, since the data tools are step 3.
 The host refuses in words what is not offered yet (`tools/call`, `ui/message` and the rest) and records each refusal
-in the log. *Not yet:* Todd's look; the Mac's window and Linux's tests.
+in the log.
+
+*Mac and Linux, 2026-12-12:* on the Mac the page's tests (259), the window's (19) and the frame's checks (42) pass, and
+scenario 23 was opened in its window for Todd. In WSL the page's and the window's tests pass; the frame's checks need
+Electron in WSL and a display, which WSL here does not give (`guiApplications=false`), so they are not run and the
+frame on Linux is unverified. *Todd's look,* the same day, on Windows: "The Running App mock was quite good".
 
 **Step 2 -- the kit.** Page code, every platform alike.
 - `Ui/app-kit/`: a figure, a table, a chart over time, a list, a form, a route drawn as a line; the page's theme
@@ -420,29 +532,100 @@ in the log. *Not yet:* Todd's look; the Mac's window and Linux's tests.
 - The example app of step 1 rebuilt on the kit. *Checked:* the kit's tests; seen in the window on Windows, then on
   the Mac.
 
-**Step 3 -- the project's data, in the session.** Session code, platform-free.
-- Modules of their own, one type each, with bodies in implementation units: the project's app on disk (`App/`,
-  `app.json`), the derived store in `.mila` and its tables, and the importer of 12.1's format. Not grown into
-  `SessionProcess.cpp`, already 6,388 lines.
-- The data tools -- list, describe, query, and search by words over the workspace (`Assistant.RecordSearch` is where
-  that starts) -- answered for the page's frame (`app.call`, `app.result`) and offered to the model in a project's
-  sessions.
-- The importer: files put in the project are read into the store when the project opens or its tree changes (the
-  explorer already watches it, `AssistantProjects.md` 4.4); deleting an original removes its rows; the store is
-  rebuilt when missing.
-- *Checked:* `AssistantSessionTests` and the full suite in `x64-claude-verify` on Windows; then on the Mac and in
-  WSL.
+*As built, Windows, 2026-12-12* (4.3): the kit and its description, the page composing it into an app that names a
+kit version (`app.loaded`'s app gains `kit`; one newer than the page's is named and not shown), and the Running app
+rebuilt on it with the longest run's route. *Checked:* the page's tests (279, the kit run in Node over a stand-in for
+the DOM, and the Running app drawn with it end to end), the window's (19), and `npm run test:frame` (46: every part
+drawn in a real frame under its policy, the kit's style holding there, a form giving its values, the Running app
+drawing with no problem reported; three mutants each caught). Rendered offscreen in both themes and looked at.
+*Todd's look,* the same day, in the window: "It looks nice". *Not yet:* the Mac and Linux.
+
+**Step 3 -- the project's data.** Session and page code, platform-free; the first connector (the person's files), the
+first four readers, records in `Data/`, and the data tools. *Design, Claude, 2026-12-12, agreed by Todd the same day
+("Let's try this out"):*
+
+- **A record** is `Data/Records/<id>.json`, `<id>` made from the original's path in the project, so a renamed file is a
+  new record and the old one goes:
+
+  ```
+  { "mila_record": 1,
+    "original": { "path": "Runs/2026-12-06.gpx", "sha256": "...", "bytes": 48213, "modified": "<time>" },
+    "reader": { "name": "gpx", "version": 1, "written_by": "Mila Assistant" },
+    "made": "<time>",
+    "labels": { "from_outside": false },
+    "kind": "activity", "title": "Morning run", "when": { "start": "<time>", "end": "<time>" },
+    "summary": { ... } }
+  ```
+
+  Everything above `kind` is the session's, never the reader's (section 5). `kind`, `title`, `when` and `summary` are the
+  reader's, `summary` free and small; what is large -- a run's samples, a mail's body, a table's rows -- is in
+  `<id>.content.json` beside it, so listing a project's records reads only the small files. An original the reader
+  cannot read gets a record with `kind: "unread"` and the reader's words, so the person sees why.
+- **A reader** is a script the page runs in a frame of its own, held as the app's is (4.5), with no network and no files,
+  on a host of its own beside the project's (`mila-app://<project>-reader-<name>/`): readers on the project's own
+  origin were measured sharing one process, and one that looped held every other, and the app, until its frame went.
+  The kit runs in the app's frame the same way: `reader.read( bytes, name )` returns `{ kind, title, when, summary, content }`.
+  Mila Assistant's are `Ui/readers/` (`ics`, `eml`, `csv`, `gpx`), each with its version; Mila's own for a project are in
+  `Data/Readers/`, a later step's, once Mila writing a reader is designed and measured. Which reader takes a file is by its extension. A reader is given a few seconds and a size
+  limit on what it returns; past either, the original's record says so.
+- **The connector abstraction, in the session:** a connector knows what originals there are (a path, a size, a time
+  changed), gives an original's bytes, and says how its originals are labelled. `FilesConnector` is the first: the
+  project's folder, leaving out `Data/`, `App/`, `Sessions/` and `.mila`, only files a reader takes, under a size limit.
+  Mail, calendar and contacts over their standards come behind the same abstraction later, as does the MCP client.
+- **Making records** (`RecordMaker`, in the session): when a project opens, and when its folder changes, it lists the
+  connector's originals against `Data/Records`; for each new or changed one (size and time, then the hash) it asks the
+  page to read it and writes the record; for each gone it deletes the record; it remakes a record whose reader's
+  version changed. Nothing is made with no window to read in, and the log says so.
+- **Messages:** session to page `data.read` (`{ project, original, reader, bytes }`, bytes in base64) and back
+  `data.read_result` (`{ id, record }` or `{ id, problem }`); the app's `tools/call` on a data tool goes page to session
+  as `app.call` and comes back as `app.result`.
+- **The data tools:** `list_records` (by kind, by time, by words in titles), `describe_record` (the record without its
+  content), `read_record` (its content, in parts for a large one) and `search_records` (words, over the project or the
+  workspace, beside `Assistant.RecordSearch`). The same four answer the app and are offered to the model in a
+  project's sessions.
+- **Session modules,** one type each, bodies in implementation units, none grown into `SessionProcess.cpp`: `DataRecord`
+  (the value), `ProjectData` (the `Data/` folder), `Connector` and `FilesConnector`, `RecordMaker`, `DataTools`.
+- **Built in two parts:** 3a, records -- the connector, the reader frame and the four readers, `RecordMaker`, a project's
+  `Data/` filled and kept; 3b, the data tools for the app and the model, and the Running app reading its runs from them
+  instead of carrying them. *Checked:* `AssistantSessionTests`, the page's tests (each reader on real files and on
+  broken ones), `npm run test:frame` (a reader that tries to reach out is held), and the full suite in
+  `x64-claude-verify` on Windows; then the Mac and WSL.
+
+*As built, 3a, Windows, 2026-12-12:* the page's readers (`Ui/readers/`: `host.js`, the frame's side, and `ics`, `eml`,
+`csv`, `gpx`), `Ui/reader-frames.js` (a hidden frame for each project and reader, one read at a time, 10 seconds and
+16 MB to a read, gone after 15 idle seconds), the page telling the session its readers (`data.readers`) and asking for
+a scan when the open project's tree changes (`data.scan`); in the session, `Src/Data/`: `Connector`, `FilesConnector`,
+`ProjectData`, `ProjectApp` (`app.open` answered from `App/`, which the real session ignored until now) and
+`RecordMaker` on a thread of its own. *Checked:* the page's tests (282), the window's (19), `npm run test:readers`
+(19, in Electron: every sample read as expected, broken ones refused in words, a looping reader stopped without holding
+the page or any other reader, a reader that reaches out refused every way it tries and nothing reached),
+`npm run test:frame` (46), `AssistantSessionTests` (232, 14 of them new; two mutants each caught), and a drive of the
+built session in a throwaway workspace with the real reader frames reading for it (14 checks, script in `D:\Claude`):
+six originals sent, nothing ignored or of Mila's own, six records with the session's labels, a mail labelled as
+someone else's writing, a broken file's record saying why, a changed file alone read again, a removed one's record
+gone. *Measured on the way:* a frame-check window the screen hid had its timers held to one a second, read as an app
+freezing the page; the checks' windows now ask not to be throttled. *Not yet:* records made in the window on a real
+project (the window starts the session on the person's own workspace, and a project opened there gets a `Data/`, so
+it waits for Todd's word); the Mac and Linux; the full `MilaTests` suite and Todd's `x64-profile`.
 
 **Step 4 -- Mila writes the app.**
 - `read_app` (the app's files, its `app.json`, the kit's description and version) and `change_app`, in a project's
   sessions only, through a prompt file entry and a handler as today's tools are offered (`SessionProcess::offerTools`).
-  The kit's description is a tool result, never the system prompt, so a project opens with no prefill (4.7).
+  The kit's description comes in `read_app`'s result, when Mila works on the app, not in every session's prompt.
 - `change_app`'s check is a round trip to the page, as a tool's question is today (`turn.tool_approval` and
   `turn.tool_decision`): *proposed* `app.check` and `app.checked`, the new version loaded in a hidden frame and its
   errors returned as the tool's result. With no window to check in, the change is refused.
 - `app.changed` in the project's journal (`Assistant.Journal`), its `rests_on` the session; `App/` in the project's
   history with everything else.
 - *Checked:* the session's and the page's tests; a change asked in the window by Todd.
+
+**A first run, before the gate** (Todd, 2026-12-12: "We should also have a run that shows Mila creating an App for a
+simple data source"). Once 3b and step 4 are built: in the real window, on a test workspace (the window given a
+workspace for the session in development, so the person's own projects are not touched), a new project holding one
+plain CSV -- *proposed*, a household's spending, date, category and amount -- the person asks for something to see it,
+and Mila reads the records and the kit's description and writes an app of pages, fixing what `change_app`'s check
+returns; then a second request changes it. One attempt is timed before more are promised; what it did -- the app
+loading, the fixes it needed, tokens and time -- goes to the notebook step 5 writes.
 
 **Step 5 -- the gate measurement.** Through the built session, driven by a script in `D:\Claude` as the workspace
 tools were (`AssistantWorkspaceNodes.md` 5.2), on Windows: Gemma 4 26B-A4B and Gemma 4 12B, each at its defaults, a
@@ -488,12 +671,11 @@ Open, each for Todd:
 - **B. Where it shows:** the project opens on its app, with the summary a click away; or on its summary, with the app
   beside it. Todd's tablet frame (section 1) points to the first: on a tablet, opening an app opens the app.
 - **C. A grant for the frame:** the app runs without one once phase 1 measures the frame holding every vector (4.5); or
-  it is a harness grant, like *Run*. *Measured on Windows:* every vector tried was held, WebRTC once the window refused
-  it (4.5); macOS and Linux to come.
+  it is a harness grant, like *Run*. *Measured on Windows and macOS:* every vector tried was held, WebRTC once the
+  window refused it (4.5); Linux to come.
 - **D. Mila making an app unasked:** only when the person asks; or offered by Mila when a project's data would gain from
   one.
-- **E. The app's folder:** `App/`, visible, read by the model and written only by Mila, like `Sessions`; or inside
-  `.mila`, unseen.
+- ~~**E. The app's folder.**~~ *Answered* (Todd, 2026-12-12): `App/`, visible, travelling with the project (4.2).
 - **F. A connector's data:** a device's records counted as the person's own, not exposing a chat; or everything a
   connector brings counted as content from outside until each source is decided.
 - ~~**G. The MCP client in `Mila::Agents` in v0.21.0.**~~ *Answered* (Todd, 2026-12-11: "Everything goes into 0.21"):

@@ -1,0 +1,29 @@
+From: =?UTF-8?B?Wm/DqyBQYXJr?= <zoe@example.com>
+To: Todd <todd@example.com>
+Subject: =?UTF-8?B?Q2Fmw6kgcGxhbnMg4oCUIFNhdHVyZGF5?=
+Date: Fri, 11 Dec 2026 18:30:00 -0800
+Message-ID: <abc123@example.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="outer"
+
+--outer
+Content-Type: multipart/alternative; boundary="inner"
+
+--inner
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+Hi Todd,=0D=0A=0D=0AShall we meet at the caf=C3=A9 at ten? This line is soft=
+ broken.
+--inner
+Content-Type: text/html; charset=utf-8
+
+<p>Hi Todd, shall we meet?</p>
+--inner--
+--outer
+Content-Type: application/pdf; name="report.pdf"
+Content-Disposition: attachment; filename="report.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQgdGlueSVQREYtMS40IHRpbnklUERGLTEuNCB0aW55JVBERi0xLjQgdGlueSVQREYtMS40IHRpbnklUERGLTEuNCB0aW55JVBERi0xLjQgdGlueSVQREYtMS40IHRpbnklUERGLTEuNCB0aW55JVBERi0xLjQgdGlueQ==
+--outer--

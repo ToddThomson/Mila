@@ -15,6 +15,7 @@ import Assistant.PersonRecord;
 import Assistant.ProjectExplorer;
 import Assistant.ProgramRunner;
 import Assistant.GitStatus;
+import Assistant.RecordMaker;
 import Assistant.ProjectStore;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
@@ -1169,6 +1170,10 @@ namespace Mila::Assistant
         // thread, so neither the reading thread nor a reply waits on it (AssistantProjects.md 4.1).
         GitStatusReader git_status_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); },
             commands_.parent_path(), [this] { return openProgramSetup(); } };
+
+        // A project's app from its App/, and its records kept up to date with its files, on a thread of its own
+        // (AssistantProjectApps.md 4.2, 5).
+        RecordMaker record_maker_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
 
         // Last, so it is joined before anything it uses is destroyed.
         std::jthread onboarding_worker_;

@@ -1,0 +1,132 @@
+/* Mila's kit for a project's app (AssistantProjectApps.md 4.3): the window's look, from MCP Apps' theme variables the
+   window gives the app, with the light theme's values standing in until it does. */
+
+:root {
+  color-scheme: light dark;
+  --kit-series-0: var(--color-text-info, #0a40c2);
+  --kit-series-1: var(--color-ring-primary, #0d818c);
+  --kit-emphasis: var(--color-ring-primary, #0d818c);
+  --kit-surface: var(--color-background-primary, #fff);
+  --kit-ground: var(--color-background-secondary, #f4f6f9);
+  --kit-sunk: var(--color-background-tertiary, #eceff4);
+  --kit-text: var(--color-text-primary, #17171a);
+  --kit-muted: var(--color-text-secondary, #5d5d66);
+  --kit-faint: var(--color-text-tertiary, #8a8a94);
+  --kit-rule: var(--color-border-primary, #e4e4e8);
+}
+
+body {
+  margin: 0;
+  padding: 24px;
+  font: 15px/1.5 var(--font-sans, system-ui, sans-serif);
+  color: var(--kit-text);
+  background: var(--kit-ground);
+}
+
+.kit-app { display: flex; flex-direction: column; gap: 16px; max-width: 1100px; margin: 0 auto; }
+
+.kit-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; align-items: start; }
+
+.kit-section { background: var(--kit-surface); border: 1px solid var(--kit-rule); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.kit-section-title { margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+.kit-note, .kit-empty { margin: 0; color: var(--kit-muted); font-size: 13px; }
+
+.kit-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+.kit-figure { background: var(--kit-surface); border: 1px solid var(--kit-rule); border-radius: 10px; padding: 14px 16px; }
+.kit-figure-value { font-size: 26px; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.kit-figure-label { color: var(--kit-muted); font-size: 13px; }
+.kit-figure-change { font-size: 12px; margin-top: 2px; color: var(--kit-faint); font-variant-numeric: tabular-nums; }
+.kit-figure-change.kit-good { color: var(--color-text-success, #107c10); }
+.kit-figure-change.kit-bad { color: var(--color-text-warning, #a8520b); }
+
+.kit-table-holder { overflow-x: auto; }
+.kit-table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.kit-table th { font-weight: 600; color: var(--kit-muted); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--kit-rule); white-space: nowrap; }
+.kit-table td { padding: 6px 8px; border-bottom: 1px solid var(--kit-rule); font-variant-numeric: tabular-nums; }
+.kit-table tr:last-child td { border-bottom: 0; }
+.kit-start { text-align: start; }
+.kit-end { text-align: end; }
+
+.kit-list { list-style: none; margin: 0; padding: 0; }
+.kit-list-item { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--kit-rule); }
+.kit-list-item:last-child { border-bottom: 0; }
+.kit-list-title { font-weight: 560; }
+.kit-list-detail { color: var(--kit-muted); font-size: 13px; }
+.kit-list-meta { color: var(--kit-faint); font-size: 13px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.kit-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.kit-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--kit-muted); }
+.kit-input { font: inherit; font-size: 14px; color: var(--kit-text); background: var(--kit-surface); border: 1px solid var(--kit-rule);
+  border-radius: 7px; padding: 6px 8px; min-width: 120px; }
+.kit-input:focus-visible, .kit-button:focus-visible { outline: 2px solid var(--kit-emphasis); outline-offset: 1px; }
+.kit-button { font: inherit; font-size: 14px; font-weight: 560; color: var(--color-text-inverse, #fff); background: var(--kit-series-0);
+  border: 0; border-radius: 7px; padding: 7px 14px; cursor: pointer; }
+
+.kit-chart, .kit-route-holder { position: relative; }
+/* Drawn at the width they are given (kit.js followWidth), so a drawing is never scaled and its text keeps its size. */
+.kit-chart-drawing, .kit-route { display: block; width: 100%; height: auto; overflow: visible; }
+.kit-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--kit-muted); margin-bottom: 6px; }
+.kit-legend-key { display: inline-flex; align-items: center; gap: 6px; }
+.kit-swatch { display: inline-block; width: 14px; height: 2px; border-radius: 1px; background: var(--kit-series-0); vertical-align: middle; }
+.kit-swatch.kit-series-1 { background: repeating-linear-gradient(90deg, var(--kit-series-1) 0 5px, transparent 5px 8px); }
+.kit-grid { stroke: var(--kit-rule); stroke-width: 1; }
+.kit-baseline { stroke: var(--kit-faint); stroke-width: 1; }
+.kit-axis { fill: var(--kit-faint); font-size: 11px; font-variant-numeric: tabular-nums; }
+.kit-value { fill: var(--kit-text); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kit-direct { fill: var(--kit-muted); font-size: 12px; }
+.kit-bar { fill: var(--kit-series-0); opacity: .6; }
+.kit-bar.kit-emphasis { fill: var(--kit-emphasis); opacity: 1; }
+.kit-bar[data-hover] { opacity: .85; }
+.kit-bar.kit-emphasis[data-hover] { opacity: 1; }
+.kit-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.kit-line.kit-series-0 { stroke: var(--kit-series-0); }
+.kit-line.kit-series-1 { stroke: var(--kit-series-1); stroke-dasharray: 6 4; }
+.kit-marker { stroke: var(--kit-surface); stroke-width: 2; }
+.kit-marker.kit-series-0 { fill: var(--kit-series-0); }
+.kit-marker.kit-series-1 { fill: var(--kit-series-1); }
+.kit-marker.kit-emphasis { fill: var(--kit-emphasis); }
+.kit-rule { stroke: var(--kit-faint); stroke-width: 1; stroke-dasharray: 3 3; }
+.kit-tip { position: absolute; top: 0; transform: translateX(-50%); pointer-events: none; background: var(--kit-surface);
+  border: 1px solid var(--kit-rule); border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: 0 4px 14px rgb(0 0 0 / .12);
+  white-space: nowrap; }
+.kit-tip[hidden] { display: none; }
+.kit-tip-date { color: var(--kit-muted); }
+.kit-tip-line { display: flex; align-items: center; gap: 6px; }
+
+.kit-route-line { fill: none; stroke: var(--kit-series-0); stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+.kit-route-start { fill: var(--kit-emphasis); stroke: var(--kit-surface); stroke-width: 2; }
+.kit-route-end { fill: var(--kit-text); stroke: var(--kit-surface); stroke-width: 2; }
+.kit-scale { stroke: var(--kit-muted); stroke-width: 2; stroke-linecap: square; }
+.kit-route-label { fill: var(--kit-muted); font-size: 12px; paint-order: stroke; stroke: var(--kit-surface); stroke-width: 4px; stroke-linejoin: round; }
+
+/* Pages: the app's tabs in a column at its right (Todd, 2026-12-12), a row along the top when the frame is narrow. */
+.kit-app:has(.kit-paged) { max-width: 1280px; }
+.kit-paged { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 24px; align-items: start; }
+.kit-page-area { min-width: 0; }
+.kit-page { display: flex; flex-direction: column; gap: 16px; }
+.kit-page-body { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.kit-tabs { position: sticky; top: 0; display: flex; flex-direction: column; gap: 2px; padding-left: 14px;
+  border-left: 1px solid var(--kit-rule); }
+.kit-tab { font: inherit; font-size: 14px; text-align: start; color: var(--kit-muted); background: none; border: 0;
+  border-radius: 8px; padding: 8px 12px; cursor: pointer; position: relative; }
+.kit-tab:hover { background: var(--kit-sunk); color: var(--kit-text); }
+.kit-tab[aria-current] { color: var(--kit-text); font-weight: 600; background: var(--kit-surface); }
+.kit-tab[aria-current]::before { content: ""; position: absolute; left: -15px; top: 8px; bottom: 8px; width: 3px;
+  border-radius: 2px; background: var(--kit-emphasis); }
+.kit-tab:focus-visible, .kit-back:focus-visible, .kit-row-link:focus-visible { outline: 2px solid var(--kit-emphasis); outline-offset: 1px; }
+.kit-back { align-self: flex-start; font: inherit; font-size: 14px; color: var(--kit-series-0); background: none; border: 0;
+  padding: 4px 0; cursor: pointer; }
+.kit-back:hover { text-decoration: underline; }
+.kit-row-link { cursor: pointer; }
+.kit-row-link:hover td { background: var(--kit-sunk); }
+
+@media (max-width: 620px) {
+  .kit-paged { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .kit-tabs { order: -1; position: static; flex-direction: row; overflow-x: auto; padding: 0 0 6px; border-left: 0;
+    border-bottom: 1px solid var(--kit-rule); }
+  .kit-tab { white-space: nowrap; }
+  .kit-tab[aria-current]::before { left: 12px; right: 12px; top: auto; bottom: -7px; width: auto; height: 3px; }
+}
+
+.kit-problem { background: var(--color-background-danger, #fdecea); border: 1px solid var(--kit-rule); border-radius: 10px; padding: 14px 16px; }
+.kit-problem-text { margin-top: 4px; font: 13px/1.5 var(--font-mono, ui-monospace, monospace); color: var(--kit-muted); white-space: pre-wrap; }

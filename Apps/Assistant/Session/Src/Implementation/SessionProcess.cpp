@@ -600,6 +600,10 @@ namespace Mila::Assistant
             {
                 // Queued for the reader's own thread: git's time is spent on neither this thread nor a reply.
             }
+            else if ( record_maker_.handle( request ) )
+            {
+                // A project's app and its records, on the record maker's own thread.
+            }
             else if ( type == "conversation.view" || ( type == "conversation.open" && busy_.load() ) )
             {
                 // Opening a chat only shows it, at once, even while a reply is under way or waits on a card; the session
@@ -4795,6 +4799,7 @@ namespace Mila::Assistant
 
         program_runner_.setRoots( roots );
         git_status_.setRoots( roots );
+        record_maker_.setRoots( roots );
         explorer_.setRoots( std::move( roots ) );
         send( "projects.list", { { "items", std::move( items ) } } );
     }
