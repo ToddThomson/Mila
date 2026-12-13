@@ -4,8 +4,9 @@
 
 import { element, button, iconButton, setIcon, clear, previewOrIcon, stepMark } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
-import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections } from '../state.js';
-import { thoughtLabel, statsLine, finishNotice, readableJson, readableArguments, namedLine, formatBytes, modelTitle, approvalWords, folderName, planProgress,
+import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections, isPlanCall } from '../state.js';
+import { resultView } from './call-results.js';
+import { thoughtLabel, statsLine, finishNotice, readableArguments, namedLine, formatBytes, modelTitle, approvalWords, folderName, planProgress,
     gatheredLine, compactionLine, compactionDetail } from '../format.js';
 
 const stickDistance = 80;
@@ -124,7 +125,7 @@ export function createTranscriptView( scroller, container, actions )
 
             if ( entry.kind === 'assistant' )
             {
-                const proposed = entry.blocks.filter( ( block ) => block.kind === 'tool' && block.name === 'propose_plan' && !block.isError ).pop();
+                const proposed = entry.blocks.filter( ( block ) => block.kind === 'tool' && isPlanCall( block.name ) && !block.isError ).pop();
 
                 if ( proposed !== undefined )
                     plan = planSteps( proposed );
@@ -404,12 +405,22 @@ function updateAssistant( record, entry, surface, plan, busy )
     const lastIndex = entry.blocks.length - 1;
     const children = [];
     const indexOf = new Map( entry.blocks.map( ( block, index ) => [ block.id, index ] ) );
+    const folded = foldedTries( entry.blocks );
+    const thoughts = foldedThoughts( entry.blocks, folded.hidden );
 
+    // A try that failed and was tried again is drawn as the last try's count, not a line of its own (Todd, 2026-12-12:
+    // "Not sure why the user has to see the same failure 3 times"); the thinking that led to a step is in its detail.
+    // A call the app placed before the reply began -- the project's notes, records and app -- is what Mila knows from the
+    // start, not its work (Todd, 2026-12-13: "Mila should not need to find the data source for this project").
     const drawn = ( block ) =>
     {
+        if ( folded.hidden.has( block.id ) || thoughts.hidden.has( block.id ) || block.placed === true )
+            return null;
+
         const live = entry.streaming && indexOf.get( block.id ) === lastIndex;
 
-        return renderBlock( record, block, live, surface.expanded.has( block.id ), busy ).element;
+        return renderBlock( record, block, live, surface.expanded.has( block.id ), busy, folded.earlier.get( block.id ) ?? [],
+            thoughts.before.get( block.id ) ?? [] ).element;
     };
 
     // Before the first token, and after a call's result, the model is reading what it will answer.
@@ -428,7 +439,10 @@ function updateAssistant( record, entry, surface, plan, busy )
     {
         if ( item.kind === 'block' )
         {
-            children.push( drawn( item.block ) );
+            const shown = drawn( item.block );
+
+            if ( shown !== null )
+                children.push( shown );
 
             continue;
         }
@@ -436,7 +450,7 @@ function updateAssistant( record, entry, surface, plan, busy )
         const working = entry.streaming && item === lastItem;
         const open = working !== surface.expanded.has( item.id );
         const built = record.steps.get( item.id ) ?? createStepRecord( item );
-        const inside = item.blocks.map( drawn );
+        const inside = item.blocks.map( drawn ).filter( ( shown ) => shown !== null );
 
         // The model reads in the step it is working in.
         if ( working && entry.streaming && reading )
@@ -471,11 +485,91 @@ function updateAssistant( record, entry, surface, plan, busy )
     record.stats.textContent = statsLine( summary );
 }
 
-function renderBlock( record, block, live, expanded, busy )
+/**
+ * The calls folded into a later try at the same tool: a call that failed, followed by another of the same tool with only
+ * Mila's thoughts between, is `hidden`, and the last of such a run is drawn with its count in `tries` and the tries
+ * before it, in order, in `earlier`, so each one's outcome stays a click away (Todd, 2026-12-13: the failed writes
+ * showed nothing of what was tried).
+ */
+export function foldedTries( blocks )
+{
+    const hidden = new Set();
+    const tries = new Map();
+    const earlier = new Map();
+    let previous = null;
+
+    for ( const block of blocks )
+    {
+        if ( block.kind === 'thought' )
+            continue;
+
+        if ( block.kind !== 'tool' || block.placed === true )
+        {
+            previous = null;
+            continue;
+        }
+
+        if ( previous !== null && previous.name === block.name && previous.isError && previous.choices === null )
+        {
+            hidden.add( previous.id );
+            tries.set( block.id, ( tries.get( previous.id ) ?? 1 ) + 1 );
+            earlier.set( block.id, [ ...( earlier.get( previous.id ) ?? [] ), previous ] );
+        }
+
+        previous = block;
+    }
+
+    return { hidden, tries, earlier };
+}
+
+/**
+ * Mila's thoughts folded into the step they led to: a run of thoughts followed by a call is `hidden` and kept in
+ * `before` under the call drawn for it, a try folded away passing its thoughts on to the try that is drawn. Thoughts
+ * before Mila's words, or still being written, stay lines of their own (Todd, 2026-12-12: fold the thought lines).
+ */
+export function foldedThoughts( blocks, triesHidden = new Set() )
+{
+    const hidden = new Set();
+    const before = new Map();
+    let pending = [];
+
+    for ( const block of blocks )
+    {
+        if ( block.kind === 'thought' )
+        {
+            pending.push( block );
+            continue;
+        }
+
+        if ( block.kind !== 'tool' )
+        {
+            pending = [];
+            continue;
+        }
+
+        for ( const thought of pending )
+            hidden.add( thought.id );
+
+        if ( triesHidden.has( block.id ) )
+            continue;
+
+        if ( pending.length > 0 )
+            before.set( block.id, pending );
+
+        pending = [];
+    }
+
+    return { hidden, before };
+}
+
+function renderBlock( record, block, live, expanded, busy, earlier = [], thoughts = [] )
 {
     const existing = record.blocks.get( block.id );
+    const thinking = thoughts.map( ( thought ) => thought.text ).join( '\n\n' );
+    const tries = earlier.length + 1;
 
-    if ( existing !== undefined && existing.block === block && existing.live === live && existing.expanded === expanded && existing.busy === busy )
+    if ( existing !== undefined && existing.block === block && existing.live === live && existing.expanded === expanded && existing.busy === busy
+        && existing.tries === tries && existing.thinking === thinking )
         return existing;
 
     const built = existing !== undefined ? existing : createBlockRecord( block );
@@ -483,6 +577,9 @@ function renderBlock( record, block, live, expanded, busy )
     built.live = live;
     built.expanded = expanded;
     built.busy = busy;
+    built.tries = tries;
+    built.earlier = earlier;
+    built.thinking = thinking;
     updateBlock( built, block, live, expanded, busy );
     record.blocks.set( block.id, built );
 
@@ -544,14 +641,17 @@ function updateBlock( built, block, live, expanded, busy )
 
 // ---- Reading ---------------------------------------------------------------------------------
 
-/** The ring and "Reading": the model taking in the message, or a call's result, before it writes. */
+/**
+ * The ring and "Working": the model taking in the message, or a call's result, before it writes. It said "Reading",
+ * the engine's word for it, which told the person nothing (Todd, 2026-12-12: "why is the session "Reading"?").
+ */
 function readingLine()
 {
     const line = element( 'div', 'reading' );
     const ring = element( 'span', 'caret' );
 
     ring.setAttribute( 'aria-hidden', 'true' );
-    line.append( ring, element( 'span', 'reading-label', 'Reading' ) );
+    line.append( ring, element( 'span', 'reading-label', 'Working' ) );
 
     return line;
 }
@@ -589,7 +689,7 @@ function updateStep( built, item, open, working )
         return;
 
     built.key = key;
-    built.element.classList.remove( 'done', 'skipped', 'in_progress' );
+    built.element.classList.remove( 'done', 'skipped', 'in_progress', 'failed' );
     built.element.classList.add( item.status );
     built.element.classList.toggle( 'working', working );
 
@@ -674,8 +774,9 @@ function updateCompaction( built, block, expanded )
 }
 
 /**
- * A call, as one quiet line in the reply (MilaAssistant.md 3.1): its summary in plain words, and opened, the tool's name,
- * arguments and result. Only a call waiting on the person's grant is drawn as a card, with its question.
+ * A call, as one quiet line in the reply (MilaAssistant.md 3.1): its summary in plain words, and opened, the thinking that
+ * led to it and what it found in a line, with many things found a click deeper (call-results.js). Only a call waiting on
+ * the person's grant is drawn as a card, with its question and what it would do.
  */
 function createToolRecord( block )
 {
@@ -683,14 +784,18 @@ function createToolRecord( block )
     const toggle = button( 'tool-toggle', null, 'toggle' );
     const icon = element( 'span', 'tool-icon' );
     const summary = element( 'span', 'tool-summary', block.summary );
-    const name = element( 'div', 'tool-name', block.name );
     const status = element( 'span', 'tool-status' );
     const chevron = element( 'span', 'chevron' );
     const detail = element( 'div', 'tool-detail' );
-    const argumentsLabel = element( 'div', 'tool-section-label', 'Arguments' );
     const argumentsBody = element( 'pre', 'tool-text' );
-    const resultLabel = element( 'div', 'tool-section-label', 'Result' );
-    const resultBody = element( 'pre', 'tool-text' );
+    const resultBody = element( 'p', 'tool-result' );
+    const items = element( 'details', 'tool-items' );
+    const itemsLabel = element( 'summary', 'tool-items-label' );
+    const itemsList = element( 'ol', 'tool-item-list' );
+    const thinkingLabel = element( 'div', 'tool-section-label', 'Thinking' );
+    const thinkingBody = element( 'div', 'tool-thinking markdown' );
+
+    items.append( itemsLabel, itemsList );
 
     const approval = element( 'div', 'tool-approval' );
     const made = button( 'link tool-made', 'Open', 'open-made-file' );
@@ -705,11 +810,11 @@ function createToolRecord( block )
     setIcon( icon, 'tool' );
     setIcon( chevron, 'chevronRight' );
     toggle.append( icon, summary, status, chevron );
-    detail.append( name, argumentsLabel, argumentsBody, resultLabel, resultBody );
+    detail.append( thinkingLabel, thinkingBody, argumentsBody, resultBody, items );
     card.append( toggle, plan, made, offer, detail, approval );
 
-    return { element: card, toggle, summary, status, detail, argumentsBody, resultBody, approval, made, offer, plan, planKey: null,
-        offerKey: null, choices: null };
+    return { element: card, toggle, summary, status, detail, argumentsBody, resultBody, items, itemsLabel, itemsList, itemsKey: null,
+        thinkingLabel, thinkingBody, approval, made, offer, plan, planKey: null, offerKey: null, choices: null };
 }
 
 const choiceLabels = {
@@ -736,15 +841,52 @@ function toolStatus( block )
     return block.isError ? 'Failed' : '';
 }
 
-function toolResultText( block )
+export { failureText } from './call-results.js';
+
+/** The many things a call found, a click deeper, drawn again only when they change. */
+function updateItems( built, view )
 {
-    if ( block.choices !== null )
-        return 'Runs once you allow it.';
+    const key = JSON.stringify( [ view.itemsLabel, view.items ] );
 
-    if ( block.notRun )
-        return 'Not run.';
+    if ( built.itemsKey === key )
+        return;
 
-    return block.result === null ? 'Waiting for the result.' : readableJson( block.result );
+    built.itemsKey = key;
+    built.items.hidden = view.items.length === 0;
+    built.itemsLabel.textContent = view.itemsLabel;
+    clear( built.itemsList );
+
+    for ( const item of view.items )
+        built.itemsList.append( element( 'li', 'tool-item', item ) );
+}
+
+/** The line a call is drawn as: the app named once Mila gives it a name. */
+function callLine( block )
+{
+    if ( block.went )
+        return block.went.text;
+
+    const named = namedLine( block );
+
+    if ( named !== null )
+        return named;
+
+    if ( block.name === 'write_app' )
+    {
+        try
+        {
+            const name = JSON.parse( block.arguments ).name;
+
+            if ( typeof name === 'string' && name.trim() !== '' )
+                return 'Writing the app ' + name.trim();
+        }
+        catch
+        {
+            // Arguments still being written, or not JSON: the summary stands.
+        }
+    }
+
+    return block.summary;
 }
 
 /**
@@ -762,19 +904,45 @@ function updateTool( built, block, expanded, busy )
     built.element.classList.toggle( 'waiting', waiting );
     built.element.classList.toggle( 'failed', block.isError && !declined );
     built.toggle.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
-    built.status.textContent = toolStatus( block );
+
+    const tries = built.tries ?? 1;
+    const status = toolStatus( block );
+
+    built.status.textContent = tries > 1 ? ( status === '' ? '' : status + ' · ' ) + tries + ' tries' : status;
 
     // Where Mila went is the call's line once it has gone there (5.2): *Opened Calculator app*. A name Mila gave the
     // chat says it was Mila's (4.7).
-    const line = block.went ? block.went.text : namedLine( block ) ?? block.summary;
+    const line = callLine( block );
 
     if ( built.summary.textContent !== line )
         built.summary.textContent = line;
 
     built.detail.hidden = !open;
-    built.argumentsBody.textContent = readableArguments( block.arguments,
-        block.name === 'write_file' && !waiting ? [ 'content' ] : [] );
-    built.resultBody.textContent = toolResultText( block );
+
+    // What a call would do is shown only while the person is asked to allow it: that is what they allow. Otherwise the
+    // call is what it found (Todd, 2026-12-13).
+    const asking = waiting && !shownAsProject;
+
+    built.argumentsBody.hidden = !asking;
+
+    // An app's own text is not the card's to show: the app shows (Todd, 2026-12-12: "Why would the whole App be shown in
+    // the card?").
+    if ( asking )
+        built.argumentsBody.textContent = readableArguments( block.arguments, block.name === 'write_app' ? [ 'html', 'edits' ] : [] );
+
+    const view = resultView( block, built.earlier ?? [] );
+
+    built.resultBody.textContent = view.line;
+    built.resultBody.hidden = asking || view.line === '';
+    updateItems( built, asking ? { items: [], itemsLabel: '' } : view );
+
+    const thinking = built.thinking ?? '';
+
+    built.thinkingLabel.hidden = thinking === '';
+    built.thinkingBody.hidden = thinking === '';
+
+    if ( open && thinking !== '' )
+        built.thinkingBody.innerHTML = renderMarkdown( thinking );
     updateMadeLink( built, block );
     updatePlan( built, block, busy );
     updateOffer( built, block );
@@ -782,7 +950,7 @@ function updateTool( built, block, expanded, busy )
 }
 
 /**
- * The steps a propose_plan call proposed, as they stand: the session's plan where this call's is the chat's current one,
+ * The steps a make_plan call made, as they stand: the session's plan where this call's is the chat's current one,
  * otherwise the steps as proposed, one a line.
  */
 function planSteps( block )
@@ -812,8 +980,9 @@ function planSteps( block )
  */
 function updatePlan( built, block, working )
 {
-    const steps = block.name === 'propose_plan' ? planSteps( block ) : [];
-    const key = JSON.stringify( [ steps, Array.isArray( block.plan ), working ] );
+    const steps = isPlanCall( block.name ) ? planSteps( block ) : [];
+    const listed = built.expanded === true;
+    const key = JSON.stringify( [ steps, Array.isArray( block.plan ), working, listed ] );
 
     if ( built.planKey === key )
         return;
@@ -827,6 +996,11 @@ function updatePlan( built, block, working )
 
     if ( Array.isArray( block.plan ) )
         built.plan.append( element( 'div', 'plan-progress', planProgress( block.plan ) ) );
+
+    // The steps are the reply's sections as it works through them, so here they are listed only when the person opens
+    // the plan's line: listed here as well, each step showed twice (Todd, 2026-12-13: "Duplicated output").
+    if ( !listed )
+        return;
 
     const list = element( 'ol', 'plan-steps' );
 

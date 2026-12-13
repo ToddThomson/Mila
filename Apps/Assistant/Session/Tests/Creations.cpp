@@ -136,7 +136,7 @@ namespace Mila::Tests::Apps::Assistant
 
         const nlohmann::json conversation = chat( nlohmann::json::array( {
             reply( nlohmann::json::array( { call( "read_file", "source.txt", "2026-11-19T10:00:00.000Z" ),
-                call( "propose_plan", "", "2026-11-19T10:00:01.000Z", false ), denied, first } ) ),
+                call( "make_plan", "", "2026-11-19T10:00:01.000Z", false ), denied, first } ) ),
             reply( nlohmann::json::array( { call( "read_file", "later.txt", "2026-11-19T10:01:00.000Z" ),
                 call( "edit_file", "notes.txt", "2026-11-19T10:01:01.000Z" ), call( "edit_file", "other.txt", "2026-11-19T10:01:02.000Z" ) } ) ) } ) );
 

@@ -42,6 +42,49 @@ namespace Mila::Tests::Dnn::Models
         EXPECT_FALSE( parseToolCall( "<|tool_call>call:{a: 1}<tool_call|>" ).has_value() );
     }
 
+    // ---- describeUnreadableToolCall: what the model is told -------------------
+
+    TEST( GemmaProtocolDescribe, AStringClosedWithABacktickIsNamedAsNeverClosed )
+    {
+        // As Gemma 4 26B-A4B wrote it on a first run (2026-12-12): its HTML held template literals.
+        const std::string span = "<|tool_call>call:write_app{html:<|\"|><script>const a = `x`;</script>`,"
+            "name:<|\"|>Spending<|\"|>,tools:[<|\"|>list_records<|\"|>]}<tool_call|>";
+
+        ASSERT_FALSE( parseToolCall( span ).has_value() );
+
+        const std::string why = describeUnreadableToolCall( span );
+
+        EXPECT_NE( why.find( "never closes" ), std::string::npos ) << why;
+        EXPECT_EQ( why.find( "<|\"|>" ), std::string::npos ) << "the marker is named, never written: " << why;
+    }
+
+    TEST( GemmaProtocolDescribe, AKeyWithNoColonIsShownWhereReadingStopped )
+    {
+        const std::string span = "<|tool_call>call:run{path:<|\"|>a.txt<|\"|>,cmd=\"cat a.txt\"}<tool_call|>";
+
+        ASSERT_FALSE( parseToolCall( span ).has_value() );
+
+        const std::string why = describeUnreadableToolCall( span );
+
+        EXPECT_NE( why.find( "After path" ), std::string::npos ) << why;
+        EXPECT_NE( why.find( "cmd=" ), std::string::npos ) << why;
+    }
+
+    TEST( GemmaProtocolDescribe, MissingPartsAreNamed )
+    {
+        EXPECT_NE( describeUnreadableToolCall( "<|tool_call>get_weather{a:1}<tool_call|>" ).find( "call:name" ),
+            std::string::npos );
+        EXPECT_NE( describeUnreadableToolCall( "<|tool_call>call:get_weather<tool_call|>" ).find( "opening {" ),
+            std::string::npos );
+        EXPECT_NE( describeUnreadableToolCall( "<|tool_call>call:{a: 1}<tool_call|>" ).find( "no tool name" ),
+            std::string::npos );
+    }
+
+    TEST( GemmaProtocolDescribe, ACallThatReadsHasNothingToSay )
+    {
+        EXPECT_TRUE( describeUnreadableToolCall( "<|tool_call>call:run{cmd:<|\"|>ls -F<|\"|>}<tool_call|>" ).empty() );
+    }
+
     // ---- parseToolCall: argument grammar ------------------------------------
 
     TEST( GemmaProtocolParse, PlainQuotedStringArgument )

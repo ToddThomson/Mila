@@ -33,6 +33,10 @@ import { menuDefinition } from './menu.js';
 import { createMenuBarView } from './views/menu-bar.js';
 import { readCodeStyle, keepCodeStyle, applyCodeStyle } from './code-style.js';
 import { createReaderFrames } from './reader-frames.js';
+import { createAppCalls } from './app-calls.js';
+import { createAppChecks } from './app-checks.js';
+import { hostContext, themeValues } from './app-host.js';
+import { kitVersion, loadKit } from './app-kit/compose.js';
 import { readersOffered } from './readers/index.js';
 
 const narrowQuery = window.matchMedia( '(max-width: 899.98px)' );
@@ -546,11 +550,65 @@ const readerFrames = createReaderFrames( {
     log: ( text ) => dispatch( { type: 'log', level: 'warning', text } )
 } );
 
+// A project's app's calls on its data tools, answered by the session (step 3b).
+const appCalls = createAppCalls( { send: ( message ) => transport.send( message ) } );
+
+function readPageText( path )
+{
+    return fetch( path ).then( ( response ) =>
+    {
+        if ( !response.ok )
+            throw new Error( path + ' answered ' + response.status );
+
+        return response.text();
+    } );
+}
+
+// A new version of a project's app, checked out of sight before the session writes it (step 4): its frame is laid out at
+// a pane's size, since an app draws at the width it is given, but placed where nothing shows it.
+const checkHolder = document.createElement( 'div' );
+
+checkHolder.setAttribute( 'aria-hidden', 'true' );
+checkHolder.style.cssText = 'position: fixed; left: -10000px; top: 0; width: 800px; height: 600px; overflow: hidden; pointer-events: none;';
+document.body.append( checkHolder );
+
+let kitForChecks = null;
+
+const appChecks = createAppChecks( {
+    holder: checkHolder,
+    send: ( message ) => transport.send( message ),
+    appCalls,
+    kit: () =>
+    {
+        kitForChecks = kitForChecks ?? loadKit( readPageText );
+
+        return kitForChecks;
+    },
+    context: ( width, height ) => hostContext( { theme: window.matchMedia( '(prefers-color-scheme: dark)' ).matches ? 'dark' : 'light',
+        variables: themeValues( ( name ) => getComputedStyle( document.documentElement ).getPropertyValue( name ) ), width, height,
+        locale: navigator.language, timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone } ),
+    version: () => state.about?.version ?? ''
+} );
+
 function onTransportMessage( message )
 {
     if ( message.type === 'data.read' )
     {
         readerFrames.read( message );
+
+        return;
+    }
+
+    if ( message.type === 'app.result' )
+    {
+        appCalls.received( message );
+
+        return;
+    }
+
+    if ( message.type === 'app.check' )
+    {
+        appChecks.check( message );
 
         return;
     }
@@ -863,7 +921,6 @@ const application = document.getElementById( 'app' );
 const mainElement = document.getElementById( 'main' );
 const paneScroller = document.getElementById( 'pane-scroll' );
 const transcriptScroller = document.getElementById( 'transcript-scroll' );
-const conversationElement = document.getElementById( 'conversation' );
 const dockElement = document.getElementById( 'dock' );
 const logElement = document.getElementById( 'log-drawer' );
 
@@ -874,7 +931,7 @@ const explorer = createExplorerView( document.getElementById( 'explorer' ), wind
 const workspaceExplorer = createWorkspaceExplorerView( document.getElementById( 'workspace-explorer' ), windowStorage(), actions );
 const sites = createSitesView( { left: document.getElementById( 'site-left' ), right: document.getElementById( 'site-right' ) },
     { explorer: document.getElementById( 'explorer' ), workspace: document.getElementById( 'workspace-explorer' ),
-        properties: document.getElementById( 'properties' ), conversation: document.getElementById( 'conversation' ) }, actions );
+        properties: document.getElementById( 'properties' ) }, actions );
 const header = createHeaderView( document.getElementById( 'header' ), actions );
 const places = createPlacesView( paneScroller, document.getElementById( 'pane' ), actions );
 const chatHead = createChatHeadView( document.getElementById( 'chat-head' ), actions );
@@ -893,12 +950,14 @@ const development = createDevelopmentView( document.getElementById( 'development
 const log = createLogView( logElement, actions );
 const fileView = createFileView( document.getElementById( 'file-view' ), actions );
 const propertiesView = createPropertiesView( document.getElementById( 'properties' ), actions );
-const projectAppView = createProjectAppView( document.getElementById( 'app-view' ), actions );
+const projectAppView = createProjectAppView( document.getElementById( 'app-view' ), actions, appCalls );
 
 /**
  * What the window shows: nothing while it cannot yet tell whether the first-run setup is due; the setup's sheet
- * alone; the screen asking for a model, in the workspace's place while none is loaded; the open chat; or a place,
- * with the conversation risen over it or not.
+ * alone; the screen asking for a model, in the workspace's place while none is loaded; the open chat; a project's app;
+ * a place; or, on a place, the conversation with Mila in its stead, since the conversation is always in the main area
+ * and never in a side panel (Todd, 2026-12-12: "The conversation always occurs within the main content area. The chat
+ * view becomes active").
  */
 function paneMode()
 {
@@ -919,7 +978,20 @@ function paneMode()
     if ( shownApp( state ) !== null )
         return 'app';
 
-    return state.place === 'chat' ? 'chat' : 'place';
+    if ( state.place === 'chat' )
+        return 'chat';
+
+    return conversationShowsExchange( state ) ? 'conversation' : 'place';
+}
+
+/**
+ * Whether the conversation shows in the main area beside a project's app: the app above it, the conversation below
+ * (Todd, the same day: "the "App" view and mila input box may have to be in a top and bottom pane in the main content
+ * area"). With no exchange the app has the area, and the input is at its foot.
+ */
+function conversationUnderApp( mode )
+{
+    return mode === 'app' && conversationShowsExchange( state );
 }
 
 /**
@@ -939,10 +1011,6 @@ function shownSurface()
     if ( state.creation === null )
         layout = withoutView( layout, 'properties' );
 
-    // The conversation shows beside a place while the bar has one going; in a chat the chat is the pane itself.
-    if ( !conversationBeside() )
-        layout = withoutView( layout, 'conversation' );
-
     if ( layout === surface.layout && !workspace )
         return surface;
 
@@ -951,66 +1019,8 @@ function shownSurface()
     return { ...surface, layout, overlay, workspace };
 }
 
-/**
- * Whether the conversation shows in its dock site beside the place, holding the window's one input (Todd's review,
- * 2026-12-10: the bar under a place and a conversation beside it read as two chats). In a chat the chat has the pane and
- * its input beneath it, and a narrow window keeps the input at the foot of the pane, since its sites slide away.
- */
-function conversationBeside()
-{
-    // Only with an exchange to show: an empty panel is clutter (Todd's review, 2026-12-10), so with none the input is at
-    // the foot of the place, and it moves into the panel when a conversation begins.
-    const mode = paneMode();
-
-    return ( mode === 'place' || mode === 'app' ) && !surface.narrow && conversationShowsExchange( state );
-}
-
-const composerArea = document.getElementById( 'composer-area' );
-
-/** The one input goes with the conversation: in its panel beside a place, else beneath the chat. */
-function placeComposer( beside )
-{
-    if ( beside && composerArea.parentElement !== conversationElement )
-        conversationElement.append( composerArea );
-    else if ( !beside && composerArea.parentElement !== dockElement )
-        dockElement.append( composerArea );
-
-    // Last in the panel, under the exchange however the transcript moved.
-    if ( beside && conversationElement.lastElementChild !== composerArea )
-        conversationElement.append( composerArea );
-
-    dockElement.hidden = beside;
-}
-
-let conversationWasBeside = false;
-
-/** A conversation that comes to show beside the place opens its site, which the person may have folded for Properties. */
-function openConversationSite()
-{
-    const beside = conversationBeside();
-    const site = surface.layout.views.conversation;
-
-    if ( beside && !conversationWasBeside && site !== null && !surface.narrow && surface.layout.sites[ site ].folded )
-        changeLayout( { ...surface.layout, sites: { ...surface.layout.sites, [ site ]: { ...surface.layout.sites[ site ], folded: false } } }, false );
-
-    conversationWasBeside = beside;
-}
-
-/** The transcript is the chat's pane, or the conversation's beside the place: one element, moved to where it shows. */
-function placeTranscript( risen )
-{
-    const home = risen ? conversationElement : mainElement;
-
-    if ( transcriptScroller.parentElement === home )
-        return false;
-
-    if ( risen )
-        conversationElement.append( transcriptScroller );
-    else
-        mainElement.insertBefore( transcriptScroller, dockElement );
-
-    return true;
-}
+// The conversation that has shown so far, so that when it comes to show it opens at its latest turn.
+let conversationWasShown = false;
 
 function render()
 {
@@ -1024,14 +1034,11 @@ function render()
 
     const mode = paneMode();
 
-    openConversationSite();
-
-    const beside = conversationBeside();
-
-    const risen = beside;
+    // The conversation shows in the main area: as the area itself on a place, or below a project's app.
+    const conversationShown = mode === 'conversation' || conversationUnderApp( mode );
 
     application.dataset.mode = mode;
-    application.classList.toggle( 'risen', risen );
+    application.classList.toggle( 'conversing', conversationUnderApp( mode ) );
     const shown = shownSurface();
 
     application.classList.toggle( 'overlay-left', shown.narrow && shown.overlay === 'left' );
@@ -1065,9 +1072,10 @@ function render()
         shownPlace = state.place;
     }
 
-    const moved = placeTranscript( risen );
+    // A conversation that comes to show starts at its latest turn.
+    const moved = conversationShown && !conversationWasShown;
 
-    placeComposer( beside );
+    conversationWasShown = conversationShown;
 
     if ( surface.titleBar )
         menuBar.render( menuDefinition( menuShown( shown ) ) );
@@ -1108,9 +1116,7 @@ function render()
 
     document.getElementById( 'composer-area' ).hidden = mode === 'setup' || mode === 'model';
 
-    const conversing = mode === 'chat' || risen;
-
-    logElement.hidden = logElement.hidden || !conversing;
+    logElement.hidden = logElement.hidden || !( mode === 'chat' || conversationShown );
 }
 
 // The bar has its own strip below the pane (5.1), so a bar that grows, the log opening or a long message, shortens
@@ -1300,3 +1306,8 @@ send( { type: 'ready' } );
 
 // The readers the page runs, so the session knows which files it can make records of.
 transport.send( { type: 'data.readers', readers: readersOffered() } );
+
+// The kit the page puts into apps, and its description for the model, which read_app gives (step 4).
+readPageText( 'app-kit/description.md' )
+    .then( ( description ) => transport.send( { type: 'app.kit', version: kitVersion, description } ) )
+    .catch( ( error ) => dispatch( { type: 'log', level: 'error', text: 'The kit\'s description could not be read: ' + error.message } ) );

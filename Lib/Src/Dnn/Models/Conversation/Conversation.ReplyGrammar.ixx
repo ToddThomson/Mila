@@ -58,5 +58,12 @@ namespace Mila::Dnn::Conversation
          * Never throws: a span it cannot read is a malformed call, which the reply reports.
          */
         std::optional<ToolCall>( *read_tool_call )( std::string_view span ) = nullptr;
+
+        /**
+         * @brief Why read_tool_call cannot read a span, in words the model can act on; empty when it cannot say.
+         *
+         * Null for a template that has no reason to give.
+         */
+        std::string( *describe_unreadable_call )( std::string_view span ) = nullptr;
     };
 }

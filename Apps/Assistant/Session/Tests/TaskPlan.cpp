@@ -28,25 +28,57 @@ namespace Mila::Tests::Apps::Assistant
         }
     }
 
-    // Todd, 2026-12-07: "Why is this a card at all? ... Why does a plan even a grant?" A plan is agreed in words.
-    TEST( TaskPlan, APlanProposedWaitsForThePersonToSayStart )
+    // Todd, 2026-12-07: "Why does a plan even a grant?" -- no card; and 2026-12-12: "If the user asks for something then the
+    // model should do it" -- no waiting either. The first step starts as the plan is shown: the model told to start it
+    // itself had marked it done before any work.
+    TEST( TaskPlan, APlanMadeStartsItsFirstStep )
     {
         TaskPlan plan;
-        const std::string result = plan.propose( R"({"steps":"Write main.cpp\nBuild it"})" );
+        const std::string result = plan.make( R"({"steps":"Write main.cpp\nBuild it"})" );
 
-        EXPECT_EQ( statusOf( plan, 1 ), "pending" );
-        EXPECT_EQ( statusOf( plan, 2 ), "pending" );
-        EXPECT_NE( result.find( "ask them in one short sentence whether to start, and end your reply there" ), std::string::npos ) << result;
-        EXPECT_EQ( result.find( "approved" ), std::string::npos ) << result;
-
-        EXPECT_EQ( plan.update( marking( 1, "in_progress" ) ), "Step 1 is in_progress; 0 of 2 steps are finished." );
         EXPECT_EQ( statusOf( plan, 1 ), "in_progress" );
+        EXPECT_EQ( statusOf( plan, 2 ), "pending" );
+        EXPECT_NE( result.find( "step 1 is in progress: do its work now" ), std::string::npos ) << result;
+        EXPECT_EQ( result.find( "whether to start" ), std::string::npos ) << result;
+    }
+
+    // Todd's household spending run, 2026-12-13: a plan of one step showed the work twice and was never marked.
+    TEST( TaskPlan, APlanOfOneStepIsRefused )
+    {
+        TaskPlan plan;
+
+        EXPECT_THROW( (void)plan.make( R"({"steps":"Design and build a spending analysis app."})" ), std::runtime_error );
+        EXPECT_TRUE( plan.toJson().is_null() );
+    }
+
+    // The same run: the reply ended on a refused try with its step never marked, and the step showed as under way.
+    TEST( TaskPlan, AnOpenStepIsClosedAsFailed )
+    {
+        TaskPlan plan;
+        (void)plan.make( R"({"steps":"Write the app\nShow it"})" );
+
+        EXPECT_TRUE( plan.failOpenStep() );
+        EXPECT_EQ( statusOf( plan, 1 ), "failed" );
+        EXPECT_EQ( statusOf( plan, 2 ), "pending" );
+        EXPECT_TRUE( plan.finished() );
+        EXPECT_FALSE( plan.failOpenStep() ) << "no step is open now";
+    }
+
+    TEST( TaskPlan, AFailedStepStartsNothingAfterItAndEndsThePlan )
+    {
+        TaskPlan plan;
+        (void)plan.make( R"({"steps":"Write main.cpp\nBuild it"})" );
+
+        EXPECT_EQ( plan.update( marking( 1, "failed" ) ), "Step 1 is failed; 0 of 2 steps are finished." );
+        EXPECT_EQ( statusOf( plan, 2 ), "pending" );
+        EXPECT_TRUE( plan.finished() );
+        EXPECT_THROW( (void)plan.update( marking( 1, "broken" ) ), std::runtime_error );
     }
 
     TEST( TaskPlan, FinishingAStepStartsTheNext )
     {
         TaskPlan plan;
-        (void)plan.propose( R"({"steps":"One\nTwo\nThree"})" );
+        (void)plan.make( R"({"steps":"One\nTwo\nThree"})" );
 
         const std::string result = plan.update( marking( 1, "done" ) );
 
@@ -60,7 +92,7 @@ namespace Mila::Tests::Apps::Assistant
     TEST( TaskPlan, MarkingALaterStepClosesTheOnesBeforeIt )
     {
         TaskPlan plan;
-        (void)plan.propose( R"({"steps":"One\nTwo\nThree\nFour"})" );
+        (void)plan.make( R"({"steps":"One\nTwo\nThree\nFour"})" );
 
         const std::string result = plan.update( marking( 4, "done" ) );
 
@@ -73,7 +105,7 @@ namespace Mila::Tests::Apps::Assistant
     TEST( TaskPlan, AStepMarkedDoneAgainStartsNothingWhileTheNextIsUnderWay )
     {
         TaskPlan plan;
-        (void)plan.propose( R"({"steps":"One\nTwo\nThree\nFour"})" );
+        (void)plan.make( R"({"steps":"One\nTwo\nThree\nFour"})" );
         (void)plan.update( marking( 1, "done" ) );
 
         const std::string result = plan.update( marking( 1, "done" ) );
@@ -89,7 +121,7 @@ namespace Mila::Tests::Apps::Assistant
     TEST( TaskPlan, StartingAStepOutOfOrderClosesOnlyTheOnesBeforeIt )
     {
         TaskPlan plan;
-        (void)plan.propose( R"({"steps":"One\nTwo\nThree"})" );
+        (void)plan.make( R"({"steps":"One\nTwo\nThree"})" );
 
         const std::string result = plan.update( marking( 2, "in_progress" ) );
 
@@ -102,7 +134,7 @@ namespace Mila::Tests::Apps::Assistant
     TEST( TaskPlan, ASkippedStepIsKeptSkippedWhenALaterOneIsMarked )
     {
         TaskPlan plan;
-        (void)plan.propose( R"({"steps":"One\nTwo\nThree"})" );
+        (void)plan.make( R"({"steps":"One\nTwo\nThree"})" );
         (void)plan.update( marking( 1, "skipped" ) );
 
         EXPECT_EQ( statusOf( plan, 2 ), "in_progress" );
@@ -119,7 +151,7 @@ namespace Mila::Tests::Apps::Assistant
         TaskPlan plan;
         EXPECT_FALSE( plan.finished() );
 
-        (void)plan.propose( R"({"steps":"One\nTwo"})" );
+        (void)plan.make( R"({"steps":"One\nTwo"})" );
         (void)plan.update( marking( 1, "done" ) );
         EXPECT_FALSE( plan.finished() );
 

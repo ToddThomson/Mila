@@ -1,7 +1,7 @@
-// The conversation with Mila beside the place, in a dock site, holding the window's one input (Todd's review,
-// 2026-12-10: risen over a project's page it covered the page, and the bar under the page beside it read as a second
-// chat). Its head names the conversation and where it lives, with Open as a whole chat and New conversation; it is never
-// closed, since the input is in it. The conversation itself is the transcript, which the page moves here while it shows.
+// The head of the conversation with Mila on a place, in the main area above its transcript and never in a side panel
+// (Todd, 2026-12-12: "The conversation always occurs within the main content area"). It names the conversation and where
+// it lives, with New conversation, which gives the main area back to the place. Open as a whole chat went the same day
+// (Todd: "the diagonal arrow. There is no purpose to it"), the conversation being in the main area already.
 
 import { element, iconButton, clear } from '../dom.js';
 import { currentChat, projectOfChat, openChatProject, conversationShowsExchange, barProject } from '../state.js';
@@ -26,12 +26,11 @@ export function createDockView( head, actions )
     const context = element( 'div', 'conversation-context' );
     const title = element( 'div', 'conversation-title' );
     const placement = element( 'div', 'conversation-placement' );
-    const expand = iconButton( 'quiet-icon', 'expand', 'Open as a whole chat', 'expand-conversation' );
     const fresh = iconButton( 'quiet-icon', 'plus', 'New conversation', 'new-conversation' );
 
     context.append( title, placement );
     clear( head );
-    head.append( context, expand, fresh );
+    head.append( context, fresh );
 
     function onClick( event )
     {
@@ -40,12 +39,7 @@ export function createDockView( head, actions )
         if ( target === null )
             return;
 
-        const action = target.dataset.action;
-
-        if ( action === 'expand-conversation' )
-            actions.openPlace( 'chat' );
-
-        if ( action === 'new-conversation' )
+        if ( target.dataset.action === 'new-conversation' )
             actions.newConversation();
     }
 
@@ -64,10 +58,7 @@ export function createDockView( head, actions )
         if ( placement.textContent !== heading.where )
             placement.textContent = heading.where;
 
-        const showing = conversationShowsExchange( state );
-
-        expand.hidden = !showing;
-        fresh.hidden = !showing;
+        fresh.hidden = !conversationShowsExchange( state );
     }
 
     return { render };

@@ -1,7 +1,7 @@
 /**
  * @file Assistant.TaskPlan.ixx
- * @brief Get Things Done's plan: the steps the model proposed and the person agreed to, each pending, in progress,
- *        done or skipped (MilaAssistant.md 3.1).
+ * @brief Get Things Done's plan: the steps the model made for work it was asked to do, each pending, in progress,
+ *        done, skipped or failed (MilaAssistant.md 3.1).
  */
 
 export module Assistant.TaskPlan;
@@ -14,20 +14,20 @@ namespace Mila::Assistant
     /**
      * @brief The plan of one conversation, kept by the two tools that change it.
      *
-     * `propose_plan` replaces the plan, its steps pending, and the model asks the person in words whether to start, so
-     * no plan is worked through that the person did not agree to. Both run without asking, since they change nothing
-     * outside Mila; `update_step` marks a step, one call a step, and marking step 1 in progress starts the plan.
-     * A failure throws, and the model reads its message.
+     * `make_plan` replaces the plan and starts its first step: Mila makes the plan for work it was asked to do, and
+     * proposes nothing (Todd, 2026-12-13: "The model is building/making/creating a plan"). Both run without asking,
+     * since they change nothing outside Mila; `update_step` marks a step, one call a step. A failure throws, and the
+     * model reads its message.
      */
     export class TaskPlan
     {
     public:
 
-        static constexpr std::string_view kProposeName = "propose_plan";
+        static constexpr std::string_view kMakeName = "make_plan";
         static constexpr std::string_view kUpdateName = "update_step";
 
-        /// `steps`: one step a line. The plan becomes those steps, each pending.
-        std::string propose( const std::string& arguments_text )
+        /// `steps`: one step a line, at least two. The plan becomes those steps, the first in progress.
+        std::string make( const std::string& arguments_text )
         {
             const auto arguments = nlohmann::json::parse( arguments_text );
             const std::string text = arguments.at( "steps" ).get<std::string>();
@@ -45,15 +45,42 @@ namespace Mila::Assistant
             if ( steps.empty() )
                 throw std::runtime_error( "the plan has no steps; give one step a line" );
 
+            // One step is the work itself, shown twice and marked by nobody (Todd's household spending run, 2026-12-13).
+            if ( steps.size() == 1 )
+                throw std::runtime_error( "a plan has two steps or more; for one piece of work, do it without a plan" );
+
             if ( steps.size() > kMostSteps )
                 throw std::runtime_error( std::format( "a plan has at most {} steps; join some", kMostSteps ) );
 
             steps_ = std::move( steps );
 
-            // Agreed in words, not on a card (AssistantInterface.md 7, Todd, 2026-12-07: "Why does a plan even a grant?"):
-            // every step waits until the person says to start.
-            return std::format( "The plan of {} steps is shown to the user, each step pending. Now ask them in one short "
-                "sentence whether to start, and end your reply there.", steps_.size() );
+            // What the person asked for is done, not put to them again (Todd, 2026-12-12: "If the user asks for something
+            // then the model should do it"), so the first step starts here: the model told to start it itself marked it
+            // done before any work, in Todd's first project-app run the same day.
+            steps_.front().status = "in_progress";
+
+            return std::format( "The plan of {} steps is shown to the user, and step 1 is in progress: do its work now. Mark each "
+                "step done when it is finished, or failed when you could not do it.", steps_.size() );
+        }
+
+        /**
+         * Closes the step in progress as failed, for a reply that ended with its last try failed and the step unmarked:
+         * the person sees what happened, not work still under way (Todd, 2026-12-13: "The plan WAS tried but it failed").
+         * @return Whether a step was closed.
+         */
+        bool failOpenStep()
+        {
+            for ( Step& step : steps_ )
+            {
+                if ( step.status == "in_progress" )
+                {
+                    step.status = "failed";
+
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /**
@@ -68,13 +95,13 @@ namespace Mila::Assistant
             const std::string status = arguments.at( "status" ).get<std::string>();
 
             if ( steps_.empty() )
-                throw std::runtime_error( "there is no plan yet; propose one with propose_plan" );
+                throw std::runtime_error( "there is no plan yet; make one with make_plan" );
 
             if ( number < 1 || number > static_cast<std::int64_t>( steps_.size() ) )
                 throw std::runtime_error( std::format( "the plan has steps 1 to {}, not {}", steps_.size(), number ) );
 
-            if ( status != "in_progress" && status != "done" && status != "skipped" )
-                throw std::runtime_error( std::format( "a step's status is in_progress, done or skipped, not '{}'", status ) );
+            if ( status != "in_progress" && status != "done" && status != "skipped" && status != "failed" )
+                throw std::runtime_error( std::format( "a step's status is in_progress, done, skipped or failed, not '{}'", status ) );
 
             const std::size_t marked = static_cast<std::size_t>( number - 1 );
 
@@ -101,7 +128,8 @@ namespace Mila::Assistant
             // Todd's walk 11, 2026-11-28).
             const bool under_way = std::ranges::any_of( steps_, []( const Step& step ) { return step.status == "in_progress"; } );
 
-            if ( status != "in_progress" && !under_way )
+            // A failed step starts nothing after it: the work stopped there, and the person is told why.
+            if ( status != "in_progress" && status != "failed" && !under_way )
             {
                 for ( std::size_t index = marked + 1; index < steps_.size(); ++index )
                 {
@@ -128,13 +156,15 @@ namespace Mila::Assistant
             return result + std::format( "; {} of {} steps are finished.", finished, steps_.size() );
         }
 
-        /// Whether every step is done or skipped.
+        /// Whether every step is done or skipped, or one failed, which ends the plan's work.
         [[nodiscard]] bool finished() const noexcept
         {
-            return !steps_.empty() && std::ranges::all_of( steps_, []( const Step& step )
+            const bool failed = std::ranges::any_of( steps_, []( const Step& step ) { return step.status == "failed"; } );
+
+            return !steps_.empty() && ( failed || std::ranges::all_of( steps_, []( const Step& step )
                 {
                     return step.status == "done" || step.status == "skipped";
-                } );
+                } ) );
         }
 
         void clear() noexcept

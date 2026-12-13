@@ -416,30 +416,8 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
   background: var(--accent-2);
 }
 
-/* The chat Mila is active in (AssistantInterface.md 4.7): one green dot, on its icon, row or session. */
-.navigator-item.active-chat::after {
-  content: "";
-  position: absolute;
-  right: 5px;
-  bottom: 5px;
-  width: 8px;
-  height: 8px;
-  border: 2px solid var(--sidebar-bg);
-  border-radius: 50%;
-  background: var(--accent-2);
-}
-
-.row.active-chat .row-title::before,
-.explorer-row.active-chat .explorer-name::before {
-  content: "";
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin: 0 7px 1px 0;
-  border-radius: 50%;
-  background: var(--accent-2);
-  vertical-align: middle;
-}
+/* The chat Mila is active in (AssistantInterface.md 4.7) is marked only in its tooltip: its green dot went (Todd,
+   2026-12-12: "remove it for now. We need to discuss chats and chat sessions and when active state is applied"). */
 
 .navigator-rule { flex: none; width: 24px; height: 1px; margin: 4px 0; background: var(--rule); }
 
@@ -1507,12 +1485,27 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .tool-section-label { margin: 8px 0 3px; font-size: 12px; color: var(--faint-text); }
 
+.tool-thinking { font-size: 13px; color: var(--muted); }
+
 .tool-text {
   margin: 0;
   font: 12.5px/1.5 var(--mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* What a call found, in a line; the many things it found behind a click (call-results.js). */
+.tool-result { margin: 6px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+
+.tool-call.failed .tool-result { color: var(--fg); }
+
+.tool-items { margin: 4px 0 0; font-size: 13px; color: var(--muted); }
+
+.tool-items-label { cursor: pointer; color: var(--accent); width: fit-content; }
+
+.tool-item-list { margin: 4px 0 0; padding-left: 22px; max-height: 320px; overflow-y: auto; }
+
+.tool-item { margin: 1px 0; overflow-wrap: anywhere; }
 
 /* Below a finished reply */
 
@@ -1562,6 +1555,8 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .step-mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 1em; height: 1lh; color: var(--accent-2); }
 
 .step-mark svg { width: 1em; height: 1em; }
+
+.step-mark.failed { color: var(--error); }
 
 .step-mark .caret {
   width: .62em;
@@ -1712,14 +1707,20 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 }
 
 
-/* The conversation beside the place, in its dock site, the whole height of the window (Todd's review, 2026-12-10: risen
-   over the pane it covered the page). */
-.conversation { overflow: hidden; background: var(--surface); }
+/* The conversation with Mila on a place, in the main area and never in a side panel (Todd, 2026-12-12): its head, as wide
+   as the bar below it, names it and where it lives; the transcript is the chat's own. */
+.conversation-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  width: min(912px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 10px 4px 8px 4px;
+  border-bottom: 1px solid var(--rule);
+}
 
-/* The window's one input, at the foot of the conversation beside the place. */
-.conversation > .composer-area { margin-top: auto; padding: 10px 12px 12px; }
-
-.conversation-head { display: flex; align-items: center; gap: 6px; flex: none; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--rule); }
+.app:not([data-mode="conversation"]):not(.conversing) .conversation-head { display: none; }
 
 .conversation-context { flex: 1; min-width: 0; line-height: 1.35; }
 
@@ -1728,12 +1729,6 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .conversation-placement { color: var(--faint-text); font-size: 12px; }
 
 .conversation-head .quiet-icon svg { width: 17px; height: 17px; }
-
-.conversation > .transcript-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-anchor: none; }
-
-.conversation .transcript { max-width: none; padding: 14px 16px 4px; font-size: 14.5px; }
-
-.conversation .turn { margin-bottom: 18px; }
 
 /* The log sits above the bar while a chat is shown, on its own surface. */
 .log-drawer {
@@ -2019,6 +2014,14 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .app:not([data-mode="app"]) .app-view { display: none; }
 
 .app[data-mode="app"] .main > .transcript-scroll { display: none; }
+
+/* With a conversation going, the app is the top of the main area and the conversation below it, over the input (Todd,
+   2026-12-12: the app and the input "in a top and bottom pane in the main content area"). */
+.app[data-mode="app"].conversing .app-view { flex: 3; }
+
+.app[data-mode="app"].conversing .main > .transcript-scroll { display: block; flex: 2; }
+
+.app[data-mode="app"].conversing .conversation-head { width: 100%; padding: 8px 24px; background: var(--surface); border-top: 1px solid var(--rule); }
 
 .app-edge { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--rule); background: var(--surface); }
 
@@ -2642,9 +2645,7 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 
   .chat-head { width: calc(100% - 40px); }
 
-  .dock, .app[data-mode="chat"] .dock { width: calc(100% - 40px); }
-
-  .conversation { max-height: 70vh; }
+  .dock, .app[data-mode="chat"] .dock, .conversation-head { width: calc(100% - 40px); }
 }
 
 @media (max-width: 760px) {

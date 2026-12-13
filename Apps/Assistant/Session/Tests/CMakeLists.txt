@@ -36,6 +36,8 @@ add_executable( AssistantSessionTests
     "GitStatus.cpp"
     "ProjectData.cpp"
     "RecordMaker.cpp"
+    "DataTools.cpp"
+    "AppChanges.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Settings/Implementation/MilaLicense.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Implementation/ConversationSummary.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Implementation/Creations.cpp"
@@ -63,6 +65,8 @@ add_executable( AssistantSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/ProjectData.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/ProjectApp.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/RecordMaker.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/DataTools.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/AppChanges.cpp"
 )
 
 # BASE_DIRS is explicit because a module file set otherwise roots itself at this directory, and the modules being tested
@@ -115,6 +119,8 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.ProjectData.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.ProjectApp.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.RecordMaker.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.DataTools.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.AppChanges.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_FOLDER_WATCHER}"
 )
 

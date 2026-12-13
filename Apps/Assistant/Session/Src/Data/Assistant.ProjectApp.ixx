@@ -22,4 +22,10 @@ namespace Mila::Assistant
      * drawn without the kit. An `app.html` too large or not readable is no app.
      */
     export nlohmann::json readProjectApp( const std::filesystem::path& root );
+
+    /**
+     * @brief The name of the app in @p root's `App/`, as readProjectApp would give it, or null when the project has
+     *        none: what the Workspace lists for each project's app, its document not read.
+     */
+    export nlohmann::json projectAppName( const std::filesystem::path& root );
 }

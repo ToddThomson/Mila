@@ -221,7 +221,7 @@ it cost, since prefill per turn is what `Direction.md` 6.1 measures.
 ## 8. The plan moves to the library
 
 `Assistant.TaskPlan` becomes `TaskPlan` in `Mila::Agents`, with its two tools provided as the file and web tools are:
-`propose_plan`, asked, and `update_step`, allowed. A program chooses whether to offer them. The plan belongs to the task:
+`make_plan`, asked, and `update_step`, allowed. A program chooses whether to offer them. The plan belongs to the task:
 it is kept through compaction and written in `task.json`.
 
 Its contract stays as Mila Assistant has it, with one addition: `finish_task` with steps still pending goes back to the

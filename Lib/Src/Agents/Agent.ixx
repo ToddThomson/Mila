@@ -450,8 +450,9 @@ namespace Mila::Agents
         /**
          * @brief Answer a call the model wrote that does not parse, so the next round can make it again
          *        (`ToolCalling.md` 4). Nothing runs, and no ToolCalled is reported: the span was reported as written.
+         *        The result says why the span could not be read where the template's grammar can tell.
          */
-        void answerUnreadable();
+        void answerUnreadable( std::string_view span );
 
         /// Cut a result to the most tokens its tool may give the model, and tell the model so.
         void cutToResultTokens( ToolOutcome& outcome ) const;

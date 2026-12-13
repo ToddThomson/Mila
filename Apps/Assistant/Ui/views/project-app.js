@@ -26,7 +26,8 @@ function themeContext()
     return { theme: darkQuery.matches ? 'dark' : 'light', styles: { variables: themeValues( pageVariable ) } };
 }
 
-export function createProjectAppView( root, actions )
+/** @p appCalls relays an app's data tool calls to the session (app-calls.js). */
+export function createProjectAppView( root, actions, appCalls )
 {
     const edge = element( 'div', 'app-edge' );
     const holder = element( 'div', 'app-holder' );
@@ -163,7 +164,11 @@ export function createProjectAppView( root, actions )
                 started.host.show( { page: last.structured.page, params: last.structured.params ?? {} } );
         };
 
-        started.host = createAppHost( { html, post, record: ( entry ) => record( project.name, entry ), context, version, onModelContext, onRunning } );
+        // The project's data tools, answered by the session for this project alone (AssistantProjectApps.md 4.4).
+        const onToolCall = ( tool, args ) => appCalls.call( project.id, tool, args );
+
+        started.host = createAppHost( { html, post, record: ( entry ) => record( project.name, entry ), context, version, onModelContext,
+            onRunning, onToolCall } );
 
         // The proxy is held as MCP Apps holds it, with scripts and its own origin; the app inside it has scripts only.
         frame.setAttribute( 'sandbox', 'allow-scripts allow-same-origin' );

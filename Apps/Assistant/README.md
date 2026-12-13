@@ -69,7 +69,9 @@ npm start
 ```
 
 `npm start` runs the staged session. `npm start -- --scenario=6` runs the mock's scenario 6 instead, and
-`MILA_SESSION=<path>` starts that program as the session. The window serves the page at `mila://app/`, starts
+`MILA_SESSION=<path>` starts that program as the session. `npm start -- --workspace <dir>` runs on a test workspace:
+the session's chats and settings, the projects it makes and the window's own data all go under `<dir>`, and the window
+starts beside an installed Mila. The window serves the page at `mila://app/`, starts
 the session as a child process speaking JSON lines on stdio, and relays messages between them; a link the page
 asks to open goes to the system browser.
 

@@ -6,16 +6,17 @@ import { spawn } from 'node:child_process';
 import readline from 'node:readline';
 
 /**
- * The session program, or the mock session when a scenario is asked for, run by this Electron's
- * own Node so nothing else needs installing.
+ * The session program with the arguments the configuration gives it, or the mock session when a scenario is asked
+ * for, run by this Electron's own Node so nothing else needs installing.
  */
-function commandFor( configuration )
+export function commandFor( configuration )
 {
     if ( configuration.sessionPath !== null )
     {
         const realEnvironment = { ...process.env };
+        const given = Array.isArray( configuration.sessionArguments ) ? configuration.sessionArguments : [];
 
-        return { file: configuration.sessionPath, arguments: [], environment: realEnvironment };
+        return { file: configuration.sessionPath, arguments: [ ...given ], environment: realEnvironment };
     }
 
     const mockArguments = [ configuration.mockScript, '--scenario', configuration.scenario ];

@@ -165,8 +165,13 @@ namespace Mila::Tests::Apps::Assistant
     TEST_F( ProjectDataTest, AProjectsAppIsItsAppFolderNamedByAppJsonOrItsFolder )
     {
         EXPECT_TRUE( readProjectApp( root_ ).is_null() );
+        EXPECT_TRUE( projectAppName( root_ ).is_null() );
+        write( "App/app.json", R"({"name":"Running","kit":1})" );
+        EXPECT_TRUE( projectAppName( root_ ).is_null() ) << "an app.json with no document is no app";
+        std::filesystem::remove( root_ / "App" / "app.json" );
 
         write( "App/app.html", "<p>hi</p>" );
+        EXPECT_EQ( projectAppName( root_ ), root_.filename().string() );
 
         const nlohmann::json unnamed = readProjectApp( root_ );
 
@@ -176,6 +181,7 @@ namespace Mila::Tests::Apps::Assistant
 
         write( "App/app.json", R"({"name":"Running","kit":1})" );
         EXPECT_EQ( readProjectApp( root_ )[ "name" ], "Running" );
+        EXPECT_EQ( projectAppName( root_ ), "Running" );
         EXPECT_EQ( readProjectApp( root_ )[ "kit" ], 1 );
 
         write( "App/app.json", R"({"name":42,"kit":"one"})" );

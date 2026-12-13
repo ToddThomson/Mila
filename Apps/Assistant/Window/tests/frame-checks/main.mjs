@@ -13,7 +13,8 @@ import { registerPageSchemes, servePage, serveApps } from '../../src/page-protoc
 import { frameMayLoad, refuseNetwork, webRtcPolicy } from '../../src/app-frame.js';
 import { readFile } from 'node:fs/promises';
 import { composeApp, loadKit } from '../../../Ui/app-kit/compose.js';
-import { runningApp } from '../../../Ui/mock/apps/running.js';
+import { runningApp, runningRecords, runningTools } from '../../../Ui/mock/apps/running.js';
+import { answerDataTool } from '../../../Ui/mock/data-tools.js';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) );
 const pageRoot = path.join( here, 'page' );
@@ -166,6 +167,7 @@ function onFinished( contents, page )
     check( 'a kit form gives its values to the app, and sends nothing', JSON.stringify( kit.parts.form ) === '{"n":7}', JSON.stringify( kit.parts.form ) );
     check( 'the Running app draws with the kit, with no problem reported', kit.running.initialized && kit.running.problems.length === 0,
         kit.running.initialized ? kit.running.problems.join( '; ' ) : 'never said it was initialized' );
+    check( 'the Running app reads its runs through a data tool, in the frame', ( kit.running.calls ?? 0 ) >= 1, kit.running.calls ?? 0 );
 
     check( 'each project\'s proxy has an origin of its own', new Set( proxies.map( ( frame ) => frame.origin ) ).size === 4,
         proxies.map( ( frame ) => frame.origin ).join( ', ' ) );
@@ -212,9 +214,16 @@ app.whenReady().then( async () =>
     ipcMain.once( 'frame-checks.finished', ( event, page ) => setTimeout( () => onFinished( contents, page ), 500 ) );
     await contents.loadURL( 'mila://app/index.html' );
     const kit = await loadKit( ( relative ) => readFile( path.join( realPageRoot, relative ), 'utf8' ) );
-    const kitApps = { parts: composeApp( partsApp, kit ), running: composeApp( runningApp( Date.now() ), kit ) };
+    const kitApps = { parts: composeApp( partsApp, kit ), running: composeApp( runningApp(), kit ) };
 
-    contents.send( 'frame-checks.start', { ...ports, kitApps } );
+    // The Running app's data tools, answered by the page as the session would: its activities, and each run's route.
+    const records = runningRecords( Date.now() );
+    const kitTools = {
+        list_records: answerDataTool( { name: 'Running', records }, 'list_records', { kind: 'activity', limit: 1000 }, runningTools ).result,
+        read_record: Object.fromEntries( records.map( ( record ) => [ record.id, { id: record.id, content: record.content } ] ) )
+    };
+
+    contents.send( 'frame-checks.start', { ...ports, kitApps, kitTools } );
 
     setTimeout( async () =>
     {

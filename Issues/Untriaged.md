@@ -10,17 +10,35 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## A project-app reply's first round wrote a tool call that could not be read, beside naming the chat
+
+`Apps/Assistant/Session` (`unreadableCall`), `Lib/Src/Dnn/Models/Gemma` (`describeUnreadableToolCall`) @ 0.21.0-dev+192
+
+Found 2026-12-13 in Todd's successful household spending run (conversation-20261213164820-4615e7): round 1 ended with one call made (`name_chat`) and one unreadable; the reply went on to keep an app. What the unreadable call was, and what the person saw of it, has not been looked at.
+
+## Gemma 4 26B-A4B writes the same two JavaScript mistakes in most project apps, and the check's refusal names neither fix
+
+`Apps/Assistant/Ui/app-checks.js` (the problems told back), `Apps/Assistant/Prompts/general.json` @ 0.21.0-dev+192
+
+Found 2026-12-12 on Claude's first-run drives: `.map( [ a, b ] => ... )`, a destructured parameter without its parentheses, in runs 5, 7 and 9 (the parser's "Malformed arrow function parameter list"), and in run 9 a `context.format.currency` the kit does not have. Run 9 spent its three versions on them and made no app; runs 6 to 8 made one. A refusal for a known parser message could carry the fix in words.
+
+## What a chat, a session and an "active" chat are, and when a chat is active, is not settled
+
+`Specifications/Apps/AssistantInterface.md` 4.7, `Apps/Assistant/Ui` (the `active-chat` mark) @ 0.21.0-dev+191
+
+Todd, 2026-12-12, removing the green mark for now: "We need to discuss chats and chat sessions and when active state is applied". In the first project-app runs a stopped chat, a chat whose reply had ended and the one in use all read alike in a project's Sessions, each "New session", one with the dot.
+
+## A change to Mila Assistant's prompts alone never reaches the session built beside them
+
+`Apps/Assistant/Session/CMakeLists.txt` (the `POST_BUILD` copy of `Apps/Assistant/Prompts`) @ 0.21.0-dev+191
+
+Found 2026-12-12 in the first project-app run: `general.json` edited after the last link of `mila-session`, and a build of the target did nothing, so `out/build/<preset>/Prompts/general.json` stayed the older text the session reads (hashes differed; copied by hand). The copy runs only when the program relinks, so an edit to prompts alone is invisible to a developer's session, and a run "with the new prompts" measures the old ones.
+
 ## On the Mac, Electron's helper says it was not allowed to open its own Resources folder to its sandbox
 
 `Apps/Assistant/Window` on macOS (Electron 44.9.3, unpackaged; seen packaged in Mila Desktop at 0.21.0-dev+138) @ 0.21.0-dev+190
 
 Found 2026-12-12 running `npm run test:frame` and scenario 23 on the Mac over ssh: each start prints `sandbox_extension_issue_file failed for .../Electron Helper.app/Contents/Resources: 1 (Operation not permitted)`. The 42 frame checks pass regardless. Not known: whether the helpers' renderer sandbox is weakened by it, or whether a signed, packaged Mila Assistant prints it; it bears on 4.5 of `Specifications/Apps/AssistantProjectApps.md`, where the operating system's sandbox around a frame is not yet measured on any platform.
-
-## A session started on a workspace of its own still makes its projects' folders in the person's own Documents\Mila
-
-`Apps/Assistant/Session/Src/Store/Assistant.ProjectsFolder.ixx` (`proposedProjectsFolder`), `SessionProcess::makeProject` @ 0.21.0-dev+187
-
-Found 2026-12-10 driving the built `mila-session --workspace D:\Claude\workspace-tools\run\ws`: its records went to that folder, and the three projects it made (`project.new` twice, `make_project` once) were made as empty folders in `C:\Users\ToddT\Documents\Mila`, beside the person's own projects; removed by hand the same day. `--workspace` moves the records and not the projects' folder, so any test or second workspace writes into the person's. Likely: the projects' folder is taken from the workspace the session was given, Documents\Mila being the default workspace's.
 
 ## A project's page says the work is done and waiting on the person, while its plan says it stopped part-way
 

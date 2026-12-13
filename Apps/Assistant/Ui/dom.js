@@ -102,15 +102,17 @@ export const icons = {
     stepPending: svg( '<circle cx="12" cy="12" r="7" stroke-dasharray="2.75 2.75"/>' ),
     stepCurrent: svg( '<circle cx="12" cy="12" r="7" stroke-width="3.25"/>' ),
     stepDone: svg( '<circle cx="12" cy="12" r="7" fill="currentColor"/>' ),
-    stepSkipped: svg( '<circle cx="12" cy="12" r="7"/><line x1="7.05" y1="16.95" x2="16.95" y2="7.05"/>' )
+    stepSkipped: svg( '<circle cx="12" cy="12" r="7"/><line x1="7.05" y1="16.95" x2="16.95" y2="7.05"/>' ),
+    stepFailed: svg( '<circle cx="12" cy="12" r="7" stroke-width="2.5"/><path d="M9.5 9.5l5 5M14.5 9.5l-5 5"/>' )
 };
 
-const stepIcons = { pending: 'stepPending', in_progress: 'stepCurrent', done: 'stepDone', skipped: 'stepSkipped' };
+const stepIcons = { pending: 'stepPending', in_progress: 'stepCurrent', done: 'stepDone', skipped: 'stepSkipped', failed: 'stepFailed' };
 
 /**
  * A plan step's mark, one wherever a step is drawn (Todd, 2026-12-08): dashed not begun, a bold ring in progress,
- * filled once done and struck through when skipped, so the marks read in order; Mila's spinner takes the bold ring's
- * place while it works in the step.
+ * filled once done, struck through when skipped, and crossed in the error colour when it failed (Todd, 2026-12-12: "Do
+ * we not have a failure ring visual?"), so the marks read in order; Mila's spinner takes the bold ring's place while it
+ * works in the step.
  */
 export function stepMark( status, working )
 {

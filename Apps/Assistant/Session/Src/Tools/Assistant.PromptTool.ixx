@@ -30,6 +30,47 @@ namespace Mila::Assistant
     };
 
     /**
+     * @brief The tool a call the model wrote but the template could not read is a try at: the offered tool whose name,
+     *        as a whole word, comes first in the call's text; empty when it names none.
+     *
+     * Read from the names alone, never the template's grammar, which is the library's: a call's text names its tool
+     * before its arguments in every family's template.
+     */
+    export inline std::string toolNamedIn( std::span<const PromptTool> tools, std::string_view text )
+    {
+        const auto isNamePart = []( char character )
+            {
+                return std::isalnum( static_cast<unsigned char>( character ) ) != 0 || character == '_' || character == '-';
+            };
+
+        std::string named;
+        std::size_t earliest = std::string_view::npos;
+
+        for ( const PromptTool& tool : tools )
+        {
+            if ( tool.name.empty() )
+                continue;
+
+            for ( std::size_t at = text.find( tool.name ); at != std::string_view::npos && at < earliest;
+                at = text.find( tool.name, at + 1 ) )
+            {
+                const std::size_t end = at + tool.name.size();
+                const bool whole = ( at == 0 || !isNamePart( text[ at - 1 ] ) ) && ( end == text.size() || !isNamePart( text[ end ] ) );
+
+                if ( whole )
+                {
+                    earliest = at;
+                    named = tool.name;
+
+                    break;
+                }
+            }
+        }
+
+        return named;
+    }
+
+    /**
      * @brief The line the page shows for a call: the tool's summary with the call's arguments in it.
      *
      * "Calling <name>" for a tool with no summary; the summary as written when the arguments are not JSON.

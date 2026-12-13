@@ -56,6 +56,20 @@ function joined( folder, name )
     return folder.length === 0 ? name : folder + '/' + name;
 }
 
+/** The folders at a project's top that only Mila writes, which the person reaches through what they hold, not as files. */
+const milaFolders = new Set( [ 'App', 'Data' ] );
+
+/**
+ * A folder's entries as the explorer lists them: the project's `App` and `Data` left out. The app is used, not browsed,
+ * and `Data` holds Mila's records of the person's files, the files themselves listed beside it (Todd, 2026-12-12: "An
+ * end user does not care about the project App directory with the app source"; "This is likely true about the Data
+ * directory too"). Both stay on disk, with the project.
+ */
+export function listedEntries( path, entries )
+{
+    return path === '' ? entries.filter( ( entry ) => !( entry.kind === 'folder' && milaFolders.has( entry.name ) ) ) : entries;
+}
+
 
 export function createExplorerView( root, storage, actions )
 {
@@ -1128,7 +1142,7 @@ export function createExplorerView( root, storage, actions )
         if ( listing.entries.length === 0 && depth > 0 )
             out.push( noteRow( 'Empty', depth, path, 'quiet' ) );
 
-        for ( const entry of listing.entries )
+        for ( const entry of listedEntries( path, listing.entries ) )
         {
             const child = joined( path, entry.name );
 

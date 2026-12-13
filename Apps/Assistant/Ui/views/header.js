@@ -8,7 +8,7 @@ import { contextShare, contextDetails, thinkingFact, namedTitle } from '../forma
 import { siteViews } from './dock-layout.js';
 import { madeTitle } from './made.js';
 
-const viewWords = { conversation: 'the conversation', explorer: 'the project', properties: 'its properties' };
+const viewWords = { explorer: 'the project', properties: 'its properties' };
 
 /** What a site's button shows: *Show the sidebar*, *Show the project*, or both. */
 function siteLabel( layout, site )

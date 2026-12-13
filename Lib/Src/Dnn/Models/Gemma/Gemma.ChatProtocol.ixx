@@ -71,6 +71,18 @@ namespace Mila::Dnn::Gemma
             }
         }
 
+        inline std::string describeUnreadableCall( std::string_view span )
+        {
+            try
+            {
+                return describeUnreadableToolCall( span );
+            }
+            catch ( const std::exception& )
+            {
+                return {};
+            }
+        }
+
         /**
          * A channel opens with its label line ("thought\n"); a result the model writes is the engine's; and
          * control tokens, the registered ones no list holds included, are never answer text.
@@ -93,6 +105,7 @@ namespace Mila::Dnn::Gemma
                 std::string( kStringDelimiter ), "<end_of_turn>", "<start_of_turn>" };
             grammar.hides_pipe_tokens = true;
             grammar.read_tool_call = &readToolCall;
+            grammar.describe_unreadable_call = &describeUnreadableCall;
 
             return grammar;
         }

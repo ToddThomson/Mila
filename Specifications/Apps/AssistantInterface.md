@@ -203,8 +203,9 @@ Seven rules follow, and every section below is held to them:
 - **The store** is one JSON file per conversation in `%LOCALAPPDATA%\Mila\Assistant\Conversations` on Windows
   (`Assistant.ConversationStore.ixx`): its messages, each tool call with its arguments, decision and result, the history
   the model read, and its folder and plan; one stored before phase 3 also carries an activity, which is not read.
-- **A chat has a plan when Mila proposes one** (`Assistant.TaskPlan.ixx`): `propose_plan`, approved by the person, and
-  `update_step`, allowed by rule. *Decided 2026-12-01 (Todd's walk: "Do chats have a plan? I guess they can but it
+- **A chat has a plan when Mila makes one** (`Assistant.TaskPlan.ixx`): `make_plan` (named `propose_plan` until
+  2026-12-13, Todd: "The model is building/making/creating a plan"; a chat stored with the old name keeps its plan) and
+  `update_step`, both allowed by rule. *Decided 2026-12-01 (Todd's walk: "Do chats have a plan? I guess they can but it
   should be asked"):* a session in a project proposes one for work of several steps; a chat in no project first asks
   whether the person would like one, unless they asked or Mila made a project for the work in that reply; a discussion
   has none; and a step that needs the person's answer ends the reply and is marked done only once they have answered.
@@ -491,9 +492,11 @@ frogs session waited on a plan's card showed the frogs session under Greetings' 
 the session's queue behind the reply, which waited on the card; "There should be an "active chat" (green marked)"; "an
 "Inactive" "Done" or "Completed" chat should be viewable/switched to at any time"):
 
-- **The active chat** is the one Mila works in, the conversation the session holds. It carries a green mark wherever
-  a chat or session is listed: the Navigator, the Project Explorer, the Workspace and *Chats*; its tooltip says
-  *Active*. The green is the mark's teal-green, `--accent-2` (Todd, 2026-12-08: "you say teal, I say green ... The
+- **The active chat** is the one Mila works in, the conversation the session holds. *Its green mark went 2026-12-12*
+  (Todd, seeing it as "a cryptic cyan bullet" in the first project-app run: "remove it for now. We need to discuss chats
+  and chat sessions and when active state is applied"); until that discussion its tooltip alone says *Active*. As
+  built before then, it carried a green mark wherever a chat or session is listed: the Navigator, the Project Explorer,
+  the Workspace and *Chats*. The green is the mark's teal-green, `--accent-2` (Todd, 2026-12-08: "you say teal, I say green ... The
   Mila Assistant UI 2 color theme should be based on the mark colors"): the window's colours are the mark's blue and
   teal-green, with amber for what waits on the person and red for errors; a green of its own, used until then, is
   gone.
@@ -621,10 +624,11 @@ the head of a chat with a folder; since 2026-11-25 Settings' *About* opens it in
 
 ### 5.1 The bar and the conversation
 
-*Revised 2026-12-10* (`AssistantWorkspaceNodes.md` 5.3): the conversation no longer rises over the pane. With an
-exchange to show it is a view in a dock site beside the place, holding the window's one input; with none there is no
-panel and the input is at the foot of the place. A request (Mila only moving the person or changing the workspace)
-leaves no chat. Where this section and that one disagree, that one decides.
+*Revised 2026-12-10, and again 2026-12-12* (`AssistantWorkspaceNodes.md` 5.3): the conversation no longer rises over
+the pane, and is never in a side panel. With an exchange to show it is the main area's view in the place's stead, its
+input beneath it, and below a project's app when one shows; with none the input is at the foot of the place. A request
+(Mila only moving the person or changing the workspace) leaves no chat. Where this section and that one disagree, that
+one decides.
 
 **The Mila bar** sits at the foot of every screen, centred in the pane: Mila's mark and one line saying what can be
 asked here (*Ask Mila: open a project, see what changed, or start something new*; in a project *Ask Mila about
@@ -774,7 +778,7 @@ what it needs is asked for when it first needs it. This replaces the activities 
 decided a conversation's tools, their grant, its system prompt and its limits when it began.
 
 **Every chat is offered every tool the app has**: the file tools (`list_folder`, `read_file`, `find_files`,
-`search_text`, `write_file`, `edit_file`), web reading, web search when the person has given a search key, the plan (`propose_plan`, `update_step`),
+`search_text`, `write_file`, `edit_file`), web reading, web search when the person has given a search key, the plan (`make_plan`, `update_step`),
 running a command when that setting is on, and the app's own tools of sections 5.2 and 6. A tool whose work cannot be
 done here is left out rather than offered and refused: search without a key, commands with the setting off or no
 container (`../ContainedPrograms.md` 5).
@@ -1002,7 +1006,7 @@ Tools of the app's own, offered in every chat:
 A plan can be worked through again; a run cannot. Each run is a record, and a model's runs differ, since it samples. So
 the two are kept apart, and *Run again* makes a new run of the same plan beside the old ones, never a replay.
 
-**Today** a plan belongs to its chat: the goal is the person's request, `propose_plan` gives the steps, `update_step` marks
+**Today** a plan belongs to its chat: the goal is the person's request, `make_plan` gives the steps, `update_step` marks
 them, and the chat is the run. Each `update_step` divides the calls between steps, so a run's record is read from the
 stored chat with nothing new asked of the model. **One call a step** (Todd, 2026-11-28, walk 10): an approved plan
 starts at step 1, a step marked done or skipped starts the next one pending, and a step marked closes every earlier step
@@ -1015,7 +1019,7 @@ rather than what it checked. In a project chat, the result that finishes the pla
 steps already approved: the person's press is the approval `propose_plan` would have asked for.
 
 **A plan is agreed in words** (Todd, 2026-12-07: "Why is this a card at all? We just decided that a chat is
-conversational. Why does a plan even a grant?"). `propose_plan` runs unasked: it shows the steps in the conversation,
+conversational. Why does a plan even a grant?"). `make_plan` (then `propose_plan`) runs unasked: it shows the steps in the conversation,
 each pending, and its result has Mila ask in a sentence whether to start and end its reply. The person's yes, in any
 words, has Mila start step 1 with `update_step`; their changes have it propose again. A plan reaches nothing, and each
 file it changes and command it runs is asked through the gate as before, so its card guarded nothing; its *Allow in

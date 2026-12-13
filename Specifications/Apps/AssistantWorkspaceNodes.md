@@ -171,7 +171,7 @@ example: Hey Mila, create a "Health" project and move the "Running" project into
   `move_this_chat` out and this chat went into Health, so the parameter became required; not yet run again, since the
   run made its projects' folders in the person's own `Documents\Mila` (filed in `Issues/Untriaged.md`).
 
-### 5.3 A request and a chat, and one conversation beside the place
+### 5.3 A request and a chat, and one conversation in the main area
 
 *Built 2026-12-10, first iteration, from Todd's review in the window* ("There now appears to the user that there are 2
 chats going on"; "Mila can be navigated by an interaction from the Workspace by using the Chat box. It always creates a
@@ -182,12 +182,16 @@ chats going on"; "Mila can be navigated by an interaction from the Workspace by 
   `delete_from_workspace`, or `make_project` with `move_this_chat` false; `name_chat` ignored -- is removed from the store
   when its turn ends (`SessionProcess::turnWasRequest`). What it changed is in Activity. A reply makes it a chat, stored
   whole. Filing or naming this conversation itself, or a project made for its work, keeps it.
-- **One input, written to the conversation shown.** With an exchange to show, the conversation is a view in a dock site
-  (`conversation`, the right site by default), beside the place and never over it, and the input is in it; its head
-  names the conversation (*Mila* until it is a kept, named chat) and where it lives, *Workspace* or its project, with
-  *Open as a whole chat* and *New conversation*. With none, there is no panel (Todd: "No RHS sidebar in this context
-  please claude. It is clutter") and the input is at the foot of the place. A chat opened whole has the pane, with its
-  input beneath it; a narrow window keeps the input at the foot.
+- **One input, written to the conversation shown, and the conversation always in the main area** (*decided*, Todd,
+  2026-12-12: "The conversation always occurs within the main content area. The chat view becomes active"; "No side
+  panels except for properties, etc. Not the chat"). With an exchange to show, the main area shows the conversation in
+  the place's stead: its head, naming the conversation (*Mila* until it is a kept, named chat) and where it lives,
+  *Workspace* or its project, with *New conversation*, which gives the area back to the place (*Open as a whole chat*
+  went the same day: "the diagonal arrow. There is no purpose to it"); then its transcript, and the input beneath. With none, the place has the area and the input is at its foot. A
+  project's app shares the area: the app above and the conversation below, over the input (Todd: "the "App" view and
+  mila input box may have to be in a top and bottom pane in the main content area"). A chat opened whole is the same
+  view with its own head. *Built first 2026-12-10 as a right dock-site view*, which read Todd's "No RHS sidebar in this
+  context please claude. It is clutter" too narrowly, as the empty case alone; replaced the day it was seen again.
 - **Where a message goes** (`barMode`): a kept chat goes on from any place; a request left behind is not continued
   elsewhere, so after *Open the Whales project* the next message on Whales begins a session there; *New conversation*
   begins one where the person is.
@@ -195,7 +199,9 @@ chats going on"; "Mila can be navigated by an interaction from the Workspace by 
   replace what the model holds of it, and the conversation would be read again in full at the next turn; naming in one
   extra round, dropped afterwards, needs an agent change in `Lib/Src` (Todd's to direct). Todd: "An "un-named" chat must
   be named given the first user interaction." Seen in the window by Todd as far as the panel; a request run in the window
-  not yet seen.
+  not yet seen. *Decided 2026-12-12* (Todd, choosing B after the first project-app runs, where Gemma 4 26B-A4B named
+  none of four chats): Mila names an unnamed chat in one extra model round when its first reply ends, which keeps "only
+  Mila or the person names a chat"; the agent change is designed before it is built.
 
 ## 6. What passes between nodes, and search
 

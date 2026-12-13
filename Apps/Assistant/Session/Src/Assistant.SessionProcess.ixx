@@ -16,6 +16,8 @@ import Assistant.ProjectExplorer;
 import Assistant.ProgramRunner;
 import Assistant.GitStatus;
 import Assistant.RecordMaker;
+import Assistant.DataTools;
+import Assistant.AppChanges;
 import Assistant.ProjectStore;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
@@ -127,11 +129,14 @@ namespace Mila::Assistant
          * @param problems What could not be read from the settings file, said once the session starts.
          * @param license The licence the package carries, or why it could not be read. Until the person accepts this
          *                text the session installs, loads and answers nothing (AssistantOnboarding.md 4.1).
+         * @param projects_folder Where new projects are made; unset, the documents folder's `Mila`
+         *                        (proposedProjectsFolder), looked up when a project is made.
          * @param prompt_directory Holds `general.json`, every chat's prompt and tools (AssistantInterface.md 5.5).
          */
         SessionProcess( Settings settings, SettingsFile settings_file, std::vector<std::string> problems,
             std::expected<MilaLicense, std::string> license, Mila::Deployment::AllowedDevices devices,
-            std::filesystem::path workspace_directory, std::filesystem::path prompt_directory, std::ostream& protocol_out );
+            std::filesystem::path workspace_directory, std::optional<std::filesystem::path> projects_folder,
+            std::filesystem::path prompt_directory, std::ostream& protocol_out );
 
         /**
          * @brief Open the model the settings name, then answer requests until @p requests ends.
@@ -320,7 +325,11 @@ namespace Mila::Assistant
 
         void callAnswered( const ToolCall& call, std::string_view result, bool is_error, bool exposes );
 
-        std::string announceCall( std::string_view name, std::string_view arguments );
+        /// Announce a call to the page and store it; @p summary, when given, is its line in place of its tool's summary.
+        std::string announceCall( std::string_view name, std::string_view arguments, std::string_view summary = {} );
+
+        /// A call the model wrote that the template could not read, shown as a failed try of the tool it names.
+        void unreadableCall( std::string_view span );
 
         /// The stored record of a call this turn announced.
         nlohmann::json& storedCall( const std::string& call_id );
@@ -430,6 +439,13 @@ namespace Mila::Assistant
             const std::string& root, Mila::Agents::FolderAccess access = Mila::Agents::FolderAccess::ReadWrite,
             bool with_folder = true );
 
+        /**
+         * @brief The folder new projects are made in: the one the command line named, else the documents folder's `Mila`.
+         *
+         * @throws std::runtime_error when none was named and the platform names no documents folder.
+         */
+        std::filesystem::path newProjectsFolder() const;
+
         // ---- Projects Mila makes and moves (AssistantInterface.md 5.3, 5.4 and 6) -------------
 
         /// make_project's work, once the person agreed in words (on its card, in a chat that has read from outside): the
@@ -497,8 +513,35 @@ namespace Mila::Assistant
          */
         Mila::Agents::ToolResult readProjectNotes();
 
-        /// The calls placed after the first message of a new chat in a project with a current note: read_project_notes.
+        /**
+         * @brief A data tool's work for the model, over the records of this chat's project (AssistantProjectApps.md 5):
+         *        the records as data, from outside as a file's contents are; a call that cannot be answered says why in
+         *        Mila's words.
+         */
+        Mila::Agents::ToolResult answerDataTool( std::string_view tool, const std::string& arguments ) const;
+
+        /// read_app's work: the app in this chat's project's `App/`, and the kit it is written with the first time this
+        /// conversation reads it, as data.
+        Mila::Agents::ToolResult readApp();
+
+        /**
+         * @brief write_app's work: a new version of this chat's project's app, checked by the window and kept only when
+         *        it loaded, then shown and put in the project's journal as `app.changed`, resting on this chat.
+         *
+         * @throws std::exception with words for the model when nothing was changed -- a wrong use, a version the check
+         *         refused, no kit from the window -- so the call fails as the model reads it.
+         */
+        Mila::Agents::ToolResult changeApp( const std::string& arguments, std::stop_token stop );
+
+        /// The calls placed after the first message of a new chat in a project: its notes when it has current ones, its
+        /// records when it has any, and its app with the kit when the chat may change the app.
         std::vector<ToolCall> placedCalls() const;
+
+        /// Whether this chat's project has any records.
+        bool hasRecords() const;
+
+        /// Whether the turn's last call of the model's own work, past the plan's, failed.
+        bool lastWorkFailed() const;
 
         /// `note.decide`: the person accepts or declines the note waiting on a project.
         void decideNote( const nlohmann::json& request );
@@ -969,6 +1012,10 @@ namespace Mila::Assistant
 
         // The Workspace's journal: its events that belong to no project (AssistantWorkspaceNodes.md 2).
         Journal activity_;
+
+        // Where new projects are made when the command line names it (a test workspace); unset, newProjectsFolder asks
+        // the platform each time.
+        std::optional<std::filesystem::path> projects_folder_;
         std::filesystem::path prompts_;
         std::ostream& out_;
         SearchKeyStore search_key_store_;
@@ -1125,8 +1172,11 @@ namespace Mila::Assistant
         std::optional<RoundRecord> round_record_;
         std::string announced_call_id_;
 
-        // Set while the turn's placed call has yet to run, so its stored record says the app made it.
-        bool placing_notes_{ false };
+        // The conversation the kit's description was last given in, so read_app gives it once a conversation.
+        std::string kit_given_in_;
+
+        // How many of the project's records a new chat is given at its start; the rest are listed when asked for.
+        static constexpr int kRecordsPlaced = 20;
 
         // Set by a call that changed what the chat is offered, applied once its result is in (offerToolsWhenSafe).
         bool tools_changed_in_call_{ false };
@@ -1174,6 +1224,16 @@ namespace Mila::Assistant
         // A project's app from its App/, and its records kept up to date with its files, on a thread of its own
         // (AssistantProjectApps.md 4.2, 5).
         RecordMaker record_maker_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
+
+        // The project's data tools: an app's calls answered on the reading thread, the model's on the reply's (5).
+        DataTools data_tools_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
+
+        // How many versions of the project's app were refused in this reply, and how many may be before it stops (4.6).
+        static constexpr int kMostAppVersionsRefused = 3;
+        int app_versions_refused_{ 0 };
+
+        // A project's app read and changed by Mila, each new version checked by the window first (4.6).
+        AppChanges app_changes_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
 
         // Last, so it is joined before anything it uses is destroyed.
         std::jthread onboarding_worker_;

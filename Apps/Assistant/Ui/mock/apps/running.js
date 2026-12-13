@@ -1,6 +1,7 @@
-// A project's app written by hand (AssistantProjectApps.md 12, steps 1 and 2; pages, 4.7): what Mila would write for a
-// Running project with the kit -- an Overview, the Runs, Training, and each run's own page -- over five weeks of the
-// mock's runs and their routes, held in the app itself until the project's data tools exist (step 3).
+// A project's app written by hand (AssistantProjectApps.md 12, steps 1 to 3; pages, 4.7): what Mila would write for a
+// Running project with the kit -- an Overview, the Runs, Training, and each run's own page -- reading the project's
+// activity records through its data tools, as the gpx reader makes them. The mock's records are five weeks of runs and
+// their routes.
 
 const dayMilliseconds = 24 * 60 * 60 * 1000;
 
@@ -56,11 +57,57 @@ export function seedRoute( kilometres )
     return points;
 }
 
-const script = String.raw`
-kit.start( { name: 'Running', version: '3' }, ( root ) =>
+/**
+ * The mock's activity records for the seeded runs, as the session's data tools list them and as the gpx reader writes
+ * them: a summary of each run, and its points as content.
+ */
+export function runningRecords( now )
 {
-    const data = JSON.parse( document.getElementById( 'data' ).textContent );
-    const runs = data.runs;
+    return seedRuns( now ).map( ( run, index ) =>
+    {
+        const start = Date.parse( run.date );
+        const day = run.date.slice( 0, 10 );
+        const points = seedRoute( run.kilometres );
+        const step = run.minutes * 60000 / ( points.length - 1 );
+
+        return {
+            id: ( index + 1 ).toString( 16 ).padStart( 32, '0' ),
+            original: 'Runs/' + day + '.gpx',
+            kind: 'activity',
+            title: run.kilometres >= 14 ? 'Long run' : 'Morning run',
+            when: { start: run.date, end: new Date( start + run.minutes * 60000 ).toISOString() },
+            summary: { type: 'running', kilometres: run.kilometres, minutes: run.minutes, climb_metres: 0, heart_average: run.heart,
+                heart_most: run.heart + 12, points: points.length, tracks: 1, creator: 'Mock watch' },
+            from_outside: false,
+            content: {
+                fields: [ 'latitude', 'longitude', 'metres_up', 'time_ms', 'heart', 'cadence' ],
+                tracks: [ { name: 'Run', type: 'running', points: points.map( ( [ lat, lon ], at ) => [ lat, lon, null, Math.round( start + at * step ), run.heart, null ] ) } ]
+            }
+        };
+    } );
+}
+
+/** What the app's app.json names: the data tools it reads with. */
+export const runningTools = [ 'list_records', 'read_record' ];
+
+const script = String.raw`
+kit.start( { name: 'Running', version: '4' }, async ( root ) =>
+{
+    // Its runs are the project's activity records, oldest first; a run's route is read when its page opens.
+    const listed = await kit.call( 'list_records', { kind: 'activity', limit: 1000 } );
+    const runs = listed.records
+        .filter( ( record ) => record.when !== null && record.summary.kilometres > 0 && record.summary.minutes > 0 )
+        .map( ( record ) => ( { id: record.id, date: record.when.start, kilometres: record.summary.kilometres, minutes: record.summary.minutes,
+            heart: record.summary.heart_average } ) )
+        .reverse();
+
+    if ( runs.length === 0 )
+    {
+        root.append( kit.note( 'There are no runs in this project yet. Put your watch\'s activity files in its folder.' ) );
+
+        return;
+    }
+
     const day = 24 * 60 * 60 * 1000;
     const weekStart = ( date ) =>
     {
@@ -146,9 +193,9 @@ kit.start( { name: 'Running', version: '3' }, ( root ) =>
 
                 return run === null ? 'Running is showing a run that is no longer there.'
                     : 'Running is showing the run of ' + when( run ) + ': ' + run.kilometres.toFixed( 1 ) + ' km in ' + kit.format.duration( run.minutes )
-                        + ', ' + kit.format.clock( pace( run ) ) + ' /km, heart rate ' + run.heart + ' bpm.';
+                        + ', ' + kit.format.clock( pace( run ) ) + ' /km' + ( run.heart === null ? '.' : ', heart rate ' + run.heart + ' bpm.' );
             },
-            draw: ( page, params ) =>
+            draw: async ( page, params ) =>
             {
                 const run = runOn( params.date );
 
@@ -159,28 +206,30 @@ kit.start( { name: 'Running', version: '3' }, ( root ) =>
                     return;
                 }
 
-                page.append(
-                    kit.section( 'Run of ' + when( run ), kit.figures( [
-                        { label: 'Distance', value: run.kilometres, unit: 'km', digits: 1 },
-                        { label: 'Time', value: kit.format.duration( run.minutes ) },
-                        { label: 'Pace', value: kit.format.clock( pace( run ) ), unit: '/km' },
-                        { label: 'Heart rate', value: run.heart, unit: 'bpm' }
-                    ] ) ),
-                    kit.section( 'Route', kit.route( { points: data.routes[ run.date ] } ) ) );
+                const read = await kit.call( 'read_record', { id: run.id } );
+                const points = ( read.content?.tracks ?? [] ).flatMap( ( track ) => track.points.map( ( point ) => [ point[ 0 ], point[ 1 ] ] ) );
+                const figures = [
+                    { label: 'Distance', value: run.kilometres, unit: 'km', digits: 1 },
+                    { label: 'Time', value: kit.format.duration( run.minutes ) },
+                    { label: 'Pace', value: kit.format.clock( pace( run ) ), unit: '/km' }
+                ];
+
+                if ( run.heart !== null )
+                    figures.push( { label: 'Heart rate', value: run.heart, unit: 'bpm' } );
+
+                page.append( kit.section( 'Run of ' + when( run ), kit.figures( figures ) ) );
+
+                if ( points.length > 1 )
+                    page.append( kit.section( 'Route', kit.route( { points } ) ) );
             }
         }
     ] );
 } );
 `;
 
-/** The app's document, its runs and each run's route written into it. */
-export function runningApp( now )
+/** The app's document: the kit's parts over what the data tools give it, with no data of its own. */
+export function runningApp()
 {
-    const runs = seedRuns( now );
-    const routes = Object.fromEntries( runs.map( ( run ) => [ run.date, seedRoute( run.kilometres ) ] ) );
-    const data = JSON.stringify( { runs, routes } ).replace( /</g, '\\u003c' );
-
     return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Running</title></head><body>'
-        + '<script type="application/json" id="data">' + data + '</script>'
         + '<script>' + script + '</script></body></html>';
 }

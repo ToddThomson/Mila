@@ -8,7 +8,8 @@ project. Running, with a watch's activity files, is the worked example; nothing 
 on Windows and the Mac, its checks passing on both, and seen by Todd on Windows; on Linux the page's and the window's
 tests pass and the frame's checks are not yet run. Step 2 (the kit, 4.3) is built on Windows with its checks passing,
 and seen by Todd there, and pages with Mila in the loop (4.7) are built on it; step 3a (records from the project's
-files, read in frames, section 5) is built on Windows; 3b, step 4 and a first run are next (12.2). Todd set the
+files, read in frames, section 5), 3b (the data tools, for the app and the model) and step 4 (`read_app` and
+`write_app`, each version checked in a hidden frame) are built on Windows; a first run is next (12.2). Todd set the
 direction the same day, and section 2 is what he decided; everything else is *proposed* in `../Direction/MilaVision.md`'s sense unless it
 quotes Todd, and is expected to move as it is built and used (MilaVision 1.2, *How we get there*). Section 12 is the
 implementation plan, built on Windows first; section 13 lists the questions for Todd.
@@ -95,8 +96,9 @@ about it. This is MilaVision 1.2's "the knowledge underneath is a service, not a
   by messages, in the protocol of MCP Apps (section 8), so the same app could be shown by another host and a connector's
   own view could be shown in Mila's.
 - **A project's app is its own view of the project,** in the main pane, as an app on a tablet fills its screen: the
-  person opens the project and works in its app, with the conversation in its dock site beside it
-  (`AssistantWorkspaceNodes.md` 5.3). Whether it opens first or sits beside the summary is question B.
+  person opens the project and works in its app, with the conversation below it in the main area, never in a side
+  panel (`AssistantWorkspaceNodes.md` 5.3, Todd, 2026-12-12). Whether it opens first or sits beside the summary is
+  question B.
 - **Mila's frame around it always names it** as the project's app, so nothing the app draws can pass for the window's own
   controls or a question from Mila. The app never fills the window without that edge.
 - **One app per project** to begin with. A project that wants two views has one app with two pages; whether a project
@@ -191,8 +193,9 @@ Everything the app gets, it asks the window for, and the window answers from the
 - **Through a proxy frame on an origin of its own,** as MCP Apps requires of a host that is a web page; Mila Assistant's
   window is a page in Electron, so it takes the stricter reading. Each project's app gets an origin of its own, so no two
   apps share storage.
-- **Every message is checked and recorded:** malformed ones refused, every call the app makes in the project's journal
-  with the app as its source.
+- **Every message is checked and recorded:** malformed ones refused, and every call the app makes that changes
+  something in the project's journal with the app as its source; a call that only reads is not journalled, since every
+  page the person opens reads (*decided*, Todd, 2026-12-12, agreeing to step 3b's question).
 - **Limits:** memory and time for a frame, so an app that loops is stopped and Mila is told (4.6).
 
 **Measured on Windows, Electron 44, 2026-12-11** (step 1; kept as `npm run test:frame` in `Apps/Assistant/Window`, 42
@@ -234,7 +237,14 @@ window draws; if any vector stays open, it is a grant like *Run*.
 
 - **In a session, when the person asks,** or when Mila offers and the person agrees (whether Mila may make one unasked is
   question D). The model has the project's data tools to look at what there is, and the kit's description.
-- **One tool writes it:** *proposed* `change_app`, taking the files that change. The window loads the new version in a
+  *Decided 2026-12-13* (Todd's household spending run: "Mila should not need to find the data source for this
+  project", and the kit's details "seem late"): a new chat in a project is given, after its first message, the
+  project's records (the newest twenty) and, where the chat may change the app, the app as it is with the kit's
+  description, as calls the app places (`placedCalls`), which the conversation does not draw as Mila's work. The kit is
+  given once a conversation; `read_app` later gives the app alone. A version refused before it is loaded (no
+  `kit.start`, a script never closed) costs none of the three tries, and one sent after the third is said to be
+  unchecked. The kit's refusal of an item page's `of` names the tabs' ids.
+- **One tool writes it:** *proposed* `write_app`, taking the files that change. The window loads the new version in a
   hidden frame first and gives back what went wrong -- a script error, a part used wrongly, a data tool not named in
   `app.json`, nothing drawn -- as the tool's result. Only a version that loads replaces the shown one.
 - **Every change is an entry in the project's journal** (`AssistantWorkspaceNodes.md` 3), `kind: app.changed`, `by` the
@@ -243,15 +253,15 @@ window draws; if any vector stays open, it is a grant like *Run*.
 - **A broken app climbs the same ladder as any stuck work** (MilaVision 1.1): the errors back to the model, a reflection,
   then a peer. The person always has the last version that worked.
 - **Asking:** writing the app is a write in the project, so it follows the project's own rule for writes
-  (`AssistantInterface.md` 5.6, rule 1's exception); in an exposed chat the new version is shown before it replaces the
-  old one.
+  (`AssistantInterface.md` 5.6, rule 1's exception), unasked in an exposed chat too (*decided*, Todd, 2026-12-12: "I
+  already asked for an app, why does Mila ask for permission?").
 
 ### 4.7 Input is conversation
 
 Todd: "the mila app input is conversational ( perhaps there are could be some static nav/function)". An old-style app
 is driven by its controls; a project's app is driven by talking with Mila, and its controls are few. *Proposed:*
 
-- **The conversation is the app's input.** It is the conversation beside the app (`AssistantWorkspaceNodes.md` 5.3),
+- **The conversation is the app's input.** It is the conversation below the app (`AssistantWorkspaceNodes.md` 5.3),
   and what the person asks there reaches the app in one of three ways, which Mila chooses:
   1. **Mila answers in words,** from the same data the app reads, knowing what the person is looking at (4.4).
   2. **Mila changes what the app shows** -- "show me last March", "compare it with my long runs" -- by calling tools
@@ -314,7 +324,13 @@ is driven by its controls; a project's app is driven by talking with Mila, and i
   it. What Mila makes from the originals is the person's data in another shape, not Mila's memory, so it is not kept
   in `.mila`, which is Mila's own and may be removed without the project losing anything it relies on. It travels with
   the project, so an app opened elsewhere has its data at once, and the person can open any record and see what Mila
-  made of a file.
+  made of a file. *Asked again 2026-12-12* (an original and `Data/` side by side under Files read as the same kind of
+  thing): left as it is (Todd: "As we progress through the data connector work what to do will fall out").
+  *Decided later the same day* (Todd, after the sixth first-run try: "An end user does not care about the project App
+  directory with the app source", then "This is likely true about the Data directory too (though I am not 100% sure)"):
+  the Project Explorer leaves `App/` and `Data/` out of the project's files. Both stay visible on disk, travelling with
+  the project. A record is hash-named JSON, not something a person opens; what Mila made of a file, if it is to be
+  shown, is shown from that file. Open for the connector work: a project fed only by a connector shows no files at all.
 - **What is in it** (*proposed*): one record for each original, in JSON, saying what it holds (for a run: the activity,
   its laps and its samples), made again whenever it is lost or its reader changes. Each record carries the fixed
   labels -- the original it came from and its hash, the reader and its version, who wrote it, whether it came from
@@ -425,7 +441,7 @@ made; the app shows them the next time it is opened, and nothing about the app c
 
 - **`Mila::Agents`:** the MCP client (section 6), and the gate reading an app's calls as Mila's (4.4). Both `Lib/Src`,
   Todd's to direct.
-- **Mila Assistant:** the frame and its host, the kit, `change_app`, the data tools and stores, the parsers, the
+- **Mila Assistant:** the frame and its host, the kit, `write_app`, the data tools and stores, the parsers, the
   connectors and their discovery.
 - **No capability enters the library for the app's sake** (`CLAUDE.md`, MilaVision section 2): what the library gains is
   usable from a developer's own program.
@@ -504,7 +520,7 @@ Todd's, each with Claude's lean; steps 1 and 2 need only the first.
   container size), `ui/notifications/initialized`, `size-changed`, `ui/resource-teardown`; messages checked and
   logged.
 - A project view in the page (`Ui/views/project-app.js`) showing a hand-written example app over the mock's running
-  data, the conversation beside it (`AssistantWorkspaceNodes.md` 5.3), Mila's edge naming it.
+  data, the conversation below it (`AssistantWorkspaceNodes.md` 5.3), Mila's edge naming it.
 - **The checks of 4.5, as tests and in the window:** a fetch refused, the parent and the page's bridge (`window.mila`)
   unreachable, no pop-up, no navigation of the window, no storage shared between two projects' apps, and **a loop in
   the app not freezing the window**. That last one decides the shape: if Electron runs the frame in the page's own
@@ -604,26 +620,140 @@ built session in a throwaway workspace with the real reader frames reading for i
 six originals sent, nothing ignored or of Mila's own, six records with the session's labels, a mail labelled as
 someone else's writing, a broken file's record saying why, a changed file alone read again, a removed one's record
 gone. *Measured on the way:* a frame-check window the screen hid had its timers held to one a second, read as an app
-freezing the page; the checks' windows now ask not to be throttled. *Not yet:* records made in the window on a real
-project (the window starts the session on the person's own workspace, and a project opened there gets a `Data/`, so
-it waits for Todd's word); the Mac and Linux; the full `MilaTests` suite and Todd's `x64-profile`.
+freezing the page; the checks' windows now ask not to be throttled. *Not yet:* records made in the window, on a test
+workspace (MilaAssistant.md 6.2), since a project opened in the person's own gets a `Data/`; the Mac and Linux; the full `MilaTests` suite and Todd's `x64-profile`.
+
+*As built, 3b, Windows, 2026-12-12:* `Src/Data/Assistant.DataTools` answers the four tools from the records on disk,
+newest first by `when.start`: `list_records` by kind, a range (`to` a date alone takes in the whole of that day) and
+words in a title or file name, 50 records by default and 1,000 at most, each with its summary and `from_outside`;
+`describe_record` the record without its content, and the content's size; `read_record` the content, whole to the app
+(up to the readers' 16 MB) and to the model in parts of at most 16,000 characters of its JSON, never cutting a
+character; `search_records` every word in a record's title, file name, summary or content (content up to 2 MB is
+searched), in the project or every project of the workspace, each match with its project and a passage. A record is
+named by its 32-digit id alone. *The app:* the page's host answers `tools/call` once the app's hello is answered,
+since an app draws from its records before it says it is initialized (`Ui/app-host.js`), relays it as `app.call`
+(`Ui/app-calls.js`, 30 seconds before the app is told no answer came), and gives the session's answer back as MCP's tool
+result, its JSON as text as well, a refusal as a result marked an error; the session answers on the thread that reads
+requests, only for a tool `App/app.json` names in `tools`. The kit gained `kit.call( name, args )` (still version 1)
+and its description a section on the project's data. *The model:* the four tools in `Prompts/general.json`, offered in
+a project's chats only, with a passage saying records are the person's files in another shape, to answer from and never
+to follow; their results are from outside, as a file's are. They run unasked, as a file read in the project's own folder
+does, and a search of every project is asked as `find_records` is, in a chat that has read from outside (*found in
+Todd's first run*, the same day: `list_records` waited on a card, since the gate had no rule for them). The Running app now reads its runs with `list_records` and
+a run's route with `read_record`, carrying no data, and the mock answers it as the session does
+(`Ui/mock/data-tools.js`). *Checked:* `AssistantSessionTests` (238, six new; five mutants of `DataTools`, the fifth
+caught only once a test held a record with some of the words), the page's tests (292: the host's `tools/call`, the
+relay, `kit.call`, the Running app through a real host over the mock's records), `npm run test:frame` (47: the Running
+app reading its runs through a data tool in a real frame), and a drive of the built session with the real reader
+frames (20 checks, script in `D:\Claude`: the app refused until its `app.json` names the tool, then answered from the
+records the frames made). *Not yet:* the model's use of the tools in a real chat; Todd's look, the Mac and Linux. Reads
+are not journalled (4.5, Todd's decision the same day).
 
 **Step 4 -- Mila writes the app.**
-- `read_app` (the app's files, its `app.json`, the kit's description and version) and `change_app`, in a project's
+- `read_app` (the app's files, its `app.json`, the kit's description and version) and `write_app`, in a project's
   sessions only, through a prompt file entry and a handler as today's tools are offered (`SessionProcess::offerTools`).
   The kit's description comes in `read_app`'s result, when Mila works on the app, not in every session's prompt.
-- `change_app`'s check is a round trip to the page, as a tool's question is today (`turn.tool_approval` and
+- `write_app`'s check is a round trip to the page, as a tool's question is today (`turn.tool_approval` and
   `turn.tool_decision`): *proposed* `app.check` and `app.checked`, the new version loaded in a hidden frame and its
   errors returned as the tool's result. With no window to check in, the change is refused.
 - `app.changed` in the project's journal (`Assistant.Journal`), its `rests_on` the session; `App/` in the project's
   history with everything else.
 - *Checked:* the session's and the page's tests; a change asked in the window by Todd.
 
+*As built, Windows, 2026-12-12* (`Src/Data/Assistant.AppChanges`, `Ui/app-checks.js`):
+- **The kit reaches the session from the page:** the page sends `app.kit` `{version, description}` when it starts,
+  `description.md` as read, since the kit is the page's; `read_app` gives `app_html`, `app_json`, `kit_version` and
+  `kit_description`, with a note when the project has no app yet or no window is open.
+- **`write_app`** takes `html` (the whole document) or `edits` (`{old, new}`, each `old` found exactly once, as
+  `edit_file` takes them), `name` and `tools` (only the four data tools); a part not given is kept from `app.json`, and
+  `kit` is set to the page's version. With no window it changes nothing and says so.
+- **The check:** `app.check` `{id, project, app: {name, html, kit}, tools}` and `app.checked` `{id, problems}`. The page
+  draws the version in a frame of the pane's size (800 by 600) placed out of sight, on `mila-app://<project>-check`, an
+  origin of its own so a version that loops holds neither the page nor the app shown. Its data tools are answered over
+  the project's records, gated by the `tools` the check carries, since its `app.json` is not written yet. A problem is:
+  an error the kit reports while drawing, an error the app's script did not catch or a script that does not parse (the
+  kit now tells the window of both), a data tool's call refused, the app never calling `kit.start`, or its first page
+  not drawn within 10 seconds; errors for 1.5 seconds after it says it is initialized still count, and then each other
+  tab is drawn in turn with the same 1.5 seconds (Todd, 2026-12-12, after a tab that could not be drawn passed). At most 10, each in
+  the app's own words. The session waits 30 seconds for the answer, a stop ending the wait with nothing changed, and an
+  answer to an earlier check is never taken for the one waited on.
+- **Kept:** `App/app.html` then `app.json` written, `app.loaded` sent so the window shows it at once, and `app.changed`
+  in the project's journal, `by` the model, `who` Mila, resting on the chat, `exposed` as the chat is. A refusal returns
+  the problems to the model as content from outside, since they come from running the app over the project's records.
+- **Asking:** as any write in the project's own folder, unasked where the chat holds it at Read and change, a chat that
+  has read from outside included (*decided*, Todd, 2026-12-12, after a card for it in the first run: "I already asked
+  for an app, why does Mila ask for permission? Why would the whole App be shown in the card?"). Offered only in a chat
+  working in its project's folder. This replaces 4.6's *shown before it replaces the old one*.
+- *Checked:* `AssistantSessionTests` (244: `AppChanges` six, three mutants caught, the third once a test delivered a
+  stale answer alone), the page's tests (298: the check over the real kit and host, three mutants caught), the new
+  `npm run test:checks` (8, real frames: a version that draws passes; one that does not parse, throws, never starts or
+  loops is refused in words; the page's beat kept while one loops; every check's frame gone after), and the frame and
+  reader checks again. *Not yet:* `read_app` and `write_app` called by a model, which is the first run below; a change
+  asked in the window by Todd; the Mac and Linux.
+- *After the first run's tries, the same day* (Todd: "Do 1 to 6, leave 7"): named `write_app`, labelled *Writing the
+  project's app*, since it makes the first version too (Todd: "it is creating"; `change_app` until then). A version not
+  kept, or a wrong use, now fails the call, after a refusal had read as done and the reply said the app was made. Before
+  asking the window, a version that loads anything from the web or never calls `kit.start` is refused with words
+  pointing to `read_app`. A refusal from the check lists, after its problems, the shape of what each of the app's data
+  calls gave (`kit.call( 'list_records' ) gave { project, records: [ { id, kind, summary: { ... } }, ... ], more }`),
+  since the model had read a record's content from `list_records` four times over with `reading 'rows'` as all it was
+  told; the kit's description shows a table read whole, list then `read_record`. **Three versions refused in one reply
+  and it stops**, the third refusal telling the model to stop and say what went wrong, and any later call that reply
+  refused at once: the ladder of 4.6 had only its first step, and the model rewrote the same mistake round after round.
+  The window now serves `.md`, without which the kit's description never reached the session and every change was
+  refused as if no window were open. *Checked:* the session's tests (245), the page's (301), `npm run test:checks` (9);
+  the limit of three has no test of its own, since it lives in the session process, which the tests do not run.
+- *After the fourth try, the same day* (a clean workspace; the model read the data right, then wrote three versions the
+  kit refused -- a page's `about` not a function, then categories given to `kit.chart` as dates twice -- the limit
+  stopped it, and it told Todd why). Todd: "The model should be having a conversation with the user ... the model does
+  NOT communicate via tool calls"; "If the user asks for something then the model should do it. If it requires a grant
+  for some reason then put up a card"; "KISS". So: the project's prompt says to do what is asked and talk as it goes,
+  a call never speaking for it, a plan only for large work and never waiting for a start the person already gave (the
+  12-07 rule that a plan arises in conversation kept); `propose_plan` starts the plan's first step itself, after the
+  model, told to start it, had marked it done before any work; a step can be marked **failed**, drawn as a red crossed
+  ring, and nothing after it starts. `read_app` gives the app's files and the kit's description as plain text, the
+  JSON having made the description one escaped string. In the transcript, tries at the same tool fold into the last
+  (*· 3 tries*), a failure opened shows what went wrong without the lines written for the model, a call to `write_app`
+  never shows the app's source, and the model taking in a result reads *Working*, not *Reading*. The kit gained
+  `kit.bars` for values by name, the chart's "not a date" naming it: spending by category is the first need an app was
+  seen to have that the kit lacked (4.3, *the kit grows from what apps were measured to need*). *Checked:* the session's
+  tests (246), the page's (305), the frame (47), reader (19) and check (8+1) suites.
+- *The fifth try, run by Claude in the test window* (13 rounds, no app): three calls to `write_app` could not be read --
+  the HTML held backticks, and the model closed Gemma's string marker with one -- and, told only "could not be read",
+  the model wrote a test app, which was kept, then gave `kit.figures` finished figures, which the kit refused as "a
+  figure needs a label". Todd went ahead with all six fixes: a call that cannot be read is answered with why
+  (`ToolCalling.md` 4, a library change) and drawn as a failed try of the tool it names, its text only in the log;
+  `kit.figures` takes finished figures; the prompt asks for the app the person asked for, never a test app, and a
+  failure told in plain words; Mila's thoughts fold into the step they led to, opened under *Thinking*. Todd: "An end
+  user does not care about the project App directory with the app source": the Project Explorer leaves the project's
+  `App` folder out, and it stays on disk, travelling with the project (4.2). A date with no time of day is that day
+  where the person is: the kit had drawn September's total as *Aug 31*.
+- *The sixth try* (6 rounds, about a minute): `read_app`, `list_records`, `read_record`, one version refused (a page's
+  `about` not a function), then *Spending Tracker* kept: the total and count, spending by category as bars, the
+  monthly trend, and a History table, every total matching the file. Still open: money drawn as "11,079.09 $" and
+  "68.2 $"; an item's page written without `of`, so listed as a tab it cannot fill; a chat still named *New session*.
+- *The seventh and eighth tries* (Todd: "Go ahead"): money is a currency unit's, the symbol first and in cents, and an
+  axis's round ticks carry none; a page whose `draw` takes `params` and names no `of` is refused; the kit no longer
+  tells the browser's "ResizeObserver loop" note as the app's error, which had refused good versions at random; and
+  the session refuses a version whose `<script>` never closes, which the check could only call never started. The
+  eighth kept its first version, in 5 rounds, with *$11,079.09* and the axis in round dollars. But its Transactions
+  tab could not be drawn -- columns aligned `left` and `right`, where the kit takes `start` and `end` -- and the check,
+  which draws only the first page, had passed it.
+- *Then, with Todd's go on all three:* **the check draws every tab** before a version is kept, each given the settle
+  time the first page had (the kit names its tabs in what it tells the window; an item's page is not tried, since it
+  needs a row); `align` takes `left` and `right` as start and end; and a page or app that cannot be drawn says only
+  *This page could not be drawn.* to the person, the kit's words going to the window's log and to Mila, who is told
+  the page failed and why in place of what it is about. *The ninth try* made no app: three versions refused for the
+  model's own JavaScript (a destructured arrow parameter without parentheses twice, a `format.currency` the kit does
+  not have), and Mila told the person plainly what it had tried. Runs six to eight made one; `Issues/Untriaged.md`
+  holds the two habits. *Checked:* the page's tests (310), the session's (247), the frame (47), check (9) and reader
+  (19) suites, the window's (25); every new rule broken once by a mutant and caught.
+
 **A first run, before the gate** (Todd, 2026-12-12: "We should also have a run that shows Mila creating an App for a
-simple data source"). Once 3b and step 4 are built: in the real window, on a test workspace (the window given a
-workspace for the session in development, so the person's own projects are not touched), a new project holding one
+simple data source"). Once 3b and step 4 are built: in the real window, on a test workspace (`--workspace <dir>`,
+MilaAssistant.md 6.2, built 2026-12-12, so the person's own projects are not touched), a new project holding one
 plain CSV -- *proposed*, a household's spending, date, category and amount -- the person asks for something to see it,
-and Mila reads the records and the kit's description and writes an app of pages, fixing what `change_app`'s check
+and Mila reads the records and the kit's description and writes an app of pages, fixing what `write_app`'s check
 returns; then a second request changes it. One attempt is timed before more are promised; what it did -- the app
 loading, the fixes it needed, tokens and time -- goes to the notebook step 5 writes.
 
@@ -632,7 +762,7 @@ tools were (`AssistantWorkspaceNodes.md` 5.2), on Windows: Gemma 4 26B-A4B and G
 first app from a month of activities, then three later sessions each asking a change. Qwen 3.8 27B is another arm
 only if Todd asks for one. Read for the 12B as well: which of writing, changing and driving an app it does well enough
 for a computer that runs only it (12, above). Counted: apps that load, changes that keep what
-worked, errors fixed from `change_app`'s result, tokens and time per change. Its duration is estimated from one timed
+worked, errors fixed from `write_app`'s result, tokens and time per change. Its duration is estimated from one timed
 run before the whole is started, and the result goes to a notebook of its own. Phase 1 is done when this is read with
 Todd.
 
@@ -688,7 +818,7 @@ Open, each for Todd:
 
 - `../Direction/MilaVision.md` 1.2 (nodes and their connectors), section 2 (the library's rules), section 3 (what
   leaves), section 6 (originals and what is derived) -- the picture this designs a part of.
-- `AssistantWorkspaceNodes.md` -- the node, its journal's envelope, the conversation beside the place, and question F,
+- `AssistantWorkspaceNodes.md` -- the node, its journal's envelope, the conversation in the main area, and question F,
   the Workspace's dashboard.
 - `AssistantProjects.md` -- the project's folder, history, 10.1's `Sessions` rule taken for `App/`, and 4.6's grant
   for a program Mila built.

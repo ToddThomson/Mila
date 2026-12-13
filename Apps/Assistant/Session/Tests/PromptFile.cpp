@@ -94,8 +94,10 @@ namespace Mila::Tests::Apps::Assistant
         // offer_answered went when Mila came to read the person's answer itself, name_chat came when Mila came to name the
         // chat (AssistantInterface.md 5.4 and 4.2), and remember_about_user when Mila came to learn about the person
         // (AssistantPersonRecord.md 3); change_project, move_chat, rename_chat and delete_from_workspace when Mila came to
-        // change the workspace as the person can (AssistantWorkspaceNodes.md 5.2).
-        EXPECT_EQ( prompt.tools.size(), 24u );
+        // change the workspace as the person can (AssistantWorkspaceNodes.md 5.2); list_records, describe_record,
+        // read_record and search_records when Mila came to read a project's records (AssistantProjectApps.md 5), and
+        // read_app and write_app when Mila came to write a project's app (4.6).
+        EXPECT_EQ( prompt.tools.size(), 30u );
 
         for ( const PromptTool& tool : prompt.tools )
         {
@@ -116,8 +118,8 @@ namespace Mila::Tests::Apps::Assistant
     TEST( PromptFileShipped, ThePromptNamesOnlyTheToolsOffered )
     {
         const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
-        const std::set<std::string, std::less<>> mac{ "propose_plan", "update_step", "read_web_page" };
-        const std::set<std::string, std::less<>> windows{ "propose_plan", "update_step", "read_web_page", "web_search",
+        const std::set<std::string, std::less<>> mac{ "make_plan", "update_step", "read_web_page" };
+        const std::set<std::string, std::less<>> windows{ "make_plan", "update_step", "read_web_page", "web_search",
             "request_folder", "list_folder", "read_file", "find_files", "search_text", "write_file", "edit_file" };
 
         const std::string on_mac = prompt.systemPromptFor( mac );
@@ -300,7 +302,7 @@ namespace Mila::Tests::Apps::Assistant
     {
         const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
         const std::set<std::string, std::less<>> chat{ "in_chat" };
-        const std::set<std::string, std::less<>> project{ "propose_plan", "update_step", "in_project" };
+        const std::set<std::string, std::less<>> project{ "make_plan", "update_step", "in_project" };
 
         const std::string in_chat = prompt.systemPromptFor( chat );
         const std::string in_project = prompt.systemPromptFor( project );
@@ -309,11 +311,16 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( in_project.find( "mark that step done only once they have answered, never for them" ), std::string::npos );
         // Whether there is a plan arises in conversation, never by rule (Todd's walk, 2026-12-07: "It should be organic and
         // arise through conversation with the user").
-        EXPECT_NE( in_project.find( "Whether there is a plan is for you and the user to decide as you talk" ), std::string::npos );
+        EXPECT_NE( in_project.find( "whether there is a plan is for you and the user to decide as you talk" ), std::string::npos );
         EXPECT_EQ( in_project.find( "first propose a plan" ), std::string::npos );
-        EXPECT_NE( in_project.find( "ask them in one short sentence whether to start, and end your reply" ), std::string::npos );
 
-        EXPECT_EQ( in_chat.find( "propose_plan" ), std::string::npos ) << "a chat in no project is told of no plan";
+        // What the person asked for is done, and said in words (Todd, 2026-12-12: "If the user asks for something then the
+        // model should do it"; "the model does NOT communicate via tool calls").
+        EXPECT_NE( in_project.find( "When the user asks you to do something, do it, and talk with them as you go" ), std::string::npos );
+        EXPECT_NE( in_project.find( "never let a call speak for you" ), std::string::npos );
+        EXPECT_EQ( in_project.find( "whether to start" ), std::string::npos ) << "a plan never waits for a start the person already gave";
+
+        EXPECT_EQ( in_chat.find( "make_plan" ), std::string::npos ) << "a chat in no project is told of no plan";
         EXPECT_EQ( in_chat.find( "neither does a discussion" ), std::string::npos );
 
         // It knows what it is: asked to design a feature "added to you, Mila Assistant", it did not.
@@ -401,5 +408,16 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( callSummary( tools, "read_file", "not json" ), "Reading {path} from line {start_line}" );
         EXPECT_EQ( callSummary( tools, "list_folder", R"({"path":"."})" ), "Calling list_folder" );
         EXPECT_EQ( callSummary( tools, "no_such_tool", "{}" ), "Calling no_such_tool" );
+    }
+
+    TEST( ToolNamedIn, AnUnreadableCallIsATryAtTheOfferedToolItNamesFirst )
+    {
+        const std::vector<PromptTool> tools{
+            { "read_record", "", "{}", "" }, { "write_app", "", "{}", "" }, { "write", "", "{}", "" } };
+
+        // As Gemma 4 wrote one on a first run (2026-12-12): its app's script names read_record after the call's tool.
+        EXPECT_EQ( toolNamedIn( tools, "<|tool_call>call:write_app{html:<|\"|>kit.call( 'read_record' )`,name:" ), "write_app" );
+        EXPECT_EQ( toolNamedIn( tools, "<|tool_call>call:write{path:<|\"|>a" ), "write" );
+        EXPECT_EQ( toolNamedIn( tools, "<|tool_call>call:rewrite_app{" ), "" );
     }
 }

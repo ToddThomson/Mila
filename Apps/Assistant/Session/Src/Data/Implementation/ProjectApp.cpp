@@ -11,6 +11,31 @@ import Assistant.StoreFile;
 
 namespace Mila::Assistant
 {
+    namespace
+    {
+        /// `app.json`'s name, or the project's folder's when it names none.
+        nlohmann::json appName( const std::filesystem::path& root, const nlohmann::json& about )
+        {
+            const std::u8string folder_name = root.filename().u8string();
+            const nlohmann::json name = about.value( "name", nlohmann::json( nullptr ) );
+
+            return name.is_string() && !name.get<std::string>().empty() ? name : nlohmann::json( std::string( folder_name.begin(), folder_name.end() ) );
+        }
+    }
+
+    nlohmann::json projectAppName( const std::filesystem::path& root )
+    {
+        const std::filesystem::path folder = root / "App";
+        std::error_code error;
+
+        if ( !std::filesystem::is_regular_file( folder / "app.html", error ) || error )
+        {
+            return nullptr;
+        }
+
+        return appName( root, readStoreObject( folder / "app.json" ).value_or( nlohmann::json::object() ) );
+    }
+
     nlohmann::json readProjectApp( const std::filesystem::path& root )
     {
         const std::filesystem::path folder = root / "App";
@@ -31,11 +56,8 @@ namespace Mila::Assistant
 
         const std::string html( std::istreambuf_iterator<char>( stream ), {} );
         const nlohmann::json about = readStoreObject( folder / "app.json" ).value_or( nlohmann::json::object() );
-        const std::u8string folder_name = root.filename().u8string();
-        const nlohmann::json name = about.value( "name", nlohmann::json( nullptr ) );
         const nlohmann::json kit = about.value( "kit", nlohmann::json( nullptr ) );
 
-        return { { "name", name.is_string() && !name.get<std::string>().empty() ? name : nlohmann::json( std::string( folder_name.begin(), folder_name.end() ) ) },
-            { "html", html }, { "kit", kit.is_number_integer() ? kit : nlohmann::json( nullptr ) } };
+        return { { "name", appName( root, about ) }, { "html", html }, { "kit", kit.is_number_integer() ? kit : nlohmann::json( nullptr ) } };
     }
 }

@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, explorerRoot, pathInRoot, milaFilesInRoot, treeKey, stepStartBlock, gitStatusOf } from '../state.js';
-import { nameProblem } from '../views/explorer.js';
+import { nameProblem, listedEntries } from '../views/explorer.js';
 import { sessionDetails } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
@@ -261,4 +261,13 @@ test( 'a step begins at the proposal for the first, else at the first mark that 
     const declined = [ { kind: 'assistant', id: 't1', blocks: [ planCall( 't1:p', 'propose_plan', { steps: 'One' }, { decision: 'deny' } ) ] } ];
 
     assert.equal( stepStartBlock( declined, 0 ), null, 'a declined proposal is no plan' );
+} );
+
+test( 'the project\'s App and Data folders are Mila\'s: left out of the project\'s top level only', () =>
+{
+    const entries = [ { name: 'App', kind: 'folder' }, { name: 'Data', kind: 'folder' }, { name: 'spending.csv', kind: 'file' } ];
+
+    assert.deepEqual( listedEntries( '', entries ).map( ( entry ) => entry.name ), [ 'spending.csv' ] );
+    assert.equal( listedEntries( 'Notes', entries ).length, 3, 'App and Data folders deeper down are the person\'s own' );
+    assert.equal( listedEntries( '', [ { name: 'App', kind: 'file' } ] ).length, 1, 'a file named App is shown' );
 } );

@@ -22,14 +22,29 @@ const refusing = {
     setItem: () => { throw new Error( 'refused' ); }
 };
 
-// The conversation beside the place, not over it (Todd's review, 2026-12-10), starts on the right above Properties.
-test( 'the explorer starts on the left, beside the Navigator, and the conversation and Properties on the right', () =>
+// The conversation is never in a side panel (Todd, 2026-12-12: "No side panels except for properties, etc. Not the chat").
+test( 'the explorer starts on the left, beside the Navigator, Properties on the right, and the conversation in neither', () =>
 {
     const layout = defaultDockLayout();
 
     assert.deepEqual( siteViews( layout, 'left' ), [ 'explorer' ] );
-    assert.deepEqual( siteViews( layout, 'right' ), [ 'conversation', 'properties' ] );
-    assert.equal( layout.sites.right.width, 420, 'the conversation\'s usual width, the first view there' );
+    assert.deepEqual( siteViews( layout, 'right' ), [ 'properties' ] );
+    assert.equal( layout.sites.right.width, 300, 'Properties\' usual width' );
+    assert.equal( moveView( layout, 'conversation', 'left' ), layout, 'the conversation is no view a site holds' );
+} );
+
+test( 'a layout kept while the conversation was a side view is read without it', () =>
+{
+    const storage = memoryStorage();
+
+    storage.setItem( 'mila.navigator.dock', JSON.stringify( { v: 2, views: { conversation: 'right', explorer: 'left', properties: 'right' },
+        sites: { left: { width: 280, folded: false }, right: { width: 420, folded: false } } } ) );
+
+    const read = readDockLayout( storage );
+
+    assert.deepEqual( siteViews( read, 'right' ), [ 'properties' ] );
+    assert.equal( read.views.conversation, undefined );
+    assert.equal( read.sites.right.width, 420, 'within Properties\' bounds, so kept' );
 } );
 
 // Todd's walk, 2026-12-07: "The Properties view should be collapsible ( the defaulted state ) for the file viewer".
@@ -79,11 +94,6 @@ test( 'a view moved into an empty site starts it at its usual width, unfolded, a
     let layout = moveView( defaultDockLayout(), 'properties', 'left' );
 
     assert.deepEqual( siteViews( layout, 'left' ), [ 'explorer', 'properties' ] );
-    assert.deepEqual( siteViews( layout, 'right' ), [ 'conversation' ] );
-
-    layout = moveView( layout, 'conversation', 'left' );
-
-    assert.deepEqual( siteViews( layout, 'left' ), [ 'conversation', 'explorer', 'properties' ] );
     assert.deepEqual( siteViews( layout, 'right' ), [] );
 
     layout = moveView( layout, 'explorer', 'right' );

@@ -17,7 +17,10 @@ const contentTypes = {
     '.css': 'text/css; charset=utf-8',
     '.svg': 'image/svg+xml',
     '.png': 'image/png',
-    '.json': 'application/json'
+    '.json': 'application/json',
+
+    // The kit's description for the model, which the page reads and gives the session (AssistantProjectApps.md 4.6).
+    '.md': 'text/markdown; charset=utf-8'
 };
 
 /**

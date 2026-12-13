@@ -86,11 +86,17 @@
 
     function toTime( part, value )
     {
-        const time = typeof value?.getTime === 'function' ? value.getTime()
+        // A date with no time of day, "2026-09" or "2026-09-01", is that day where the person is: Date.parse takes it
+        // for midnight UTC, which west of Greenwich shows as the day before (first run, 2026-12-12: September's total
+        // drawn as "Aug 31").
+        const day = typeof value === 'string' ? /^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?$/.exec( value ) : null;
+        const time = day !== null ? new Date( Number( day[ 1 ] ), Number( day[ 2 ] ?? 1 ) - 1, Number( day[ 3 ] ?? 1 ) ).getTime()
+            : typeof value?.getTime === 'function' ? value.getTime()
             : typeof value === 'number' ? value
             : typeof value === 'string' ? Date.parse( value ) : Number.NaN;
 
-        need( part, Number.isFinite( time ), 'not a date: ' + JSON.stringify( value ) + '; give a Date, an ISO 8601 text or milliseconds' );
+        need( part, Number.isFinite( time ), 'not a date: ' + JSON.stringify( value ) + '; give a Date, an ISO 8601 text or milliseconds'
+            + ( part === 'chart' ? ' (for values by name, such as by category, use kit.bars)' : '' ) );
 
         return time;
     }
@@ -110,8 +116,15 @@
         {
             need( 'format.number', typeof value === 'number' && Number.isFinite( value ), 'not a number: ' + JSON.stringify( value ) );
 
-            const digits = options.digits ?? ( Number.isInteger( value ) ? 0 : 1 );
-            const text = new Intl.NumberFormat( surroundings.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits } ).format( value );
+            // A currency symbol is money: written before the amount, in cents (first run, 2026-12-12: "68.2 $").
+            const money = typeof options.unit === 'string' && /^[A-Z]{0,2}[$€£¥]$/.test( options.unit );
+            const digits = options.digits ?? ( money ? 2 : Number.isInteger( value ) ? 0 : 1 );
+            const number = new Intl.NumberFormat( surroundings.locale, { minimumFractionDigits: digits, maximumFractionDigits: digits } );
+
+            if ( money )
+                return ( value < 0 ? '−' : '' ) + options.unit + number.format( Math.abs( value ) );
+
+            const text = number.format( value );
 
             return options.unit ? text + ' ' + options.unit : text;
         },
@@ -245,8 +258,9 @@
 
         const made = element( 'div', 'kit-figures' );
 
-        for ( const options of list )
-            made.append( figure( options ) );
+        // A figure kit.figure already made is taken as it is: a model writes either form (first run, 2026-12-12).
+        for ( const item of list )
+            made.append( typeof item === 'object' && item !== null && 'nodeType' in item ? item : figure( item ) );
 
         return made;
     }
@@ -266,7 +280,8 @@
         for ( const column of columns )
         {
             need( 'table', isRecord( column ) && isText( column.key ) && isText( column.label ), 'each column is { key, label }, with format, digits, unit and align if wanted' );
-            need( 'table', column.align === undefined || column.align === 'start' || column.align === 'end', 'a column\'s align is "start" or "end"' );
+            need( 'table', column.align === undefined || [ 'start', 'end', 'left', 'right' ].includes( column.align ),
+                'a column\'s align is "start" or "end"' );
         }
 
         if ( rows.length === 0 )
@@ -277,7 +292,9 @@
         const head = element( 'thead' );
         const headRow = element( 'tr' );
         const body = element( 'tbody' );
-        const alignOf = ( column ) => column.align ?? ( numericFormats.includes( column.format ) ? 'end' : 'start' );
+        // "left" and "right" are what a model reaches for (first run, 2026-12-12): read as start and end.
+        const sides = { left: 'start', right: 'end' };
+        const alignOf = ( column ) => sides[ column.align ] ?? column.align ?? ( numericFormats.includes( column.format ) ? 'end' : 'start' );
 
         for ( const column of columns )
             headRow.append( element( 'th', 'kit-' + alignOf( column ), column.label ) );
@@ -350,6 +367,50 @@
                 line.append( element( 'div', 'kit-list-meta', item.meta ) );
 
             made.append( line );
+        }
+
+        return made;
+    }
+
+    // ---- Values by name: spending by category, time by project. A chart is over time, so it cannot draw these; in
+    // Todd's first project-app run (2026-12-12) the model gave it categories for dates three times over.
+
+    const mostBars = 50;
+
+    function bars( options )
+    {
+        need( 'bars', isRecord( options ), 'give it { items: [ { label, value } ], unit, digits }' );
+
+        const { items, unit, digits, empty = 'Nothing yet.' } = options;
+
+        need( 'bars', Array.isArray( items ), 'items is a list of { label, value }' );
+        need( 'bars', items.length <= mostBars, 'at most ' + mostBars + ' bars; join the smallest into one' );
+
+        if ( items.length === 0 )
+            return element( 'p', 'kit-empty', empty );
+
+        for ( const item of items )
+        {
+            need( 'bars', isRecord( item ) && ( isText( item.label ) || Number.isFinite( item.label ) ),
+                'each item is { label, value } with a label: ' + JSON.stringify( item ) );
+            need( 'bars', typeof item.value === 'number' && Number.isFinite( item.value ) && item.value >= 0,
+                'a value is a number of 0 or more: ' + JSON.stringify( item ) );
+        }
+
+        const most = Math.max( ...items.map( ( item ) => item.value ) );
+        const made = element( 'div', 'kit-bars' );
+
+        for ( const item of items )
+        {
+            const row = element( 'div', 'kit-bar-row' );
+            const track = element( 'span', 'kit-bar-track' );
+            const fill = element( 'span', 'kit-bar-fill' );
+
+            fill.style.width = ( most === 0 ? 0 : item.value / most * 100 ) + '%';
+            track.append( fill );
+            row.append( element( 'span', 'kit-bar-label', String( item.label ) ), track,
+                element( 'span', 'kit-bar-value', format.number( item.value, { digits, unit } ) ) );
+            made.append( row );
         }
 
         return made;
@@ -585,7 +646,10 @@
                 const y = yOf( tick );
 
                 picture.append( drawing( 'line', { x1: margin.left, x2: width - margin.right, y1: y, y2: y, class: tick === 0 ? 'kit-baseline' : 'kit-grid' } ) );
-                picture.append( drawing( 'text', { x: margin.left - 8, y: y + 4, 'text-anchor': 'end', class: 'kit-axis' }, shown( 'chart', tick, valueSpec ) ) );
+                // An axis's round ticks read with no cents: "$3,900", not "$3,900.00".
+                const tickSpec = valueSpec.digits === undefined && Number.isInteger( tick ) ? { ...valueSpec, digits: 0 } : valueSpec;
+
+                picture.append( drawing( 'text', { x: margin.left - 8, y: y + 4, 'text-anchor': 'end', class: 'kit-axis' }, shown( 'chart', tick, tickSpec ) ) );
             }
 
             for ( const index of spread( first.length, mostLabels ) )
@@ -867,10 +931,20 @@
             known.set( page.id, page );
         }
 
+        // The tabs' ids are named in the refusal: told only that a name "is not one", Mila tried a tab's name, then the
+        // same again, and ran out of tries (Todd's household spending run, 2026-12-13).
+        const tabIds = list.filter( ( page ) => page.of === undefined ).map( ( page ) => '"' + page.id + '"' ).join( ', ' );
+
         for ( const page of list )
         {
             need( 'pages', page.of === undefined || ( known.has( page.of ) && known.get( page.of ).of === undefined ),
-                'an item\'s page names in "of" the tab it opens from: "' + page.of + '" is not one' );
+                'page "' + page.id + '" names in "of" the id of the tab it opens from, and "' + page.of + '" is not one: the tabs\' ids are '
+                + tabIds );
+
+            // A tab is drawn with no params, so a page drawn from them is an item's, listed as a tab it cannot fill
+            // (first run, 2026-12-12: a transaction's page beside Overview and History).
+            need( 'pages', page.of !== undefined || page.draw.length < 2,
+                'page "' + page.id + '" draws from params, so it is an item\'s page: name in "of" the tab it opens from' );
         }
 
         const first = options.first ?? list.find( ( page ) => page.of === undefined ).id;
@@ -905,13 +979,16 @@
         return open( first );
     }
 
-    function tellMila( page, params )
+    /** @p failed, the error a page's draw threw: Mila is told the page could not be drawn, and why, in place of its about. */
+    function tellMila( page, params, failed = null )
     {
         let text = surroundings.app + ' is showing its ' + page.name + ' page.';
 
         try
         {
-            if ( page.about !== undefined )
+            if ( failed !== null )
+                text = surroundings.app + '\'s ' + page.name + ' page could not be drawn: ' + ( failed instanceof Error ? failed.message : String( failed ) );
+            else if ( page.about !== undefined )
                 text = String( page.about( params ) );
         }
         catch
@@ -919,7 +996,9 @@
             // The plain words stand: what the page is about is a courtesy to Mila, never a reason to fail the page.
         }
 
-        const context = { content: [ { type: 'text', text: text.slice( 0, 2000 ) } ], structuredContent: { page: page.id, params } };
+        // The tabs too, so the window's check can draw each before a version is kept (AssistantProjectApps.md 4.6).
+        const tabs = Array.from( navigation.pages.values() ).filter( ( each ) => each.of === undefined ).map( ( each ) => each.id );
+        const context = { content: [ { type: 'text', text: text.slice( 0, 2000 ) } ], structuredContent: { page: page.id, params, tabs } };
 
         // Nothing of the app's own is sent before it says it is initialized, as MCP Apps requires; the latest waits.
         if ( !navigation.initialized )
@@ -962,16 +1041,19 @@
         if ( typeof scrollTo === 'function' )
             scrollTo( 0, 0 );
 
+        let failed = null;
+
         try
         {
             await page.draw( body, entry.params );
         }
         catch ( error )
         {
+            failed = error;
             problem( body, error, 'page' );
         }
 
-        tellMila( page, entry.params );
+        tellMila( page, entry.params, failed );
     }
 
     /** Shows the page @p id: a tab starts its own history, an item's page goes on top of the tab it opens from. */
@@ -1025,6 +1107,31 @@
     function notify( method, params )
     {
         parent.postMessage( { jsonrpc: '2.0', method, params }, '*' );
+    }
+
+    /**
+     * One of the project's data tools, called through the window (AssistantProjectApps.md 4.4): resolves with its result,
+     * or throws an Error saying why it was refused. Only the tools the app's app.json names are answered.
+     */
+    async function call( name, args = {} )
+    {
+        need( 'call', started, 'kit.start comes first' );
+        need( 'call', isText( name ), 'its first argument is the tool\'s name, such as "list_records"' );
+        need( 'call', isRecord( args ), 'its second argument is an object of the tool\'s arguments' );
+
+        const answer = await request( 'tools/call', { name, arguments: args } );
+        const result = answer.result;
+
+        if ( answer.error !== undefined || !isRecord( result ) )
+            throw new Error( 'kit.call( ' + name + ' ): ' + ( answer.error?.message ?? 'no result' ) );
+
+        if ( result.isError === true )
+            throw new Error( 'kit.call( ' + name + ' ): ' + ( result.content?.[ 0 ]?.text ?? 'refused' ) );
+
+        if ( isRecord( result.structuredContent ) )
+            return result.structuredContent;
+
+        return JSON.parse( result.content?.[ 0 ]?.text ?? 'null' );
     }
 
     function applyContext( context )
@@ -1087,7 +1194,8 @@
         const text = error instanceof Error ? error.message : String( error );
         const box = element( 'div', 'kit-problem' );
 
-        box.append( element( 'strong', null, 'This ' + what + ' could not be drawn.' ), element( 'div', 'kit-problem-text', text ) );
+        // The kit's words are for Mila and the window's log, not the person (Todd, 2026-12-12: no engine terms on screen).
+        box.append( element( 'strong', null, 'This ' + what + ' could not be drawn.' ) );
         root.replaceChildren( box );
         notify( 'notifications/message', { level: 'error', logger: 'app', data: text } );
     }
@@ -1143,10 +1251,30 @@
         } )();
     }
 
+    // An error the app's own script did not catch -- a script that does not parse, a name not defined -- is told to the
+    // window as the kit's own errors are, so a version being checked is refused with it (AssistantProjectApps.md 4.6).
+    if ( typeof addEventListener === 'function' )
+    {
+        addEventListener( 'error', ( event ) =>
+        {
+            const message = String( event.message ?? event.error ?? 'An error' );
+
+            // The browser's note that a resize was put off to the next frame is no error of the app's, and whether it
+            // comes depends on timing: told, it refused good versions at random (frame checks, 2026-12-12).
+            if ( message.startsWith( 'ResizeObserver loop' ) )
+                return;
+
+            notify( 'notifications/message', { level: 'error', logger: 'app', data: message } );
+        } );
+        addEventListener( 'unhandledrejection', ( event ) => notify( 'notifications/message', { level: 'error', logger: 'app',
+            data: 'Uncaught (in promise) ' + String( event.reason?.message ?? event.reason ) } ) );
+    }
+
     globalThis.kit = Object.freeze( {
         version,
         KitError,
         start,
+        call,
         format: Object.freeze( format ),
         section,
         row,
@@ -1155,6 +1283,7 @@
         figures,
         table,
         list,
+        bars,
         form,
         chart,
         route,

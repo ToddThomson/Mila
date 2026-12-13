@@ -180,8 +180,11 @@ the overview's place while none is loaded:
 - *Log drawer:* at detail `all` only, a collapsed "Log" bar above the composer, with the count of lines; opened,
   the session's `log` lines in monospace, newest at the bottom.
 - *A plan* is part of the conversation (Todd, 2026-11-26: "The model output should show the plan but as part of the
-  input output flow"): the line of the `propose_plan` call that proposed it lists every step, agreed in words and
-  never on a card (`AssistantInterface.md` 7, 2026-12-07). **A plan's run is one line a step** (Todd, 2026-12-07: "the
+  input output flow"): the line of the `make_plan` call that made it says how many steps are done, and opened lists
+  every step, never on a card (`AssistantInterface.md` 7, 2026-12-07); the steps are not listed under it as well, since
+  the run below draws each one (Todd, 2026-12-13: "Duplicated output"). A plan has two steps or more, and a step the
+  reply left open when its last try failed is closed as failed by the session (the same day: "The plan WAS tried but it
+  failed"). **A plan's run is one line a step** (Todd, 2026-12-07: "the
   multi turn plans that Mila carries out should be condensed into a better flow to the user", after a five-step run drawn
   as some thirty lines): the step's mark and its words from the plan, opening to the thoughts and calls made during it
   and its `update_step` calls, the step being worked in open while the reply runs and the others folded; Mila's words
@@ -625,6 +628,11 @@ workspace, AssistantInterface.md 8), set before Electron is ready so the product
   runs the mock session (section 5) instead. It answers `folder.choose` with the system's folder picker, and the
   page's `ready` with `about`: the login name from Node's `os.userInfo()` and the app's version. The mock stays for development and is not packaged, so a packaged
   build has no `--scenario` (2026-10-26).
+- **A test workspace, in development** (Todd, 2026-12-12): `--workspace <dir>` starts the session with
+  `--workspace <dir>/Workspace` and `--projects-folder <dir>/Projects`, keeps Electron's data in `<dir>/Window`, and
+  leaves the taskbar's list and the Dock's menu alone, so a run touches none of the person's own chats, projects or
+  window and starts beside their Mila, its lock being its own (`Window/src/test-workspace.js`). A packaged build has no
+  such flag. The session's `--projects-folder` stands in for the documents folder's `Mila` (AssistantProjects.md 10.1).
 - **The package:** Electron and the packager pinned to exact versions in `package.json`, with the lock
   file committed; `node_modules/` and build output ignored by a `.gitignore` inside the folder. The
   product name is "Mila" (application id `me.toddt.mila`, section 9). electron-builder documents building

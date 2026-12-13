@@ -47,6 +47,13 @@ body {
 .kit-start { text-align: start; }
 .kit-end { text-align: end; }
 
+.kit-bars { display: grid; grid-template-columns: minmax(0, max-content) minmax(60px, 1fr) max-content; gap: 6px 12px; align-items: center; }
+.kit-bar-row { display: contents; }
+.kit-bar-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.kit-bar-track { height: 12px; border-radius: 3px; background: var(--kit-sunk); overflow: hidden; }
+.kit-bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--kit-series-0); }
+.kit-bar-value { color: var(--kit-muted); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
+
 .kit-list { list-style: none; margin: 0; padding: 0; }
 .kit-list-item { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--kit-rule); }
 .kit-list-item:last-child { border-bottom: 0; }
@@ -129,4 +136,3 @@ body {
 }
 
 .kit-problem { background: var(--color-background-danger, #fdecea); border: 1px solid var(--kit-rule); border-radius: 10px; padding: 14px 16px; }
-.kit-problem-text { margin-top: 4px; font: 13px/1.5 var(--font-mono, ui-monospace, monospace); color: var(--kit-muted); white-space: pre-wrap; }

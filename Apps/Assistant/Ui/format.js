@@ -809,7 +809,8 @@ const toolWords = {
     search_text: 'Searching inside files',
     write_file: 'Writing files',
     edit_file: 'Editing files',
-    propose_plan: 'Proposing plans',
+    make_plan: 'Making plans',
+    propose_plan: 'Making plans',
     run_command: 'Commands without the internet, in the project\'s folder'
 };
 

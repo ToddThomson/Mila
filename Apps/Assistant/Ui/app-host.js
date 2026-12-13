@@ -19,9 +19,12 @@ export const saidLimit = 2000;
 export const teardownMilliseconds = 1000;
 
 // What an app may ask of the page that is not offered yet, refused in words the app can show (AssistantProjectApps.md
-// 12, steps 3 and 6).
-const notYetOffered = [ 'tools/call', 'resources/read', 'resources/list', 'tools/list', 'ui/message', 'ui/open-link',
+// 12, step 6).
+const notYetOffered = [ 'resources/read', 'resources/list', 'tools/list', 'ui/message', 'ui/open-link',
     'ui/request-display-mode' ];
+
+// A tool's name is short: the data tools' names, or a refusal of anything longer.
+const longestToolName = 200;
 
 // What an app may tell Mila of what the person sees: a few lines and a small structure, not a copy of its data.
 export const contextTextLimit = 2000;
@@ -178,11 +181,12 @@ export function readMessage( data )
  * the person sees, `{text, structured}`, each replacing the last; @p onRunning is called once the app says it is
  * initialized, when the page may show it a page;
  * @p context gives the host context when the app asks; @p html is the app's document; @p version is Mila Assistant's,
- * told to the app as MCP Apps' hostInfo. The page sends the app nothing
- * of its own until the app says it is initialized, as MCP Apps requires.
+ * told to the app as MCP Apps' hostInfo; @p onToolCall is given a `tools/call`'s name and arguments and resolves with
+ * `{result}` or `{problem}`, the session's answer (AssistantProjectApps.md 4.4), or is null when the page offers the
+ * app no tools. The page sends the app nothing of its own until the app says it is initialized, as MCP Apps requires.
  */
 export function createAppHost( { html, post, record, context, version = '', schedule = setTimeout, cancel = clearTimeout,
-    onModelContext = () => {}, onRunning = () => {} } )
+    onModelContext = () => {}, onRunning = () => {}, onToolCall = null } )
 {
     const hostInfo = { name: 'Mila Assistant', version };
     let phase = 'waiting';
@@ -205,6 +209,51 @@ export function createAppHost( { html, post, record, context, version = '', sche
     {
         record( { direction: 'out', method, problem: text } );
         post( { jsonrpc: '2.0', id, error: { code, message: text } } );
+    }
+
+    /**
+     * A data tool asked for, once the app has been answered its hello: the app draws from its records before it says it
+     * is initialized. The session's answer goes back as MCP's tool result, its JSON as text as well, as MCP asks of a
+     * tool with structured content; a refusal is a result marked as an error, which the app can show.
+     */
+    function callTool( message )
+    {
+        const name = message.params.name;
+        const given = message.params.arguments ?? {};
+
+        if ( phase !== 'initializing' && phase !== 'running' )
+        {
+            refuse( message.id, invalidRequestCode, 'Not initialized.', message.method );
+
+            return;
+        }
+
+        if ( typeof name !== 'string' || name.length === 0 || name.length > longestToolName || given === null || typeof given !== 'object' || Array.isArray( given ) )
+        {
+            refuse( message.id, invalidRequestCode, 'tools/call takes a tool\'s name and an object of its arguments.', message.method );
+
+            return;
+        }
+
+        Promise.resolve( onToolCall( name, given ) ).then( ( outcome ) =>
+        {
+            if ( phase === 'gone' )
+                return;
+
+            if ( typeof outcome?.problem === 'string' )
+            {
+                record( { direction: 'out', method: message.method, problem: outcome.problem } );
+                post( { jsonrpc: '2.0', id: message.id, result: { content: [ { type: 'text', text: outcome.problem } ], isError: true } } );
+
+                return;
+            }
+
+            const result = outcome?.result ?? null;
+            const structured = result !== null && typeof result === 'object' && !Array.isArray( result );
+
+            answer( message.id, { content: [ { type: 'text', text: JSON.stringify( result ) } ], ...( structured ? { structuredContent: result } : {} ) },
+                message.method );
+        } );
     }
 
     function onRequest( message )
@@ -248,7 +297,14 @@ export function createAppHost( { html, post, record, context, version = '', sche
             return;
         }
 
-        if ( notYetOffered.includes( message.method ) )
+        if ( message.method === 'tools/call' && onToolCall !== null )
+        {
+            callTool( message );
+
+            return;
+        }
+
+        if ( notYetOffered.includes( message.method ) || message.method === 'tools/call' )
         {
             refuse( message.id, refusedCode, 'Mila does not offer this to an app yet.', message.method );
 

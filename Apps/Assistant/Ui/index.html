@@ -18,16 +18,15 @@
   <section class="explorer site-view" id="explorer" aria-label="Project Explorer"></section>
   <section class="explorer workspace-explorer site-view" id="workspace-explorer" aria-label="Workspace Explorer"></section>
   <section class="properties site-view" id="properties" aria-label="Properties"></section>
-  <section class="conversation site-view" id="conversation" aria-label="Conversation with Mila">
-    <div class="conversation-head" id="conversation-head"></div>
-  </section>
   <div class="development" id="development" hidden></div>
   <div class="scrim" data-action="close-overlay"></div>
   <main class="main" id="main">
     <header class="bar" id="header"></header>
+    <section class="app-view" id="app-view" aria-label="The project's app"></section>
     <div class="pane-scroll" id="pane-scroll">
       <div class="pane" id="pane"></div>
     </div>
+    <div class="conversation-head" id="conversation-head" aria-label="Conversation with Mila"></div>
     <div class="transcript-scroll" id="transcript-scroll">
       <div class="chat-head" id="chat-head"></div>
       <div class="transcript" id="transcript"></div>
@@ -35,7 +34,6 @@
     <div class="file-scroll" id="file-scroll">
       <article class="file-view" id="file-view"></article>
     </div>
-    <section class="app-view" id="app-view" aria-label="The project's app"></section>
     <div class="dock" id="dock">
       <section class="log-drawer" id="log-drawer" aria-label="Log" hidden></section>
       <div class="composer-area" id="composer-area"></div>

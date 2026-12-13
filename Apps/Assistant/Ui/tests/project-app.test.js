@@ -8,8 +8,9 @@ import assert from 'node:assert/strict';
 import { readMessage, createAppHost, hostContext, themeValues, themeVariables, protocolVersion, refusedCode, invalidRequestCode,
     unknownMethodCode, messageLimit, teardownMilliseconds, readModelContext, contextTextLimit } from '../app-host.js';
 import { createInitialState, reduce, projectApp, shownApp, projectAppToAsk, lastAppView } from '../state.js';
+import { createAppCalls, appCallMilliseconds } from '../app-calls.js';
 import { createMockSession } from '../mock/session.js';
-import { seedRuns, seedRoute, runningApp } from '../mock/apps/running.js';
+import { seedRuns, seedRoute, runningApp, runningRecords } from '../mock/apps/running.js';
 import { createClock } from './clock.js';
 
 const now = Date.UTC( 2026, 11, 11, 15, 0, 0 );
@@ -137,6 +138,82 @@ test( 'what the page does not offer an app yet is refused in words, and an unkno
 
     started.host.receive( { jsonrpc: '2.0', id: 'p', method: 'ping' } );
     assert.deepEqual( started.posted.at( -1 ), { jsonrpc: '2.0', id: 'p', result: {} } );
+} );
+
+test( 'a tool call is answered from the session once the app is answered its hello, and a refusal is a result marked an error', async () =>
+{
+    const asked = [];
+    const answers = { list_records: { result: { records: [ { id: 'a' } ], more: 0 } }, read_record: { problem: 'There is no record b.' } };
+    const started = startHost( { onToolCall: ( tool, args ) => { asked.push( [ tool, args ] ); return Promise.resolve( answers[ tool ] ); } } );
+    const settle = () => new Promise( ( resolve ) => setImmediate( resolve ) );
+
+    started.host.receive( { jsonrpc: '2.0', id: 'early', method: 'tools/call', params: { name: 'list_records', arguments: {} } } );
+    assert.equal( started.posted.at( -1 ).error.code, invalidRequestCode, 'not before ui/initialize is answered' );
+
+    started.host.receive( { jsonrpc: '2.0', method: 'ui/notifications/sandbox-proxy-ready', params: {} } );
+    started.host.receive( { jsonrpc: '2.0', id: 1, method: 'ui/initialize', params: { protocolVersion } } );
+    started.host.receive( { jsonrpc: '2.0', id: 'l', method: 'tools/call', params: { name: 'list_records', arguments: { kind: 'activity' } } } );
+    await settle();
+
+    assert.deepEqual( asked, [ [ 'list_records', { kind: 'activity' } ] ] );
+    assert.deepEqual( started.posted.at( -1 ), { jsonrpc: '2.0', id: 'l', result: { content: [ { type: 'text', text: '{"records":[{"id":"a"}],"more":0}' } ],
+        structuredContent: { records: [ { id: 'a' } ], more: 0 } } } );
+
+    started.host.receive( { jsonrpc: '2.0', id: 'r', method: 'tools/call', params: { name: 'read_record', arguments: { id: 'b' } } } );
+    await settle();
+    assert.deepEqual( started.posted.at( -1 ), { jsonrpc: '2.0', id: 'r', result: { content: [ { type: 'text', text: 'There is no record b.' } ], isError: true } } );
+    assert.ok( started.records.some( ( entry ) => entry.method === 'tools/call' && entry.problem === 'There is no record b.' ) );
+
+    for ( const params of [ {}, { name: '' }, { name: 'x'.repeat( 201 ) }, { name: 'list_records', arguments: [ 1 ] }, { name: 'list_records', arguments: 'all' } ] )
+    {
+        started.host.receive( { jsonrpc: '2.0', id: 'bad', method: 'tools/call', params } );
+        assert.equal( started.posted.at( -1 ).error.code, invalidRequestCode, JSON.stringify( params ) );
+    }
+
+    assert.equal( asked.length, 2, 'nothing malformed reaches the session' );
+} );
+
+test( 'an answer that arrives after the app has gone is not sent to it', async () =>
+{
+    let answer = null;
+    const started = initialized( startHost( { onToolCall: () => new Promise( ( resolve ) => { answer = resolve; } ) } ) );
+
+    started.host.receive( { jsonrpc: '2.0', id: 'slow', method: 'tools/call', params: { name: 'list_records', arguments: {} } } );
+    started.host.teardown( 'The app changed.' );
+
+    const before = started.posted.length;
+
+    answer( { result: {} } );
+    await new Promise( ( resolve ) => setImmediate( resolve ) );
+    assert.equal( started.posted.length, before );
+} );
+
+test( 'the page relays an app\'s call to the session and gives back its answer, or says when none came', async () =>
+{
+    const sent = [];
+    const timers = [];
+    const calls = createAppCalls( { send: ( message ) => sent.push( message ),
+        schedule: ( callback, milliseconds ) => { timers.push( { callback, milliseconds } ); return timers.length; },
+        cancel: ( handle ) => { timers[ handle - 1 ].cancelled = true; } } );
+
+    const first = calls.call( 'project-a', 'list_records', { kind: 'activity' } );
+
+    assert.deepEqual( sent[ 0 ], { type: 'app.call', id: 'call-1', project: 'project-a', tool: 'list_records', arguments: { kind: 'activity' } } );
+    assert.equal( calls.received( { type: 'app.result', id: 'call-1', result: { records: [] } } ), true );
+    assert.deepEqual( await first, { result: { records: [] } } );
+    assert.ok( timers[ 0 ].cancelled );
+    assert.equal( calls.received( { type: 'app.result', id: 'call-1', result: {} } ), false, 'answered once' );
+
+    const second = calls.call( 'project-a', 'read_record', { id: 'b' } );
+
+    calls.received( { type: 'app.result', id: 'call-2', problem: 'There is no record b.' } );
+    assert.deepEqual( await second, { problem: 'There is no record b.' } );
+
+    const third = calls.call( 'project-a', 'list_records', {} );
+
+    assert.equal( timers[ 2 ].milliseconds, appCallMilliseconds );
+    timers[ 2 ].callback();
+    assert.deepEqual( await third, { problem: 'Mila did not answer in time.' } );
 } );
 
 test( 'a malformed message is recorded with its problem, and a malformed request with an id is answered', () =>
@@ -331,17 +408,46 @@ test( 'without scenario 23 there is no Running and no app', () =>
     assert.equal( events.at( -1 ).app, null );
 } );
 
-test( 'the example app\'s runs are five weeks to yesterday, its data unable to close its own script', () =>
+test( 'the example app\'s runs are five weeks to yesterday, and its records are as the gpx reader makes them', () =>
 {
     const runs = seedRuns( now );
     const first = new Date( runs[ 0 ].date ).getTime();
     const last = new Date( runs.at( -1 ).date ).getTime();
+    const records = runningRecords( now );
 
     assert.ok( runs.length >= 15 );
     assert.ok( now - first <= 36 * 24 * 60 * 60 * 1000 );
     assert.ok( last < now );
     assert.ok( runs.every( ( run ) => run.kilometres > 0 && run.minutes > 0 && run.heart > 100 ) );
-    assert.doesNotMatch( runningApp( now ).split( 'id="data">' )[ 1 ].split( '</script>' )[ 0 ], /</ );
+    assert.equal( records.length, runs.length );
+    assert.ok( records.every( ( record ) => /^[0-9a-f]{32}$/.test( record.id ) && record.kind === 'activity' && record.content.tracks[ 0 ].points.length > 100 ) );
+    assert.equal( new Set( records.map( ( record ) => record.id ) ).size, records.length );
+    assert.doesNotMatch( runningApp(), /id="data"/, 'the app carries no data of its own' );
+} );
+
+test( 'scenario 23\'s Running app is answered the data tools its app.json names, and refused the rest', () =>
+{
+    const { events, session } = mockSession( 23 );
+    const ask = ( tool, args ) =>
+    {
+        session.handle( { v: 1, type: 'app.call', id: 'c-' + tool, project: 'project-mock-running', tool, arguments: args } );
+
+        return events.at( -1 );
+    };
+
+    const listed = ask( 'list_records', { kind: 'activity', limit: 3 } );
+
+    assert.equal( listed.type, 'app.result' );
+    assert.equal( listed.id, 'c-list_records' );
+    assert.equal( listed.result.records.length, 3 );
+    assert.ok( listed.result.records[ 0 ].when.start > listed.result.records[ 1 ].when.start, 'newest first' );
+    assert.ok( listed.result.more > 0 );
+
+    const read = ask( 'read_record', { id: listed.result.records[ 0 ].id } );
+
+    assert.ok( read.result.content.tracks[ 0 ].points.length > 100 );
+    assert.match( ask( 'search_records', { words: 'long' } ).problem, /does not name search_records/ );
+    assert.match( ask( 'run_command', {} ).problem, /not a tool Mila offers an app/ );
 } );
 
 test( 'the longest run\'s route is a loop of about its length, the same for one length', () =>

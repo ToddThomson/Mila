@@ -420,7 +420,10 @@ operating-system sandbox's own measurement (`Vnext.md`), not to the grant's.
   response the model reads its span as it wrote it. Before, a reply whose only call did not parse ended the response,
   the model never told: 43 of 352 HelloWorld replays ended so, with the build half done (`Notebooks/AgentLoops.md` 12).
   A model that writes the same unreadable call again and again meets the repetition guard's call rule, since each is
-  answered alike.
+  answered alike. *Decided 2026-12-12 (Todd):* the result also says why, where the template's grammar can tell
+  (`ReplyGrammar::describe_unreadable_call`; Gemma 4's names a string never closed with its marker, or where the
+  arguments stop reading). Told only "could not be read", Gemma 4 26B-A4B closed an app's HTML with a backtick three
+  times running, then wrote a test app to see whether the tool worked.
 - **A result larger than the context left** is cut or refused, and the model told which; it never silently
   overflows. *Decided 2026-10-25 (Todd):* cut, by tokens, to the first that fit, with a note of how many of how
   many; refused only when none fit. The cut keeps the prompt inside the context and reserves nothing for the

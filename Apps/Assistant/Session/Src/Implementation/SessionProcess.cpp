@@ -15,6 +15,7 @@ import Assistant.Creations;
 import Assistant.Journal;
 import Assistant.IgnoreRules;
 import Assistant.KvCacheChoice;
+import Assistant.ProjectApp;
 import Assistant.ProjectPlacement;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
@@ -249,11 +250,13 @@ namespace Mila::Assistant
 
     SessionProcess::SessionProcess( Settings settings, SettingsFile settings_file, std::vector<std::string> problems,
         std::expected<MilaLicense, std::string> license, Mila::Deployment::AllowedDevices devices,
-        std::filesystem::path workspace_directory, std::filesystem::path prompt_directory, std::ostream& protocol_out )
+        std::filesystem::path workspace_directory, std::optional<std::filesystem::path> projects_folder,
+        std::filesystem::path prompt_directory, std::ostream& protocol_out )
         : settings_( std::move( settings ) ), settings_file_( std::move( settings_file ) ),
           settings_problems_( std::move( problems ) ), license_( std::move( license ) ), devices_( std::move( devices ) ),
           store_( conversationsFolder( workspace_directory ) ), projects_( projectsFolder( workspace_directory ) ),
-          person_record_( workspace_directory / "person.json" ), commands_( commandsFolder( workspace_directory ) ), activity_( activityFile( workspace_directory ) ), prompts_( std::move( prompt_directory ) ), out_( protocol_out ),
+          person_record_( workspace_directory / "person.json" ), commands_( commandsFolder( workspace_directory ) ), activity_( activityFile( workspace_directory ) ),
+          projects_folder_( std::move( projects_folder ) ), prompts_( std::move( prompt_directory ) ), out_( protocol_out ),
           search_key_file_( workspace_directory / "search.json" )
     {
         session().onAsk( [this]( const Mila::Agents::ToolQuestion& question ) { return askAboutCall( question ); } );
@@ -294,9 +297,9 @@ namespace Mila::Assistant
 
         // A plan's change is shown at once, while the reply that made it is still running.
         // The plan's tools and request_folder answer in Mila's own words, so they expose nothing (ToolCalling.md 3.3).
-        registerTool( std::string( TaskPlan::kProposeName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( TaskPlan::kMakeName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
-                std::string result = plan_.propose( arguments );
+                std::string result = plan_.make( arguments );
                 sendState();
 
                 return result;
@@ -402,6 +405,30 @@ namespace Mila::Assistant
         registerTool( std::string( kReadProjectNotesName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return readProjectNotes();
+            }, Mila::Agents::ResultOrigin::Outside );
+
+        // A project's records are its files in another shape, so what they say is content from outside, as a file's is
+        // (AssistantProjectApps.md 5, *How data is labelled*).
+        for ( const std::string_view name : { DataTools::kListName, DataTools::kDescribeName, DataTools::kReadName, DataTools::kSearchName } )
+        {
+            registerTool( std::string( name ), {}, [this, name]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+                {
+                    return answerDataTool( name, arguments );
+                }, Mila::Agents::ResultOrigin::Outside );
+        }
+
+        // The app is a file of the project's that only this tool writes (AssistantProjectApps.md 4.2, 4.6): reading it reads
+        // the folder, and changing it is a write there, asked as any write in the project is.
+        registerTool( std::string( AppChanges::kReadName ), Mila::Agents::ToolNeeds{ .reads_files = true },
+            [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
+            {
+                return readApp();
+            }, Mila::Agents::ResultOrigin::Outside );
+
+        registerTool( std::string( AppChanges::kChangeName ), Mila::Agents::ToolNeeds{ .writes_files = true },
+            [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token stop )
+            {
+                return changeApp( arguments, stop );
             }, Mila::Agents::ResultOrigin::Outside );
 
         // The interview's own tools (AssistantOnboarding.md 4.4), offered by its prompt alone; each marks the setup's
@@ -603,6 +630,14 @@ namespace Mila::Assistant
             else if ( record_maker_.handle( request ) )
             {
                 // A project's app and its records, on the record maker's own thread.
+            }
+            else if ( data_tools_.handle( request ) )
+            {
+                // An app's call on the project's data reads a few records, so it is answered here, while a reply runs.
+            }
+            else if ( app_changes_.handle( request ) )
+            {
+                // The page's kit, and its check of a new version of an app, which a reply is waiting on.
             }
             else if ( type == "conversation.view" || ( type == "conversation.open" && busy_.load() ) )
             {
@@ -956,6 +991,7 @@ namespace Mila::Assistant
         turn_ = TurnRecord{};
         turn_calls_ = nlohmann::json::array();
         announced_call_id_.clear();
+        app_versions_refused_ = 0;
 
         const std::stop_token stop = [this]
             {
@@ -992,9 +1028,8 @@ namespace Mila::Assistant
 
         std::optional<Mila::Agents::Response> responded;
 
-        // A new chat in a project is given the project's note after its first message, as data (5.6).
+        // A new chat in a project is given the project's note, records and app after its first message, as data (5.6).
         std::vector<ToolCall> placed = placedCalls();
-        placing_notes_ = !placed.empty();
         round_record_.reset();
 
         if ( recordsRounds( settings_, Mila::getAPIVersion().getPreRelease() ) )
@@ -1013,14 +1048,12 @@ namespace Mila::Assistant
         {
             responded = agent.respond( text, placed,
                 [&]( const AgentEvent& event ) { onAgentEvent( event, timer, stop ); }, stop );
-            placing_notes_ = false;
 
             // Closed with the turn, so a conversation deleted between turns takes its record with it.
             round_record_.reset();
         }
         catch ( const DeviceOutOfMemoryError& )
         {
-            placing_notes_ = false;
             round_record_.reset();
             // The agent left the conversation as it was and the model loaded, so the message stored on send is
             // taken back out -- with the conversation, when it was its first -- and the person can send it again.
@@ -1060,6 +1093,14 @@ namespace Mila::Assistant
         memory_holder_.idle();
 
         const Mila::Agents::Response& answered = *responded;
+
+        // A reply that ended on a failed try, its step never marked, leaves no step in progress for work that stopped:
+        // the step is closed as failed (Todd, 2026-12-13: "The plan WAS tried but it failed"). A step the reply left
+        // open on a question to the person ended on no failure, and stays open.
+        if ( lastWorkFailed() && plan_.failOpenStep() )
+        {
+            sendState();
+        }
 
         if ( answered.rounds == 0 && answered.status == GenerateStatus::ContextOverflow )
         {
@@ -1191,9 +1232,7 @@ namespace Mila::Assistant
                 break;
 
             case Kind::MalformedToolCall:
-                // A call the template's grammar could not read is said, never dropped: the model meant to call
-                // something.
-                sendError( std::format( "[tool call not understood: {}]", event.text ), "turn" );
+                unreadableCall( event.text );
                 break;
 
             case Kind::RoundEnded:
@@ -1369,11 +1408,29 @@ namespace Mila::Assistant
         const bool project_changes = in_project_folder && conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite;
         const bool file_call = !question.needs.runs_programs && !question.needs.uses_network;
         const bool project_file_read = file_call && question.needs.reads_files && !question.needs.writes_files && in_project_folder;
+        // The project's app is one of these: the person asked for it, and every version is checked, kept in the project's
+        // history and journalled (Todd, 2026-12-12, after a card for it: "I already asked for an app, why does Mila ask
+        // for permission?").
         const bool project_file_write = file_call && question.needs.writes_files && project_changes;
 
         if ( project_file_read || project_file_write )
         {
             return ToolAnswer::Once;
+        }
+
+        // A project's records are its files in another shape (AssistantProjectApps.md 5), so reading them runs unasked
+        // as reading a file in its folder does; a search of every project's records is asked as find_records is, in a
+        // chat that has read from outside. Found in Todd's first run, 2026-12-12: list_records waited on a card.
+        if ( DataTools::isDataTool( question.name ) && !conversation_project_.empty() )
+        {
+            const nlohmann::json given = nlohmann::json::parse( question.arguments.begin(), question.arguments.end(), nullptr, false );
+            const bool across_workspace = question.name == DataTools::kSearchName && given.is_object()
+                && given.value( "scope", nlohmann::json( nullptr ) ) == "workspace";
+
+            if ( !across_workspace || question.exposure.empty() )
+            {
+                return ToolAnswer::Once;
+            }
         }
 
         // A command with no network in the project's own folder may be allowed for the rest of this chat, which the
@@ -1480,7 +1537,7 @@ namespace Mila::Assistant
 
             try
             {
-                const std::filesystem::path folder = projectFolderFor( proposedProjectsFolder(), name );
+                const std::filesystem::path folder = projectFolderFor( newProjectsFolder(), name );
 
                 // Named as it will be made: with its folder's number when the name's folder is taken (projectNameFor).
                 proposed[ "folder" ] = utf8Of( folder );
@@ -1699,19 +1756,44 @@ namespace Mila::Assistant
         }
     }
 
-    std::string SessionProcess::announceCall( std::string_view name, std::string_view arguments )
+    void SessionProcess::unreadableCall( std::string_view span )
+    {
+        // A call the template's grammar could not read is said, never dropped, since the model meant to call something:
+        // as a failed try of the tool it names, so it folds with the model's next try, and whole only to the log, since
+        // template text is never the person's to read (Todd, 2026-12-12).
+        send( "log", { { "level", "info" }, { "text", std::format( "A tool call could not be read: {}", span ) } } );
+
+        const std::string named = toolNamedIn( prompt_tools_, span );
+        const std::string call_id = named.empty() ? announceCall( "unreadable", "{}", "Something Mila tried" ) : announceCall( named, "{}" );
+        announced_call_id_.clear();
+
+        constexpr std::string_view kResult = "Mila wrote this step in a form that could not be read, so nothing ran.";
+
+        send( "turn.tool_result", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "call_id", call_id },
+            { "result", kResult }, { "is_error", true } } );
+
+        nlohmann::json& stored = storedCall( call_id );
+        stored[ "result" ] = kResult;
+        stored[ "is_error" ] = true;
+    }
+
+    std::string SessionProcess::announceCall( std::string_view name, std::string_view arguments, std::string_view summary_given )
     {
         announced_call_id_ = std::format( "call-{}", ++call_number_ );
-        const std::string summary = callSummary( prompt_tools_, name, arguments );
+        const std::string summary = summary_given.empty() ? callSummary( prompt_tools_, name, arguments ) : std::string( summary_given );
+
+        // A call before the turn's first round is one the app placed (placedCalls), never the model's: the page leaves it
+        // out of Mila's work, since it is what Mila knows from the start (Todd, 2026-12-13).
+        const bool placed = round_ == 0;
 
         send( "turn.tool_call", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "round", round_ },
             { "call_id", announced_call_id_ }, { "name", name }, { "summary", summary },
-            { "arguments", arguments } } );
+            { "arguments", arguments }, { "placed", placed } } );
 
         // Stored as announced, so a call the person stopped before it ran is kept with no result (6.3).
         turn_calls_.push_back( { { "call_id", announced_call_id_ }, { "name", name }, { "summary", summary },
             { "arguments", arguments }, { "time", timestamp() }, { "decision", nullptr }, { "result", nullptr },
-            { "is_error", false } } );
+            { "is_error", false }, { "placed", placed } } );
 
         return announced_call_id_;
     }
@@ -2135,10 +2217,10 @@ namespace Mila::Assistant
         usePrompt( prompts_ / "general.json" );
         session().withLimits( Mila::Agents::AgentLimits{} );
 
-        // A plan is agreed in words, not on a card: it reaches nothing, and each file it changes and command it runs is
-        // asked about as any is (AssistantInterface.md 7, Todd, 2026-12-07).
+        // A plan is never a card: it reaches nothing, and each file it changes and command it runs is asked about as any
+        // is (AssistantInterface.md 7, Todd, 2026-12-07).
         Mila::Agents::ToolRules rules;
-        rules.add( { std::string( TaskPlan::kProposeName ), Mila::Agents::ToolPermission::Allow, {} } );
+        rules.add( { std::string( TaskPlan::kMakeName ), Mila::Agents::ToolPermission::Allow, {} } );
         rules.add( { std::string( TaskPlan::kUpdateName ), Mila::Agents::ToolPermission::Allow, {} } );
 
         // The interview's tools keep what the person just said in the chat, so nothing is asked of them twice; they are
@@ -2569,13 +2651,26 @@ namespace Mila::Assistant
 
             // A plan is a session's steps in a project; a chat in none has no plan (Todd, 2026-12-06: "multiple chat
             // sessions in a project is needed (not a plan)").
-            if ( ( described.name == TaskPlan::kProposeName || described.name == TaskPlan::kUpdateName ) && conversation_project_.empty() )
+            if ( ( described.name == TaskPlan::kMakeName || described.name == TaskPlan::kUpdateName ) && conversation_project_.empty() )
             {
                 continue;
             }
 
             // A project's note is a project's, so a chat in none is offered neither (phase 7's decisions).
             if ( ( described.name == kNoteUnderstandingName || described.name == kReadProjectNotesName ) && conversation_project_.empty() )
+            {
+                continue;
+            }
+
+            // The data tools read a project's records, so a chat in none has none to read (AssistantProjectApps.md 5).
+            if ( DataTools::isDataTool( described.name ) && conversation_project_.empty() )
+            {
+                continue;
+            }
+
+            // A project's app is in the project's own folder, so only a chat working there reads or changes it (4.2).
+            if ( ( described.name == AppChanges::kReadName || described.name == AppChanges::kChangeName )
+                && ( conversation_project_.empty() || !conversation_folder_from_project_ ) )
             {
                 continue;
             }
@@ -2614,20 +2709,207 @@ namespace Mila::Assistant
         applyTemplateVariables();
     }
 
+    Mila::Agents::ToolResult SessionProcess::answerDataTool( std::string_view tool, const std::string& arguments ) const
+    {
+        const nlohmann::json given = arguments.empty() ? nlohmann::json::object() : nlohmann::json::parse( arguments, nullptr, false );
+
+        if ( given.is_discarded() )
+        {
+            return Mila::Agents::ToolResult( std::format( "{}'s arguments are not JSON.", tool ), Mila::Agents::ResultOrigin::Application );
+        }
+
+        try
+        {
+            return Mila::Agents::ToolResult( data_tools_.answer( conversation_project_, tool, given, DataTools::Caller::Model ).dump(),
+                Mila::Agents::ResultOrigin::Outside );
+        }
+        catch ( const std::exception& refused )
+        {
+            return Mila::Agents::ToolResult( refused.what(), Mila::Agents::ResultOrigin::Application );
+        }
+    }
+
+    Mila::Agents::ToolResult SessionProcess::readApp()
+    {
+        if ( !conversation_folder_ || !conversation_folder_from_project_ )
+        {
+            return Mila::Agents::ToolResult( "This chat does not work in its project's folder, where the app is.", Mila::Agents::ResultOrigin::Application );
+        }
+
+        // As plain text, the app's files and the kit's description as they are written: as JSON the description was one
+        // escaped string, which read as broken to the person and the model alike (Todd, 2026-12-12).
+        const nlohmann::ordered_json read = app_changes_.read( pathFromUtf8( *conversation_folder_ ) );
+        std::string text;
+
+        if ( read.contains( "note" ) )
+        {
+            text += read[ "note" ].get<std::string>() + "\n\n";
+        }
+
+        if ( read[ "app_html" ].is_string() )
+        {
+            text += "app.json:\n" + read[ "app_json" ].dump( 2 ) + "\n\napp.html:\n" + read[ "app_html" ].get<std::string>() + "\n\n";
+        }
+
+        // The kit is given once a conversation, at its start (placedCalls): read again with every look at the app, the
+        // same description would fill the conversation again each time.
+        if ( read[ "kit_description" ].is_string() && kit_given_in_ != conversation_id_ )
+        {
+            text += read[ "kit_description" ].get<std::string>();
+            kit_given_in_ = conversation_id_;
+        }
+        else if ( read[ "kit_description" ].is_string() )
+        {
+            text += "The kit's description was given at the start of this chat.";
+        }
+
+        return Mila::Agents::ToolResult( text, Mila::Agents::ResultOrigin::Outside );
+    }
+
+    Mila::Agents::ToolResult SessionProcess::changeApp( const std::string& arguments, std::stop_token stop )
+    {
+        const auto inWords = []( std::string text ) { return Mila::Agents::ToolResult( std::move( text ), Mila::Agents::ResultOrigin::Application ); };
+
+        if ( !conversation_folder_ || !conversation_folder_from_project_ )
+        {
+            throw std::runtime_error( "This chat does not work in its project's folder, where the app is." );
+        }
+
+        if ( conversation_folder_access_ != Mila::Agents::FolderAccess::ReadWrite )
+        {
+            throw std::runtime_error( "The project's folder is held to read only here, so its app cannot be changed." );
+        }
+
+        const nlohmann::json given = arguments.empty() ? nlohmann::json::object() : nlohmann::json::parse( arguments, nullptr, false );
+
+        if ( given.is_discarded() )
+        {
+            throw std::runtime_error( "write_app's arguments are not JSON." );
+        }
+
+        const std::filesystem::path root = pathFromUtf8( *conversation_folder_ );
+
+        // A wrong use throws, and a version not kept is thrown too, so the call fails as the model reads it: in Todd's
+        // first run (2026-12-12) a result saying the app was unchanged read as done, and the reply said it was made. A
+        // failure's words are the tool's origin, from outside, since the check's came from running the app over the
+        // project's records.
+        // Three versions refused in one reply and it stops, to tell the person what went wrong: in Todd's first run
+        // (2026-12-12) the model rewrote the same mistake round after round (AssistantProjectApps.md 4.6, the ladder's
+        // first step being the errors back to the model, its next a reflection).
+        // Said as not checked: in Todd's household spending run (2026-12-13) the model read "refused" after the limit as
+        // its new version failing, and told him even a simple app was refused.
+        if ( app_versions_refused_ >= kMostAppVersionsRefused )
+        {
+            throw std::runtime_error( std::format( "This version was not checked or kept: {} versions were already refused in this reply, so "
+                "no more are tried now. Stop, and tell the user what went wrong and what you tried.", kMostAppVersionsRefused ) );
+        }
+
+        const auto refused = [ this ]( std::string text )
+            {
+                if ( ++app_versions_refused_ >= kMostAppVersionsRefused )
+                {
+                    text += std::format( "\nThat is {} versions refused in this reply: stop here, without trying again, and tell the user what "
+                        "went wrong and what you tried.", kMostAppVersionsRefused );
+                }
+
+                return std::runtime_error( text );
+            };
+
+        AppChanges::Outcome outcome;
+
+        try
+        {
+            outcome = app_changes_.change( conversation_project_, root, given, stop );
+        }
+        // Refused before it was loaded -- no kit.start, a script never closed -- it was never checked, so it costs no try
+        // (Todd, 2026-12-13): the same run's first version had no kit and left two tries for the app itself.
+        catch ( const std::invalid_argument& wrong )
+        {
+            throw std::runtime_error( wrong.what() );
+        }
+
+        if ( !outcome.kept )
+        {
+            throw refused( outcome.text );
+        }
+
+        send( "app.loaded", { { "project", conversation_project_ }, { "app", outcome.app } } );
+
+        const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
+
+        recordEvent( { { "kind", "app.changed" }, { "who", "mila" }, { "by", "model" }, { "exposed", !session().exposure().empty() },
+            { "rests_on", nlohmann::json::array( { conversation_id_ } ) }, { "project", conversation_project_ }, { "conversation", conversation_id_ },
+            { "name", project.has_value() ? project->value( "name", std::string{} ) : std::string{} } } );
+        sendActivity( {} );
+
+        // Kept: Mila's own words, which expose nothing.
+        return inWords( outcome.text );
+    }
+
+    bool SessionProcess::lastWorkFailed() const
+    {
+        for ( auto stored = turn_calls_.rbegin(); stored != turn_calls_.rend(); ++stored )
+        {
+            const std::string name = stored->value( "name", std::string{} );
+
+            if ( name == TaskPlan::kMakeName || name == TaskPlan::kUpdateName || stored->value( "placed", false ) )
+            {
+                continue;
+            }
+
+            return stored->value( "is_error", false );
+        }
+
+        return false;
+    }
+
     std::vector<ToolCall> SessionProcess::placedCalls() const
     {
-        if ( conversation_project_.empty() || conversationHasUserTurn()
-            || session().gate().find( kReadProjectNotesName ) == nullptr )
+        if ( conversation_project_.empty() || conversationHasUserTurn() )
         {
             return {};
         }
 
-        if ( !projects_.understanding( conversation_project_ ).value( "current", nlohmann::json( nullptr ) ).is_object() )
+        const auto offered = [ this ]( std::string_view name ) { return session().gate().find( name ) != nullptr; };
+        std::vector<ToolCall> placed;
+
+        if ( offered( kReadProjectNotesName )
+            && projects_.understanding( conversation_project_ ).value( "current", nlohmann::json( nullptr ) ).is_object() )
         {
-            return {};
+            placed.push_back( ToolCall{ std::string( kReadProjectNotesName ), "{}" } );
         }
 
-        return { ToolCall{ std::string( kReadProjectNotesName ), "{}" } };
+        // What the project's data is, known from the start rather than found: in Todd's household spending run
+        // (2026-12-13) every chat began by looking for the one file the project was made from ("Mila should not need to
+        // find the data source for this project").
+        if ( offered( "list_records" ) && hasRecords() )
+        {
+            placed.push_back( ToolCall{ "list_records", std::format( "{{\"limit\":{}}}", kRecordsPlaced ) } );
+        }
+
+        // The app as it is and the kit it is written with, before any version is written: the same run wrote its first
+        // version with no kit, read the kit only when refused, and spent a try on it (Todd: the details "seem late").
+        if ( offered( AppChanges::kReadName ) && offered( AppChanges::kChangeName ) )
+        {
+            placed.push_back( ToolCall{ std::string( AppChanges::kReadName ), "{}" } );
+        }
+
+        return placed;
+    }
+
+    bool SessionProcess::hasRecords() const
+    {
+        try
+        {
+            const nlohmann::json listed = data_tools_.answer( conversation_project_, "list_records", { { "limit", 1 } },
+                DataTools::Caller::Model );
+
+            return listed.contains( "records" ) && listed[ "records" ].is_array() && !listed[ "records" ].empty();
+        }
+        catch ( const std::exception& )
+        {
+            return false;
+        }
     }
 
     Mila::Agents::ToolResult SessionProcess::readProjectNotes()
@@ -2650,11 +2932,6 @@ namespace Mila::Assistant
         }
 
         nlohmann::json& stored = storedCall( announced_call_id_ );
-
-        if ( std::exchange( placing_notes_, false ) )
-        {
-            stored[ "placed" ] = true;
-        }
 
         if ( !current.is_object() )
         {
@@ -4780,11 +5057,19 @@ namespace Mila::Assistant
             const nlohmann::json understanding = projects_.understanding( project.value( "id", std::string{} ) );
             item[ "understanding" ] = understanding.value( "current", nlohmann::json( nullptr ) );
             item[ "waiting" ] = understanding.value( "waiting", nlohmann::json( nullptr ) );
+
+            // The project's app by name, or null, so the Workspace can offer every app at a click (Todd, 2026-12-12:
+            // "the workspace should show project apps for fast access").
+            const nlohmann::json root = project.value( "root", nlohmann::json( nullptr ) );
+
+            item[ "app" ] = root.is_object() && root.value( "path", nlohmann::json( nullptr ) ).is_string()
+                ? projectAppName( pathFromUtf8( root[ "path" ].get<std::string>() ) ) : nlohmann::json( nullptr );
             items.push_back( std::move( item ) );
         }
 
         // The explorer is a project's view, so its roots are the projects' folders alone (Todd's walk 17, 2026-11-29).
         ProjectExplorer::Roots roots;
+        DataTools::Projects data_projects;
 
         for ( const nlohmann::json& project : projects )
         {
@@ -4792,11 +5077,14 @@ namespace Mila::Assistant
 
             if ( root.is_object() && root.value( "path", nlohmann::json( nullptr ) ).is_string() )
             {
-                roots.emplace( project.value( "id", std::string{} ),
-                    std::pair{ pathFromUtf8( root[ "path" ].get<std::string>() ), root.value( "access", std::string{} ) == "read_write" } );
+                const std::filesystem::path folder = pathFromUtf8( root[ "path" ].get<std::string>() );
+
+                roots.emplace( project.value( "id", std::string{} ), std::pair{ folder, root.value( "access", std::string{} ) == "read_write" } );
+                data_projects.emplace( project.value( "id", std::string{} ), DataTools::Project{ project.value( "name", std::string{} ), folder } );
             }
         }
 
+        data_tools_.setProjects( std::move( data_projects ) );
         program_runner_.setRoots( roots );
         git_status_.setRoots( roots );
         record_maker_.setRoots( roots );
@@ -4937,6 +5225,11 @@ namespace Mila::Assistant
         send( "project.made", { { "id", id } } );
     }
 
+    std::filesystem::path SessionProcess::newProjectsFolder() const
+    {
+        return projects_folder_ ? *projects_folder_ : proposedProjectsFolder();
+    }
+
     std::string SessionProcess::makeProject( const std::string& name, const std::string& purpose, const nlohmann::json& suggested,
         const std::string& root, Mila::Agents::FolderAccess access, bool with_folder )
     {
@@ -4948,7 +5241,7 @@ namespace Mila::Assistant
             // Every project has its folder, named for it in the Workspace, since its memory is to live there; a project
             // of sessions alone keeps it from its sessions' file and command tools until one asks for a folder
             // (AssistantProjects.md 10.1, Todd, 2026-12-06: "make sure that projects are made in Documents/Mila").
-            const std::filesystem::path folder = makeProjectFolder( proposedProjectsFolder(), name );
+            const std::filesystem::path folder = makeProjectFolder( newProjectsFolder(), name );
 
             named = projectNameFor( name, folder );
             held = { { "path", utf8Of( folder ) }, { "access", "read_write" }, { "made", true } };

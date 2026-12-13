@@ -281,7 +281,7 @@ projects, sources and agents.
 
 | What the person experiences | What the stack works with | Where Mila stands |
 |---|---|---|
-| Something I want to get done | Intent, then a plan and its steps | `propose_plan` today; the library's task later (`../Agents/AgentTasks.md`) |
+| Something I want to get done | Intent, then a plan and its steps | `make_plan` today; the library's task later (`../Agents/AgentTasks.md`) |
 | Research | Retrieval, evidence and its sources | Web tools today; retrieval not designed |
 | Project | Lasting context and what was made in it | `../Apps/AssistantInterface.md` phase 4 onward |
 | Remember | Personal Context and session memory | Section 6; `../Direction.md` 6.4 |

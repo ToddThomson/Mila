@@ -6,6 +6,7 @@
 // clipboard. A project's app is held in a frame of the page that reaches only the page's messages (app-frame.js).
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, shell } from 'electron';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ import { frameMayLoad, refuseNetwork, webRtcPolicy } from './app-frame.js';
 import { startSessionProcess } from './session-process.js';
 import { licenceLocations, findLicences, describeLicences, readLicence } from './licences.js';
 import { windowDataFolder } from './window-folder.js';
+import { testWorkspaceRoot, testWorkspaceFolders, sessionArguments } from './test-workspace.js';
 import { watchPage } from './page-reload.js';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) );
@@ -27,8 +29,21 @@ const externalProtocols = [ 'https:', 'http:', 'mailto:' ];
 // (AssistantInterface.md 5.7).
 app.commandLine.appendSwitch( 'no-proxy-server' );
 
-// Before ready, as Electron requires; its session data follows.
-app.setPath( 'userData', windowDataFolder( process.platform, process.env, os.homedir() ) );
+// In development, `--workspace <dir>` keeps the session, its new projects and the window's own data under one root, so
+// a run touches none of the person's own; a packaged build has none (test-workspace.js).
+const testRoot = testWorkspaceRoot( process.argv, app.isPackaged );
+const testFolders = testRoot === null ? null : testWorkspaceFolders( testRoot );
+
+if ( testFolders !== null )
+{
+    for ( const folder of Object.values( testFolders ) )
+        fs.mkdirSync( folder, { recursive: true } );
+
+    process.stderr.write( 'window: test workspace ' + testRoot + '\n' );
+}
+
+// Before ready, as Electron requires; its session data follows, and with it the lock that keeps one Mila at a time.
+app.setPath( 'userData', testFolders === null ? windowDataFolder( process.platform, process.env, os.homedir() ) : testFolders.window );
 
 // The installer's identity for the app (package.json's build.appId), which the taskbar's jump list is kept under; a
 // Store package has its own, given by the package.
@@ -87,8 +102,8 @@ function argumentValue( name )
 
 /**
  * The session the package carries, or in development the copy staged for it (Window/session), unless
- * MILA_SESSION names another program. --scenario <n> (or --scenario=<n>) runs the mock instead; the mock
- * is not packaged, so a packaged build ignores it.
+ * MILA_SESSION names another program, started on the test workspace when there is one. --scenario <n> (or
+ * --scenario=<n>) runs the mock instead; the mock is not packaged, so a packaged build ignores it.
  */
 function readConfiguration()
 {
@@ -102,6 +117,7 @@ function readConfiguration()
     return {
         scenario,
         sessionPath: scenario === null ? sessionPath : null,
+        sessionArguments: sessionArguments( testFolders ),
         mockScript
     };
 }
@@ -181,10 +197,14 @@ function onSecondInstance( event, argv )
 
 /**
  * The taskbar's jump list on Windows and the Dock's menu on macOS: the recent projects and chats the page sent
- * (AssistantMenu.md 10). Linux's launcher has no list that changes, so it has none yet.
+ * (AssistantMenu.md 10). Linux's launcher has no list that changes, so it has none yet. A test workspace's window
+ * leaves both alone: their items open the person's own Mila.
  */
 function setLaunchMenu( message )
 {
+    if ( testFolders !== null )
+        return;
+
     const named = ( items ) => ( Array.isArray( items ) ? items : [] )
         .filter( ( item ) => item !== null && typeof item === 'object' && typeof item.id === 'string' && storeIdentifier.test( item.id ) )
         .slice( 0, launchMenuMost )

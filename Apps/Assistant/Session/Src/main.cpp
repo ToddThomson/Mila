@@ -96,6 +96,9 @@ struct CommandLine
     /// Set with --device: the devices the model may run on, as written.
     std::optional<std::string> devices;
     std::optional<std::filesystem::path> workspace;
+
+    /// Set with --projects-folder: where new projects are made, in place of the documents folder's `Mila`.
+    std::optional<std::filesystem::path> projects_folder;
     bool show_help = false;
 };
 
@@ -150,6 +153,10 @@ static CommandLine parseCommandLine( int argc, char* argv[] )
         {
             line.workspace = std::filesystem::path( requireValue( argc, argv, i, arg ) );
         }
+        else if ( arg == "--projects-folder" )
+        {
+            line.projects_folder = std::filesystem::path( requireValue( argc, argv, i, arg ) );
+        }
         else
         {
             throw UsageError( std::format( "Unknown option: '{}'. Run with --help for the available flags.", arg ) );
@@ -175,7 +182,8 @@ static void printUsage( const char* program )
         << "                          Mila chooses the card.\n"
         << "  --workspace <dir>       Where conversations and projects are kept. Default: "
         << defaultWorkspaceFolder().string() << "\n"
-        << "  --help, -h              Show this message.\n";
+        << "  --projects-folder <dir> Where new projects are made. Default: Mila in the documents folder.\n"
+        << "  --help, -h             Show this message.\n";
 }
 
 int main( int argc, char* argv[] )
@@ -268,7 +276,8 @@ int main( int argc, char* argv[] )
         std::expected<MilaLicense, std::string> license = MilaLicense::read( executable_directory() / "License.md" );
 
         SessionProcess process( std::move( settings ), std::move( settings_file ), std::move( problems ),
-            std::move( license ), std::move( devices ), workspace, executable_directory() / "Prompts", protocol_out );
+            std::move( license ), std::move( devices ), workspace, line.projects_folder, executable_directory() / "Prompts",
+            protocol_out );
 
         return process.run( std::cin );
     }

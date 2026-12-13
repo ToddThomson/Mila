@@ -444,6 +444,12 @@ export function shownSession( state )
         folder_from_project: false, ended: state.viewing.ended, plan: null, allowed_for_chat: [] };
 }
 
+/** Whether a call made the chat's plan: `make_plan`, or `propose_plan` in a chat stored before 2026-12-13. */
+export function isPlanCall( name )
+{
+    return name === 'make_plan' || name === 'propose_plan';
+}
+
 /**
  * The chat's plan, as the session holds it, kept on the call that proposed it: the conversation shows the plan where it
  * was approved, each step as it stands (MilaAssistant.md 3.1, revised 2026-11-26: no longer pinned above the bar). The
@@ -464,7 +470,7 @@ function planInTranscript( state )
         if ( entry.kind !== 'assistant' )
             continue;
 
-        const proposed = entry.blocks.filter( ( block ) => block.kind === 'tool' && block.name === 'propose_plan'
+        const proposed = entry.blocks.filter( ( block ) => block.kind === 'tool' && isPlanCall( block.name )
             && block.result !== null && !block.isError && block.decision !== 'deny' ).pop();
 
         if ( proposed === undefined )
@@ -504,7 +510,7 @@ export function stepStartBlock( transcript, index )
 {
     const calls = transcript.filter( ( entry ) => entry.kind === 'assistant' ).flatMap( ( entry ) => entry.blocks )
         .filter( ( block ) => block.kind === 'tool' && block.result !== null && !block.isError && block.decision !== 'deny' );
-    const proposed = calls.findLastIndex( ( block ) => block.name === 'propose_plan' );
+    const proposed = calls.findLastIndex( ( block ) => isPlanCall( block.name ) );
 
     if ( proposed < 0 )
         return null;
@@ -817,7 +823,8 @@ function reduceToolCall( turn, message )
         decision: null,
         notRun: false,
         went: null,
-        offer: null
+        offer: null,
+        placed: message.placed === true
     };
 
     return { ...turn, blocks: [ ...turn.blocks, block ] };
@@ -1090,7 +1097,8 @@ function storedToolBlock( identifier, call )
         decision: call.decision,
         notRun: call.result === null,
         went: call.went ?? null,
-        offer: call.offer ?? null
+        offer: call.offer ?? null,
+        placed: call.placed === true
     };
 }
 
@@ -1459,7 +1467,7 @@ export function installUnderWay( state )
  *
  * @param steps The plan's steps, `[{text}]`, for their words; a step with none is named by its number.
  * @return `[{kind: 'block', block}]` and `[{kind: 'step', id, number, text, status, blocks}]`, `status` `in_progress`,
- *         `done` or `skipped`.
+ *         `done`, `skipped` or `failed`.
  */
 export function planRunSections( entryId, blocks, steps )
 {
@@ -1480,7 +1488,11 @@ export function planRunSections( entryId, blocks, steps )
         }
     };
 
-    if ( !blocks.some( ( block ) => marking( block ) !== null ) )
+    // A plan proposed starts its first step, as the session's does since 2026-12-12 (Todd: "If the user asks for
+    // something then the model should do it").
+    const proposes = ( block ) => block.kind === 'tool' && isPlanCall( block.name ) && !block.isError && block.result !== null;
+
+    if ( !blocks.some( ( block ) => marking( block ) !== null || proposes( block ) ) )
         return blocks.map( ( block ) => ( { kind: 'block', block } ) );
 
     const items = [];
@@ -1509,6 +1521,15 @@ export function planRunSections( entryId, blocks, steps )
     {
         const marked = marking( block );
 
+        if ( proposes( block ) )
+        {
+            items.push( ...before.map( ( held ) => ( { kind: 'block', block: held } ) ), { kind: 'block', block } );
+            before = [];
+            current = 1;
+
+            continue;
+        }
+
         if ( marked !== null )
         {
             const section = sectionOf( marked.step );
@@ -1524,7 +1545,7 @@ export function planRunSections( entryId, blocks, steps )
                 continue;
             }
 
-            section.status = marked.status === 'skipped' ? 'skipped' : 'done';
+            section.status = marked.status === 'skipped' || marked.status === 'failed' ? marked.status : 'done';
 
             for ( const [ number, earlier ] of sections )
             {
@@ -1532,7 +1553,8 @@ export function planRunSections( entryId, blocks, steps )
                     earlier.status = 'done';
             }
 
-            current = known === 0 || marked.step < known ? marked.step + 1 : null;
+            // A failed step starts nothing after it, as the session's plan starts nothing.
+            current = marked.status === 'failed' || ( known !== 0 && marked.step >= known ) ? null : marked.step + 1;
 
             continue;
         }
@@ -1560,6 +1582,16 @@ export function planRunSections( entryId, blocks, steps )
         }
 
         sectionOf( current ).blocks.push( block );
+    }
+
+    // A step the session closed itself -- the reply ended on a failed try with the step unmarked -- is shown as the
+    // session holds it, not as still under way (Todd, 2026-12-13: "We should mark the step as failed visually too").
+    for ( const section of sections.values() )
+    {
+        const held = Array.isArray( steps ) ? steps[ section.number - 1 ]?.status : undefined;
+
+        if ( section.status === 'in_progress' && ( held === 'failed' || held === 'done' || held === 'skipped' ) )
+            section.status = held;
     }
 
     // A reply still before its first marking shows what it has done so far as it is.

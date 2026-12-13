@@ -757,7 +757,7 @@ multiple chat sessions in a project is needed (not a plan). A project can be jus
   `make_project` says whether (`folder`); a project of sessions alone has no root, and a session in it asks for one
   with `request_folder` -- offered there and nowhere else -- when its work comes to need files or commands, the folder
   chosen becoming the project's (2.1). A call that does not say makes a folder.
-- **No plans in a chat.** A plan is one session's steps inside a project: `propose_plan` and `update_step`, and the
+- **No plans in a chat.** A plan is one session's steps inside a project: `make_plan` and `update_step`, and the
   passages about plans, reach only a project's sessions. What spans sessions is the project's, in its note and later
   its journal, never a chat's plan.
 

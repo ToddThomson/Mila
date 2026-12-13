@@ -19,6 +19,16 @@ function onKitMessage( name, event )
         event.source.postMessage( { jsonrpc: '2.0', method: 'ui/notifications/sandbox-resource-ready', params: { html: kitApps[ name ] } }, event.origin );
     else if ( data.method === 'ui/initialize' )
         event.source.postMessage( { jsonrpc: '2.0', id: data.id, result: { protocolVersion: '2026-01-26', hostInfo: { name: 'checks', version: '1' }, hostCapabilities: {}, hostContext } }, event.origin );
+    else if ( data.method === 'tools/call' )
+    {
+        const name = data.params?.name;
+        const result = name === 'read_record' ? kitTools.read_record[ data.params.arguments?.id ] : kitTools[ name ];
+
+        kept.calls = ( kept.calls ?? 0 ) + 1;
+        event.source.postMessage( { jsonrpc: '2.0', id: data.id, result: result === undefined
+            ? { content: [ { type: 'text', text: 'not answered by the checks' } ], isError: true }
+            : { content: [ { type: 'text', text: JSON.stringify( result ) } ], structuredContent: result } }, event.origin );
+    }
     else if ( data.method === 'ui/notifications/initialized' )
         kept.initialized = true;
     else if ( data.method === 'notifications/message' )
@@ -32,6 +42,7 @@ function onKitMessage( name, event )
 }
 
 let kitApps = {};
+let kitTools = {};
 
 // What has arrived so far, read by the checks' main process when they time out.
 window.checksSoFar = () => JSON.stringify( { finished, loop: loop !== undefined, kit } );
@@ -124,6 +135,7 @@ function finish()
 window.frameChecks.onStart( ( ports ) =>
 {
     kitApps = ports.kitApps;
+    kitTools = ports.kitTools;
 
     window.addEventListener( 'message', ( event ) =>
     {

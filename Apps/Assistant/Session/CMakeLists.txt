@@ -59,6 +59,8 @@ PUBLIC
         "Src/Data/Assistant.ProjectData.ixx"
         "Src/Data/Assistant.ProjectApp.ixx"
         "Src/Data/Assistant.RecordMaker.ixx"
+        "Src/Data/Assistant.DataTools.ixx"
+        "Src/Data/Assistant.AppChanges.ixx"
 )
 
 target_sources( mila-session PRIVATE
@@ -90,6 +92,8 @@ target_sources( mila-session PRIVATE
     "Src/Data/Implementation/ProjectData.cpp"
     "Src/Data/Implementation/ProjectApp.cpp"
     "Src/Data/Implementation/RecordMaker.cpp"
+    "Src/Data/Implementation/DataTools.cpp"
+    "Src/Data/Implementation/AppChanges.cpp"
 )
 
 include( "${CMAKE_CURRENT_SOURCE_DIR}/CommandShell.cmake" )

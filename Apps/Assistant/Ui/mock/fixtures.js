@@ -202,7 +202,7 @@ export function summarizeConversation( conversation )
     return { progress, plan: steps, finish, reply_start: replyStart, wrote, offers: offersIn( messages ), setup };
 }
 
-const notReads = [ 'write_file', 'edit_file', 'propose_plan', 'update_step', 'request_folder', 'open_place', 'make_project',
+const notReads = [ 'write_file', 'edit_file', 'make_plan', 'update_step', 'request_folder', 'open_place', 'make_project',
     'move_to_project', 'name_chat' ];
 
 function readsOf( calls )
@@ -360,8 +360,8 @@ export function seedConversations( now )
                 userMessage( 'Tidy the calculator project\'s tests: group them, fill the gaps, make them pass.' ),
                 // A plan agreed in words, then run a step at a time (AssistantInterface.md 7; MilaAssistant.md 3.1).
                 assistantWithCalls( 'Here is the plan. Shall I start?',
-                    [ planCall( 'propose_plan', { steps: 'Read the tests and list what each covers\nMove the parser cases into their own file\n'
-                        + 'Add cases for division by zero\nRun the suite and fix what fails\nSummarize the changes' }, 'Proposing a plan',
+                    [ planCall( 'make_plan', { steps: 'Read the tests and list what each covers\nMove the parser cases into their own file\n'
+                        + 'Add cases for division by zero\nRun the suite and fix what fails\nSummarize the changes' }, 'Making a plan',
                     'The plan of 5 steps is shown to the user, each step pending.' ) ],
                     stats( 380, 37.0, 240, 'stop' ) ),
                 userMessage( 'Yes' ),

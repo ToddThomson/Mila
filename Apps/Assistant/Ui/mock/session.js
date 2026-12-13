@@ -4,7 +4,8 @@
 // a browser, a Node wrapper on stdio, and node --test.
 
 import { describeCreation, findModel as findFixture, mockLicense, models as fixtureModels, seedConversations, seedMade, seedProjects, seedRunningProject, onboardingModel, summarizeConversation } from './fixtures.js';
-import { runningApp } from './apps/running.js';
+import { runningApp, runningRecords, runningTools } from './apps/running.js';
+import { answerDataTool } from './data-tools.js';
 
 // As the session's: only Mila or the person names a chat, which is a new chat until one does (MilaAssistant.md 6.3).
 // A conversation's title until it is named: a session in a project, a chat in none (AssistantProjects.md 7.1).
@@ -127,9 +128,10 @@ export function createMockSession( options )
         nextProjectNumber = seeded.projects.length + 1;
     }
 
-    // A scenario of a project's app (AssistantProjectApps.md 12, steps 1 and 2) adds Running and the app Mila wrote for
-    // it with the kit.
+    // A scenario of a project's app (AssistantProjectApps.md 12, steps 1 to 3) adds Running, the app Mila wrote for it
+    // with the kit, and the records it reads through the data tools its app.json names.
     const apps = new Map();
+    const appData = new Map();
 
     if ( scenario.apps === true )
     {
@@ -138,7 +140,8 @@ export function createMockSession( options )
         projects.set( running.project.id, running.project );
         events.push( running.event );
         events.sort( ( left, right ) => ( left.time < right.time ? -1 : 1 ) );
-        apps.set( running.project.id, { name: 'Running', html: runningApp( startTime ), kit: 1 } );
+        apps.set( running.project.id, { name: 'Running', html: runningApp(), kit: 1 } );
+        appData.set( running.project.id, { name: 'Running', records: runningRecords( startTime ), tools: runningTools } );
         nextProjectNumber = nextProjectNumber + 1;
     }
 
@@ -2213,6 +2216,21 @@ export function createMockSession( options )
             // A project's app, or that it has none (AssistantProjectApps.md 4.1).
             case 'app.open':
                 return emit( { type: 'app.loaded', project: request.project, app: apps.get( request.project ) ?? null } );
+
+            // The page's kit and its checks of a new version (step 4): the mock's model writes no app, so nothing waits.
+            case 'app.kit':
+            case 'app.checked':
+                return undefined;
+
+            // An app's call on its project's data tools (step 3b), answered as the session's DataTools answers it.
+            case 'app.call':
+            {
+                const data = appData.get( request.project );
+                const outcome = data === undefined ? { problem: 'No such project.' }
+                    : answerDataTool( data, request.tool, request.arguments ?? {}, data.tools );
+
+                return emit( { type: 'app.result', id: request.id, ...outcome } );
+            }
 
             // The mock's projects have no files to read into records (AssistantProjectApps.md 5): nothing to answer.
             case 'data.readers':

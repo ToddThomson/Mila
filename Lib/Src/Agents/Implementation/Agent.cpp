@@ -610,7 +610,7 @@ namespace Mila::Agents
                     {
                         answerNotRun( calls[ index ], emit );
                     } else {
-                        answerUnreadable();
+                        answerUnreadable( reply.malformed_tool_calls[ index - readable ] );
                     }
                 }
 
@@ -631,7 +631,7 @@ namespace Mila::Agents
             {
                 if ( index >= readable )
                 {
-                    answerUnreadable();
+                    answerUnreadable( reply.malformed_tool_calls[ index - readable ] );
                     continue;
                 }
 
@@ -1564,10 +1564,16 @@ namespace Mila::Agents
         session_.turns().push_back( { Conversation::Role::Tool, result, {}, call.name } );
     }
 
-    void Agent::answerUnreadable()
+    void Agent::answerUnreadable( std::string_view span )
     {
-        session_.turns().push_back(
-            { Conversation::Role::Tool, std::string( kUnreadableCallResult ), {}, std::string( kUnreadableCallName ) } );
+        std::string result( kUnreadableCallResult );
+        const auto describe = handle_.protocol()->replyGrammar().describe_unreadable_call;
+        const std::string why = describe != nullptr ? describe( span ) : std::string{};
+
+        if ( !why.empty() )
+            result += " " + why;
+
+        session_.turns().push_back( { Conversation::Role::Tool, std::move( result ), {}, std::string( kUnreadableCallName ) } );
     }
 
     void Agent::cutToResultTokens( ToolOutcome& outcome ) const

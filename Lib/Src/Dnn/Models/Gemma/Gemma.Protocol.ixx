@@ -843,6 +843,95 @@ namespace Mila::Dnn::Gemma
         return call;
     }
 
+    /**
+     * @brief Why parseToolCall cannot read a call, in words the model can act on; empty when it can say nothing.
+     *
+     * A model told only that a call could not be read rewrites it blind: Gemma 4 26B-A4B, closing an app's HTML with
+     * a backtick instead of the string marker, made the same call three times and then doubted the tool (Mila
+     * Assistant, 2026-12-12). The marker is named, never written, since a result is rendered inside markers and
+     * renderStringValue would turn a written one into a quote.
+     */
+    export std::string describeUnreadableToolCall( std::string_view text )
+    {
+        constexpr std::string_view kCallPrefix = "call:";
+        constexpr std::string_view kForm =
+            "write them as name:value pairs separated by commas, each string between string markers";
+
+        const auto open = text.rfind( kToolCallOpen );
+        const std::string_view body = open == std::string_view::npos ? text : text.substr( open + kToolCallOpen.size() );
+        const auto call_pos = body.find( kCallPrefix );
+
+        if ( call_pos == std::string_view::npos )
+            return "It has no call:name before its arguments.";
+
+        const auto name_start = call_pos + kCallPrefix.size();
+        const auto brace_open = body.find( '{', name_start );
+
+        if ( brace_open == std::string_view::npos )
+            return "Its arguments have no opening {.";
+
+        const auto brace_close = body.rfind( '}' );
+
+        if ( brace_close == std::string_view::npos || brace_close <= brace_open )
+            return "Its arguments have no closing }.";
+
+        if ( detail::trim( body.substr( name_start, brace_open - name_start ) ).empty() )
+            return "It has no tool name after call:.";
+
+        const std::string_view arguments = body.substr( brace_open + 1, brace_close - brace_open - 1 );
+        std::size_t markers = 0;
+
+        for ( auto at = arguments.find( kStringDelimiter ); at != std::string_view::npos;
+            at = arguments.find( kStringDelimiter, at + kStringDelimiter.size() ) )
+        {
+            ++markers;
+        }
+
+        if ( markers % 2 != 0 )
+        {
+            return "One of its strings opens with the string marker and never closes with it, so nothing after it "
+                "can be read. End every string with the string marker, whatever the text inside it holds: backticks "
+                "and quotes inside a string need nothing.";
+        }
+
+        detail::Cursor cursor{ arguments, 0 };
+        std::string last_key;
+
+        while ( true )
+        {
+            cursor.skipWhitespace();
+
+            if ( cursor.atEnd() )
+                break;
+
+            const std::size_t start = cursor.position;
+            const std::string key = detail::parseKey( cursor );
+            cursor.skipWhitespace();
+
+            if ( key.empty() || cursor.atEnd() || cursor.peek() != ':' )
+            {
+                std::string from( detail::trim( arguments.substr( start, 40 ) ) );
+
+                for ( auto at = from.find( kStringDelimiter ); at != std::string::npos; at = from.find( kStringDelimiter, at ) )
+                    from.replace( at, kStringDelimiter.size(), "\"" );
+
+                return last_key.empty()
+                    ? std::format( "Its arguments cannot be read from `{}`: {}.", from, kForm )
+                    : std::format( "After {}, its arguments cannot be read from `{}`: {}.", last_key, from, kForm );
+            }
+
+            ++cursor.position;
+            static_cast<void>( detail::parseValue( cursor ) );
+            last_key = key;
+            cursor.skipWhitespace();
+
+            if ( !cursor.atEnd() && cursor.peek() == ',' )
+                ++cursor.position;
+        }
+
+        return {};
+    }
+
     // --- Tool-call / tool-response formatting (replay -> prompt) -------------
 
     /**
