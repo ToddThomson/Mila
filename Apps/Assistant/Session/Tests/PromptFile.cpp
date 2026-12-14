@@ -93,13 +93,13 @@ namespace Mila::Tests::Apps::Assistant
 
         // offer_answered went when Mila came to read the person's answer itself, name_chat came when Mila came to name the
         // chat (AssistantInterface.md 5.4 and 4.2), and remember_about_user when Mila came to learn about the person
-        // (AssistantPersonRecord.md 3); change_project, move_chat, rename_chat and delete_from_workspace when Mila came to
-        // change the workspace as the person can (AssistantWorkspaceNodes.md 5.2); list_records, describe_record,
-        // read_record and search_records when Mila came to read a project's records (AssistantProjectApps.md 5),
-        // read_app and write_app when Mila came to write a project's app (4.6), chat_on_hold when Mila came to be told of
-        // every switch of chats, and where_and_when when Mila came to know the date, time and place (AssistantWorkspaceNodes.md
-        // 5.3).
-        EXPECT_EQ( prompt.tools.size(), 32u );
+        // (AssistantPersonRecord.md 3); change_project, rename_chat and delete_from_workspace when Mila came to change the
+        // workspace as the person can (AssistantWorkspaceNodes.md 5.2); list_records, describe_record, read_record and
+        // search_records when Mila came to read a project's records (AssistantProjectApps.md 5), read_app and write_app
+        // when Mila came to write a project's app (4.6), and where_and_when when Mila came to know the date, time and
+        // place (AssistantWorkspaceNodes.md 5.3). move_chat, move_to_project and chat_on_hold went when the person came to
+        // have one conversation (AssistantMasterSession.md 4.1).
+        EXPECT_EQ( prompt.tools.size(), 29u );
 
         for ( const PromptTool& tool : prompt.tools )
         {
@@ -128,7 +128,7 @@ namespace Mila::Tests::Apps::Assistant
         const std::string on_windows = prompt.systemPromptFor( windows );
 
         for ( const std::string_view absent : { "web_search", "request_folder", "list_folder", "edit_file", "run_command",
-            "open_place", "find_records", "make_project", "move_to_project" } )
+            "open_place", "find_records", "make_project" } )
         {
             EXPECT_EQ( on_mac.find( absent ), std::string::npos ) << absent;
         }
@@ -231,12 +231,11 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( with_workspace.find( "call find_records" ), std::string::npos );
 
         // Mila proposes structure only where its tools are offered (AssistantInterface.md 6).
-        workspace.insert( { "make_project", "move_to_project" } );
+        workspace.insert( "make_project" );
 
         const std::string proposing = prompt.systemPromptFor( workspace );
 
         EXPECT_NE( proposing.find( "call make_project" ), std::string::npos );
-        EXPECT_NE( proposing.find( "call move_to_project" ), std::string::npos );
         EXPECT_EQ( with_workspace.find( "make_project" ), std::string::npos );
 
         // Work that needs a place of its own is a project's, asked about in conversation: Mila says why, asks, and ends its
@@ -253,11 +252,12 @@ namespace Mila::Tests::Apps::Assistant
             std::string::npos );
         EXPECT_EQ( proposing.find( "the call's card" ), std::string::npos );
         EXPECT_EQ( proposing.find( "ask for their grant" ), std::string::npos );
-        // The reason is the request's: the project is made because of what was asked, and the chat joining it follows
-        // (Todd, 2026-12-06: "It's not really about moving the chat into a project ... It about the creation of the
-        // project because of the chat").
+        // The reason is the request's: the project is made because of what was asked (Todd, 2026-12-06: "It about the
+        // creation of the project because of the chat"), and the conversation goes on working in it, no chat moving: the
+        // person has one conversation (AssistantMasterSession.md 4.1).
         EXPECT_NE( proposing.find( "why it needs a project of its own" ), std::string::npos );
-        EXPECT_NE( proposing.find( "this chat becomes its first chat" ), std::string::npos );
+        EXPECT_NE( proposing.find( "you are working in it" ), std::string::npos );
+        EXPECT_EQ( proposing.find( "this chat becomes its first chat" ), std::string::npos );
         EXPECT_EQ( proposing.find( "that this chat will move" ), std::string::npos );
         EXPECT_NE( proposing.find( "When they say no, that is fine" ), std::string::npos );
         EXPECT_EQ( proposing.find( "a new session will start" ), std::string::npos );

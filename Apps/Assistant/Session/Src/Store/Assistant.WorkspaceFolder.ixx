@@ -22,13 +22,19 @@ namespace Mila::Assistant
         return Mila::Distribution::resolveMilaArea( "Assistant" );
     }
 
-    /// One JSON file per conversation (MilaAssistant.md 6.3); Linux names its folders in lower case, as its own do.
-    export std::filesystem::path conversationsFolder( const std::filesystem::path& workspace )
+    /**
+     * @brief One JSON file per chat, each a stretch of the person's one conversation with Mila
+     *        (AssistantMasterSession.md 3); Linux names its folders in lower case, as its own do.
+     *
+     * Not the `Conversations` folder chats were kept in before there was one conversation, which the session leaves
+     * as it is and never reads (Todd, 2026-12-14: "There is no need to keep the old chats").
+     */
+    export std::filesystem::path chatsFolder( const std::filesystem::path& workspace )
     {
 #if defined( _WIN32 ) || defined( __APPLE__ )
-        return workspace / "Conversations";
+        return workspace / "Chats";
 #else
-        return workspace / "conversations";
+        return workspace / "chats";
 #endif
     }
 

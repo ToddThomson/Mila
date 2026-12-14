@@ -10,6 +10,24 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## The ContextProfile tool does not compile on Linux with CUDA
+
+`Lib/Tools/ContextProfile/ContextProfile.ixx`, `Lib/Tools/Measurement/Pg19Books.h` @ 0.21.0-dev+194
+
+Found 2026-12-14 in the first CUDA build in WSL (`linux-clang-release`, Clang 22): `Pg19Books.h` holds `import std;` and is included after the module's imports, which Clang refuses ("imports must immediately follow the module declaration"). MSVC accepts it. Earlier WSL builds were CPU-only, which leaves this CUDA-only tool out.
+
+## Qwen 3.8's saved state copies at about 5 GB/s where Gemma and Llama copy at the link's 27 GB/s
+
+`Lib/Src/Dnn/Components/Transformers/Qwen` (`copyStateOut` / `copyStateIn` of the DeltaNet and attention blocks) @ 0.21.0-dev+194
+
+Found 2026-12-14 measuring `AssistantMasterSession.md` 8.4 on the RTX 5060 Ti: 662 MB saved in 123 ms at 8,192 positions, where Gemma 4 12B saves 768 MB in 28 ms. Not looked at; the recurrent layers' copy is the suspect.
+
+## A parked conversation's state takes pinned host memory that the deployment planner does not count
+
+`Lib/Src/Agents/SharedModel.ixx`, `Lib/Src/Deployment` @ 0.21.0-dev+194
+
+Found 2026-12-14 measuring `AssistantMasterSession.md` 8.4: Llama 3.2 3B BF16's state is 8 GB at 73,712 positions, Gemma 4 12B's 4.7 GB at 262,128, one per parked agent. Spill to disk was deferred until these numbers existed (8.2).
+
 ## A project-app reply's first round wrote a tool call that could not be read, beside naming the chat
 
 `Apps/Assistant/Session` (`unreadableCall`), `Lib/Src/Dnn/Models/Gemma` (`describeUnreadableToolCall`) @ 0.21.0-dev+192

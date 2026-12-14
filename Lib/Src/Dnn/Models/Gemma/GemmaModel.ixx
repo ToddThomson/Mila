@@ -38,6 +38,7 @@ import Dnn.Components.GemmaConfig;
 import Dnn.Components.GemmaFeedForward;
 import Dnn.Components.MixtureOfExperts;
 import Dnn.GenerateParams;
+import Dnn.GenerationPause;
 import Dnn.GenerateStatus;
 import Dnn.PromptPrefixReuse;
 import Compute.Device;
@@ -448,9 +449,7 @@ namespace Mila::Dnn
                     reused = saved_prompt_length_;
             }
 
-            auto& logits = reused > 0
-                ? this->getNetwork().prefillFrom( prefill_input, reused )
-                : this->getNetwork().prefill( prefill_input );
+            auto& logits = this->prefillPausing( prefill_input, reused, plan_.prefillChunkRows(), params.pause );
 
             if ( reused > 0 )
                 Logging::Logger::info( std::format(
@@ -490,8 +489,14 @@ namespace Mila::Dnn
             // nullopt max_new_tokens => run to EOS / the context bound (the guard below).
             const int max_new = params.max_new_tokens.value_or( static_cast<int>( contextLength() ) );
 
+            // The token a pause point read back, which the step takes in place of the await.
+            std::optional<std::int32_t> sampled;
+
             while ( true )
             {
+                if ( params.pause && params.pause->asked() )
+                    sampled = this->giveWayBeforeDecode( *params.pause, decode_token_device_ );
+
                 if ( stop.stop_requested() )
                 {
                     // Drain the in-flight sampling step so nothing runs past return.
@@ -510,7 +515,7 @@ namespace Mila::Dnn
                 if ( more_steps_allowed && cache_has_room )
                     decode_logits = &this->getNetwork().decode( decode_token_device_, position );
 
-                const std::int32_t token = this->awaitSampledToken();
+                const std::int32_t token = sampled ? *std::exchange( sampled, std::nullopt ) : this->awaitSampledToken();
 
                 if ( decode_logits )
                 {
@@ -625,6 +630,19 @@ namespace Mila::Dnn
 
             while ( true )
             {
+                // A round's pause point: the token at `position` is in slot 0 and the row the draft continues from in
+                // the network, both of which another conversation's passes write; kept, and put back after.
+                if ( params.pause && params.pause->asked() )
+                {
+                    const auto row = network.keepDraftRow( hidden_row );
+
+                    this->giveWay( *params.pause, [&]
+                        {
+                            this->putToken( pending, head );
+                            network.restoreDraftRow( hidden_row, *row );
+                        } );
+                }
+
                 if ( stop.stop_requested() )
                 {
                     context->synchronize();

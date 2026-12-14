@@ -301,10 +301,10 @@ namespace Mila::Tests::Apps::Assistant
         const std::filesystem::path workspace = std::filesystem::path( "workspace" );
 
 #if defined( _WIN32 ) || defined( __APPLE__ )
-        EXPECT_EQ( conversationsFolder( workspace ), workspace / "Conversations" );
+        EXPECT_EQ( chatsFolder( workspace ), workspace / "Chats" );
         EXPECT_EQ( projectsFolder( workspace ), workspace / "Projects" );
 #else
-        EXPECT_EQ( conversationsFolder( workspace ), workspace / "conversations" );
+        EXPECT_EQ( chatsFolder( workspace ), workspace / "chats" );
         EXPECT_EQ( projectsFolder( workspace ), workspace / "projects" );
 #endif
 

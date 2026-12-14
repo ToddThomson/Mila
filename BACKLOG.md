@@ -608,7 +608,7 @@ its first use.
 
 #### A person talks to Mila in many chats, and moving between them is theirs to manage
 
-`open` · `apps`
+`in progress` · `apps`
 
 Admitted by Todd on 2026-12-14: Mila Assistant becomes one master chat, the person's single point of communication,
 with full autonomy. What it is looking at -- the Workspace or one project -- is told to it, never a switch; a project

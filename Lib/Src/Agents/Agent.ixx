@@ -39,6 +39,8 @@ import Agents.CompactionPolicy;
 import Agents.Response;
 import Agents.Session;
 import Agents.SamplingOverride;
+import Agents.SharedModel;
+import Agents.TurnPriority;
 import Deployment.OpenRefusal;
 import Deployment.OpenRefusedError;
 
@@ -101,12 +103,24 @@ namespace Mila::Agents
          */
         explicit Agent( Handle handle, Session session = {} );
 
+        /**
+         * @brief An agent over a model other agents share, with its own session and saved state, generating at
+         *        `priority` (SharedModel; AssistantMasterSession.md 8.3).
+         *
+         * Each generation waits its turn on the device, and the agent's conversation goes on as if no other had run.
+         * As the constructor above, its session's unaccepted template variables are dropped.
+         *
+         * @throws OpenRefusedError for a base model.
+         */
+        Agent( std::shared_ptr<SharedModel> model, Session session = {}, TurnPriority priority = TurnPriority::WhenIdle );
+
         Agent( Agent&& ) noexcept = default;
         Agent& operator=( Agent&& ) noexcept = default;
 
         /**
-         * @brief Give the session back, the model freed before it returns, so the next model is planned against a
-         *        device that no longer holds this one. Nothing is left to call.
+         * @brief Give the session back, the agent's place at the model freed before it returns: the model too when no
+         *        other agent shares it, so the next model is planned against a device that no longer holds this one.
+         *        Nothing is left to call.
          */
         [[nodiscard]] Session release() &&;
 
@@ -222,7 +236,8 @@ namespace Mila::Agents
         /// The plan the model was loaded on.
         [[nodiscard]] const DeploymentPlan& plan() const noexcept;
 
-        /// The model, and from it the typed model and its components.
+        /// The model, and from it the typed model and its components. Shared, it is every agent's: generating
+        /// through it directly bypasses the turns.
         [[nodiscard]] Handle& model() noexcept;
 
         [[nodiscard]] const Handle& model() const noexcept;
@@ -280,6 +295,11 @@ namespace Mila::Agents
 
         /// Each variable the session asks for is checked alone, so one the template refuses takes no other with it.
         void dropUnacceptedTemplateVariables();
+
+        [[nodiscard]] Handle& handle() const noexcept
+        {
+            return seat_->handle();
+        }
 
         /// The most tokens a round may generate: the reply tokens the response has left, within the context left.
         std::optional<dim_t> roundBudget( const std::vector<std::int32_t>& tokens, dim_t generated ) const;
@@ -488,7 +508,8 @@ namespace Mila::Agents
         /// A cut between tokens can split a character; its leading bytes alone are not text a template can write.
         static void dropIncompleteLastCharacter( std::string& text );
 
-        Handle handle_;
+        /// The model, and its turns on it: this agent's alone, First, unless made over a shared one.
+        std::unique_ptr<SharedModel::Seat> seat_;
         Session session_;
         std::vector<std::string> dropped_template_variables_;
 

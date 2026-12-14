@@ -161,7 +161,6 @@ namespace Mila::Assistant
 
             readText( stored, "onboarding", settings.onboarding, passOver );
             readText( stored, "interview_conversation", settings.interview_conversation, passOver );
-            readText( stored, "held_conversation", settings.held_conversation, passOver );
             readText( stored, "person_name", settings.person_name, passOver );
             readText( stored, "person_about", settings.person_about, passOver );
             readText( stored, "person_uses", settings.person_uses, passOver );
@@ -210,7 +209,6 @@ namespace Mila::Assistant
                 : nlohmann::ordered_json{ { "sha256", settings.license_accepted }, { "accepted_at", settings.license_accepted_at } };
             stored[ "onboarding" ] = textOrNull( settings.onboarding );
             stored[ "interview_conversation" ] = textOrNull( settings.interview_conversation );
-            stored[ "held_conversation" ] = textOrNull( settings.held_conversation );
             stored[ "person_name" ] = textOrNull( settings.person_name );
 
             // An older setup's text, written only while the session has not yet moved it into the person's record.

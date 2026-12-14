@@ -516,7 +516,9 @@ function sendTurn( text, attachmentIds )
 
     const stream = streamIdentifier( state );
 
-    send( { type: 'turn.send', stream_id: stream, text, attachment_ids: attachmentIds } );
+    // Where the person is as they write: the project open in the pane, or none for the Workspace. The conversation is
+    // one; the session turns it to the project (AssistantMasterSession.md 4.2).
+    send( { type: 'turn.send', stream_id: stream, text, attachment_ids: attachmentIds, focus: barProject( state ) } );
 }
 
 /**

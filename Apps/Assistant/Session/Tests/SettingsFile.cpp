@@ -252,22 +252,6 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_FALSE( onboardingPanesGoneThrough( read, "0.21.0-dev+165" ) ) << "another version's are its own";
     }
 
-    // A relaunch still has the chat on hold (Todd, 2026-12-13: "One held chat").
-    TEST_F( SettingsFileTest, TheChatOnHoldIsReadBack )
-    {
-        Settings settings;
-        settings.held_conversation = "conversation-20261213101500-a1b2c3";
-        SettingsFile( path() ).write( settings );
-
-        std::vector<std::string> problems;
-
-        EXPECT_EQ( SettingsFile( path() ).read( problems ).held_conversation, "conversation-20261213101500-a1b2c3" );
-        EXPECT_TRUE( problems.empty() );
-
-        SettingsFile( path() ).write( Settings{} );
-        EXPECT_TRUE( SettingsFile( path() ).read( problems ).held_conversation.empty() );
-    }
-
     TEST_F( SettingsFileTest, WhatTheSetupKeptOfThePersonIsReadBack )
     {
         Settings settings;

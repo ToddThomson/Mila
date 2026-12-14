@@ -158,21 +158,17 @@ namespace Mila::Assistant
         /// The app's own tool that finds what the person's past chats said (AssistantInterface.md 5.2).
         static constexpr std::string_view kFindRecordsName = "find_records";
 
-        /// The app's own tool that makes a project gathering chats, once the person has agreed in words (AssistantInterface.md
-        /// 5.4 and 6).
+        /// The app's own tool that makes a project and turns the conversation to it, once the person has agreed in words
+        /// (AssistantInterface.md 5.4 and 6, AssistantMasterSession.md 4.1).
         static constexpr std::string_view kMakeProjectName = "make_project";
-
-        /// The app's own tool that moves this chat into a project, once the person has agreed in words (5.4 and 6).
-        static constexpr std::string_view kMoveToProjectName = "move_to_project";
 
         /// The app's own tool that names the chat, offered while it has no name (AssistantInterface.md 4.7).
         static constexpr std::string_view kNameChatName = "name_chat";
 
         /// Mila changes the workspace as the person can in the window (AssistantWorkspaceNodes.md 5.2; Todd, 2026-12-10:
         /// "Mila must be able to do whatever manual project can be done in the UI"): a project's name, purpose,
-        /// instructions and what holds it; any chat moved or renamed; a project or chat deleted, asked every time.
+        /// instructions and what holds it; any chat renamed; a project or chat deleted, asked every time.
         static constexpr std::string_view kChangeProjectName = "change_project";
-        static constexpr std::string_view kMoveChatName = "move_chat";
         static constexpr std::string_view kRenameChatName = "rename_chat";
         static constexpr std::string_view kDeleteName = "delete_from_workspace";
 
@@ -184,9 +180,6 @@ namespace Mila::Assistant
         /// project that has one, and offered to the model in every chat in a project (5.6).
         static constexpr std::string_view kReadProjectNotesName = "read_project_notes";
 
-        /// The app's own tool that says what the person set aside: the chat on hold, and where it is. Placed after the first message once the person has switched chats, so Mila knows of every switch (Todd,
-        /// 2026-12-13: "Mila should always know and inform about context switches and their effect").
-        static constexpr std::string_view kChatOnHoldName = "chat_on_hold";
 
         /// The app's own tool that says the person's date, time and time zone now, and where they are: placed after every
         /// message, so Mila always knows (Todd, 2026-12-13: "Mila does not know the date and time or it's location. It
@@ -363,20 +356,18 @@ namespace Mila::Assistant
         /// The session's conversation no longer belongs to a stored one; the next turn starts one.
         void forgetConversation();
 
+        /// The chat under way ends, kept as it stands, and the next message begins another (AssistantMasterSession.md 5).
+        void endChat();
+
         /**
-         * @brief The conversation the session holds is set aside as @p next opens, empty for a new one: a kept chat is put
-         *        on hold, replacing the one held, and a request, which is no chat, leaves the one held alone. Coming back
-         *        to the chat on hold takes it off hold. The next message is told of the switch (chat_on_hold).
+         * @brief Turn the conversation to the project @p project_id, or to the Workspace for an empty id or one that names
+         *        no project: its folder at the project's access, and the tools that work in a project, from the next
+         *        round. The conversation itself never changes (AssistantMasterSession.md 4.2).
          */
-        void holdConversation( const std::string& next );
+        void useFocus( const std::string& project_id );
 
-        /// The chat on hold while it is still stored, or empty.
-        std::string heldConversation() const;
-
-        /// chat_on_hold's work: the chat on hold and the switch that led to this message, in Mila's words.
-        Mila::Agents::ToolResult chatOnHold();
-
-        /// where_and_when's work: the date, time and time zone on this computer now, and where the person is when known.
+        /// where_and_when's work: the date, time and time zone on this computer now, and the project the person is in,
+        /// with their own words about it, or the Workspace.
         std::string whereAndWhen() const;
 
         /// A link the person opened from this chat, kept with it for Activity (AssistantInterface.md 5.7).
@@ -420,13 +411,6 @@ namespace Mila::Assistant
         /// `project.delete`: the project, its history and its record go; its chats are kept in no project or deleted,
         /// as the request says. No folder of the person's is touched.
         void deleteProject( const nlohmann::json& request );
-
-        /// `conversation.move`: a chat into a project, or into none. It keeps the folder it holds.
-        void moveConversation( const nlohmann::json& request );
-
-        /// Move one chat, stored or open, and record it in the histories of the projects it left and joined; @p details
-        /// join the event, such as who moved it and whether Mila suggested it.
-        void moveOne( const std::string& id, const std::string& project, const nlohmann::json& details = nlohmann::json::object() );
 
         /**
          * @brief Make a chat's folder the root of a project stored before it had one: the folder a piece of work was
@@ -496,20 +480,9 @@ namespace Mila::Assistant
         /// until then.
         void startUnnamed();
 
-        /// move_to_project's work: this chat moved into a project, the record kept on its call; in a chat that has read
-        /// from outside the person was asked first.
-        std::string moveToProject( const std::string& arguments );
-
-        /// Whether the turn just ended made the conversation a request, not a chat: its first exchange, every call in it
-        /// one that only moves the person or changes the workspace, and at least one call (AssistantWorkspaceNodes.md 5.3).
-        bool turnWasRequest() const;
-
         /// change_project's work: the project the words name renamed, its purpose or instructions written, or placed
         /// within another or the Workspace, each change in its journal as Mila's.
         std::string changeProjectByMila( const std::string& arguments );
-
-        /// move_chat's work: a chat the words name, or this one, moved into a project or out of every project.
-        std::string moveChatByMila( const std::string& arguments );
 
         /// rename_chat's work: a chat the words name, or this one, given a new name.
         std::string renameChatByMila( const std::string& arguments );
@@ -1175,14 +1148,13 @@ namespace Mila::Assistant
         // Named by Mila or the person; a chat stored before names were kept counts as named (AssistantInterface.md 4.7).
         bool conversation_named_ = true;
 
-        // Its one exchange so far was a request -- Mila only moved the person somewhere or changed the workspace -- so it
-        // is not kept among the chats; a reply makes it a chat, stored whole (Todd, 2026-12-10).
-        bool conversation_is_request_ = false;
+        // The projects this chat has turned to, each given its notes, records and app the first time (placedCalls).
+        std::set<std::string, std::less<>> introduced_projects_;
 
-        // The switch the next message follows, which chat_on_hold is placed to tell Mila of: none, the person set a chat
-        // aside to begin this one, or came back to this one from another. The chat on hold is kept in the settings.
-        enum class ChatSwitch { None, SetAside, CameBack };
-        ChatSwitch chat_switch_ = ChatSwitch::None;
+        // When the person last wrote, for the quiet gap that ends a chat, judged as the next message arrives; a gap's
+        // length is to be set in test runs (AssistantMasterSession.md 5), and this is the starting value.
+        std::optional<std::chrono::system_clock::time_point> last_message_;
+        static constexpr std::chrono::hours kQuietGap{ 4 };
 
         // Who named it, `mila` or `person`, shown beside its title; empty for one stored before it was kept.
         std::string conversation_named_by_;
@@ -1196,7 +1168,8 @@ namespace Mila::Assistant
         // of their own (AssistantOnboarding.md 4.4). Every other chat can be resumed (AssistantInterface.md 4.7).
         std::string conversation_ended_;
 
-        // The project the chat is in, or empty for none.
+        // The project in focus, which the person's last message named, or empty for the Workspace. A chat belongs to no
+        // project; its project tools and folder follow the focus (AssistantMasterSession.md 4.2).
         std::string conversation_project_;
         nlohmann::json conversation_messages_ = nlohmann::json::array();
         nlohmann::json conversation_links_ = nlohmann::json::array();

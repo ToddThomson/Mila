@@ -625,7 +625,8 @@ PUBLIC
         "Src/Dnn/Samplers/SamplingConfig.ixx"
         "Src/Dnn/Samplers/TokenSampler.ixx"
         "Src/Dnn/Samplers/SpeculativeSampler.ixx"
- "Src/Dnn/Models/Gpt/GptModelConfig.ixx" "Src/Dnn/Core/Generation/GenerateStatus.ixx")
+ "Src/Dnn/Models/Gpt/GptModelConfig.ixx" "Src/Dnn/Core/Generation/GenerateStatus.ixx"
+        "Src/Dnn/Core/Generation/GenerationPause.ixx")
 
 # ----------------------------------------------------------------------------
 # CPU backend modules
@@ -1305,6 +1306,8 @@ target_sources(Mila
             "Src/Agents/Response.ixx"
             "Src/Agents/SamplingOverride.ixx"
             "Src/Agents/Session.ixx"
+            "Src/Agents/TurnPriority.ixx"
+            "Src/Agents/SharedModel.ixx"
             "Src/Agents/Agent.ixx"
 )
 
@@ -1326,6 +1329,7 @@ target_sources(Mila
         "Src/Networking/Implementation/HttpClient.cpp"
         "Src/Networking/Implementation/HttpReplyReader.cpp"
         "Src/Agents/Implementation/Agent.cpp"
+        "Src/Agents/Implementation/SharedModel.cpp"
         "Src/Agents/ProvidedTools/Implementation/WebPageReader.cpp"
 )
 

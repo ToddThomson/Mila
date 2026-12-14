@@ -330,6 +330,36 @@ namespace Mila::Dnn
             }
         }
 
+    public:
+
+        std::unique_ptr<ITensor> keepDraftRow( dim_t hidden_row ) const override
+        {
+            requireDrafter( "keepDraftRow" );
+
+            const TensorType row = finalNormedRow( hidden_row );
+            auto kept = std::make_unique<TensorType>( this->getDeviceId(), row.shape() );
+
+            copy( row, *kept, this->getExecutionContext() );
+
+            return kept;
+        }
+
+        void restoreDraftRow( dim_t hidden_row, const ITensor& kept ) override
+        {
+            requireDrafter( "restoreDraftRow" );
+
+            const auto* row = dynamic_cast<const TensorType*>( &kept );
+
+            if ( row == nullptr )
+                throw std::invalid_argument( "GemmaTransformer::restoreDraftRow: a row keepDraftRow did not keep" );
+
+            TensorType slot = finalNormedRow( hidden_row );
+
+            copy( *row, slot, this->getExecutionContext() );
+        }
+
+    protected:
+
         /**
          * The draft model's steps (Gemma4Mtp.md 2.2): every step at `position`, the first from the hidden state
          * onDraftFrom() put in place, each later one from the step before; each token its argmax, on the device,
@@ -716,6 +746,25 @@ namespace Mila::Dnn
             const dim_t model_dim = config_.getModelDim();
 
             return rows->view( shape_t{ 1, 1, model_dim }, row * model_dim );
+        }
+
+        /// Throws unless a draft model runs here and the network was built with one.
+        void requireDrafter( std::string_view call ) const
+        {
+            // The drafter is named only where it runs: at any other precision its type does not compile.
+            if constexpr ( !kDraftModelRuns )
+            {
+                throw std::logic_error( std::format(
+                    "GemmaTransformer::{}: no draft model runs on this device at this precision", call ) );
+            }
+            else
+            {
+                if ( drafter_ == nullptr || !this->isBuilt() )
+                {
+                    throw std::logic_error( std::format(
+                        "GemmaTransformer::{}: this network was not built with a draft model (addDrafter)", call ) );
+                }
+            }
         }
 
         /// The cache of the last sliding layer, which the drafter's sliding layers attend.

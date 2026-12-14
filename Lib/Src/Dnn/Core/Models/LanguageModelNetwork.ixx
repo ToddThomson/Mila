@@ -201,6 +201,29 @@ namespace Mila::Dnn
         }
 
         /**
+         * @brief A copy of the row the next draftTokens() continues from (its `hidden_row`), on the device in memory
+         *        no pass writes, so a draft can go on after another conversation's passes wrote over the row.
+         *
+         * Ordered on the stream after the pass that wrote the row. Implemented by GemmaTransformer built with a
+         * draft model; any other network throws.
+         */
+        virtual std::unique_ptr<ITensor> keepDraftRow( dim_t hidden_row ) const
+        {
+            ( void )hidden_row;
+
+            throw std::logic_error( "LanguageModelNetwork::keepDraftRow: this network has no draft model" );
+        }
+
+        /// Put a row keepDraftRow kept back where the next draftTokens() reads it, ordered on the stream.
+        virtual void restoreDraftRow( dim_t hidden_row, const ITensor& kept )
+        {
+            ( void )hidden_row;
+            ( void )kept;
+
+            throw std::logic_error( "LanguageModelNetwork::restoreDraftRow: this network has no draft model" );
+        }
+
+        /**
          * @brief Replay each decode pass from a recording instead of calling it (DecodeGraph.md).
          *
          * Covers decode(), decodeTokens() and draftTokens(), each kind with its own recordings: one for each number of

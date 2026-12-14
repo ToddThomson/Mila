@@ -8,6 +8,7 @@ export module Dnn.GenerateParams;
 import std;
 import Data.Tokenizer;
 import Dnn.SamplingParams;
+import Dnn.GenerationPause;
 
 namespace Mila::Dnn
 {
@@ -43,5 +44,9 @@ namespace Mila::Dnn
          */
         TokenId held_token{ -1 };
         int held_token_draws{ 0 };
+
+        /// Where the reply gives the device to another conversation when one asks; none by default. Borrowed: it
+        /// outlives the call.
+        GenerationPause* pause{ nullptr };
     };
 }

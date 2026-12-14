@@ -39,6 +39,8 @@ import Agents.CompactionPolicy;
 import Agents.Response;
 import Agents.Session;
 import Agents.SamplingOverride;
+import Agents.SharedModel;
+import Agents.TurnPriority;
 import Deployment.OpenRefusal;
 import Deployment.OpenRefusedError;
 
@@ -171,11 +173,16 @@ namespace Mila::Agents
     }
 
     Agent::Agent( Handle handle, Session session )
-        : handle_( std::move( handle ) ), session_( std::move( session ) )
+        : Agent( std::make_shared<SharedModel>( std::move( handle ) ), std::move( session ), TurnPriority::First )
     {
-        if ( handle_.protocol() == nullptr )
+    }
+
+    Agent::Agent( std::shared_ptr<SharedModel> model, Session session, TurnPriority priority )
+        : seat_( SharedModel::join( std::move( model ), priority ) ), session_( std::move( session ) )
+    {
+        if ( handle().protocol() == nullptr )
         {
-            throw OpenRefusedError( baseModelRefusal( handle_.name() ) );
+            throw OpenRefusedError( baseModelRefusal( handle().name() ) );
         }
 
         dropUnacceptedTemplateVariables();
@@ -185,9 +192,7 @@ namespace Mila::Agents
     {
         Session session = std::move( session_ );
 
-        {
-            const Handle released = std::move( handle_ );
-        }
+        seat_.reset();
 
         return session;
     }
@@ -253,7 +258,7 @@ namespace Mila::Agents
     {
         const std::optional<CompactionPolicy>& policy = session_.compaction();
 
-        if ( !policy || policy->summary_tokens >= handle_.plan().contextLength() )
+        if ( !policy || policy->summary_tokens >= handle().plan().contextLength() )
         {
             return std::nullopt;
         }
@@ -307,7 +312,7 @@ namespace Mila::Agents
         // Set on the session since the agent was created, a variable its template refuses is refused before the
         // message joins.
         Conversation::validateTemplateVariables(
-            handle_.protocol()->templateVariables(), session_.templateVariables() );
+            handle().protocol()->templateVariables(), session_.templateVariables() );
 
         std::vector<Conversation::Turn>& history = session_.turns();
         const AgentLimits& limits = session_.limits();
@@ -416,7 +421,7 @@ namespace Mila::Agents
             ++response.rounds;
 
             // Read against the prompt it continues, which may leave the reply inside the reasoning channel.
-            Conversation::ReplyReader reader = handle_.protocol()->readReply( prompt );
+            Conversation::ReplyReader reader = handle().protocol()->readReply( prompt );
             Conversation::RepetitionWatch watch;
             std::optional<Conversation::Repetition> repetition;
 
@@ -456,7 +461,7 @@ namespace Mila::Agents
 
             const auto on_token = [&]( std::int32_t token )
                 {
-                    const std::string piece = handle_.tokenizer().decode( std::span<const std::int32_t>( &token, 1 ) );
+                    const std::string piece = handle().tokenizer().decode( std::span<const std::int32_t>( &token, 1 ) );
 
                     ++generated;
                     reply_tokens.push_back( token );
@@ -474,7 +479,7 @@ namespace Mila::Agents
                     generation_stop.emplace();
                     const std::stop_callback forward_halt( halted, [&generation_stop] { generation_stop->request_stop(); } );
 
-                    return handle_.model().generate( from, on_token, with, generation_stop->get_token() );
+                    return seat_->generate( from, on_token, with, generation_stop->get_token() );
                 };
 
             GenerateStatus status = generate( tokens, params );
@@ -485,7 +490,7 @@ namespace Mila::Agents
                 const Conversation::Repetition found = std::move( *repetition );
                 repetition.reset();
 
-                const std::string& close = handle_.protocol()->markers().reasoning_close;
+                const std::string& close = handle().protocol()->markers().reasoning_close;
                 const bool closes = found.channel == Conversation::ReplyEvent::Kind::Reasoning && !close.empty()
                     && thoughts_closed < RepetitionGuard::kClosesPerResponse;
 
@@ -525,7 +530,7 @@ namespace Mila::Agents
 
                 // Read, reported and kept as if the model had written it, so the round reads the same continued as
                 // it would have read whole.
-                for ( const std::int32_t token : handle_.tokenizer().encode( close ) )
+                for ( const std::int32_t token : handle().tokenizer().encode( close ) )
                 {
                     on_token( token );
                 }
@@ -722,17 +727,17 @@ namespace Mila::Agents
 
     const DeploymentPlan& Agent::plan() const noexcept
     {
-        return handle_.plan();
+        return handle().plan();
     }
 
     auto Agent::model() noexcept -> Handle&
     {
-        return handle_;
+        return handle();
     }
 
     auto Agent::model() const noexcept -> const Handle&
     {
-        return handle_;
+        return handle();
     }
 
     bool Agent::thinks() const
@@ -747,12 +752,12 @@ namespace Mila::Agents
 
     bool Agent::thinksWith( const std::map<std::string, std::string>& asked ) const
     {
-        if ( !handle_.capabilities().thinking )
+        if ( !handle().capabilities().thinking )
         {
             return false;
         }
 
-        const auto variables = handle_.protocol()->templateVariables();
+        const auto variables = handle().protocol()->templateVariables();
 
         if ( std::ranges::find( variables, "enable_thinking", &Conversation::TemplateVariable::name ) == variables.end() )
         {
@@ -767,7 +772,7 @@ namespace Mila::Agents
         SamplingParams sampling;
 
         // The family's published settings where the manifest carries none, as every application opens at.
-        const std::vector<SamplingRecommendation> recommendations = recommendedSampling( handle_.installed().stored().record );
+        const std::vector<SamplingRecommendation> recommendations = recommendedSampling( handle().installed().stored().record );
 
         if ( const auto* recommended = matchingSampling( recommendations, thinksWith( variables ) ) )
         {
@@ -796,21 +801,21 @@ namespace Mila::Agents
     void Agent::setTemplateVariable( std::string name, std::string value )
     {
         Conversation::validateTemplateVariables(
-            handle_.protocol()->templateVariables(), { { name, value } } );
+            handle().protocol()->templateVariables(), { { name, value } } );
 
         session_.templateVariables()[ std::move( name ) ] = std::move( value );
     }
 
     void Agent::setTemplateVariables( std::map<std::string, std::string> variables )
     {
-        Conversation::validateTemplateVariables( handle_.protocol()->templateVariables(), variables );
+        Conversation::validateTemplateVariables( handle().protocol()->templateVariables(), variables );
 
         session_.templateVariables() = std::move( variables );
     }
 
     void Agent::dropUnacceptedTemplateVariables()
     {
-        const auto accepted = handle_.protocol()->templateVariables();
+        const auto accepted = handle().protocol()->templateVariables();
         std::map<std::string, std::string>& asked = session_.templateVariables();
 
         for ( auto variable = asked.begin(); variable != asked.end(); )
@@ -837,7 +842,7 @@ namespace Mila::Agents
             return std::nullopt;
         }
 
-        const dim_t context_left = handle_.plan().contextLength() - static_cast<dim_t>( tokens.size() );
+        const dim_t context_left = handle().plan().contextLength() - static_cast<dim_t>( tokens.size() );
 
         return std::min( *limits.reply_tokens - generated, context_left );
     }
@@ -884,7 +889,7 @@ namespace Mila::Agents
             --first_result;
         }
 
-        const Conversation::Prompt after = handle_.protocol()->continueWithToolResults(
+        const Conversation::Prompt after = handle().protocol()->continueWithToolResults(
             history.subspan( first_result ), promptOptions() );
 
         next.prompt.text += after.text;
@@ -898,7 +903,7 @@ namespace Mila::Agents
 
     bool Agent::closesItsCalls( std::string_view reply ) const
     {
-        const std::string& close = handle_.protocol()->replyGrammar().tool_call_close;
+        const std::string& close = handle().protocol()->replyGrammar().tool_call_close;
 
         if ( close.empty() )
         {
@@ -913,14 +918,14 @@ namespace Mila::Agents
 
     std::optional<std::int32_t> Agent::reasoningCloseToken() const
     {
-        const std::string& close = handle_.protocol()->markers().reasoning_close;
+        const std::string& close = handle().protocol()->markers().reasoning_close;
 
         if ( close.empty() )
         {
             return std::nullopt;
         }
 
-        const std::vector<std::int32_t> tokens = handle_.tokenizer().encode( close );
+        const std::vector<std::int32_t> tokens = handle().tokenizer().encode( close );
 
         return tokens.size() == 1 ? std::optional<std::int32_t>( tokens.front() ) : std::nullopt;
     }
@@ -975,7 +980,7 @@ namespace Mila::Agents
 
         turns.insert( turns.end(), history.begin(), history.end() );
 
-        return handle_.protocol()->formatPrompt( turns, options );
+        return handle().protocol()->formatPrompt( turns, options );
     }
 
     std::string Agent::toolsJson() const
@@ -1000,12 +1005,12 @@ namespace Mila::Agents
 
     std::vector<std::int32_t> Agent::encode( const Conversation::Prompt& prompt ) const
     {
-        return handle_.tokenizer().encode( prompt.text );
+        return handle().tokenizer().encode( prompt.text );
     }
 
     dim_t Agent::compactionTrigger( const CompactionPolicy& policy ) const
     {
-        const dim_t limit = handle_.plan().contextLength();
+        const dim_t limit = handle().plan().contextLength();
 
         return std::min( policy.trigger_tokens.value_or( limit ), limit - policy.summary_tokens );
     }
@@ -1014,7 +1019,7 @@ namespace Mila::Agents
     {
         const std::optional<CompactionPolicy>& policy = session_.compaction();
 
-        if ( !policy || run.gave_up || policy->summary_tokens >= handle_.plan().contextLength() )
+        if ( !policy || run.gave_up || policy->summary_tokens >= handle().plan().contextLength() )
         {
             return false;
         }
@@ -1094,7 +1099,7 @@ namespace Mila::Agents
         {
             try
             {
-                Conversation::validateTemplateVariables( handle_.protocol()->templateVariables(), { { name, value } } );
+                Conversation::validateTemplateVariables( handle().protocol()->templateVariables(), { { name, value } } );
                 options.template_variables[ name ] = value;
             }
             catch ( const std::invalid_argument& )
@@ -1123,7 +1128,7 @@ namespace Mila::Agents
         // The note below is itself tokens, and decoding a cut can round either way.
         static constexpr dim_t kMarginTokens = 32;
 
-        const std::vector<std::int32_t> tokens = handle_.tokenizer().encode( turn.content );
+        const std::vector<std::int32_t> tokens = handle().tokenizer().encode( turn.content );
         const dim_t kept = static_cast<dim_t>( tokens.size() ) - tokens_over - kMarginTokens;
 
         if ( kept <= 0 )
@@ -1131,7 +1136,7 @@ namespace Mila::Agents
             return false;
         }
 
-        turn.content = handle_.tokenizer().decode(
+        turn.content = handle().tokenizer().decode(
             std::span<const std::int32_t>( tokens.data(), static_cast<std::size_t>( kept ) ) );
 
         dropIncompleteLastCharacter( turn.content );
@@ -1158,14 +1163,14 @@ namespace Mila::Agents
         params.sampling = samplingWith( variables );
         params.max_new_tokens = static_cast<int>( std::min<dim_t>( policy.summary_tokens, std::numeric_limits<int>::max() ) );
 
-        Conversation::ReplyReader reader = handle_.protocol()->readReply( prompt );
+        Conversation::ReplyReader reader = handle().protocol()->readReply( prompt );
 
-        const GenerateStatus status = handle_.model().generate(
+        const GenerateStatus status = seat_->generate(
             tokens,
             [&]( std::int32_t token )
             {
                 // What the reader returns is the summary's own text and reasoning, which are no reply of the model's.
-                (void)reader.feed( handle_.tokenizer().decode( std::span<const std::int32_t>( &token, 1 ) ) );
+                (void)reader.feed( handle().tokenizer().decode( std::span<const std::int32_t>( &token, 1 ) ) );
             },
             params,
             stop );
@@ -1289,7 +1294,7 @@ namespace Mila::Agents
                     prompt = render( asked, options );
                     tokens = encode( prompt );
 
-                    return static_cast<dim_t>( tokens.size() ) + policy.summary_tokens <= handle_.plan().contextLength();
+                    return static_cast<dim_t>( tokens.size() ) + policy.summary_tokens <= handle().plan().contextLength();
                 };
 
             // The turn in progress stays word for word anyway, then reasoning goes, then the oldest turns: what
@@ -1309,7 +1314,7 @@ namespace Mila::Agents
                             const std::size_t held = read.size();
                             dropOldestTurns( read );
                             dropped += held - read.size();
-                        } else if ( !cutToLeaveRoom( read.front(), tokens.size() + policy.summary_tokens - handle_.plan().contextLength() ) ) {
+                        } else if ( !cutToLeaveRoom( read.front(), tokens.size() + policy.summary_tokens - handle().plan().contextLength() ) ) {
                             read.clear();
                         }
                     }
@@ -1469,7 +1474,7 @@ namespace Mila::Agents
 
     bool Agent::fitsContext( const std::vector<std::int32_t>& tokens ) const noexcept
     {
-        return std::cmp_less( tokens.size(), handle_.plan().contextLength() );
+        return std::cmp_less( tokens.size(), handle().plan().contextLength() );
     }
 
     template<typename TEmit>
@@ -1567,7 +1572,7 @@ namespace Mila::Agents
     void Agent::answerUnreadable( std::string_view span )
     {
         std::string result( kUnreadableCallResult );
-        const auto describe = handle_.protocol()->replyGrammar().describe_unreadable_call;
+        const auto describe = handle().protocol()->replyGrammar().describe_unreadable_call;
         const std::string why = describe != nullptr ? describe( span ) : std::string{};
 
         if ( !why.empty() )
@@ -1578,7 +1583,7 @@ namespace Mila::Agents
 
     void Agent::cutToResultTokens( ToolOutcome& outcome ) const
     {
-        const std::vector<std::int32_t> tokens = handle_.tokenizer().encode( outcome.result );
+        const std::vector<std::int32_t> tokens = handle().tokenizer().encode( outcome.result );
         const dim_t total = static_cast<dim_t>( tokens.size() );
         const dim_t kept = *outcome.result_tokens;
 
@@ -1587,7 +1592,7 @@ namespace Mila::Agents
             return;
         }
 
-        outcome.result = handle_.tokenizer().decode(
+        outcome.result = handle().tokenizer().decode(
             std::span<const std::int32_t>( tokens.data(), static_cast<std::size_t>( kept ) ) );
 
         dropIncompleteLastCharacter( outcome.result );
@@ -1624,7 +1629,7 @@ namespace Mila::Agents
 
         if ( tokensOverReplyRoom( prompt_tokens ) > 0 )
         {
-            const std::vector<std::int32_t> result_tokens = handle_.tokenizer().encode( result );
+            const std::vector<std::int32_t> result_tokens = handle().tokenizer().encode( result );
             const dim_t total = static_cast<dim_t>( result_tokens.size() );
             dim_t kept = total - tokensOverReplyRoom( prompt_tokens );
 
@@ -1634,7 +1639,7 @@ namespace Mila::Agents
 
             while ( kept > 0 )
             {
-                std::string cut = handle_.tokenizer().decode(
+                std::string cut = handle().tokenizer().decode(
                     std::span<const std::int32_t>( result_tokens.data(), static_cast<std::size_t>( kept ) ) );
 
                 dropIncompleteLastCharacter( cut );
@@ -1679,14 +1684,14 @@ namespace Mila::Agents
 
         return ResultRoom{ std::max<dim_t>( -over, 0 ), [this]( std::string_view text )
             {
-                return static_cast<dim_t>( handle_.tokenizer().encode( std::string( text ) ).size() );
+                return static_cast<dim_t>( handle().tokenizer().encode( std::string( text ) ).size() );
             } };
     }
 
     dim_t Agent::replyRoom() const noexcept
     {
         const std::optional<CompactionPolicy>& policy = session_.compaction();
-        const dim_t limit = handle_.plan().contextLength();
+        const dim_t limit = handle().plan().contextLength();
 
         if ( !policy || policy->summary_tokens >= limit )
         {
@@ -1698,7 +1703,7 @@ namespace Mila::Agents
 
     dim_t Agent::tokensOverReplyRoom( const std::vector<std::int32_t>& tokens ) const noexcept
     {
-        return static_cast<dim_t>( tokens.size() ) - ( handle_.plan().contextLength() - replyRoom() );
+        return static_cast<dim_t>( tokens.size() ) - ( handle().plan().contextLength() - replyRoom() );
     }
 
     void Agent::dropIncompleteLastCharacter( std::string& text )

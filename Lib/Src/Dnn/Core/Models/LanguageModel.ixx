@@ -22,6 +22,7 @@ import Dnn.RuntimeMode;
 import Dnn.GenerateParams;
 import Dnn.SamplingParams;
 import Dnn.GenerateStatus;
+import Dnn.GenerationPause;
 import Dnn.Samplers.TokenSampler;
 import Dnn.Samplers.SpeculativeSampler;
 import Dnn.Samplers.SamplingConfig;
@@ -512,6 +513,103 @@ namespace Mila::Dnn
             token_sampler_->countDraws( static_cast<dim_t>( kept.size() ) );
 
             return kept;
+        }
+
+        // ====================================================================
+        // Pause points (GenerationPause)
+        // ====================================================================
+
+        /**
+         * @brief Give the device to another conversation at a pause point, and put back what the reply keeps outside
+         *        the conversation's state once pause() returns.
+         *
+         * Drains the stream first, so nothing runs while another conversation has the model. The sampler's reply is
+         * kept and put back here -- built first if no reply has sampled yet, so another reply's hold cannot carry over
+         * into this one; `put_back` writes the rest, such as the token not yet decoded or a draft's hidden row.
+         */
+        void giveWay( GenerationPause& pause, const std::function<void()>& put_back = {} )
+        {
+            auto& network = this->getNetwork();
+            network.synchronize();
+
+            ensureSampler();
+            const auto reply = token_sampler_->keepReply();
+
+            pause.pause();
+
+            token_sampler_->resumeReply( reply );
+
+            if ( put_back )
+                put_back();
+
+            network.synchronize();
+        }
+
+        /**
+         * @brief A decode step's pause point, where the next token is sampled and not yet decoded: the token read
+         *        back, the device given way, and the token put back where the next decode step reads it.
+         *
+         * @return The token, which the step takes in place of awaitSampledToken().
+         */
+        std::int32_t giveWayBeforeDecode( GenerationPause& pause, TokenTensor& next_token )
+        {
+            const std::int32_t token = awaitSampledToken();
+
+            giveWay( pause, [&] { putToken( token, next_token ); } );
+
+            return token;
+        }
+
+        /// Write a token the host holds into a device slot a pass reads, ordered on the stream; waits for it.
+        void putToken( std::int32_t token, TokenTensor& slot )
+        {
+            Tensor<TensorDataType::INT32, CpuMemoryResource> host( Device::Cpu(), slot.shape() );
+            host.data()[ 0 ] = token;
+
+            copy( host, slot, this->getNetwork().getExecutionContext() );
+            this->getNetwork().synchronize();
+        }
+
+        /**
+         * @brief The prompt prefilled from `start`, as the network's prefillFrom does, with a pause point between
+         *        prefill chunks when `pause` is given.
+         *
+         * The prompt is then prefilled one chunk at a time, at the chunks the network takes itself, so the caches and
+         * the logits are the same with or without a pause. A pause taken here first forgets the model's prefix-reuse
+         * records, as the caches hold part of a prompt no record describes; the generation writes them once the
+         * prompt is prefilled, as it does without one.
+         *
+         * @param prompt The whole prompt [1, T].
+         * @param start  The first position to prefill; [0, start) is in the caches.
+         * @param chunk  The prefill chunk the network was built with.
+         * @param pause  Where the generation gives way to another conversation; none prefills the prompt whole.
+         */
+        TensorType& prefillPausing( const TokenTensor& prompt, dim_t start, dim_t chunk, GenerationPause* pause )
+        {
+            auto& network = this->getNetwork();
+            const dim_t length = prompt.shape()[ 1 ];
+
+            if ( pause == nullptr || chunk <= 0 || length - start <= chunk )
+                return start > 0 ? network.prefillFrom( prompt, start ) : network.prefill( prompt );
+
+            dim_t from = start;
+
+            while ( true )
+            {
+                const dim_t end = std::min( from + chunk, length );
+                TensorType& logits = network.prefillFrom( prompt.view( shape_t{ prompt.shape()[ 0 ], end }, 0 ), from );
+
+                if ( end == length )
+                    return logits;
+
+                from = end;
+
+                if ( pause->asked() )
+                {
+                    forgetCachedPrompt();
+                    giveWay( *pause );
+                }
+            }
         }
 
         // ====================================================================

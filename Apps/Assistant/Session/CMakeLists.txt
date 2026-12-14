@@ -13,6 +13,7 @@ PUBLIC
 	FILE_SET module_files
        TYPE CXX_MODULES FILES
         "Src/Assistant.SessionProcess.ixx"
+        "Src/Assistant.SessionProcessDetail.ixx"
         "Src/Assistant.ResidentAgent.ixx"
         "Src/Settings/Assistant.Settings.ixx"
         "Src/Settings/Assistant.SettingsFile.ixx"
@@ -66,6 +67,16 @@ PUBLIC
 target_sources( mila-session PRIVATE
     "Src/Settings/Implementation/MilaLicense.cpp"
     "Src/Implementation/SessionProcess.cpp"
+    "Src/Implementation/SessionProcess.Turn.cpp"
+    "Src/Implementation/SessionProcess.Conversations.cpp"
+    "Src/Implementation/SessionProcess.ChatTools.cpp"
+    "Src/Implementation/SessionProcess.ProjectData.cpp"
+    "Src/Implementation/SessionProcess.Models.cpp"
+    "Src/Implementation/SessionProcess.Onboarding.cpp"
+    "Src/Implementation/SessionProcess.Settings.cpp"
+    "Src/Implementation/SessionProcess.Workspace.cpp"
+    "Src/Implementation/SessionProcess.Projects.cpp"
+    "Src/Implementation/SessionProcess.Offers.cpp"
     "Src/Store/Implementation/ConversationStore.cpp"
     "Src/Store/Implementation/ProjectStore.cpp"
     "Src/Store/Implementation/Journal.cpp"

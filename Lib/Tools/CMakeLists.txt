@@ -20,6 +20,12 @@ if(MILA_ENABLE_CUDA)
     add_subdirectory( ContextProfile )
 endif()
 
+# A conversation's state saved and restored, and the master's wait over a working agent
+# (Specifications/Apps/AssistantMasterSession.md 8.4), on either device.
+if(MILA_ENABLE_CUDA OR MILA_HAS_METAL)
+    add_subdirectory( SavedStateTiming )
+endif()
+
 # Whether a draft model pays on a target (Specifications/Gemma4Mtp.md section 5.1), timed on a real card.
 if(MILA_ENABLE_CUDA)
     add_subdirectory( Drafting )

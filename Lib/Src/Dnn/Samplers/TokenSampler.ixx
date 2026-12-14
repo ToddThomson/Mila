@@ -97,6 +97,49 @@ namespace Mila::Dnn
             op_->enqueueClearProduced( *produced_ );
         }
 
+        /// What a reply holds in the sampler, kept while another conversation's reply uses it (keepReply).
+        struct Reply
+        {
+            std::int32_t held_token{ -1 };
+            int held_draws{ 0 };
+            int drawn{ 0 };
+            bool tracking{ false };
+
+            /// The produced flags, when the reply tracks them.
+            std::optional<Tensor<TensorDataType::UINT8, CpuMemoryResource>> produced;
+        };
+
+        /**
+         * @brief The current reply's state, copied to the host, so another reply may begin and this one go on later
+         *        from resumeReply. Waits for the stream.
+         */
+        [[nodiscard]] Reply keepReply()
+        {
+            Reply reply{ held_token_, held_draws_, drawn_, tracking_, std::nullopt };
+
+            if ( tracking_ && produced_ )
+            {
+                reply.produced.emplace( Device::Cpu(), produced_->shape() );
+                copy( *produced_, *reply.produced, context_ );
+                context_->synchronize();
+            }
+
+            return reply;
+        }
+
+        /// Go on with a reply keepReply kept. Ordered on the stream before the next sample; the caller keeps `reply`
+        /// until the stream has passed it.
+        void resumeReply( const Reply& reply )
+        {
+            held_token_ = reply.held_token;
+            held_draws_ = reply.held_draws;
+            drawn_ = reply.drawn;
+            tracking_ = reply.tracking;
+
+            if ( reply.produced )
+                copy( *reply.produced, *produced_, context_ );
+        }
+
         /// The reply's produced tokens, for the speculative sampler's rows and acceptance; null when nothing is tracked.
         ITensor* producedTokens() noexcept
         {

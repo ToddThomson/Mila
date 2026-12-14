@@ -172,6 +172,7 @@ export import Dnn.LanguageModel;
 export import Dnn.SamplingParams;
 export import Dnn.GenerateParams;
 export import Dnn.GenerateStatus;
+export import Dnn.GenerationPause;
 export import Dnn.PromptPrefixReuse;
 export import Dnn.RuntimeMode;
 
@@ -529,6 +530,8 @@ export import Agents.CompactionPolicy;
 export import Agents.Response;
 export import Agents.SamplingOverride;
 export import Agents.Session;
+export import Agents.TurnPriority;
+export import Agents.SharedModel;
 export import Agents.Agent;
 
 /**

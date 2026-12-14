@@ -243,9 +243,8 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
 2. **The network** (`LanguageModelNetwork::saveState`, `restoreState`), each family's layers: the caches, Gemma's rings,
    Qwen's recurrent state and convolution windows (its existing `snapshotState`), and the cached length.
 3. **The model** (`ILanguageModel::saveState( ModelState& )`, `restoreState( ModelState& )`): the network's state with
-   what the model keeps itself -- the tokens its cache holds for prefix reuse, the sampler's random stream and, when
-   parked in the middle of a reply, the token sampled and not yet decoded and the drafter's hidden row. A `ModelState`
-   moves, never copies, and is valid only for the model that made it. The save fills a state the caller holds, so a
+   what the model keeps itself -- the tokens its cache holds for prefix reuse and the sampler's random stream. A
+   `ModelState` moves, never copies, and is valid only for the model that made it. The save fills a state the caller holds, so a
    conversation saved again reuses its pinned memory; a restore leaves the state spent, keeping that memory. What
    `savePosition` kept for a rewind moves into the state and back, so a restored conversation can still return to its
    last prompt's end.
@@ -269,6 +268,27 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
   nothing running on the device; the shared model saves its state and hands the device over. Parking only between
   rounds would leave the master waiting out a whole worker reply, tens of seconds when the model thinks.
 
+  **As built** (step d): a `GenerationPause` given in `GenerateParams` is read once at the top of every decode step,
+  every draft round and between prefill chunks; when it asks, the model drains the stream and calls its `pause()`,
+  which saves the state, lets another conversation run and restores the state before it returns. What the reply holds
+  outside the conversation's state stays with the paused generation, the only thing that can resume it, and is put
+  back after `pause()` returns: the token sampled and not yet decoded, the drafter's hidden row (kept on the device,
+  where no pass writes it), and the sampler's reply -- its held token, its draws and the presence penalty's flags. With
+  a pause given, the prompt is prefilled one chunk at a time at the chunks the network takes itself, so a reply is the
+  same with or without one. A pause in the middle of a prompt leaves the prefix-reuse records empty until the prompt is
+  done. GPT, which no chat runs, has no pause points. Checked by five mutants, each caught: the pending token, the
+  sampler's reply, the drafter's row and its pending token left out, and `SharedModel` not saving the state it takes
+  the device from. The drafter's row is caught only on a prompt in prose, through the sampling stream as well as the
+  reply: on a synthetic prompt the drafts do not depend on it.
+
+  **As built** (step e): `Mila::Agents::SharedModel` holds the opened model; `Agent( std::shared_ptr<SharedModel>,
+  Session, TurnPriority )` takes a seat at it, with its own saved state. A seat holds the device for one generation, not
+  a whole response, so others generate while its calls run. Taking the device saves the state of the conversation on it
+  and restores the seat's own, if it has one; a seat with none yet goes on from what the caches hold, so it reuses the
+  prompt start it shares. A `WhenIdle` seat is its own `GenerationPause`: asked while a `First` seat waits, it gives the
+  device up at the pause point and takes it back once none waits. Every `Agent` now sits at a `SharedModel`; one that
+  owns its model sits alone, `First`, and copies nothing.
+
 ### 8.4 Measured as built, on each platform
 
 - The time to save and to restore a state, against the prefill it replaces, at 8K, 32K and the model's planned context,
@@ -279,6 +299,74 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
 - After every restore, tokens identical to the same run never parked, decoded greedily. Not to a fresh prefill's: a
   reused prefix already rounds differently from a whole prefill (`../PromptCaching.md`), and a restore copies bytes
   back, so the run that never stopped is the one it must match bit for bit (Todd, 2026-12-14).
+
+**Measured on Windows, 2026-12-14** (`Lib/Tools/SavedStateTiming`, `mila-saved-state-timing`; RTX 5060 Ti 16 GB,
+PCIe; each model at its planned context; save and restore the median of three after the first save, which allocates the
+pinned memory):
+
+| Model | Depth | Prefill from empty | First save | Save | Restore | State | Restore / prefill |
+|---|---|---|---|---|---|---|---|
+| Gemma 4 12B FP4 | 8,192 | 2,302 ms | 83 ms | 28 ms | 34 ms | 768 MB | 1.5% |
+| | 32,768 | 12,117 ms | 127 ms | 42 ms | 50 ms | 1,152 MB | 0.4% |
+| | 262,128 | 310,916 ms | 708 ms | 174 ms | 206 ms | 4,735 MB | 0.07% |
+| Gemma 4 26B-A4B Q4_0 | 8,192 | 1,471 ms | 67 ms | 21 ms | 25 ms | 560 MB | 1.7% |
+| | 37,872 | 9,355 ms | 178 ms | 42 ms | 50 ms | 1,140 MB | 0.5% |
+| Llama 3.2 3B BF16 | 8,192 | 1,339 ms | 114 ms | 33 ms | 39 ms | 896 MB | 2.9% |
+| | 32,768 | 9,310 ms | 574 ms | 131 ms | 156 ms | 3,584 MB | 1.7% |
+| | 73,712 | 35,707 ms | 1,194 ms | 295 ms | 351 ms | 8,062 MB | 1.0% |
+| Qwen 3.8 27B FP4 | 8,192 | 6,492 ms | 258 ms | 123 ms | 124 ms | 662 MB | 1.9% |
+| | 18,416 | 15,800 ms | 376 ms | 146 ms | 151 ms | 1,301 MB | 1.0% |
+
+The master's first token, its conversation of a few turns and a worker's of about 8,192 tokens:
+
+| Model | Master's state on the device | The worker parked | Sent while the worker generates | A cold worker after the master |
+|---|---|---|---|---|
+| Gemma 4 12B FP4 | 77 ms | 124 ms | 200 ms | 106 ms |
+| Gemma 4 26B-A4B Q4_0 | 34 ms | 82 ms | 143 ms | 85 ms |
+| Qwen 3.8 27B FP4 | 285 ms | 654 ms | 740 ms | 420 ms |
+
+Read from these: a restore costs 0.07% to 3% of the prefill it replaces, and the master sending while a worker
+generates waits one decode step more than a switch to a parked worker. Gemma, Llama and the 26B copy at about 27 GB/s,
+the link's rate; Qwen at about 5 GB/s, well below it (its recurrent layers' copy, not yet looked at). The host memory a
+parked state takes is the open cost: Llama 3.2 3B's BF16 cache is 8 GB at 73K, and the 12B's 4.7 GB at 262K, in pinned
+memory, which the planner does not yet count.
+
+**Measured on Linux, 2026-12-14** (WSL Ubuntu, Clang 22 and CUDA 13.3, the same RTX 5060 Ti; the models the local hub
+holds, Gemma 12B at Q4_0 and Qwen as its 3-bit codebook build; the hub has no Llama, so Llama is not measured here):
+
+| Model | Depth | Prefill from empty | First save | Save | Restore | State | Restore / prefill |
+|---|---|---|---|---|---|---|---|
+| Gemma 4 12B Q4_0 | 8,192 | 2,770 ms | 287 ms | 28 ms | 34 ms | 768 MB | 1.2% |
+| | 32,768 | 14,039 ms | 404 ms | 42 ms | 50 ms | 1,152 MB | 0.4% |
+| | 262,128 | 324,665 ms | 1,846 ms | 174 ms | 206 ms | 4,735 MB | 0.06% |
+| Gemma 4 26B-A4B Q4_0 | 8,192 | 1,462 ms | 144 ms | 21 ms | 25 ms | 560 MB | 1.7% |
+| | 37,872 | 9,324 ms | 497 ms | 42 ms | 50 ms | 1,140 MB | 0.5% |
+| Qwen 3.8 27B FP4, 3-bit codebook | 8,192 | 8,118 ms | 548 ms | 141 ms | 143 ms | 662 MB | 1.8% |
+| | 31,728 | 36,299 ms | 1,095 ms | 195 ms | 207 ms | 2,133 MB | 0.6% |
+
+| Model | Master's state on the device | The worker parked | Sent while the worker generates | A cold worker after the master |
+|---|---|---|---|---|
+| Gemma 4 12B Q4_0 | 41 ms | 97 ms | 246 ms | 222 ms |
+| Gemma 4 26B-A4B Q4_0 | 34 ms | 114 ms | 320 ms | 154 ms |
+| Qwen 3.8 27B, 3-bit codebook | 314 ms | 792 ms | 1,254 ms | 474 ms |
+
+A save and a restore take the same time as on Windows, at the link's rate; the first save, which allocates the pinned
+memory, takes two to three times as long.
+
+**Measured on the Mac, 2026-12-14** (M1 Pro 16 GB, Gemma 4 12B Q4_0 in FP16, the only model its store holds; kept binary
+`~/mila-work/f-timing-194`; the planned context, 262,144, not measured, Todd: its prefill alone is the better part of an
+hour):
+
+| Depth | Prefill from empty | First save | Save | Restore | State | Restore / prefill |
+|---|---|---|---|---|---|---|
+| 8,192 | 77,374 ms | 171 ms | 58 ms | 21 ms | 768 MB | 0.03% |
+| 32,768 | 383,673 ms | 315 ms | 369 ms | 252 ms | 1,152 MB | 0.07% |
+
+The master's first token: 560 ms with its state on the device, 1,384 ms with the worker parked, 1,414 ms sent while the
+worker generates; a cold worker after the master, 533 ms. The state goes to pageable memory; why a later save at 32K cost
+more than the first is not looked at. Decode is not replayed on
+Metal (`BACKLOG.md`), so the tool logs that replay is off. From here this phase runs on Windows only (Todd,
+2026-12-14).
 
 **Paging** -- fixed blocks, a block table per sequence read by the GQA operation on CUDA and Metal, batched decode --
 comes only if these measurements show one cache taken in turns is not enough (decided 2026-12-14). The session API
@@ -312,9 +400,17 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
    switch. Built in this order: (a) the ops' copies on CUDA and Metal; (b) Gemma's rings through `savePosition`, its gate
    measured on the 12B at 128K; (c) `saveState` for Llama, Gemma and Qwen, tested against the run never parked; (d) the
    pause point inside generation; (e) `SharedModel`; (f) 8.4 on Windows, Linux and the Mac.
+   **Status (2026-12-14):** built. (a)-(e) tested on CUDA (Windows and WSL) and Metal (the Mac); (f) measured on
+   Windows and Linux, and on the Mac at 8K and 32K (8.4). From here the phase is worked on Windows only (Todd,
+   2026-12-14); Llama is not tested at the agents' level, the store having no Llama an agent opens.
 2. **The master chat and project sessions:** chats and their end, named on the first message, focus and the input's
    chip, the master working with full autonomy, its work in a project kept as that project's session and ending with
    its update, *Sessions*, the window of section 7, and *Chats*; today's chats are not kept (decision 12).
+   **Status (2026-12-14):** step 1's session side built, on Windows: chats in a new `Chats` folder, in no project,
+   `Conversations` left unread; an earlier chat opens to be read; *New chat* and a quiet gap of four hours (a starting
+   value) end the chat; `turn.send` carries `focus`, which gives the master the project's folder and tools, the
+   project's own words placed with `where_and_when` after the message; `move_chat`, `move_to_project`, `chat_on_hold`,
+   the held chat and requests retired. The page sends the focus; the rest of the page's part of step 1 is next.
 3. **Workers:** started when the master decides, waited on or in the background, kept and parked while their chat is
    open, their work in the project session, calls needing the person asked through the master, the digest, and the
    warning on quit.

@@ -201,6 +201,7 @@ target_sources( MilaTests PRIVATE
 if(MILA_ENABLE_CUDA)
     target_sources( MilaTests PRIVATE
         "Agents/Agent.Cuda.cpp"
+        "Agents/SharedModel.Cuda.cpp"
     )
 endif()
 
@@ -279,6 +280,8 @@ if(MILA_HAS_METAL)
         "Dnn/Components/Transformers/Llama/Llama.Block.Metal.cpp"
         "Dnn/Components/Transformers/Llama/Llama.HuggingFaceReference.Metal.cpp"
         "Dnn/Models/DecodeTokens.Metal.cpp"
+        "Dnn/Models/SavedState.Metal.cpp"
+        "Agents/SharedModel.Metal.cpp"
         "Dnn/Models/LlaMa/LlamaModel.HuggingFaceReference.Metal.cpp"
         "Dnn/Models/LlaMa/LlamaModel.CudaReference.Metal.cpp"
         "Dnn/Models/Gemma/Gemma.DraftModel.Metal.cpp"

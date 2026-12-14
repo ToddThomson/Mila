@@ -16,6 +16,7 @@ FetchContent never configures it.
 | `MetalReport/` | C++ | What a Mac's GPU reports, and whether every Metal kernel compiles on it |
 | `Mxc/` | PowerShell | Writes `Lib/Deps/mxc` for one MXC release, once per Mila release: Windows' library built here from source, unrouted, and macOS's and Linux's from Microsoft's release |
 | `Measurement/` | C++ | Header-only harness: a network built from weights, scored teacher-forced; PG-19 books |
+| `SavedStateTiming/` | C++ | `mila-saved-state-timing`: a model's state saved and restored at each depth against the prefill it replaces, and with `--turns` the master's wait for its first token over a working agent (`Specifications/Apps/AssistantMasterSession.md` 8.4); CUDA or Metal |
 | `Publishing/` | Python | Uploads a model package to the HuggingFace Hub |
 | `Quantization/` | Python | Fits, encodes and gates a sub-4-bit weight quantization scheme |
 | `Tokenize/` | C++ | Trains, encodes and decodes vocabularies |

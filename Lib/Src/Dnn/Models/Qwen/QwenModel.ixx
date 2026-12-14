@@ -50,6 +50,7 @@ import Dnn.Components.QwenConfig;
 import Dnn.Components.QwenPrecisionPlan;
 import Dnn.Components.QwenFp4Codebook3PrecisionPlan;
 import Dnn.GenerateParams;
+import Dnn.GenerationPause;
 import Dnn.GenerateStatus;
 import Dnn.PromptPrefixReuse;
 import Compute.Device;
@@ -414,9 +415,7 @@ namespace Mila::Dnn
             // Cleared first, so a prefill that throws leaves no claim on the state it left.
             live_tokens_.clear();
 
-            auto& logits = reused
-                ? this->getNetwork().prefillFrom( prefill_input, skipped )
-                : this->getNetwork().prefill( prefill_input );
+            auto& logits = this->prefillPausing( prefill_input, reused ? skipped : 0, plan_.prefillChunkRows(), params.pause );
 
             if ( reused )
                 Logging::Logger::info( std::format(
@@ -439,8 +438,14 @@ namespace Mila::Dnn
             // nullopt max_new_tokens => run to EOS / the context bound (the guard below).
             const int max_new = params.max_new_tokens.value_or( static_cast<int>( contextLength() ) );
 
+            // The token a pause point read back, which the step takes in place of the await.
+            std::optional<std::int32_t> sampled;
+
             while ( true )
             {
+                if ( params.pause && params.pause->asked() )
+                    sampled = this->giveWayBeforeDecode( *params.pause, decode_token_device_ );
+
                 if ( stop.stop_requested() )
                 {
                     // Drain the in-flight sampling step so nothing runs past return.
@@ -460,7 +465,7 @@ namespace Mila::Dnn
                 if ( more_steps_allowed && cache_has_room )
                     decode_logits = &this->getNetwork().decode( decode_token_device_, position );
 
-                const std::int32_t token = this->awaitSampledToken();
+                const std::int32_t token = sampled ? *std::exchange( sampled, std::nullopt ) : this->awaitSampledToken();
 
                 if ( decode_logits )
                 {

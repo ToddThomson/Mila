@@ -200,6 +200,71 @@ namespace Mila::Tests::Dnn::Models
         EXPECT_EQ( std::memcmp( after_draft.data(), without_draft.data(), after_draft.size() * sizeof( float ) ), 0 );
     }
 
+    // AssistantMasterSession.md 8.3: a draft paused between rounds goes on from the row the last check left it, which
+    // another conversation's passes write over. Kept before the other conversation runs and put back after, with the
+    // conversation's state, the draft is the one never interrupted; without the row put back it is not.
+    TEST_F( GemmaDraftModelCudaTests, ADraftsRowKeptAndRestored_DraftsAsNeverInterrupted )
+    {
+        const auto prompt = tokensFrom( 0, 40 );
+        const auto other = tokensFrom( 500, 30 );
+        const dim_t check_position = static_cast<dim_t>( prompt.size() );
+
+        // A round that kept the token at its position and three drafts: the next draft continues from row 3.
+        const dim_t hidden_row = 3;
+        const dim_t position = check_position + hidden_row + 1;
+        const std::int32_t first = tokensFrom( 900, 1 )[ 0 ];
+
+        const auto draftFrom = [&]( auto& network )
+        {
+            std::vector<std::int32_t> slots( kDraftTokens + 1, 0 );
+            slots[ 0 ] = first;
+
+            auto tokens = Measurement::deviceTokens( network, slots );
+            network.draftTokens( tokens, position, hidden_row );
+            network.synchronize();
+
+            const auto host = toHost<TensorDataType::INT32>( tokens );
+
+            return std::vector<std::int32_t>( host.data(), host.data() + host.size() );
+        };
+
+        const auto interrupted = [&]( bool put_the_row_back )
+        {
+            auto network = buildTinyGemma( true );
+
+            ( void )Measurement::hostLogits( *network, network->prefill( Measurement::deviceTokens( *network, prompt ) ) );
+            ( void )Measurement::hostLogits( *network, network->decodeTokens(
+                Measurement::deviceTokens( *network, tokensFrom( 40, kDraftTokens + 1 ) ), check_position ) );
+            EXPECT_TRUE( network->rewindKvCache( position ) );
+
+            const auto never_interrupted = draftFrom( *network );
+
+            const auto kept = network->keepDraftRow( hidden_row );
+            ModelState state;
+            network->saveState( state );
+            network->synchronize();
+
+            // Another conversation's prefill and check write every row the draft could continue from.
+            ( void )Measurement::hostLogits( *network, network->prefill( Measurement::deviceTokens( *network, other ) ) );
+            ( void )Measurement::hostLogits( *network, network->decodeTokens(
+                Measurement::deviceTokens( *network, tokensFrom( 530, kDraftTokens + 1 ) ), static_cast<dim_t>( other.size() ) ) );
+
+            network->restoreState( state );
+
+            if ( put_the_row_back )
+                network->restoreDraftRow( hidden_row, *kept );
+
+            return std::pair{ never_interrupted, draftFrom( *network ) };
+        };
+
+        const auto [ never_interrupted, restored ] = interrupted( true );
+        EXPECT_EQ( restored, never_interrupted ) << "a draft resumed from its kept row differs from the one never interrupted";
+
+        const auto [ reference, without_the_row ] = interrupted( false );
+        EXPECT_EQ( reference, never_interrupted );
+        EXPECT_NE( without_the_row, reference ) << "the comparison does not depend on the row put back";
+    }
+
     // DecodeGraph.md: a draft and its check replay as a decode step does, each with one recording for each number of
     // tokens. Two networks run the same rounds, one calling every pass and one replaying; every draft and every check
     // is equal between them bit for bit. Each round continues from another row of the last check, which the draft takes
