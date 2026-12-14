@@ -1,7 +1,8 @@
 // The head of the conversation with Mila on a place, in the main area above its transcript and never in a side panel
 // (Todd, 2026-12-12: "The conversation always occurs within the main content area"). It names the conversation and where
 // it lives, with New conversation, which gives the main area back to the place. Open as a whole chat went the same day
-// (Todd: "the diagonal arrow. There is no purpose to it"), the conversation being in the main area already.
+// (Todd: "the diagonal arrow. There is no purpose to it"), the conversation being in the main area already. A double
+// click on the name renames a kept chat (Todd, 2026-12-13: "We still cannot name a chat!").
 
 import { element, iconButton, clear } from '../dom.js';
 import { currentChat, projectOfChat, openChatProject, conversationShowsExchange, barProject } from '../state.js';
@@ -28,6 +29,10 @@ export function createDockView( head, actions )
     const placement = element( 'div', 'conversation-placement' );
     const fresh = iconButton( 'quiet-icon', 'plus', 'New conversation', 'new-conversation' );
 
+    // The chat being renamed here, and the field its name is typed in, or null.
+    let renaming = null;
+    let field = null;
+
     context.append( title, placement );
     clear( head );
     head.append( context, fresh );
@@ -43,7 +48,58 @@ export function createDockView( head, actions )
             actions.newConversation();
     }
 
+    /** A kept chat's name, typed in place of it; the input's own chat is named when it is kept. */
+    function startRename()
+    {
+        const state = actions.getState();
+        const chat = conversationShowsExchange( state ) ? currentChat( state ) : null;
+
+        if ( chat === null || renaming !== null )
+            return;
+
+        renaming = chat.id;
+        field = element( 'input', 'conversation-title-input' );
+        field.value = chat.named === false ? '' : chat.title;
+        field.setAttribute( 'aria-label', 'Name of this chat' );
+        title.hidden = true;
+        context.insertBefore( field, title );
+        field.focus();
+        field.select();
+    }
+
+    /** A name typed is the person's own; an empty one, or Escape, keeps the chat's name. */
+    function finishRename( keep )
+    {
+        if ( renaming === null )
+            return;
+
+        const identifier = renaming;
+        const typed = field.value.trim();
+
+        renaming = null;
+        field.remove();
+        field = null;
+        title.hidden = false;
+
+        if ( keep && typed.length > 0 )
+            actions.send( { type: 'conversation.rename', id: identifier, title: typed } );
+    }
+
     head.addEventListener( 'click', onClick );
+    title.addEventListener( 'dblclick', startRename );
+    context.addEventListener( 'keydown', ( event ) =>
+    {
+        if ( field === null || event.target !== field || ( event.key !== 'Enter' && event.key !== 'Escape' ) )
+            return;
+
+        event.preventDefault();
+        finishRename( event.key === 'Enter' );
+    } );
+    context.addEventListener( 'focusout', ( event ) =>
+    {
+        if ( field !== null && event.target === field )
+            finishRename( true );
+    } );
 
     function render( state )
     {
@@ -61,5 +117,5 @@ export function createDockView( head, actions )
         fresh.hidden = !conversationShowsExchange( state );
     }
 
-    return { render };
+    return { render, startRename };
 }

@@ -270,7 +270,7 @@ test( 'a chat begun in a project holds its folder at its access, and is narrowed
 // names it the head says so, with the start of the person's first message beside it.
 function anUnnamedSessionSaysSoWithTheStartOfThePersonsFirstMessage()
 {
-    assert.equal( unnamedTitle( true ), 'New session' );
+    assert.equal( unnamedTitle( true ), 'New chat', 'a chat is a chat, in a project or none' );
     assert.equal( unnamedTitle( false ), 'New chat' );
 
     const transcript = [ { kind: 'info', text: 'Loaded' },

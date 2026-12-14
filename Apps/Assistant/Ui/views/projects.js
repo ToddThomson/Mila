@@ -163,14 +163,14 @@ function deleteQuestion( project )
 {
     const holder = element( 'div', 'notice-card project-confirm' );
     const choices = element( 'div', 'notice-actions' );
-    const keep = button( 'button', 'Delete, keep its sessions', 'project-delete-keep' );
-    const all = button( 'button danger', 'Delete it and its sessions', 'project-delete-all' );
+    const keep = button( 'button', 'Delete, keep its chats', 'project-delete-keep' );
+    const all = button( 'button danger', 'Delete it and its chats', 'project-delete-all' );
 
     keep.dataset.project = project.id;
     all.dataset.project = project.id;
     choices.append( keep, all, button( 'button quiet', 'Cancel', 'project-delete-cancel' ) );
     holder.append( element( 'div', 'notice-title', 'Delete “' + project.name + '”?' ),
-        element( 'div', 'notice-text', 'Its folder and the files in it are not touched. Kept sessions become chats, in no project.' ),
+        element( 'div', 'notice-text', 'Its folder and the files in it are not touched. Kept chats move out of the project.' ),
         choices );
 
     return holder;
@@ -217,7 +217,7 @@ function noteSource( state, note, now )
 {
     const chatId = note.source?.ref?.conversation ?? null;
     const chat = state.conversations.find( ( item ) => item.id === chatId );
-    const parts = [ chat === undefined ? 'From a session no longer stored' : 'From “' + chat.title + '”', whenLabel( note.made, now ) ];
+    const parts = [ chat === undefined ? 'From a chat no longer stored' : 'From “' + chat.title + '”', whenLabel( note.made, now ) ];
 
     if ( typeof note.edited === 'string' )
         parts.push( 'edited by you' );
@@ -332,7 +332,7 @@ function summaryOf( state, local, project, now )
 
         choices.append( accept, decline );
         card.append( element( 'div', 'notice-kind', 'Waiting for you' ),
-            element( 'div', 'notice-title', 'A note written in a session that read from outside' ),
+            element( 'div', 'notice-title', 'A note written in a chat that read from outside' ),
             element( 'p', 'note-summary', waiting.summary ?? '' ) );
 
         const questions = noteQuestions( waiting );
@@ -446,15 +446,14 @@ export function renderProjectPreview( root, state, now )
     const summary = projectSummaries( state, now ).find( ( candidate ) => candidate.project.id === project.id );
     const top = element( 'div', 'place-head project-head' );
     const titleRow = element( 'div', 'project-title-row' );
-    const open = button( 'button primary', 'Open project', 'open-project-panel' );
     const holders = [];
 
     for ( let holder = projectHolder( state, project.id ); holder !== null && !holders.includes( holder ); holder = projectHolder( state, holder.id ) )
         holders.unshift( holder );
 
-    open.dataset.project = project.id;
-    open.title = 'Or double-click the project';
-    titleRow.append( element( 'h1', 'place-title', project.name ), open );
+    // Nothing opens a project (Todd, 2026-12-13: "There is no project opening"): a double click shows its explorer, and
+    // writing here begins a chat in it.
+    titleRow.append( element( 'h1', 'place-title', project.name ) );
     top.append( element( 'div', 'eyebrow', [ 'Project', ...holders.map( ( holder ) => 'in ' + holder.name ) ].join( ' · ' ) ), titleRow,
         element( 'p', 'project-purpose', project.purpose ? project.purpose : 'No purpose written yet.' ) );
 
@@ -475,7 +474,7 @@ export function renderProjectPreview( root, state, now )
     const still = { action: null, data: {} };
     const newest = summary.chats.length === 0 ? '' : 'Newest: ' + summary.chats[ 0 ].title;
 
-    glance.append( figure( summary.chats.length, summary.chats.length === 1 ? 'Session' : 'Sessions', newest, still, 'still' ),
+    glance.append( figure( summary.chats.length, summary.chats.length === 1 ? 'Chat' : 'Chats', newest, still, 'still' ),
         figure( summary.made, summary.made === 1 ? 'File created' : 'Files created', '', still, 'still' ),
         figure( summary.plans, summary.plans === 1 ? 'Plan' : 'Plans', '', still, 'still' ) );
 
@@ -497,11 +496,11 @@ export function renderProjectPreview( root, state, now )
         root.append( heldSection );
     }
 
-    const sessions = section( 'Latest sessions', 'preview-sessions', null );
+    const sessions = section( 'Latest Chats', 'preview-sessions', null );
     const sessionRows = element( 'div', 'rows' );
 
     if ( summary.chats.length === 0 )
-        sessionRows.append( element( 'div', 'empty', 'No sessions yet.' ) );
+        sessionRows.append( element( 'div', 'empty', 'No chats yet.' ) );
     else
         sessionRows.append( ...summary.chats.slice( 0, previewSessions ).map( ( item ) => chatRow( item, now, null, item.id === activeChatId( state ) ) ) );
 
@@ -567,7 +566,7 @@ export function renderProject( root, state, local, now, managedRow )
     const newest = summary.chats.length === 0 ? '' : 'Newest: ' + summary.chats[ 0 ].title;
 
     glance.append(
-        figure( summary.chats.length, summary.chats.length === 1 ? 'Session' : 'Sessions', newest, { action: 'show-section', data: { section: 'project-chats' } }, null ),
+        figure( summary.chats.length, summary.chats.length === 1 ? 'Chat' : 'Chats', newest, { action: 'show-section', data: { section: 'project-chats' } }, null ),
         figure( summary.made, summary.made === 1 ? 'File created' : 'Files created', '',
             summary.made === 0 ? { action: null, data: {} } : { action: 'show-section', data: { section: 'project-made' } }, summary.made === 0 ? 'still' : null ),
         figure( summary.plans, summary.plans === 1 ? 'Plan' : 'Plans', '', { action: null, data: {} }, 'still' ) );
@@ -600,11 +599,11 @@ export function renderProject( root, state, local, now, managedRow )
     }
 
     // A project's conversations are its sessions; a chat is one in no project (MilaVision 1.1).
-    const chats = section( 'Sessions', 'project-chats', null );
+    const chats = section( 'Chats', 'project-chats', null );
     const chatRows = element( 'div', 'rows' );
 
     if ( summary.chats.length === 0 )
-        chatRows.append( element( 'div', 'empty', 'No sessions yet.' ) );
+        chatRows.append( element( 'div', 'empty', 'No chats yet.' ) );
     else
         chatRows.append( ...summary.chats.map( ( item ) => managedRow( item, now, null ) ) );
 

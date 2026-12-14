@@ -63,6 +63,10 @@ namespace Mila::Assistant
         /// The interview's chat, so a person who stops part way returns to it; empty when there is none.
         std::string interview_conversation;
 
+        /// The chat on hold, set aside when the person began or went back to another (Todd, 2026-12-13: "One held
+        /// chat"), kept so a relaunch still has it; empty when there is none.
+        std::string held_conversation;
+
         /// What the person asked to be called, from the interview; empty until they say.
         std::string person_name;
 

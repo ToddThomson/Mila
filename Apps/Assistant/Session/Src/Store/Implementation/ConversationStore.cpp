@@ -159,6 +159,19 @@ namespace Mila::Assistant
         return std::filesystem::remove( pathOf( id ), failed );
     }
 
+    bool ConversationStore::holds( const std::string& id ) const
+    {
+        if ( !isStoreIdentifier( id ) )
+        {
+            return false;
+        }
+
+        std::error_code failed;
+        std::lock_guard<std::mutex> lock( files_mutex_ );
+
+        return std::filesystem::is_regular_file( pathOf( id ), failed );
+    }
+
     std::filesystem::path ConversationStore::pathOf( const std::string& id ) const
     {
         return directory_ / ( id + ".json" );

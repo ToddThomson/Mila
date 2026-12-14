@@ -3,7 +3,8 @@
 
 import { createTransport } from './transport.js';
 import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, barMode, barProject, streamIdentifier,
-    explorerRoot, projectSummaries, stepStartBlock, shownSession, conversationShowsExchange, shownApp, projectAppToAsk } from './state.js';
+    explorerRoot, projectSummaries, stepStartBlock, shownSession, conversationShowsExchange, shownApp, projectAppToAsk, pageForMessage,
+    activeChatId, otherChat } from './state.js';
 import { createWorkspaceExplorerView, workspaceExplorerShown as isWorkspaceExplorerShown } from './views/workspace-explorer.js';
 import { keepPlace, takeKeptPlace, placeToRestore } from './reload-place.js';
 import { createNavigatorView, readLastProject } from './views/navigator.js';
@@ -498,6 +499,10 @@ function sendTurn( text, attachmentIds )
     if ( state.viewing !== null )
         dispatch( { type: 'view.end' } );
 
+    // Written on a page that is not the conversation's home, such as Activity, the person goes to the home, where the
+    // conversation shows.
+    const page = pageForMessage( state );
+
     if ( mode === 'start' )
     {
         const waiting = state.attachments;
@@ -506,9 +511,35 @@ function sendTurn( text, attachmentIds )
         dispatch( { type: 'attachments.keep', attachments: waiting } );
     }
 
+    if ( page !== null )
+        dispatch( { type: 'place.open', ...page } );
+
     const stream = streamIdentifier( state );
 
     send( { type: 'turn.send', stream_id: stream, text, attachment_ids: attachmentIds } );
+}
+
+/**
+ * The other chat named beside the input, taken up at its home. The one the session holds only goes home; another is
+ * asked of the session, which reads it again, unless a reply is under way, when it is only shown whole (4.7).
+ */
+function resumeChat( other )
+{
+    const held = other.id === activeChatId( state ) && state.viewing === null;
+
+    if ( !held && isBusy( state ) )
+    {
+        openConversation( other.id );
+
+        return;
+    }
+
+    dispatch( { type: 'conversation.resume', id: other.id, project: other.project } );
+
+    if ( !held )
+        transport.send( { type: 'conversation.open', id: other.id } );
+
+    changeSurface( { overlay: null, settingsOpen: false } );
 }
 
 function stopTurn()
@@ -516,6 +547,20 @@ function stopTurn()
     const stream = streamIdentifier( state );
 
     send( { type: 'turn.stop', stream_id: stream } );
+}
+
+/** The chat a reply's notification named, taken up as the line over the input would; one no longer stored opens nothing. */
+function openNotified( identifier )
+{
+    if ( typeof identifier !== 'string' || isStarting( state ) || isWelcoming( state ) )
+        return;
+
+    const other = otherChat( state );
+
+    if ( other !== null && other.id === identifier )
+        resumeChat( other );
+    else if ( state.conversations.some( ( item ) => item.id === identifier ) )
+        openConversation( identifier );
 }
 
 /** Opens Settings at an area, or with none named at the one last shown. */
@@ -641,6 +686,14 @@ function onTransportMessage( message )
         return;
     }
 
+    // A reply's notification clicked: its chat taken up at its home, as the line over the input takes it up.
+    if ( message.type === 'notification.open' )
+    {
+        openNotified( message.id );
+
+        return;
+    }
+
     // A program's build not yet granted: the person is warned and asked before it runs (AssistantProjects.md 4.6.1).
     if ( message.type === 'program.grant_asked' )
     {
@@ -660,6 +713,16 @@ function onTransportMessage( message )
 
     if ( message.type === 'conversations.list' )
         conversationsListed = true;
+
+    // A reply that ended while the person was away from it is told by the system when the window is not in front; the
+    // window decides that, and shows nothing while it is.
+    if ( message.type === 'turn.end' && state.replied !== null && state.replied === state.conversationId )
+    {
+        const other = otherChat( state );
+
+        if ( other !== null && other.id === state.replied )
+            transport.send( { type: 'reply.notify', id: other.id, title: other.title, where: other.where } );
+    }
 
     // A chat Mila opened by asking opens once the reply that opened it has ended (5.2).
     if ( message.type === 'turn.end' && state.wentToChat !== null )
@@ -900,6 +963,7 @@ const actions = {
     chooseSheetFolder,
     sendTurn,
     stopTurn,
+    resumeChat,
     openSettings,
     closeSettings,
     openSearch: () => search.open(),
@@ -1282,13 +1346,6 @@ function onLinkActivate( event )
     linkSheet.open( link.dataset.url );
 }
 
-/** Focusing the bar with a conversation in it raises the conversation again. */
-function onBarFocus()
-{
-    if ( state.place !== 'chat' && state.transcript.length > 0 && state.barOwned && !state.risen )
-        dispatch( { type: 'conversation.raise', risen: true } );
-}
-
 const scrim = document.querySelector( '.scrim' );
 
 scrim.addEventListener( 'click', closeOverlay );
@@ -1296,7 +1353,6 @@ narrowQuery.addEventListener( 'change', onNarrowChange );
 document.addEventListener( 'keydown', onKeyDown );
 document.addEventListener( 'click', onLinkActivate );
 document.addEventListener( 'keydown', onLinkActivate );
-document.getElementById( 'composer-area' ).addEventListener( 'focusin', onBarFocus );
 transport.onMessage( onTransportMessage );
 
 development.render();

@@ -59,6 +59,9 @@ function joined( folder, name )
 /** The folders at a project's top that only Mila writes, which the person reaches through what they hold, not as files. */
 const milaFolders = new Set( [ 'App', 'Data' ] );
 
+// A chat's row is keyed apart from the folder's paths, which never begin with this.
+const chatPathPrefix = '\u0001chat/';
+
 /**
  * A folder's entries as the explorer lists them: the project's `App` and `Data` left out. The app is used, not browsed,
  * and `Data` holds Mila's records of the person's files, the files themselves listed beside it (Todd, 2026-12-12: "An
@@ -214,9 +217,9 @@ export function createExplorerView( root, storage, actions )
             actions.send( { type: 'project.file_open', ...shownRoot.request, path } );
     }
 
-    function startEditing( kind, path )
+    function startEditing( kind, path, value )
     {
-        editing = { kind, path, value: kind === 'rename' ? path.split( '/' ).pop() : '', fresh: true };
+        editing = { kind, path, value: value ?? ( kind === 'rename' ? path.split( '/' ).pop() : '' ), fresh: true };
 
         if ( kind === 'new_folder' )
             openFolders( shownRoot.key ).add( path );
@@ -232,6 +235,20 @@ export function createExplorerView( root, storage, actions )
 
         if ( was === null || shownRoot === null )
             return;
+
+        // A chat's name is the person's own; an empty one keeps the chat's name (Todd, 2026-12-13: "We still cannot
+        // name a chat!").
+        if ( was.kind === 'chat_rename' )
+        {
+            const title = value.trim();
+
+            if ( title.length > 0 && title !== was.value )
+                actions.send( { type: 'conversation.rename', id: was.path.slice( chatPathPrefix.length ), title } );
+
+            rerender();
+
+            return;
+        }
 
         const name = value.trim();
         const current = was.kind === 'rename' ? was.path.split( '/' ).pop() : null;
@@ -268,8 +285,24 @@ export function createExplorerView( root, storage, actions )
         actions.send( { type: 'project.run_program', ...shownRoot.request, path } );
     }
 
+    /** A chat's row named in place, as a file's is. */
+    function renameChat( row )
+    {
+        const item = actions.getState().conversations.find( ( candidate ) => candidate.id === row.dataset.identifier );
+
+        if ( item !== undefined )
+            startEditing( 'chat_rename', chatPathPrefix + item.id, item.named === false ? '' : item.title );
+    }
+
     function rowMenu( row, at )
     {
+        if ( row.dataset.kind === 'chat' )
+        {
+            openViewMenu( root, row, [ { label: 'Rename', choose: () => renameChat( row ) } ], at );
+
+            return;
+        }
+
         if ( row.dataset.kind === 'program' )
         {
             const program = row.dataset.program;
@@ -542,7 +575,8 @@ export function createExplorerView( root, storage, actions )
 
         const kind = row?.dataset.kind;
 
-        if ( row === null || shownRoot === null || ( kind !== 'folder' && kind !== 'file' && kind !== 'program' ) || event.target.closest( 'input' ) !== null )
+        if ( row === null || shownRoot === null || ( kind !== 'folder' && kind !== 'file' && kind !== 'program' && kind !== 'chat' )
+            || event.target.closest( 'input' ) !== null )
             return;
 
         event.preventDefault();
@@ -605,7 +639,12 @@ export function createExplorerView( root, storage, actions )
             event.preventDefault();
             startEditing( 'rename', row.dataset.path );
         }
-        else if ( ( event.key === 'ContextMenu' || ( event.shiftKey && event.key === 'F10' ) ) && ( inTree || kind === 'program' ) )
+        else if ( event.key === 'F2' && kind === 'chat' )
+        {
+            event.preventDefault();
+            renameChat( row );
+        }
+        else if ( ( event.key === 'ContextMenu' || ( event.shiftKey && event.key === 'F10' ) ) && ( inTree || kind === 'program' || kind === 'chat' ) )
         {
             event.preventDefault();
             rowMenu( row, null );
@@ -993,7 +1032,7 @@ export function createExplorerView( root, storage, actions )
         setIcon( kind, 'chats' );
         // A project's conversations are its sessions (AssistantProjects.md 7.1).
         // No count (Todd's review, 2026-12-10: "please remove the session count in the Sessions").
-        group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Sessions' ) );
+        group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Chats' ) );
         out.push( group );
 
         if ( !open )
@@ -1014,7 +1053,7 @@ export function createExplorerView( root, storage, actions )
             line.dataset.action = 'explorer-chat';
             line.dataset.kind = 'chat';
             line.dataset.identifier = item.id;
-            line.dataset.path = '\u0001chat/' + item.id;
+            line.dataset.path = chatPathPrefix + item.id;
             line.style.setProperty( '--depth', '2' );
             line.tabIndex = 0;
             line.title = item.title;
@@ -1025,12 +1064,17 @@ export function createExplorerView( root, storage, actions )
             sessionArrow.title = detailsOpen ? 'Hide what it did' : 'Show what it did';
             setIcon( sessionArrow, detailsOpen ? 'chevronDown' : 'chevronRight' );
             setIcon( icon, 'chats' );
-            line.append( sessionArrow, element( 'span', 'explorer-status' ), icon, element( 'span', 'explorer-name', item.title ) );
+            line.append( sessionArrow, element( 'span', 'explorer-status' ), icon );
+
+            if ( editing !== null && editing.kind === 'chat_rename' && editing.path === line.dataset.path )
+                line.append( nameInput( editing.value, 'Name of this chat' ) );
+            else
+                line.append( element( 'span', 'explorer-name', item.title ) );
 
             if ( state.place === 'chat' && item.id === state.conversationId && state.creation === null )
                 line.setAttribute( 'aria-current', 'page' );
 
-            // The session Mila is active in (AssistantInterface.md 4.7).
+            // The chat Mila is active in (AssistantInterface.md 4.7): its icon teal, its name in the active style.
             if ( item.id === activeChatId( state ) )
             {
                 line.classList.add( 'active-chat' );

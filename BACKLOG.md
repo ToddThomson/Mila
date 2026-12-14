@@ -129,7 +129,9 @@ restore writes the rows back to their ring slots, the global layers needing noth
 the turn's rendered history ends (`RoundPrompt::rendered_tokens`), which the agent knows and the model cannot always
 tell (a framing changed mid-turn); a hint in `GenerateParams` reopens `PromptCaching.md` 3's "no hint", Todd's to
 decide. The Mac's reading rate is the hardware's, not Mila's: 0.99 of llama.cpp's on the 12B from empty and 0.91 after
-4,096 (`Notebooks/MetalRates.md` 7), so not reading again is the only lever there.
+4,096 (`Notebooks/MetalRates.md` 7), so not reading again is the only lever there. Built as the first use of a
+session's saved state (*The Desktop Agent*, "A model reads a conversation again whenever it turns from one
+conversation to another"; `Apps/AssistantMasterSession.md` 8.2), which copies the ring whole.
 
 Measured in Mila Assistant on the Mac (2026-12-02, 12B Q4_0, chunk 1024, the Hello World project): the first message after
 a turn that wrote about 1,300 tokens in 21 rounds waited 60 s for its first token, its whole prompt of about 6,300 read
@@ -583,6 +585,48 @@ each platform's notice of a device arriving are measured first, on Windows, macO
 its activities into the project that reads them, while Mila is open.
 
 `Specifications/Apps/AssistantProjectApps.md` sections 6, 12.5
+
+#### A model reads a conversation again whenever it turns from one conversation to another
+
+`open` · `agents` · `models` · `mila-src` · `apps`
+
+Admitted by Todd on 2026-12-14 ("everything goes into 0.21"). A model holds one cache, and an agent one session, so a
+program running two conversations over one model -- Mila Assistant's chat and a worker -- reads each again from where
+the two part, the system prompt; on the Mac that is a minute after a long reply. Work: each family saves a session's
+whole state -- every layer's cache rows, Gemma's sliding ring, Qwen's recurrent state, a drafter's -- and restores it by
+copy into the same allocations, so decode replay stays valid; pinned host memory on CUDA, pageable memory on the Mac,
+disk past a budget; and `Mila::Agents` runs several sessions over one model, one first. Gate: on Gemma, Llama and Qwen,
+on CUDA and Metal, a session restored after another ran continues with nothing it held read again, its tokens equal to a
+fresh prefill's, with the save and restore times measured against the prefill they replace. Gemma's ring item above is
+its first use.
+
+`Specifications/Apps/AssistantMasterSession.md` sections 8 and 10, phase 1
+
+#### A person talks to Mila in many chats, and moving between them is theirs to manage
+
+`open` · `apps`
+
+Admitted by Todd on 2026-12-14: Mila Assistant becomes one master chat, the person's single point of communication,
+with full autonomy. What it is looking at -- the Workspace or one project -- is told to it, never a switch; a project
+named in the input is a chip the input recognises. Its stretches are the person's chats, under *Chats*, each named by
+Mila on the first message and ended by the person, the app's end, a quiet gap or a full context. Its work in a project
+is that project's session for the chat, listed in the project's *Sessions* and updating the project when it ends.
+Today's chats are not kept. Replaces the held chat, `chat_on_hold` and a chat's home of `AssistantWorkspaceNodes.md`
+5.3. On Windows, macOS and Linux.
+
+`Specifications/Apps/AssistantMasterSession.md` sections 2 to 5, 7 and 10, phase 2
+
+#### Mila cannot hand a piece of project work to a worker and go on talking
+
+`open` · `apps` · `agents`
+
+Admitted by Todd on 2026-12-14. Mila decides when a worker takes a piece of work in one project: a task
+(`AgentTasks.md`) with a brief, waited on in the turn or left running, its changes in that project's session, its calls
+that need the person asked in the chat, parked while its chat is open, and told to the person when it finishes -- by
+the chat, or the digest of the next one. The person's message comes first: a worker yields at its next step.
+Quitting with a worker running warns, with *Quit anyway*. On Windows, macOS and Linux.
+
+`Specifications/Apps/AssistantMasterSession.md` sections 4.3, 5, 8.3 and 10, phase 3
 
 #### On a Mac Mila Assistant cannot run a command in a chat's folder
 

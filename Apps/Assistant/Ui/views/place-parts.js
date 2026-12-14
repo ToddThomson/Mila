@@ -1,7 +1,7 @@
 // The pieces every place of the workspace is built from (AssistantInterface.md 4): a head, a section, a chat's row, a
 // figure, and a project's dot of its state.
 
-import { element, button } from '../dom.js';
+import { element, button, setIcon } from '../dom.js';
 import { whenLabel, plainLine } from '../format.js';
 
 export const stateWords = { waiting: 'Waiting on you', active: 'Active', quiet: 'Quiet' };
@@ -66,9 +66,15 @@ export function chatRow( item, now, where, active = false )
 
     row.dataset.identifier = item.id;
 
+    // The active chat: a teal chat icon and its name in the active style (Todd, 2026-12-13: "There must be an active chat
+    // indication").
     if ( active )
     {
+        const icon = element( 'span', 'active-chat-icon' );
+
+        setIcon( icon, 'chats' );
         row.classList.add( 'active-chat' );
+        row.prepend( icon );
         title.title = 'Active';
     }
 

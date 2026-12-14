@@ -54,6 +54,9 @@ namespace Mila::Assistant
         /// @return False when no conversation has that id.
         bool remove( const std::string& id ) const;
 
+        /// Whether a conversation with that id is stored, without reading it.
+        bool holds( const std::string& id ) const;
+
     private:
 
         std::filesystem::path pathOf( const std::string& id ) const;

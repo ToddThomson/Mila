@@ -416,8 +416,17 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
   background: var(--accent-2);
 }
 
-/* The chat Mila is active in (AssistantInterface.md 4.7) is marked only in its tooltip: its green dot went (Todd,
-   2026-12-12: "remove it for now. We need to discuss chats and chat sessions and when active state is applied"). */
+/* The chat Mila is active in (AssistantInterface.md 4.7): a teal chat icon and its name in the active style, the text's
+   colour at 600 (Todd, 2026-12-13: "a teal chat icon with the chat name in the active style"). */
+.explorer-row.active-chat .explorer-kind { color: var(--accent-2); }
+
+.explorer-row.active-chat .explorer-name { color: var(--fg); font-weight: 600; }
+
+.row.active-chat .row-title { color: var(--fg); font-weight: 600; }
+
+.active-chat-icon { display: inline-flex; flex: none; align-self: center; margin-right: 10px; color: var(--accent-2); }
+
+.active-chat-icon svg { width: 16px; height: 16px; }
 
 .navigator-rule { flex: none; width: 24px; height: 1px; margin: 4px 0; background: var(--rule); }
 
@@ -1691,7 +1700,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .markdown .align-right { text-align: right; }
 
-/* ---- The Mila bar and the conversation risen over the pane (5.1) -------------------------- */
+/* ---- The Mila bar and the conversation (5.1) ---------------------------------------------- */
 
 /* The bar has its own strip below the pane, so nothing the pane shows is ever under it, and it is as wide as the
    column above it: a place's, or a chat's narrower one (Todd's walk 20, 2026-11-30). */
@@ -1725,6 +1734,20 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .conversation-context { flex: 1; min-width: 0; line-height: 1.35; }
 
 .conversation-title { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+
+.conversation-title-input {
+  width: 100%;
+  margin: -3px 0 -3px -6px;
+  padding: 2px 6px;
+  border: 1px solid var(--accent-2);
+  border-radius: 6px;
+  outline: none;
+  background: var(--surface);
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
 
 .conversation-placement { color: var(--faint-text); font-size: 12px; }
 
@@ -1816,6 +1839,54 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 }
 
 .composer:focus-within { border-color: var(--accent-2); }
+
+/* The other chat, one line over the input (Todd, 2026-12-13): its name, where it is at home, and a state in a word. */
+.other-chat {
+  display: flex;
+  flex-basis: 100%;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin: 0 0 6px;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.other-chat[hidden] { display: none; }
+
+.other-chat:hover .other-chat-title { color: var(--accent-2); }
+
+.other-chat-icon { display: inline-flex; flex: none; }
+
+.other-chat-icon svg { width: 14px; height: 14px; }
+
+.other-chat-title { overflow: hidden; color: var(--fg); text-overflow: ellipsis; white-space: nowrap; }
+
+.other-chat-where { flex: none; color: var(--faint-text); }
+
+.other-chat-status { flex: none; margin-left: auto; color: var(--accent-2); }
+
+.other-chat[data-status="waiting"] .other-chat-status { color: var(--attention); }
+
+.other-chat[data-status="replied"] .other-chat-title { color: var(--accent-2); }
+
+/* A reply ended in the other chat: the line lights once in the mark's teal. */
+.other-chat.lit { animation: other-chat-lit 1.6s ease-out 1; border-radius: 6px; }
+
+@keyframes other-chat-lit {
+  0%, 30% { background: color-mix(in srgb, var(--accent-2) 22%, transparent); }
+  100% { background: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .other-chat.lit { animation: none; }
+}
 
 .attachment-chips { display: flex; flex-wrap: wrap; flex-basis: 100%; gap: 6px; margin: 2px 0 8px; }
 

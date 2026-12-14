@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, summarizeTurn, appStatus, emptyScreen, isAskingForModel, isStarting, isWelcoming, firstRunStep,
     suggestedModel, setupPane, workspaceOverview, matchingChats, searchResults, activityDays, barMode,
-    isRisen, installUnderWay } from '../state.js';
+    conversationShowsExchange, otherChat, pageForMessage, installUnderWay } from '../state.js';
 import { statsLine, thoughtLabel, contextShare, contextDetails, thinkingFact, finishNotice, folderName, planProgress, barPrompt,
     modelAbilities, fitLine, modelTitle, namedTitle, whenLabel, attentionLine, progressLine, plainLine, activityText, dayLabel,
     initials, downloadLine, installAmount, compactionLine, compactionDetail } from '../format.js';
@@ -376,23 +376,27 @@ function theBarStartsAChatGoesOnWithItAndRepliesInAnOpenOne()
     const fresh = workspace( [ sessionState( 'gemma-4-12b-it-fp4', null ) ] );
 
     assert.equal( barMode( fresh ), 'continue', 'the session begins with a conversation of the bar' );
-    assert.equal( isRisen( fresh ), false, 'an empty conversation does not rise' );
+    assert.equal( conversationShowsExchange( fresh ), false, 'an empty conversation leaves the area to the place' );
 
     const talking = reduce( fresh, sent );
-    assert.equal( isRisen( talking ), true, 'sending from a place raises the conversation over it' );
-    assert.equal( isRisen( reduce( talking, { type: 'conversation.raise', risen: false } ) ), false );
+    assert.equal( conversationShowsExchange( talking ), true, 'on its home\'s page the conversation has the area' );
 
+    // Going somewhere is not a switch: the place shows, and the conversation is named beside the input.
     const elsewhere = reduce( talking, { type: 'place.open', place: 'activity' } );
     assert.equal( elsewhere.place, 'activity' );
-    assert.equal( isRisen( elsewhere ), true, 'the conversation stays risen over the next place' );
+    assert.equal( conversationShowsExchange( elsewhere ), false );
+    assert.equal( barMode( elsewhere ), 'continue', 'Activity is the Workspace\'s, the conversation\'s home' );
+    assert.deepEqual( pageForMessage( elsewhere ), { place: 'workspace' }, 'writing there goes to the conversation' );
 
     const opened = reduce( talking, { type: 'conversation.open', id: 'question' } );
     assert.equal( opened.place, 'chat' );
     assert.equal( barMode( opened ), 'reply' );
-    assert.equal( isRisen( reduce( opened, sent ) ), false, 'in a chat the reply is the pane’s' );
+    assert.equal( otherChat( opened ), null, 'a chat is its own' );
 
-    const back = reduce( opened, { type: 'place.open', place: 'workspace' } );
+    const loaded = reduce( opened, { type: 'conversation.loaded', id: 'question', messages: [ { role: 'user', content: 'Why?', attachments: null } ] } );
+    const back = reduce( loaded, { type: 'place.open', place: 'workspace' } );
     assert.equal( barMode( back ), 'start', 'from a chat opened from a list, the bar begins a new one' );
+    assert.equal( otherChat( back ).id, 'question', 'the chat left is named beside the input' );
     assert.equal( reduce( back, { type: 'place.open', place: 'nowhere' } ), back );
 
     assert.equal( barPrompt( 'chat' ), 'Reply to Mila' );
@@ -401,16 +405,18 @@ function theBarStartsAChatGoesOnWithItAndRepliesInAnOpenOne()
 
 test( 'the bar starts a chat, goes on with it, and replies in an open one', theBarStartsAChatGoesOnWithItAndRepliesInAnOpenOne );
 
-function aChatLeftWhileItsReplyRunsRisesOverTheNextPlace()
+function aConversationLeftWhileItsReplyRunsIsNamedWorkingBesideTheInput()
 {
     const busy = { ...sessionState( 'gemma-4-12b-it-fp4', 'question' ), busy: true };
-    const opened = workspace( [ { type: 'conversation.open', id: 'question' }, busy, begin ] );
-    const left = reduce( opened, { type: 'place.open', place: 'chats' } );
+    const talking = workspace( [ busy, { type: 'turn.send', text: 'Hello', attachment_ids: [] }, begin ] );
+    const left = reduce( talking, { type: 'place.open', place: 'chats' } );
 
-    assert.equal( isRisen( left ), true );
+    assert.equal( conversationShowsExchange( left ), false, 'the place the person went to shows' );
+    assert.equal( otherChat( left ).status, 'working' );
+    assert.equal( otherChat( left ).where, 'Workspace' );
 }
 
-test( 'a chat left while its reply runs rises over the next place', aChatLeftWhileItsReplyRunsRisesOverTheNextPlace );
+test( 'a conversation left while its reply runs is named, working, beside the input', aConversationLeftWhileItsReplyRunsIsNamedWorkingBesideTheInput );
 
 function aRowSaysAReplyInOneLineAndAPersonByTheirInitials()
 {

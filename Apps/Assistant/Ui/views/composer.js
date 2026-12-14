@@ -3,7 +3,7 @@
 // conversation begun here, or begins a chat. A file dropped anywhere on the main pane attaches.
 
 import { element, iconButton, setIcon, clear, previewOrIcon, milaMark } from '../dom.js';
-import { isBusy, currentProject, chatEnded, onboardingRunning, conversationShowsExchange } from '../state.js';
+import { isBusy, barProject, chatEnded, onboardingRunning, conversationShowsExchange, otherChat } from '../state.js';
 import { barPrompt } from '../format.js';
 
 const maximumRows = 12;
@@ -14,6 +14,12 @@ const audioTypes = [ 'audio/wav', 'audio/x-wav', 'audio/wave' ];
 export function createComposerView( root, dropZone, actions )
 {
     const form = element( 'form', 'composer' );
+    // The other chat, one line over the input: a click takes it up again where it is at home.
+    const other = element( 'button', 'other-chat' );
+    const otherIcon = element( 'span', 'other-chat-icon' );
+    const otherTitle = element( 'span', 'other-chat-title' );
+    const otherWhere = element( 'span', 'other-chat-where' );
+    const otherStatus = element( 'span', 'other-chat-status' );
     const chips = element( 'div', 'attachment-chips' );
     const input = element( 'textarea', 'composer-input' );
     const line = element( 'div', 'composer-line' );
@@ -28,7 +34,13 @@ export function createComposerView( root, dropZone, actions )
     let lastAttachments = null;
     let attachRefusal = null;
     let shownBusy = null;
+    let shownOther = null;
 
+    other.type = 'button';
+    other.hidden = true;
+    other.addEventListener( 'animationend', () => other.classList.remove( 'lit' ) );
+    setIcon( otherIcon, 'chats' );
+    other.append( otherIcon, otherTitle, otherWhere, otherStatus );
     input.rows = 1;
     input.setAttribute( 'aria-label', 'Message' );
     picker.type = 'file';
@@ -38,7 +50,7 @@ export function createComposerView( root, dropZone, actions )
     dropOverlay.append( dropLabel );
     row.append( attach, hint, submit );
     line.append( milaMark( 'composer-mark' ), input );
-    form.append( chips, line, row );
+    form.append( other, chips, line, row );
     root.append( form, picker );
     dropZone.append( dropOverlay );
 
@@ -230,7 +242,16 @@ export function createComposerView( root, dropZone, actions )
         addFiles( files );
     }
 
+    function onOtherClick()
+    {
+        const chat = otherChat( actions.getState() );
+
+        if ( chat !== null )
+            actions.resumeChat( chat );
+    }
+
     form.addEventListener( 'submit', onSubmit );
+    other.addEventListener( 'click', onOtherClick );
     input.addEventListener( 'keydown', onKeyDown );
     input.addEventListener( 'input', resize );
     attach.addEventListener( 'click', onAttachClick );
@@ -317,7 +338,7 @@ export function createComposerView( root, dropZone, actions )
         attach.title = attachRefusal === null ? 'Attach an image or audio clip' : attachRefusal;
         picker.accept = acceptFor( session );
 
-        const project = currentProject( state );
+        const project = state.projects.find( ( candidate ) => candidate.id === barProject( state ) ) ?? null;
 
         // The workspace shows while the remembered model loads (Todd, 2026-11-30: "Load a model to start a conversation"
         // then "is wrong"), so a model on its way is said as one, not asked for. So is the setup's model, which a launch
@@ -329,7 +350,7 @@ export function createComposerView( root, dropZone, actions )
 
         input.placeholder = !loaded ? ( waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation' )
             : replying ? 'Reply to Mila'
-            : barPrompt( state.place, project === null ? null : project.name, state.askingForProject, chatEnded( state ) );
+            : barPrompt( project === null ? state.place : 'project', project === null ? null : project.name, state.askingForProject, chatEnded( state ) );
         input.disabled = !loaded;
         submit.disabled = elsewhere;
         hint.hidden = elsewhere;
@@ -347,6 +368,42 @@ export function createComposerView( root, dropZone, actions )
         }
 
         renderChips( state );
+        renderOther( state );
+    }
+
+    // A state in a word (CLAUDE.md, Mila Assistant's UI): none for a chat that is only on hold.
+    const statusWords = { working: 'Working', waiting: 'Needs you', replied: 'Replied' };
+
+    function renderOther( state )
+    {
+        const chat = otherChat( state );
+        const key = chat === null ? null : [ chat.id, chat.title, chat.where, chat.status ].join( '\n' );
+
+        if ( key === shownOther )
+            return;
+
+        const was = other.dataset.status;
+
+        shownOther = key;
+        other.hidden = chat === null;
+
+        if ( chat === null )
+            return;
+
+        // A reply ended away from it: the line lights once, the event the person may want to go back for.
+        if ( chat.status === 'replied' && was !== 'replied' )
+        {
+            other.classList.remove( 'lit' );
+            void other.offsetWidth;
+            other.classList.add( 'lit' );
+        }
+
+        otherTitle.textContent = chat.title;
+        otherWhere.textContent = chat.where;
+        otherStatus.textContent = chat.status === null ? '' : statusWords[ chat.status ];
+        otherStatus.hidden = chat.status === null;
+        other.dataset.status = chat.status ?? '';
+        other.setAttribute( 'aria-label', chat.title + ', ' + chat.where + ( chat.status === null ? '' : ', ' + statusWords[ chat.status ] ) );
     }
 
     function focus()

@@ -264,7 +264,11 @@ at the window's left or right, arranging it with Mila. **And a project gets an a
 for the person from a kit of its own parts, shows it in a frame that reaches nothing but the window, changes it as the
 person talks with it, and fills it from the project's data, brought in by the person's files and by connectors -- tool
 servers speaking MCP, and a device plugged in. What a computer that runs only a smaller model is offered of it is
-decided by measurement.
+decided by measurement. **And Mila Assistant becomes one conversation** (Todd, 2026-12-14,
+`AssistantMasterSession.md`): the person talks only to Mila, which works with full autonomy across the workspace and
+hands a piece of a project's work to a worker when it decides to, its work in each project kept as that project's
+session; moving from one project to another is never a switch, and a model takes turns between the chat and its
+workers by saving and restoring each one's state, so nothing is read again.
 
 **Success criteria:** on Windows, Mila Assistant runs every model this release publishes that calls tools through a
 task that reads files in the chosen folder, edits one, and reads a web page, each call allowed or asked by the
@@ -294,7 +298,12 @@ project an app from its data in one session and changes it in later ones, each v
 history, its frame refusing the network, the window and another project's storage by a test per kind, and a change
 of what it shows asked in words reaching the app with no change to the model's tools, measured on Gemma 4 26B-A4B and
 Gemma 4 12B; a connector run as an MCP server brings data into a project, contained; and a watch plugged in brings its
-activities into the project that reads them (`AssistantProjectApps.md`, Todd, 2026-12-11); and, tentatively (`MilaVision.md` 9.1),
+activities into the project that reads them (`AssistantProjectApps.md`, Todd, 2026-12-11); and on Windows, macOS and
+Linux, the person talks to Mila Assistant in one conversation, moving between the Workspace and its projects with no
+switch; Mila's work in a project, its own or a worker's, is that project's session, restored in one step from its
+history; and Mila's chat and a worker take turns on one model with no prefill of what each held, its tokens equal
+to a fresh prefill's, on every family and both backends, the save and restore times measured
+(`AssistantMasterSession.md`, Todd, 2026-12-14); and, tentatively (`MilaVision.md` 9.1),
 on Windows, macOS and Linux, Settings shows each device, each model that runs there and what it is measured to do; a
 second model resident beside the agent does Mila Assistant's background work where the machine has room, with what it
 costs the agent measured; and a frontier model is asked only on the person's explicit request, off by default, each

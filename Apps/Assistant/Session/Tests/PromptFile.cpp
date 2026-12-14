@@ -95,9 +95,11 @@ namespace Mila::Tests::Apps::Assistant
         // chat (AssistantInterface.md 5.4 and 4.2), and remember_about_user when Mila came to learn about the person
         // (AssistantPersonRecord.md 3); change_project, move_chat, rename_chat and delete_from_workspace when Mila came to
         // change the workspace as the person can (AssistantWorkspaceNodes.md 5.2); list_records, describe_record,
-        // read_record and search_records when Mila came to read a project's records (AssistantProjectApps.md 5), and
-        // read_app and write_app when Mila came to write a project's app (4.6).
-        EXPECT_EQ( prompt.tools.size(), 30u );
+        // read_record and search_records when Mila came to read a project's records (AssistantProjectApps.md 5),
+        // read_app and write_app when Mila came to write a project's app (4.6), chat_on_hold when Mila came to be told of
+        // every switch of chats, and where_and_when when Mila came to know the date, time and place (AssistantWorkspaceNodes.md
+        // 5.3).
+        EXPECT_EQ( prompt.tools.size(), 32u );
 
         for ( const PromptTool& tool : prompt.tools )
         {
@@ -137,7 +139,7 @@ namespace Mila::Tests::Apps::Assistant
         // Only a session in a project whose sessions do not work on files yet calls request_folder, and it then works in
         // the project's own folder, unasked (AssistantProjects.md 7.4, 10.1; Todd's walk, 2026-12-07: "The Project
         // already has a folder"); the session offers the tool there alone.
-        EXPECT_NE( on_windows.find( "This project's sessions do not work on files yet" ), std::string::npos );
+        EXPECT_NE( on_windows.find( "This project's chats do not work on files yet" ), std::string::npos );
         EXPECT_NE( on_windows.find( "you then work in the project's own folder" ), std::string::npos );
         EXPECT_EQ( on_windows.find( "picker" ), std::string::npos );
         EXPECT_NE( on_windows.find( "web_search" ), std::string::npos );
@@ -153,7 +155,7 @@ namespace Mila::Tests::Apps::Assistant
         before_folder.insert( { "request_folder", "commands_on" } );
         const std::string commands_coming = prompt.systemPromptFor( before_folder );
 
-        EXPECT_NE( commands_coming.find( "In a project's sessions you can also run commands" ), std::string::npos );
+        EXPECT_NE( commands_coming.find( "In a project's chats you can also run commands" ), std::string::npos );
         EXPECT_EQ( commands_coming.find( "run_command" ), std::string::npos );
 
         // What a plan holds, git and a commit among it, is the model's and the person's to decide, never set out by the
@@ -255,7 +257,7 @@ namespace Mila::Tests::Apps::Assistant
         // (Todd, 2026-12-06: "It's not really about moving the chat into a project ... It about the creation of the
         // project because of the chat").
         EXPECT_NE( proposing.find( "why it needs a project of its own" ), std::string::npos );
-        EXPECT_NE( proposing.find( "this chat becomes its first session" ), std::string::npos );
+        EXPECT_NE( proposing.find( "this chat becomes its first chat" ), std::string::npos );
         EXPECT_EQ( proposing.find( "that this chat will move" ), std::string::npos );
         EXPECT_NE( proposing.find( "When they say no, that is fine" ), std::string::npos );
         EXPECT_EQ( proposing.find( "a new session will start" ), std::string::npos );

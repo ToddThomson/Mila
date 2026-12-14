@@ -1,11 +1,12 @@
 // Mila's window: starts the session, hosts the page, and relays messages between them
-// unchanged, except link.open, folder.choose, licence.open, app.quit, setup.showing, launch.recents and the menu's
+// unchanged, except link.open, folder.choose, licence.open, app.quit, setup.showing, launch.recents, reply.notify and the menu's
 // edit.do, view.zoom and window.full_screen, which it handles itself, the session's path.reveal, which it
 // acts on and never passes to the page, about and window.frame, which it sends the page when the page is ready, and launch.open,
-// which it sends once the page has the session's lists (MilaAssistant.md 6.2, AssistantMenu.md 3 and 10). The page reaches nothing else: no Node, no navigation, no new windows, no permissions but the
+// which it sends once the page has the session's lists, and notification.open, when the person clicks a reply's notification
+// (MilaAssistant.md 6.2, AssistantMenu.md 3 and 10). The page reaches nothing else: no Node, no navigation, no new windows, no permissions but the
 // clipboard. A project's app is held in a frame of the page that reaches only the page's messages (app-frame.js).
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, powerMonitor, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, powerMonitor, session, shell } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -176,6 +177,39 @@ function showWindow()
 
     mainWindow.show();
     mainWindow.focus();
+}
+
+// Kept until it is clicked or closed: a notification the collector takes is never shown or never answers its click.
+const notifications = new Set();
+
+/**
+ * A reply that ended in a chat the person had moved away from, told by the system while the window is not in front
+ * (Todd, 2026-12-13: "A non-idle chat that has been moved away from can finish and the user may want to switch back").
+ * The system's own notification on every platform: Windows' toasts, the macOS Notification Center and Linux's
+ * notification service. A click brings the window up on the chat.
+ */
+function notifyReply( message )
+{
+    const shown = mainWindow !== null && !mainWindow.isDestroyed() && mainWindow.isFocused();
+
+    if ( shown || !Notification.isSupported() || typeof message.id !== 'string' )
+        return;
+
+    const title = typeof message.title === 'string' && message.title.length > 0 ? message.title : 'New chat';
+    const where = typeof message.where === 'string' ? message.where : '';
+    const notification = new Notification( { title: 'Mila replied', body: where.length > 0 ? title + ' · ' + where : title,
+        icon: iconPath, silent: false } );
+    const done = () => notifications.delete( notification );
+
+    notification.on( 'click', () =>
+    {
+        done();
+        showWindow();
+        deliver( { v: 1, type: 'notification.open', id: message.id } );
+    } );
+    notification.on( 'close', done );
+    notifications.add( notification );
+    notification.show();
 }
 
 function openTarget( target )
@@ -446,6 +480,13 @@ function onPageMessage( event, message )
         setupShowing = message.showing === true;
         buildMenu();
         hideDevelopmentMenuBar();
+
+        return;
+    }
+
+    if ( message.type === 'reply.notify' )
+    {
+        notifyReply( message );
 
         return;
     }

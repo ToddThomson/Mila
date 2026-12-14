@@ -407,6 +407,17 @@ namespace Mila::Assistant
                 return readProjectNotes();
             }, Mila::Agents::ResultOrigin::Outside );
 
+        registerTool( std::string( kWhereAndWhenName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
+            {
+                return whereAndWhen();
+            }, Mila::Agents::ResultOrigin::Application );
+
+        // Each result says where it came from: a held chat's name may have been drawn from what it read from outside.
+        registerTool( std::string( kChatOnHoldName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
+            {
+                return chatOnHold();
+            }, Mila::Agents::ResultOrigin::Application );
+
         // A project's records are its files in another shape, so what they say is content from outside, as a file's is
         // (AssistantProjectApps.md 5, *How data is labelled*).
         for ( const std::string_view name : { DataTools::kListName, DataTools::kDescribeName, DataTools::kReadName, DataTools::kSearchName } )
@@ -1029,7 +1040,21 @@ namespace Mila::Assistant
         std::optional<Mila::Agents::Response> responded;
 
         // A new chat in a project is given the project's note, records and app after its first message, as data (5.6).
+        // The first message after a switch of chats is told of it first (AssistantWorkspaceNodes.md 5.3).
         std::vector<ToolCall> placed = placedCalls();
+
+        if ( chat_switch_ != ChatSwitch::None && session().gate().find( kChatOnHoldName ) != nullptr )
+        {
+            placed.insert( placed.begin(), ToolCall{ std::string( kChatOnHoldName ), "{}" } );
+        }
+
+        // Every message is told the date and time it was written, after it, so the prompt before it never changes and
+        // nothing is read again for the clock (AssistantWorkspaceNodes.md 5.3).
+        if ( session().gate().find( kWhereAndWhenName ) != nullptr )
+        {
+            placed.insert( placed.begin(), ToolCall{ std::string( kWhereAndWhenName ), "{}" } );
+        }
+
         round_record_.reset();
 
         if ( recordsRounds( settings_, Mila::getAPIVersion().getPreRelease() ) )
@@ -1092,6 +1117,9 @@ namespace Mila::Assistant
 
         memory_holder_.idle();
 
+        // Told once; a message refused for want of memory above is sent again, and told again.
+        chat_switch_ = ChatSwitch::None;
+
         const Mila::Agents::Response& answered = *responded;
 
         // A reply that ended on a failed try, its step never marked, leaves no step in progress for work that stopped:
@@ -1107,6 +1135,13 @@ namespace Mila::Assistant
             send( "info", { { "text", std::format( "The prompt is {} tokens and the context is {}, so there is no "
                 "room to answer. Start a new conversation, or choose a longer context.",
                 agent.model().tokenizer().encode( agent.prompt( text ).text ).size(), agent.plan().contextLength() ) } } );
+        }
+
+        // A reply that left its chat unnamed is followed by the question of its name, within the turn, so the name shows
+        // as this reply's and is stored with it. A request leaves no chat to name.
+        if ( answered.status == GenerateStatus::Success && !stop.stop_requested() && !turnWasRequest() )
+        {
+            nameUnnamedChat( stop );
         }
 
         // The reply is stored next, as this message of the conversation, which is how the page keeps it.
@@ -1394,8 +1429,9 @@ namespace Mila::Assistant
             return ToolAnswer::Once;
         }
 
-        // A name is in the person's view at once, and theirs to change, in any chat (5.6).
-        if ( question.name == kNameChatName )
+        // A name is in the person's view at once, and theirs to change, in any chat (5.6); the chat on hold, the date and
+        // where the person is change nothing.
+        if ( question.name == kNameChatName || question.name == kChatOnHoldName || question.name == kWhereAndWhenName )
         {
             return ToolAnswer::Once;
         }
@@ -1915,6 +1951,232 @@ namespace Mila::Assistant
         conversation_links_ = nlohmann::json::array();
     }
 
+    void SessionProcess::holdConversation( const std::string& next )
+    {
+        const std::string previous = conversation_id_;
+
+        if ( !previous.empty() && previous == next )
+        {
+            return;
+        }
+
+        // A request is no chat, and the setup's chat hands off rather than waits; neither is held.
+        const bool kept = !previous.empty() && !conversation_is_request_ && conversation_ended_.empty()
+            && store_.holds( previous );
+        const bool coming_back = !next.empty() && next == settings_.held_conversation;
+        const std::string held = kept ? previous : coming_back ? std::string{} : settings_.held_conversation;
+
+        chat_switch_ = coming_back ? ChatSwitch::CameBack : kept ? ChatSwitch::SetAside : ChatSwitch::None;
+
+        if ( held != settings_.held_conversation )
+        {
+            settings_.held_conversation = held;
+            saveSettings();
+        }
+    }
+
+    std::string SessionProcess::heldConversation() const
+    {
+        const std::string& held = settings_.held_conversation;
+
+        return !held.empty() && held != conversation_id_ && store_.holds( held ) ? held : std::string{};
+    }
+
+    Mila::Agents::ToolResult SessionProcess::chatOnHold()
+    {
+        const std::string held = heldConversation();
+        const std::optional<nlohmann::json> stored = held.empty() ? std::nullopt : store_.load( held );
+
+        std::string named;
+        bool exposed = false;
+
+        if ( stored.has_value() )
+        {
+            const std::string title = stored->value( "named", true ) ? stored->value( "title", std::string{} ) : std::string{};
+            const nlohmann::json in = stored->value( "project", nlohmann::json( nullptr ) );
+            const std::optional<nlohmann::json> project = projectOf( in.is_string() ? in.get<std::string>() : std::string{} );
+            const nlohmann::json exposure = stored->value( "exposure", nlohmann::json( nullptr ) );
+
+            named = std::format( "{} {}", title.empty() ? std::string( "a new chat" ) : std::format( "the chat \"{}\"", title ),
+                project.has_value() ? std::format( "in the project \"{}\"", project->value( "name", std::string{} ) )
+                    : std::string( "in the Workspace" ) );
+            exposed = !exposure.is_null() && !exposure.empty();
+        }
+
+        std::string text;
+
+        switch ( chat_switch_ )
+        {
+            case ChatSwitch::SetAside:
+                text = std::format( "The user set aside {} to start this chat. That chat is on hold as they left it, and they "
+                    "can go back to it whenever they want.", named );
+                break;
+
+            case ChatSwitch::CameBack:
+                // The effect of coming back: the model holds one conversation, so this one was read again from its start.
+                text = std::format( "The user came back to this chat from another.{} To go on here you read this chat again "
+                    "from its start, so this reply took longer to begin.",
+                    named.empty() ? std::string{} : std::format( " They set aside {}, which is now on hold.", named ) );
+                break;
+
+            case ChatSwitch::None:
+                text = named.empty() ? std::string( "No chat is on hold." ) : std::format( "On hold: {}.", named );
+                break;
+        }
+
+        return Mila::Agents::ToolResult( text,
+            exposed ? Mila::Agents::ResultOrigin::Outside : Mila::Agents::ResultOrigin::Application );
+    }
+
+    std::expected<std::string, std::string> SessionProcess::askForChatName( std::stop_token stop )
+    {
+        // A model that thinks thought 512 tokens over the first wording and wrote no name (Gemma 4 26B-A4B in Household
+        // spending, 2026-12-13), so the question says there is nothing to work out.
+        static constexpr std::string_view kQuestion = "Name this chat for the list of chats: two to five words from the user's "
+            "own words for what they want in it, such as Lisbon Trip Dates or Budget App in Python. There is nothing to work "
+            "out: write only the name, at once.";
+
+        // Reasoning and the name together; a model that thinks spends some of it first (Agents/QuestionAside.md 5: a
+        // starting value, to be measured, not a rule).
+        static constexpr int kReplyTokens = 1024;
+
+        Mila::Agents::Agent& agent = model_.agent();
+        const Mila::Dnn::Conversation::Prompt prompt = agent.prompt( kQuestion );
+        const auto tokens = agent.model().tokenizer().encode( prompt.text );
+
+        if ( static_cast<dim_t>( tokens.size() ) + kReplyTokens > agent.plan().contextLength() )
+        {
+            return std::unexpected( std::string( "the question does not fit the context" ) );
+        }
+
+        Mila::Dnn::GenerateParams params;
+        params.sampling = agent.sampling();
+        params.max_new_tokens = kReplyTokens;
+
+        std::vector<std::int32_t> written;
+        GenerateStatus status = GenerateStatus::ClientCancelled;
+
+        memory_holder_.use( agent.model().model().getDeviceId() );
+
+        try
+        {
+            status = agent.model().model().generate( tokens, [&written]( std::int32_t token ) { written.push_back( token ); },
+                params, stop );
+        }
+        catch ( const DeviceOutOfMemoryError& )
+        {
+            status = GenerateStatus::ClientCancelled;
+        }
+
+        memory_holder_.idle();
+
+        if ( status != GenerateStatus::Success )
+        {
+            return std::unexpected( std::format( "the reply ended with {} after {} tokens", static_cast<int>( status ), written.size() ) );
+        }
+
+        // Read by the template's own reader, so a thought is no part of the name and a call is no name at all.
+        Mila::Dnn::Conversation::ReplyReader reader = agent.model().protocol()->readReply( prompt );
+        (void)reader.feed( agent.model().tokenizer().decode( std::span<const std::int32_t>( written ) ) );
+        (void)reader.finish();
+
+        const Mila::Dnn::Conversation::Reply& reply = reader.reply();
+
+        // A model offered name_chat may answer by calling it, which gives the name as well as writing it does
+        // (Gemma 4 26B-A4B, 2026-12-13); any other call is no name.
+        std::string name = reply.content;
+
+        if ( !reply.tool_calls.empty() || !reply.malformed_tool_calls.empty() )
+        {
+            const auto named = std::ranges::find( reply.tool_calls, kNameChatName, &Mila::Dnn::Conversation::ToolCall::name );
+
+            if ( named == reply.tool_calls.end() || !reply.malformed_tool_calls.empty() )
+            {
+                return std::unexpected( std::string( "the model called another tool instead" ) );
+            }
+
+            const nlohmann::json given = nlohmann::json::parse( named->arguments, nullptr, false );
+            name = given.is_object() ? given.value( "title", std::string{} ) : std::string{};
+        }
+
+        std::erase_if( name, []( char character ) { return character == '*' || character == '#' || character == '`'; } );
+        name = chatName( name );
+
+        if ( name.empty() || name.size() > kMostChatNameCharacters )
+        {
+            return std::unexpected( std::format( "the answer was no name: \"{}\"", reply.content.substr( 0, 120 ) ) );
+        }
+
+        return name;
+    }
+
+    void SessionProcess::nameUnnamedChat( std::stop_token stop )
+    {
+        if ( conversation_named_ || conversation_id_.empty() || !store_.holds( conversation_id_ ) )
+        {
+            return;
+        }
+
+        const auto began = std::chrono::steady_clock::now();
+        const std::expected<std::string, std::string> name = askForChatName( stop );
+        const double took = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - began ).count();
+
+        // A chat left unnamed is a defect the person sees, so why is a warning, not a note.
+        if ( name.has_value() )
+        {
+            Mila::Logging::Logger::info( std::format( "{}: the chat named {} in {:.0f} ms", turn_id_, *name, took ) );
+        }
+        else
+        {
+            Mila::Logging::Logger::warning( std::format( "{}: the chat's name could not be had in {:.0f} ms: {}", turn_id_, took,
+                name.error() ) );
+        }
+
+        if ( !name.has_value() )
+        {
+            return;
+        }
+
+        const std::string arguments = nlohmann::json{ { "title", *name } }.dump();
+
+        // Shown and stored as this reply's name_chat call, as a name the model gave in its reply is.
+        announceCall( kNameChatName, arguments );
+        nameChat( arguments );
+        callAnswered( ToolCall{ std::string( kNameChatName ), arguments }, std::format( "Named this chat {}.", *name ), false, false );
+    }
+
+    std::string SessionProcess::whereAndWhen() const
+    {
+        static constexpr std::array<std::string_view, 7> kDays{ "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+            "Saturday" };
+        static constexpr std::array<std::string_view, 12> kMonths{ "January", "February", "March", "April", "May", "June", "July",
+            "August", "September", "October", "November", "December" };
+
+        const std::time_t now = std::chrono::system_clock::to_time_t( std::chrono::system_clock::now() );
+
+        // The C library reads the machine's zone itself, where std::chrono::current_zone() throws on a zone the standard
+        // library cannot name, as Windows' British Columbia Standard Time (Llama.ChatProtocol's today()). Called on the
+        // turn's thread alone.
+#pragma warning( suppress : 4996 )
+        const std::tm local = *std::localtime( &now );
+
+        char zone[ 64 ]{};
+        char offset[ 16 ]{};
+        std::strftime( zone, sizeof( zone ), "%Z", &local );
+        std::strftime( offset, sizeof( offset ), "%z", &local );
+
+        const std::string_view written( offset );
+        const std::string utc = written.size() == 5
+            ? std::format( "UTC{}{}:{}", written.substr( 0, 1 ), written.substr( 1, 2 ), written.substr( 3, 2 ) ) : std::string( "UTC" );
+        const int hour = local.tm_hour % 12 == 0 ? 12 : local.tm_hour % 12;
+
+        std::string text = std::format( "It is {}, {} {}, {}, {}:{:02} {} on the user's computer, in the time zone {} ({}).",
+            kDays[ static_cast<std::size_t>( local.tm_wday ) ], kMonths[ static_cast<std::size_t>( local.tm_mon ) ], local.tm_mday,
+            local.tm_year + 1900, hour, local.tm_min, local.tm_hour < 12 ? "AM" : "PM", zone[ 0 ] != '\0' ? zone : "unknown", utc );
+
+        return text;
+    }
+
     void SessionProcess::recordLinkOpened( const std::string& url )
     {
         if ( url.empty() || conversation_id_.empty() )
@@ -1985,6 +2247,8 @@ namespace Mila::Assistant
 
             return;
         }
+
+        holdConversation( id );
 
         // A conversation stored with an activity opens as a chat like any other, its folder in its grant
         // (AssistantInterface.md 5.5); the activity is not read.
@@ -4896,6 +5160,12 @@ namespace Mila::Assistant
             { "panes_done", panes_done_ },
             { "setup_conversation", settings_.interview_conversation.empty()
                 ? nlohmann::ordered_json( nullptr ) : nlohmann::ordered_json( settings_.interview_conversation ) },
+            { "held_conversation", [this]
+                {
+                    const std::string held = heldConversation();
+
+                    return held.empty() ? nlohmann::ordered_json( nullptr ) : nlohmann::ordered_json( held );
+                }() },
             { "whats_new", [this]
                 {
                     const std::string text = whatsNew();
@@ -5158,6 +5428,8 @@ namespace Mila::Assistant
         // A chat begins with no folder, whatever an older page asks for (AssistantInterface.md 5.5), unless its project
         // holds one (10).
         const auto starting = project.has_value() ? startingFolder( *project ) : std::nullopt;
+
+        holdConversation( {} );
 
         if ( starting.has_value() )
         {
@@ -6182,7 +6454,7 @@ namespace Mila::Assistant
             // *Delete, keep its chats* does; its folder and the files in it are not touched.
             deleteProject( { { "id", found[ "project" ][ "id" ] }, { "conversations", "keep" } } );
 
-            return std::format( "Deleted the project {}. Its sessions are kept as chats, the projects it held moved up, and "
+            return std::format( "Deleted the project {}. Its chats are kept, out of the project, the projects it held moved up, and "
                 "its folder and files were not touched. Say so in a sentence.", found[ "project" ][ "name" ].get<std::string>() );
         }
 

@@ -8,8 +8,8 @@ import { runningApp, runningRecords, runningTools } from './apps/running.js';
 import { answerDataTool } from './data-tools.js';
 
 // As the session's: only Mila or the person names a chat, which is a new chat until one does (MilaAssistant.md 6.3).
-// A conversation's title until it is named: a session in a project, a chat in none (AssistantProjects.md 7.1).
-const unnamedTitle = ( project ) => ( project ? 'New session' : 'New chat' );
+// A conversation's title until it is named, in a project or none.
+const unnamedTitle = () => 'New chat';
 import { findScenario } from './scenarios.js';
 import { callWithOffer } from './offers.js';
 
@@ -164,6 +164,8 @@ export function createMockSession( options )
         sampling: {},
         busy: false,
         conversationId: null,
+        // As the session's: the chat on hold, the one set aside when the person began or went back to another.
+        held: null,
         project: null,
         folder: null,
         folderAccess: 'read',
@@ -248,6 +250,8 @@ export function createMockSession( options )
             folder_access: session.folder === null ? null : session.folderAccess,
             folder_from_project: session.folder !== null && session.folderFromProject,
             project: session.project,
+            held_conversation: session.held !== null && session.held !== session.conversationId && conversations.has( session.held )
+                ? session.held : null,
             ended: session.conversationId !== null && typeof conversations.get( session.conversationId )?.ended === 'string',
             allowed_for_chat: [ ...allowedTools ],
             plan: null,
@@ -1278,11 +1282,26 @@ export function createMockSession( options )
      * A chat begins with no folder; it gains one when the person answers request_folder (AssistantInterface.md 5.5). One
      * begun in a project holds its root from the start, at the project's access (AssistantProjects.md 2.1).
      */
+    /** As the session's holdConversation: a kept chat set aside goes on hold; coming back to the one held takes it off. */
+    function holdConversation( next )
+    {
+        const previous = session.conversationId;
+
+        if ( previous !== null && previous === next )
+            return;
+
+        const kept = previous !== null && conversations.has( previous );
+        const comingBack = next !== null && next === session.held;
+
+        session.held = kept ? previous : comingBack ? null : session.held;
+    }
+
     function newConversation( request )
     {
         const project = request !== undefined && typeof request.project === 'string' ? projects.get( request.project ) ?? null : null;
         const root = project === null ? null : project.root;
 
+        holdConversation( null );
         session.conversationId = null;
         session.project = project === null ? null : project.id;
         session.folder = root === null ? null : root.path;
@@ -1649,6 +1668,7 @@ export function createMockSession( options )
         const project = conversation.project ? projects.get( conversation.project ) ?? null : null;
         const root = project === null ? null : project.root;
 
+        holdConversation( conversation.id );
         session.conversationId = conversation.id;
         session.project = project === null ? null : project.id;
         session.folder = root !== null ? root.path : conversation.folder;

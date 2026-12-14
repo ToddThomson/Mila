@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createInitialState, reduce, barMode } from '../state.js';
+import { createInitialState, reduce, barMode, conversationShowsExchange, otherChat, pageForMessage } from '../state.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
 
@@ -47,11 +47,11 @@ function thePaneGoesToTheProjectMilaOpenedAndTheCallSaysSo()
 
     assert.equal( state.place, 'project' );
     assert.equal( state.projectId, 'p-calc' );
-    assert.equal( state.risen, true, 'the conversation went out of sight' );
+    assert.equal( conversationShowsExchange( state ), true, 'the conversation went with the person' );
     assert.deepEqual( toolBlock( state ).went, { place: { view: 'project', id: 'p-calc' }, text: 'Opened Calculator app' } );
 }
 
-test( 'the pane goes to the project Mila opened, the conversation stays risen, and the call says where it went', thePaneGoesToTheProjectMilaOpenedAndTheCallSaysSo );
+test( 'the pane goes to the project Mila opened, the conversation with it, and the call says where it went', thePaneGoesToTheProjectMilaOpenedAndTheCallSaysSo );
 
 function aViewMilaOpenedIsOpenedAndAnUnknownOneIsNot()
 {
@@ -78,30 +78,136 @@ function theBarGoesOnWithTheConversationInTheProjectItOpened()
     // session in the project Mila opened (Todd's review, 2026-12-10; AssistantWorkspaceNodes.md 5.3).
     assert.equal( barMode( went ), 'start', 'the next question begins a session in the project Mila opened' );
 
-    // A kept chat is the one the input writes to, wherever the person goes.
+    // A kept chat goes on where Mila took the person from it.
     const kept = apply( [ { type: 'conversations.list', items: [ { id: 'c-bar', title: 'Planning', project: null, named: true } ] } ], went );
 
     assert.equal( barMode( kept ), 'continue' );
+    assert.equal( conversationShowsExchange( kept ), true );
 
+    // A project the person opens themselves is not a switch (Todd, 2026-12-13): its page shows, the chat is named beside
+    // the input, and writing there begins the project's own.
     const other = { ...project, id: 'p-other', name: 'Other' };
     const clicked = apply( [ { type: 'projects.list', items: [ project, other ] }, { type: 'place.open', place: 'project', project: 'p-other' } ], kept );
 
-    assert.equal( barMode( clicked ), 'continue', 'one conversation, written to from any place' );
-    assert.equal( reduce( went, { type: 'conversation.new' } ).barWentTo, null );
+    assert.equal( conversationShowsExchange( clicked ), false );
+    assert.equal( barMode( clicked ), 'start' );
+    assert.deepEqual( otherChat( clicked ), { id: 'c-bar', title: 'Planning', where: 'Workspace', project: null, status: null } );
+    assert.equal( reduce( went, { type: 'conversation.new' } ).wentTo, null );
 }
 
-test( 'after a request a project Mila opened begins its own session, and a kept chat goes on from any place', theBarGoesOnWithTheConversationInTheProjectItOpened );
+test( 'after a request a project Mila opened begins its own session; a kept chat goes where Mila took it, not where the person goes', theBarGoesOnWithTheConversationInTheProjectItOpened );
 
-function askedFromTheWholeChatTheChatRisesOverThePlace()
+function aReplyThatTookThePersonSomewhereGoesOnThere()
 {
-    const state = reduce( turnWithACall( 'chat' ), { type: 'turn.went', stream_id: 'stream-1', turn_id: 'turn-1',
+    const state = reduce( turnWithACall(), { type: 'turn.went', stream_id: 'stream-1', turn_id: 'turn-1',
         call_id: 'call-1', place: { view: 'projects', id: null }, text: 'Opened All projects' } );
 
     assert.equal( state.place, 'projects' );
-    assert.equal( state.risen, true );
+    assert.equal( conversationShowsExchange( state ), true, 'the reply goes on where it took the person' );
 }
 
-test( 'asked from the whole chat, the chat rises over the place Mila opened', askedFromTheWholeChatTheChatRisesOverThePlace );
+test( 'a reply that took the person somewhere goes on there', aReplyThatTookThePersonSomewhereGoesOnThere );
+
+// ---- One held chat (Todd, 2026-12-13) -----------------------------------------------------------
+
+const household = { ...project, id: 'p-house', name: 'Household spending' };
+const spending = { id: 'c-spend', title: 'Spending Analysis App', project: 'p-house', named: true, updated: '2026-12-13T10:00:00.000Z' };
+const loose = { id: 'c-loose', title: 'Weekend', project: null, named: true, updated: '2026-12-12T10:00:00.000Z' };
+
+function stateOf( conversationId, project = null, busy = false, held = null )
+{
+    return { type: 'session.state', model: 'm', busy, project, held_conversation: held,
+        streams: [ { stream_id: 'stream-1', conversation_id: conversationId } ] };
+}
+
+/** The chat of the screenshot: begun in Household spending and talked to there. */
+function talkingInTheProject( busy = false )
+{
+    return apply( [
+        { type: 'projects.list', items: [ project, household ] },
+        { type: 'conversations.list', items: [ spending, loose ] },
+        { type: 'place.open', place: 'project', project: 'p-house' },
+        stateOf( 'c-spend', 'p-house', busy ),
+        { type: 'turn.send', stream_id: 'stream-1', text: 'Make me an app for my spending', attachment_ids: [] } ] );
+}
+
+function goingToTheWorkspaceShowsTheWorkspace()
+{
+    const there = talkingInTheProject();
+
+    assert.equal( conversationShowsExchange( there ), true, 'at home the conversation has the area' );
+
+    const away = reduce( there, { type: 'place.open', place: 'workspace' } );
+
+    assert.equal( conversationShowsExchange( away ), false, 'the Workspace shows, not the project\'s chat' );
+    assert.equal( barMode( away ), 'start', 'writing on the Workspace begins its own conversation' );
+    assert.equal( pageForMessage( away ), null );
+    assert.deepEqual( otherChat( away ), { id: 'c-spend', title: 'Spending Analysis App', where: 'Household spending', project: 'p-house',
+        status: null } );
+
+    const running = reduce( talkingInTheProject( true ), { type: 'place.open', place: 'workspace' } );
+
+    assert.equal( conversationShowsExchange( running ), false );
+    assert.equal( otherChat( running ).status, 'working', 'a reply under way is named working' );
+
+    const back = reduce( away, { type: 'place.open', place: 'project', project: 'p-house' } );
+
+    assert.equal( conversationShowsExchange( back ), true, 'back home it shows again' );
+    assert.equal( otherChat( back ), null );
+}
+
+test( 'going to the Workspace from a project\'s chat shows the Workspace, the chat named beside the input', goingToTheWorkspaceShowsTheWorkspace );
+
+function writingElsewhereHoldsTheChatAndTakingItUpSwapsThem()
+{
+    // The session keeps the chat on hold, and says which in its state.
+    const away = reduce( talkingInTheProject(), { type: 'place.open', place: 'workspace' } );
+    const fresh = apply( [ { type: 'conversation.new' }, stateOf( null, null, false, 'c-spend' ) ], away );
+
+    assert.equal( otherChat( fresh ).id, 'c-spend', 'the chat before is on hold' );
+
+    const begun = apply( [ { type: 'turn.send', stream_id: 'stream-1', text: 'What is on this week?', attachment_ids: [] },
+        stateOf( 'c-loose', null, false, 'c-spend' ), { type: 'conversations.list', items: [ spending, loose ] } ], fresh );
+
+    assert.equal( conversationShowsExchange( begun ), true );
+    assert.equal( otherChat( begun ).id, 'c-spend', 'the held chat is named beside the input' );
+
+    const resumed = reduce( begun, { type: 'conversation.resume', id: 'c-spend', project: 'p-house' } );
+
+    assert.equal( resumed.place, 'project' );
+    assert.equal( resumed.projectId, 'p-house' );
+    assert.equal( resumed.opening, 'c-spend' );
+
+    const swapped = apply( [ stateOf( 'c-spend', 'p-house', false, 'c-loose' ), { type: 'conversation.loaded', id: 'c-spend',
+        messages: [ { role: 'user', content: 'Make me an app for my spending', attachments: null } ] } ], resumed );
+
+    assert.equal( conversationShowsExchange( swapped ), true );
+    assert.equal( otherChat( swapped ).id, 'c-loose', 'the two swap: one held chat' );
+}
+
+test( 'writing elsewhere holds the chat before, and taking it up again swaps the two', writingElsewhereHoldsTheChatAndTakingItUpSwapsThem );
+
+function aReplyEndedAwayIsRepliedUntilThePersonGoesBack()
+{
+    const running = reduce( talkingInTheProject( true ), { type: 'place.open', place: 'workspace' } );
+    const ended = apply( [ { type: 'turn.begin', stream_id: 'stream-1', turn_id: 'turn-1', conversation_id: 'c-spend' },
+        { type: 'turn.end', stream_id: 'stream-1', turn_id: 'turn-1', finish: 'stop', answer: 'Done.' },
+        stateOf( 'c-spend', 'p-house' ) ], running );
+
+    assert.equal( ended.replied, 'c-spend' );
+    assert.equal( otherChat( ended ).status, 'replied', 'the line says the reply ended' );
+
+    // Going back to it clears it, and a reply that ends in sight is no news.
+    const back = reduce( ended, { type: 'place.open', place: 'project', project: 'p-house' } );
+
+    assert.equal( back.replied, null, 'seen once the person is back' );
+
+    const there = apply( [ { type: 'turn.end', stream_id: 'stream-1', turn_id: 'turn-2', finish: 'stop', answer: 'Again.' } ], back );
+
+    assert.equal( there.replied, null, 'a reply ended in sight is no news' );
+}
+
+test( 'a reply that ended while the person was away is replied until they go back to it', aReplyEndedAwayIsRepliedUntilThePersonGoesBack );
 
 function anotherChatOpensOnceTheReplyEndsAndTheOneReplyingStays()
 {

@@ -184,6 +184,15 @@ namespace Mila::Assistant
         /// project that has one, and offered to the model in every chat in a project (5.6).
         static constexpr std::string_view kReadProjectNotesName = "read_project_notes";
 
+        /// The app's own tool that says what the person set aside: the chat on hold, and where it is. Placed after the first message once the person has switched chats, so Mila knows of every switch (Todd,
+        /// 2026-12-13: "Mila should always know and inform about context switches and their effect").
+        static constexpr std::string_view kChatOnHoldName = "chat_on_hold";
+
+        /// The app's own tool that says the person's date, time and time zone now, and where they are: placed after every
+        /// message, so Mila always knows (Todd, 2026-12-13: "Mila does not know the date and time or it's location. It
+        /// must").
+        static constexpr std::string_view kWhereAndWhenName = "where_and_when";
+
         /// The interview's own tools (AssistantOnboarding.md 4.4, rounds 11 and 13): what the person asked to be called,
         /// and the name or the whole setup skipped. Offered only by the interview's prompt; the setup ends in code, once
         /// its step is answered, never by a tool the model calls to end it.
@@ -205,13 +214,11 @@ namespace Mila::Assistant
         /// A chat's title until Mila or the person names it (MilaAssistant.md 6.3).
         static constexpr std::string_view kUnnamedChatTitle = "New chat";
 
-        /// A project's session's title until Mila or the person names it (AssistantProjects.md 7.1).
-        static constexpr std::string_view kUnnamedSessionTitle = "New session";
-
-        /// The title a conversation has until it is named: a session in a project, a chat in none.
-        [[nodiscard]] static std::string unnamedTitle( std::string_view project )
+        /// The title a conversation has until it is named, in a project or none (Todd, 2026-12-13: "A chat is a chat is
+        /// a chat"); the page shows a chat stored as a project's *New session* as this one.
+        [[nodiscard]] static std::string unnamedTitle( std::string_view )
         {
-            return std::string( project.empty() ? kUnnamedChatTitle : kUnnamedSessionTitle );
+            return std::string( kUnnamedChatTitle );
         }
 
         /// The interview's prompt, and Mila's opening words in its first chat, both in the prompts folder.
@@ -356,6 +363,22 @@ namespace Mila::Assistant
         /// The session's conversation no longer belongs to a stored one; the next turn starts one.
         void forgetConversation();
 
+        /**
+         * @brief The conversation the session holds is set aside as @p next opens, empty for a new one: a kept chat is put
+         *        on hold, replacing the one held, and a request, which is no chat, leaves the one held alone. Coming back
+         *        to the chat on hold takes it off hold. The next message is told of the switch (chat_on_hold).
+         */
+        void holdConversation( const std::string& next );
+
+        /// The chat on hold while it is still stored, or empty.
+        std::string heldConversation() const;
+
+        /// chat_on_hold's work: the chat on hold and the switch that led to this message, in Mila's words.
+        Mila::Agents::ToolResult chatOnHold();
+
+        /// where_and_when's work: the date, time and time zone on this computer now, and where the person is when known.
+        std::string whereAndWhen() const;
+
         /// A link the person opened from this chat, kept with it for Activity (AssistantInterface.md 5.7).
         void recordLinkOpened( const std::string& url );
 
@@ -456,8 +479,21 @@ namespace Mila::Assistant
         /// name_chat's work: the chat named once, the list told, and the tool taken away at the turn's end (4.7).
         std::string nameChat( const std::string& arguments );
 
-        /// A new chat is *New chat*, and a new session in a project *New session*, until Mila or the person names it,
-        /// and is offered name_chat until then.
+        /**
+         * @brief The model's name for a chat its reply left unnamed, asked once the reply is over in one short question
+         *        that never joins the conversation, or nothing (Agents/QuestionAside.md; Todd, 2026-12-13: "This is a
+         *        basic function that every chat app provides!"). The question follows the conversation as the next
+         *        reply's prompt would, so the model's cache keeps the conversation and only the question is read.
+         *
+         * @return The name, or why there is none.
+         */
+        std::expected<std::string, std::string> askForChatName( std::stop_token stop );
+
+        /// The name asked for once a reply has left a kept chat unnamed, shown as a name_chat call of that reply.
+        void nameUnnamedChat( std::stop_token stop );
+
+        /// A new chat is *New chat*, in a project or none, until Mila or the person names it, and is offered name_chat
+        /// until then.
         void startUnnamed();
 
         /// move_to_project's work: this chat moved into a project, the record kept on its call; in a chat that has read
@@ -1142,6 +1178,11 @@ namespace Mila::Assistant
         // Its one exchange so far was a request -- Mila only moved the person somewhere or changed the workspace -- so it
         // is not kept among the chats; a reply makes it a chat, stored whole (Todd, 2026-12-10).
         bool conversation_is_request_ = false;
+
+        // The switch the next message follows, which chat_on_hold is placed to tell Mila of: none, the person set a chat
+        // aside to begin this one, or came back to this one from another. The chat on hold is kept in the settings.
+        enum class ChatSwitch { None, SetAside, CameBack };
+        ChatSwitch chat_switch_ = ChatSwitch::None;
 
         // Who named it, `mila` or `person`, shown beside its title; empty for one stored before it was kept.
         std::string conversation_named_by_;

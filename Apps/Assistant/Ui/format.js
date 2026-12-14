@@ -353,10 +353,10 @@ export function compactionDetail( block )
     return lines.length > 0 ? lines.join( '\n' ) : 'Under way.';
 }
 
-/** A conversation's title until Mila or the person names it: a session in a project, a chat in none (AssistantProjects.md 7.1). */
-export function unnamedTitle( inProject )
+/** A conversation's title until Mila or the person names it, in a project or none (Todd, 2026-12-13: "A chat is a chat is a chat"). */
+export function unnamedTitle()
 {
-    return inProject ? 'New session' : 'New chat';
+    return 'New chat';
 }
 
 /**

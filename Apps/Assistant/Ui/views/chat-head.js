@@ -34,6 +34,23 @@ export function createChatHeadView( root, actions )
         }
     } );
 
+    // A double click on the title names the chat, as the platform names a file (Todd, 2026-12-13: "We still cannot name a
+    // chat!").
+    root.addEventListener( 'dblclick', ( event ) =>
+    {
+        const heading = event.target.closest( '.chat-title' );
+        const chat = currentChat( actions.getState() );
+
+        if ( heading === null || heading.tagName === 'INPUT' || chat === null )
+            return;
+
+        event.preventDefault();
+        renaming = chat.id;
+        lastKey = '';
+        render( actions.getState() );
+        root.querySelector( '.chat-title-input' )?.select();
+    } );
+
     /** A name typed in the head is the person's own; an empty one, or Escape, keeps the chat's name. */
     function finishRename( input, keep )
     {
@@ -118,7 +135,7 @@ export function createChatHeadView( root, actions )
             placement.append( ' · ', button( 'link', 'What Mila can reach', 'open-reach' ) );
         }
 
-        root.append( element( 'div', 'eyebrow', project === null ? 'Chat' : 'Session' ), titleOf( chat, title, namedBy, hint ), placement );
+        root.append( element( 'div', 'eyebrow', 'Chat' ), titleOf( chat, title, namedBy, hint ), placement );
     }
 
     /**

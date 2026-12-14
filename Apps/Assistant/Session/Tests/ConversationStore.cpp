@@ -159,5 +159,21 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_THROW( store.save( conversation( "../outside", "2026-11-19T10:00:00.000Z" ) ), std::runtime_error );
         EXPECT_FALSE( store.load( "../outside" ).has_value() );
         EXPECT_FALSE( store.remove( "../outside" ) );
+        EXPECT_FALSE( store.holds( "../outside" ) );
+    }
+
+    // The chat on hold is named only while it is stored (AssistantWorkspaceNodes.md 5.3).
+    TEST_F( ConversationStoreTest, ItHoldsAConversationUntilItIsRemoved )
+    {
+        const ConversationStore store( folder_ );
+        const std::string id = store.newIdentifier();
+
+        EXPECT_FALSE( store.holds( id ) );
+
+        store.save( conversation( id, "2026-12-13T10:00:00.000Z" ) );
+        EXPECT_TRUE( store.holds( id ) );
+
+        store.remove( id );
+        EXPECT_FALSE( store.holds( id ) );
     }
 }

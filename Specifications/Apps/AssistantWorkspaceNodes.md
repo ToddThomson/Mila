@@ -173,6 +173,11 @@ example: Hey Mila, create a "Health" project and move the "Running" project into
 
 ### 5.3 A request and a chat, and one conversation in the main area
 
+**Superseded 2026-12-14 by `AssistantMasterSession.md`** (Todd: one master chat, the person's single point of
+communication, and project work done by agents in project sessions). Its chats -- a request against a chat, the held
+chat and its line, `chat_on_hold`, a conversation's home, naming a chat -- go; what stands is listed in that spec's
+section 12. The text below is the record of what was built.
+
 *Built 2026-12-10, first iteration, from Todd's review in the window* ("There now appears to the user that there are 2
 chats going on"; "Mila can be navigated by an interaction from the Workspace by using the Chat box. It always creates a
 "Chat""; then "Yes, that sounds right. Let's build it and see").
@@ -192,16 +197,75 @@ chats going on"; "Mila can be navigated by an interaction from the Workspace by 
   mila input box may have to be in a top and bottom pane in the main content area"). A chat opened whole is the same
   view with its own head. *Built first 2026-12-10 as a right dock-site view*, which read Todd's "No RHS sidebar in this
   context please claude. It is clutter" too narrowly, as the empty case alone; replaced the day it was seen again.
-- **Where a message goes** (`barMode`): a kept chat goes on from any place; a request left behind is not continued
-  elsewhere, so after *Open the Whales project* the next message on Whales begins a session there; *New conversation*
-  begins one where the person is.
+- **A conversation is at home where it began, and going somewhere is not a switch** (*decided*, Todd, 2026-12-13:
+  opening a project "is not a conversation switch to a new project context. If a chat is in progress using the chat
+  input control would switch context"; "One held chat, and yes, home is where it began"). The home is the Workspace or
+  one project; a project's app is its project's page. The main area shows the conversation on its home's page, or where
+  Mila took the person from it (5.2) while it runs or once it is a chat; anywhere else the place shows. *Replaces* "a kept
+  chat goes on from any place" (2026-12-10), which carried a project's chat onto the Workspace once the conversation
+  filled the main area.
+- **Where a message goes** (`barMode`): on with the conversation where it is at home, the Workspace's other pages
+  included, which takes the person to its page (`pageForMessage`); anywhere else a new conversation begins there, and the
+  one before is on hold. A request left behind is not continued, so after *Open the Whales project* the next message on
+  Whales begins a session there; *New conversation* begins one where the person is.
+- **One held chat, kept by the session** (`holdConversation`). The session's previous conversation, when it is a kept
+  chat, is held as the next opens; a request or the setup's ended chat never displaces it, and coming back to the held
+  chat takes it off hold. It is kept in the settings (`held_conversation`), so a relaunch still has it, and sent in
+  `session.state`. One line over the input names the other chat -- the conversation while the person is away from it,
+  else the held one -- with where it is at home and its state in a word: *Working*, *Needs you* (a card unanswered, a
+  reply cut short, a plan stopped, a setup unfinished) or *Replied*. A click takes it up at its home and the two swap.
+  While a reply runs one conversation is the session's, so the input elsewhere is Stop, and another chat clicked is only
+  shown.
+- **A reply that ends away is told** (Todd, 2026-12-13: "The chat control will need to gain state and event
+  notification. A non-idle chat that has been moved away from can finish and the user may want to switch back"). The
+  line says *Replied* and lights once in the mark's teal until the person goes back; with the window not in front the
+  system tells them too, through Electron's `Notification` (Windows' toasts, the macOS Notification Center, Linux's
+  notification service), and a click brings the window up on the chat. Not yet seen on any platform: the drive had no
+  way to look at the system's notifications, and Linux's is unverified as the window is there.
+- **Mila knows of every switch and says what it means** (Todd, the same day: "Mila should always know and inform about
+  context switches and their effect"). The first message after a switch is followed by `chat_on_hold`, placed by the
+  session as a project's notes are: the chat set aside to start this one, or that the person came back to this one,
+  which was read again from its start, so the reply took longer to begin. The prompt has Mila begin that reply with one
+  sentence on what the switch means. The model may call the tool itself; it says what is on hold. Seen on Gemma 4 12B
+  Q4_0, one run each: "The chat "Small Sunny Garden" in the project "Garden plans" is now on hold and you can return to
+  it at any time"; coming back, "The previous chat is on hold and ready for you whenever you need it". Mila checking
+  with the person before a switch is not built: the session holds no fact that Mila asked them something, so the line's
+  *Needs you* stands for it.
+- **Nothing opens a project** (Todd, 2026-12-13: "There is no project opening"). A click in the Workspace Explorer
+  shows its summary, with no *Open project*; a double click shows its explorer too. Writing on either begins a chat in
+  that project, and its chat shows on either.
+- **A chat is a chat** (Todd, the same day: "I've re-thought the naming of project chats as sessions. This is confusing
+  to the user. A chat is a chat is a chat"). Every word the person or Mila reads says chat: the Project Explorer's
+  *Chats*, the project's figures and lists, *New chat* for an unnamed one in a project too (a chat stored as *New
+  session* shows as one), the prompt. The project's `Sessions` folder on disk keeps its name; renaming it would move
+  files the person has, and is a separate change. AssistantProjects.md 7.1's "sessions" is the code's word only.
+- **The active chat is marked** (Todd, the same day: "There must be an active chat indication. Let's go with a teal chat
+  icon with the chat name in the active style"): the chat the session holds, in the Project Explorer and every chat list,
+  has a teal chat icon and its name in the text's colour at weight 600.
+- **The person names a chat where they see it:** a double click on its title, in the conversation's head or a whole
+  chat's, or F2 and *Rename* on its row in the Project Explorer, as well as the Chats list's menu.
+- **Mila knows the date, time and place** (Todd, the same day: "Mila does not know the date and time or it's location.
+  It must"; "Precise location"; "Timezone needed"). `where_and_when` is placed after every message, so the prompt before
+  it never changes: the date, the time, the computer's time zone and its offset, read through the C library, since
+  `std::chrono::current_zone()` throws on Windows' British Columbia Standard Time. *Precise location: designed, not
+  built.* Each platform's own service: Windows' `Windows.Devices.Geolocation`, which Windows asks the person to allow for
+  desktop apps; macOS Core Location, asked for by the app bundle with a usage string; Linux GeoClue over D-Bus. Chromium's
+  own route inside Electron is not one: its Windows provider is behind a flag, off by default. Open, Todd's: a place's
+  name from coordinates is a network lookup on every platform (Bing Maps, Apple, a GeoClue or Nominatim server), which
+  sends where the person is off the computer; coordinates alone keep it on it but leave Mila to guess the town. And when
+  the person is asked: at first use, or in the setup.
 - **Open:** a kept chat Mila did not name in its first reply. Asking the model for a name outside the conversation would
   replace what the model holds of it, and the conversation would be read again in full at the next turn; naming in one
   extra round, dropped afterwards, needs an agent change in `Lib/Src` (Todd's to direct). Todd: "An "un-named" chat must
   be named given the first user interaction." Seen in the window by Todd as far as the panel; a request run in the window
   not yet seen. *Decided 2026-12-12* (Todd, choosing B after the first project-app runs, where Gemma 4 26B-A4B named
   none of four chats): Mila names an unnamed chat in one extra model round when its first reply ends, which keeps "only
-  Mila or the person names a chat"; the agent change is designed before it is built.
+  Mila or the person names a chat"; the agent change is designed before it is built. *Designed 2026-12-13*, for Todd's
+  review: a question aside after the first reply, which shares the conversation's cache and never joins it
+  (`../Agents/QuestionAside.md`); asking outside the conversation no longer means reading it again. **Decided the same
+  evening** (Todd): "The first thing that Mila MUST do is name the chat upon receipt of the first message that the user
+  starts the chat with"; taken up at the start of the next session. What is built until then asks after an unnamed
+  first reply, and is to be replaced (QuestionAside.md, *Status*).
 
 ## 6. What passes between nodes, and search
 
