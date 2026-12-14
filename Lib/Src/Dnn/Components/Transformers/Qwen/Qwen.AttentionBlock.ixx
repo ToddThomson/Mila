@@ -366,6 +366,22 @@ namespace Mila::Dnn
             return attn_ && attn_->rewindKvCache( position, cached_length );
         }
 
+        /// The cache's rows.
+        [[nodiscard]] std::size_t stateBytes( dim_t cached_length ) const override
+        {
+            return requireAttention().kvCacheStateBytes( cached_length );
+        }
+
+        void copyStateOut( dim_t cached_length, std::span<std::byte> destination ) override
+        {
+            requireAttention().copyKvCacheOut( cached_length, destination );
+        }
+
+        void copyStateIn( dim_t cached_length, std::span<const std::byte> source ) override
+        {
+            requireAttention().copyKvCacheIn( cached_length, source );
+        }
+
         /**
          * @brief Install the transformer-owned shared activation workspace (pooling).
          *
@@ -679,6 +695,15 @@ namespace Mila::Dnn
         }
 
     private:
+
+        AttentionType& requireAttention() const
+        {
+            if ( !attn_ )
+                throw std::logic_error( std::format( "QwenAttentionBlock '{}': no KV cache before build", this->getName() ) );
+
+            return *attn_;
+        }
+
         QwenConfig config_;
         std::unique_ptr<IExecutionContext> owned_exec_context_{ nullptr };
 

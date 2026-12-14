@@ -409,6 +409,24 @@ namespace Mila::Dnn
             return attn_ && attn_->rewindKvCache( position, cached_length );
         }
 
+        /// The bytes this layer's cache rows for a conversation of `cached_length` positions take.
+        [[nodiscard]] std::size_t stateBytes( dim_t cached_length ) const
+        {
+            return requireAttention().kvCacheStateBytes( cached_length );
+        }
+
+        /// Copy this layer's cache rows out to host memory, ordered on its context (AssistantMasterSession.md 8.2).
+        void copyStateOut( dim_t cached_length, std::span<std::byte> destination )
+        {
+            requireAttention().copyKvCacheOut( cached_length, destination );
+        }
+
+        /// Put back rows copyStateOut took, into the same allocation, ordered on its context.
+        void copyStateIn( dim_t cached_length, std::span<const std::byte> source )
+        {
+            requireAttention().copyKvCacheIn( cached_length, source );
+        }
+
         // ====================================================================
         // Gradient management
         // ====================================================================
@@ -858,6 +876,15 @@ namespace Mila::Dnn
         }
 
     private:
+
+        AttentionType& requireAttention() const
+        {
+            if ( !attn_ )
+                throw std::logic_error( std::format( "LlamaBlock '{}': no KV cache before build", this->getName() ) );
+
+            return *attn_;
+        }
+
         LlamaConfig config_;
         bool forward_executed_{ false };
 

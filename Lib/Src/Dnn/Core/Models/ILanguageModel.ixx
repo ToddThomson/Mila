@@ -11,6 +11,7 @@ import std;
 import Dnn.Component;
 import Dnn.GenerateParams;
 import Dnn.GenerateStatus;
+export import Dnn.ModelState;
 import Dnn.RuntimeMode;
 import Dnn.TensorDataType;
 import Compute.DeviceId;
@@ -61,6 +62,28 @@ namespace Mila::Dnn
 
         /// Seed the sampler for reproducible generation: once, before a run.
         virtual void seedSampler( std::uint64_t seed ) = 0;
+
+        /**
+         * @brief Copy the conversation the model holds into `state`, so another can use the model and this one go on
+         *        later as if it had never stopped (Specifications/Apps/AssistantMasterSession.md 8.2).
+         *
+         * Between generations. Reuses the state's host memory where it fits; complete when it returns. The model
+         * keeps its caches as they were, and keeps no saved position for a rewind: that moved into the state.
+         *
+         * @throws std::logic_error On a model whose family has no saved state.
+         */
+        virtual void saveState( ModelState& state ) = 0;
+
+        /**
+         * @brief Go on with the conversation `state` holds, as if nothing had run since it was saved.
+         *
+         * Between generations. The state is spent afterwards, keeping its host memory for the next save of the same
+         * conversation; complete when it returns.
+         *
+         * @throws std::invalid_argument For a state this model did not save.
+         * @throws std::logic_error      For a spent state, or one never saved.
+         */
+        virtual void restoreState( ModelState& state ) = 0;
 
         /// Replay each generated token's forward pass from one recording, or run it call by call.
         virtual void setDecodeReplay( bool enabled ) = 0;

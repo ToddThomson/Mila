@@ -37,6 +37,8 @@ import Compute.CudaTensorDataType;
 import Compute.CudaDevice;
 import Compute.IKvCacheLifecycle;
 import Compute.IPackedKvInference;
+import Compute.KvCachePlanes;
+import Compute.CudaKvCacheCopy;
 import Compute.CublasLtPlan;
 import CublasLt.Error;
 import Logging.Logger;
@@ -138,6 +140,27 @@ namespace Mila::Dnn::Compute::Cuda::MultiHeadAttention
         bool rewindKvCache( dim_t position, dim_t cached_length ) override
         {
             return position >= 0 && position <= cached_length;
+        }
+
+        [[nodiscard]] std::size_t kvCacheStateBytes( dim_t cached_length ) const override
+        {
+            ensureKvCacheEnabled();
+
+            return Compute::kvCacheStateBytes( cachePlanes(), savedRows( cached_length ) );
+        }
+
+        void copyKvCacheOut( dim_t cached_length, std::span<std::byte> destination ) override
+        {
+            ensureKvCacheEnabled();
+
+            enqueueKvCacheRowsToHost( cachePlanes(), savedRows( cached_length ), destination, context_->getStream() );
+        }
+
+        void copyKvCacheIn( dim_t cached_length, std::span<const std::byte> source ) override
+        {
+            ensureKvCacheEnabled();
+
+            enqueueKvCacheRowsFromHost( cachePlanes(), savedRows( cached_length ), source, context_->getStream() );
         }
 
         void prefill( const ITensor& input, ITensor& output ) override
@@ -732,6 +755,22 @@ namespace Mila::Dnn::Compute::Cuda::MultiHeadAttention
             {
                 throw std::runtime_error( "CudaAttentionOp: KV cache must be initialized before prefill or decode" );
             }
+        }
+
+        /// The cache as a saved state copies it: K and V, each [B, NH, T, HS].
+        std::vector<KvCachePlanes> cachePlanes() const
+        {
+            const std::size_t planes = static_cast<std::size_t>( B_ ) * NH_;
+            const std::size_t row_bytes = static_cast<std::size_t>( HS_ ) * sizeof( NativeType );
+
+            return {
+                KvCachePlanes{ k_, planes, static_cast<std::size_t>( T_ ), row_bytes },
+                KvCachePlanes{ v_, planes, static_cast<std::size_t>( T_ ), row_bytes } };
+        }
+
+        std::size_t savedRows( dim_t cached_length ) const
+        {
+            return savedKvCacheRows( cached_length, active_max_seq_len_, static_cast<std::size_t>( T_ ) );
         }
 
         void validateInputShape( const shape_t& input_shape ) const

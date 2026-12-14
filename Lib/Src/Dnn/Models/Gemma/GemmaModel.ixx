@@ -367,6 +367,25 @@ namespace Mila::Dnn
         void forgetCachedPrompt() noexcept override
         {
             kv_token_history_.clear();
+            saved_prompt_length_ = 0;
+        }
+
+        /// The tokens the caches hold, and the prompt whose end the network saved, which moved into the state with it.
+        void onSaveState( ModelState& state ) override
+        {
+            state.cached_tokens = kv_token_history_;
+
+            const auto saved = static_cast<std::size_t>( std::min<std::int64_t>(
+                state.saved_position >= 0 ? saved_prompt_length_ : 0, static_cast<std::int64_t>( kv_token_history_.size() ) ) );
+
+            state.saved_prompt.assign( kv_token_history_.begin(), kv_token_history_.begin() + static_cast<std::ptrdiff_t>( saved ) );
+            saved_prompt_length_ = 0;
+        }
+
+        void onRestoreState( const ModelState& state ) override
+        {
+            kv_token_history_ = state.cached_tokens;
+            saved_prompt_length_ = static_cast<std::int64_t>( state.saved_prompt.size() );
         }
 
         GenerateStatus onGenerating(
@@ -415,19 +434,38 @@ namespace Mila::Dnn
 
             const std::int64_t reuse = std::min( common, seq_len - 1 );
 
-            const bool reused = params.reuse_kv_prefix && reuse > 0
-                && this->getNetwork().rewindKvCache( reuse );
+            // A long reply wraps the sliding layers' rings past the window a rewind into it needs, and the rewind is
+            // refused; the end of the previous prompt, which the network saved, is then the furthest point reused.
+            // A rewind a little before that point the network takes from its saved rings itself.
+            std::int64_t reused = 0;
 
-            auto& logits = reused
-                ? this->getNetwork().prefillFrom( prefill_input, reuse )
+            if ( params.reuse_kv_prefix && reuse > 0 )
+            {
+                if ( this->getNetwork().rewindKvCache( reuse ) )
+                    reused = reuse;
+                else if ( saved_prompt_length_ > 0 && saved_prompt_length_ < reuse
+                    && this->getNetwork().rewindKvCache( saved_prompt_length_ ) )
+                    reused = saved_prompt_length_;
+            }
+
+            auto& logits = reused > 0
+                ? this->getNetwork().prefillFrom( prefill_input, reused )
                 : this->getNetwork().prefill( prefill_input );
 
-            if ( reused )
+            if ( reused > 0 )
                 Logging::Logger::info( std::format(
-                    "GemmaModel: KV prefix reuse -- skipped {} of {} prompt tokens", reuse, seq_len ) );
+                    "GemmaModel: KV prefix reuse -- skipped {} of {} prompt tokens", reused, seq_len ) );
 
             // The caches now hold exactly the prompt; decode appends below in lockstep.
             kv_token_history_.assign( prompt_tokens.begin(), prompt_tokens.end() );
+
+            // The prompt's end, kept so the next prompt can return to it after this reply (stream-ordered after the
+            // prefill and before the first decode step); kept only where reuse is asked for, as a measurement that
+            // turns reuse off wants each call independent of the last.
+            saved_prompt_length_ = 0;
+
+            if ( params.reuse_kv_prefix )
+                saved_prompt_length_ = this->getNetwork().savePosition();
 
             if ( plan_.speculativeDecode() )
                 return generateWithDraft( logits, seq_len, stop_ids, on_token, params, stop );
@@ -1001,6 +1039,10 @@ namespace Mila::Dnn
         // reuse in onGenerating (PromptCaching.md): host-side bookkeeping only,
         // bounded by the deployment context length.
         std::vector<std::int32_t> kv_token_history_;
+
+        // The length of the prompt whose end the network saved (savePosition), 0 when none: the prefix the next
+        // generation returns to when a long reply has wrapped the sliding layers' rings past it.
+        std::int64_t saved_prompt_length_{ 0 };
 
         // Gemma 4's stop set, as every checkpoint's generation_config.json declares it: <eos> = 1, <turn|> = 106, and
         // <|tool_response> = 50, which the model writes once it has made every call it means to make before seeing a

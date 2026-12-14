@@ -350,6 +350,20 @@ namespace Mila::Dnn
             saved_prompt_.clear();
         }
 
+        /// The tokens the state holds, and the prompt whose end the network saved, which moved into the state with it.
+        void onSaveState( ModelState& state ) override
+        {
+            state.cached_tokens = live_tokens_;
+            state.saved_prompt = std::move( saved_prompt_ );
+            saved_prompt_.clear();
+        }
+
+        void onRestoreState( const ModelState& state ) override
+        {
+            live_tokens_ = state.cached_tokens;
+            saved_prompt_ = state.saved_prompt;
+        }
+
         GenerateStatus onGenerating(
             std::span<const std::int32_t> prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,

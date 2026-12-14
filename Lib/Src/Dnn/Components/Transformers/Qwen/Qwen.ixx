@@ -483,6 +483,38 @@ namespace Mila::Dnn
                 saved_position_ = kNoSavedPosition;
         }
 
+        /// The attention layers' cache rows and the DeltaNet layers' recurrent state and windows; the copies kept for
+        /// a return to the saved position move out with it.
+        void onSaveState( ModelState& state ) override
+        {
+            const dim_t length = this->cachedLength();
+
+            for ( std::size_t i = 0; i < blocks_.size(); ++i )
+            {
+                blocks_[ i ]->copyStateOut( length, this->layerBuffer( state, i, blocks_[ i ]->stateBytes( length ) ) );
+            }
+
+            state.saved_position = saved_position_;
+            state.saved_position_layers = takeSavedState();
+            saved_position_ = kNoSavedPosition;
+        }
+
+        void onRestoreState( ModelState& state ) override
+        {
+            const dim_t length = state.cached_length;
+
+            for ( std::size_t i = 0; i < blocks_.size(); ++i )
+            {
+                blocks_[ i ]->copyStateIn( length, this->savedLayer( state, i, blocks_[ i ]->stateBytes( length ) ) );
+            }
+
+            // The copies the network held for another conversation go to the state, spent.
+            auto held = takeSavedState();
+            giveSavedState( std::move( state.saved_position_layers ) );
+            state.saved_position_layers = std::move( held );
+            saved_position_ = state.saved_position;
+        }
+
     public:
 
         // ====================================================================
@@ -800,6 +832,39 @@ namespace Mila::Dnn
         // self-check's copies, which a decode step takes and frees while a saved position stays valid.
         std::vector<typename DeltaNetBlockType::StateSnapshot> saved_state_;
         dim_t saved_position_{ kNoSavedPosition };
+
+        using SnapshotPiece = Tensor<TensorDataType::FP32, CpuMemoryResource>;
+
+        /// saved_state_'s pieces moved out, three a DeltaNet layer, for a ModelState; the network keeps none.
+        std::vector<std::unique_ptr<ITensor>> takeSavedState()
+        {
+            std::vector<std::unique_ptr<ITensor>> pieces;
+
+            for ( auto& snapshot : saved_state_ )
+            {
+                pieces.push_back( std::make_unique<SnapshotPiece>( std::move( snapshot.query_key_window ) ) );
+                pieces.push_back( std::make_unique<SnapshotPiece>( std::move( snapshot.value_window ) ) );
+                pieces.push_back( std::make_unique<SnapshotPiece>( std::move( snapshot.recurrent ) ) );
+            }
+
+            saved_state_.clear();
+
+            return pieces;
+        }
+
+        /// The reverse of takeSavedState.
+        void giveSavedState( std::vector<std::unique_ptr<ITensor>> pieces )
+        {
+            saved_state_.clear();
+
+            if ( pieces.size() % 3 != 0 )
+                throw std::invalid_argument( "QwenTransformer::restoreState: a saved position of another network" );
+
+            const auto take = [&]( std::size_t index ) { return std::move( static_cast<SnapshotPiece&>( *pieces[ index ] ) ); };
+
+            for ( std::size_t i = 0; i < pieces.size(); i += 3 )
+                saved_state_.push_back( typename DeltaNetBlockType::StateSnapshot{ take( i ), take( i + 1 ), take( i + 2 ) } );
+        }
 
         std::shared_ptr<RmsNormType> final_rmsnorm_{ nullptr };
         std::shared_ptr<LmHeadLinearType> lm_head_{ nullptr };

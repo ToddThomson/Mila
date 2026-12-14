@@ -488,6 +488,7 @@ PUBLIC
         "Src/Dnn/Serialization/Serializer.ixx"
         
         "Src/Dnn/Compute/Operations/IKvCacheLifecycle.ixx"
+        "Src/Dnn/Compute/Operations/KvCachePlanes.ixx"
         
         # How a model runs on the hardware in front of it, decided before it loads (Deployment.md).
         # Not a model: the families below import it.
@@ -564,6 +565,7 @@ PUBLIC
         "Src/Dnn/Core/Models/Model.ixx"
         "Src/Dnn/Core/Generation/SequenceLogLikelihood.ixx"
         "Src/Dnn/Core/Generation/PromptPrefixReuse.ixx"
+        "Src/Dnn/Core/Models/ModelState.ixx"
         "Src/Dnn/Core/Models/LanguageModelNetwork.ixx"
         "Src/Dnn/Core/Models/ILanguageModel.ixx"
         "Src/Dnn/Core/Models/LanguageModel.ixx"
@@ -864,6 +866,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/OperationTraits.Cuda.ixx"
 
                 # CUDA Attention Ops
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/Common/CudaKvCacheCopy.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqaOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaSharedKvAttentionOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqa.Plans.ixx"

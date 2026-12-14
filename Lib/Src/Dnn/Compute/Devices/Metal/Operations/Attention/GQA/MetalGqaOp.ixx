@@ -13,6 +13,7 @@ import Compute.ExecutionContext;
 import Compute.GqaState;
 import Compute.IExecutionContext;
 import Compute.IKvInference;
+import Compute.KvCachePlanes;
 import Compute.KvCacheView;
 import Compute.MetalExecutionContext;
 import Compute.MetalKernelLibrary;
@@ -206,6 +207,35 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             }
 
             return true;
+        }
+
+        [[nodiscard]] std::size_t kvCacheStateBytes( dim_t cached_length ) const override
+        {
+            requireReady();
+
+            return Compute::kvCacheStateBytes( cachePlanes(), savedRows( cached_length ) );
+        }
+
+        /// Copied at once, after the context's work: the Mac's memory is the host's, so the copy needs no command of its own.
+        void copyKvCacheOut( dim_t cached_length, std::span<std::byte> destination ) override
+        {
+            requireReady();
+
+            const std::size_t rows = savedRows( cached_length );
+
+            context_->synchronize();
+            copyKvCacheRowsToHost( cachePlanes(), rows, destination );
+        }
+
+        /// Written at once, after the context's work, so no step still in flight reads the rows it replaces.
+        void copyKvCacheIn( dim_t cached_length, std::span<const std::byte> source ) override
+        {
+            requireReady();
+
+            const std::size_t rows = savedRows( cached_length );
+
+            context_->synchronize();
+            copyKvCacheRowsFromHost( cachePlanes(), rows, source );
         }
 
         /**
@@ -580,6 +610,31 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             {
                 throw std::logic_error( "MetalGqaOp: the KV cache must be initialized first" );
             }
+        }
+
+        /// The cache as a saved state copies it: K and V [B, NKV, rows, HS], and an FP8 cache's scales [B, NKV, rows].
+        [[nodiscard]] std::vector<KvCachePlanes> cachePlanes() const
+        {
+            const std::size_t planes = static_cast<std::size_t>( batches_ ) * kv_heads_;
+            const std::size_t rows = static_cast<std::size_t>( cache_rows_ );
+            const std::size_t row_bytes = static_cast<std::size_t>( head_size_ ) * TensorDataTypeTraits<kCacheType>::size_in_bytes;
+
+            std::vector<KvCachePlanes> tensors{
+                KvCachePlanes{ key_cache_->rawData(), planes, rows, row_bytes },
+                KvCachePlanes{ value_cache_->rawData(), planes, rows, row_bytes } };
+
+            if constexpr ( kFp8Cache )
+            {
+                tensors.push_back( KvCachePlanes{ key_scales_->rawData(), planes, rows, sizeof( float ) } );
+                tensors.push_back( KvCachePlanes{ value_scales_->rawData(), planes, rows, sizeof( float ) } );
+            }
+
+            return tensors;
+        }
+
+        [[nodiscard]] std::size_t savedRows( dim_t cached_length ) const
+        {
+            return savedKvCacheRows( cached_length, active_length_, static_cast<std::size_t>( cache_rows_ ) );
         }
 
         /**

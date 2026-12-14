@@ -30,6 +30,7 @@
 #include <memory>
 #include <string>
 #include <stdexcept>
+#include <vector>
 
 import Mila;
 
@@ -486,6 +487,72 @@ namespace Mila::Tests::Dnn::Components::Transformers::Gemma
         EXPECT_TRUE( net->rewindKvCache( seq_ - 1 ) );
         EXPECT_TRUE( net->rewindKvCache( 1 ) );
         EXPECT_FALSE( net->rewindKvCache( 2 ) );
+    }
+
+    // A decode past the ring's spare rows wraps the sliding layers' rings over the window a return to the prompt's end
+    // attends, and the rewind is refused; with the position saved first, the rings saved at it return, and the
+    // prompt after continues bit for bit as it does when nothing wrapped (AssistantMasterSession.md 8.2).
+    TEST_F( GemmaTransformerCudaTests, SavedPosition_ReturnsAfterTheRingsWrap )
+    {
+        using Ring = Mila::Dnn::GemmaTransformer<DeviceType::Cuda, TensorDataType::FP32,
+            Mila::Dnn::Quant::Weight::NoWeightQuant, Mila::Dnn::Quant::KvCache::SlidingWindowKvCache>;
+
+        // Window 8 and chunk 4: a ring of 11 rows, which rewinds at most 3 positions behind its fill.
+        constexpr int64_t kChunk = 4;
+        constexpr int64_t kPrompt = 6;
+        constexpr int64_t kExtended = 10;
+        constexpr int64_t kDecoded = 10;
+
+        auto net = std::make_unique<Ring>( "gemma", heterogeneousConfig(), Device::Cuda( 0 ) );
+        net->build( BuildContext( shape_t{ batch_, kMaxSeq }, RuntimeMode::Inference, true ).withPrefillSize( kChunk ) );
+
+        const auto prompt = makeTokens( batch_, kPrompt );
+        const auto extended = makeTokens( batch_, kExtended );
+        const auto step = makeTokens( batch_, 1 );
+
+        const auto decodePastTheRing = [&]
+        {
+            for ( int64_t position = kPrompt; position < kPrompt + kDecoded; ++position )
+                net->decode( step, position );
+        };
+
+        const auto logitsFrom = [&]( int64_t offset )
+        {
+            auto& logits = net->prefillFrom( extended, offset );
+            HostTensor host( Device::Cpu(), logits.shape() );
+            copy( logits, host );
+            net->synchronize();
+
+            return std::vector<float>( host.data(), host.data() + host.size() );
+        };
+
+        // Nothing wrapped: the reference.
+        net->prefill( prompt );
+        ASSERT_EQ( net->savePosition(), kPrompt );
+        ASSERT_TRUE( net->rewindKvCache( kPrompt ) );
+        const std::vector<float> reference = logitsFrom( kPrompt );
+
+        // Wrapped with nothing saved: refused.
+        net->prefill( makeTokens( batch_, kPrompt ) );
+        decodePastTheRing();
+        EXPECT_FALSE( net->rewindKvCache( kPrompt ) );
+
+        // Wrapped after a save: returned, and continued as the reference.
+        net->prefill( prompt );
+        ASSERT_EQ( net->savePosition(), kPrompt );
+        decodePastTheRing();
+
+        EXPECT_FALSE( net->rewindKvCache( 1 ) ) << "a ring rewinds at most 3 positions behind the saved one";
+        ASSERT_TRUE( net->rewindKvCache( kPrompt ) );
+        EXPECT_EQ( logitsFrom( kPrompt ), reference );
+
+        // A little before the saved position, as a template that drops an empty thought parts there.
+        net->prefill( prompt );
+        ASSERT_EQ( net->savePosition(), kPrompt );
+        decodePastTheRing();
+
+        ASSERT_TRUE( net->rewindKvCache( kPrompt - 1 ) );
+        EXPECT_EQ( logitsFrom( kPrompt - 1 ).size(), reference.size() );
     }
 
     TEST_F( GemmaTransformerCudaTests, PrefillFrom_ThrowsOnOffsetOutsidePrompt )

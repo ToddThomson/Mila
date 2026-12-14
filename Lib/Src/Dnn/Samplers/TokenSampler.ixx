@@ -216,6 +216,18 @@ namespace Mila::Dnn
             rng_.seed( static_cast<std::mt19937::result_type>( seed ) );
         }
 
+        /// The sampling stream as it stands, for a conversation's saved state (ModelState).
+        [[nodiscard]] const std::mt19937& randomStream() const noexcept
+        {
+            return rng_;
+        }
+
+        /// Go on from a stream randomStream gave, as though nothing had drawn from it since.
+        void setRandomStream( const std::mt19937& stream )
+        {
+            rng_ = stream;
+        }
+
     private:
 
         ITensor* producedFor( const SamplingParams& params ) const

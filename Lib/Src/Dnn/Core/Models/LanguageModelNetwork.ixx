@@ -7,8 +7,12 @@ export module Dnn.LanguageModelNetwork;
 
 import std;
 export import Dnn.SequenceLogLikelihood;
+export import Dnn.ModelState;
 
 import Dnn.Network;
+import Dnn.ITensor;
+import Compute.Device;
+import Compute.DeviceId;
 import Dnn.Tensor;
 import Dnn.TensorOps;
 import Dnn.TensorTypes;
@@ -293,7 +297,9 @@ namespace Mila::Dnn
          *
          * A network whose caches are positional can rewind to any position it holds and keeps
          * nothing. A network with recurrent layers cannot rewind them, so it copies their state
-         * here, and a rewind to exactly this position succeeds by putting the copy back. One
+         * here, and a rewind to exactly this position succeeds by putting the copy back. A network
+         * whose sliding layers keep a ring copies the rings, so a rewind to this position, or as far
+         * before it as a ring rewinds, succeeds after a later write has wrapped them. One
          * position is held at a time; saving again replaces it, and a prefill or decode that
          * writes inside the saved prefix discards it.
          *
@@ -331,7 +337,109 @@ namespace Mila::Dnn
             return true;
         }
 
+        /**
+         * @brief Copy everything the network holds for the conversation into `state`, so another conversation can
+         *        use the device and this one go on later as if it had never stopped (AssistantMasterSession.md 8.2).
+         *
+         * Each layer's cache rows, or a recurrent layer's state, and the cached length; and what savePosition kept,
+         * moved out of the network, which keeps no saved position afterwards. Reuses the state's host memory where it
+         * fits. Ordered on the network's stream after the work before it; complete once the stream synchronizes.
+         * Implemented by GemmaTransformer, LlamaTransformer and QwenTransformer; any other network throws.
+         */
+        void saveState( ModelState& state )
+        {
+            onSaveState( state );
+
+            state.cached_length = cached_length_;
+        }
+
+        /**
+         * @brief Put back what saveState copied, into the same allocations, so recorded decode passes stay valid.
+         *
+         * The saved position comes back with it; what the network kept for another conversation's goes into
+         * `state` in its place, and is that conversation's to have saved first. Ordered on the network's stream
+         * before the work after it.
+         *
+         * @throws std::invalid_argument For a state of another shape: another network's.
+         */
+        void restoreState( ModelState& state )
+        {
+            onRestoreState( state );
+
+            cached_length_ = state.cached_length;
+        }
+
     protected:
+
+        /// The family's saveState: every layer's state into `state.layers`, the saved position moved out.
+        virtual void onSaveState( ModelState& state )
+        {
+            ( void )state;
+
+            throw std::logic_error( "LanguageModelNetwork::saveState: not supported by this network" );
+        }
+
+        /// The family's restoreState.
+        virtual void onRestoreState( ModelState& state )
+        {
+            ( void )state;
+
+            throw std::logic_error( "LanguageModelNetwork::restoreState: not supported by this network" );
+        }
+
+        /// The positions the caches hold, for a family's saveState.
+        [[nodiscard]] dim_t cachedLength() const noexcept
+        {
+            return cached_length_;
+        }
+
+        /// Host memory a state keeps `bytes` in: pinned on CUDA, the host's own where the device's staging memory
+        /// is not host-readable (the Mac).
+        [[nodiscard]] std::unique_ptr<ITensor> makeHostStateBuffer( std::size_t bytes ) const
+        {
+            using HostMR = HostReadableStagingMemoryResource<TDeviceType>;
+
+            const DeviceId device = HostMR::device_type == TDeviceType ? this->getDeviceId() : Device::Cpu();
+
+            return std::make_unique<Tensor<TensorDataType::UINT8, HostMR>>( device, shape_t{ static_cast<dim_t>( bytes ) } );
+        }
+
+        /**
+         * @brief The bytes of `state.layers[ index ]`, allocated or replaced first when it does not hold `bytes`.
+         *
+         * A buffer of the size asked is kept: a conversation saved again at a similar length reuses its memory.
+         */
+        std::span<std::byte> layerBuffer( ModelState& state, std::size_t index, std::size_t bytes ) const
+        {
+            if ( state.layers.size() <= index )
+                state.layers.resize( index + 1 );
+
+            if ( bytes == 0 )
+                return {};
+
+            auto& buffer = state.layers[ index ];
+
+            if ( !buffer || buffer->getStorageSize() < bytes )
+                buffer = makeHostStateBuffer( bytes );
+
+            return std::span<std::byte>( static_cast<std::byte*>( buffer->rawData() ), bytes );
+        }
+
+        /// The first `bytes` of `state.layers[ index ]`, as a save left them.
+        static std::span<const std::byte> savedLayer( const ModelState& state, std::size_t index, std::size_t bytes )
+        {
+            if ( bytes == 0 && index < state.layers.size() )
+                return {};
+
+            if ( index >= state.layers.size() || !state.layers[ index ] || state.layers[ index ]->getStorageSize() < bytes )
+            {
+                throw std::invalid_argument( std::format(
+                    "LanguageModelNetwork::restoreState: layer {} of the state does not hold {} bytes -- a state of "
+                    "another network", index, bytes ) );
+            }
+
+            return std::span<const std::byte>( static_cast<const std::byte*>( state.layers[ index ]->rawData() ), bytes );
+        }
 
         /// The family's decode step, the one decode() runs (DecodeGraph.md section 4.4).
         virtual TensorType& onDecode( const TokenIndexType& input, dim_t position ) = 0;

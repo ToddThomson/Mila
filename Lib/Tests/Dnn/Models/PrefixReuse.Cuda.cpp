@@ -123,6 +123,80 @@ namespace Mila::Tests::Dnn::Models
             ASSERT_EQ( fresh.size(), static_cast<std::size_t>( kReply ) ) << label;
             EXPECT_EQ( after, fresh ) << label << ": the seeded reply changed with the prompt run before it";
         }
+
+        // Longer than any ring's spare rows at this context: a chunk of up to 2,048 leaves at most 2,047.
+        constexpr int kLongReply = 2100;
+
+        // A stop no reply here produces, so the long reply runs its whole length.
+        constexpr std::int32_t kNeverSampled = 999999;
+    }
+
+    // A Gemma reply long enough to wrap the sliding layers' rings past the end of its prompt: the next prompt reuses
+    // that prompt, from the rings saved at its end (AssistantMasterSession.md 8.2, BACKLOG "A Gemma reply longer than
+    // about 1,024 tokens"), and its reply is the one the same reuse gives after a short reply, which wraps nothing.
+    // That the reuse happens is GemmaTransformerCudaTests.SavedPosition_ReturnsAfterTheRingsWrap's to show: here a
+    // whole prefill can sample the same reply, these ids giving a repeating one.
+    TEST( PrefixReuseCudaTests, Gemma4_12B_Fp4_ResumesAfterALongReply )
+    {
+        const fs::path weights = modelsDirectory() / "gemma" / "gemma4_12b_it_fp4.safetensors";
+
+        if ( !fs::exists( weights ) )
+        {
+            GTEST_SKIP() << "Not present: " << weights.string();
+        }
+
+        using Model = GemmaModel<DeviceType::Cuda, TensorDataType::BF16>;
+
+        GemmaModelConfig config;
+        config.withContextLength( 4096 ).withWeightQuantization( WeightQuantization::FP4 );
+
+        int ordinal = 0;
+        ASSERT_EQ( cudaGetDevice( &ordinal ), cudaSuccess );
+        const DeviceId device{ DeviceType::Cuda, ordinal };
+        const Common::ScopedCurrentCudaDevice current( ordinal );
+
+        ASSERT_TRUE( current.selected() );
+
+        auto model = Model::load( weights, config, device );
+        ASSERT_NE( model, nullptr );
+
+        const std::vector<std::int32_t> earlier = promptOf( kSharedPrefix );
+        const std::vector<std::int32_t> extended = promptOf( kSharedPrefix + kExtension );
+
+        GenerateParams long_reply;
+        long_reply.max_new_tokens = kLongReply;
+        long_reply.sampling.temperature = 0.0f;
+        long_reply.sampling.top_k = 1;
+        long_reply.stop_tokens = { kNeverSampled };
+
+        GenerateParams short_reply = long_reply;
+        short_reply.max_new_tokens = 8;
+
+        GenerateParams seeded;
+        seeded.max_new_tokens = kReply;
+        seeded.sampling.temperature = 1.0f;
+        seeded.sampling.top_k = 0;
+        seeded.sampling.top_p = 1.0f;
+
+        // A prompt sharing no first token with the others, so the prompt after it is prefilled whole and both runs
+        // of `earlier` leave the same rows.
+        const std::vector<std::int32_t> unrelated( kSharedPrefix, 3000 );
+
+        [[maybe_unused]] const auto first = replyTo( *model, unrelated, short_reply );
+
+        ASSERT_EQ( replyTo( *model, earlier, long_reply ).size(), static_cast<std::size_t>( kLongReply ) );
+
+        model->seedSampler( kSeed );
+        const std::vector<std::int32_t> after_long = replyTo( *model, extended, seeded );
+
+        [[maybe_unused]] const auto second = replyTo( *model, unrelated, short_reply );
+        [[maybe_unused]] const auto short_one = replyTo( *model, earlier, short_reply );
+
+        model->seedSampler( kSeed );
+        const std::vector<std::int32_t> after_short = replyTo( *model, extended, seeded );
+
+        ASSERT_EQ( after_short.size(), static_cast<std::size_t>( kReply ) );
+        EXPECT_EQ( after_long, after_short ) << "the reply after a long one differs from the reply after a short one";
     }
 
     TEST( PrefixReuseCudaTests, Llama32_3B_Bf16 )

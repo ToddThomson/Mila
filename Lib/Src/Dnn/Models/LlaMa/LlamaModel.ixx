@@ -372,6 +372,18 @@ namespace Mila::Dnn
             kv_token_history_.clear();
         }
 
+        /// The tokens the caches hold; Llama's positional caches need no saved prompt.
+        void onSaveState( ModelState& state ) override
+        {
+            state.cached_tokens = kv_token_history_;
+            state.saved_prompt.clear();
+        }
+
+        void onRestoreState( const ModelState& state ) override
+        {
+            kv_token_history_ = state.cached_tokens;
+        }
+
         /**
          * @brief Prefill + KV-cache decode loop with per-token streaming.
          *

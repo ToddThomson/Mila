@@ -450,6 +450,24 @@ namespace Mila::Dnn
             return kv_cache_op_->rewindKvCache( position, cached_length );
         }
 
+        /// The bytes the cache's state for `cached_length` positions takes (IKvCacheLifecycle::kvCacheStateBytes).
+        [[nodiscard]] std::size_t kvCacheStateBytes( dim_t cached_length ) const
+        {
+            return requireKvCache( "kvCacheStateBytes" ).kvCacheStateBytes( cached_length );
+        }
+
+        /// Copy the cache's state out to host memory, ordered on the context (IKvCacheLifecycle::copyKvCacheOut).
+        void copyKvCacheOut( dim_t cached_length, std::span<std::byte> destination )
+        {
+            requireKvCache( "copyKvCacheOut" ).copyKvCacheOut( cached_length, destination );
+        }
+
+        /// Put back a state copyKvCacheOut took (IKvCacheLifecycle::copyKvCacheIn).
+        void copyKvCacheIn( dim_t cached_length, std::span<const std::byte> source )
+        {
+            requireKvCache( "copyKvCacheIn" ).copyKvCacheIn( cached_length, source );
+        }
+
         // ====================================================================
         // Serialization
         // ====================================================================
@@ -744,6 +762,18 @@ namespace Mila::Dnn
         }
 
     private:
+
+        IKvCacheLifecycle& requireKvCache( std::string_view member ) const
+        {
+            if ( !kv_cache_op_ || !cache_initialized_ )
+            {
+                throw std::logic_error( std::format(
+                    "GroupedQueryAttention '{}'::{}: no KV cache; build the component for inference first", this->getName(), member ) );
+            }
+
+            return *kv_cache_op_;
+        }
+
         GqaConfig config_;
         shape_t max_input_shape_;
 

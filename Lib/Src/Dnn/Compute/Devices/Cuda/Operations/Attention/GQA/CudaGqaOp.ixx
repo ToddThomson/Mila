@@ -40,6 +40,8 @@ import Compute.CudaDevice;
 import Compute.IKvInference;
 import Compute.GqaState;
 import Compute.KvCacheView;
+import Compute.KvCachePlanes;
+import Compute.CudaKvCacheCopy;
 import Compute.CublasLtPlan;
 import CublasLt.Error;
 import Logging.Logger;
@@ -226,6 +228,27 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
             }
 
             return true;
+        }
+
+        [[nodiscard]] std::size_t kvCacheStateBytes( dim_t cached_length ) const override
+        {
+            ensureKvCacheEnabled();
+
+            return Compute::kvCacheStateBytes( cachePlanes(), savedRows( cached_length ) );
+        }
+
+        void copyKvCacheOut( dim_t cached_length, std::span<std::byte> destination ) override
+        {
+            ensureKvCacheEnabled();
+
+            enqueueKvCacheRowsToHost( cachePlanes(), savedRows( cached_length ), destination, context_->getStream() );
+        }
+
+        void copyKvCacheIn( dim_t cached_length, std::span<const std::byte> source ) override
+        {
+            ensureKvCacheEnabled();
+
+            enqueueKvCacheRowsFromHost( cachePlanes(), savedRows( cached_length ), source, context_->getStream() );
         }
 
         void prefill(
@@ -728,6 +751,31 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         static CacheNativeType* raw( const std::shared_ptr<CacheTensorType>& t )
         {
             return static_cast<CacheNativeType*>(t->rawData());
+        }
+
+        /// The cache as a saved state copies it: K and V [B, NKV, capacity, HS], and an FP8 cache's scales [B, NKV, capacity].
+        std::vector<KvCachePlanes> cachePlanes() const
+        {
+            const std::size_t planes = static_cast<std::size_t>( B_ ) * NKV_;
+            const std::size_t capacity = static_cast<std::size_t>( cache_capacity_ );
+            const std::size_t row_bytes = static_cast<std::size_t>( HS_ ) * sizeof( CacheNativeType );
+
+            std::vector<KvCachePlanes> tensors{
+                KvCachePlanes{ k_opt_, planes, capacity, row_bytes },
+                KvCachePlanes{ v_opt_, planes, capacity, row_bytes } };
+
+            if constexpr ( kFp8Cache )
+            {
+                tensors.push_back( KvCachePlanes{ k_scale_opt_, planes, capacity, sizeof( float ) } );
+                tensors.push_back( KvCachePlanes{ v_scale_opt_, planes, capacity, sizeof( float ) } );
+            }
+
+            return tensors;
+        }
+
+        std::size_t savedRows( dim_t cached_length ) const
+        {
+            return savedKvCacheRows( cached_length, active_max_seq_len_, static_cast<std::size_t>( cache_capacity_ ) );
         }
 
         // ====================================================================

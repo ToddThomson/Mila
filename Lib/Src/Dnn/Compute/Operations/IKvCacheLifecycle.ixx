@@ -7,6 +7,7 @@ module;
 
 export module Compute.IKvCacheLifecycle;
 
+import std;
 import Dnn.TensorTypes;
 
 namespace Mila::Dnn::Compute
@@ -50,6 +51,44 @@ namespace Mila::Dnn::Compute
          * regardless of cache state.
          */
         virtual bool rewindKvCache( dim_t position, dim_t cached_length ) = 0;
+
+        /**
+         * @brief The bytes copyKvCacheOut writes for a cache holding `cached_length` positions.
+         *
+         * A positional cache's rows [0, cached_length) of every head; a ring's rows up to its capacity, whole once it
+         * has wrapped; and a cache's scales with them (Apps/AssistantMasterSession.md 8.2).
+         *
+         * Throws before the cache is initialized, as prefill and decode do.
+         *
+         * @throws std::invalid_argument For a negative length, or one past the cache's.
+         */
+        [[nodiscard]] virtual std::size_t kvCacheStateBytes( dim_t cached_length ) const = 0;
+
+        /**
+         * @brief Copy the cache's state for `cached_length` positions into host memory, after the work already
+         * ordered on the operation's execution context.
+         *
+         * The copy is complete once the context synchronizes; until then `destination` must stay alive. On CUDA it is
+         * asynchronous only into pinned memory.
+         *
+         * @param cached_length The positions the network's caches hold.
+         * @param destination   Exactly kvCacheStateBytes( cached_length ) bytes.
+         * @throws std::invalid_argument For a destination of another size, or a length past the cache's.
+         */
+        virtual void copyKvCacheOut( dim_t cached_length, std::span<std::byte> destination ) = 0;
+
+        /**
+         * @brief Put back a state copyKvCacheOut took at `cached_length`, into the same allocation, so recorded decode
+         * passes stay valid (DecodeGraph.md), ordered before the work that follows on the operation's context.
+         *
+         * Rows past the state are left as they are; the network sets its cached length to `cached_length`. Until the
+         * context synchronizes, `source` must stay alive and unchanged.
+         *
+         * @param cached_length The positions the state was saved at.
+         * @param source        Exactly kvCacheStateBytes( cached_length ) bytes, from this operation or one built alike.
+         * @throws std::invalid_argument For a source of another size, or a length past the cache's.
+         */
+        virtual void copyKvCacheIn( dim_t cached_length, std::span<const std::byte> source ) = 0;
 
         virtual ~IKvCacheLifecycle() = default;
     };

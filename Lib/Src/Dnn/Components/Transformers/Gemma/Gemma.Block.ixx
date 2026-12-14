@@ -440,14 +440,27 @@ namespace Mila::Dnn
             return attn_ && attn_->rewindKvCache( position, cached_length );
         }
 
+        /// The cache's rows; a sliding layer's ring at most.
+        [[nodiscard]] std::size_t stateBytes( dim_t cached_length ) const override
+        {
+            return requireAttention().kvCacheStateBytes( cached_length );
+        }
+
+        void copyStateOut( dim_t cached_length, std::span<std::byte> destination ) override
+        {
+            requireAttention().copyKvCacheOut( cached_length, destination );
+        }
+
+        void copyStateIn( dim_t cached_length, std::span<const std::byte> source ) override
+        {
+            requireAttention().copyKvCacheIn( cached_length, source );
+        }
+
         /// This layer's KV cache, which Gemma 4's draft model attends without writing (Gemma4Mtp.md 4.3).
         [[nodiscard]] KvCacheView kvCacheView() const
             requires ( TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal )
         {
-            if ( !attn_ )
-                throw std::logic_error( std::format( "GemmaBlock '{}': no KV cache before build", this->getName() ) );
-
-            return attn_->getKvCacheView();
+            return requireAttention().getKvCacheView();
         }
 
         /**
@@ -868,6 +881,13 @@ namespace Mila::Dnn
             return HostStagingMR::device_type == TDeviceType ? this->getDeviceId() : Device::Cpu();
         }
 
+        AttentionType& requireAttention() const
+        {
+            if ( !attn_ )
+                throw std::logic_error( std::format( "GemmaBlock '{}': no KV cache before build", this->getName() ) );
+
+            return *attn_;
+        }
 
         std::shared_ptr<RmsNormType> input_norm_{ nullptr };
         std::shared_ptr<LinearType> qkv_proj_{ nullptr };

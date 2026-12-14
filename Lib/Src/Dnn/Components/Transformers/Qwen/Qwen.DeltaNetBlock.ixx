@@ -304,6 +304,59 @@ namespace Mila::Dnn
             delta_rule_->restoreState( source.recurrent );
         }
 
+        /// The three pieces a snapshot holds, as their FP32 bytes; nothing for an empty conversation, which carries none.
+        [[nodiscard]] std::size_t stateBytes( dim_t cached_length ) const override
+        {
+            if ( cached_length == 0 )
+                return 0;
+
+            std::size_t bytes = 0;
+
+            for ( const auto* piece : snapshotPieces( transferSnapshot() ) )
+                bytes += pieceBytes( *piece );
+
+            return bytes;
+        }
+
+        /// Through a snapshot, so the copy is done when this returns.
+        void copyStateOut( dim_t cached_length, std::span<std::byte> destination ) override
+        {
+            requireStateBytes( destination.size(), stateBytes( cached_length ) );
+
+            if ( cached_length == 0 )
+                return;
+
+            StateSnapshot& transfer = transferSnapshot();
+            snapshotState( transfer );
+
+            std::byte* out = destination.data();
+
+            for ( const auto* piece : snapshotPieces( transfer ) )
+            {
+                std::memcpy( out, piece->rawData(), pieceBytes( *piece ) );
+                out += pieceBytes( *piece );
+            }
+        }
+
+        void copyStateIn( dim_t cached_length, std::span<const std::byte> source ) override
+        {
+            requireStateBytes( source.size(), stateBytes( cached_length ) );
+
+            if ( cached_length == 0 )
+                return;
+
+            StateSnapshot& transfer = transferSnapshot();
+            const std::byte* in = source.data();
+
+            for ( auto* piece : snapshotPieces( transfer ) )
+            {
+                std::memcpy( piece->rawData(), in, pieceBytes( *piece ) );
+                in += pieceBytes( *piece );
+            }
+
+            restoreState( transfer );
+        }
+
         /**
          * @brief Install the transformer-owned shared activation workspace (pooling).
          *
@@ -589,6 +642,40 @@ namespace Mila::Dnn
         }
 
     private:
+
+        /// The snapshot copyStateOut and copyStateIn pass through, allocated by the first.
+        StateSnapshot& transferSnapshot() const
+        {
+            if ( !transfer_snapshot_ )
+                transfer_snapshot_.emplace( makeStateSnapshot() );
+
+            return *transfer_snapshot_;
+        }
+
+        template<typename TSnapshot>
+        static auto snapshotPieces( TSnapshot& snapshot )
+        {
+            return std::array{ &snapshot.query_key_window, &snapshot.value_window, &snapshot.recurrent };
+        }
+
+        template<typename TPiece>
+        static std::size_t pieceBytes( const TPiece& piece ) noexcept
+        {
+            return static_cast<std::size_t>( piece.size() ) * sizeof( float );
+        }
+
+        void requireStateBytes( std::size_t given, std::size_t expected ) const
+        {
+            if ( given != expected )
+            {
+                throw std::invalid_argument( std::format(
+                    "QwenDeltaNetBlock '{}': {} bytes given for a state that takes {}", this->getName(), given, expected ) );
+            }
+        }
+
+        // Not part of the block's state: a buffer the state's copies pass through.
+        mutable std::optional<StateSnapshot> transfer_snapshot_;
+
         QwenConfig config_;
         std::unique_ptr<IExecutionContext> owned_exec_context_{ nullptr };
 

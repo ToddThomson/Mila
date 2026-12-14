@@ -109,7 +109,7 @@ depth on the 16 GB card.
 
 #### A Gemma reply longer than about 1,024 tokens costs the next turn a full prefill
 
-`open` · `gemma` · `mila-src` · `measured`
+`in progress` · `gemma` · `mila-src` · `measured`
 
 Gemma's sliding layers keep a ring of `window + prefill_chunk - 1` rows (2,047 at chunk 1024,
 `SlidingWindowKvCache.md` D2). Writing more than about 1,024 tokens past a position overwrites the window
@@ -131,7 +131,11 @@ tell (a framing changed mid-turn); a hint in `GenerateParams` reopens `PromptCac
 decide. The Mac's reading rate is the hardware's, not Mila's: 0.99 of llama.cpp's on the 12B from empty and 0.91 after
 4,096 (`Notebooks/MetalRates.md` 7), so not reading again is the only lever there. Built as the first use of a
 session's saved state (*The Desktop Agent*, "A model reads a conversation again whenever it turns from one
-conversation to another"; `Apps/AssistantMasterSession.md` 8.2), which copies the ring whole.
+conversation to another"; `Apps/AssistantMasterSession.md` 8.2), which copies the ring whole. Built: `savePosition`
+copies every ring whole at each prompt's end, and a rewind to that point, or as far before it as a ring rewinds,
+puts them back; `GemmaModel` returns to the previous prompt's end when the rewind its history allows is refused. Left:
+a turn of several rounds saves at its last round's prompt, so a next prompt that parts from the history earlier in
+the turn still reads again -- the rendered-history hint above, Todd's to decide; and the gate's measurement.
 
 Measured in Mila Assistant on the Mac (2026-12-02, 12B Q4_0, chunk 1024, the Hello World project): the first message after
 a turn that wrote about 1,300 tokens in 21 rounds waited 60 s for its first token, its whole prompt of about 6,300 read
@@ -139,7 +143,7 @@ again; the two after it, after short replies, 3.0 s and 2.5 s. Within a turn eve
 all but what it added.
 
 Gate: a turn after a reply of any length resumes without a full prefill, measured on the 12B at 128K;
-tokens equal to a fresh prefill's.
+the reply identical to the one the same reuse gives after a short reply.
 
 `ROADMAP.md`, Gemma 4 Complete success criteria
 
@@ -588,16 +592,16 @@ its activities into the project that reads them, while Mila is open.
 
 #### A model reads a conversation again whenever it turns from one conversation to another
 
-`open` · `agents` · `models` · `mila-src` · `apps`
+`in progress` · `agents` · `models` · `mila-src` · `apps`
 
 Admitted by Todd on 2026-12-14 ("everything goes into 0.21"). A model holds one cache, and an agent one session, so a
 program running two conversations over one model -- Mila Assistant's chat and a worker -- reads each again from where
 the two part, the system prompt; on the Mac that is a minute after a long reply. Work: each family saves a session's
 whole state -- every layer's cache rows, Gemma's sliding ring, Qwen's recurrent state, a drafter's -- and restores it by
 copy into the same allocations, so decode replay stays valid; pinned host memory on CUDA, pageable memory on the Mac,
-disk past a budget; and `Mila::Agents` runs several sessions over one model, one first. Gate: on Gemma, Llama and Qwen,
-on CUDA and Metal, a session restored after another ran continues with nothing it held read again, its tokens equal to a
-fresh prefill's, with the save and restore times measured against the prefill they replace. Gemma's ring item above is
+disk only if the measurements call for it; and `Mila::Agents` runs several sessions over one model, one first. Gate: on Gemma, Llama and Qwen,
+on CUDA and Metal, a session restored after another ran continues with nothing it held read again, its tokens identical
+to the run never parked, with the save and restore times measured against the prefill they replace. Gemma's ring item above is
 its first use.
 
 `Specifications/Apps/AssistantMasterSession.md` sections 8 and 10, phase 1

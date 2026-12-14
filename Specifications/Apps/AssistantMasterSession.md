@@ -222,11 +222,33 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
   pure function of device memory, and the position is read from the execution context).
 - **Where it goes:** pinned host memory on CUDA (Windows and Linux); on the Mac's unified memory, a copy out of the
   wired cache into pageable memory, which macOS may compress or page out -- a parked state that stayed wired would take
-  memory from the model on a 16 GB Mac. Spilled to disk past a budget the planner sets, on every platform.
+  memory from the model on a 16 GB Mac. **Spilling to disk waits for 8.4's measurements** (Todd, 2026-12-14): the
+  planner's budget for it needs numbers that do not exist yet.
 - **Only for the life of the process.** The app's end ends the master session (section 5), so nothing needs to be
   matched to the weights, template and prompt across launches; a state is valid for the model that saved it.
-- **The Gemma ring item is its first use:** saving the state at the end of the rendered history before a long reply
-  overwrites the window the next turn returns to (BACKLOG, "A Gemma reply longer than about 1,024 tokens").
+- **The Gemma ring item does not need a whole state** (Todd, 2026-12-14): Gemma's `savePosition` copies the sliding
+  layers' rings, as Qwen's copies its recurrent state, and the model saves its position at the end of each prompt, as
+  Qwen's does. A rewind to that position, or as far before it as a ring rewinds, puts the rings back; the global layers are
+  positional and need nothing. The copy is each ring whole once it has wrapped, `window + prefill chunk - 1` rows: by
+  arithmetic about 670 MB on the 12B at a chunk of 1,024 (320 KB a position, 2,047 rows), roughly 30 ms into pinned
+  memory over PCIe 4, where a whole state at 128K is gigabytes every turn. Taken only where the caller asks for prefix
+  reuse. It is the first thing built, on the ops' copies below (BACKLOG, "A Gemma reply longer than about 1,024
+  tokens").
+
+**The interface** (agreed with Todd, 2026-12-14), from the bottom:
+
+1. **The attention ops** (`IKvCacheLifecycle`): the bytes a state of n positions needs, a copy out to host memory and a
+   copy back in, ordered on the network's stream, into the same allocations. A positional cache copies rows
+   `[0, n)` of each head; a ring copies whole. A cache's scales go with it.
+2. **The network** (`LanguageModelNetwork::saveState`, `restoreState`), each family's layers: the caches, Gemma's rings,
+   Qwen's recurrent state and convolution windows (its existing `snapshotState`), and the cached length.
+3. **The model** (`ILanguageModel::saveState( ModelState& )`, `restoreState( ModelState& )`): the network's state with
+   what the model keeps itself -- the tokens its cache holds for prefix reuse, the sampler's random stream and, when
+   parked in the middle of a reply, the token sampled and not yet decoded and the drafter's hidden row. A `ModelState`
+   moves, never copies, and is valid only for the model that made it. The save fills a state the caller holds, so a
+   conversation saved again reuses its pinned memory; a restore leaves the state spent, keeping that memory. What
+   `savePosition` kept for a rewind moves into the state and back, so a restored conversation can still return to its
+   last prompt's end.
 
 ### 8.3 Taking turns
 
@@ -240,6 +262,12 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
   neither role its quality).
 - **Several sessions over one model** is the library change: today an agent holds one session. It is general -- any
   program may run several conversations over one model -- so it goes in `Mila::Agents`, and an app adds no capability.
+  A **`SharedModel`** holds the model and whose turn the device is; an `Agent` made over one keeps its own `Session` and
+  `ModelState`, with a priority, **`First`** (the master) or **`WhenIdle`** (a worker). An agent whose state is the one
+  on the device copies nothing. An `Agent` that owns its model, as today, is unchanged (Todd, 2026-12-14).
+- **A worker gives way at a pause point inside generation**, between decode steps and between prefill chunks, with
+  nothing running on the device; the shared model saves its state and hands the device over. Parking only between
+  rounds would leave the master waiting out a whole worker reply, tens of seconds when the model thinks.
 
 ### 8.4 Measured as built, on each platform
 
@@ -248,7 +276,9 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
   50 ms.
 - The master's wait when it preempts a running worker.
 - A cold worker's start on the Mac.
-- Tokens equal to a fresh prefill's after every restore.
+- After every restore, tokens identical to the same run never parked, decoded greedily. Not to a fresh prefill's: a
+  reused prefix already rounds differently from a whole prefill (`../PromptCaching.md`), and a restore copies bytes
+  back, so the run that never stopped is the one it must match bit for bit (Todd, 2026-12-14).
 
 **Paging** -- fixed blocks, a block table per sequence read by the GQA operation on CUDA and Metal, batched decode --
 comes only if these measurements show one cache taken in turns is not enough (decided 2026-12-14). The session API
@@ -259,7 +289,8 @@ become.
 
 | Part | Where |
 |---|---|
-| Saved state: save, restore, spill | `Mila::Dnn`, each family's network, beside `savePosition` and `rewindKvCache` |
+| Saved state: copy a cache out and in | `Mila::Dnn`, the attention ops (`IKvCacheLifecycle`), CUDA and Metal |
+| Saved state: save and restore | `Mila::Dnn`, each family's network and model, beside `savePosition` and `rewindKvCache` |
 | Several sessions over one model, the master first | `Mila::Agents` |
 | A task's budget, policy and trace | `Mila::Agents` (`../Agents/AgentTasks.md`) |
 | A chat's name on its first message | `Mila::Agents` (`../Agents/QuestionAside.md`) |
@@ -269,7 +300,8 @@ become.
 | The digest | Mila Assistant |
 | The window, the warning on quit | Mila Assistant (`Apps/Assistant/Ui`, `Window`) |
 
-Library changes need Todd's direction (CLAUDE.md, *API Boundary*); this section is the proposal.
+Library changes need Todd's direction (CLAUDE.md, *API Boundary*); this section and 8.2's interface were agreed on
+2026-12-14.
 
 ## 10. Phases
 
@@ -277,7 +309,9 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
 
 1. **Saved state in the library**, every family and both backends, with 8.4's measurements, and several sessions over
    one model in `Mila::Agents`. It closes the Gemma ring item and, with today's window, the Mac's wait on a chat
-   switch.
+   switch. Built in this order: (a) the ops' copies on CUDA and Metal; (b) Gemma's rings through `savePosition`, its gate
+   measured on the 12B at 128K; (c) `saveState` for Llama, Gemma and Qwen, tested against the run never parked; (d) the
+   pause point inside generation; (e) `SharedModel`; (f) 8.4 on Windows, Linux and the Mac.
 2. **The master chat and project sessions:** chats and their end, named on the first message, focus and the input's
    chip, the master working with full autonomy, its work in a project kept as that project's session and ending with
    its update, *Sessions*, the window of section 7, and *Chats*; today's chats are not kept (decision 12).

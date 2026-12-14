@@ -359,6 +359,31 @@ namespace Mila::Dnn
             return all_accepted;
         }
 
+        /// Every layer's cache rows; positional caches keep no saved position.
+        void onSaveState( ModelState& state ) override
+        {
+            const dim_t length = this->cachedLength();
+
+            for ( std::size_t i = 0; i < transformer_blocks_.size(); ++i )
+            {
+                auto& block = transformer_blocks_[ i ];
+                block->copyStateOut( length, this->layerBuffer( state, i, block->stateBytes( length ) ) );
+            }
+
+            state.saved_position = -1;
+        }
+
+        void onRestoreState( ModelState& state ) override
+        {
+            const dim_t length = state.cached_length;
+
+            for ( std::size_t i = 0; i < transformer_blocks_.size(); ++i )
+            {
+                auto& block = transformer_blocks_[ i ];
+                block->copyStateIn( length, this->savedLayer( state, i, block->stateBytes( length ) ) );
+            }
+        }
+
     public:
 
         TokenIndexType& backward( const TokenIndexType& input, const TensorType& output_grad ) override

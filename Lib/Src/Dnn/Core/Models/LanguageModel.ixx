@@ -236,6 +236,47 @@ namespace Mila::Dnn
             token_sampler_->reseed( seed );
         }
 
+        /// The network's state, the family's prefix-reuse records and the sampling stream (ILanguageModel::saveState).
+        void saveState( ModelState& state ) override
+        {
+            state.held = false;
+
+            this->getNetwork().saveState( state );
+            onSaveState( state );
+
+            state.sampling_stream.reset();
+
+            if ( token_sampler_ )
+                state.sampling_stream = token_sampler_->randomStream();
+
+            this->getNetwork().synchronize();
+
+            state.owner = static_cast<const ILanguageModel*>( this );
+            state.held = true;
+        }
+
+        void restoreState( ModelState& state ) override
+        {
+            if ( state.owner != static_cast<const ILanguageModel*>( this ) )
+                throw std::invalid_argument( "LanguageModel::restoreState: a state another model saved" );
+
+            if ( !state.held )
+                throw std::logic_error( "LanguageModel::restoreState: a state already restored, or never saved" );
+
+            this->getNetwork().restoreState( state );
+            onRestoreState( state );
+
+            if ( state.sampling_stream )
+            {
+                ensureSampler();
+                token_sampler_->setRandomStream( *state.sampling_stream );
+            }
+
+            this->getNetwork().synchronize();
+
+            state.held = false;
+        }
+
         /**
          * @brief Replay each generated token's forward pass from one recorded CUDA graph, or run it call by call.
          *
@@ -520,6 +561,20 @@ namespace Mila::Dnn
          */
         virtual void forgetCachedPrompt() noexcept
         {
+        }
+
+        /// Keep the family's prefix-reuse records in a state saveState is filling: the tokens the caches hold, and
+        /// the prompt whose end the network saved. A model that reuses nothing keeps nothing.
+        virtual void onSaveState( ModelState& state )
+        {
+            state.cached_tokens.clear();
+            state.saved_prompt.clear();
+        }
+
+        /// Take the records onSaveState kept back.
+        virtual void onRestoreState( const ModelState& state )
+        {
+            ( void )state;
         }
 
         // ====================================================================

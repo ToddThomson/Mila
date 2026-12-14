@@ -165,6 +165,7 @@ export import Dnn.Model;
 export import Dnn.SequenceLogLikelihood;
 export import Dnn.WeightQuantization;
 export import Dnn.KvCacheCompression;
+export import Dnn.ModelState;
 export import Dnn.LanguageModelNetwork;
 export import Dnn.ILanguageModel;
 export import Dnn.LanguageModel;

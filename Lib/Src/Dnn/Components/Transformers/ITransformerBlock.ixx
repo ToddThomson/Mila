@@ -97,5 +97,17 @@ namespace Mila::Dnn
          * window a continuation would attend to).
          */
         virtual bool rewindKvCache( dim_t position, dim_t cached_length ) = 0;
+
+        /**
+         * @brief The bytes this layer's state for a conversation of `cached_length` positions takes: an attention
+         *        layer's cache rows, a recurrent layer's state; nothing for an empty conversation.
+         */
+        [[nodiscard]] virtual std::size_t stateBytes( dim_t cached_length ) const = 0;
+
+        /// Copy this layer's state out to host memory, ordered on its context (AssistantMasterSession.md 8.2).
+        virtual void copyStateOut( dim_t cached_length, std::span<std::byte> destination ) = 0;
+
+        /// Put back a state copyStateOut took, into the same allocations, ordered on its context.
+        virtual void copyStateIn( dim_t cached_length, std::span<const std::byte> source ) = 0;
     };
 }

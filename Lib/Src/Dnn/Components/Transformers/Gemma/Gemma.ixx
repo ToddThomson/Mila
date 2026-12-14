@@ -135,6 +135,10 @@ namespace Mila::Dnn
 
         /// Where a decode can take several tokens in a row, the verify of a draft.
         static constexpr bool kDecodesTokens = TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal;
+
+        /// Whether the sliding layers keep a ring (SlidingWindowKvCache.md), which a long write overwrites.
+        static constexpr bool kLocalLayersRing =
+            std::is_same_v<TKvCachePolicy, SlidingWindowKvCache> || std::is_same_v<TKvCachePolicy, SlidingWindowKvFp8>;
         using TokenIndexType = Tensor<dtype_t::INT32, MR>;
         using ComponentPtr = typename NetworkBase::ComponentPtr;
 
@@ -199,6 +203,8 @@ namespace Mila::Dnn
                 throw std::invalid_argument( std::format(
                     "GemmaTransformer::prefillFrom: start_offset {} must lie inside the prompt (length {})",
                     start_offset, T_prompt ) );
+
+            discardSavedPositionAt( start_offset );
 
             std::int64_t offset = start_offset;
             std::int64_t T_last = 0;
@@ -420,6 +426,8 @@ namespace Mila::Dnn
                     "GemmaTransformer::sequenceLogLikelihoodFrom: start_offset {} leaves no position to score in a "
                     "sequence of {}", start_offset, T ) );
 
+            discardSavedPositionAt( start_offset );
+
             const dim_t model_dim = config_.getModelDim();
             const dim_t vocab_size = config_.getVocabSize();
             const dim_t window = resolveLogLikelihoodWindow( prefill_chunk_size_ );
@@ -499,6 +507,7 @@ namespace Mila::Dnn
 
             this->setCachedLength( 0 );
             this->discardDecodeRecordings();
+            saved_position_ = kNoSavedPosition;
         }
 
     protected:
@@ -506,18 +515,92 @@ namespace Mila::Dnn
         /**
          * @brief Whether every layer's KV cache accepts a rewind to `position` for prefix reuse.
          *
-         * All-or-nothing from the caller's perspective: returns true only when
-         * every layer accepted. On false the caller falls back to a full prefill,
+         * All-or-nothing from the caller's perspective: returns true only when every layer accepted. A sliding
+         * layer's ring refuses once a write has wrapped over the window a continuation from `position` attends; the
+         * rings saved at saved_position_ (savePosition) then return to it, when nothing has written inside it since
+         * and `position` is one a ring may rewind to from there. On false the caller falls back to a full prefill,
          * which positionally overwrites all caches -- so a refusal needs no cleanup.
          */
         bool onRewindKvCache( dim_t position, dim_t cached_length ) override
         {
-            bool all_accepted = true;
+            if ( everyLayerAccepts( position, cached_length ) )
+                return true;
 
-            for ( auto* block : blocks_ )
-                all_accepted = block->rewindKvCache( position, cached_length ) && all_accepted;
+            if ( saved_position_ == kNoSavedPosition || position > saved_position_ || saved_position_ > cached_length
+                || !everyLayerAccepts( position, saved_position_ ) )
+            {
+                return false;
+            }
 
-            return all_accepted;
+            restoreSavedRings();
+
+            return true;
+        }
+
+        /**
+         * @brief Copy the sliding layers' rings at `position` to host memory, so a later rewind to it, or a little
+         * before it, succeeds after a long write has wrapped them (AssistantMasterSession.md 8.2).
+         *
+         * Ordered on the network's stream after the work before it, and before the work after it; the global layers'
+         * caches are positional and keep the prefix themselves. One position is held at a time. A network whose
+         * sliding layers keep every position keeps nothing.
+         */
+        void onSavePosition( dim_t position ) override
+        {
+            if constexpr ( kLocalLayersRing )
+            {
+                saved_position_ = kNoSavedPosition;
+
+                std::size_t ring = 0;
+
+                for ( dim_t i = 0; i < config_.getNumLayers(); ++i )
+                {
+                    if ( config_.isGlobalLayer( i ) )
+                        continue;
+
+                    auto block = this->template getComponentAs<LocalBlockType>( blockName( i ) );
+
+                    if ( saved_rings_.size() == ring )
+                    {
+                        // The most a ring's state takes: every row, once it has wrapped.
+                        saved_rings_.push_back( this->makeHostStateBuffer( block->stateBytes( context_length_ ) ) );
+                    }
+
+                    block->copyStateOut( position, savedRing( ring, block->stateBytes( position ) ) );
+                    ++ring;
+                }
+
+                saved_position_ = position;
+            }
+        }
+
+        /// Every layer's cache rows; the rings saved for a rewind move out with the saved position.
+        void onSaveState( ModelState& state ) override
+        {
+            const dim_t length = this->cachedLength();
+
+            for ( std::size_t i = 0; i < blocks_.size(); ++i )
+            {
+                blocks_[ i ]->copyStateOut( length, this->layerBuffer( state, i, blocks_[ i ]->stateBytes( length ) ) );
+            }
+
+            state.saved_position = saved_position_;
+            std::swap( state.saved_position_layers, saved_rings_ );
+            saved_position_ = kNoSavedPosition;
+        }
+
+        void onRestoreState( ModelState& state ) override
+        {
+            const dim_t length = state.cached_length;
+
+            for ( std::size_t i = 0; i < blocks_.size(); ++i )
+            {
+                blocks_[ i ]->copyStateIn( length, this->savedLayer( state, i, blocks_[ i ]->stateBytes( length ) ) );
+            }
+
+            // Buffers the network held for another conversation go to the state, spent, to be reused.
+            std::swap( state.saved_position_layers, saved_rings_ );
+            saved_position_ = state.saved_position;
         }
 
     public:
@@ -892,6 +975,8 @@ namespace Mila::Dnn
             const std::int64_t B = input_shape[ 0 ];
             const std::int64_t T = input_shape[ 1 ];
 
+            context_length_ = T;
+
             // The chunk the caller resolved, threaded to every block (and its GQA op) via
             // block_context. The build never chooses one (Deployment.md section 7).
             prefill_chunk_size_ = context.getResolvedPrefillSize();
@@ -1048,6 +1133,15 @@ namespace Mila::Dnn
         // threaded to child components via BuildContext::withPrefillSize().
         std::int64_t prefill_chunk_size_{ 0 };
 
+        // The positions every cache holds, from the BuildContext in onBuilding.
+        dim_t context_length_{ 0 };
+
+        // The sliding layers' rings as they stood at saved_position_ (onSavePosition), one copy a sliding layer, in
+        // host memory: pinned on CUDA, the host's own on the Mac. Declared before exec_context_, which synchronizes
+        // as it goes, so no copy is in flight when these are freed.
+        std::vector<std::unique_ptr<ITensor>> saved_rings_;
+        dim_t saved_position_{ kNoSavedPosition };
+
         // Query positions an unfused prefill scores at a time, from the BuildContext in onBuilding; zero when it gave
         // none or no layer wants one, and every layer with a fused prefill then runs it.
         dim_t prefill_score_block_{ 0 };
@@ -1108,6 +1202,48 @@ namespace Mila::Dnn
         std::string blockName( dim_t index ) const
         {
             return this->getName() + ".tf_layer_" + std::to_string( index );
+        }
+
+        static constexpr dim_t kNoSavedPosition = -1;
+
+        bool everyLayerAccepts( dim_t position, dim_t cached_length )
+        {
+            bool all_accepted = true;
+
+            for ( auto* block : blocks_ )
+                all_accepted = block->rewindKvCache( position, cached_length ) && all_accepted;
+
+            return all_accepted;
+        }
+
+        /// A write at `position` changes the saved prefix when it lands inside it; the copy then describes nothing.
+        /// Every write that can do so starts a prefill: decode writes past the prompt a prefill wrote, never inside it.
+        void discardSavedPositionAt( dim_t position ) noexcept
+        {
+            if ( position < saved_position_ )
+                saved_position_ = kNoSavedPosition;
+        }
+
+        /// Put the rings saved at saved_position_ back, ordered on the network's stream before what follows.
+        void restoreSavedRings()
+        {
+            std::size_t ring = 0;
+
+            for ( dim_t i = 0; i < config_.getNumLayers(); ++i )
+            {
+                if ( config_.isGlobalLayer( i ) )
+                    continue;
+
+                auto block = this->template getComponentAs<LocalBlockType>( blockName( i ) );
+
+                block->copyStateIn( saved_position_, savedRing( ring, block->stateBytes( saved_position_ ) ) );
+                ++ring;
+            }
+        }
+
+        std::span<std::byte> savedRing( std::size_t ring, std::size_t bytes )
+        {
+            return std::span<std::byte>( static_cast<std::byte*>( saved_rings_.at( ring )->rawData() ), bytes );
         }
 
         dim_t resolveLogLikelihoodWindow( dim_t prefill_chunk ) const
@@ -1286,9 +1422,6 @@ namespace Mila::Dnn
          */
         std::int64_t prefillScoreWidth( std::int64_t T_ctx, std::int64_t prefill_chunk, dim_t score_block ) const
         {
-            constexpr bool kLocalLayersRing =
-                std::is_same_v<TKvCachePolicy, SlidingWindowKvCache> || std::is_same_v<TKvCachePolicy, SlidingWindowKvFp8>;
-
             const bool needs_whole_context = !usesFlashPrefillOnGlobalLayers( score_block )
                 || ( !kLocalLayersRing && !usesFlashPrefillOnLocalLayers( score_block ) );
 

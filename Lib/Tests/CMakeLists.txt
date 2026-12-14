@@ -322,6 +322,7 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Attention/GQA/CudaGqaOp.Cuda.cpp"
         "Dnn/Components/Attention/GQA/CudaGqaOp.Fp8Cache.Cuda.cpp"
         "Dnn/Components/Attention/GQA/CudaGqaOp.KeyBounds.Cuda.cpp"
+        "Dnn/Components/Attention/GQA/CudaGqaOp.SavedState.Cuda.cpp"
         "Dnn/Models/LlaMa/Llama.InstructionRetention.Cuda.cpp"
         "Dnn/Components/Attention/MHA/MultiHeadAttention.Cuda.cpp"
         "Dnn/Components/Connections/Residual.Cuda.cpp"
@@ -413,6 +414,7 @@ if(MILA_ENABLE_CUDA)
         # With KV prefix reuse off, a seeded reply does not depend on the prompt run before it -- PromptCaching.md
         # section 5. Needs exported weights.
         "Dnn/Models/PrefixReuse.Cuda.cpp"
+        "Dnn/Models/SavedState.Cuda.cpp"
         # Qwen against a TRUNCATED real artifact -- the full 27B is 50 GiB at BF16 and fits
         # no card here, so 4 layers (both block kinds) is what can be exercised. Skips
         # without the fixture; see the file header for how to produce it.
