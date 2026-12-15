@@ -230,14 +230,8 @@ namespace Mila::Assistant
             return files;
         }
 
-        /// A call that changes a project, so begins or goes on with its session; reading alone begins none
-        /// (AssistantMasterSession.md 4.3).
-        bool changesProject( std::string_view name )
-        {
-            return name == "write_file" || name == "edit_file" || name == "run_command" || name == "write_app"
-                || name == "make_plan" || name == "update_step";
-        }
-
+        /// The chats of each project the chat talked in: one Mila, one conversation, routed to the project in focus, so a
+        /// chat joins a project from its first message there, reading included (Todd, 2026-12-15: "Chats" is correct now).
         nlohmann::json projectSessions( const nlohmann::json& conversation, const nlohmann::json& messages )
         {
             struct ProjectWork
@@ -253,8 +247,29 @@ namespace Mila::Assistant
 
             std::vector<ProjectWork> sessions;
 
+            const auto joined = [&sessions]( const std::string& project )
+                {
+                    auto found = std::ranges::find( sessions, project, &ProjectWork::project );
+
+                    if ( found == sessions.end() )
+                    {
+                        sessions.push_back( { project } );
+                        found = sessions.end() - 1;
+                    }
+
+                    return found;
+                };
+
             for ( const nlohmann::json& message : messages )
             {
+                // A message the person wrote with a project in focus joins it, before any call does.
+                const nlohmann::json focus = message.is_object() ? message.value( "focus", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+
+                if ( focus.is_string() && !focus.get<std::string>().empty() )
+                {
+                    joined( focus.get<std::string>() );
+                }
+
                 const nlohmann::json calls = message.is_object() ? message.value( "tool_calls", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
 
                 for ( const nlohmann::json& call : calls.is_array() ? calls : nlohmann::json::array() )
@@ -267,17 +282,16 @@ namespace Mila::Assistant
                         && call.value( "decision", nlohmann::json( nullptr ) ) != "deny"
                         && ( name == "run_command" || !call.value( "is_error", false ) );
 
-                    if ( !changesProject( name ) || !project.is_string() || !ran )
+                    if ( !project.is_string() || !ran )
                     {
                         continue;
                     }
 
-                    auto found = std::ranges::find( sessions, project.get<std::string>(), &ProjectWork::project );
+                    const auto found = joined( project.get<std::string>() );
 
-                    if ( found == sessions.end() )
+                    if ( found->started.is_null() )
                     {
-                        sessions.push_back( { project.get<std::string>(), call.value( "time", nlohmann::json( nullptr ) ) } );
-                        found = sessions.end() - 1;
+                        found->started = call.value( "time", nlohmann::json( nullptr ) );
                     }
 
                     found->updated = call.value( "time", nlohmann::json( nullptr ) );

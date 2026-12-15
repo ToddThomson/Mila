@@ -40,8 +40,11 @@ conversations open over one model. This design removes the cause instead of addi
    full (section 5). Its record closes once every worker it used has finished.
 6. **The safer, iterative path for the device:** one cache that the sessions take turns on, saving and restoring
    their state, before any paging -- "Measuring if needed along the way" (section 8).
-7. **The project's list is *Sessions*** ("This now works again. it is not a chat"): a project session is work Mila did
-   there, never a conversation with the person.
+7. **The project's list is *Chats*** (Todd, 2026-12-15: "with all the changes we made that "Chats" is correct now. A
+   user interacts conversationally with a single Mila assistant. The assistant routes the "chat" to the project in
+   focus when there is one"), replacing 2026-12-14's *Sessions* ("it is not a chat"): what a project receives is the
+   person's conversation, routed to it. Later that day: a chat has one context, and is that project's or the
+   Workspace's alone (4.2).
 8. **Master sessions are chats**, listed under *Chats* in the left side ("I feel chats in the workspace are handled
    under the nav bar "Chats"").
 9. **Quitting with a worker running warns the person** and offers *Quit anyway*.
@@ -61,12 +64,12 @@ conversations open over one model. This design removes the cause instead of addi
 | Master chat | The one conversation the person has with Mila. |
 | Master session | One stretch of the master chat, from its start to its end (section 5); a *chat* on screen. |
 | Focus | What the master is looking at: the Workspace or exactly one project. |
-| Project session | The work done in one project for one chat, by the master itself or by its workers, kept in the project's *Sessions*. |
+| Project session | One chat's part in one project: what was said and done there, by the master itself or by its workers, listed in the project's *Chats*. |
 | Worker | An agent the master uses for a piece of project work, with a brief and a task of its own; it never talks to the person. |
 | Saved state | A model's state for one session, copied out of the device's cache so another session can use it. |
 | Digest | What finished that the master has not yet told the person: workers that finished after their chat ended. |
 
-On screen the person reads *Mila*, *Chats*, *Sessions* and the project's name. *Master*, *saved state* and *focus* are
+On screen the person reads *Mila*, *Chats* and the project's name. *Master*, *saved state* and *focus* are
 this document's words, not the window's (CLAUDE.md, *Mila Assistant's UI and UX*).
 
 ## 4. The shape
@@ -95,9 +98,9 @@ Device: one model, one cache. The master preempts; a parked session's state is s
   Autonomy is over what Mila decides to do; the person's rules and grants still decide what reaches outside the workspace (`ToolGate`,
   `AssistantProjects.md` 4.6), and every change it makes in a project's root is in that project's history
   (`AssistantProjects.md` 3: every change is recorded, whoever made it), with the chat as its source.
-- Moving between projects never changes the conversation, so it never reads anything again. The model's context holds
-  the master session; the master is told the focus as `where_and_when` is placed today, after the message, so the
-  prompt before it never changes.
+- Moving between projects never changes the model's conversation, so it never reads anything again. The model's
+  context holds the master session; the master is told the focus as `where_and_when` is placed today, after the
+  message, so the prompt before it never changes. The chat, the record the person sees, is another matter (4.2).
 - The master has heard about every project the person talked about in the chat, which is right: it is the person's
   conversation. Projects are kept apart in the workers, each of which sees only its own project and its brief, and in
   the records, each project session holding only its own project's work.
@@ -108,21 +111,26 @@ Device: one model, one cache. The master preempts; a parked session's state is s
   by naming a project in the input.
 - **A project named in the input is recognised by the input, not by the model:** it becomes a chip the person sees,
   and the message carries it. "The master never guesses the project" is then true by construction.
-- A focus change is never a conversation switch (Todd, 2026-12-13: opening a project "is not a conversation switch"),
-  and does not end a master session.
+- **A chat has one context, a project or the Workspace** (Todd, 2026-12-15: "The chat's context is either a project
+  or the workspace"), and is listed and opened only there. A message written in another context ends the chat and
+  begins a new one there, the model's conversation going on so nothing is read again, the new chat named by the
+  question after its reply so the tools offered never change. A project Mila makes from a Workspace chat takes that
+  chat with it, whole. This replaces 2026-12-13's "a focus change is never a conversation switch" for the record; for
+  the model it still holds.
+- In the Workspace the input names no focus: it is open to anything (Todd, 2026-12-15).
 
 ### 4.3 Project sessions and workers
 
 **A project session** is the work done in one project for one chat (decision 11):
 
-- **It begins** with the first work in that project in the chat -- a change the master makes itself, or a worker it
-  starts there. Reading alone begins none: a chat that only looked at a project leaves nothing in its *Sessions*.
+- **It begins** with the chat's first message with the project in focus, or the first call that runs there, reading
+  included (decision 7, 2026-12-15, replacing "reading alone begins none").
 - **It holds** everything done there for the chat: the master's own changes and each worker's, with the worker's
   brief, each version in history saying who made it -- the master or which worker (`AssistantProjects.md` 3).
 - **It ends** when its chat has ended and every worker in it has finished (section 5).
 - **Its end updates the project** as `AssistantProjects.md` 7.2 designs for a chat's: the app writes what its records
   prove, Mila writes the summary, and the project's summary is rewritten from the session summaries.
-- **The project's *Sessions*** list them: the chat each came from, who worked in it, its summary and its versions, so
+- **The project's *Chats*** list them, the current chat marked: the chat each came from, who worked in it, its summary and its versions, so
   everything one session did can be restored in one step.
 
 **A worker** is an agent the master uses for a piece of project work, when it decides to (decision 3):
@@ -159,7 +167,8 @@ Decided (Todd, 2026-12-14: "Session end is by user; app termination; your list")
   here.
 - **A full context**: at the configuration's reliable depth (`../ContextProfile.md`) a new master session begins
   carrying the old one's summary (`../Agents/Compaction.md`). The person sees the chat go on.
-- **Not a focus change.** One master session spans every project the person moves through.
+- **A message written in another context** (4.2): the chat ends and a new one begins there, the model's conversation
+  going on.
 
 **A master session's record closes** once every worker it used has finished, which also ends its project sessions. A
 worker that finishes after its chat ended reports into the digest, which the current chat reads; one that finishes
@@ -186,7 +195,7 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
 
 - **The resting state** is the place the person is looking at and the input beneath it. The left side holds the
   explorers and *Chats*; the right holds properties, folded unless the place has some.
-- **A project's page** opens on its summary, with its *Sessions*, its App (when it has a data connection), Files and
+- **A project's page** opens on its summary, with its *Chats*, its App (when it has a data connection), Files and
   History beside it. The Workspace shows its overview.
 - **Explorers are never the main area.** In the Workspace Explorer a click shows a project's summary and a double
   click its explorer as well (`AssistantWorkspaceNodes.md` 5.1, unchanged).
@@ -384,7 +393,7 @@ become.
 | A chat's name on its first message | `Mila::Agents` (`../Agents/QuestionAside.md`) |
 | The master, focus, chats and their end | Mila Assistant (`Apps/Assistant/Session`) |
 | Workers started by the master's tool | Mila Assistant, on the tasks and several sessions of `Mila::Agents` |
-| Project sessions, *Sessions* and their end's update | Mila Assistant, on `AssistantProjects.md` 3 and 7.2 |
+| Project sessions, a project's *Chats* and their end's update | Mila Assistant, on `AssistantProjects.md` 3 and 7.2 |
 | The digest | Mila Assistant |
 | The window, the warning on quit | Mila Assistant (`Apps/Assistant/Ui`, `Window`) |
 
@@ -405,7 +414,7 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
    2026-12-14); Llama is not tested at the agents' level, the store having no Llama an agent opens.
 2. **The master chat and project sessions:** chats and their end, named on the first message, focus and the input's
    chip, the master working with full autonomy, its work in a project kept as that project's session and ending with
-   its update, *Sessions*, the window of section 7, and *Chats*; today's chats are not kept (decision 12).
+   its update, a project's *Chats*, the window of section 7, and *Chats*; today's chats are not kept (decision 12).
    **Status (2026-12-14):** step 1's session side built, on Windows: chats in a new `Chats` folder, in no project,
    `Conversations` left unread; an earlier chat opens to be read; *New chat* and a quiet gap of four hours (a starting
    value) end the chat; `turn.send` carries `focus`, which gives the master the project's folder and tools, the
@@ -438,6 +447,14 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
    chat that read from outside applies at once, marked, rather than waiting for the person; the trigger is still the
    context's limit, the configuration's reliable depth waiting on profiles (`../Agents/Compaction.md` decision 3); and
    who worked in a session is Mila alone until workers (phase 3).
+   **Todd's look (2026-12-15), on Windows:** a project Mila makes on the person's yes comes into focus in the window
+   too, as one the person makes does; no project "opens", on screen or in Mila's words, it comes into focus; a
+   project's list is *Chats* (decision 7), a chat joining from its first message there or its first call that runs
+   there, reading included; the Navigator has no Chat, the conversation rising over the place in focus, and a click
+   into the input raises it. Later the same day, a chat has one context (4.2): listed and opened only there, a past
+   project chat read over its project, a message in another context beginning a new chat, a project made from a
+   Workspace chat taking it whole, and the input naming no focus in the Workspace. Not covered by a session test: the
+   new chat on a move (`SessionProcess::beginChatIn`), checked in the window.
 3. **Workers:** started when the master decides, waited on or in the background, kept and parked while their chat is
    open, their work in the project session, calls needing the person asked through the master, the digest, and the
    warning on quit.
@@ -454,7 +471,7 @@ Answered 2026-12-14:
 - Where a finished agent's event goes, and when a project session's record closes: 4.3 and section 5.
 - Tying a saved state to the weights and prompt: not needed; states live for the process (8.2).
 - Slots or paging first: neither; one cache taken in turns (section 8).
-- A: *Sessions*. B: warned, *Quit anyway*. C and D: master sessions are chats, under *Chats*. E: the supervisor comes
+- A: *Sessions*, then *Chats* (decision 7, 2026-12-15). B: warned, *Quit anyway*. C and D: master sessions are chats, under *Chats*. E: the supervisor comes
   later, a meta master. F: the master is Mila Assistant, with full autonomy, a project app's tools included; it decides
   whether to use a worker, and the project session is updated either way. G: today's chats are not kept.
 
@@ -469,7 +486,7 @@ between working itself and using a worker, the quiet gap's length, and the windo
   click and a double click in the Workspace Explorer, Mila naming a chat on its first message, the date, time and place
   placed after every message, the system notification when work finishes away.
 - `AssistantProjects.md` 7 -- a chat's lifetime in a project becomes a project session's; 7.2's update at its end and
-  7.3's classes carry over to project sessions; 8's timeline of chats is the project's *Sessions*.
+  7.3's classes carry over to project sessions; 8's timeline of chats is the project's *Chats*.
 - `AssistantInterface.md` -- its chats that need no project become the master chat's chats.
 - `../Agents/AgentTasks.md` -- a worker is a task.
 - `../Agents/Compaction.md` -- a full master session rolls over with its summary.

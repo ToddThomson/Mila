@@ -134,14 +134,11 @@ export function createPlacesView( scroller, root, actions )
     {
         const project = target.dataset.project;
 
-        if ( action === 'open-project' )
-            actions.openProject( project );
+        if ( action === 'focus-project' )
+            actions.focusProject( project );
 
         if ( action === 'preview-project' )
             actions.previewProject( project );
-
-        if ( action === 'open-project-panel' )
-            actions.openProjectPanel( project );
 
         if ( action === 'app-show' )
             actions.dispatch( { type: 'app.show' } );
@@ -331,7 +328,7 @@ export function createPlacesView( scroller, root, actions )
             return;
 
         event.preventDefault();
-        actions.openProjectPanel( row.dataset.project );
+        actions.focusProjectWithExplorer( row.dataset.project );
     } );
 
     root.addEventListener( 'change', onChange );
@@ -362,12 +359,12 @@ export function createPlacesView( scroller, root, actions )
         return notice;
     }
 
-    /** A note waiting for the person (5.6): it opens the project, where the note is shown in full to accept or decline. */
+    /** A note waiting for the person (5.6): it brings the project into focus, where the note is shown in full to accept or decline. */
     function noteNotice( row )
     {
         const notice = element( 'div', 'notice-card waiting' );
         const actionsRow = element( 'div', 'notice-actions' );
-        const open = button( 'button', 'Review the note', 'open-project' );
+        const open = button( 'button', 'Review the note', 'focus-project' );
 
         open.dataset.project = row.project.id;
         actionsRow.append( open );
@@ -401,13 +398,13 @@ export function createPlacesView( scroller, root, actions )
     {
         const notice = element( 'div', 'notice-card suggestion-card' );
         const actionsRow = element( 'div', 'notice-actions' );
-        const open = button( 'button', 'Open', 'open-project' );
+        // Its name brings it into focus; nothing opens a project (Todd, 2026-12-15).
+        const title = button( 'link notice-title', row.project.name, 'focus-project' );
         const undo = button( 'button quiet', 'Undo', 'undo-project' );
         const root = row.project.root ?? null;
 
-        open.dataset.project = row.project.id;
+        title.dataset.project = row.project.id;
         undo.dataset.project = row.project.id;
-        actionsRow.append( open );
 
         // The folder Mila made is changed while it is empty, as the project's page offers (AssistantProjects.md 2.1).
         if ( root !== null && root.made === true )
@@ -419,7 +416,7 @@ export function createPlacesView( scroller, root, actions )
         }
 
         actionsRow.append( undo );
-        notice.append( element( 'div', 'notice-kind', 'Made from Mila\'s suggestion' ), element( 'div', 'notice-title', row.project.name ) );
+        notice.append( element( 'div', 'notice-kind', 'Made from Mila\'s suggestion' ), title );
 
         const gathered = gatheredLine( row.offer );
 
@@ -693,7 +690,7 @@ export function createPlacesView( scroller, root, actions )
 
         if ( event.to !== null )
         {
-            const open = button( 'link', activityText( event ), 'open-project' );
+            const open = button( 'link', activityText( event ), 'focus-project' );
             open.dataset.project = event.project;
 
             return open;
@@ -744,11 +741,12 @@ export function createPlacesView( scroller, root, actions )
         // A project's folder is what the project is, so it is changed on the project's page, never removed here.
         for ( const folder of reach.projectFolders )
         {
-            const open = button( 'button quiet', 'Open project', 'open-project' );
+            // The project's name brings it into focus, where its folder is changed.
+            const focus = button( 'button quiet', folder.project.name, 'focus-project' );
             const access = folder.changes ? 'Read and write' : 'Read';
 
-            open.dataset.project = folder.project.id;
-            folderRows.append( reachRow( folder.path, access + ' · every chat in ' + folder.project.name, open ) );
+            focus.dataset.project = folder.project.id;
+            folderRows.append( reachRow( folder.path, access, focus ) );
         }
 
         for ( const folder of reach.folders )

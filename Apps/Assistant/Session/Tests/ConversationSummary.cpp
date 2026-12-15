@@ -206,9 +206,9 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( summarizeConversation( conversation )[ "wrote" ].empty() );
     }
 
-    // A chat's work in a project is that project's session for it; reading alone begins none (AssistantMasterSession.md
-    // 4.3). Each session is read from its calls, only its summary being Mila's from the chat's end.
-    TEST( ConversationSummaryTest, EachProjectAChatChangedIsASessionOfItAndReadingIsNone )
+    // A chat joins every project it talked in, from its first message there, reading included (Todd, 2026-12-15). Each
+    // project's part is read from its calls, only its summary being Mila's from the chat's end.
+    TEST( ConversationSummaryTest, EachProjectAChatTalkedInHasItAndOnlyACallThatRanCounts )
     {
         const auto in = []( nlohmann::json made, const char* project, const char* time )
             {
@@ -238,18 +238,36 @@ namespace Mila::Tests::Apps::Assistant
 
         const nlohmann::json sessions = summarizeConversation( conversation )[ "sessions" ];
 
-        ASSERT_EQ( sessions.size(), 2u ) << sessions.dump();
-        EXPECT_EQ( sessions[ 0 ][ "project" ], "p-frogs" );
-        EXPECT_EQ( sessions[ 0 ][ "started" ], "2026-12-15T10:01:00.000Z" );
-        EXPECT_EQ( sessions[ 0 ][ "updated" ], "2026-12-15T10:03:00.000Z" ) << "a failed edit changed nothing";
-        EXPECT_EQ( sessions[ 0 ][ "commands" ], 1 ) << "a command that failed still ran";
-        ASSERT_EQ( sessions[ 0 ][ "wrote" ].size(), 1u );
-        EXPECT_EQ( sessions[ 0 ][ "wrote" ][ 0 ][ "path" ], "a.txt" );
-        EXPECT_EQ( sessions[ 0 ][ "summary" ], "Wrote the frog notes." );
-        EXPECT_TRUE( sessions[ 0 ][ "summary_exposed" ].get<bool>() );
+        ASSERT_EQ( sessions.size(), 3u ) << sessions.dump();
+        EXPECT_EQ( sessions[ 0 ][ "project" ], "p-read" ) << "reading in a project is talking there";
+        EXPECT_TRUE( sessions[ 0 ][ "wrote" ].empty() );
 
-        EXPECT_EQ( sessions[ 1 ][ "project" ], "p-trip" );
-        EXPECT_TRUE( sessions[ 1 ][ "summary" ].is_null() );
-        EXPECT_FALSE( sessions[ 1 ][ "app" ].get<bool>() );
+        EXPECT_EQ( sessions[ 1 ][ "project" ], "p-frogs" );
+        EXPECT_EQ( sessions[ 1 ][ "started" ], "2026-12-15T10:01:00.000Z" );
+        EXPECT_EQ( sessions[ 1 ][ "updated" ], "2026-12-15T10:03:00.000Z" ) << "a failed edit changed nothing";
+        EXPECT_EQ( sessions[ 1 ][ "commands" ], 1 ) << "a command that failed still ran";
+        ASSERT_EQ( sessions[ 1 ][ "wrote" ].size(), 1u );
+        EXPECT_EQ( sessions[ 1 ][ "wrote" ][ 0 ][ "path" ], "a.txt" );
+        EXPECT_EQ( sessions[ 1 ][ "summary" ], "Wrote the frog notes." );
+        EXPECT_TRUE( sessions[ 1 ][ "summary_exposed" ].get<bool>() );
+
+        EXPECT_EQ( sessions[ 2 ][ "project" ], "p-trip" );
+        EXPECT_TRUE( sessions[ 2 ][ "summary" ].is_null() );
+        EXPECT_FALSE( sessions[ 2 ][ "app" ].get<bool>() );
+    }
+
+    // The person's message with a project in focus joins the chat to it before any call there.
+    TEST( ConversationSummaryTest, AMessageWrittenWithAProjectInFocusJoinsIt )
+    {
+        const nlohmann::json asked = { { "role", "user" }, { "content", "What do whales eat?" }, { "tool_calls", nullptr },
+            { "focus", "p-whales" } };
+        const nlohmann::json loose = { { "role", "user" }, { "content", "Hello" }, { "tool_calls", nullptr }, { "focus", nullptr } };
+        const nlohmann::json conversation = { { "messages", nlohmann::json::array( { loose, asked, reply( nlohmann::json::array(), "stop" ) } ) } };
+
+        const nlohmann::json sessions = summarizeConversation( conversation )[ "sessions" ];
+
+        ASSERT_EQ( sessions.size(), 1u ) << sessions.dump();
+        EXPECT_EQ( sessions[ 0 ][ "project" ], "p-whales" );
+        EXPECT_TRUE( sessions[ 0 ][ "wrote" ].empty() );
     }
 }

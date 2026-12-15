@@ -64,8 +64,8 @@ export function createTranscriptView( scroller, container, actions )
         if ( action === 'choose-folder' )
             actions.chooseFolder( target.dataset.turn, target.dataset.call );
 
-        if ( action === 'offer-open-project' )
-            actions.openProject( target.dataset.project );
+        if ( action === 'offer-focus-project' )
+            actions.focusProject( target.dataset.project );
 
         if ( action === 'load-model' )
         {
@@ -1083,9 +1083,10 @@ function updateOffer( built, block )
     {
         if ( offer.moved !== true )
         {
-            const open = button( 'link', 'Open ' + offer.name, 'offer-open-project' );
-            open.dataset.project = offer.project;
-            built.offer.append( open );
+            // Its name brings it into focus; nothing opens a project (Todd, 2026-12-15).
+            const focus = button( 'link', offer.name, 'offer-focus-project' );
+            focus.dataset.project = offer.project;
+            built.offer.append( focus );
         }
     }
     else

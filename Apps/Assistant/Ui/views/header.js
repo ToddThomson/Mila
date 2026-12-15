@@ -69,7 +69,7 @@ export function createHeaderView( root, actions )
             actions.closeFile();
 
         if ( action === 'open-place' && target.dataset.project )
-            actions.openProject( target.dataset.project );
+            actions.focusProject( target.dataset.project );
         else if ( action === 'open-place' && target.dataset.preview )
             actions.previewProject( target.dataset.preview );
         else if ( action === 'open-place' )

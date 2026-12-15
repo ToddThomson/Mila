@@ -16,7 +16,7 @@ export function createInitialState()
         // An earlier chat, shown to be read (AssistantMasterSession.md 7): `{activeId, held, project, folder, ended}`, `held`
         // the current chat's transcript, which a reply's messages go on writing; null otherwise.
         viewing: null,
-        // The workspace's projects and events (AssistantInterface.md phase 4), and the project open in the pane.
+        // The workspace's projects and events (AssistantInterface.md phase 4), and the project in focus.
         projects: [],
         events: [],
         eventsBefore: null,
@@ -131,7 +131,7 @@ function reduceMessage( state, message )
         case 'activity.list':
             return reduceActivityList( state, message );
 
-        // A project the person just made opens.
+        // A project just made, by the person or by Mila on their yes, comes into focus.
         case 'project.made':
             return { ...state, place: 'project', projectId: message.id };
 
@@ -144,9 +144,15 @@ function reduceMessage( state, message )
             return { ...state, viewing: null };
 
         // The page's alone: back to the active chat from one viewed, as the reply left it (4.7).
+        // Back to the current chat, in its context (Todd, 2026-12-15).
         case 'conversation.return':
-            return state.viewing === null ? { ...state, place: 'chat' } : planInTranscript( { ...state, place: 'chat',
+        {
+            const activeId = state.viewing === null ? state.conversationId : state.viewing.activeId;
+            const where = chatPlace( state, state.conversations.find( ( item ) => item.id === activeId ) );
+
+            return state.viewing === null ? { ...state, ...where } : planInTranscript( { ...state, ...where,
                 opening: null, conversationId: state.viewing.activeId, transcript: state.viewing.held, viewing: null } );
+        }
 
         case 'creation.loaded':
             return state.creation === null ? state : { ...state, creation: { ...state.creation, loaded: message, problem: null } };
@@ -241,10 +247,15 @@ function reduceMessage( state, message )
             return typeof message.project !== 'string' ? state
                 : { ...state, appViews: { ...state.appViews, [ message.project ]: { text: String( message.text ?? '' ), structured: message.structured ?? null } } };
 
-        // Written anywhere, it is the one conversation's, and rises over the place (AssistantMasterSession.md 7).
+        // Written anywhere, it rises over the place (AssistantMasterSession.md 7). A chat has one context, so written in
+        // another than the current chat's, a new chat begins there and shows alone (Todd, 2026-12-15).
         case 'turn.send':
-            return { ...reduceTurnSend( state, message ), askingForProject: false, barOwned: state.place !== 'chat' || state.barOwned,
+        {
+            const begun = writtenElsewhere( state, message ) ? { ...state, conversationId: null, transcript: [] } : state;
+
+            return { ...reduceTurnSend( begun, message ), askingForProject: false, barOwned: state.place !== 'chat' || state.barOwned,
                 raised: true };
+        }
 
         // The page's alone: the conversation folds back to the place, or rises over it again.
         case 'conversation.fold':
@@ -262,10 +273,17 @@ function reduceMessage( state, message )
             return { ...state, conversationId: null, transcript: [], attachments: [], barOwned: true, raised: false,
                 askingForProject: false, viewing: state.viewing === null ? null : { ...state.viewing, project: null, folder: null, ended: false } };
 
+        // A chat opens in its context: a project's over that project, which stays in focus; the Workspace's with the pane
+        // to itself (Todd, 2026-12-15).
         case 'conversation.open':
         case 'conversation.view':
-            return { ...state, place: 'chat', barOwned: false, askingForProject: false, creation: null,
+        {
+            const home = chatContext( state, state.conversations.find( ( item ) => item.id === message.id ) );
+            const where = home === null ? { place: 'chat', barOwned: false } : { place: 'project', projectId: home, barOwned: true, raised: true };
+
+            return { ...state, ...where, askingForProject: false, creation: null,
                 opening: typeof message.id === 'string' && message.id !== state.conversationId ? message.id : null };
+        }
 
         // The page's alone, never sent: the sidebar's *New project* asked Mila for one, in the new chat it began.
         case 'project.ask':
@@ -457,13 +475,55 @@ function reduceConversationViewed( state, message )
     const activeId = state.viewing === null ? activeChatId( state ) : state.viewing.activeId;
     const held = state.viewing === null ? state.transcript : state.viewing.held;
 
+    // The current chat, asked for by the page that had not loaded it (after a reload), is loaded where it is kept.
+    if ( message.id === activeId && state.viewing === null )
+    {
+        const loaded = state.transcript.length === 0 ? planInTranscript( reduceConversationLoaded( { ...state, opening: null }, message ) ) : state;
+
+        return { ...loaded, ...chatPlace( state, message ), opening: null };
+    }
+
     if ( message.id === activeId )
-        return state.viewing === null ? { ...state, place: 'chat' } : reduce( state, { type: 'conversation.return' } );
+        return reduce( state, { type: 'conversation.return' } );
 
     const shown = reduceConversationLoaded( state, message );
     const viewing = { activeId, held, project: message.project ?? null, folder: message.folder ?? null, ended: message.ended === true };
+    const home = chatContext( state, message );
+
+    // A project's chat is read over the project, which stays in focus (Todd, 2026-12-15).
+    if ( home !== null )
+        return { ...shown, place: 'project', projectId: home, raised: true, barOwned: true, viewing };
 
     return { ...shown, place: 'chat', viewing };
+}
+
+/** Where a chat shows: over its project, which is in focus, or with the pane to itself for a Workspace chat. */
+function chatPlace( state, item )
+{
+    const home = chatContext( state, item );
+
+    return home === null ? { place: 'chat' } : { place: 'project', projectId: home, raised: true, barOwned: true };
+}
+
+/** The project a chat is kept in, while it is stored, or null for the Workspace (Todd, 2026-12-15). */
+export function chatContext( state, item )
+{
+    const project = item?.project ?? null;
+
+    return typeof project === 'string' && state.projects.some( ( stored ) => stored.id === project ) ? project : null;
+}
+
+/** Whether @p message is written in another context than the current chat's, which has something in it. */
+function writtenElsewhere( state, message )
+{
+    const current = currentChat( state );
+
+    if ( current === null || state.transcript.length === 0 || state.viewing !== null )
+        return false;
+
+    const focus = typeof message.focus === 'string' && state.projects.some( ( project ) => project.id === message.focus ) ? message.focus : null;
+
+    return chatContext( state, current ) !== focus;
 }
 
 /** The chat Mila works in, the one the session holds (4.7), or null. */
@@ -701,7 +761,7 @@ function reducePlaceOpen( state, message )
     if ( message.place === 'chat' )
         return { ...state, place: 'chat' };
 
-    // A project opens, or is previewed, by its id, and only while it is stored.
+    // A project comes into focus, or is previewed, by its id, and only while it is stored.
     const named = message.place === 'project' || message.place === 'preview';
 
     if ( named && !state.projects.some( ( project ) => project.id === message.project ) )
@@ -710,7 +770,7 @@ function reducePlaceOpen( state, message )
     const projectId = message.place === 'project' ? message.project : state.projectId;
     const previewId = message.place === 'preview' ? message.project : state.previewId ?? null;
 
-    // A project opened anew opens on its app, if it has one (AssistantProjectApps.md 4.1).
+    // A project newly in focus shows its app, if it has one (AssistantProjectApps.md 4.1).
     const appShown = message.place === 'project' && projectId !== state.projectId ? true : state.appShown;
 
     return { ...state, place: message.place, projectId, previewId, appShown };
@@ -1920,7 +1980,7 @@ export function projectName( state, projectId )
     return project === undefined ? null : project.name;
 }
 
-/** The project open in the pane, or null. */
+/** The project in focus, or null. */
 export function currentProject( state )
 {
     return state.projects.find( ( project ) => project.id === state.projectId ) ?? null;
@@ -1996,9 +2056,9 @@ export function openChatProject( state )
 }
 
 /**
- * A project's sessions, newest first: each chat's work in the project, as that chat's row with the session's own times,
+ * A project's chats, newest first: each chat that talked in the project, as that chat's row with the session's own times,
  * files, plan and summary (AssistantMasterSession.md 4.3), and the chat's id, so a row opens the chat it came from. A chat
- * that only looked at the project left none. A chat stored in the project, before chats belonged to none, is one whole.
+ * joins from its first message there. A chat stored in the project, before chats belonged to none, is one whole.
  */
 export function projectChats( state, projectId )
 {
@@ -2419,7 +2479,7 @@ export function chatEnded( state )
     return shown !== null && shown.ended === true;
 }
 
-/** The project open in the pane whose app the session has not been asked for, or null. */
+/** The project in focus whose app the session has not been asked for, or null. */
 export function projectAppToAsk( state )
 {
     if ( state.place !== 'project' || state.projectId === null || state.apps[ state.projectId ] !== undefined )
@@ -2428,7 +2488,7 @@ export function projectAppToAsk( state )
     return state.projectId;
 }
 
-/** The open project's app, `{name, html, kit}`, or null when it has none or none is known yet. */
+/** The focused project's app, `{name, html, kit}`, or null when it has none or none is known yet. */
 export function projectApp( state )
 {
     if ( state.place !== 'project' || state.projectId === null )

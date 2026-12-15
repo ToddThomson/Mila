@@ -611,10 +611,11 @@ its first use.
 `in progress` · `apps`
 
 Admitted by Todd on 2026-12-14: Mila Assistant becomes one master chat, the person's single point of communication,
-with full autonomy. What it is looking at -- the Workspace or one project -- is told to it, never a switch; a project
-named in the input is a chip the input recognises. Its stretches are the person's chats, under *Chats*, each named by
-Mila on the first message and ended by the person, the app's end, a quiet gap or a full context. Its work in a project
-is that project's session for the chat, listed in the project's *Sessions* and updating the project when it ends.
+with full autonomy. What it is looking at -- the Workspace or one project -- is told to it, its conversation never
+switching; a project named in the input is a chip the input recognises. Its stretches are the person's chats, each with
+one context, a project or the Workspace, and listed under that context's *Chats*, each named by Mila on the first
+message and ended by the person, the app's end, a quiet gap, a full context or a message written in another context.
+A project's chats update the project when they end.
 Today's chats are not kept. Replaces the held chat, `chat_on_hold` and a chat's home of `AssistantWorkspaceNodes.md`
 5.3. On Windows, macOS and Linux.
 

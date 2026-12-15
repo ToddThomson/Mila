@@ -69,7 +69,11 @@ test( 'writing in an earlier chat goes on in the current chat, from Greetings to
         const back = reduce( reduce( waitingOnACard(), viewed ), { type: 'conversation.return' } );
 
         assert.equal( back.conversationId, 'c-frogs' );
-        assert.equal( barMode( back ), 'reply' );
+        assert.notEqual( barMode( back ), 'start', 'the message goes on in it' );
+
+        // The frogs chat is kept in Frogs, so it is back over Frogs (Todd, 2026-12-15).
+        assert.equal( back.place, 'project' );
+        assert.equal( back.projectId, 'p-frogs' );
     }
 } );
 
@@ -119,14 +123,14 @@ test( 'with no reply under way, opening a chat still only shows it; the active c
     assert.equal( activeChatId( state ), 'c-greetings' );
 } );
 
-test( 'the Navigator\'s Chat is the current chat, marked only while it is shown', () =>
+// Todd, 2026-12-15: the Navigator has no Chat; the conversation rises over the place in focus.
+test( 'the Navigator never shows a chat, read or current', () =>
 {
     const reading = reduce( waitingOnACard(), viewedGreetings );
-    const chat = ( state ) => navigatorItems( state, [ 'p-frogs' ] ).find( ( item ) => item.kind === 'chat' );
+    const chats = ( state ) => navigatorItems( state ).filter( ( item ) => item.kind === 'chat' );
 
-    assert.equal( chat( reading ).id, 'c-frogs' );
-    assert.equal( chat( reading ).current, false, 'an earlier chat is being read' );
-    assert.equal( chat( reduce( reading, { type: 'conversation.return' } ) ).current, true );
+    assert.deepEqual( chats( reading ), [] );
+    assert.deepEqual( chats( reduce( reading, { type: 'conversation.return' } ) ), [] );
 } );
 
 test( 'the chat a reply is under way in needs nothing, though another is shown', () =>

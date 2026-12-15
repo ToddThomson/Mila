@@ -180,14 +180,21 @@ function scenario19AsksInWordsAndTheYesHasMilaMakeTheProject()
     assert.equal( project.undo, true );
     assert.equal( recorded.offer.project, project.id );
 
-    // No chat moves: the conversation turns to the project made (AssistantMasterSession.md 4.1).
+    // The Workspace chat it was made from goes with it, whole (Todd, 2026-12-15).
     const asking = answered.find( ( event ) => event.type === 'turn.begin' ).conversation_id;
     const chats = latest( 'conversations.list' ).items;
 
-    assert.equal( chats.find( ( item ) => item.id === asking ).project, null );
+    assert.equal( chats.find( ( item ) => item.id === asking ).project, project.id );
     assert.equal( recorded.offer.moved, false );
     assert.equal( chats.find( ( item ) => item.id === 'conversation-7' ).project ?? null, null );
     assert.equal( latest( 'session.state' ).project, project.id, 'the conversation works in it' );
+
+    // The window brings it into focus too, so the next message goes on there (Todd, 2026-12-15).
+    const focused = answered.find( ( event ) => event.type === 'project.made' );
+
+    assert.equal( focused?.id, project.id, 'the window is told to bring it into focus' );
+    assert.ok( answered.indexOf( answered.find( ( event ) => event.type === 'projects.list' ) ) < answered.indexOf( focused ),
+        'the project is listed before it comes into focus' );
     assert.equal( chats.find( ( item ) => item.id === asking ).offers[ 0 ].state, 'accepted' );
     assert.equal( latest( 'activity.list' ).items.some( ( event ) => event.kind === 'suggestion.made' ), false );
 

@@ -84,7 +84,7 @@ export function createExplorerView( root, storage, actions )
     const more = iconButton( 'quiet-icon view-more', 'more', 'More for the project', 'explorer-menu' );
     const rail = iconButton( 'quiet-icon explorer-rail', 'tree', 'Project Explorer', 'explorer-fold' );
     const tree = element( 'div', 'explorer-tree' );
-    const empty = element( 'p', 'explorer-empty', 'Open a project to see its files.' );
+    const empty = element( 'p', 'explorer-empty', 'Choose a project to see its files.' );
     const note = element( 'p', 'explorer-note' );
 
     // Per root: the folders the person opened, the root itself always.
@@ -399,10 +399,10 @@ export function createExplorerView( root, storage, actions )
         rerender();
     }
 
-    function openProjectPage()
+    function showProjectPage()
     {
         selected = null;
-        actions.openProject( shownRoot.project );
+        actions.focusProject( shownRoot.project );
     }
 
     function toggleIgnored()
@@ -488,7 +488,7 @@ export function createExplorerView( root, storage, actions )
         }
 
         // A click selects a program or a project held here, as a file manager's does; a double click or Enter runs the
-        // program or opens the project. Marked in place, not redrawn, so a double click's second click lands on the row
+        // program or brings the project into focus. Marked in place, not redrawn, so a double click's second click lands on the row
         // its first did.
         if ( action === 'explorer-program' || action === 'explorer-held-project' )
         {
@@ -502,7 +502,7 @@ export function createExplorerView( root, storage, actions )
             return;
         }
 
-        // The project's row: its arrow folds what it holds, the rest of it opens the project's page.
+        // The project's row: its arrow folds what it holds, the rest of it brings the project into focus.
         if ( action === 'explorer-project-toggle' )
         {
             event.stopPropagation();
@@ -513,7 +513,7 @@ export function createExplorerView( root, storage, actions )
 
         if ( action === 'explorer-project' )
         {
-            openProjectPage();
+            showProjectPage();
 
             return;
         }
@@ -551,7 +551,7 @@ export function createExplorerView( root, storage, actions )
 
         if ( action === 'explorer-session-note' )
         {
-            actions.openProject( row.dataset.project );
+            actions.focusProject( row.dataset.project );
 
             return;
         }
@@ -590,7 +590,7 @@ export function createExplorerView( root, storage, actions )
         if ( held !== null )
         {
             event.preventDefault();
-            actions.openProjectPanel( held.dataset.identifier );
+            actions.focusProjectWithExplorer( held.dataset.identifier );
 
             return;
         }
@@ -657,7 +657,7 @@ export function createExplorerView( root, storage, actions )
         else if ( event.key === 'Enter' && kind === 'held-project' )
         {
             event.preventDefault();
-            actions.openProjectPanel( row.dataset.identifier );
+            actions.focusProjectWithExplorer( row.dataset.identifier );
         }
         else if ( event.key === 'Enter' || event.key === ' ' )
         {
@@ -840,7 +840,7 @@ export function createExplorerView( root, storage, actions )
 
     /**
      * The project, the tree's first row, holding its folder and its sessions: its own name, open by default. Its arrow
-     * folds what it holds and the rest of it opens the project's page, which marks it.
+     * folds what it holds and the rest of it brings the project into focus, which marks it.
      */
     function projectRow( shown, state )
     {
@@ -1011,7 +1011,7 @@ export function createExplorerView( root, storage, actions )
         }
     }
 
-    /** The project's sessions, newest first, beside its folder: each opens as its row in the Navigator's lists does. */
+    /** The chats that talked in the project, newest first, beside its folder: each opens as its row in the Navigator's lists does. */
     function chatRows( shown, state, out )
     {
         const chats = projectChats( state, shown.project );
@@ -1030,7 +1030,7 @@ export function createExplorerView( root, storage, actions )
         group.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
         setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
         setIcon( kind, 'chats' );
-        // A project's conversations are its sessions (AssistantProjects.md 7.1).
+        // The chats that talked in the project (Todd, 2026-12-15: "Chats" is correct now).
         // No count (Todd's review, 2026-12-10: "please remove the session count in the Sessions").
         group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Chats' ) );
         out.push( group );
@@ -1182,9 +1182,6 @@ export function createExplorerView( root, storage, actions )
 
             return;
         }
-
-        if ( listing.entries.length === 0 && depth > 0 )
-            out.push( noteRow( 'Empty', depth, path, 'quiet' ) );
 
         for ( const entry of listedEntries( path, listing.entries ) )
         {

@@ -672,6 +672,22 @@ export function createMockSession( options )
         if ( session.conversationId !== null && typeof conversations.get( session.conversationId )?.ended === 'string' )
             newConversation();
 
+        // As the session's: a chat has one context, so a message written in another begins a new chat there, the
+        // conversation going on (Todd, 2026-12-15).
+        const chatContext = typeof request.focus === 'string' && projects.has( request.focus ) ? request.focus : null;
+        const written = session.history.some( ( message ) => message.role === 'user' );
+
+        if ( session.conversationId !== null && written && chatContext !== ( session.context ?? null ) )
+        {
+            const left = conversations.get( session.conversationId );
+
+            if ( left !== undefined )
+                left.ended = new Date( options.now() ).toISOString();
+
+            session.conversationId = null;
+            session.history = [];
+        }
+
         // Where the person is when they write: the Workspace, or one project (AssistantMasterSession.md 4.2).
         useFocus( request.focus ?? null );
 
@@ -680,6 +696,11 @@ export function createMockSession( options )
             const identifier = 'conversation-' + session.nextConversationNumber;
             session.nextConversationNumber = session.nextConversationNumber + 1;
             session.conversationId = identifier;
+            session.context = chatContext;
+        }
+        else if ( !written )
+        {
+            session.context = chatContext;
         }
 
         const turnId = 'turn-' + session.nextTurnNumber;
@@ -1044,7 +1065,8 @@ export function createMockSession( options )
         const stamp = new Date( options.now() );
         const updated = stamp.toISOString();
         const sentAttachments = reply.attachments.length > 0 ? reply.attachments : null;
-        const userMessage = { role: 'user', content: reply.request.text, thought: null, tool_calls: null, attachments: sentAttachments, stats: null };
+        const userMessage = { role: 'user', content: reply.request.text, thought: null, tool_calls: null, attachments: sentAttachments, stats: null,
+            focus: typeof reply.request.focus === 'string' && projects.has( reply.request.focus ) ? reply.request.focus : null };
         const toolCalls = reply.toolCalls.length > 0 ? reply.toolCalls : null;
         const thought = reply.thought.length > 0 ? reply.thought : null;
         const stats = storedStats( end.finish );
@@ -1068,7 +1090,7 @@ export function createMockSession( options )
                 named: opener,
                 model: session.model.name,
                 folder: session.folderFromProject ? null : session.folder,
-                project: null,
+                project: session.context ?? null,
                 folderFromProject: false,
                 created: updated,
                 updated,
@@ -1085,6 +1107,7 @@ export function createMockSession( options )
         {
             existing.updated = updated;
             existing.messages = session.history.slice();
+            existing.project = session.context ?? null;
         }
 
         // As the session's: the setup's chat ends after the reply that ended the setup, kept under its own name.
@@ -1127,6 +1150,14 @@ export function createMockSession( options )
         {
             session.folderFromProject = false;
             useFocus( identifier );
+
+            // A Workspace chat the project was made from goes with it, whole.
+            if ( ( session.context ?? null ) === null )
+                session.context = identifier;
+
+            // The window brings it into focus as well, as for a project the person makes.
+            emitProjects();
+            emit( { type: 'project.made', id: identifier } );
         }
 
         return identifier;
@@ -1289,6 +1320,7 @@ export function createMockSession( options )
 
         session.conversationId = null;
         session.project = null;
+        session.context = null;
         session.folder = null;
         session.folderAccess = 'read';
         session.folderFromProject = false;

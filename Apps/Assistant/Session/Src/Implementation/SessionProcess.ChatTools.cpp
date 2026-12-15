@@ -518,7 +518,7 @@ namespace Mila::Assistant
             // (AssistantMasterSession.md 4.1). What a call needs and the focus lacks, the call says (focusRefusal).
 
             // Offered while the chat has no name, which a chat not yet begun has not either (4.7).
-            if ( described.name == kNameChatName && ( conversation_named_ || conversation_id_.empty() ) )
+            if ( described.name == kNameChatName && ( conversation_named_ || conversation_id_.empty() || named_after_reply_ ) )
             {
                 continue;
             }
@@ -569,7 +569,7 @@ namespace Mila::Assistant
 
         if ( conversation_project_.empty() )
         {
-            return std::format( "The user is in the Workspace, with no project open, so {} has no project to work in. It works "
+            return std::format( "The user is in the Workspace, with no project in focus, so {} has no project to work in. It works "
                 "in the project the user is in: say what you would do and in which project, or offer to make one.", name );
         }
 

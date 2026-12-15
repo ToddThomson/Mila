@@ -208,7 +208,7 @@ export function createProjectAppView( root, actions, appCalls )
 
     edge.addEventListener( 'click', onClick );
 
-    /** The open project's app, started, kept or torn down; drawn when @p shown. */
+    /** The focused project's app, started, kept or torn down; drawn when @p shown. */
     function render( state, shown )
     {
         lastRender = [ state, shown ];

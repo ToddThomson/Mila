@@ -357,10 +357,15 @@ function theFocusMovesAndTheConversationStays()
 
     assert.equal( back.project, null );
     assert.equal( back.folder, null, 'the project\'s folder goes with it' );
-    assert.equal( back.streams[ 0 ].conversation_id, there.streams[ 0 ].conversation_id, 'the same conversation' );
+
+    // A chat has one context: written in the Workspace, a new chat begins there, the project's kept in it (Todd, 2026-12-15).
+    const chats = latest( events, 'conversations.list' ).items;
+
+    assert.notEqual( back.streams[ 0 ].conversation_id, there.streams[ 0 ].conversation_id, 'a new chat' );
+    assert.equal( chats.find( ( item ) => item.id === there.streams[ 0 ].conversation_id ).project, 'project-mock-llms' );
 }
 
-test( 'the focus moves between a project and the Workspace, and the conversation stays', theFocusMovesAndTheConversationStays );
+test( 'the focus moves from a project to the Workspace, and what is written there begins a chat there', theFocusMovesAndTheConversationStays );
 
 function aProjectIsMadeAndDeletedKeepingItsChats()
 {
@@ -559,7 +564,12 @@ function theMockReadsProjectSessionsFromCalls()
         call( 'write_file', 'p-frogs', 'notes.md' ) ] } ], project_sessions: { 'p-frogs': { summary: 'Wrote the notes.' } } };
 
     assert.deepEqual( summarizeConversation( conversation ).sessions.map( ( session ) => [ session.project, session.summary ] ),
-        [ [ 'p-frogs', 'Wrote the notes.' ] ] );
+        [ [ 'p-read', null ], [ 'p-frogs', 'Wrote the notes.' ] ] );
+
+    // A message written with a project in focus joins it before any call there (Todd, 2026-12-15).
+    const asked = { messages: [ { role: 'user', content: 'What do whales eat?', tool_calls: null, focus: 'p-whales' } ] };
+
+    assert.deepEqual( summarizeConversation( asked ).sessions.map( ( session ) => session.project ), [ 'p-whales' ] );
 }
 
-test( 'the mock reads a chat\'s project sessions from its calls, a read beginning none', theMockReadsProjectSessionsFromCalls );
+test( 'the mock joins a chat to every project it talked in, a read and a message in focus included', theMockReadsProjectSessionsFromCalls );

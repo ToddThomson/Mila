@@ -378,7 +378,12 @@ namespace Mila::Assistant
         }
 
         // The open chat goes with the project's chats, or stays in no project keeping its folder as its own.
-        if ( conversation_project_ == id )
+        if ( conversation_context_ == id && !delete_chats )
+        {
+            conversation_context_.clear();
+        }
+
+        if ( conversation_project_ == id || conversation_context_ == id )
         {
             if ( delete_chats )
             {

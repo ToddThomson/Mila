@@ -83,7 +83,7 @@ export function createSearchView( dialog, actions )
         close();
 
         if ( result.kind === 'project' )
-            actions.openProject( result.project.id );
+            actions.focusProject( result.project.id );
         else if ( result.kind === 'file' )
             actions.openCreation( result.item.id, { path: result.path } );
         else

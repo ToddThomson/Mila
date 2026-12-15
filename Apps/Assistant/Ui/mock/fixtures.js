@@ -203,29 +203,39 @@ export function summarizeConversation( conversation )
         sessions: projectSessions( conversation, messages, progress ) };
 }
 
-const changesProject = [ 'write_file', 'edit_file', 'run_command', 'write_app', 'make_plan', 'update_step' ];
-
-/** As Assistant.ConversationSummary's: each project a call changed in is a session of it; reading alone is none. */
+/** As Assistant.ConversationSummary's: a chat joins each project it talked in, from its first message there. */
 function projectSessions( conversation, messages, progress )
 {
     const sessions = [];
+    const joined = ( project ) =>
+    {
+        let session = sessions.find( ( candidate ) => candidate.project === project );
+
+        if ( session === undefined )
+        {
+            session = { project, started: null, updated: null, wrote: [], commands: 0, app: false, plan: false };
+            sessions.push( session );
+        }
+
+        return session;
+    };
 
     for ( const message of messages )
     {
+        if ( typeof message.focus === 'string' && message.focus.length > 0 )
+            joined( message.focus );
+
         for ( const call of message.tool_calls ?? [] )
         {
             const ran = typeof call.result === 'string' && call.decision !== 'deny' && ( call.name === 'run_command' || !call.is_error );
 
-            if ( !changesProject.includes( call.name ) || typeof call.project !== 'string' || !ran )
+            if ( typeof call.project !== 'string' || !ran )
                 continue;
 
-            let session = sessions.find( ( candidate ) => candidate.project === call.project );
+            const session = joined( call.project );
 
-            if ( session === undefined )
-            {
-                session = { project: call.project, started: call.time ?? null, updated: null, wrote: [], commands: 0, app: false, plan: false };
-                sessions.push( session );
-            }
+            if ( session.started === null )
+                session.started = call.time ?? null;
 
             session.updated = call.time ?? null;
             session.commands += call.name === 'run_command' ? 1 : 0;

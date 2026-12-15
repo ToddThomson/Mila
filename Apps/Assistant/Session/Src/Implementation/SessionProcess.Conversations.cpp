@@ -87,9 +87,8 @@ namespace Mila::Assistant
             { "model", model_.name() },
             { "folder", conversationFolder() },
             { "folder_from_project", conversation_folder_ && conversation_folder_from_project_ },
-            // A chat is a stretch of the person's one conversation and belongs to no project; the project it worked in is
-            // its focus, which each message carries (AssistantMasterSession.md 4.2).
-            { "project", nullptr },
+            // The chat's context: the project it is kept in, or none for the Workspace (Todd, 2026-12-15).
+            { "project", conversation_context_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_context_ ) },
             { "plan", plan_.toJson() },
             { "setup", setup_steps_ },
             { "created", conversation_created_ },
@@ -128,6 +127,8 @@ namespace Mila::Assistant
         conversation_ended_.clear();
         commands_allowed_for_chat_ = false;
         conversation_project_.clear();
+        conversation_context_.clear();
+        named_after_reply_ = false;
         conversation_messages_ = nlohmann::json::array();
         conversation_links_ = nlohmann::json::array();
         conversation_project_sessions_ = nlohmann::json::object();
@@ -175,6 +176,32 @@ namespace Mila::Assistant
 
         saveConversation();
         Mila::Logging::Logger::info( std::format( "{}: the chat went on as {} after its context was compacted", turn_id_, conversation_id_ ) );
+    }
+
+    void SessionProcess::beginChatIn( const std::string& context )
+    {
+        conversation_ended_ = timestamp();
+        saveConversation();
+
+        conversation_ended_.clear();
+        conversation_id_ = store_.newIdentifier();
+        conversation_created_ = timestamp();
+        conversation_context_ = context;
+        conversation_named_by_.clear();
+        conversation_messages_ = nlohmann::json::array();
+        conversation_links_ = nlohmann::json::array();
+        conversation_project_sessions_ = nlohmann::json::object();
+        introduced_projects_.clear();
+        commands_allowed_for_chat_ = false;
+
+        // Named by the question after its first reply, never by name_chat: offering the tool would change the prompt
+        // before the conversation, and the model would read it all again.
+        conversation_title_ = unnamedTitle( context );
+        conversation_named_ = false;
+        named_after_reply_ = true;
+
+        Mila::Logging::Logger::info( std::format( "the chat went on as {} in {}", conversation_id_,
+            context.empty() ? std::string( "the Workspace" ) : context ) );
     }
 
     void SessionProcess::summarizeProjectSessions()
@@ -429,7 +456,7 @@ namespace Mila::Assistant
 
         if ( !project.has_value() )
         {
-            return text + " The user is in the Workspace, with no project open.";
+            return text + " The user is in the Workspace, with no project in focus.";
         }
 
         const std::string purpose = trimmed( project->value( "purpose", std::string{} ) );
@@ -599,6 +626,7 @@ namespace Mila::Assistant
         const nlohmann::json ended = conversation->value( "ended", nlohmann::json( nullptr ) );
         conversation_ended_ = ended.is_string() ? ended.get<std::string>() : std::string{};
         conversation_project_ = project.has_value() ? project->value( "id", std::string{} ) : std::string{};
+        conversation_context_ = conversation_project_;
         conversation_messages_ = conversation->value( "messages", nlohmann::json::array() );
         conversation_links_ = conversation->value( "links_opened", nlohmann::json::array() );
 

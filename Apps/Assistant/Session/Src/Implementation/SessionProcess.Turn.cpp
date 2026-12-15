@@ -104,14 +104,34 @@ namespace Mila::Assistant
         // Where the person is when they write: the Workspace, or one project, whose folder and tools the reply works with
         // (AssistantMasterSession.md 4.2).
         const nlohmann::json focus = request.value( "focus", nlohmann::json( nullptr ) );
-        useFocus( focus.is_string() ? focus.get<std::string>() : std::string{} );
+        const std::string asked = focus.is_string() ? focus.get<std::string>() : std::string{};
+        const std::string context = projectOf( asked ).has_value() ? asked : std::string{};
+
+        // A chat has one context: a message written in another begins a new chat there, the conversation going on
+        // (Todd, 2026-12-15). The chat under way is stored first, with the folder it had.
+        const bool written = std::ranges::any_of( conversation_messages_,
+            []( const nlohmann::json& message ) { return message.is_object() && message.value( "role", std::string{} ) == "user"; } );
+        const bool elsewhere = !conversation_id_.empty() && written && context != conversation_context_;
+
+        if ( elsewhere )
+        {
+            beginChatIn( context );
+        }
+
+        useFocus( context );
 
         if ( conversation_id_.empty() )
         {
             conversation_id_ = store_.newIdentifier();
             conversation_created_ = timestamp();
             conversation_messages_ = nlohmann::json::array();
+            conversation_context_ = context;
             startUnnamed();
+        }
+        else if ( !written )
+        {
+            // A chat with nothing written yet is kept where its first message is.
+            conversation_context_ = context;
         }
 
         // Stored at once with the person's message, so the list shows the conversation on send and a quit during

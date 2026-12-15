@@ -2,7 +2,7 @@
 // animation frame however many messages arrived in it.
 
 import { createTransport } from './transport.js';
-import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, barMode, barProject, streamIdentifier,
+import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, barMode, barProject, streamIdentifier, chatContext,
     explorerRoot, projectSummaries, stepStartBlock, conversationShowsExchange, shownApp, projectAppToAsk,
     otherChat } from './state.js';
 import { createWorkspaceExplorerView, workspaceExplorerShown as isWorkspaceExplorerShown } from './views/workspace-explorer.js';
@@ -227,8 +227,25 @@ function openConversation( identifier, then )
 
     if ( identifier !== null && identifier === currentChatId() )
     {
-        dispatch( state.viewing !== null ? { type: 'conversation.return' }
-            : state.place === 'chat' || state.transcript.length === 0 ? { type: 'place.open', place: 'chat' } : { type: 'conversation.raise' } );
+        // Opened in its context: a project's chat over the project, which comes into focus; a Workspace chat risen over
+        // the Workspace, or with the pane to itself (Todd, 2026-12-15). One not loaded yet, as after a reload of the
+        // page, is asked for, never shown empty.
+        const home = chatContext( state, state.conversations.find( ( item ) => item.id === identifier ) );
+
+        if ( state.viewing !== null )
+            dispatch( { type: 'conversation.return' } );
+        else if ( state.transcript.length === 0 )
+            send( { type: 'conversation.view', id: identifier } );
+        else if ( home !== null )
+        {
+            if ( barProject( state ) !== home )
+                dispatch( { type: 'place.open', place: 'project', project: home } );
+
+            dispatch( { type: 'conversation.raise' } );
+        }
+        else
+            dispatch( state.place === 'chat' || barProject( state ) !== null ? { type: 'place.open', place: 'chat' } : { type: 'conversation.raise' } );
+
         changeSurface( { overlay: null, settingsOpen: false } );
 
         if ( then !== undefined && !isBusy( state ) )
@@ -254,8 +271,8 @@ function openConversationAt( identifier, step )
     revealStep = { id: identifier, step, loaded };
 }
 
-/** A project opens on its summary (4.5). */
-function openProject( identifier )
+/** A project comes into focus, its page on its summary (4.5); nothing opens a project (Todd, 2026-12-15). */
+function focusProject( identifier )
 {
     dispatch( { type: 'place.open', place: 'project', project: identifier } );
     changeSurface( { overlay: null, settingsOpen: false } );
@@ -270,10 +287,10 @@ function unfoldPanel()
         changeLayout( { ...surface.layout, sites: { ...surface.layout.sites, [ site ]: { ...surface.layout.sites[ site ], folded: false } } }, true );
 }
 
-/** A project from the Navigator or a recent list: its page, with its explorer beside the strip, unfolded. */
-function openProjectPanel( identifier )
+/** A project from the Navigator or a recent list comes into focus, with its explorer beside the strip, unfolded. */
+function focusProjectWithExplorer( identifier )
 {
-    openProject( identifier );
+    focusProject( identifier );
     unfoldPanel();
 }
 
@@ -380,7 +397,7 @@ function applyStartView()
     if ( back !== null )
     {
         if ( back.place === 'project' )
-            openProjectPanel( back.id );
+            focusProjectWithExplorer( back.id );
         else if ( back.place === 'preview' )
             previewProject( back.id );
         else if ( back.place === 'chat' )
@@ -397,7 +414,7 @@ function applyStartView()
     const last = readLastProject( windowStorage() );
 
     if ( last !== null && state.projects.some( ( project ) => project.id === last ) )
-        openProjectPanel( last );
+        focusProjectWithExplorer( last );
 }
 
 /**
@@ -425,7 +442,7 @@ function openLaunched( message )
         return;
 
     if ( message.kind === 'project' && state.projects.some( ( project ) => project.id === message.id ) )
-        openProjectPanel( message.id );
+        focusProjectWithExplorer( message.id );
 
     if ( message.kind === 'chat' && state.conversations.some( ( item ) => item.id === message.id ) )
         openConversation( message.id );
@@ -492,7 +509,7 @@ function sendTurn( text, attachmentIds, focus = barProject( state ) )
 
     const stream = streamIdentifier( state );
 
-    // Where Mila looks: the project the input recognised in the message, else the project open in the pane, or none for
+    // Where Mila looks: the project the input recognised in the message, else the project in focus, or none for
     // the Workspace. The conversation is one; the session turns it to the project (AssistantMasterSession.md 4.2).
     send( { type: 'turn.send', stream_id: stream, text, attachment_ids: attachmentIds, focus } );
 }
@@ -655,7 +672,7 @@ function onTransportMessage( message )
 
     dispatch( message );
 
-    // The open project's files changed: its records are brought up to date.
+    // The focused project's files changed: its records are brought up to date.
     if ( message.type === 'project.tree_changed' && state.place === 'project' && message.project === state.projectId )
         transport.send( { type: 'data.scan', project: message.project } );
 
@@ -837,7 +854,7 @@ function menuChosen( id )
 
     if ( id.startsWith( 'recent-project:' ) )
     {
-        openProjectPanel( id.slice( 'recent-project:'.length ) );
+        focusProjectWithExplorer( id.slice( 'recent-project:'.length ) );
 
         return;
     }
@@ -888,8 +905,8 @@ const actions = {
     toggleExpanded,
     closeOverlay,
     openPlace,
-    openProject,
-    openProjectPanel,
+    focusProject,
+    focusProjectWithExplorer,
     previewProject,
     openWorkspacePanel,
     closeFile,
@@ -1032,7 +1049,7 @@ function render()
 {
     renderPending = false;
 
-    // The open project's app is asked of the session once; a session that has none for it says so.
+    // The focused project's app is asked of the session once; a session that has none for it says so.
     const appProject = projectAppToAsk( state );
 
     if ( appProject !== null )

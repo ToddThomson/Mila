@@ -1,24 +1,22 @@
 // The Workspace Explorer (AssistantWorkspaceNodes.md 5.1): the Navigator's panel for the Workspace, a project
 // finder and selector over the workspace's nodes. A tree whose levels open and close: the Workspace, its Projects held
 // within one another, and its Chats as one row. A click selects and the pane shows what is selected -- a project's
-// preview, or the selector of projects or chats with its search and filters; a double click or Enter opens a project,
+// preview, or the selector of projects or chats with its search and filters; a double click or Enter brings a project into focus,
 // whose Project Explorer then takes the panel.
 
 import { element, iconButton, setIcon, clear } from '../dom.js';
 import { projectsWithin, projectState, activeChatId, projectHere, isWelcoming } from '../state.js';
 import { stateDot, stateWords } from './place-parts.js';
-import { chatHere } from './navigator.js';
 
 const openKey = 'mila.workspace.open';
 
 /**
- * The panel is the one of what the Navigator marks: the Workspace Explorer while the Workspace is marked -- its places
- * and a project previewed -- never in a project, nor while a chat in no project is marked (Todd's review, 2026-12-10: a
- * chat opened from the Chats selector was marked on the strip with the Workspace Explorer still shown).
+ * The panel is the one of what the Navigator marks: the Workspace Explorer while the Workspace is marked -- its places,
+ * a project previewed and a chat read there -- never in a project (Todd, 2026-12-15: the Navigator has no Chat).
  */
 export function workspaceExplorerShown( state )
 {
-    return !isWelcoming( state ) && projectHere( state ) === null && chatHere( state ) === null;
+    return !isWelcoming( state ) && projectHere( state ) === null;
 }
 
 /** The levels open when nothing was kept: the Workspace and its Projects, each project closed. */
@@ -213,7 +211,7 @@ export function createWorkspaceExplorerView( root, storage, actions )
             return;
 
         event.preventDefault();
-        actions.openProjectPanel( row.dataset.identifier );
+        actions.focusProjectWithExplorer( row.dataset.identifier );
     } );
 
     tree.addEventListener( 'keydown', ( event ) =>
@@ -229,7 +227,7 @@ export function createWorkspaceExplorerView( root, storage, actions )
         if ( event.key === 'Enter' && row.dataset.kind === 'project' )
         {
             event.preventDefault();
-            actions.openProjectPanel( row.dataset.identifier );
+            actions.focusProjectWithExplorer( row.dataset.identifier );
         }
         else if ( event.key === 'Enter' || event.key === ' ' )
         {

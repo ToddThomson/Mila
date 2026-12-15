@@ -22,8 +22,8 @@ export function createChatHeadView( root, actions )
         if ( target.dataset.action === 'open-reach' )
             actions.openPlace( 'reach' );
 
-        if ( target.dataset.action === 'open-project' )
-            actions.openProject( target.dataset.project );
+        if ( target.dataset.action === 'focus-project' )
+            actions.focusProject( target.dataset.project );
 
         if ( target.dataset.action === 'rename-chat' )
         {
@@ -114,14 +114,14 @@ export function createChatHeadView( root, actions )
 
         const placement = element( 'div', 'chat-placement' );
 
-        // Where it is: *In Kyoto in November*, which opens the project, or *Not in a project*.
+        // Where it is: *In Kyoto in November*, which brings the project into focus, or *Not in a project*.
         if ( project === null )
         {
             placement.append( 'Not in a project' );
         }
         else
         {
-            const opener = button( 'link', project.name, 'open-project' );
+            const opener = button( 'link', project.name, 'focus-project' );
             opener.dataset.project = project.id;
             placement.append( 'In ', opener );
         }

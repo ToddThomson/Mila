@@ -72,7 +72,7 @@ function projectRow( summary, now, state )
 /** A project as the overview's card (4.3): name, purpose, state, its last fourteen days, its latest event and counts. */
 export function projectCard( summary, now )
 {
-    const card = button( 'project-card', null, 'open-project' );
+    const card = button( 'project-card', null, 'focus-project' );
     const top = element( 'span', 'project-card-top' );
 
     card.dataset.project = summary.project.id;
@@ -418,7 +418,7 @@ function withinOf( state, project )
 /** A project within this one, by its name and purpose; it opens that project. */
 function heldRow( project )
 {
-    const row = button( 'row project-row', null, 'open-project' );
+    const row = button( 'row project-row', null, 'focus-project' );
     const main = element( 'span', 'row-main' );
 
     row.dataset.project = project.id;
@@ -474,7 +474,7 @@ export function renderProjectPreview( root, state, now )
     const still = { action: null, data: {} };
     const newest = summary.chats.length === 0 ? '' : 'Newest: ' + summary.chats[ 0 ].title;
 
-    glance.append( figure( summary.chats.length, summary.chats.length === 1 ? 'Session' : 'Sessions', newest, still, 'still' ),
+    glance.append( figure( summary.chats.length, summary.chats.length === 1 ? 'Chat' : 'Chats', newest, still, 'still' ),
         figure( summary.made, summary.made === 1 ? 'File created' : 'Files created', '', still, 'still' ),
         figure( summary.plans, summary.plans === 1 ? 'Plan' : 'Plans', '', still, 'still' ) );
 
@@ -497,11 +497,11 @@ export function renderProjectPreview( root, state, now )
     }
 
     // The project's list is Sessions, the work Mila did there (AssistantMasterSession.md decision 7).
-    const sessions = section( 'Latest Sessions', 'preview-sessions', null );
+    const sessions = section( 'Latest Chats', 'preview-sessions', null );
     const sessionRows = element( 'div', 'rows' );
 
     if ( summary.chats.length === 0 )
-        sessionRows.append( element( 'div', 'empty', 'No sessions yet.' ) );
+        sessionRows.append( element( 'div', 'empty', 'No chats yet.' ) );
     else
         sessionRows.append( ...summary.chats.slice( 0, previewSessions ).map( ( item ) => chatRow( item, now, null, item.id === activeChatId( state ) ) ) );
 
@@ -547,7 +547,7 @@ export function renderProject( root, state, local, now, managedRow )
     if ( act !== null )
         facts.append( act );
 
-    // Back to the app the project opened on (AssistantProjectApps.md 4.1).
+    // Back to the app the project came into focus on (AssistantProjectApps.md 4.1).
     if ( projectApp( state ) !== null )
         facts.append( button( 'button', 'Open app', 'app-show' ) );
 
@@ -567,7 +567,7 @@ export function renderProject( root, state, local, now, managedRow )
     const newest = summary.chats.length === 0 ? '' : 'Newest: ' + summary.chats[ 0 ].title;
 
     glance.append(
-        figure( summary.chats.length, summary.chats.length === 1 ? 'Session' : 'Sessions', newest, { action: 'show-section', data: { section: 'project-chats' } }, null ),
+        figure( summary.chats.length, summary.chats.length === 1 ? 'Chat' : 'Chats', newest, { action: 'show-section', data: { section: 'project-chats' } }, null ),
         figure( summary.made, summary.made === 1 ? 'File created' : 'Files created', '',
             summary.made === 0 ? { action: null, data: {} } : { action: 'show-section', data: { section: 'project-made' } }, summary.made === 0 ? 'still' : null ),
         figure( summary.plans, summary.plans === 1 ? 'Plan' : 'Plans', '', { action: null, data: {} }, 'still' ) );
@@ -599,12 +599,12 @@ export function renderProject( root, state, local, now, managedRow )
         root.append( heldSection );
     }
 
-    // The work each chat did in the project, never a conversation of its own (AssistantMasterSession.md 4.3, decision 7).
-    const chats = section( 'Sessions', 'project-chats', null );
+    // The chats that talked in the project: one Mila, one conversation, routed to the project in focus (Todd, 2026-12-15).
+    const chats = section( 'Chats', 'project-chats', null );
     const chatRows = element( 'div', 'rows' );
 
     if ( summary.chats.length === 0 )
-        chatRows.append( element( 'div', 'empty', 'No sessions yet.' ) );
+        chatRows.append( element( 'div', 'empty', 'No chats yet.' ) );
     else
         chatRows.append( ...summary.chats.map( ( item ) => managedRow( item, now, null ) ) );
 

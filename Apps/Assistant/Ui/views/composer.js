@@ -4,7 +4,7 @@
 
 import { element, iconButton, setIcon, clear, previewOrIcon, milaMark } from '../dom.js';
 import { isBusy, barProject, chatEnded, onboardingRunning, conversationShowsExchange, otherChat, projectNamedIn,
-    messageFocus } from '../state.js';
+    messageFocus, chatContext, currentChat } from '../state.js';
 import { barPrompt } from '../format.js';
 
 const maximumRows = 12;
@@ -260,6 +260,19 @@ export function createComposerView( root, dropZone, actions )
             actions.dispatch( { type: 'conversation.raise' } );
     }
 
+    // A click into the input raises the conversation over the place, which the Navigator's Chat did before it went (Todd,
+    // 2026-12-15); Escape or a click into the place folds it again. A click, not focus, so a fold that leaves the caret
+    // here stays folded. Only this place's chat rises: one kept elsewhere is not this place's, and what is written here
+    // begins a chat of its own.
+    function onInputPointerDown()
+    {
+        const state = actions.getState();
+        const here = state.viewing !== null || chatContext( state, currentChat( state ) ) === barProject( state );
+
+        if ( here && state.transcript.length > 0 && state.place !== 'chat' && !conversationShowsExchange( state ) )
+            actions.dispatch( { type: 'conversation.raise' } );
+    }
+
     function onFocusRemove()
     {
         setAside = projectNamedIn( actions.getState(), input.value );
@@ -282,6 +295,7 @@ export function createComposerView( root, dropZone, actions )
     form.addEventListener( 'submit', onSubmit );
     focusRemove.addEventListener( 'click', onFocusRemove );
     other.addEventListener( 'click', onOtherClick );
+    input.addEventListener( 'pointerdown', onInputPointerDown );
     input.addEventListener( 'keydown', onKeyDown );
     input.addEventListener( 'input', onInput );
     attach.addEventListener( 'click', onAttachClick );
@@ -408,7 +422,8 @@ export function createComposerView( root, dropZone, actions )
         const chip = named !== null && named !== setAside;
         const focus = messageFocus( state, input.value, setAside );
         const project = state.projects.find( ( candidate ) => candidate.id === focus ) ?? null;
-        const name = project === null ? 'Workspace' : project.name;
+        // In the Workspace the input says nothing: it is open to anything (Todd, 2026-12-15).
+        const name = project === null ? '' : project.name;
         const loaded = state.session !== null && state.session.model !== null;
         const key = [ name, chip, loaded ].join( '\n' );
 
@@ -416,7 +431,7 @@ export function createComposerView( root, dropZone, actions )
             return;
 
         shownFocus = key;
-        focusMark.hidden = !loaded;
+        focusMark.hidden = !loaded || project === null;
         focusMark.classList.toggle( 'named', chip );
         focusRemove.hidden = !chip;
         focusName.textContent = name;

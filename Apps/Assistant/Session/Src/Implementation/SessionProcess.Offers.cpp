@@ -177,6 +177,13 @@ namespace Mila::Assistant
         // the next round, as a focus the person gives does (useFocus).
         useFocus( made );
 
+        // A Workspace chat the project was made from goes with it, whole (Todd, 2026-12-15: Learning about whales is a
+        // Whale Studies chat). A chat already in a project stays there; the next message, in the new one, begins a chat.
+        if ( conversation_context_.empty() )
+        {
+            conversation_context_ = made;
+        }
+
         const std::optional<nlohmann::json> project = projectOf( made );
         const auto root = project.has_value() ? startingFolder( *project ) : std::nullopt;
         const std::string folder = project.has_value() ? madeOrHeldFolder( *project ) : std::string{};
@@ -196,6 +203,12 @@ namespace Mila::Assistant
         offer[ "project" ] = made;
         offer[ "decided" ] = timestamp();
         keepOffer( std::move( offer ) );
+
+        // The window brings it into focus as well, so the person sees where Mila works and their next message goes on
+        // there, as when they make a project themselves (Todd, 2026-12-15, the Frogs run: the focus moved and the window
+        // did not).
+        sendProjects();
+        send( "project.made", { { "id", made } } );
 
         return std::format( "Made the project {}{}, in the folder {}, and you are working in it now.{} Go on with what the "
             "user asked in this same reply.", made_name, placed, folder,
@@ -485,6 +498,11 @@ namespace Mila::Assistant
         {
             conversation_project_.clear();
             conversation_folder_from_project_ = false;
+        }
+
+        if ( conversation_context_ == id )
+        {
+            conversation_context_.clear();
         }
 
         if ( !offered_in.empty() && offered_in == conversation_id_ )

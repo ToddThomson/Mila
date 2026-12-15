@@ -367,6 +367,14 @@ namespace Mila::Assistant
         void rollOverChat();
 
         /**
+         * @brief A message written in another context than the chat's: the chat under way ends as it stands, and a new
+         *        chat begins in @p context, unnamed, the model's conversation going on so nothing is read again (Todd,
+         *        2026-12-15). Its project summaries are not asked for here, so the reply does not wait on them; the caller
+         *        names it with startUnnamed once the focus is in use.
+         */
+        void beginChatIn( const std::string& context );
+
+        /**
          * @brief Each project session of the chat under way that has no summary is given Mila's, asked in a question aside
          *        while the chat is still in the model's cache (AssistantMasterSession.md 4.3; AssistantProjects.md 7.2).
          *        A session whose summary could not be had keeps what its records prove.
@@ -1197,9 +1205,17 @@ namespace Mila::Assistant
         // of their own (AssistantOnboarding.md 4.4). Every other chat can be resumed (AssistantInterface.md 4.7).
         std::string conversation_ended_;
 
-        // The project in focus, which the person's last message named, or empty for the Workspace. A chat belongs to no
-        // project; its project tools and folder follow the focus (AssistantMasterSession.md 4.2).
+        // The project in focus, which the person's last message named, or empty for the Workspace; the project tools and
+        // folder follow it (AssistantMasterSession.md 4.2).
         std::string conversation_project_;
+
+        // The chat's context, where it is kept: one project, or empty for the Workspace. A message written in another
+        // context begins a new chat there; a project made from a Workspace chat takes the chat with it (Todd,
+        // 2026-12-15: "The chat's context is either a project or the workspace").
+        std::string conversation_context_;
+
+        // A chat begun by beginChatIn: named by the question after its reply, name_chat never offered for it.
+        bool named_after_reply_ = false;
         nlohmann::json conversation_messages_ = nlohmann::json::array();
         nlohmann::json conversation_links_ = nlohmann::json::array();
 

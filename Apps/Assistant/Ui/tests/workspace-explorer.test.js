@@ -86,8 +86,8 @@ test( 'a preview keeps the person in the Workspace, so the panel stays the Works
     assert.equal( projectHere( opened ), 'p-run', 'opening goes in, and the Project Explorer takes the panel' );
 } );
 
-// Todd's review, 2026-12-10: a chat opened from the Chats selector was marked on the Navigator's strip, and the
-// Workspace Explorer was still shown beside it.
+// Todd's review, 2026-12-10: the panel follows what the Navigator marks; 2026-12-15: the Navigator has no Chat, so a
+// chat read is in the Workspace.
 test( 'the panel is the Workspace Explorer only while the Navigator marks the Workspace', () =>
 {
     const at = ( change ) => workspaceExplorerShown( workspace( change ) );
@@ -95,8 +95,8 @@ test( 'the panel is the Workspace Explorer only while the Navigator marks the Wo
     assert.equal( at( { place: 'workspace' } ), true );
     assert.equal( at( { place: 'chats' } ), true, 'the Chats selector is the Workspace\'s' );
     assert.equal( at( { place: 'preview', previewId: 'p-app' } ), true, 'a project previewed is still in the Workspace' );
-    assert.equal( at( { place: 'chat', conversationId: 'c-2' } ), false, 'a chat in no project opened is marked on the strip instead' );
-    assert.equal( at( { place: 'chat', conversationId: null, opening: 'c-2' } ), false, 'and so while it is still being opened' );
+    assert.equal( at( { place: 'chat', conversationId: 'c-2' } ), true, 'a chat read is in the Workspace' );
+    assert.equal( at( { place: 'chat', conversationId: null, opening: 'c-2' } ), true, 'and so while it is still being opened' );
     assert.equal( at( { place: 'project', projectId: 'p-run' } ), false, 'in a project the panel is its Project Explorer' );
     assert.equal( at( { place: 'chat', conversationId: 'c-3' } ), false, 'and in a session of one' );
 } );
