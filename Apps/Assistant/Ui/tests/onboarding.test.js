@@ -76,7 +76,11 @@ function aLaunchPartWayThroughTheInterviewOpensTheWorkspaceWithItsChatWaiting()
     assert.match( played.state.transcript.filter( ( entry ) => entry.kind === 'assistant' ).pop().answer, /nice to meet you, Alex/ );
 }
 
-test( 'a launch part way through the interview opens the Workspace, its chat waiting', aLaunchPartWayThroughTheInterviewOpensTheWorkspaceWithItsChatWaiting );
+// An earlier chat opens only to be read (AssistantMasterSession.md 7), the setup's included, so an interview left part way
+// cannot be taken up again; how it goes on in the one conversation is Todd's to decide (Issues/Untriaged.md).
+test( 'a launch part way through the interview opens the Workspace, its chat waiting',
+    { skip: 'an unfinished setup chat opens read-only in the one conversation: undecided' },
+    aLaunchPartWayThroughTheInterviewOpensTheWorkspaceWithItsChatWaiting );
 
 /** Scenario 21 through its panes to the interview's first question: the terms, the download, the panes' end. */
 function toTheInterview()

@@ -360,6 +360,20 @@ namespace Mila::Assistant
         void endChat();
 
         /**
+         * @brief A full context: the chat under way ends as at its end, and a new chat goes on from the compacted
+         *        conversation, which carries the old one's summary, under the same name (AssistantMasterSession.md 5). The
+         *        model reads nothing again; the window shows the chat going on.
+         */
+        void rollOverChat();
+
+        /**
+         * @brief Each project session of the chat under way that has no summary is given Mila's, asked in a question aside
+         *        while the chat is still in the model's cache (AssistantMasterSession.md 4.3; AssistantProjects.md 7.2).
+         *        A session whose summary could not be had keeps what its records prove.
+         */
+        void summarizeProjectSessions();
+
+        /**
          * @brief Turn the conversation to the project @p project_id, or to the Workspace for an empty id or one that names
          *        no project: its folder at the project's access, and the tools that work in a project, from the next
          *        round. The conversation itself never changes (AssistantMasterSession.md 4.2).
@@ -472,6 +486,13 @@ namespace Mila::Assistant
          * @return The name, or why there is none.
          */
         std::expected<std::string, std::string> askForChatName( std::stop_token stop );
+
+        /**
+         * @brief One question asked after the conversation, as its next prompt, that never joins it
+         *        (Agents/QuestionAside.md): the model's reply as the template's reader read it, or why there is none.
+         */
+        std::expected<Mila::Dnn::Conversation::Reply, std::string> askAside( std::string_view question, int reply_tokens,
+            std::stop_token stop );
 
         /// The name asked for once a reply has left a kept chat unnamed, shown as a name_chat call of that reply.
         void nameUnnamedChat( std::stop_token stop );
@@ -696,10 +717,14 @@ namespace Mila::Assistant
          *        passages about them.
          *
          * Describing a tool nothing runs primes the model to call it, so one with no handler is left out, and so is
-         * every tool that needs a folder where the grant can hold none (AssistantInterface.md 5.5, *On a Mac*), and every
-         * tool that works in a folder while the chat holds none: it is offered once the chat is given one.
+         * every tool that needs a folder where the grant can hold none (AssistantInterface.md 5.5, *On a Mac*). What the
+         * person is looking at never changes the tools or the prompt, so a move between projects reads nothing again
+         * (AssistantMasterSession.md 4.1): a call that needs what the focus lacks says so (focusRefusal).
          */
         void offerTools();
+
+        /// Why a call of this tool cannot run where the person is now, said for the model; none when it can.
+        std::optional<std::string> focusRefusal( std::string_view name, bool works_in_folder ) const;
 
         /// offerTools now, or, from inside a call, once its result is in: the gate is running one of the tools it would
         /// replace.
@@ -1151,6 +1176,10 @@ namespace Mila::Assistant
         // The projects this chat has turned to, each given its notes, records and app the first time (placedCalls).
         std::set<std::string, std::less<>> introduced_projects_;
 
+        // What Mila wrote of each project session of this chat at its end, by project id: `summary` and whether the chat
+        // had read from outside, `exposed` (AssistantMasterSession.md 4.3). The rest of a session is read from its calls.
+        nlohmann::json conversation_project_sessions_ = nlohmann::json::object();
+
         // When the person last wrote, for the quiet gap that ends a chat, judged as the next message arrives; a gap's
         // length is to be set in test runs (AssistantMasterSession.md 5), and this is the starting value.
         std::optional<std::chrono::system_clock::time_point> last_message_;
@@ -1202,6 +1231,9 @@ namespace Mila::Assistant
         // Set by the call that ended the setup: the reply that follows is the interview's last, and the chat goes on
         // under the general prompt once the turn is over (round 13).
         bool setup_ended_in_turn_{ false };
+
+        // The reply under way compacted the conversation, so the chat rolls over once it ends (rollOverChat).
+        bool compacted_in_turn_{ false };
 
         /// The model the setup installs, the suggestion from the model hub's list; null until it is listed, or when none
         /// runs here.

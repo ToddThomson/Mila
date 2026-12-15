@@ -10,6 +10,12 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## An unfinished setup interview cannot be taken up again once Mila Assistant has one conversation
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (`conversation.open` views only), `Apps/Assistant/Ui/tests/onboarding.test.js` (skipped test) @ 0.21.0-dev+195
+
+Found 2026-12-15 moving the page to phase 2 step 1 of `AssistantMasterSession.md`: an earlier chat opens only to be read, the setup's included, so a person who quit part way through the interview sees it under *Needs you* but cannot answer it; what they write goes on in a new chat, with the general prompt. How the setup goes on in the one conversation is undecided. The page test for it is skipped with that reason.
+
 ## The ContextProfile tool does not compile on Linux with CUDA
 
 `Lib/Tools/ContextProfile/ContextProfile.ixx`, `Lib/Tools/Measurement/Pg19Books.h` @ 0.21.0-dev+194

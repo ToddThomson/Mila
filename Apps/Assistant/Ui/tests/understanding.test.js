@@ -161,9 +161,10 @@ function aNewChatInAProjectIsGivenItsNoteAndMilaNotesWhatTheTurnChanged()
     const { send, named } = startScenario20();
     const kyoto = named( 'Kyoto in November' );
 
-    send( { type: 'conversation.new', project: kyoto.id } );
+    send( { type: 'conversation.new' } );
 
-    const turn = send( { type: 'turn.send', stream_id: 'stream-1', text: 'Which ryokan did we settle on, and what is left to book?', attachment_ids: [] } );
+    const turn = send( { type: 'turn.send', stream_id: 'stream-1', text: 'Which ryokan did we settle on, and what is left to book?', attachment_ids: [],
+        focus: kyoto.id } );
     const calls = turn.filter( ( event ) => event.type === 'turn.tool_call' ).map( ( event ) => event.name );
 
     assert.deepEqual( calls, [ 'read_project_notes', 'note_understanding' ] );
@@ -171,13 +172,13 @@ function aNewChatInAProjectIsGivenItsNoteAndMilaNotesWhatTheTurnChanged()
         'the note was given after the reply began' );
     assert.ok( named( 'Kyoto in November' ).understanding.summary.endsWith( 'The person asked what is left to book.' ) );
 
-    const later = send( { type: 'turn.send', stream_id: 'stream-1', text: 'And the temples?', attachment_ids: [] } );
+    const later = send( { type: 'turn.send', stream_id: 'stream-1', text: 'And the temples?', attachment_ids: [], focus: kyoto.id } );
 
     assert.ok( !later.some( ( event ) => event.type === 'turn.tool_call' && event.name === 'read_project_notes' ),
         'a chat under way was given the note again' );
 }
 
-test( 'a new chat in a project is given its note, and Mila notes what the turn changed', aNewChatInAProjectIsGivenItsNoteAndMilaNotesWhatTheTurnChanged );
+test( 'a new chat written in a project is given its note, and Mila notes what the turn changed', aNewChatInAProjectIsGivenItsNoteAndMilaNotesWhatTheTurnChanged );
 
 function deletingTheChatANoteRestsOnClearsIt()
 {

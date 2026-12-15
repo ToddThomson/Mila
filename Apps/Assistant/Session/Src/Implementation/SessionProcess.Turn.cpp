@@ -132,6 +132,7 @@ namespace Mila::Assistant
         turn_calls_ = nlohmann::json::array();
         announced_call_id_.clear();
         app_versions_refused_ = 0;
+        compacted_in_turn_ = false;
 
         const std::stop_token stop = [this]
             {
@@ -287,6 +288,12 @@ namespace Mila::Assistant
 
         recordTurn();
 
+        // The conversation reached its context: the chat goes on as a new one, from the summary (AssistantMasterSession.md 5).
+        if ( std::exchange( compacted_in_turn_, false ) && !conversation_id_.empty() && conversation_ended_.empty() )
+        {
+            rollOverChat();
+        }
+
         busy_ = false;
 
         sendState();
@@ -344,6 +351,7 @@ namespace Mila::Assistant
                 break;
 
             case Kind::Compacted:
+                compacted_in_turn_ = true;
                 context_used_ = event.tokens_after;
                 sendState();
                 sendCompaction( "compacted", event );
@@ -453,6 +461,14 @@ namespace Mila::Assistant
 
         std::promise<ToolAnswer> answer;
         std::future<ToolAnswer> decision = answer.get_future();
+
+        // A call that cannot run where the person is reaches nothing, so they are not asked: it says why (focusRefusal).
+        const bool works_in_folder = question.needs.reads_files || question.needs.writes_files || question.needs.runs_programs;
+
+        if ( focusRefusal( question.name, works_in_folder ).has_value() )
+        {
+            return ToolAnswer::Once;
+        }
 
         // A chat that has a folder is not asked for another: the call says which it has.
         const bool folder_asked = question.name == kRequestFolderName;
@@ -809,6 +825,10 @@ namespace Mila::Assistant
 
         // Where the result came from, so the stored call says what exposed the chat (AssistantInterface.md 5.6).
         stored[ "exposes" ] = exposes;
+
+        // The project it worked in, so a change there is that project's session for this chat (AssistantMasterSession.md
+        // 4.3); null in the Workspace.
+        stored[ "project" ] = conversation_project_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_project_ );
 
         // What a write made, read straight after it, so the drawer can say later whether the file changed and who
         // made it in which step (AssistantInterface.md 4.9).

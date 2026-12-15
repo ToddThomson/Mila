@@ -205,4 +205,51 @@ namespace Mila::Tests::Apps::Assistant
 
         EXPECT_TRUE( summarizeConversation( conversation )[ "wrote" ].empty() );
     }
+
+    // A chat's work in a project is that project's session for it; reading alone begins none (AssistantMasterSession.md
+    // 4.3). Each session is read from its calls, only its summary being Mila's from the chat's end.
+    TEST( ConversationSummaryTest, EachProjectAChatChangedIsASessionOfItAndReadingIsNone )
+    {
+        const auto in = []( nlohmann::json made, const char* project, const char* time )
+            {
+                made[ "project" ] = project;
+                made[ "time" ] = time;
+
+                return made;
+            };
+
+        nlohmann::json command = call( "run_command", "" );
+        command[ "is_error" ] = true;
+
+        nlohmann::json declined = call( "write_file", "no.txt" );
+        declined[ "decision" ] = "deny";
+
+        const nlohmann::json calls = nlohmann::json::array( {
+            in( call( "read_file", "a.txt" ), "p-read", "2026-12-15T10:00:00.000Z" ),
+            in( call( "write_file", "a.txt" ), "p-frogs", "2026-12-15T10:01:00.000Z" ),
+            in( call( "write_file", "b.txt" ), "p-trip", "2026-12-15T10:02:00.000Z" ),
+            in( command, "p-frogs", "2026-12-15T10:03:00.000Z" ),
+            in( call( "edit_file", "c.txt", true ), "p-frogs", "2026-12-15T10:04:00.000Z" ),
+            in( declined, "p-other", "2026-12-15T10:05:00.000Z" ),
+            call( "write_file", "loose.txt" ) } );
+
+        const nlohmann::json conversation = { { "messages", nlohmann::json::array( { reply( calls, "stop" ) } ) },
+            { "project_sessions", { { "p-frogs", { { "summary", "Wrote the frog notes." }, { "exposed", true } } } } } };
+
+        const nlohmann::json sessions = summarizeConversation( conversation )[ "sessions" ];
+
+        ASSERT_EQ( sessions.size(), 2u ) << sessions.dump();
+        EXPECT_EQ( sessions[ 0 ][ "project" ], "p-frogs" );
+        EXPECT_EQ( sessions[ 0 ][ "started" ], "2026-12-15T10:01:00.000Z" );
+        EXPECT_EQ( sessions[ 0 ][ "updated" ], "2026-12-15T10:03:00.000Z" ) << "a failed edit changed nothing";
+        EXPECT_EQ( sessions[ 0 ][ "commands" ], 1 ) << "a command that failed still ran";
+        ASSERT_EQ( sessions[ 0 ][ "wrote" ].size(), 1u );
+        EXPECT_EQ( sessions[ 0 ][ "wrote" ][ 0 ][ "path" ], "a.txt" );
+        EXPECT_EQ( sessions[ 0 ][ "summary" ], "Wrote the frog notes." );
+        EXPECT_TRUE( sessions[ 0 ][ "summary_exposed" ].get<bool>() );
+
+        EXPECT_EQ( sessions[ 1 ][ "project" ], "p-trip" );
+        EXPECT_TRUE( sessions[ 1 ][ "summary" ].is_null() );
+        EXPECT_FALSE( sessions[ 1 ][ "app" ].get<bool>() );
+    }
 }

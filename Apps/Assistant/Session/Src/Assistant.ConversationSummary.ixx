@@ -14,7 +14,7 @@ namespace Mila::Assistant
     /**
      * @brief A stored conversation's summary, as `conversations.list` carries it beside the conversation's id.
      *
-     * Returns an object of eight fields, each read from what the store already holds:
+     * Returns an object of nine fields, each read from what the store already holds:
      * - `progress`: `{steps, finished, current}` for a plan, `current` the step it was at (the step in progress, else
      *   the first pending) or null once every step is done or skipped; null with no plan.
      * - `plan`: `[{text, status}]`, the plan's steps in order as they stand; null with no plan.
@@ -32,6 +32,11 @@ namespace Mila::Assistant
      *   kept on, oldest first.
      * - `setup`: for the setup's chat, the names of what the setup has still to accomplish, empty once it is over
      *   (Assistant.SetupSteps' outstandingIn); null for every other chat.
+     * - `sessions`: `[{project, started, updated, wrote, commands, app, progress, summary, summary_exposed}]`, the chat's
+     *   project sessions in the order they began (AssistantMasterSession.md 4.3): each project a call changed in -- a
+     *   file written or edited, a command run, its app written or a plan made or moved on -- with the first and last such
+     *   call's time, the files written there as `wrote` lists them, how many commands ran, whether the app was written,
+     *   the plan's `progress` when it was made there, and Mila's summary from the chat's end (`project_sessions`) or null.
      *
      * Anything the conversation holds in another shape is read as absent, so one malformed call hides nothing else.
      */

@@ -13,8 +13,8 @@ export function createInitialState()
         conversationId: null,
         // The chat asked for and not yet loaded: until it is, conversationId is still the one before it.
         opening: null,
-        // A chat shown while a reply is under way in the active one (AssistantInterface.md 4.7): `{activeId, held, project,
-        // folder, ended}`, `held` the active chat's transcript, which the reply's messages go on writing; null otherwise.
+        // An earlier chat, shown to be read (AssistantMasterSession.md 7): `{activeId, held, project, folder, ended}`, `held`
+        // the current chat's transcript, which a reply's messages go on writing; null otherwise.
         viewing: null,
         // The workspace's projects and events (AssistantInterface.md phase 4), and the project open in the pane.
         projects: [],
@@ -48,17 +48,17 @@ export function createInitialState()
         place: 'workspace',
         // The session's conversation was begun from the Mila bar, so the bar goes on with it away from the chat.
         barOwned: true,
+        // The conversation risen over the place in the main area, as it does when the person sends or Mila replies, until
+        // they fold it back to the place (AssistantMasterSession.md 7).
+        raised: false,
         // The chat whose reply ended while the person was away from it, until they go back to it (Todd, 2026-12-13: "A
-        // non-idle chat that has been moved away from can finish"). The chat on hold is the session's (held_conversation).
+        // non-idle chat that has been moved away from can finish").
         replied: null,
         about: null,
         // The *Made* drawer (4.9): what was asked for, the session's answer, and why there is none.
         creation: null,
         // A chat Mila opened by asking (5.2), which opens once the reply that opened it ends.
         wentToChat: null,
-        // Where the bar's conversation asked Mila to take the person (5.2), `{place, project}`: the conversation goes there
-        // with them, which a place they open themselves never does.
-        wentTo: null,
         // The sidebar's *New project* asked Mila for one (4.1), so the bar says what to tell it until something is sent.
         askingForProject: false,
         // The Project Explorer's folders as the session listed them, for one root at a time (AssistantProjects.md 4).
@@ -241,8 +241,17 @@ function reduceMessage( state, message )
             return typeof message.project !== 'string' ? state
                 : { ...state, appViews: { ...state.appViews, [ message.project ]: { text: String( message.text ?? '' ), structured: message.structured ?? null } } };
 
+        // Written anywhere, it is the one conversation's, and rises over the place (AssistantMasterSession.md 7).
         case 'turn.send':
-            return { ...reduceTurnSend( state, message ), askingForProject: false };
+            return { ...reduceTurnSend( state, message ), askingForProject: false, barOwned: state.place !== 'chat' || state.barOwned,
+                raised: true };
+
+        // The page's alone: the conversation folds back to the place, or rises over it again.
+        case 'conversation.fold':
+            return state.raised ? { ...state, raised: false } : state;
+
+        case 'conversation.raise':
+            return { ...state, raised: true, barOwned: true };
 
         case 'turn.tool_decision':
             return updateTurn( state, message.turn_id, reduceToolDecision, message );
@@ -250,18 +259,13 @@ function reduceMessage( state, message )
         // Every new conversation is the bar's, at home where it is begun. While another chat's reply is under way, the
         // active chat's transcript stays held for it (4.7).
         case 'conversation.new':
-            return { ...state, conversationId: null, transcript: [], attachments: [], barOwned: true, wentTo: null,
+            return { ...state, conversationId: null, transcript: [], attachments: [], barOwned: true, raised: false,
                 askingForProject: false, viewing: state.viewing === null ? null : { ...state.viewing, project: null, folder: null, ended: false } };
 
         case 'conversation.open':
         case 'conversation.view':
-            return { ...state, place: 'chat', barOwned: false, wentTo: null, askingForProject: false, creation: null,
+            return { ...state, place: 'chat', barOwned: false, askingForProject: false, creation: null,
                 opening: typeof message.id === 'string' && message.id !== state.conversationId ? message.id : null };
-
-        // The page's alone: a chat taken up again from beside the input, at its home, the Workspace or its project, as
-        // the bar's conversation; the session is asked for it when it is not the one it holds.
-        case 'conversation.resume':
-            return reduceConversationResume( state, message );
 
         // The page's alone, never sent: the sidebar's *New project* asked Mila for one, in the new chat it began.
         case 'project.ask':
@@ -302,7 +306,15 @@ function reduceMessage( state, message )
             if ( opened === state )
                 return state;
 
-            const left = opened.creation === null ? opened : { ...opened, creation: null };
+            // Leaving an earlier chat for a place ends the reading: the conversation is the current chat again.
+            const read = opened.viewing !== null && opened.place !== 'chat'
+                ? planInTranscript( { ...opened, opening: null, conversationId: opened.viewing.activeId, transcript: opened.viewing.held,
+                    viewing: null } )
+                : opened;
+            // A place the person goes to themselves is what they want to see, so the conversation folds back to it; where
+            // Mila takes them it stays risen (reduceTurnWent).
+            const shown = read.raised ? { ...read, raised: false } : read;
+            const left = shown.creation === null ? shown : { ...shown, creation: null };
 
             return left.askingForProject ? { ...left, askingForProject: false } : left;
         }
@@ -406,14 +418,6 @@ function reduceSessionState( state, message )
     }
 
     return { ...state, session: message, conversationId, transcript, attachments, progress, installAsked, setupStep, viewing: null };
-}
-
-/** The chat on hold, as the session keeps it (AssistantWorkspaceNodes.md 5.3), or null. */
-export function heldChatId( state )
-{
-    const held = state.session?.held_conversation;
-
-    return typeof held === 'string' && held.length > 0 ? held : null;
 }
 
 /**
@@ -712,24 +716,6 @@ function reducePlaceOpen( state, message )
     return { ...state, place: message.place, projectId, previewId, appShown };
 }
 
-/** A chat taken up again goes to its home and becomes the bar's; one not stored, or whose project is not, goes nowhere. */
-function reduceConversationResume( state, message )
-{
-    const stored = state.conversations.find( ( item ) => item.id === message.id ) ?? null;
-    const current = message.id === state.conversationId;
-
-    if ( stored === null && !current )
-        return state;
-
-    const project = typeof message.project === 'string' && state.projects.some( ( candidate ) => candidate.id === message.project )
-        ? message.project : null;
-    const home = project === null ? { type: 'place.open', place: 'workspace' } : { type: 'place.open', place: 'project', project };
-    const there = reducePlaceOpen( state, home );
-
-    return { ...there, barOwned: true, wentTo: current ? state.wentTo : null, askingForProject: false, creation: null,
-        opening: current ? null : message.id };
-}
-
 /** A project's app, or that it has none; anything else from the session is no app. */
 function reduceAppLoaded( state, message )
 {
@@ -776,7 +762,7 @@ function reduceConversationDelete( state, message )
 
     const place = state.place === 'chat' ? 'chats' : state.place;
 
-    return { ...state, place, conversationId: null, transcript: [], attachments: [], barOwned: true, wentTo: null };
+    return { ...state, place, conversationId: null, transcript: [], attachments: [], barOwned: true };
 }
 
 function reduceTurnBegin( state, message )
@@ -947,19 +933,22 @@ function reduceToolDecision( turn, message )
 function reduceTurnWent( state, message )
 {
     const went = { place: message.place, text: message.text };
-    const marked = updateTurn( state, message.turn_id, ( turn ) => updateToolBlock( turn, message.call_id, { went } ), message );
+    const updated = updateTurn( state, message.turn_id, ( turn ) => updateToolBlock( turn, message.call_id, { went } ), message );
     const place = message.place ?? {};
 
     if ( place.view === 'chat' )
-        return place.id === marked.conversationId ? marked : { ...marked, wentToChat: place.id };
+        return place.id === updated.conversationId ? updated : { ...updated, wentToChat: place.id };
+
+    // The conversation goes with the person, risen over the place Mila took them to (AssistantMasterSession.md 7).
+    const marked = { ...updated, barOwned: true, raised: true };
 
     if ( place.view === 'project' )
-        return reducePlaceOpen( { ...marked, wentTo: { place: 'project', project: place.id } }, { type: 'place.open', place: 'project', project: place.id } );
+        return reducePlaceOpen( marked, { type: 'place.open', place: 'project', project: place.id } );
 
     if ( !places.includes( place.view ) || place.view === 'preview' )
         return marked;
 
-    return reducePlaceOpen( { ...marked, wentTo: { place: place.view, project: null } }, { type: 'place.open', place: place.view } );
+    return reducePlaceOpen( marked, { type: 'place.open', place: place.view } );
 }
 
 /** The record kept on a call shown in the transcript, changed; the call ids of one chat are its own. */
@@ -2006,10 +1995,59 @@ export function openChatProject( state )
     return named === null ? null : state.projects.find( ( project ) => project.id === named ) ?? null;
 }
 
-/** A project's chats, newest first. */
+/**
+ * A project's sessions, newest first: each chat's work in the project, as that chat's row with the session's own times,
+ * files, plan and summary (AssistantMasterSession.md 4.3), and the chat's id, so a row opens the chat it came from. A chat
+ * that only looked at the project left none. A chat stored in the project, before chats belonged to none, is one whole.
+ */
 export function projectChats( state, projectId )
 {
-    return chatsNewestFirst( state ).filter( ( item ) => item.project === projectId );
+    const sessions = [];
+
+    for ( const item of state.conversations )
+    {
+        if ( item.project === projectId )
+        {
+            sessions.push( item );
+
+            continue;
+        }
+
+        const session = Array.isArray( item.sessions ) ? item.sessions.find( ( candidate ) => candidate?.project === projectId ) : undefined;
+
+        if ( session !== undefined )
+            sessions.push( sessionRow( item, session ) );
+    }
+
+    return sessions.sort( compareUpdatedDescending );
+}
+
+/** A chat's work in one project as a row of the project's: Mila's summary, else what its records prove. */
+function sessionRow( item, session )
+{
+    const wrote = Array.isArray( session.wrote ) ? session.wrote : [];
+    const summary = typeof session.summary === 'string' && session.summary.length > 0 ? session.summary : null;
+
+    return { ...item, project: session.project, created: session.started ?? item.created, updated: session.updated ?? item.updated,
+        wrote, progress: session.progress ?? null, plan: session.progress ? item.plan : null, offers: [], sent: [],
+        reply_start: summary ?? sessionRecords( wrote.length, session.commands ?? 0, session.app === true ), summary };
+}
+
+/** What a session's records prove, in a line: files written, commands run, the app written. */
+export function sessionRecords( files, commands, app )
+{
+    const parts = [];
+
+    if ( files > 0 )
+        parts.push( files === 1 ? 'Wrote 1 file' : 'Wrote ' + files + ' files' );
+
+    if ( commands > 0 )
+        parts.push( ( parts.length === 0 ? 'Ran ' : 'ran ' ) + ( commands === 1 ? '1 command' : commands + ' commands' ) );
+
+    if ( app )
+        parts.push( parts.length === 0 ? 'Wrote the app' : 'wrote the app' );
+
+    return parts.length === 0 ? 'Made a plan' : parts.join( ', ' );
 }
 
 /** The events that name a project, as where it went or where a chat came from; newest first, as the session sends. */
@@ -2114,7 +2152,11 @@ export function matchingProjects( state, query, filter, sort )
 /** The Chats list (4.6): the chats, each a session in no project, newest first, with words typed those holding each. */
 export function listedChats( state, query )
 {
-    return matchingChats( state, query ).filter( ( item ) => !inProject( item ) );
+    // The current chat first, then the earlier ones, newest first (AssistantMasterSession.md 7).
+    const current = activeChatId( state );
+    const chats = matchingChats( state, query ).filter( ( item ) => !inProject( item ) );
+
+    return [ ...chats.filter( ( item ) => item.id === current ), ...chats.filter( ( item ) => item.id !== current ) ];
 }
 
 function wordsOf( query )
@@ -2303,30 +2345,19 @@ export function activityDays( state, kind )
 }
 
 /**
- * What the Mila bar does with what is typed (5.1, 5.3): reply in the open chat; elsewhere, go on with the bar's
- * conversation where it is at home, or begin a new one there, which puts the one before on hold. A conversation is at
- * home where it began, the Workspace or one project (Todd, 2026-12-13: "home is where it began"); the person going
- * somewhere is not a switch, writing somewhere else is ("using the chat input control would switch context"). A place
- * Mila took the person to from the conversation goes on with it (5.2), unless that exchange was a request, which left no
- * chat to go on with.
+ * What the Mila bar does with what is typed (5.1, 5.3): reply in the chat shown, and anywhere else go on with the
+ * conversation. The person has one conversation, and where they write is its focus, never a switch
+ * (AssistantMasterSession.md 4.2); only the setup's chat, once ended, hands off to a new one (AssistantOnboarding.md 4.4).
  */
 export function barMode( state )
 {
-    // Every chat can be resumed but the setup's, which hands off: what is written there starts the person's first chat of
-    // their own (4.7; AssistantOnboarding.md 4.4).
-    if ( state.place === 'chat' )
-        return chatEnded( state ) ? 'start' : 'reply';
-
-    if ( !state.barOwned )
+    if ( chatEnded( state ) )
         return 'start';
 
-    if ( conversationHome( state ) === barProject( state ) )
-        return 'continue';
-
-    return state.transcript.length > 0 && wentHere( state ) && keptOrBusy( state ) ? 'continue' : 'start';
+    return state.place === 'chat' ? 'reply' : 'continue';
 }
 
-/** Where the conversation the session holds is at home: its project's id, or null for the Workspace. */
+/** Where the conversation's last message was written: its focus's project id, or null for the Workspace. */
 export function conversationHome( state )
 {
     const shown = shownSession( state );
@@ -2334,81 +2365,29 @@ export function conversationHome( state )
     return shown === null ? null : shown.project ?? null;
 }
 
-/** Whether the person is on the page of the home @p project: the Workspace's for null, else that project's or its summary. */
-function onHomePage( state, project )
-{
-    if ( project === null )
-        return state.place === 'workspace';
-
-    return ( state.place === 'project' || state.place === 'preview' ) && barProject( state ) === project;
-}
-
-/** Whether Mila took the person to the place they are in, from the bar's conversation. */
-function wentHere( state )
-{
-    const went = state.wentTo;
-
-    return went !== null && went.place === state.place && ( went.place !== 'project' || went.project === state.projectId );
-}
-
-function keptOrBusy( state )
-{
-    return isBusy( state ) || state.conversations.some( ( item ) => item.id === state.conversationId );
-}
-
 /**
- * Whether the main area shows the bar's conversation: on its home's page, or where Mila took the person from it while it
- * runs or once it is a chat. Anywhere else the place shows, and the conversation is named beside the input.
+ * Whether the main area shows the conversation over the place: once the person sends or Mila replies, wherever they are,
+ * until they fold it back to the place (AssistantMasterSession.md 7). A chat opened from a list has the pane to itself.
  */
 export function conversationShowsExchange( state )
 {
-    if ( state.transcript.length === 0 || !state.barOwned || state.place === 'chat' )
-        return false;
-
-    if ( onHomePage( state, conversationHome( state ) ) )
-        return true;
-
-    return wentHere( state ) && keptOrBusy( state );
+    return state.raised && state.transcript.length > 0 && state.barOwned && state.place !== 'chat';
 }
 
 /**
- * The page a message written here goes to: the home of the conversation it goes on with or begins. Every page but the
- * Workspace's and a project's is the Workspace's, so writing there takes the person to it, where the conversation is.
- */
-export function pageForMessage( state )
-{
-    if ( state.place === 'chat' || conversationShowsExchange( state ) )
-        return null;
-
-    const project = barMode( state ) === 'continue' ? conversationHome( state ) : barProject( state );
-
-    if ( onHomePage( state, project ) )
-        return null;
-
-    return project === null ? { place: 'workspace' } : { place: 'project', project };
-}
-
-/**
- * The other chat, named beside the input (Todd, 2026-12-13: "the chat control showing chat state in the other active and
- * idle chat"): the bar's conversation while the person is away from it, or else the one on hold. `status` is `working`
- * while a reply runs in it, `waiting` while it waits on the person, `replied` once a reply ended there while they were
- * away, else null. Null in a chat, which is its own.
+ * Work going on in the conversation while it is folded, said in the input as a word (AssistantMasterSession.md 7):
+ * `status` is `working` while a reply runs, `waiting` while it waits on the person, `replied` once a reply ended while
+ * the conversation was folded. Null at rest, in a chat, and while the conversation shows.
  */
 export function otherChat( state )
 {
-    if ( state.place === 'chat' || state.session === null )
+    if ( state.place === 'chat' || state.session === null || state.transcript.length === 0 || conversationShowsExchange( state ) )
         return null;
 
     const busy = isBusy( state ) && state.viewing === null;
-    const current = currentChat( state );
+    const chat = describeChat( state, currentChat( state ), state.conversationId, conversationHome( state ), busy && state.barOwned );
 
-    if ( state.transcript.length > 0 && !conversationShowsExchange( state ) && ( current !== null || busy ) )
-        return describeChat( state, current, state.conversationId, conversationHome( state ), busy && state.barOwned );
-
-    const heldId = heldChatId( state );
-    const held = state.conversations.find( ( item ) => item.id === heldId && item.id !== state.conversationId ) ?? null;
-
-    return held === null ? null : describeChat( state, held, held.id, inProject( held ) ? held.project : null, false );
+    return chat.status === null ? null : chat;
 }
 
 function describeChat( state, item, id, project, working )
@@ -2482,6 +2461,60 @@ export function barProject( state )
         return state.projects.some( ( project ) => project.id === state.previewId ) ? state.previewId : null;
 
     return state.place === 'project' ? state.projectId : null;
+}
+
+/**
+ * The project @p text names, recognised by the input and never by the model (AssistantMasterSession.md 4.2): a stored
+ * project's whole name, any case, standing as words of its own. The first named wins, and of two that start together the
+ * longer, so *Frogs Book* is not taken for *Frogs*. Null when none is named.
+ */
+export function projectNamedIn( state, text )
+{
+    if ( typeof text !== 'string' || text.length === 0 )
+        return null;
+
+    const lower = text.toLowerCase();
+    let found = null;
+
+    for ( const project of state.projects )
+    {
+        const name = typeof project.name === 'string' ? project.name.trim().toLowerCase() : '';
+
+        if ( name.length === 0 )
+            continue;
+
+        for ( let at = lower.indexOf( name ); at >= 0; at = lower.indexOf( name, at + 1 ) )
+        {
+            const before = at === 0 ? '' : lower[ at - 1 ];
+            const after = at + name.length >= lower.length ? '' : lower[ at + name.length ];
+
+            if ( isWordCharacter( before ) || isWordCharacter( after ) )
+                continue;
+
+            if ( found === null || at < found.at || ( at === found.at && name.length > found.length ) )
+                found = { id: project.id, at, length: name.length };
+
+            break;
+        }
+    }
+
+    return found === null ? null : found.id;
+}
+
+function isWordCharacter( character )
+{
+    return character.length > 0 && /[\p{L}\p{N}_]/u.test( character );
+}
+
+/**
+ * Where Mila looks for a message: the project its text names, unless the person set that chip aside, else the place
+ * they write in (AssistantMasterSession.md 4.2). Null for the Workspace.
+ */
+export function messageFocus( state, text, setAside = null )
+{
+    const named = projectNamedIn( state, text );
+
+    return named !== null && named !== setAside ? named : barProject( state );
 }
 
 // ---- The Project Explorer (AssistantProjects.md 4) ------------------------------------------------

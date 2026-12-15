@@ -1,11 +1,11 @@
-// Opening a chat only shows it; writing in it makes it the active chat (AssistantInterface.md 4.7). Todd's walks,
-// 2026-12-07: clicking Greetings while the frogs session waited on a plan's card showed the frogs session under
-// Greetings' name; then "Either a chat can resume or cannot", and every chat can.
+// An earlier chat opens only to be read; what the person writes goes on in the current chat (AssistantMasterSession.md 7).
+// Todd's walk, 2026-12-07: clicking Greetings while the frogs session waited on a plan's card showed the frogs session
+// under Greetings' name.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createInitialState, reduce, activeChatId, shownSession, needsYou, barMode } from '../state.js';
+import { createInitialState, reduce, activeChatId, shownSession, needsYou, barMode, listedChats } from '../state.js';
 import { navigatorItems } from '../views/navigator.js';
 
 function apply( state, messages )
@@ -61,11 +61,16 @@ test( 'a chat opened while a card waits is shown, and the active chat keeps its 
     assert.equal( shownSession( state ).project, null );
 } );
 
-// Todd, 2026-12-07: "the transitioning from Greetings is now broken!" when a message written there stayed in it.
-test( 'a chat viewed can be resumed, but Greetings hands off to a new chat', () =>
+// What the bar does before it sends from a chat being read: back to the current chat, where the message goes on.
+test( 'writing in an earlier chat goes on in the current chat, from Greetings too', () =>
 {
-    assert.equal( barMode( reduce( waitingOnACard(), viewedChat ) ), 'reply' );
-    assert.equal( barMode( reduce( waitingOnACard(), viewedGreetings ) ), 'start' );
+    for ( const viewed of [ viewedChat, viewedGreetings ] )
+    {
+        const back = reduce( reduce( waitingOnACard(), viewed ), { type: 'conversation.return' } );
+
+        assert.equal( back.conversationId, 'c-frogs' );
+        assert.equal( barMode( back ), 'reply' );
+    }
 } );
 
 test( 'a reply goes on in the active chat while another is shown, and coming back shows it as it stands', () =>
@@ -114,13 +119,14 @@ test( 'with no reply under way, opening a chat still only shows it; the active c
     assert.equal( activeChatId( state ), 'c-greetings' );
 } );
 
-test( 'the active chat is marked in the Navigator, on its project', () =>
+test( 'the Navigator\'s Chat is the current chat, marked only while it is shown', () =>
 {
-    const state = reduce( waitingOnACard(), viewedGreetings );
-    const items = navigatorItems( state, [ 'p-frogs' ], 'c-greetings' );
+    const reading = reduce( waitingOnACard(), viewedGreetings );
+    const chat = ( state ) => navigatorItems( state, [ 'p-frogs' ] ).find( ( item ) => item.kind === 'chat' );
 
-    assert.equal( items.find( ( item ) => item.kind === 'project' ).active, true );
-    assert.equal( items.find( ( item ) => item.kind === 'chat' ).active, false );
+    assert.equal( chat( reading ).id, 'c-frogs' );
+    assert.equal( chat( reading ).current, false, 'an earlier chat is being read' );
+    assert.equal( chat( reduce( reading, { type: 'conversation.return' } ) ).current, true );
 } );
 
 test( 'the chat a reply is under way in needs nothing, though another is shown', () =>
@@ -128,4 +134,17 @@ test( 'the chat a reply is under way in needs nothing, though another is shown',
     const state = reduce( waitingOnACard(), viewedGreetings );
 
     assert.ok( !needsYou( state ).some( ( row ) => row.item.id === 'c-frogs' ) );
+} );
+
+// AssistantMasterSession.md 7: *Chats* lists the current chat first, then the earlier ones, newest first.
+test( 'Chats lists the current chat first, then the earlier ones newest first', () =>
+{
+    const older = { id: 'c-older', title: 'Older', project: null, updated: '2026-12-01T10:00:00.000Z', named: true };
+    const newer = { id: 'c-newer', title: 'Newer', project: null, updated: '2026-12-09T10:00:00.000Z', named: true };
+    const current = { id: 'c-now', title: 'Now', project: null, updated: '2026-12-05T10:00:00.000Z', named: true };
+    const state = apply( createInitialState(), [ { type: 'conversations.list', items: [ older, newer, current ] },
+        sessionState( 'c-now', false, { project: null } ) ] );
+
+    assert.deepEqual( listedChats( state, '' ).map( ( item ) => item.id ), [ 'c-now', 'c-newer', 'c-older' ] );
+    assert.deepEqual( listedChats( state, 'old' ).map( ( item ) => item.id ), [ 'c-older' ] );
 } );

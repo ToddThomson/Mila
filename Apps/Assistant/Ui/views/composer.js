@@ -3,7 +3,8 @@
 // conversation begun here, or begins a chat. A file dropped anywhere on the main pane attaches.
 
 import { element, iconButton, setIcon, clear, previewOrIcon, milaMark } from '../dom.js';
-import { isBusy, barProject, chatEnded, onboardingRunning, conversationShowsExchange, otherChat } from '../state.js';
+import { isBusy, barProject, chatEnded, onboardingRunning, conversationShowsExchange, otherChat, projectNamedIn,
+    messageFocus } from '../state.js';
 import { barPrompt } from '../format.js';
 
 const maximumRows = 12;
@@ -14,11 +15,10 @@ const audioTypes = [ 'audio/wav', 'audio/x-wav', 'audio/wave' ];
 export function createComposerView( root, dropZone, actions )
 {
     const form = element( 'form', 'composer' );
-    // The other chat, one line over the input: a click takes it up again where it is at home.
+    // Work going on in the conversation folded back to the place, a word over the input: a click raises it
+    // (AssistantMasterSession.md 7).
     const other = element( 'button', 'other-chat' );
     const otherIcon = element( 'span', 'other-chat-icon' );
-    const otherTitle = element( 'span', 'other-chat-title' );
-    const otherWhere = element( 'span', 'other-chat-where' );
     const otherStatus = element( 'span', 'other-chat-status' );
     const chips = element( 'div', 'attachment-chips' );
     const input = element( 'textarea', 'composer-input' );
@@ -26,6 +26,11 @@ export function createComposerView( root, dropZone, actions )
     const row = element( 'div', 'composer-row' );
     const attach = iconButton( 'quiet-icon attach-button', 'attach', 'Attach a file', 'attach' );
     const hint = element( 'span', 'composer-hint' );
+    // Where Mila looks, named quietly: the place's project or the Workspace, or, as a chip, a project the message names
+    // (AssistantMasterSession.md 4.2, 7).
+    const focusMark = element( 'span', 'composer-focus' );
+    const focusName = element( 'span', 'composer-focus-name' );
+    const focusRemove = iconButton( 'quiet-icon chip-remove', 'close', 'Not this project', 'remove-focus' );
     const submit = iconButton( 'send-button', 'send', 'Send', 'submit' );
     const picker = element( 'input', 'file-picker' );
     const dropOverlay = element( 'div', 'drop-overlay' );
@@ -35,12 +40,15 @@ export function createComposerView( root, dropZone, actions )
     let attachRefusal = null;
     let shownBusy = null;
     let shownOther = null;
+    // The project chip the person set aside, until the message no longer names it.
+    let setAside = null;
+    let shownFocus = null;
 
     other.type = 'button';
     other.hidden = true;
     other.addEventListener( 'animationend', () => other.classList.remove( 'lit' ) );
     setIcon( otherIcon, 'chats' );
-    other.append( otherIcon, otherTitle, otherWhere, otherStatus );
+    other.append( otherIcon, otherStatus );
     input.rows = 1;
     input.setAttribute( 'aria-label', 'Message' );
     picker.type = 'file';
@@ -48,7 +56,9 @@ export function createComposerView( root, dropZone, actions )
     picker.hidden = true;
     dropOverlay.hidden = true;
     dropOverlay.append( dropLabel );
-    row.append( attach, hint, submit );
+    focusRemove.type = 'button';
+    focusMark.append( focusName, focusRemove );
+    row.append( attach, focusMark, hint, submit );
     line.append( milaMark( 'composer-mark' ), input );
     form.append( other, chips, line, row );
     root.append( form, picker );
@@ -76,9 +86,11 @@ export function createComposerView( root, dropZone, actions )
 
         const attachmentIds = state.attachments.filter( ( attachment ) => attachment.status !== 'refused' ).map( ( attachment ) => attachment.id );
 
-        actions.sendTurn( text, attachmentIds );
+        actions.sendTurn( text, attachmentIds, messageFocus( state, text, setAside ) );
         input.value = '';
+        setAside = null;
         resize();
+        renderFocus( actions.getState() );
     }
 
     function stopTurn()
@@ -244,16 +256,34 @@ export function createComposerView( root, dropZone, actions )
 
     function onOtherClick()
     {
-        const chat = otherChat( actions.getState() );
+        if ( otherChat( actions.getState() ) !== null )
+            actions.dispatch( { type: 'conversation.raise' } );
+    }
 
-        if ( chat !== null )
-            actions.resumeChat( chat );
+    function onFocusRemove()
+    {
+        setAside = projectNamedIn( actions.getState(), input.value );
+        renderFocus( actions.getState() );
+        input.focus();
+    }
+
+    function onInput()
+    {
+        resize();
+
+        const state = actions.getState();
+
+        if ( setAside !== null && projectNamedIn( state, input.value ) !== setAside )
+            setAside = null;
+
+        renderFocus( state );
     }
 
     form.addEventListener( 'submit', onSubmit );
+    focusRemove.addEventListener( 'click', onFocusRemove );
     other.addEventListener( 'click', onOtherClick );
     input.addEventListener( 'keydown', onKeyDown );
-    input.addEventListener( 'input', resize );
+    input.addEventListener( 'input', onInput );
     attach.addEventListener( 'click', onAttachClick );
     picker.addEventListener( 'change', onPickerChange );
     chips.addEventListener( 'click', onChipClick );
@@ -369,15 +399,37 @@ export function createComposerView( root, dropZone, actions )
 
         renderChips( state );
         renderOther( state );
+        renderFocus( state );
     }
 
-    // A state in a word (CLAUDE.md, Mila Assistant's UI): none for a chat that is only on hold.
+    function renderFocus( state )
+    {
+        const named = projectNamedIn( state, input.value );
+        const chip = named !== null && named !== setAside;
+        const focus = messageFocus( state, input.value, setAside );
+        const project = state.projects.find( ( candidate ) => candidate.id === focus ) ?? null;
+        const name = project === null ? 'Workspace' : project.name;
+        const loaded = state.session !== null && state.session.model !== null;
+        const key = [ name, chip, loaded ].join( '\n' );
+
+        if ( key === shownFocus )
+            return;
+
+        shownFocus = key;
+        focusMark.hidden = !loaded;
+        focusMark.classList.toggle( 'named', chip );
+        focusRemove.hidden = !chip;
+        focusName.textContent = name;
+        focusMark.title = name;
+    }
+
+    // A state in a word (CLAUDE.md, Mila Assistant's UI): none for a conversation at rest.
     const statusWords = { working: 'Working', waiting: 'Needs you', replied: 'Replied' };
 
     function renderOther( state )
     {
         const chat = otherChat( state );
-        const key = chat === null ? null : [ chat.id, chat.title, chat.where, chat.status ].join( '\n' );
+        const key = chat === null ? null : [ chat.id, chat.status ].join( '\n' );
 
         if ( key === shownOther )
             return;
@@ -398,12 +450,10 @@ export function createComposerView( root, dropZone, actions )
             other.classList.add( 'lit' );
         }
 
-        otherTitle.textContent = chat.title;
-        otherWhere.textContent = chat.where;
-        otherStatus.textContent = chat.status === null ? '' : statusWords[ chat.status ];
-        otherStatus.hidden = chat.status === null;
-        other.dataset.status = chat.status ?? '';
-        other.setAttribute( 'aria-label', chat.title + ', ' + chat.where + ( chat.status === null ? '' : ', ' + statusWords[ chat.status ] ) );
+        otherStatus.textContent = statusWords[ chat.status ];
+        other.dataset.status = chat.status;
+        other.title = chat.title;
+        other.setAttribute( 'aria-label', statusWords[ chat.status ] + ', ' + chat.title );
     }
 
     function focus()
@@ -418,7 +468,7 @@ export function createComposerView( root, dropZone, actions )
             return;
 
         input.value = text;
-        resize();
+        onInput();
         input.focus();
         input.setSelectionRange( text.length, text.length );
     }
@@ -429,7 +479,7 @@ export function createComposerView( root, dropZone, actions )
     function play( text )
     {
         input.value = text;
-        resize();
+        onInput();
         submitTurn();
     }
 

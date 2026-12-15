@@ -249,17 +249,31 @@ namespace Mila::Assistant
         nlohmann::json items = store_.list();
 
         // Each file Mila wrote is compared with the disk as the list is drawn (AssistantInterface.md 4.3, *Needs you*).
+        const auto compare = [this]( nlohmann::json& holder )
+            {
+                if ( !holder.contains( "wrote" ) || !holder[ "wrote" ].is_array() )
+                {
+                    return;
+                }
+
+                for ( nlohmann::json& file : holder[ "wrote" ] )
+                {
+                    file[ "disk" ] = diskState( file.value( "written", nlohmann::json( nullptr ) ) );
+                    file.erase( "written" );
+                }
+            };
+
         for ( nlohmann::json& item : items )
         {
-            if ( !item.contains( "wrote" ) || !item[ "wrote" ].is_array() )
-            {
-                continue;
-            }
+            compare( item );
 
-            for ( nlohmann::json& file : item[ "wrote" ] )
+            // A project session's files, the chat's own in one project (AssistantMasterSession.md 4.3).
+            if ( item.contains( "sessions" ) && item[ "sessions" ].is_array() )
             {
-                file[ "disk" ] = diskState( file.value( "written", nlohmann::json( nullptr ) ) );
-                file.erase( "written" );
+                for ( nlohmann::json& session : item[ "sessions" ] )
+                {
+                    compare( session );
+                }
             }
         }
 

@@ -165,7 +165,6 @@ export function createMockSession( options )
         busy: false,
         conversationId: null,
         // As the session's: the chat on hold, the one set aside when the person began or went back to another.
-        held: null,
         project: null,
         folder: null,
         folderAccess: 'read',
@@ -250,8 +249,6 @@ export function createMockSession( options )
             folder_access: session.folder === null ? null : session.folderAccess,
             folder_from_project: session.folder !== null && session.folderFromProject,
             project: session.project,
-            held_conversation: session.held !== null && session.held !== session.conversationId && conversations.has( session.held )
-                ? session.held : null,
             ended: session.conversationId !== null && typeof conversations.get( session.conversationId )?.ended === 'string',
             allowed_for_chat: [ ...allowedTools ],
             plan: null,
@@ -675,6 +672,9 @@ export function createMockSession( options )
         if ( session.conversationId !== null && typeof conversations.get( session.conversationId )?.ended === 'string' )
             newConversation();
 
+        // Where the person is when they write: the Workspace, or one project (AssistantMasterSession.md 4.2).
+        useFocus( request.focus ?? null );
+
         if ( session.conversationId === null )
         {
             const identifier = 'conversation-' + session.nextConversationNumber;
@@ -965,14 +965,10 @@ export function createMockSession( options )
         // and the overview read it from there (5.4, 6).
         if ( message.type === 'turn.offer' )
         {
-            if ( message.offer.kind === 'move' )
-                moveOne( session.conversationId, message.offer.project, { who: 'mila' } );
-            else
-            {
-                const made = makeOffered( message.offer, session.conversationId, message.call_id );
+            const made = makeOffered( message.offer, session.conversationId, message.call_id );
+            const { chats, ...offer } = message.offer;
 
-                message.offer = { ...message.offer, project: made, root: projects.get( made ).root.path, moved: true };
-            }
+            message.offer = { ...offer, project: made, root: projects.get( made ).root.path, moved: false };
 
             const call = reply.toolCalls.find( ( candidate ) => candidate.call_id === message.call_id );
 
@@ -1002,6 +998,10 @@ export function createMockSession( options )
 
         call.result = message.result;
         call.is_error = message.is_error;
+
+        // The project it worked in and when, as the session stores it, so a change there is that project's session.
+        call.project = session.project;
+        call.time = new Date( options.now() ).toISOString();
     }
 
     function stopTurn()
@@ -1067,9 +1067,9 @@ export function createMockSession( options )
                 title,
                 named: opener,
                 model: session.model.name,
-                folder: session.folder,
-                project: session.project,
-                folderFromProject: session.folderFromProject,
+                folder: session.folderFromProject ? null : session.folder,
+                project: null,
+                folderFromProject: false,
                 created: updated,
                 updated,
                 messages: session.history.slice()
@@ -1105,8 +1105,9 @@ export function createMockSession( options )
     // ---- Projects Mila makes (AssistantInterface.md 5.4 and 6) -------------------------------
 
     /**
-     * As the session's make_project: the project made with the folder its chat works in, else one Mila makes named for
-     * it, and the chats it gathers moved in (AssistantProjects.md 2.1). @return Its id.
+     * As the session's make_project: the project made with the folder the conversation was given in the Workspace, else
+     * one Mila makes named for it; no chat moves, and the conversation turns to it (AssistantMasterSession.md 4.1).
+     * @return Its id.
      */
     function makeOffered( offer, conversationId, callId )
     {
@@ -1114,7 +1115,7 @@ export function createMockSession( options )
         const identifier = 'project-mock-' + nextProjectNumber;
         nextProjectNumber = nextProjectNumber + 1;
 
-        const asking = conversationId === session.conversationId && session.folder !== null;
+        const asking = conversationId === session.conversationId && session.project === null && session.folder !== null;
         const root = asking ? { path: session.folder, access: session.folderAccess } : proposedRoot( offer.name );
 
         projects.set( identifier, { v: 1, id: identifier, name: nameWithRoot( offer.name, root ), purpose: offer.purpose ?? '', instructions: '', root,
@@ -1122,18 +1123,11 @@ export function createMockSession( options )
         recordEvent( { kind: 'project.made', project: identifier, name: offer.name, suggested: true, conversation: conversationId,
             root: root.path } );
 
-        // As the session's since the evening of 2026-12-06: earlier chats are gathered, and the chat that asked moves in as
-        // the project's first session (AssistantProjects.md 7.4).
-        for ( const chat of offer.chats ?? [] )
+        if ( conversationId === session.conversationId )
         {
-            const conversation = conversations.get( chat.id );
-
-            if ( chat.id !== conversationId && conversation !== undefined && typeof conversation.project !== 'string' )
-                moveOne( chat.id, identifier, { suggested: 'project' } );
+            session.folderFromProject = false;
+            useFocus( identifier );
         }
-
-        if ( conversations.has( conversationId ) )
-            moveOne( conversationId, identifier, { suggested: 'project', who: 'mila' } );
 
         return identifier;
     }
@@ -1282,35 +1276,74 @@ export function createMockSession( options )
      * A chat begins with no folder; it gains one when the person answers request_folder (AssistantInterface.md 5.5). One
      * begun in a project holds its root from the start, at the project's access (AssistantProjects.md 2.1).
      */
-    /** As the session's holdConversation: a kept chat set aside goes on hold; coming back to the one held takes it off. */
-    function holdConversation( next )
+    /**
+     * As the session's: *New chat* ends the one under way, kept as it stands; the new one begins with no folder and in no
+     * project, its focus coming with its first message (AssistantMasterSession.md 4.2, 5).
+     */
+    function newConversation()
     {
-        const previous = session.conversationId;
+        const ended = session.conversationId === null ? undefined : conversations.get( session.conversationId );
 
-        if ( previous !== null && previous === next )
-            return;
+        if ( ended !== undefined )
+            summarizeSessions( ended );
 
-        const kept = previous !== null && conversations.has( previous );
-        const comingBack = next !== null && next === session.held;
-
-        session.held = kept ? previous : comingBack ? null : session.held;
-    }
-
-    function newConversation( request )
-    {
-        const project = request !== undefined && typeof request.project === 'string' ? projects.get( request.project ) ?? null : null;
-        const root = project === null ? null : project.root;
-
-        holdConversation( null );
         session.conversationId = null;
-        session.project = project === null ? null : project.id;
-        session.folder = root === null ? null : root.path;
-        session.folderAccess = root === null ? 'read' : root.access;
-        session.folderFromProject = root !== null;
+        session.project = null;
+        session.folder = null;
+        session.folderAccess = 'read';
+        session.folderFromProject = false;
         session.history = [];
         allowedTools.clear();
 
         emitState();
+        emitConversations();
+    }
+
+    /** As the session's summarizeProjectSessions: Mila's words for each project session of the chat that ends. */
+    function summarizeSessions( conversation )
+    {
+        const kept = { ...( conversation.project_sessions ?? {} ) };
+
+        for ( const each of summarizeConversation( conversation ).sessions )
+        {
+            if ( typeof kept[ each.project ]?.summary === 'string' )
+                continue;
+
+            const name = projects.get( each.project )?.name ?? 'the project';
+            const files = each.wrote.map( ( file ) => file.path ).join( ', ' );
+
+            kept[ each.project ] = { summary: files.length > 0 ? 'Wrote ' + files + ' in ' + name + '.' : 'Worked in ' + name + '.',
+                exposed: false };
+        }
+
+        conversation.project_sessions = kept;
+    }
+
+    /**
+     * As the session's useFocus: the project the person is in as they write, whose root the reply works in at the
+     * project's access; in the Workspace a project's folder goes, one the chat was given itself staying (4.2).
+     */
+    function useFocus( focus )
+    {
+        const project = typeof focus === 'string' ? projects.get( focus ) ?? null : null;
+
+        if ( ( project === null ? null : project.id ) === session.project )
+            return;
+
+        session.project = project === null ? null : project.id;
+
+        if ( project !== null && project.root !== null )
+        {
+            session.folder = project.root.path;
+            session.folderAccess = project.root.access;
+            session.folderFromProject = true;
+        }
+        else if ( session.folderFromProject )
+        {
+            session.folder = null;
+            session.folderAccess = 'read';
+            session.folderFromProject = false;
+        }
     }
 
     // ---- Projects (AssistantInterface.md phase 4) -------------------------------------------
@@ -1346,9 +1379,6 @@ export function createMockSession( options )
         projects.set( identifier, { v: 1, id: identifier, name: nameWithRoot( name, root ), purpose: typeof request.purpose === 'string' ? request.purpose.trim() : '',
             instructions: '', root, created: stamp, updated: stamp } );
         recordEvent( { kind: 'project.made', project: identifier, name } );
-
-        for ( const moved of Array.isArray( request.conversation_ids ) ? request.conversation_ids : [] )
-            moveOne( moved, identifier );
 
         emitWorkspace();
         emit( { type: 'project.made', id: identifier } );
@@ -1583,64 +1613,6 @@ export function createMockSession( options )
         emitWorkspace();
     }
 
-    /** One field moves a chat; the move is in the history of each project it left and joined. */
-    function moveOne( identifier, projectId, details = {} )
-    {
-        const conversation = conversations.get( identifier );
-        const from = conversation === undefined ? null : conversation.project ?? null;
-
-        if ( conversation === undefined || from === projectId )
-            return;
-
-        conversation.project = projectId;
-        conversation.folderFromProject = false;
-
-        // A chat moved into a project holds its root from then on (AssistantProjects.md 2.1).
-        const joined = projectId === null ? null : projects.get( projectId ) ?? null;
-
-        if ( joined !== null && joined.root !== null )
-        {
-            conversation.folder = joined.root.path;
-            conversation.folderFromProject = true;
-        }
-
-        if ( session.conversationId === identifier )
-        {
-            session.project = projectId;
-            session.folderFromProject = false;
-
-            if ( joined !== null )
-                holdRoot( joined );
-        }
-
-        recordEvent( { kind: 'chat.moved', conversation: identifier, name: conversation.title, project: projectId, from, ...details } );
-    }
-
-    function moveConversation( request )
-    {
-        const projectId = typeof request.project === 'string' ? request.project : null;
-
-        if ( projectId !== null && !projects.has( projectId ) )
-        {
-            emitError( 'That project is no longer stored.', null );
-
-            return;
-        }
-
-        const from = conversations.get( request.id )?.project ?? null;
-
-        moveOne( request.id, projectId );
-
-        // A chat the person moved in or out changes the project, which can no longer be undone.
-        for ( const changed of [ projects.get( projectId ), projects.get( from ) ] )
-        {
-            if ( changed !== undefined )
-                changed.changed = true;
-        }
-
-        emitWorkspace();
-    }
-
     function openConversation( request )
     {
         const conversation = conversations.get( request.id );
@@ -1652,43 +1624,11 @@ export function createMockSession( options )
             return;
         }
 
-        // As the session's: a chat viewed, or opened while a reply is under way, is read as stored and only shown, the
-        // session keeping the active chat (AssistantInterface.md 4.7).
-        if ( request.type === 'conversation.view' || session.busy )
-        {
-            emit( { type: 'conversation.loaded', id: conversation.id, title: conversation.title, model: conversation.model,
-                folder: conversation.folder ?? null, project: conversation.project ?? null, messages: conversation.messages,
-                ended: typeof conversation.ended === 'string', view: true } );
-
-            return;
-        }
-
-        // A chat stored with an activity opens like any other, its folder kept; the activity is not read. One in a
-        // project holds the project's root at the project's access (AssistantProjects.md 2.1).
-        const project = conversation.project ? projects.get( conversation.project ) ?? null : null;
-        const root = project === null ? null : project.root;
-
-        holdConversation( conversation.id );
-        session.conversationId = conversation.id;
-        session.project = project === null ? null : project.id;
-        session.folder = root !== null ? root.path : conversation.folder;
-        session.folderAccess = root !== null ? root.access : 'read';
-        session.folderFromProject = root !== null;
-        session.history = conversation.messages.slice();
-        allowedTools.clear();
-
-        const loaded = {
-            type: 'conversation.loaded',
-            id: conversation.id,
-            title: conversation.title,
-            model: conversation.model,
-            folder: session.folder,
-            project: session.project,
-            messages: conversation.messages
-        };
-
-        emit( loaded );
-        emitState();
+        // As the session's: an earlier chat opens to be read, at once, even while a reply is under way; the person has one
+        // conversation, and an earlier stretch of it is never written in again (AssistantMasterSession.md 7).
+        emit( { type: 'conversation.loaded', id: conversation.id, title: conversation.title, model: conversation.model,
+            folder: conversation.folder ?? null, project: conversation.project ?? null, messages: conversation.messages,
+            ended: typeof conversation.ended === 'string', view: true } );
     }
 
     function renameConversation( request )
@@ -2168,10 +2108,7 @@ export function createMockSession( options )
                 return decideTool( request );
 
             case 'conversation.new':
-                return newConversation( request );
-
-            case 'conversation.move':
-                return moveConversation( request );
+                return newConversation();
 
             case 'project.new':
                 return newProject( request );

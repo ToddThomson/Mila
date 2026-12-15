@@ -96,6 +96,7 @@ namespace Mila::Assistant
             { "updated", timestamp() },
             { "messages", conversation_messages_ },
             { "links_opened", conversation_links_ },
+            { "project_sessions", conversation_project_sessions_ },
             { "exposure", exposureToJson( session().exposure() ) },
             { "turns", std::move( turns ) } };
 
@@ -129,19 +130,108 @@ namespace Mila::Assistant
         conversation_project_.clear();
         conversation_messages_ = nlohmann::json::array();
         conversation_links_ = nlohmann::json::array();
+        conversation_project_sessions_ = nlohmann::json::object();
     }
 
     void SessionProcess::endChat()
     {
         // A chat that has a message is closed as it stands; one never begun leaves nothing (AssistantMasterSession.md 5).
+        // Its project sessions end with it, each with Mila's summary, asked first while the chat is in the cache.
         if ( !conversation_id_.empty() && conversation_ended_.empty() && store_.holds( conversation_id_ ) )
         {
+            summarizeProjectSessions();
             conversation_ended_ = timestamp();
             saveConversation();
         }
 
         conversation_project_.clear();
         startNewConversation();
+    }
+
+    void SessionProcess::rollOverChat()
+    {
+        const std::string title = conversation_title_;
+        const bool named = conversation_named_;
+        const std::string named_by = conversation_named_by_;
+
+        // Ended as endChat ends a chat, but the model's conversation is kept: it stays as compaction left it, the summary
+        // first, and only the record is new.
+        summarizeProjectSessions();
+        conversation_ended_ = timestamp();
+        saveConversation();
+
+        // The projects it worked in are told again with their notes, records and app from the next message on, as in any
+        // new chat.
+        conversation_ended_.clear();
+        conversation_id_ = store_.newIdentifier();
+        conversation_created_ = timestamp();
+        conversation_title_ = title;
+        conversation_named_ = named;
+        conversation_named_by_ = named_by;
+        conversation_messages_ = nlohmann::json::array();
+        conversation_links_ = nlohmann::json::array();
+        conversation_project_sessions_ = nlohmann::json::object();
+        introduced_projects_.clear();
+
+        saveConversation();
+        Mila::Logging::Logger::info( std::format( "{}: the chat went on as {} after its context was compacted", turn_id_, conversation_id_ ) );
+    }
+
+    void SessionProcess::summarizeProjectSessions()
+    {
+        if ( !model_.resident() || !conversationHasUserTurn() )
+        {
+            return;
+        }
+
+        // Each session as its calls prove it; only its summary is Mila's (AssistantProjects.md 7.2).
+        const nlohmann::json sessions = summarizeConversation( { { "messages", conversation_messages_ } } )[ "sessions" ];
+        const bool exposed = !session().exposure().empty();
+
+        // Reasoning and the summary together, as the chat's name is asked (Agents/QuestionAside.md 5: a starting value).
+        static constexpr int kReplyTokens = 1024;
+
+        for ( const nlohmann::json& each : sessions )
+        {
+            const std::string project_id = each.value( "project", std::string{} );
+            const nlohmann::json kept = conversation_project_sessions_.value( project_id, nlohmann::json( nullptr ) );
+
+            if ( project_id.empty() || ( kept.is_object() && kept.value( "summary", nlohmann::json( nullptr ) ).is_string() ) )
+            {
+                continue;
+            }
+
+            const std::optional<nlohmann::json> project = projectOf( project_id );
+            const std::string name = project.has_value() ? project->value( "name", std::string{} ) : std::string( "the project" );
+            const std::string question = std::format( "Summarize the work you did in the project \"{}\" in this conversation, for "
+                "the project's list of sessions: what was done, what was decided with the user, and what is left open, in at most "
+                "three short sentences in plain words. Do not call any tool. There is nothing to work out: write only the summary, at "
+                "once.", name );
+
+            const auto began = std::chrono::steady_clock::now();
+            const std::expected<Mila::Dnn::Conversation::Reply, std::string> asked = askAside( question, kReplyTokens, std::stop_token{} );
+            const double took = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - began ).count();
+            const std::string summary = asked.has_value() ? trimmed( asked->content ) : std::string{};
+
+            // A session left without Mila's words still shows what its records prove, so why is a warning, not an error.
+            if ( !asked.has_value() || !asked->tool_calls.empty() || !asked->malformed_tool_calls.empty() || summary.empty() )
+            {
+                const std::string why = !asked.has_value() ? asked.error()
+                    : !asked->tool_calls.empty() ? std::format( "the answer was a call of {}", asked->tool_calls.front().name )
+                    : !asked->malformed_tool_calls.empty() ? std::string( "the answer was a call that could not be read" )
+                    : std::string( "the answer was empty" );
+
+                Mila::Logging::Logger::warning( std::format( "The summary of the session in {} could not be had in {:.0f} ms: {}",
+                    project_id, took, why ) );
+
+                continue;
+            }
+
+            Mila::Logging::Logger::info( std::format( "The session in {} summarized in {:.0f} ms", project_id, took ) );
+
+            conversation_project_sessions_[ project_id ] = { { "summary", summary }, { "exposed", exposed }, { "model", model_.name() },
+                { "written", timestamp() } };
+        }
     }
 
     void SessionProcess::useFocus( const std::string& project_id )
@@ -173,30 +263,21 @@ namespace Mila::Assistant
         offerToolsWhenSafe();
     }
 
-    std::expected<std::string, std::string> SessionProcess::askForChatName( std::stop_token stop )
+    std::expected<Mila::Dnn::Conversation::Reply, std::string> SessionProcess::askAside( std::string_view question,
+        int reply_tokens, std::stop_token stop )
     {
-        // A model that thinks thought 512 tokens over the first wording and wrote no name (Gemma 4 26B-A4B in Household
-        // spending, 2026-12-13), so the question says there is nothing to work out.
-        static constexpr std::string_view kQuestion = "Name this chat for the list of chats: two to five words from the user's "
-            "own words for what they want in it, such as Lisbon Trip Dates or Budget App in Python. There is nothing to work "
-            "out: write only the name, at once.";
-
-        // Reasoning and the name together; a model that thinks spends some of it first (Agents/QuestionAside.md 5: a
-        // starting value, to be measured, not a rule).
-        static constexpr int kReplyTokens = 1024;
-
         Mila::Agents::Agent& agent = model_.agent();
-        const Mila::Dnn::Conversation::Prompt prompt = agent.prompt( kQuestion );
+        const Mila::Dnn::Conversation::Prompt prompt = agent.prompt( question );
         const auto tokens = agent.model().tokenizer().encode( prompt.text );
 
-        if ( static_cast<dim_t>( tokens.size() ) + kReplyTokens > agent.plan().contextLength() )
+        if ( static_cast<dim_t>( tokens.size() ) + reply_tokens > agent.plan().contextLength() )
         {
             return std::unexpected( std::string( "the question does not fit the context" ) );
         }
 
         Mila::Dnn::GenerateParams params;
         params.sampling = agent.sampling();
-        params.max_new_tokens = kReplyTokens;
+        params.max_new_tokens = reply_tokens;
 
         std::vector<std::int32_t> written;
         GenerateStatus status = GenerateStatus::ClientCancelled;
@@ -220,12 +301,34 @@ namespace Mila::Assistant
             return std::unexpected( std::format( "the reply ended with {} after {} tokens", static_cast<int>( status ), written.size() ) );
         }
 
-        // Read by the template's own reader, so a thought is no part of the name and a call is no name at all.
+        // Read by the template's own reader, so a thought is no part of the answer.
         Mila::Dnn::Conversation::ReplyReader reader = agent.model().protocol()->readReply( prompt );
         (void)reader.feed( agent.model().tokenizer().decode( std::span<const std::int32_t>( written ) ) );
         (void)reader.finish();
 
-        const Mila::Dnn::Conversation::Reply& reply = reader.reply();
+        return reader.reply();
+    }
+
+    std::expected<std::string, std::string> SessionProcess::askForChatName( std::stop_token stop )
+    {
+        // A model that thinks thought 512 tokens over the first wording and wrote no name (Gemma 4 26B-A4B in Household
+        // spending, 2026-12-13), so the question says there is nothing to work out.
+        static constexpr std::string_view kQuestion = "Name this chat for the list of chats: two to five words from the user's "
+            "own words for what they want in it, such as Lisbon Trip Dates or Budget App in Python. There is nothing to work "
+            "out: write only the name, at once.";
+
+        // Reasoning and the name together; a model that thinks spends some of it first (Agents/QuestionAside.md 5: a
+        // starting value, to be measured, not a rule).
+        static constexpr int kReplyTokens = 1024;
+
+        const std::expected<Mila::Dnn::Conversation::Reply, std::string> asked = askAside( kQuestion, kReplyTokens, stop );
+
+        if ( !asked.has_value() )
+        {
+            return std::unexpected( asked.error() );
+        }
+
+        const Mila::Dnn::Conversation::Reply& reply = *asked;
 
         // A model offered name_chat may answer by calling it, which gives the name as well as writing it does
         // (Gemma 4 26B-A4B, 2026-12-13); any other call is no name.
@@ -498,6 +601,9 @@ namespace Mila::Assistant
         conversation_project_ = project.has_value() ? project->value( "id", std::string{} ) : std::string{};
         conversation_messages_ = conversation->value( "messages", nlohmann::json::array() );
         conversation_links_ = conversation->value( "links_opened", nlohmann::json::array() );
+
+        const nlohmann::json project_sessions = conversation->value( "project_sessions", nlohmann::json( nullptr ) );
+        conversation_project_sessions_ = project_sessions.is_object() ? project_sessions : nlohmann::json::object();
         offerTools();
 
         // A chat's call ids are its own, since an offer is answered by its call's id: numbering goes on past the highest

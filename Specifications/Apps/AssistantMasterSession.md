@@ -410,7 +410,34 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
    `Conversations` left unread; an earlier chat opens to be read; *New chat* and a quiet gap of four hours (a starting
    value) end the chat; `turn.send` carries `focus`, which gives the master the project's folder and tools, the
    project's own words placed with `where_and_when` after the message; `move_chat`, `move_to_project`, `chat_on_hold`,
-   the held chat and requests retired. The page sends the focus; the rest of the page's part of step 1 is next.
+   the held chat and requests retired. **Page (2026-12-15):** the bar goes on with the one conversation wherever the
+   person writes, the message staying on the page it was written on, its focus; an earlier chat opens to be read, and
+   what is written there goes on in the current chat; *New chat* begins one in no project; *Chats* lists the current
+   chat first; the Navigator's Chat is the current chat; the held chat's line and *Move to* are gone. Open: how an
+   unfinished setup interview goes on, an earlier chat being read only (`Issues/Untriaged.md`).
+   **Steps 2 to 5 (2026-12-15), on Windows:** the tools and the system prompt are the same in the Workspace and in
+   every project, so a move reads nothing again (4.1): a project's tools are offered everywhere, and a call that needs
+   what the focus lacks says so in its result, the person never asked about it; the prompt's project passages are
+   worded for wherever the person is. Measured on Gemma 4 12B FP4 at 16K: a move into a project read before, or back
+   to the Workspace, has its first token after 113 to 115 ms; the first move into a project in a chat, which is given
+   its notes, records and app, 1.9 s. The cost is the prompt: 6,269 tokens before any message, where the Workspace's
+   was 2,539, measured by a scripted drive of the page's state against the session. *The focus:* the input names it
+   quietly, the project's or *Workspace*, and a project's name typed in the message, any case and as words of its own, is a chip that the message carries, set
+   aside with its close (4.2). *Project sessions:* every call is stored with the project it ran in, and a chat's
+   project sessions are read from its calls -- a file written or edited, a command run, the app written, a plan made
+   or moved on; reading alone is none -- each with its own times, files and commands (`Assistant.ConversationSummary`
+   `sessions`); at the chat's end Mila writes each one's summary in a question aside while the chat is in the cache,
+   stored with the chat (`project_sessions`); a project's *Sessions*, on its page and in its explorer, list them, a row
+   opening the chat it came from. *The window (7):* the conversation rises over the place when the person sends, or
+   when Mila takes them somewhere, and folds back on Escape, its head's fold, the Navigator's Chat, or a place the
+   person goes to; folded, work going on is a word over the input -- *Working*, *Needs you*, *Replied* -- that raises
+   it, and at rest nothing is said there. *A full context (5):* a reply that compacted the conversation rolls the chat
+   over once it ends: the chat ends as at *New chat*, its sessions summarized, and a new one under the same name goes
+   on from the compacted conversation, the window showing it go on. Not built: the project's own summary rewritten
+   from its sessions' (`AssistantProjects.md` 7.2's step 3), so `note_understanding` stays; a session summary from a
+   chat that read from outside applies at once, marked, rather than waiting for the person; the trigger is still the
+   context's limit, the configuration's reliable depth waiting on profiles (`../Agents/Compaction.md` decision 3); and
+   who worked in a session is Mila alone until workers (phase 3).
 3. **Workers:** started when the master decides, waited on or in the background, kept and parked while their chat is
    open, their work in the project session, calls needing the person asked through the master, the digest, and the
    warning on quit.

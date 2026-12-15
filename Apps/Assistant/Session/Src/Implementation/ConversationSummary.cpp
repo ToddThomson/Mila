@@ -230,6 +230,84 @@ namespace Mila::Assistant
             return files;
         }
 
+        /// A call that changes a project, so begins or goes on with its session; reading alone begins none
+        /// (AssistantMasterSession.md 4.3).
+        bool changesProject( std::string_view name )
+        {
+            return name == "write_file" || name == "edit_file" || name == "run_command" || name == "write_app"
+                || name == "make_plan" || name == "update_step";
+        }
+
+        nlohmann::json projectSessions( const nlohmann::json& conversation, const nlohmann::json& messages )
+        {
+            struct ProjectWork
+            {
+                std::string project;
+                nlohmann::json started;
+                nlohmann::json updated;
+                nlohmann::json calls = nlohmann::json::array();
+                std::int64_t commands = 0;
+                bool app = false;
+                bool plan = false;
+            };
+
+            std::vector<ProjectWork> sessions;
+
+            for ( const nlohmann::json& message : messages )
+            {
+                const nlohmann::json calls = message.is_object() ? message.value( "tool_calls", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+
+                for ( const nlohmann::json& call : calls.is_array() ? calls : nlohmann::json::array() )
+                {
+                    const std::string name = call.is_object() ? call.value( "name", std::string{} ) : std::string{};
+                    const nlohmann::json project = call.is_object() ? call.value( "project", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+
+                    // A call declined, stopped before it ran or failed changed nothing; a command that failed still ran.
+                    const bool ran = call.is_object() && call.value( "result", nlohmann::json( nullptr ) ).is_string()
+                        && call.value( "decision", nlohmann::json( nullptr ) ) != "deny"
+                        && ( name == "run_command" || !call.value( "is_error", false ) );
+
+                    if ( !changesProject( name ) || !project.is_string() || !ran )
+                    {
+                        continue;
+                    }
+
+                    auto found = std::ranges::find( sessions, project.get<std::string>(), &ProjectWork::project );
+
+                    if ( found == sessions.end() )
+                    {
+                        sessions.push_back( { project.get<std::string>(), call.value( "time", nlohmann::json( nullptr ) ) } );
+                        found = sessions.end() - 1;
+                    }
+
+                    found->updated = call.value( "time", nlohmann::json( nullptr ) );
+                    found->calls.push_back( call );
+                    found->commands += name == "run_command" ? 1 : 0;
+                    found->app = found->app || name == "write_app";
+                    found->plan = found->plan || name == "make_plan" || name == "update_step";
+                }
+            }
+
+            const nlohmann::json stored = conversation.value( "project_sessions", nlohmann::json( nullptr ) );
+            const nlohmann::json plan = conversation.value( "plan", nlohmann::json( nullptr ) );
+            nlohmann::json listed = nlohmann::json::array();
+
+            for ( const ProjectWork& session : sessions )
+            {
+                const nlohmann::json kept = stored.is_object() ? stored.value( session.project, nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+                const nlohmann::json summary = kept.is_object() ? kept.value( "summary", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+
+                listed.push_back( { { "project", session.project }, { "started", session.started }, { "updated", session.updated },
+                    { "wrote", filesWritten( nlohmann::json::array( { { { "tool_calls", session.calls } } } ) ) },
+                    { "commands", session.commands }, { "app", session.app },
+                    { "progress", session.plan ? planProgress( plan ) : nlohmann::json( nullptr ) },
+                    { "summary", summary.is_string() ? summary : nlohmann::json( nullptr ) },
+                    { "summary_exposed", kept.is_object() && kept.value( "exposed", false ) } } );
+            }
+
+            return listed;
+        }
+
         /// The host of a web address, for saying where something went; the address itself when it has none.
         std::string hostIn( const std::string& address )
         {
@@ -358,6 +436,7 @@ namespace Mila::Assistant
         return { { "progress", planProgress( plan ) }, { "plan", planSteps( plan ) }, { "finish", lastFinish( messages ) },
             { "reply_start", replyStart( messages ) }, { "wrote", filesWritten( messages ) },
             { "sent", whatWasSent( conversation, messages ) }, { "offers", offersIn( messages ) },
+            { "sessions", projectSessions( conversation, messages ) },
             { "setup", SetupSteps::outstandingIn( conversation.value( "setup", nlohmann::json( nullptr ) ) ) } };
     }
 

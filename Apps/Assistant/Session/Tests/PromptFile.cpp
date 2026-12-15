@@ -136,10 +136,11 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( on_mac.find( "read_web_page" ), std::string::npos );
         EXPECT_NE( on_mac.find( "You cannot search the web" ), std::string::npos );
 
-        // Only a session in a project whose sessions do not work on files yet calls request_folder, and it then works in
-        // the project's own folder, unasked (AssistantProjects.md 7.4, 10.1; Todd's walk, 2026-12-07: "The Project
-        // already has a folder"); the session offers the tool there alone.
-        EXPECT_NE( on_windows.find( "This project's chats do not work on files yet" ), std::string::npos );
+        // Only work in a project that has no folder yet calls request_folder, and it then works in the project's own
+        // folder, unasked (AssistantProjects.md 7.4, 10.1; Todd's walk, 2026-12-07: "The Project already has a folder").
+        // The passage holds wherever the person is, since the tools never change with the focus
+        // (AssistantMasterSession.md 4.1).
+        EXPECT_NE( on_windows.find( "the project the user is in comes to need files" ), std::string::npos );
         EXPECT_NE( on_windows.find( "you then work in the project's own folder" ), std::string::npos );
         EXPECT_EQ( on_windows.find( "picker" ), std::string::npos );
         EXPECT_NE( on_windows.find( "web_search" ), std::string::npos );
@@ -297,14 +298,14 @@ namespace Mila::Tests::Apps::Assistant
     }
 
     // Todd's walk, 2026-12-01: Gemma 4 26B-A4B planned a design discussion Todd had asked "just to discuss", then marked
-    // its last three steps done in one reply with no word from him. Since 2026-12-06 a plan is a project's session's
-    // alone ("multiple chat sessions in a project is needed (not a plan)"): a chat in none is offered no plan tools, so
-    // none of the plan's passages reach it.
+    // its last three steps done in one reply with no word from him. Since 2026-12-06 a plan is a project's alone
+    // ("multiple chat sessions in a project is needed (not a plan)"), which make_plan refuses in the Workspace; its
+    // passages go with the tool, which a session without plans is not offered.
     TEST( PromptFileShipped, APlanIsAProjectsAndAStepWaitsForThePersonsAnswer )
     {
         const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
-        const std::set<std::string, std::less<>> chat{ "in_chat" };
-        const std::set<std::string, std::less<>> project{ "make_plan", "update_step", "in_project" };
+        const std::set<std::string, std::less<>> chat{};
+        const std::set<std::string, std::less<>> project{ "make_plan", "update_step" };
 
         const std::string in_chat = prompt.systemPromptFor( chat );
         const std::string in_project = prompt.systemPromptFor( project );
@@ -322,7 +323,8 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( in_project.find( "never let a call speak for you" ), std::string::npos );
         EXPECT_EQ( in_project.find( "whether to start" ), std::string::npos ) << "a plan never waits for a start the person already gave";
 
-        EXPECT_EQ( in_chat.find( "make_plan" ), std::string::npos ) << "a chat in no project is told of no plan";
+        EXPECT_NE( in_project.find( "several steps in a project" ), std::string::npos );
+        EXPECT_EQ( in_chat.find( "make_plan" ), std::string::npos ) << "a session without plans is told of none";
         EXPECT_EQ( in_chat.find( "neither does a discussion" ), std::string::npos );
 
         // It knows what it is: asked to design a feature "added to you, Mila Assistant", it did not.

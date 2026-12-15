@@ -638,9 +638,11 @@ function aFolderMilaAsksForIsChosenAndKeptWithTheChat()
     session.handle( { v: 1, type: 'conversation.new' } );
     assert.equal( ofType( events, 'session.state' ).pop().folder, null );
 
+    // An earlier chat opens to be read, with its folder; the current chat is not given it (AssistantMasterSession.md 7).
     session.handle( { v: 1, type: 'conversation.open', id: stored.id } );
     assert.equal( ofType( events, 'conversation.loaded' ).pop().folder, 'C:\Projects\calc' );
-    assert.equal( ofType( events, 'session.state' ).pop().folder, 'C:\Projects\calc' );
+    assert.equal( ofType( events, 'conversation.loaded' ).pop().view, true );
+    assert.equal( ofType( events, 'session.state' ).pop().folder, null );
 }
 
 test( 'a folder Mila asks for is chosen, and kept with the chat', aFolderMilaAsksForIsChosenAndKeptWithTheChat );

@@ -6,9 +6,10 @@ import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, projectState, workspaceOverview, barMode, barProject, activityDays, searchResults,
     reachOverview, projectSummaries, matchingProjects, listedChats, projectHere, projectFiles, projectHolder, projectsWithin,
-    placesForProject } from '../state.js';
+    placesForProject, projectChats } from '../state.js';
 import { projectEventText, unnamedTitle, titleHint } from '../format.js';
 import { createMockSession } from '../mock/session.js';
+import { summarizeConversation } from '../mock/fixtures.js';
 import { createClock } from './clock.js';
 
 const now = Date.UTC( 2026, 10, 19, 15, 0, 0 );
@@ -126,13 +127,14 @@ function allProjectsFilterAndSort()
 
 test( 'all projects are searched, filtered by state and sorted; the chats listed are those in no project', allProjectsFilterAndSort );
 
-function theBarOnAProjectsPageBeginsAChatThere()
+// AssistantMasterSession.md 4.2: where the person writes is the conversation's focus, never a new chat.
+function theBarOnAProjectsPageGoesOnWithTheConversation()
 {
     const elsewhere = reduce( reduce( workspace(), { type: 'turn.begin', turn_id: 't1', conversation_id: null } ),
         { type: 'place.open', place: 'project', project: 'p-kyoto' } );
 
-    assert.equal( barMode( elsewhere ), 'start' );
-    assert.equal( barProject( elsewhere ), 'p-kyoto' );
+    assert.equal( barMode( elsewhere ), 'continue' );
+    assert.equal( barProject( elsewhere ), 'p-kyoto', 'the project is the focus' );
 
     const here = reduce( reduce( workspace( { project: 'p-kyoto' } ), { type: 'turn.begin', turn_id: 't1', conversation_id: null } ),
         { type: 'place.open', place: 'project', project: 'p-kyoto' } );
@@ -141,11 +143,11 @@ function theBarOnAProjectsPageBeginsAChatThere()
 
     const overview = reduce( workspace( { project: 'p-kyoto' } ), { type: 'place.open', place: 'workspace' } );
 
-    assert.equal( barMode( overview ), 'start' );
+    assert.equal( barMode( overview ), 'continue' );
     assert.equal( barProject( overview ), null );
 }
 
-test( 'the bar on a project\'s page begins a chat there, and goes on with one already there', theBarOnAProjectsPageBeginsAChatThere );
+test( 'the bar on a project\'s page goes on with the conversation, the project its focus', theBarOnAProjectsPageGoesOnWithTheConversation );
 
 function aProjectOpensOnlyWhileItIsStored()
 {
@@ -245,11 +247,20 @@ function theMockStartsWithThreeProjectsHoldingSomeChats()
 
 test( 'scenario 16 starts with three projects holding some of the chats', theMockStartsWithThreeProjectsHoldingSomeChats );
 
+/** A message written in @p project, or in the Workspace for null: the focus it carries (AssistantMasterSession.md 4.2). */
+function writeIn( session, project, text = 'What is next?' )
+{
+    session.handle( { v: 1, type: 'turn.send', stream_id: 'stream-1', text, attachment_ids: [], focus: project } );
+}
+
 function aChatBegunInAProjectHoldsItsRootAtItsAccess()
 {
     const { events, session } = startMock();
 
     session.handle( { v: 1, type: 'conversation.new', project: 'project-mock-calculator' } );
+    assert.equal( latest( events, 'session.state' ).project, null, 'a new chat is in no project, whatever an older page asks' );
+
+    writeIn( session, 'project-mock-calculator' );
 
     const state = latest( events, 'session.state' );
 
@@ -264,7 +275,7 @@ function aChatBegunInAProjectHoldsItsRootAtItsAccess()
     assert.equal( latest( events, 'session.state' ).folder_access, 'read', 'the chat is narrowed with its project' );
 }
 
-test( 'a chat begun in a project holds its folder at its access, and is narrowed with the project', aChatBegunInAProjectHoldsItsRootAtItsAccess );
+test( 'a message written in a project gives the conversation its folder at its access, narrowed with the project', aChatBegunInAProjectHoldsItsRootAtItsAccess );
 
 // AssistantProjects.md 7.1 (Todd, 2026-12-01): a conversation in a project is a session, and until Mila or the person
 // names it the head says so, with the start of the person's first message beside it.
@@ -290,7 +301,7 @@ function theFolderMilaMadeIsChangedBesideOneThePersonGaveWhichIsNot()
 {
     const { events, session } = startMock();
 
-    session.handle( { v: 1, type: 'conversation.new', project: 'project-mock-kyoto' } );
+    writeIn( session, 'project-mock-kyoto' );
     session.handle( { v: 1, type: 'project.update', id: 'project-mock-kyoto', root: { path: 'D:\\Trips\\Kyoto' } } );
 
     const kyoto = latest( events, 'projects.list' ).items.find( ( item ) => item.id === 'project-mock-kyoto' );
@@ -324,47 +335,57 @@ function aProjectMadeWithNoFolderChosenIsGivenOneNamedForIt()
 
 test( 'a project made with no folder chosen is given one named for it, and one chosen is kept', aProjectMadeWithNoFolderChosenIsGivenOneNamedForIt );
 
-function aChatMovedIntoAProjectHoldsItsRoot()
+function theFocusMovesAndTheConversationStays()
 {
-    const { events, session } = startMock();
+    const { clock, events, session } = startMock();
 
-    session.handle( { v: 1, type: 'conversation.open', id: 'conversation-2' } );
-    session.handle( { v: 1, type: 'conversation.move', id: 'conversation-2', project: 'project-mock-llms' } );
+    writeIn( session, 'project-mock-llms' );
 
-    const state = latest( events, 'session.state' );
+    const there = latest( events, 'session.state' );
 
-    assert.equal( state.folder, 'C:\\Users\\you\\Notes\\llms' );
-    assert.equal( state.folder_access, 'read' );
-    assert.equal( state.folder_from_project, true );
+    assert.equal( there.folder, 'C:\\Users\\you\\Notes\\llms' );
+    assert.equal( there.folder_access, 'read' );
+    assert.equal( there.folder_from_project, true );
+
+    // The scenario's reply asks for a folder; stopped, the conversation waits for the next message.
+    clock.run();
+    session.handle( { v: 1, type: 'turn.stop', stream_id: 'stream-1' } );
+    clock.run();
+    writeIn( session, null, 'And in general?' );
+
+    const back = latest( events, 'session.state' );
+
+    assert.equal( back.project, null );
+    assert.equal( back.folder, null, 'the project\'s folder goes with it' );
+    assert.equal( back.streams[ 0 ].conversation_id, there.streams[ 0 ].conversation_id, 'the same conversation' );
 }
 
-test( 'a chat moved into a project holds its folder at its access', aChatMovedIntoAProjectHoldsItsRoot );
+test( 'the focus moves between a project and the Workspace, and the conversation stays', theFocusMovesAndTheConversationStays );
 
-function aProjectIsMadeMovedIntoAndDeletedKeepingItsChats()
+function aProjectIsMadeAndDeletedKeepingItsChats()
 {
     const { events, session } = startMock();
 
-    session.handle( { v: 1, type: 'project.new', name: '  Garden  ', purpose: 'Beds and seeds', conversation_ids: [ 'conversation-2' ] } );
+    session.handle( { v: 1, type: 'project.new', name: '  Garden  ', purpose: 'Beds and seeds' } );
 
     const made = latest( events, 'project.made' ).id;
 
     assert.equal( latest( events, 'projects.list' ).items.find( ( item ) => item.id === made ).name, 'Garden' );
-    assert.equal( latest( events, 'conversations.list' ).items.find( ( item ) => item.id === 'conversation-2' ).project, made );
 
-    session.handle( { v: 1, type: 'conversation.move', id: 'conversation-4', project: made } );
+    // A chat stored in a project before chats were in none comes back to no project with it.
+    session.handle( { v: 1, type: 'project.delete', id: 'project-mock-calculator', conversations: 'keep' } );
     session.handle( { v: 1, type: 'project.delete', id: made, conversations: 'keep' } );
 
     const chats = latest( events, 'conversations.list' ).items;
     const activity = latest( events, 'activity.list' ).items;
 
-    assert.equal( chats.find( ( item ) => item.id === 'conversation-2' ).project, null );
-    assert.equal( chats.find( ( item ) => item.id === 'conversation-4' ).project, null );
+    assert.equal( chats.find( ( item ) => item.id === 'conversation-6' ).project, null );
     assert.ok( !latest( events, 'projects.list' ).items.some( ( item ) => item.id === made ) );
     assert.ok( activity.some( ( event ) => event.kind === 'project.deleted' ) );
     assert.ok( !JSON.stringify( activity ).includes( 'Garden' ) );
 }
 
-test( 'a project is made with a chat, given another, and deleted keeping its chats, its name forgotten', aProjectIsMadeMovedIntoAndDeletedKeepingItsChats );
+test( 'a project is made and deleted keeping its chats, its name forgotten', aProjectIsMadeAndDeletedKeepingItsChats );
 
 function aProjectWithNoNameIsRefused()
 {
@@ -499,3 +520,46 @@ function deletingAProjectMovesTheProjectsItHoldsToWhereItWas()
 }
 
 test( 'deleting a project moves the projects it holds to where it was, and forgets it', deletingAProjectMovesTheProjectsItHoldsToWhereItWas );
+
+// A project's Sessions are each chat's work in it (AssistantMasterSession.md 4.3): a chat that changed something there
+// is listed with the session's own time, files and Mila's summary, one that only read it is not, and its row opens the
+// chat it came from.
+function aProjectsSessionsAreTheChatsThatWorkedInIt()
+{
+    const frogs = { id: 'p-frogs', name: 'Frogs', purpose: '', instructions: '', created: at( 10 * hour ), updated: at( 10 * hour ) };
+    const worked = { id: 'c-1', title: 'Frog notes', project: null, named: true, updated: at( hour ), reply_start: 'About the trip...',
+        wrote: [ { path: 'notes.md' }, { path: 'trip.md' } ], sessions: [ { project: 'p-frogs', started: at( 3 * hour ),
+            updated: at( 2 * hour ), wrote: [ { path: 'notes.md', tool: 'write_file', time: at( 2 * hour ), disk: 'same' } ],
+            commands: 2, app: false, progress: null, summary: null, summary_exposed: false } ] };
+    const summarized = { id: 'c-2', title: 'Pond', project: null, named: true, updated: at( 5 * hour ), wrote: [],
+        sessions: [ { project: 'p-frogs', started: at( 6 * hour ), updated: at( 5 * hour ), wrote: [], commands: 0, app: true,
+            progress: null, summary: 'Wrote the pond app.', summary_exposed: false } ] };
+    const looked = { id: 'c-3', title: 'Just asking', project: null, named: true, updated: at( 0.5 * hour ), wrote: [], sessions: [] };
+    const state = apply( [ { type: 'projects.list', items: [ frogs ] }, { type: 'conversations.list', items: [ worked, summarized, looked ] } ] );
+
+    const sessions = projectChats( state, 'p-frogs' );
+
+    assert.deepEqual( sessions.map( ( item ) => item.id ), [ 'c-1', 'c-2' ], 'a chat that only read the project left none' );
+    assert.equal( sessions[ 0 ].updated, at( 2 * hour ), 'the session\'s own time, not the chat\'s' );
+    assert.deepEqual( sessions[ 0 ].wrote.map( ( file ) => file.path ), [ 'notes.md' ], 'the files written in the project' );
+    assert.equal( sessions[ 0 ].reply_start, 'Wrote 1 file, ran 2 commands', 'what its records prove, with no summary' );
+    assert.equal( sessions[ 1 ].reply_start, 'Wrote the pond app.', 'Mila\'s summary from the chat\'s end' );
+    assert.equal( sessions[ 0 ].project, 'p-frogs' );
+    assert.equal( projectSummaries( state ).find( ( summary ) => summary.project.id === 'p-frogs' ).chats.length, 2 );
+}
+
+test( 'a project\'s sessions are the chats that worked in it, with what each left', aProjectsSessionsAreTheChatsThatWorkedInIt );
+
+// The mock reads a chat's project sessions as the session does: a change in a project is a session of it, a read is not.
+function theMockReadsProjectSessionsFromCalls()
+{
+    const call = ( name, project, path ) => ( { call_id: 'c-' + name, name, arguments: JSON.stringify( { path } ), decision: null,
+        result: 'Done.', is_error: false, project, time: at( hour ) } );
+    const conversation = { messages: [ { role: 'assistant', content: 'Done.', tool_calls: [ call( 'read_file', 'p-read', 'a.md' ),
+        call( 'write_file', 'p-frogs', 'notes.md' ) ] } ], project_sessions: { 'p-frogs': { summary: 'Wrote the notes.' } } };
+
+    assert.deepEqual( summarizeConversation( conversation ).sessions.map( ( session ) => [ session.project, session.summary ] ),
+        [ [ 'p-frogs', 'Wrote the notes.' ] ] );
+}
+
+test( 'the mock reads a chat\'s project sessions from its calls, a read beginning none', theMockReadsProjectSessionsFromCalls );

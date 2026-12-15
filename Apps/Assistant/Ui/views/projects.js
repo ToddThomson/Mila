@@ -474,7 +474,7 @@ export function renderProjectPreview( root, state, now )
     const still = { action: null, data: {} };
     const newest = summary.chats.length === 0 ? '' : 'Newest: ' + summary.chats[ 0 ].title;
 
-    glance.append( figure( summary.chats.length, summary.chats.length === 1 ? 'Chat' : 'Chats', newest, still, 'still' ),
+    glance.append( figure( summary.chats.length, summary.chats.length === 1 ? 'Session' : 'Sessions', newest, still, 'still' ),
         figure( summary.made, summary.made === 1 ? 'File created' : 'Files created', '', still, 'still' ),
         figure( summary.plans, summary.plans === 1 ? 'Plan' : 'Plans', '', still, 'still' ) );
 
@@ -496,11 +496,12 @@ export function renderProjectPreview( root, state, now )
         root.append( heldSection );
     }
 
-    const sessions = section( 'Latest Chats', 'preview-sessions', null );
+    // The project's list is Sessions, the work Mila did there (AssistantMasterSession.md decision 7).
+    const sessions = section( 'Latest Sessions', 'preview-sessions', null );
     const sessionRows = element( 'div', 'rows' );
 
     if ( summary.chats.length === 0 )
-        sessionRows.append( element( 'div', 'empty', 'No chats yet.' ) );
+        sessionRows.append( element( 'div', 'empty', 'No sessions yet.' ) );
     else
         sessionRows.append( ...summary.chats.slice( 0, previewSessions ).map( ( item ) => chatRow( item, now, null, item.id === activeChatId( state ) ) ) );
 
@@ -566,7 +567,7 @@ export function renderProject( root, state, local, now, managedRow )
     const newest = summary.chats.length === 0 ? '' : 'Newest: ' + summary.chats[ 0 ].title;
 
     glance.append(
-        figure( summary.chats.length, summary.chats.length === 1 ? 'Chat' : 'Chats', newest, { action: 'show-section', data: { section: 'project-chats' } }, null ),
+        figure( summary.chats.length, summary.chats.length === 1 ? 'Session' : 'Sessions', newest, { action: 'show-section', data: { section: 'project-chats' } }, null ),
         figure( summary.made, summary.made === 1 ? 'File created' : 'Files created', '',
             summary.made === 0 ? { action: null, data: {} } : { action: 'show-section', data: { section: 'project-made' } }, summary.made === 0 ? 'still' : null ),
         figure( summary.plans, summary.plans === 1 ? 'Plan' : 'Plans', '', { action: null, data: {} }, 'still' ) );
@@ -598,12 +599,12 @@ export function renderProject( root, state, local, now, managedRow )
         root.append( heldSection );
     }
 
-    // A project's conversations are its sessions; a chat is one in no project (MilaVision 1.1).
-    const chats = section( 'Chats', 'project-chats', null );
+    // The work each chat did in the project, never a conversation of its own (AssistantMasterSession.md 4.3, decision 7).
+    const chats = section( 'Sessions', 'project-chats', null );
     const chatRows = element( 'div', 'rows' );
 
     if ( summary.chats.length === 0 )
-        chatRows.append( element( 'div', 'empty', 'No chats yet.' ) );
+        chatRows.append( element( 'div', 'empty', 'No sessions yet.' ) );
     else
         chatRows.append( ...summary.chats.map( ( item ) => managedRow( item, now, null ) ) );
 

@@ -199,7 +199,54 @@ export function summarizeConversation( conversation )
     const steps = plan === null ? null : plan.filter( ( step ) => typeof step.text === 'string' )
         .map( ( step ) => ( { text: step.text, status: step.status ?? 'pending' } ) );
 
-    return { progress, plan: steps, finish, reply_start: replyStart, wrote, offers: offersIn( messages ), setup };
+    return { progress, plan: steps, finish, reply_start: replyStart, wrote, offers: offersIn( messages ), setup,
+        sessions: projectSessions( conversation, messages, progress ) };
+}
+
+const changesProject = [ 'write_file', 'edit_file', 'run_command', 'write_app', 'make_plan', 'update_step' ];
+
+/** As Assistant.ConversationSummary's: each project a call changed in is a session of it; reading alone is none. */
+function projectSessions( conversation, messages, progress )
+{
+    const sessions = [];
+
+    for ( const message of messages )
+    {
+        for ( const call of message.tool_calls ?? [] )
+        {
+            const ran = typeof call.result === 'string' && call.decision !== 'deny' && ( call.name === 'run_command' || !call.is_error );
+
+            if ( !changesProject.includes( call.name ) || typeof call.project !== 'string' || !ran )
+                continue;
+
+            let session = sessions.find( ( candidate ) => candidate.project === call.project );
+
+            if ( session === undefined )
+            {
+                session = { project: call.project, started: call.time ?? null, updated: null, wrote: [], commands: 0, app: false, plan: false };
+                sessions.push( session );
+            }
+
+            session.updated = call.time ?? null;
+            session.commands += call.name === 'run_command' ? 1 : 0;
+            session.app = session.app || call.name === 'write_app';
+            session.plan = session.plan || call.name === 'make_plan' || call.name === 'update_step';
+
+            if ( call.name === 'write_file' || call.name === 'edit_file' )
+            {
+                const path = JSON.parse( call.arguments ).path;
+
+                session.wrote = session.wrote.filter( ( file ) => file.path !== path );
+                session.wrote.push( { path, tool: call.name, time: call.time ?? null, disk: call.mock_disk ?? ( call.written ? 'same' : null ) } );
+            }
+        }
+    }
+
+    const kept = conversation.project_sessions ?? {};
+
+    return sessions.map( ( { plan, ...session } ) => ( { ...session, progress: plan ? progress : null,
+        summary: typeof kept[ session.project ]?.summary === 'string' ? kept[ session.project ].summary : null,
+        summary_exposed: kept[ session.project ]?.exposed === true } ) );
 }
 
 const notReads = [ 'write_file', 'edit_file', 'make_plan', 'update_step', 'request_folder', 'open_place', 'make_project',

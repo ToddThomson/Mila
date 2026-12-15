@@ -3,8 +3,8 @@
 
 import { createTransport } from './transport.js';
 import { createInitialState, reduce, isBusy, isStarting, isWelcoming, isAskingForModel, barMode, barProject, streamIdentifier,
-    explorerRoot, projectSummaries, stepStartBlock, shownSession, conversationShowsExchange, shownApp, projectAppToAsk, pageForMessage,
-    activeChatId, otherChat } from './state.js';
+    explorerRoot, projectSummaries, stepStartBlock, conversationShowsExchange, shownApp, projectAppToAsk,
+    otherChat } from './state.js';
 import { createWorkspaceExplorerView, workspaceExplorerShown as isWorkspaceExplorerShown } from './views/workspace-explorer.js';
 import { keepPlace, takeKeptPlace, placeToRestore } from './reload-place.js';
 import { createNavigatorView, readLastProject } from './views/navigator.js';
@@ -56,9 +56,6 @@ let shownPlace = null;
 
 // The recent projects and chats last sent to the window, as JSON, so it is told only of a change.
 let sentRecent = null;
-
-// A turn to send once a chat opened from a button has loaded: "Ask Mila to finish".
-let afterOpen = null;
 
 // A step of a session's plan to show the session at, once the session is drawn: `{id, step, loaded}`.
 let revealStep = null;
@@ -213,29 +210,36 @@ function closeFile()
     dispatch( { type: 'creation.close' } );
 }
 
-/** A chat opened from anywhere has the pane to itself; `then` is a turn to send once it has loaded. */
+/** The chat Mila is in, the person's one conversation, or null before they write (AssistantMasterSession.md 4.1). */
+function currentChatId()
+{
+    return state.viewing === null ? state.conversationId : state.viewing.activeId;
+}
+
+/**
+ * A chat opened from anywhere. The current one rises over the place the person is in, or, from an earlier one being read,
+ * has the pane, as the session holds it, and `then` is a turn sent in it; an earlier one opens to be read, and nothing is
+ * sent there (AssistantMasterSession.md 7).
+ */
 function openConversation( identifier, then )
 {
-    afterOpen = then === undefined ? null : { id: identifier, text: then };
     revealStep = null;
 
-    // Back to the active chat from one viewed: as the reply left it, which the session is still writing (4.7).
-    if ( state.viewing !== null && identifier === state.viewing.activeId && afterOpen === null )
+    if ( identifier !== null && identifier === currentChatId() )
     {
-        dispatch( { type: 'conversation.return' } );
+        dispatch( state.viewing !== null ? { type: 'conversation.return' }
+            : state.place === 'chat' || state.transcript.length === 0 ? { type: 'place.open', place: 'chat' } : { type: 'conversation.raise' } );
         changeSurface( { overlay: null, settingsOpen: false } );
+
+        if ( then !== undefined && !isBusy( state ) )
+            sendTurn( then, [] );
 
         return;
     }
 
-    // The chat already open is shown whole without being read again from the store, and one already asked for is not
-    // asked for again: each answer redraws the conversation, and a later one would undo what the first was opened to.
-    // Opening only shows a chat; one opened to write in becomes the active chat (4.7).
-    if ( identifier === state.conversationId && state.transcript.length > 0 && afterOpen === null )
-        dispatch( { type: 'place.open', place: 'chat' } );
-    else if ( afterOpen !== null )
-        send( { type: 'conversation.open', id: identifier } );
-    else if ( identifier !== state.opening || state.place !== 'chat' )
+    // One already asked for is not asked for again: each answer redraws the conversation, and a later one would undo what
+    // the first was opened to.
+    if ( identifier !== state.opening || state.place !== 'chat' )
         send( { type: 'conversation.view', id: identifier } );
 
     changeSurface( { overlay: null, settingsOpen: false } );
@@ -433,27 +437,13 @@ function askAbout( path )
     composer.prefill( 'About ' + path + ': ' );
 }
 
-/** A new chat, in the project open in the pane when there is one (5.3). */
-function newChatRequest()
-{
-    const project = barProject( state );
-
-    return project === null ? { type: 'conversation.new' } : { type: 'conversation.new', project };
-}
-
 /**
- * A new conversation is the bar's; from a chat the person goes back to begin it, to its project when it is in one, so
- * the new chat is begun there too.
+ * *New chat* ends the current one; the new chat is in no project, its focus coming with each message
+ * (AssistantMasterSession.md 4.2, 5). From a chat the person goes back to the Workspace to begin it.
  */
 function newConversation()
 {
-    const shown = shownSession( state );
-    const fromProject = state.place === 'chat' && shown !== null ? shown.project ?? null : null;
-
-    if ( fromProject !== null && state.projects.some( ( project ) => project.id === fromProject ) )
-        dispatch( { type: 'place.open', place: 'project', project: fromProject } );
-
-    send( newChatRequest() );
+    send( { type: 'conversation.new' } );
 
     if ( state.place === 'chat' )
         dispatch( { type: 'place.open', place: 'workspace' } );
@@ -483,65 +473,28 @@ function askForProject()
  * conversation, or the first of a new chat when the session holds one opened from a list. The attachments waiting
  * in the bar go with the new chat.
  */
-function sendTurn( text, attachmentIds )
+function sendTurn( text, attachmentIds, focus = barProject( state ) )
 {
-    // Writing in a chat viewed makes it the active one first, once no reply is under way (4.7); the bar sends nothing
-    // while one is. The setup's chat hands off to a new one instead (AssistantOnboarding.md 4.4).
-    const mode = barMode( state );
-
-    if ( state.viewing !== null && state.place === 'chat' && state.conversationId !== null && mode !== 'start' )
-    {
-        openConversation( state.conversationId, text );
-
-        return;
-    }
-
+    // An earlier chat is only read: what is written there goes on in the current chat, which is shown again
+    // (AssistantMasterSession.md 7). The setup's chat hands off to a new one (AssistantOnboarding.md 4.4).
     if ( state.viewing !== null )
-        dispatch( { type: 'view.end' } );
+        dispatch( { type: 'conversation.return' } );
 
-    // Written on a page that is not the conversation's home, such as Activity, the person goes to the home, where the
-    // conversation shows.
-    const page = pageForMessage( state );
+    const mode = barMode( state );
 
     if ( mode === 'start' )
     {
         const waiting = state.attachments;
 
-        send( newChatRequest() );
+        send( { type: 'conversation.new' } );
         dispatch( { type: 'attachments.keep', attachments: waiting } );
     }
 
-    if ( page !== null )
-        dispatch( { type: 'place.open', ...page } );
-
     const stream = streamIdentifier( state );
 
-    // Where the person is as they write: the project open in the pane, or none for the Workspace. The conversation is
-    // one; the session turns it to the project (AssistantMasterSession.md 4.2).
-    send( { type: 'turn.send', stream_id: stream, text, attachment_ids: attachmentIds, focus: barProject( state ) } );
-}
-
-/**
- * The other chat named beside the input, taken up at its home. The one the session holds only goes home; another is
- * asked of the session, which reads it again, unless a reply is under way, when it is only shown whole (4.7).
- */
-function resumeChat( other )
-{
-    const held = other.id === activeChatId( state ) && state.viewing === null;
-
-    if ( !held && isBusy( state ) )
-    {
-        openConversation( other.id );
-
-        return;
-    }
-
-    dispatch( { type: 'conversation.resume', id: other.id, project: other.project } );
-
-    if ( !held )
-        transport.send( { type: 'conversation.open', id: other.id } );
-
-    changeSurface( { overlay: null, settingsOpen: false } );
+    // Where Mila looks: the project the input recognised in the message, else the project open in the pane, or none for
+    // the Workspace. The conversation is one; the session turns it to the project (AssistantMasterSession.md 4.2).
+    send( { type: 'turn.send', stream_id: stream, text, attachment_ids: attachmentIds, focus } );
 }
 
 function stopTurn()
@@ -551,17 +504,13 @@ function stopTurn()
     send( { type: 'turn.stop', stream_id: stream } );
 }
 
-/** The chat a reply's notification named, taken up as the line over the input would; one no longer stored opens nothing. */
+/** The chat a reply's notification named; one no longer stored opens nothing. */
 function openNotified( identifier )
 {
     if ( typeof identifier !== 'string' || isStarting( state ) || isWelcoming( state ) )
         return;
 
-    const other = otherChat( state );
-
-    if ( other !== null && other.id === identifier )
-        resumeChat( other );
-    else if ( state.conversations.some( ( item ) => item.id === identifier ) )
+    if ( identifier === currentChatId() || state.conversations.some( ( item ) => item.id === identifier ) )
         openConversation( identifier );
 }
 
@@ -737,14 +686,6 @@ function onTransportMessage( message )
 
     if ( message.type === 'conversation.loaded' && revealStep !== null && revealStep.id === message.id )
         revealStep.loaded = true;
-
-    if ( message.type === 'conversation.loaded' && afterOpen !== null && afterOpen.id === message.id )
-    {
-        const text = afterOpen.text;
-
-        afterOpen = null;
-        sendTurn( text, [] );
-    }
 }
 
 function decideTool( turnId, callId, decision, folder, place )
@@ -965,7 +906,6 @@ const actions = {
     chooseSheetFolder,
     sendTurn,
     stopTurn,
-    resumeChat,
     openSettings,
     closeSettings,
     openSearch: () => search.open(),
@@ -1311,7 +1251,15 @@ function onKeyDown( event )
         return;
     }
 
-    // The conversation beside the place is closed from its own head, never by Esc, so it does not vanish unasked.
+    // The conversation risen over the place folds back to it (AssistantMasterSession.md 7).
+    if ( conversationShowsExchange( state ) && surface.overlay === null )
+    {
+        event.preventDefault();
+        dispatch( { type: 'conversation.fold' } );
+
+        return;
+    }
+
     closeOverlay();
 }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, summarizeTurn, appStatus, emptyScreen, isAskingForModel, isStarting, isWelcoming, firstRunStep,
     suggestedModel, setupPane, workspaceOverview, matchingChats, searchResults, activityDays, barMode,
-    conversationShowsExchange, otherChat, pageForMessage, installUnderWay } from '../state.js';
+    conversationShowsExchange, otherChat, installUnderWay, projectNamedIn, messageFocus } from '../state.js';
 import { statsLine, thoughtLabel, contextShare, contextDetails, thinkingFact, finishNotice, folderName, planProgress, barPrompt,
     modelAbilities, fitLine, modelTitle, namedTitle, whenLabel, attentionLine, progressLine, plainLine, activityText, dayLabel,
     initials, downloadLine, installAmount, compactionLine, compactionDetail } from '../format.js';
@@ -379,24 +379,30 @@ function theBarStartsAChatGoesOnWithItAndRepliesInAnOpenOne()
     assert.equal( conversationShowsExchange( fresh ), false, 'an empty conversation leaves the area to the place' );
 
     const talking = reduce( fresh, sent );
-    assert.equal( conversationShowsExchange( talking ), true, 'on its home\'s page the conversation has the area' );
+    assert.equal( conversationShowsExchange( talking ), true, 'sent, the conversation rises over the place' );
 
-    // Going somewhere is not a switch: the place shows, and the conversation is named beside the input.
+    // Going somewhere is not a switch: the conversation folds back, and writing there raises it over that place.
     const elsewhere = reduce( talking, { type: 'place.open', place: 'activity' } );
     assert.equal( elsewhere.place, 'activity' );
     assert.equal( conversationShowsExchange( elsewhere ), false );
-    assert.equal( barMode( elsewhere ), 'continue', 'Activity is the Workspace\'s, the conversation\'s home' );
-    assert.deepEqual( pageForMessage( elsewhere ), { place: 'workspace' }, 'writing there goes to the conversation' );
+    assert.equal( barMode( elsewhere ), 'continue', 'the one conversation goes on wherever the person writes' );
+
+    const written = reduce( elsewhere, sent );
+    assert.equal( written.place, 'activity', 'writing there stays there' );
+    assert.equal( conversationShowsExchange( written ), true );
 
     const opened = reduce( talking, { type: 'conversation.open', id: 'question' } );
     assert.equal( opened.place, 'chat' );
     assert.equal( barMode( opened ), 'reply' );
     assert.equal( otherChat( opened ), null, 'a chat is its own' );
 
-    const loaded = reduce( opened, { type: 'conversation.loaded', id: 'question', messages: [ { role: 'user', content: 'Why?', attachments: null } ] } );
+    // An earlier chat is only read; leaving it, the conversation is the current one again (AssistantMasterSession.md 7).
+    const loaded = reduce( opened, { type: 'conversation.loaded', id: 'question', messages: [ { role: 'user', content: 'Why?', attachments: null } ],
+        view: true } );
     const back = reduce( loaded, { type: 'place.open', place: 'workspace' } );
-    assert.equal( barMode( back ), 'start', 'from a chat opened from a list, the bar begins a new one' );
-    assert.equal( otherChat( back ).id, 'question', 'the chat left is named beside the input' );
+    assert.equal( barMode( back ), 'continue', 'from a chat read, the bar goes on with the conversation' );
+    assert.equal( back.viewing, null );
+    assert.equal( back.transcript.length, talking.transcript.length, 'the conversation as it was' );
     assert.equal( reduce( back, { type: 'place.open', place: 'nowhere' } ), back );
 
     assert.equal( barPrompt( 'chat' ), 'Reply to Mila' );
@@ -415,6 +421,29 @@ function aConversationLeftWhileItsReplyRunsIsNamedWorkingBesideTheInput()
     assert.equal( otherChat( left ).status, 'working' );
     assert.equal( otherChat( left ).where, 'Workspace' );
 }
+
+function theInputRecognisesAProjectNamedInTheMessage()
+{
+    const projects = [ { id: 'p-frogs', name: 'Frogs' }, { id: 'p-book', name: 'Frogs Book' }, { id: 'p-trip', name: 'Lisbon trip' } ];
+    const state = { ...workspace( [ sessionState( 'gemma-4-12b-it-fp4', null ) ] ), projects };
+
+    assert.equal( projectNamedIn( state, 'What do my frogs notes say?' ), 'p-frogs', 'any case, as words of its own' );
+    assert.equal( projectNamedIn( state, 'Add a chapter to Frogs Book' ), 'p-book', 'the longer of two that start together' );
+    assert.equal( projectNamedIn( state, 'Frogspawn season' ), null, 'not inside another word' );
+    assert.equal( projectNamedIn( state, 'Plan the Lisbon trip, then Frogs' ), 'p-trip', 'the first named' );
+    assert.equal( projectNamedIn( state, 'Hello' ), null );
+
+    // The message's focus: the project named, unless set aside, else the place written in (AssistantMasterSession.md 4.2).
+    assert.equal( messageFocus( state, 'In Frogs, what next?' ), 'p-frogs' );
+    assert.equal( messageFocus( state, 'In Frogs, what next?', 'p-frogs' ), null, 'set aside, the Workspace' );
+
+    const inTrip = { ...state, place: 'project', projectId: 'p-trip' };
+
+    assert.equal( messageFocus( inTrip, 'What next?' ), 'p-trip' );
+    assert.equal( messageFocus( inTrip, 'Compare with Frogs' ), 'p-frogs' );
+}
+
+test( 'the input recognises a project named in the message, which becomes its focus', theInputRecognisesAProjectNamedInTheMessage );
 
 test( 'a conversation left while its reply runs is named, working, beside the input', aConversationLeftWhileItsReplyRunsIsNamedWorkingBesideTheInput );
 

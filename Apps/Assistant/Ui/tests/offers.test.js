@@ -160,7 +160,7 @@ function scenario19AsksInWordsAndTheYesHasMilaMakeTheProject()
     // Asked in Mila's words, with no call and nothing waiting (5.4).
     assert.equal( asked.some( ( event ) => event.type === 'turn.tool_call' || event.type === 'turn.offer' ), false );
     assert.match( asked.filter( ( event ) => event.type === 'turn.text' && event.channel === 'answer' ).map( ( event ) => event.text ).join( '' ),
-        /Shall I gather both chats into a project called \*\*CSV analytics\*\*\?/ );
+        /Shall I make a project called \*\*CSV analytics\*\* for it\?/ );
 
     // Any yes, in the person's words: Mila reads it and makes the project, with no question from the app.
     const answered = say( 'That sounds good' );
@@ -172,7 +172,7 @@ function scenario19AsksInWordsAndTheYesHasMilaMakeTheProject()
     assert.equal( answered.some( ( event ) => event.type === 'turn.answered' ), false, 'the app adds no line of its own' );
     assert.equal( recorded.offer.state, 'accepted' );
     assert.match( answered.find( ( event ) => event.type === 'turn.tool_result' ).result,
-        /moved this chat into it: this conversation is now the project's first session/ );
+        /and you are working in it now/ );
     assert.ok( answered.some( ( event ) => event.type === 'turn.text' && event.channel === 'answer' ), 'Mila says what happens next' );
 
     const project = latest( 'projects.list' ).items.find( ( candidate ) => candidate.name === 'CSV analytics' );
@@ -180,13 +180,14 @@ function scenario19AsksInWordsAndTheYesHasMilaMakeTheProject()
     assert.equal( project.undo, true );
     assert.equal( recorded.offer.project, project.id );
 
-    // The chat that asked moves in, and the earlier one it named is gathered (AssistantProjects.md 7.4, Todd, 2026-12-06).
+    // No chat moves: the conversation turns to the project made (AssistantMasterSession.md 4.1).
     const asking = answered.find( ( event ) => event.type === 'turn.begin' ).conversation_id;
     const chats = latest( 'conversations.list' ).items;
 
-    assert.equal( chats.find( ( item ) => item.id === asking ).project, project.id );
-    assert.equal( recorded.offer.moved, true );
-    assert.equal( chats.find( ( item ) => item.id === 'conversation-7' ).project, project.id );
+    assert.equal( chats.find( ( item ) => item.id === asking ).project, null );
+    assert.equal( recorded.offer.moved, false );
+    assert.equal( chats.find( ( item ) => item.id === 'conversation-7' ).project ?? null, null );
+    assert.equal( latest( 'session.state' ).project, project.id, 'the conversation works in it' );
     assert.equal( chats.find( ( item ) => item.id === asking ).offers[ 0 ].state, 'accepted' );
     assert.equal( latest( 'activity.list' ).items.some( ( event ) => event.kind === 'suggestion.made' ), false );
 
@@ -215,22 +216,3 @@ function scenario19AnythingElseGoesOnWithNothingMade()
 
 test( 'scenario 19: anything else goes on, and nothing is made', scenario19AnythingElseGoesOnWithNothingMade );
 
-function scenario19AsksAboutAMoveAndTheYesMovesTheChat()
-{
-    const { say, latest } = startScenario19();
-    const asked = say( 'This belongs with the calculator' );
-
-    assert.equal( asked.some( ( event ) => event.type === 'turn.tool_call' ), false, 'asked in words first' );
-
-    const answered = say( 'Sure' );
-
-    assert.equal( answered.find( ( event ) => event.type === 'turn.tool_call' ).name, 'move_to_project' );
-    assert.match( answered.find( ( event ) => event.type === 'turn.tool_result' ).result, /Moved this chat into the project Calculator app\./ );
-
-    const moved = latest( 'activity.list' ).items.find( ( event ) => event.kind === 'chat.moved' && event.who === 'mila' );
-
-    assert.equal( moved.project, 'project-mock-calculator' );
-    assert.equal( latest( 'conversations.list' ).items.find( ( item ) => item.id === moved.conversation ).project, 'project-mock-calculator' );
-}
-
-test( 'scenario 19 asks about a move, and the yes moves the chat', scenario19AsksAboutAMoveAndTheYesMovesTheChat );

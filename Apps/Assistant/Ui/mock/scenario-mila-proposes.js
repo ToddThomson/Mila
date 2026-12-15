@@ -1,8 +1,7 @@
 // Scenario 19: Mila proposes structure (AssistantInterface.md 5.4 and 6). Scenario 16's workspace. Asked to load CSV files
-// into DuckDB, Mila sees that this chat and the earlier comparison of SQLite and DuckDB are one piece of work and asks, in
-// its own words, whether to gather them into a project; the person's yes, in whatever words, has Mila call make_project,
-// which makes it at once, undone from the overview. Asked whether this chat belongs with the calculator, Mila asks
-// the same way and moves it on a yes.
+// into DuckDB, Mila sees work that goes on beyond one sitting and asks, in its own words, whether to make a project for it;
+// the person's yes, in whatever words, has Mila call make_project, which makes it at once, undone from the overview. No
+// chat moves: the conversation turns to the project made (AssistantMasterSession.md 4.1).
 
 import { projectsWorkspace } from './scenario-projects.js';
 import { streamSteps, tokenMilliseconds, tokensPerSecond } from './stream.js';
@@ -30,35 +29,21 @@ function routesFor( request, context )
 
     return [
         {
-            heard: agreed && asked.includes( 'Calculator app' ),
-            thought: 'They agreed to move this chat into the calculator project.',
-            name: 'move_to_project',
-            summary: 'Moving this chat to Calculator app',
-            arguments: { project: 'Calculator app' },
-            offer: { kind: 'move', state: 'accepted', project: 'project-mock-calculator', name: 'Calculator app' },
-            result: 'Moved this chat into the project Calculator app. Say so in a sentence, then go on with what the user asked '
-                + 'for in this same reply.',
-            answer: 'Done: this chat is in **Calculator app** now.'
-        },
-        {
             heard: agreed && asked.includes( 'CSV analytics' ),
-            thought: 'They agreed to the project, so I make it with both chats, then go on with the loading.',
+            thought: 'They agreed to the project, so I make it, then go on with the loading.',
             name: 'make_project',
             summary: 'Making the project CSV analytics',
-            arguments: { name: 'CSV analytics', purpose: 'Running analytics over a few GB of CSV files with DuckDB.',
-                chats: [ 'Compare SQLite and DuckDB for analytics' ] },
+            arguments: { name: 'CSV analytics', purpose: 'Running analytics over a few GB of CSV files with DuckDB.' },
             offer: {
                 kind: 'project',
                 state: 'accepted',
                 name: 'CSV analytics',
-                purpose: 'Running analytics over a few GB of CSV files with DuckDB.',
-                chats: [ { id: 'conversation-7', title: 'Compare SQLite and DuckDB for analytics' } ]
+                purpose: 'Running analytics over a few GB of CSV files with DuckDB.'
             },
-            result: 'Made the project CSV analytics, in the folder C:\\Users\\you\\Documents\\Mila\\CSV analytics, and moved this '
-                + 'chat into it: this conversation is now the project\'s first session. You can work on files in its folder and '
-                + 'run commands there from your next call. 1 earlier chat was moved into it. Go on with what the user asked in '
-                + 'this same reply.',
-            answer: 'I\'ve made **CSV analytics**, with this chat and your earlier DuckDB chat in it. Let\'s load your files.'
+            result: 'Made the project CSV analytics, in the folder C:\\Users\\you\\Documents\\Mila\\CSV analytics, and you are '
+                + 'working in it now. You can work on files in its folder and run commands there from your next call. Go on with '
+                + 'what the user asked in this same reply.',
+            answer: 'I\'ve made **CSV analytics** for this. Let\'s load your files.'
         },
         {
             heard: /\bquery\b|\bhow\b/i.test( request.text ),
@@ -66,16 +51,11 @@ function routesFor( request, context )
             answer: 'Query them as one table: `SELECT region, sum(total) FROM read_csv(\'data/*.csv\') GROUP BY region`.'
         },
         {
-            heard: /\bcalculator\b|\bbelongs?\b|\bmove\b/i.test( request.text ),
-            thought: 'This may belong with the calculator project. I ask before moving it.',
-            answer: 'Shall I move this chat into **Calculator app**?'
-        },
-        {
             heard: true,
-            thought: 'Loading CSV into DuckDB follows on from their comparison of SQLite and DuckDB. Those two chats are one '
-                + 'piece of work, so I ask whether to gather them into a project.',
+            thought: 'Loading CSV into DuckDB follows on from their comparison of SQLite and DuckDB, work that goes on beyond '
+                + 'one sitting, so I ask whether to make a project for it.',
             answer: 'DuckDB reads CSV directly: `SELECT * FROM read_csv(\'data/*.csv\')`. This follows on from your comparison of '
-                + 'SQLite and DuckDB. Shall I gather both chats into a project called **CSV analytics**?'
+                + 'SQLite and DuckDB. Shall I make a project called **CSV analytics** for it?'
         }
     ];
 }

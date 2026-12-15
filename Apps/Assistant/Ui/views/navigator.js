@@ -1,13 +1,13 @@
 // The Navigator (Todd's walk 22, 2026-11-30): a strip of icons at the window's edge, each named by its tooltip, in the
 // order Workspace, Project, Chat (Todd, 2026-12-01). The Workspace is always there. A project joins the strip when it is
 // opened in this run, from the workspace, a recent list or Mila, and stays until the person closes it here or the window
-// closes (Todd's walk 28: a project kept from the last run showed "but no project has actually be chosen"). A Chat, a
-// session in no project, joins it the same way, one at a time: the last opened, until closed. What the person is in is
+// closes (Todd's walk 28: a project kept from the last run showed "but no project has actually be chosen"). The Chat is
+// the person's one conversation, there once they have written (AssistantMasterSession.md 4.1). What the person is in is
 // marked, and the panel beside the strip is the project's explorer, or the Workspace Explorer outside any project
 // (AssistantWorkspaceNodes.md 5.1); activating the icon of the place shown again folds it away.
 
 import { element, button, setIcon, clear } from '../dom.js';
-import { projectHere, activeChatId } from '../state.js';
+import { projectHere, activeChatId, conversationShowsExchange } from '../state.js';
 import { openViewMenu } from './view-menu.js';
 
 const lastKey = 'mila.navigator.last';
@@ -47,30 +47,33 @@ export function chatHere( state )
 
 /**
  * The strip's icons in order, each `{kind, id, label, current}`: the Workspace, the projects @p opened that still exist,
- * and the chat @p chat while it is still one in no project.
+ * and the current chat once there is one, marked while it is shown; an earlier chat being read marks nothing.
  */
-export function navigatorItems( state, opened, chat )
+export function navigatorItems( state, opened )
 {
     const here = projectHere( state );
     const loose = chatHere( state );
     const items = [ { kind: 'workspace', id: null, label: 'Workspace', current: here === null && loose === null } ];
-
-    // Mila's active chat (AssistantInterface.md 4.7), marked on the project it is in or on the Chat that is it.
-    const active = activeChatId( state );
-    const activeProject = active === null ? null : state.conversations.find( ( candidate ) => candidate.id === active )?.project ?? null;
 
     for ( const id of opened )
     {
         const project = state.projects.find( ( candidate ) => candidate.id === id );
 
         if ( project !== undefined )
-            items.push( { kind: 'project', id, label: project.name, current: id === here, active: id === activeProject } );
+            items.push( { kind: 'project', id, label: project.name, current: id === here } );
     }
 
-    const item = chat === null ? undefined : state.conversations.find( ( candidate ) => candidate.id === chat );
+    const chat = activeChatId( state );
 
-    if ( item !== undefined && ( item.project ?? null ) === null )
-        items.push( { kind: 'chat', id: chat, label: item.title ?? 'New chat', current: chat === loose, active: chat === active } );
+    if ( chat !== null )
+    {
+        const item = state.conversations.find( ( candidate ) => candidate.id === chat );
+        // Shown with the pane to itself, or risen over the place (AssistantMasterSession.md 7).
+        const shown = ( state.place === 'chat' && ( state.opening ?? state.conversationId ) === chat )
+            || ( conversationShowsExchange( state ) && state.conversationId === chat );
+
+        items.push( { kind: 'chat', id: chat, label: item !== undefined && item.named !== false ? item.title : 'New chat', current: shown } );
+    }
 
     return items;
 }
@@ -79,9 +82,7 @@ export function createNavigatorView( root, storage, actions )
 {
     const strip = element( 'div', 'navigator-strip' );
     let opened = [];
-    let openChat = null;
     let lastHere = null;
-    let lastChat = null;
     let lastKeyShown = '';
 
     root.append( strip );
@@ -97,19 +98,6 @@ export function createNavigatorView( root, storage, actions )
             actions.rerender();
     }
 
-    function closeChat()
-    {
-        const shown = chatHere( actions.getState() ) === openChat;
-
-        openChat = null;
-        lastKeyShown = '';
-
-        if ( shown )
-            actions.openPlace( 'workspace' );
-        else
-            actions.rerender();
-    }
-
     root.addEventListener( 'click', ( event ) =>
     {
         const target = event.target.closest( '[data-action]' );
@@ -120,7 +108,10 @@ export function createNavigatorView( root, storage, actions )
         if ( target.dataset.action === 'navigator-workspace' )
             actions.openWorkspacePanel();
 
-        if ( target.dataset.action === 'navigator-chat' )
+        // The chat risen over the place folds back on its icon, as a project's folds its explorer.
+        if ( target.dataset.action === 'navigator-chat' && conversationShowsExchange( actions.getState() ) )
+            actions.dispatch( { type: 'conversation.fold' } );
+        else if ( target.dataset.action === 'navigator-chat' )
             actions.openConversation( target.dataset.chat );
 
         if ( target.dataset.action === 'navigator-project' )
@@ -136,16 +127,14 @@ export function createNavigatorView( root, storage, actions )
 
     root.addEventListener( 'contextmenu', ( event ) =>
     {
-        const target = event.target.closest( '[data-action="navigator-project"], [data-action="navigator-chat"]' );
+        const target = event.target.closest( '[data-action="navigator-project"]' );
 
         if ( target === null )
             return;
 
         event.preventDefault();
 
-        const item = target.dataset.action === 'navigator-chat'
-            ? { label: 'Close chat', choose: () => closeChat() }
-            : { label: 'Close project', choose: () => close( target.dataset.project ) };
+        const item = { label: 'Close project', choose: () => close( target.dataset.project ) };
 
         openViewMenu( root, target, [ item ], { x: event.clientX, y: event.clientY } );
     } );
@@ -167,7 +156,6 @@ export function createNavigatorView( root, storage, actions )
     function render( state )
     {
         const here = projectHere( state );
-        const loose = chatHere( state );
 
         // A project opened from anywhere joins the strip, and the last one the person was in is kept for the next start.
         if ( here !== null && here !== lastHere )
@@ -176,14 +164,9 @@ export function createNavigatorView( root, storage, actions )
             keep( storage, lastKey, here );
         }
 
-        // A chat in no project takes the strip's one Chat when it is opened.
-        if ( loose !== null && loose !== lastChat )
-            openChat = loose;
-
         lastHere = here;
-        lastChat = loose;
 
-        const items = navigatorItems( state, opened, openChat );
+        const items = navigatorItems( state, opened );
         const key = JSON.stringify( items );
 
         if ( key === lastKeyShown )
@@ -211,12 +194,6 @@ export function createNavigatorView( root, storage, actions )
                 made.dataset.project = item.id;
             else
                 made.dataset.chat = item.id;
-
-            if ( item.active )
-            {
-                made.classList.add( 'active-chat' );
-                made.title = item.label + ' · Active';
-            }
 
             strip.append( made );
         }

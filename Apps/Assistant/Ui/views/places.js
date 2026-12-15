@@ -18,7 +18,7 @@ const finishRequest = 'Please finish your last reply.';
 export function createPlacesView( scroller, root, actions )
 {
     const local = {
-        query: '', kind: 'all', menuFor: null, movingFor: null, renaming: null, confirming: null,
+        query: '', kind: 'all', menuFor: null, renaming: null, confirming: null,
         projectQuery: '', projectFilter: 'all', projectSort: 'recent', projectMenu: false, editing: null, confirmingProject: null
     };
     const search = element( 'input', 'search-input' );
@@ -103,18 +103,7 @@ export function createPlacesView( scroller, root, actions )
             actions.send( { type: 'reach.remove', kind: 'allowed', name: target.dataset.name } );
 
         if ( action === 'row-menu' )
-            changeLocal( { menuFor: local.menuFor === identifier ? null : identifier, movingFor: null, confirming: null } );
-
-        if ( action === 'move' )
-            changeLocal( { movingFor: identifier } );
-
-        if ( action === 'move-to' )
-        {
-            const project = target.dataset.project === '' ? null : target.dataset.project;
-
-            actions.send( { type: 'conversation.move', id: identifier, project } );
-            changeLocal( { menuFor: null, movingFor: null } );
-        }
+            changeLocal( { menuFor: local.menuFor === identifier ? null : identifier, confirming: null } );
 
         if ( action === 'undo-project' )
             actions.send( { type: 'project.undo', id: target.dataset.project } );
@@ -328,7 +317,7 @@ export function createPlacesView( scroller, root, actions )
         const outside = event.target.closest( '.row-menu, .row-menu-button' ) === null;
 
         if ( ( local.menuFor !== null || local.projectMenu ) && outside )
-            changeLocal( { menuFor: null, movingFor: null, projectMenu: false } );
+            changeLocal( { menuFor: null, projectMenu: false } );
     }
 
     root.addEventListener( 'click', onClick );
@@ -545,39 +534,6 @@ export function createPlacesView( scroller, root, actions )
 
     // ---- Chats (4.6) ------------------------------------------------------------------------------
 
-    /** The chat's menu's list of where it can move: each project but its own, and no project when it is in one. */
-    function moveMenu( item )
-    {
-        const menu = element( 'div', 'row-menu menu move-menu' );
-        const state = actions.getState();
-
-        menu.append( element( 'div', 'menu-label', 'Move to' ) );
-
-        for ( const project of state.projects )
-        {
-            if ( project.id === item.project )
-                continue;
-
-            const choice = button( 'menu-item', project.name, 'move-to' );
-            choice.dataset.identifier = item.id;
-            choice.dataset.project = project.id;
-            menu.append( choice );
-        }
-
-        if ( typeof item.project === 'string' )
-        {
-            const none = button( 'menu-item', 'No project', 'move-to' );
-            none.dataset.identifier = item.id;
-            none.dataset.project = '';
-            menu.append( none );
-        }
-
-        if ( menu.children.length === 1 )
-            menu.append( element( 'div', 'menu-note', 'No project to move it to yet.' ) );
-
-        return menu;
-    }
-
     function managedRow( item, now, where )
     {
         const holder = element( 'div', 'row-holder' );
@@ -608,23 +564,16 @@ export function createPlacesView( scroller, root, actions )
         menuButton.dataset.identifier = item.id;
         holder.append( chatRow( item, now, where, item.id === activeChatId( actions.getState() ) ), menuButton );
 
-        if ( local.menuFor === item.id && local.movingFor === item.id )
-        {
-            holder.classList.add( 'menu-open' );
-            holder.append( moveMenu( item ) );
-        }
-        else if ( local.menuFor === item.id )
+        if ( local.menuFor === item.id )
         {
             const menu = element( 'div', 'row-menu menu' );
             const rename = button( 'menu-item', 'Rename', 'rename' );
-            const move = button( 'menu-item', 'Move to…', 'move' );
             const remove = button( 'menu-item danger', 'Delete', 'delete' );
 
             holder.classList.add( 'menu-open' );
             rename.dataset.identifier = item.id;
-            move.dataset.identifier = item.id;
             remove.dataset.identifier = item.id;
-            menu.append( rename, move, remove );
+            menu.append( rename, remove );
             holder.append( menu );
         }
 
@@ -906,7 +855,6 @@ export function createPlacesView( scroller, root, actions )
     function reset()
     {
         local.menuFor = null;
-        local.movingFor = null;
         local.renaming = null;
         local.confirming = null;
         local.projectMenu = false;

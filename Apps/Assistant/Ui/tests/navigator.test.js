@@ -1,5 +1,6 @@
 // The Navigator's projects (Todd's walks 22 and 28, 2026-11-30): a project opened in this run joins the strip once, at
-// its end; only the last project the person was in is kept, for a window that opens on it.
+// its end; only the last project the person was in is kept, for a window that opens on it. Its Chat is the person's one
+// conversation (AssistantMasterSession.md 4.1).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,37 +15,42 @@ test( 'a project opened joins the strip at its end, once', () =>
     assert.equal( withProject( opened, null ), opened, 'outside a project nothing joins' );
 } );
 
-// Todd, 2026-12-01: "The order of the icons in the navigator: Workspace, Project, Chat. Project and Chat are only seen
-// when there is one open. Remember a Chat is an un-homed session."
-test( 'the strip is the Workspace, the projects opened, then the chat in no project, each only while there is one', () =>
+function sessionIn( conversationId )
 {
-    const base = { place: 'workspace', projectId: null, conversationId: null, session: null, transcript: [],
+    return { model: 'm', busy: false, streams: [ { stream_id: 's', conversation_id: conversationId } ] };
+}
+
+// Todd, 2026-12-01: "The order of the icons in the navigator: Workspace, Project, Chat. Project and Chat are only seen
+// when there is one open."
+test( 'the strip is the Workspace, the projects opened, then the current chat, each only while there is one', () =>
+{
+    const base = { place: 'workspace', projectId: null, conversationId: null, opening: null, viewing: null, session: null, transcript: [],
         projects: [ { id: 'p-a', name: 'Hello World 2' } ],
-        conversations: [ { id: 'c-loose', title: 'Greetings', project: null }, { id: 'c-in', title: 'Build it', project: 'p-a' } ] };
+        conversations: [ { id: 'c-now', title: 'Greetings', project: null, named: true }, { id: 'c-before', title: 'Weekend', project: null, named: true } ] };
     const kinds = ( items ) => items.map( ( item ) => item.kind + ( item.current ? '*' : '' ) );
 
-    assert.deepEqual( kinds( navigatorItems( base, [], null ) ), [ 'workspace*' ], 'nothing open, the Workspace alone' );
+    assert.deepEqual( kinds( navigatorItems( base, [] ) ), [ 'workspace*' ], 'nothing open, the Workspace alone' );
+    assert.deepEqual( kinds( navigatorItems( { ...base, session: sessionIn( null ) }, [] ) ), [ 'workspace*' ],
+        'before the person writes there is no chat' );
 
-    const inChat = { ...base, place: 'chat', conversationId: 'c-loose' };
+    const talking = { ...base, session: sessionIn( 'c-now' ), conversationId: 'c-now' };
+    const inChat = { ...talking, place: 'chat' };
 
-    assert.equal( chatHere( inChat ), 'c-loose' );
-    assert.deepEqual( kinds( navigatorItems( inChat, [ 'p-a' ], 'c-loose' ) ), [ 'workspace', 'project', 'chat*' ] );
-    assert.equal( navigatorItems( inChat, [], 'c-loose' ).at( -1 ).label, 'Greetings' );
+    assert.equal( chatHere( inChat ), 'c-now' );
+    assert.deepEqual( kinds( navigatorItems( inChat, [ 'p-a' ] ) ), [ 'workspace', 'project', 'chat*' ] );
+    assert.equal( navigatorItems( inChat, [] ).at( -1 ).label, 'Greetings' );
 
-    const inProject = { ...base, place: 'project', projectId: 'p-a' };
+    const inProject = { ...talking, place: 'project', projectId: 'p-a' };
 
-    assert.equal( chatHere( inProject ), null );
-    assert.deepEqual( kinds( navigatorItems( inProject, [ 'p-a' ], 'c-loose' ) ), [ 'workspace', 'project*', 'chat' ],
-        'the chat stays, unmarked, until closed' );
-    assert.deepEqual( kinds( navigatorItems( base, [ 'p-gone' ], 'c-in' ) ), [ 'workspace*' ],
-        'a project deleted, and a chat moved into a project, leave the strip' );
+    assert.deepEqual( kinds( navigatorItems( inProject, [ 'p-a' ] ) ), [ 'workspace', 'project*', 'chat' ],
+        'the chat stays, unmarked, wherever the person goes' );
+    assert.deepEqual( kinds( navigatorItems( { ...talking, projects: [] }, [ 'p-a' ] ) ), [ 'workspace*', 'chat' ],
+        'a project deleted leaves the strip' );
 
-    // Seen in the window the same day: the chat being left took the strip's Chat while the next one loaded.
-    const leaving = { ...inChat, opening: 'c-in' };
+    const reading = { ...inChat, conversationId: 'c-before', viewing: { activeId: 'c-now', held: [] } };
 
-    assert.equal( chatHere( leaving ), null, 'the project\'s chat being opened is no chat in no project' );
-    assert.deepEqual( kinds( navigatorItems( leaving, [ 'p-a' ], null ) ), [ 'workspace', 'project*' ] );
-    assert.equal( chatHere( { ...base, place: 'chat', conversationId: 'c-in', opening: 'c-loose' } ), 'c-loose' );
+    assert.deepEqual( kinds( navigatorItems( reading, [] ) ), [ 'workspace', 'chat' ], 'an earlier chat being read marks nothing' );
+    assert.equal( navigatorItems( reading, [] ).at( -1 ).id, 'c-now' );
 } );
 
 test( 'the last project comes back as kept, and none when storage refuses', () =>

@@ -512,54 +512,10 @@ namespace Mila::Assistant
                 continue;
             }
 
-            // A tool that works in a folder can do nothing in a chat that holds none, so it is offered once the chat has
-            // one; until then the chat has request_folder (AssistantInterface.md 5.5).
-            if ( works_in_folder && !conversation_folder_ )
-            {
-                continue;
-            }
-
-            // Work that needs a folder is a project's, so a chat in none has no folder at all, and only a session in a
-            // project without one yet asks for its folder, which becomes the project's (AssistantProjects.md 7.4, Todd,
-            // 2026-12-06: "A project can be just a set of sessions").
-            if ( described.name == kRequestFolderName && ( conversation_project_.empty() || conversation_folder_ ) )
-            {
-                continue;
-            }
-
-            // A plan is a session's steps in a project; a chat in none has no plan (Todd, 2026-12-06: "multiple chat
-            // sessions in a project is needed (not a plan)").
-            if ( ( described.name == TaskPlan::kMakeName || described.name == TaskPlan::kUpdateName ) && conversation_project_.empty() )
-            {
-                continue;
-            }
-
-            // A project's note is a project's, so a chat in none is offered neither (phase 7's decisions).
-            if ( ( described.name == kNoteUnderstandingName || described.name == kReadProjectNotesName ) && conversation_project_.empty() )
-            {
-                continue;
-            }
-
-            // The data tools read a project's records, so a chat in none has none to read (AssistantProjectApps.md 5).
-            if ( DataTools::isDataTool( described.name ) && conversation_project_.empty() )
-            {
-                continue;
-            }
-
-            // A project's app is in the project's own folder, so only a chat working there reads or changes it (4.2).
-            if ( ( described.name == AppChanges::kReadName || described.name == AppChanges::kChangeName )
-                && ( conversation_project_.empty() || !conversation_folder_from_project_ ) )
-            {
-                continue;
-            }
-
-            // A chat already in a project is not offered a project to be made or moved into: with them came their passages,
-            // and Todd's walk of 2026-12-06 read "I've created the project ... Shall I make it?" in one reply, the model
-            // following the offer's script after making the project.
-            if ( described.name == kMakeProjectName && !conversation_project_.empty() )
-            {
-                continue;
-            }
+            // A project's tools -- its files, plan, notes, records and app -- are offered in the Workspace as in a project,
+            // and make_project in a project as in the Workspace: the conversation goes on through every project, and a
+            // tool list that changed with the focus had the model read the whole chat again at each move
+            // (AssistantMasterSession.md 4.1). What a call needs and the focus lacks, the call says (focusRefusal).
 
             // Offered while the chat has no name, which a chat not yet begun has not either (4.7).
             if ( described.name == kNameChatName && ( conversation_named_ || conversation_id_.empty() ) )
@@ -573,8 +529,14 @@ namespace Mila::Assistant
                 described.name,
                 described.description,
                 described.parameters,
-                [run = handler->second.run]( std::string_view arguments, const Mila::Agents::ToolGrant& grant, std::stop_token stop )
+                [this, name = described.name, works_in_folder, run = handler->second.run]( std::string_view arguments,
+                    const Mila::Agents::ToolGrant& grant, std::stop_token stop ) -> Mila::Agents::ToolResult
                 {
+                    if ( std::optional<std::string> refused = focusRefusal( name, works_in_folder ) )
+                    {
+                        return Mila::Agents::ToolResult( std::move( *refused ), Mila::Agents::ResultOrigin::Application );
+                    }
+
                     return run( std::string( arguments ), grant, stop );
                 } };
 
@@ -587,6 +549,41 @@ namespace Mila::Assistant
         applyTemplateVariables();
     }
 
+
+    std::optional<std::string> SessionProcess::focusRefusal( std::string_view name, bool works_in_folder ) const
+    {
+        const bool project_tool = works_in_folder || name == kRequestFolderName || name == TaskPlan::kMakeName
+            || name == TaskPlan::kUpdateName || name == kNoteUnderstandingName || name == kReadProjectNotesName
+            || DataTools::isDataTool( name ) || name == AppChanges::kReadName || name == AppChanges::kChangeName;
+
+        if ( !project_tool )
+        {
+            return std::nullopt;
+        }
+
+        // A folder the chat was given itself, before chats belonged to no project, still works in the Workspace.
+        if ( works_in_folder && conversation_folder_ )
+        {
+            return std::nullopt;
+        }
+
+        if ( conversation_project_.empty() )
+        {
+            return std::format( "The user is in the Workspace, with no project open, so {} has no project to work in. It works "
+                "in the project the user is in: say what you would do and in which project, or offer to make one.", name );
+        }
+
+        // A project's files and app are in its own folder, which its work asks for once (AssistantProjects.md 7.4).
+        const bool needs_project_folder = works_in_folder || name == AppChanges::kReadName || name == AppChanges::kChangeName;
+
+        if ( needs_project_folder && !( conversation_folder_ && conversation_folder_from_project_ ) )
+        {
+            return std::format( "This project does not work on files yet, so {} cannot run. Call request_folder first, with one "
+                "line saying why.", name );
+        }
+
+        return std::nullopt;
+    }
 
     std::string SessionProcess::systemPrompt( const std::set<std::string, std::less<>>& offered ) const
     {
@@ -627,10 +624,6 @@ namespace Mila::Assistant
         {
             kept.insert( !settings_.run_commands ? "commands_off" : container_ ? "commands_on" : "commands_unavailable" );
         }
-
-        // A chat in no project asks before it plans; a project's session plans (Todd's walk, 2026-12-01: "Do chats have
-        // a plan? I guess they can but it should be asked").
-        kept.insert( conversation_project_.empty() ? "in_chat" : "in_project" );
 
         std::string prompt = prompt_.systemPromptFor( kept );
 

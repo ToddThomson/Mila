@@ -2,7 +2,8 @@
 // (Todd, 2026-12-12: "The conversation always occurs within the main content area"). It names the conversation and where
 // it lives, with New conversation, which gives the main area back to the place. Open as a whole chat went the same day
 // (Todd: "the diagonal arrow. There is no purpose to it"), the conversation being in the main area already. A double
-// click on the name renames a kept chat (Todd, 2026-12-13: "We still cannot name a chat!").
+// click on the name renames a kept chat (Todd, 2026-12-13: "We still cannot name a chat!"). The conversation rises over
+// the place when the person sends or Mila replies, and its fold gives the place back (AssistantMasterSession.md 7).
 
 import { element, iconButton, clear } from '../dom.js';
 import { currentChat, projectOfChat, openChatProject, conversationShowsExchange, barProject } from '../state.js';
@@ -27,7 +28,8 @@ export function createDockView( head, actions )
     const context = element( 'div', 'conversation-context' );
     const title = element( 'div', 'conversation-title' );
     const placement = element( 'div', 'conversation-placement' );
-    const fresh = iconButton( 'quiet-icon', 'plus', 'New conversation', 'new-conversation' );
+    const fresh = iconButton( 'quiet-icon', 'plus', 'New chat', 'new-conversation' );
+    const fold = iconButton( 'quiet-icon', 'chevronDown', 'Hide (Esc)', 'fold-conversation' );
 
     // The chat being renamed here, and the field its name is typed in, or null.
     let renaming = null;
@@ -35,7 +37,7 @@ export function createDockView( head, actions )
 
     context.append( title, placement );
     clear( head );
-    head.append( context, fresh );
+    head.append( context, fresh, fold );
 
     function onClick( event )
     {
@@ -46,6 +48,9 @@ export function createDockView( head, actions )
 
         if ( target.dataset.action === 'new-conversation' )
             actions.newConversation();
+
+        if ( target.dataset.action === 'fold-conversation' )
+            actions.dispatch( { type: 'conversation.fold' } );
     }
 
     /** A kept chat's name, typed in place of it; the input's own chat is named when it is kept. */
@@ -115,6 +120,7 @@ export function createDockView( head, actions )
             placement.textContent = heading.where;
 
         fresh.hidden = !conversationShowsExchange( state );
+        fold.hidden = !conversationShowsExchange( state );
     }
 
     return { render, startRename };
