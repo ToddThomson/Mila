@@ -22,63 +22,63 @@
   <div class="wrap wide">
     <div><span class="lockup"><img src="{{ "mila-mark.svg" | relURL }}" alt="" width="797" height="620"><span class="word">Mila</span></span></div>
     <p class="kicker">Mila Assistant</p>
-    <h1>Meet Mila, an assistant that lives on your computer</h1>
-    {{/* Keep in step with [params] description in hugo.toml. Mila is who the person talks to;
-         this page never asks them to care how Mila is built. */}}
-    <p class="lede">Ask Mila to work on your files or look something up on the web. Mila follows your
-    rules, asks before anything you haven't allowed, and keeps its work in the folder you choose.</p>
+    <h1>A private AI assistant that runs on your own computer</h1>
+    {{/* Keep in step with [params] description in hugo.toml. Plain product voice: say what Mila
+         does and what the person controls. No talk of how Mila is built, and no "lives", "thinks"
+         or other wording that makes the software sound like a creature. */}}
+    <p class="lede">Mila works with your files and the web, using an open model on your own graphics
+    card. You decide what it may do, and its work stays in the folder you pick.</p>
     <div class="cta">
       {{/* No download button until an installer is published. Point at what exists. */}}
-      <a class="btn primary" href="#assistant">What Mila does</a>
-      <a class="btn" href="#charge">How you stay in charge</a>
+      <a class="btn primary" href="#assistant">See what it does</a>
+      <a class="btn" href="#control">How you stay in control</a>
     </div>
-    <p class="platforms">For Windows and macOS on Apple Silicon</p>
+    <p class="platforms">Windows, and macOS on Apple Silicon</p>
   </div>
 </section>
 
 <section class="band alt" id="assistant">
   <div class="wrap wide">
-    <h2>What Mila does for you</h2>
-    <p class="sub">You talk with Mila, and Mila does the work.</p>
+    <h2>What Mila does</h2>
+    <p class="sub">Tell Mila what you need in plain words, and it does the work.</p>
     <div class="feats">
       <div class="feat">
         <h3>One conversation</h3>
-        <p>You talk only to Mila. It keeps track of all your projects, so moving from one to another
-        is never a switch.</p>
+        <p>Every project is reached from the same chat, so there are no windows to switch and nothing
+        to start over.</p>
       </div>
       <div class="feat">
-        <h3>Projects you can undo</h3>
-        <p>A project is one folder. Every change in it is recorded, and you can go back to any earlier
-        point, whoever made the change.</p>
+        <h3>Projects you can roll back</h3>
+        <p>Each project is a folder with a full history. Any change, yours or Mila's, can be
+        undone.</p>
       </div>
       <div class="feat">
-        <h3>An app of your own</h3>
-        <p>Mila makes each project a small app from your files and the services you connect, and
-        changes it as you talk.</p>
+        <h3>A tool for each project</h3>
+        <p>Mila builds a small app for each project from your files and connected services, and
+        updates it as you go.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section class="band" id="charge">
+<section class="band" id="control">
   <div class="wrap wide">
-    <h2>You stay in charge</h2>
-    <p class="sub">Mila asks before it acts.</p>
+    <h2>You stay in control</h2>
+    <p class="sub">Nothing happens without your permission.</p>
     <div class="feats">
       <div class="feat">
-        <h3>Your rules, every time</h3>
-        <p>Everything Mila does passes your rules. It shows you what it wants to do, and asks before
-        anything you haven't allowed.</p>
+        <h3>Your rules</h3>
+        <p>You set what Mila may do on its own, what it must ask about first, and what it may never
+        do.</p>
       </div>
       <div class="feat">
-        <h3>Kept to your folder</h3>
-        <p>Mila reads and changes files only inside the folder you choose, and goes on the web only to
-        public sites.</p>
+        <h3>Limited to one folder</h3>
+        <p>Mila reads and edits files only inside the folder you choose. On the web, it visits public
+        sites only.</p>
       </div>
       <div class="feat">
-        <h3>Private by design</h3>
-        <p>Mila thinks on your own computer, using the graphics card you already have, so your files
-        aren't sent to anyone's cloud.</p>
+        <h3>Private</h3>
+        <p>The model runs on your computer's graphics card, so your files stay with you.</p>
       </div>
     </div>
   </div>
@@ -86,8 +86,8 @@
 
 <section class="band alt" id="developers">
   <div class="wrap wide">
-    <p class="sub">Building your own software? Mila runs on an open C++ library that you can use too.
-    <a href="{{ "library/" | relURL }}">See the Mila library</a>.</p>
+    <p class="sub">For developers: Mila Assistant is built on the open-source Mila C++ library.
+    <a href="{{ "library/" | relURL }}">Explore the library</a>.</p>
   </div>
 </section>
 

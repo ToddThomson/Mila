@@ -31,7 +31,7 @@ enableRobotsTXT = false
   # The HOME page's description, which since 2026-12-16 is Mila Assistant's. The library's landing
   # page (/library/) carries its own in content/library.md. Keep this in step with the hero lede in
   # layouts/index.html, as before.
-  description = 'Mila Assistant runs a current open model on your own computer and puts it to work on your files and the web, under your rules and kept to the folder you choose. Built on the Mila C++23 library.'
+  description = 'Mila is a private AI assistant that runs on your own computer. It works with your files and the web, you decide what it may do, and its work stays in the folder you pick.'
   repo = 'https://github.com/ToddThomson/Mila'
   email = 'todd.thomson@me.com'
 
