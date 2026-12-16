@@ -5,7 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{/* The home title carries the category words a search has to match -- "Mila" alone collides with
      the Montreal AI institute, so the qualifier is load-bearing, not decoration. */}}
-{{- $title := cond .IsHome (printf "%s - a C++23 reference implementation of LLM inference" .Site.Title) (printf "%s · %s" .Title .Site.Title) }}
+{{/* Since 2026-12-16 the home page is Mila Assistant's, and the library's landing page is /library/
+     (layout "library"). Each keeps a qualified title for the same reason. */}}
+{{- $title := printf "%s · %s" .Title .Site.Title }}
+{{- if .IsHome }}{{ $title = printf "%s Assistant - a local, private, secure AI assistant" .Site.Title }}
+{{- else if eq .Layout "library" }}{{ $title = printf "%s - a C++23 reference implementation of LLM inference" .Site.Title }}
+{{- end }}
 {{- $desc := or .Description .Site.Params.description }}
 <title>{{ $title }}</title>
 <meta name="description" content="{{ $desc }}">
@@ -16,7 +21,7 @@
 {{/* $title, not .Site.Title: on the home page the latter is the bare word "Mila", which is the one
      string that must never ship unqualified -- it collides with the Montreal AI institute, and a
      share card is exactly where that costs the most. */}}
-<meta property="og:title" content="{{ cond .IsHome $title .Title }}">
+<meta property="og:title" content="{{ cond (or .IsHome (eq .Layout "library")) $title .Title }}">
 <meta property="og:description" content="{{ $desc }}">
 <meta property="og:url" content="{{ .Permalink }}">
 <meta property="og:site_name" content="{{ .Site.Title }}">
@@ -49,10 +54,21 @@
 {{- else if .IsHome }}
 <script type="application/ld+json">{{ dict
   "@context" "https://schema.org"
-  "@type" "SoftwareSourceCode"
-  "name" .Site.Title
+  "@type" "SoftwareApplication"
+  "name" (printf "%s Assistant" .Site.Title)
   "description" .Site.Params.description
   "url" .Site.BaseURL
+  "applicationCategory" "ProductivityApplication"
+  "operatingSystem" "Windows, macOS"
+  "author" (dict "@type" "Person" "name" "Todd Thomson" "url" "https://github.com/ToddThomson")
+  | jsonify | safeJS }}</script>
+{{- else if eq .Layout "library" }}
+<script type="application/ld+json">{{ dict
+  "@context" "https://schema.org"
+  "@type" "SoftwareSourceCode"
+  "name" .Site.Title
+  "description" $desc
+  "url" .Permalink
   "codeRepository" .Site.Params.repo
   "programmingLanguage" (slice "C++" "CUDA")
   "runtimePlatform" "CUDA"
@@ -188,6 +204,15 @@ p { margin: 0 0 1.15rem; }
 .hero .cta { justify-content: center; }
 /* The claim boxes below the hero keep their own left-aligned text. */
 .hero .feats { text-align: left; }
+
+/* Mila Assistant's home page (layouts/index.html). It reuses the landing bands, boxes and claim
+   cards; these are the only rules of its own. A kicker names the product above the headline, so
+   the h1 can make the promise rather than repeat the name. */
+.kicker { font-size: .78rem; font-weight: 650; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--accent); margin: 0 0 .9rem; }
+.hero .platforms { color: var(--muted); font-size: .9rem; margin: 1.2rem 0 0; }
+.feat h3 { margin: 0 0 .25rem; font-size: 1.05rem; letter-spacing: -.01em; }
+.box.current { border-color: var(--accent); }
 
 /* Wider measure for the landing bands that carry two columns. */
 .wrap.wide { max-width: 62rem; }
@@ -533,7 +558,7 @@ footer a { color: var(--muted); }
     {{/* Sponsoring lives here rather than in the nav -- reachable from every page, costing no
          attention on pages where nobody is looking for it. */}}
     <p>Mila is a C++23 and CUDA reference implementation of LLM inference and training — built to be
-    read. Source on <a href="{{ .Site.Params.repo }}">GitHub</a>, MIT licensed. Hardware and compute
+    read — and Mila Assistant is built on it. Source on <a href="{{ .Site.Params.repo }}">GitHub</a>, MIT licensed. Hardware and compute
     <a href="{{ "sponsor/" | relURL }}">sponsorship</a> welcome.</p>
   </div>
 </footer>

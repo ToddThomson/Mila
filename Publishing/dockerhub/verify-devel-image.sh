@@ -9,7 +9,7 @@
 #   2. mila-store install gemma-4-12b-it-fp4
 #   3. cd ~/myapp && cmake --build build && ./build/myapp "Why is the sky blue?"
 #
-# When the #p-docker copy in Web/layouts/index.html changes, this script changes with it.
+# When the #p-docker copy in Web/layouts/_default/library.html changes, this script changes with it.
 #
 # THE STORE IS KEPT BETWEEN RUNS, unlike verify-image.sh's. The tab installs Gemma 4 12B, 6.8 GB,
 # and a fresh download per run would dominate a release. A fresh-volume download through the same

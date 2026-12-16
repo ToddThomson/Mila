@@ -28,13 +28,15 @@ enableRobotsTXT = false
     endLevel = 3
 
 [params]
-  # No VRAM figure here. "12 GB" describes the development machine, not a capability bound, and
-  # stating it reads as a ceiling. Keep this in step with the hero lede in layouts/index.html.
-  description = 'A C++23 and CUDA reference implementation of LLM inference - Qwen 3.8, Gemma 4, Llama 3.x and GPT-2 built from explicit components you can read and understand, checked against HuggingFace references, on consumer hardware.'
+  # The HOME page's description, which since 2026-12-16 is Mila Assistant's. The library's landing
+  # page (/library/) carries its own in content/library.md. Keep this in step with the hero lede in
+  # layouts/index.html, as before.
+  description = 'Mila Assistant runs a current open model on your own computer and puts it to work on your files and the web, under your rules and kept to the folder you choose. Built on the Mila C++23 library.'
   repo = 'https://github.com/ToddThomson/Mila'
   email = 'todd.thomson@me.com'
 
-# The landing page's three claims. One-word lead, one line. Any number here is measured --
+# The library page's three claims (layouts/_default/library.html), also shown on the home page's
+# library band. One-word lead, one line. Any number here is measured --
 # the perf figures come from Discussion #17 (RTX 4070 12 GB vs llama.cpp under LM Studio at
 # Q4_K_M, 48K context). Update them only from a real measurement.
 # Static claims -- no links. They sit above the destination boxes, whose job is to be the
@@ -92,6 +94,11 @@ enableRobotsTXT = false
 # The page has always titled itself "How Mila works"; the nav now agrees with it.
 # Contact dropped: it was only an anchor to the foot of the home page, and Discussions, Issues and
 # GitHub already cover reaching a person.
+# Library first since 2026-12-16: the logo is the way to the Assistant's home page, so the nav's
+# first job is the way to the library.
+[[params.nav]]
+  name = 'Library'
+  url = 'library/'
 [[params.nav]]
   name = 'Design'
   url = 'docs/'
@@ -100,10 +107,10 @@ enableRobotsTXT = false
   url = 'blog/'
 [[params.nav]]
   name = 'Get started'
-  # The four tabs on the home page, not /start/. A reader clicking this wants the ways in;
+  # The four tabs on the library page, not /start/. A reader clicking this wants the ways in;
   # /start/ is one of them plus the toolchain reference, and is reached from the Clone tab
   # and from Design.
-  url = '/#qs'
+  url = 'library/#qs'
 [[params.nav]]
   name = 'API reference'
   url = 'api/'

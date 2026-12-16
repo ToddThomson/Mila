@@ -106,27 +106,27 @@ SITES: tuple[Site, ...] = (
         "release archive URL",
     ),
     Site(
-        "Web/layouts/index.html",
+        "Web/layouts/_default/library.html",
         rf"GIT_TAG\s+v(?P<ver>{VERSION_PATTERN})",
         "C++ tab FetchContent pin",
     ),
     Site(
-        "Web/layouts/index.html",
+        "Web/layouts/_default/library.html",
         rf"<code>Mila (?P<ver>{VERSION_PATTERN})",
         "C++ tab sample output -- went out of step with the pin above it",
     ),
     Site(
-        "Web/layouts/index.html",
+        "Web/layouts/_default/library.html",
         rf"mila-llm:(?P<ver>{VERSION_PATTERN})-devel",
         "Docker tab image tag",
     ),
     Site(
-        "Web/layouts/index.html",
+        "Web/layouts/_default/library.html",
         rf"mila-llm:(?P<ver>{VERSION_PATTERN})-runtime install",
         "evaluate band, install command",
     ),
     Site(
-        "Web/layouts/index.html",
+        "Web/layouts/_default/library.html",
         rf"mila-llm:(?P<ver>{VERSION_PATTERN})-runtime chat",
         "evaluate band, chat command",
     ),

@@ -58,7 +58,7 @@ jobs:
       - name: Verify the built site
         run: |
           set -e
-          for f in build/site/index.html build/site/blog/index.html build/site/sitemap.xml; do
+          for f in build/site/index.html build/site/library/index.html build/site/blog/index.html build/site/sitemap.xml; do
             test -s "$f" || { echo "MISSING OR EMPTY: $f"; exit 1; }
           done
 

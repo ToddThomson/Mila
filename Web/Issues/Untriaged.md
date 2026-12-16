@@ -12,7 +12,7 @@ tags.
 
 ## The C++ tab loads a model from a store it never says how to fill
 
-`Web/layouts/index.html:107` — `#p-cpp` step 2
+`Web/layouts/_default/library.html:107` — `#p-cpp` step 2
 
 `ModelStore{}.locate( "gemma-4-12b-it-fp4" )`, with the comment "the store is the only source --
 loading never downloads" beside it, and no step anywhere in the panel that installs one. Every other

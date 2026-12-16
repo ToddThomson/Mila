@@ -304,7 +304,7 @@ rather than steps:
   locates one it assumes is already there — but weights are published on their own schedule by
   `Lib/Tools/Publishing/publish_model.py`, and a card declares `minimum_mila_version` (`0.20.0`
   today), never a checkpoint. **A release never re-publishes weights.** What a release can break is
-  the *name* in the copy, which is why the model names in `Web/layouts/index.html` are read back at
+  the *name* in the copy, which is why the model names in `Web/layouts/_default/library.html` are read back at
   step 10.
 - **The dev container** (`Docker/docker-compose.yml`, `Docker/build-chat.sh`) — built by the reader
   from a clone and pushed nowhere. It is gated before the merge by the cross-platform build policy
@@ -367,7 +367,7 @@ fails.
    snapshot — which is the normal state on every other day of the cycle.
    Those sixteen are the QuickStart `GIT_TAG`s a reader copies
    (`Lib/Samples/QuickStart/Cpp/CMakeLists.txt`, that sample's README including its `URL` archive
-   line, `getting-started.md` §7), the website's five (`Web/layouts/index.html`: the C++ tab's
+   line, `getting-started.md` §7), the website's five (`Web/layouts/_default/library.html`: the C++ tab's
    `GIT_TAG` and its sample output, the `-devel` tag, and the `-runtime` tag in **both** `#evaluate`
    commands), `Publishing/dockerhub/overview.md`'s three, `verify-image.sh`'s `MILA_IMAGE` default, the
    `README.md` status callout, and this document's "Last checkpoint tagged" line. Nothing derived
@@ -719,7 +719,7 @@ workflow *is* the decision to publish, and the deploy replaces the live site who
 staging environment behind it. An earlier version auto-published on any push touching `Web/**`,
 which shipped unready work in one direction and stayed silent for two weeks in the other.
 
-1. **Read back the strings step 2 wrote.** Five in `Web/layouts/index.html` (the C++ tab's `GIT_TAG`
+1. **Read back the strings step 2 wrote.** Five in `Web/layouts/_default/library.html` (the C++ tab's `GIT_TAG`
    and sample output, the `-devel` tag, and both `-runtime` commands), plus any "not published yet"
    flag the release has now falsified. Every model named in the copy must be **installable by a
    stranger** — public on the Hub, not merely present in your own store. Today that is

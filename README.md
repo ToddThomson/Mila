@@ -388,7 +388,7 @@ same store the host uses — install it once from either side.
 
 > To run a model without building anything, use the slim runtime image published as
 > `toddthomson/mila-llm:<version>-runtime`. The two commands are on
-> [mila.toddt.me](https://mila.toddt.me/#evaluate).
+> [mila.toddt.me](https://mila.toddt.me/library/#evaluate).
 
 ---
 

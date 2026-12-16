@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run the website's "Try it" sequence against a LOCAL image, before anything is published.
 #
-# The commands below are the ones the #evaluate band in Web/layouts/index.html tells a reader to
+# The commands below are the ones the #evaluate band in Web/layouts/_default/library.html tells a reader to
 # type, reproduced with exactly two substitutions: the image reference (a local, namespace-free
 # tag that cannot be pushed) and the store volume (a throwaway -- see below). When the site copy
 # changes this script has to change with it; that coupling IS the point. A published image whose

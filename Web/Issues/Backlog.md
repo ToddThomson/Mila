@@ -11,7 +11,7 @@ Format, tags and the split from `Untriaged.md` are in [README.md](README.md).
 
 `content` · `layout`
 
-The four tabs landed as `#qs` in `Web/layouts/index.html`, but the nav and the home-page "Get
+The four tabs landed as `#qs` in `Web/layouts/_default/library.html`, but the nav and the home-page "Get
 started" box still point at `/start/` with older clone-and-build content, so the site has two
 getting-started surfaces.
 
@@ -29,7 +29,7 @@ other once — the tab pinned `beta.2` against `beta.3` output for a whole cycle
 
 Held today by procedure rather than by derivation: `RELEASING.md` step 2 lists all five, plus
 `Publishing/dockerhub/verify-image.sh`'s `MILA_IMAGE` default, as one edit.
-`Web/layouts/index.html` — `#p-cpp` steps 1 and 3, `#p-docker`, `#evaluate`.
+`Web/layouts/_default/library.html` — `#p-cpp` steps 1 and 3, `#p-docker`, `#evaluate`.
 
 ## `[ ]` The Docker tab never says how to get back into the container
 
@@ -40,7 +40,7 @@ end of the session — but the tab stops at `docker run` and nothing names `dock
 reader's second visit begins with a container they cannot find.
 
 **It must not gain `--rm`**, which is what makes this the opposite gap from the Evaluating band's.
-`Web/layouts/index.html`, `#p-docker`
+`Web/layouts/_default/library.html`, `#p-docker`
 
 ## `[ ]` `Web/content/docs.md:28` states "quantization has no checkpoint format"
 
@@ -88,7 +88,7 @@ picked up gets a refusal instead.
 "Flagship" in the same note is wrong in a different way: it ranks one model for a reader whose
 choice depends on their own card, and it dates from when that default existed. The text is
 `Web/hugo.toml:69` — `note = 'Flagship, chat default. ...'` — which the models band in
-`Web/layouts/index.html` renders; that page's own comment at `:12` already rules out "the flagship".
+`Web/layouts/_default/library.html` renders; that page's own comment at `:12` already rules out "the flagship".
 Deleting the first sentence of the note is the whole fix.
 
 ## `[ ]` The precision column offers deployments a reader cannot reach
@@ -101,7 +101,7 @@ reload pre-quantized weights as anything else, so every published model is FP4 a
 others are converter capabilities.
 
 Mila's `BACKLOG.md` records this against `README.md:163,165` and does not know the website repeats
-it — widen that entry, or close both together. `Web/layouts/index.html`, the models band.
+it — widen that entry, or close both together. `Web/layouts/_default/library.html`, the models band.
 
 ## `[ ]` Two orphaned brand assets still carry the old Achilles mark
 

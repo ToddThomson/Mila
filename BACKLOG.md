@@ -414,7 +414,7 @@ build instructions. Admitted 2026-10-18 (Todd); the shape proposed the same day:
 - End-user prose throughout (`CLAUDE.md` *End-User Prose*), written after the harness baselines so every tested
   version and limit it states is measured.
 
-`Web/hugo.toml` (navigation), `Web/layouts/index.html` (Get started tabs), `Apps/Server/docs/harnesses.md`
+`Web/hugo.toml` (navigation), `Web/layouts/_default/library.html` (Get started tabs), `Apps/Server/docs/harnesses.md`
 
 #### The inference server answers a request for any model name with the model it has loaded
 
@@ -813,7 +813,7 @@ implementation first, or uses "adaptor", and every landing-page claim links to a
 backs it.
 
 The site's own paths move with this item, because the site publishes by hand from `dev` and its readers see `master`
-until the tag: the link to `Lib/Samples/QuickStart/Cpp` in `Web/layouts/index.html` and the source paths in
+until the tag: the link to `Lib/Samples/QuickStart/Cpp` in `Web/layouts/_default/library.html` and the source paths in
 `Web/content/blog/`.
 
 #### Mila's website, README and marketing do not yet say what Mila is
