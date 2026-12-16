@@ -5,6 +5,7 @@
 import { element, button } from '../dom.js';
 import { currentProject, projectApp, lastAppView, appFailed, appFailedWhole } from '../state.js';
 import { createAppHost, hostContext, themeValues } from '../app-host.js';
+import { appProblemLine, fixAppLabel } from '../format.js';
 import { composeApp, kitServes, loadKit } from '../app-kit/compose.js';
 
 const appScheme = 'mila-app';
@@ -206,14 +207,14 @@ export function createProjectAppView( root, actions, appCalls )
         // A page that couldn't open says so in its place, the app's other pages still working; the one thing to do is
         // here. An app that drew nothing has the window's message and button in its place instead (renderFailure).
         if ( failed === 'part' )
-            edge.append( fixButton( project ) );
+            edge.append( fixButton( project, app ) );
 
         edge.append( page );
     }
 
-    function fixButton( project )
+    function fixButton( project, app )
     {
-        const fix = button( 'button primary', 'Ask Mila to fix it', 'app-fix' );
+        const fix = button( 'button primary', fixAppLabel( app.name ), 'app-fix' );
 
         fix.dataset.project = project.id;
 
@@ -243,7 +244,7 @@ export function createProjectAppView( root, actions, appCalls )
         failure.replaceChildren();
 
         if ( whole )
-            failure.append( element( 'p', 'app-failure-line', 'There was a problem opening ' + app.name + '.' ), fixButton( project ) );
+            failure.append( element( 'p', 'app-failure-line', appProblemLine( app.name ) ), fixButton( project, app ) );
     }
 
     function onClick( event )

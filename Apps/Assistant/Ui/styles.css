@@ -416,11 +416,9 @@ body.has-title-bar .app { height: calc(100vh - env(titlebar-area-height, 36px));
   background: var(--accent-2);
 }
 
-/* The chat Mila is active in (AssistantInterface.md 4.7): a teal chat icon and its name in the active style, the text's
-   colour at 600 (Todd, 2026-12-13: "a teal chat icon with the chat name in the active style"). */
+/* The chat Mila is active in (AssistantInterface.md 4.7): in the explorers, a teal icon alone, its name as any other's,
+   since a bold name read as the row shown (Todd, 2026-12-16; the name was bolded from 2026-12-13). */
 .explorer-row.active-chat .explorer-kind { color: var(--accent-2); }
-
-.explorer-row.active-chat .explorer-name { color: var(--fg); font-weight: 600; }
 
 .row.active-chat .row-title { color: var(--fg); font-weight: 600; }
 
@@ -1716,40 +1714,40 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 }
 
 
-/* The conversation with Mila on a place, in the main area and never in a side panel (Todd, 2026-12-12): its head, as wide
-   as the bar below it, names it and where it lives; the transcript is the chat's own. */
+/* The conversation with Mila on a place, in the main area and never in a side panel (Todd, 2026-12-12): its two controls
+   sit at its top right over the transcript, taking no height of their own (Todd, 2026-12-16: the head was too thick). */
 .conversation-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  position: relative;
+  z-index: 2;
   flex: none;
-  width: min(912px, calc(100% - 48px));
-  margin: 0 auto;
-  padding: 10px 4px 8px 4px;
-  border-bottom: 1px solid var(--rule);
+  height: 0;
 }
+
+.conversation-controls { position: absolute; top: 6px; right: 16px; display: flex; gap: 4px; }
+
+/* Under a project's app the head is the line between the app and the chat, with room either side, dragged to share the
+   area (Todd, 2026-12-16); the line is the side panels' own, teal while held. */
+.app[data-mode="app"].conversing .conversation-head { height: 17px; cursor: row-resize; touch-action: none; }
+
+.app[data-mode="app"].conversing .conversation-head::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 8px;
+  height: 1px;
+  background: var(--rule);
+}
+
+.app[data-mode="app"].conversing .conversation-head:hover::before,
+.app[data-mode="app"].conversing .conversation-head.resizing::before,
+.app[data-mode="app"].conversing .conversation-head:focus-visible::before { background: var(--accent-2); }
+
+.app[data-mode="app"].conversing .conversation-head:focus-visible { outline: none; }
+
+.app[data-mode="app"].conversing .conversation-controls { top: 21px; cursor: default; }
 
 .app:not([data-mode="conversation"]):not(.conversing) .conversation-head { display: none; }
-
-.conversation-context { flex: 1; min-width: 0; line-height: 1.35; }
-
-.conversation-title { overflow: hidden; font-size: 14px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-
-.conversation-title-input {
-  width: 100%;
-  margin: -3px 0 -3px -6px;
-  padding: 2px 6px;
-  border: 1px solid var(--accent-2);
-  border-radius: 6px;
-  outline: none;
-  background: var(--surface);
-  color: var(--fg);
-  font: inherit;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.conversation-placement { color: var(--faint-text); font-size: 12px; }
 
 .conversation-head .quiet-icon svg { width: 17px; height: 17px; }
 
@@ -2104,11 +2102,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 /* With a conversation going, the app is the top of the main area and the conversation below it, over the input (Todd,
    2026-12-12: the app and the input "in a top and bottom pane in the main content area"). */
-.app[data-mode="app"].conversing .app-view { flex: 3; }
+.app[data-mode="app"].conversing .app-view { flex: var(--app-share, 0.6) 1 0; }
 
-.app[data-mode="app"].conversing .main > .transcript-scroll { display: block; flex: 2; }
-
-.app[data-mode="app"].conversing .conversation-head { width: 100%; padding: 8px 24px; background: var(--surface); border-top: 1px solid var(--rule); }
+.app[data-mode="app"].conversing .main > .transcript-scroll { display: block; flex: var(--chat-share, 0.4) 1 0; }
 
 .app-edge { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--rule); background: var(--surface); }
 

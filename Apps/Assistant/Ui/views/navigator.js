@@ -7,7 +7,7 @@
 // icon of the place shown again folds it away.
 
 import { element, button, setIcon, clear } from '../dom.js';
-import { projectHere } from '../state.js';
+import { projectHere, activeChatId } from '../state.js';
 
 const lastKey = 'mila.navigator.last';
 
@@ -33,17 +33,26 @@ export function readLastProject( storage )
 }
 
 /**
- * The strip's icons in order, each `{kind, id, label, current}`: the Workspace, then the project in focus, if there is
- * one, which is marked; a chat, read or risen, is in the Workspace or the project it is over.
+ * The strip's icons in order, each `{kind, id, label, current, active}`: the Workspace, then the project in focus, if
+ * there is one, which is marked; then the project Mila's active chat is in, when it is another, so it stays one click
+ * from its explorer after the person leaves it (Todd, 2026-12-16). Its icon is drawn as any other: the strip's icons are
+ * never coloured, the one shown having the line beside it (Todd, the same day). A chat, read or risen, is in the
+ * Workspace or the project it is over.
  */
 export function navigatorItems( state )
 {
     const here = projectHere( state );
     const project = here === null ? undefined : state.projects.find( ( candidate ) => candidate.id === here );
-    const items = [ { kind: 'workspace', id: null, label: 'Workspace', current: project === undefined } ];
+    const chatId = activeChatId( state );
+    const activeId = chatId === null ? null : state.conversations.find( ( item ) => item.id === chatId )?.project ?? null;
+    const active = activeId === null ? undefined : state.projects.find( ( candidate ) => candidate.id === activeId );
+    const items = [ { kind: 'workspace', id: null, label: 'Workspace', current: project === undefined, active: false } ];
 
     if ( project !== undefined )
-        items.push( { kind: 'project', id: here, label: project.name, current: true } );
+        items.push( { kind: 'project', id: here, label: project.name, current: true, active: here === activeId } );
+
+    if ( active !== undefined && activeId !== here )
+        items.push( { kind: 'project', id: activeId, label: active.name, current: false, active: true } );
 
     return items;
 }

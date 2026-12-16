@@ -6,7 +6,7 @@ import { createInitialState, reduce, summarizeTurn, appStatus, emptyScreen, isAs
     conversationShowsExchange, otherChat, installUnderWay, projectNamedIn, messageFocus } from '../state.js';
 import { statsLine, thoughtLabel, contextShare, contextDetails, thinkingFact, finishNotice, folderName, planProgress, barPrompt,
     modelAbilities, fitLine, modelTitle, namedTitle, whenLabel, attentionLine, progressLine, plainLine, activityText, dayLabel,
-    initials, downloadLine, installAmount, compactionLine, compactionDetail } from '../format.js';
+    initials, downloadLine, installAmount, compactionLine, compactionDetail, appProblemLine, fixAppLabel } from '../format.js';
 
 function apply( messages )
 {
@@ -552,6 +552,16 @@ function aPlanCountsItsStepsAndAFolderIsNamedByItsLastPart()
 }
 
 test( 'a plan counts its steps, and a folder is named by its last part', aPlanCountsItsStepsAndAFolderIsNamedByItsLastPart );
+
+function anAppThatCouldNotOpenIsNamedInTheLineAndTheButton()
+{
+    assert.equal( appProblemLine( 'Ant Explorer' ), 'There was a problem opening the Ant Explorer app.' );
+    assert.equal( fixAppLabel( 'Ant Explorer' ), 'Ask Mila to fix the Ant Explorer app' );
+    assert.equal( appProblemLine( 'Hello World App' ), 'There was a problem opening the Hello World App.', 'a name ending in App is not doubled' );
+    assert.equal( appProblemLine( undefined ), 'There was a problem opening the app.' );
+}
+
+test( 'an app that could not open is named in the line and the button', anAppThatCouldNotOpenIsNamedInTheLineAndTheButton );
 
 function memoryComingBackIsTheTranscriptsUntilItIsDone()
 {

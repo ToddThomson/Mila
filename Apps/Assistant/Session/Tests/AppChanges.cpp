@@ -108,6 +108,36 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_FALSE( read.contains( "note" ) );
     }
 
+    TEST_F( AppChangesTest, TheFileToolsWritingTheAppAreMadeWriteAppCalls )
+    {
+        const auto asApp = [ this ]( std::string_view tool, nlohmann::json arguments ) { return AppChanges::fromFileTool( tool, arguments, root_ ); };
+
+        // The app however the path is written; anything else is the file tool's own.
+        EXPECT_EQ( asApp( "write_file", { { "path", "App/app.html" }, { "content", "<p>a</p>" } } ), nlohmann::json( { { "html", "<p>a</p>" } } ) );
+        EXPECT_TRUE( asApp( "write_file", { { "path", "./app/APP.html" }, { "content", "x" } } ).has_value() );
+        EXPECT_TRUE( asApp( "write_file", { { "path", "Notes/../App/app.html" }, { "content", "x" } } ).has_value() );
+        EXPECT_TRUE( asApp( "write_file", { { "path", ( root_ / "App" / "app.html" ).string() }, { "content", "x" } } ).has_value() );
+        EXPECT_FALSE( asApp( "write_file", { { "path", "App/app.json" }, { "content", "{}" } } ).has_value() );
+        EXPECT_FALSE( asApp( "write_file", { { "path", "Notes/app.html" }, { "content", "x" } } ).has_value() );
+        EXPECT_FALSE( asApp( "read_file", { { "path", "App/app.html" } } ).has_value() );
+        EXPECT_FALSE( asApp( "write_file", { { "path", "App/app.html" } } ).has_value() ) << "no content is the file tool's to refuse";
+
+        // An edit is the same edit to the version there, checked before it is kept.
+        kitIsKnown();
+        ASSERT_TRUE( change( { { "html", kitApp( "<p>old</p>" ) } } ).kept );
+
+        const std::optional<nlohmann::json> edit = asApp( "edit_file", { { "path", "App/app.html" }, { "old_text", "old" }, { "new_text", "new" } } );
+
+        ASSERT_TRUE( edit.has_value() );
+        answer_ = std::vector<std::string>{ "page \"biology\" takes no params" };
+        EXPECT_FALSE( change( *edit ).kept );
+        EXPECT_EQ( file( "app.html" ), kitApp( "<p>old</p>" ) );
+
+        answer_ = std::vector<std::string>{};
+        EXPECT_TRUE( change( *edit ).kept );
+        EXPECT_EQ( file( "app.html" ), kitApp( "<p>new</p>" ) );
+    }
+
     TEST_F( AppChangesTest, ANewVersionIsWrittenOnlyOnceTheWindowsCheckFoundNoProblem )
     {
         kitIsKnown();

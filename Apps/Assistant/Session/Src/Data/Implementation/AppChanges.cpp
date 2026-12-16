@@ -113,6 +113,71 @@ namespace Mila::Assistant
 
             return html;
         }
+
+        std::string lowered( std::u8string text )
+        {
+            std::string result( text.begin(), text.end() );
+
+            std::ranges::transform( result, result.begin(), []( unsigned char character ) { return static_cast<char>( std::tolower( character ) ); } );
+
+            return result;
+        }
+
+        /// Whether @p given, as a file tool names a path in @p root, is @p root's `App/app.html`.
+        bool namesProjectApp( const std::string& given, const std::filesystem::path& root )
+        {
+            const std::filesystem::path named( std::u8string( given.begin(), given.end() ) );
+            const std::filesystem::path full = ( named.is_absolute() ? named : root / named ).lexically_normal();
+            const std::filesystem::path app = ( root / "App" / "app.html" ).lexically_normal();
+            std::error_code error;
+
+            if ( std::filesystem::equivalent( full, app, error ) && !error )
+                return true;
+
+            // A first version is not there yet to compare with; Windows and macOS name files without regard to case.
+            return lowered( full.generic_u8string() ) == lowered( app.generic_u8string() );
+        }
+
+        std::string replaceEvery( std::string text, std::string_view from, std::string_view to )
+        {
+            for ( std::size_t at = text.find( from ); at != std::string::npos; at = text.find( from, at + to.size() ) )
+                text.replace( at, from.size(), to );
+
+            return text;
+        }
+    }
+
+    std::optional<nlohmann::json> AppChanges::fromFileTool( std::string_view tool, const nlohmann::json& arguments, const std::filesystem::path& root )
+    {
+        if ( ( tool != "write_file" && tool != "edit_file" ) || !arguments.is_object() || !arguments.value( "path", nlohmann::json( nullptr ) ).is_string()
+            || !namesProjectApp( arguments[ "path" ].get<std::string>(), root ) )
+        {
+            return std::nullopt;
+        }
+
+        // Arguments the file tool itself would refuse are left to it, which says so in its own words.
+        if ( tool == "write_file" )
+        {
+            return arguments.value( "content", nlohmann::json( nullptr ) ).is_string()
+                ? std::optional<nlohmann::json>( nlohmann::json{ { "html", arguments[ "content" ] } } ) : std::nullopt;
+        }
+
+        if ( !arguments.value( "old_text", nlohmann::json( nullptr ) ).is_string() || !arguments.value( "new_text", nlohmann::json( nullptr ) ).is_string() )
+            return std::nullopt;
+
+        std::string old_text = arguments.value( "old_text", std::string{} );
+        std::string new_text = arguments.value( "new_text", std::string{} );
+
+        // As edit_file matches it: a model writes its lines with \n, and a file kept with \r\n is edited in its own endings.
+        const std::optional<std::string> current = readText( root / "App" / "app.html" );
+
+        if ( current.has_value() && current->find( "\r\n" ) != std::string::npos && old_text.find( "\r\n" ) == std::string::npos )
+        {
+            old_text = replaceEvery( old_text, "\n", "\r\n" );
+            new_text = replaceEvery( new_text, "\n", "\r\n" );
+        }
+
+        return nlohmann::json{ { "edits", nlohmann::json::array( { { { "old", old_text }, { "new", new_text } } } ) } };
     }
 
     AppChanges::AppChanges( Send send, std::chrono::milliseconds wait )

@@ -230,23 +230,19 @@ export function readableJson( text )
 
 /**
  * *Mila named this chat "…"* once name_chat has named it, so the name reads as Mila's (Todd's walk 15, 2026-11-29); null
- * for any other call, or one that named nothing.
+ * for any other call, or one that named nothing. The name is the one the chat got, from the result: a name another chat
+ * has is given a number (Todd, 2026-12-16: the line said "Ant Explorer Fix" of the chat named "Ant Explorer Fix 2").
  */
 export function namedLine( block )
 {
-    if ( block.name !== 'name_chat' || typeof block.result !== 'string' || block.isError )
+    const prefix = 'Named this chat ';
+
+    if ( block.name !== 'name_chat' || typeof block.result !== 'string' || block.isError || !block.result.startsWith( prefix ) )
         return null;
 
-    try
-    {
-        const title = JSON.parse( block.arguments ).title;
+    const name = block.result.slice( prefix.length ).replace( /\. Now write your reply\.$/, '' ).replace( /\.$/, '' );
 
-        return typeof title === 'string' && block.result.startsWith( 'Named this chat' ) ? 'Mila named this chat “' + title + '”' : null;
-    }
-    catch
-    {
-        return null;
-    }
+    return name.length > 0 ? 'Mila named this chat “' + name + '”' : null;
 }
 
 /**
@@ -501,6 +497,27 @@ export function folderName( folder )
     const parts = folder.split( /[\\/]/ ).filter( ( part ) => part.length > 0 );
 
     return parts.length === 0 ? folder : parts[ parts.length - 1 ];
+}
+
+/** A project's app by name, as a person says it: "the Ant Explorer app"; a name that already ends in "App" is kept whole. */
+export function appPhrase( name )
+{
+    if ( typeof name !== 'string' || name.trim().length === 0 )
+        return 'the app';
+
+    return /\bapp$/i.test( name.trim() ) ? 'the ' + name.trim() : 'the ' + name.trim() + ' app';
+}
+
+/** The line in place of an app that could not open (Todd, 2026-12-16). */
+export function appProblemLine( name )
+{
+    return 'There was a problem opening ' + appPhrase( name ) + '.';
+}
+
+/** The button under it, naming the app it acts on (CLAUDE.md: a control names its object). */
+export function fixAppLabel( name )
+{
+    return 'Ask Mila to fix ' + appPhrase( name );
 }
 
 /**

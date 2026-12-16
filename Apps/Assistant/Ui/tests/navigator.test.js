@@ -38,6 +38,26 @@ test( 'the strip is the Workspace and the project in focus, marked, and never a 
         'a project deleted leaves the strip' );
 } );
 
+// Todd, 2026-12-16: "The Nav bar needs to show the Project icon which directs to the project explorer when clicked (for an
+// active project)".
+test( 'the project Mila\'s active chat is in stays on the strip when the person leaves it', () =>
+{
+    const projects = [ { id: 'p-ants', name: 'Ants' }, { id: 'p-whales', name: 'Whales' } ];
+    const conversations = [ { id: 'c-ants', title: 'Ant Explorer Fix 2', project: 'p-ants', named: true } ];
+    const session = { model: 'm', busy: false, streams: [ { stream_id: 's', conversation_id: 'c-ants' } ] };
+    const base = { place: 'workspace', projectId: null, conversationId: 'c-ants', opening: null, viewing: null, session, transcript: [],
+        projects, conversations };
+    const shown = ( items ) => items.map( ( item ) => ( item.id ?? item.kind ) + ( item.current ? '*' : '' ) + ( item.active ? '+' : '' ) );
+
+    assert.deepEqual( shown( navigatorItems( base ) ), [ 'workspace*', 'p-ants+' ], 'in the Workspace, the active project is one click away' );
+    assert.deepEqual( shown( navigatorItems( { ...base, place: 'project', projectId: 'p-ants' } ) ), [ 'workspace', 'p-ants*+' ],
+        'in focus and active, it is there once' );
+    assert.deepEqual( shown( navigatorItems( { ...base, place: 'project', projectId: 'p-whales' } ) ), [ 'workspace', 'p-whales*', 'p-ants+' ],
+        'another project in focus, the active one after it' );
+    assert.deepEqual( shown( navigatorItems( { ...base, conversations: [ { ...conversations[ 0 ], project: null } ] } ) ), [ 'workspace*' ],
+        'a Workspace chat adds no project' );
+} );
+
 test( 'the last project comes back as kept, and none when storage refuses', () =>
 {
     const kept = new Map( [ [ 'mila.navigator.last', 'p-b' ] ] );

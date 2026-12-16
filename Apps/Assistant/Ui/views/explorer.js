@@ -6,7 +6,8 @@
 // (section 5).
 
 import { element, iconButton, setIcon, clear, stepMark } from '../dom.js';
-import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy, gitStatusOf, projectsWithin, projectStateHolding } from '../state.js';
+import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy, gitStatusOf, projectsWithin, projectState, projectStateHolding,
+    conversationShowsExchange } from '../state.js';
 import { stateDot } from './place-parts.js';
 import { openViewMenu } from './view-menu.js';
 import { sessionDetails } from '../format.js';
@@ -865,12 +866,26 @@ export function createExplorerView( root, storage, actions )
         arrow.dataset.action = 'explorer-project-toggle';
         setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
         setIcon( kind, 'projects' );
-        line.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', shown.name ) );
 
-        if ( state.place === 'project' && state.projectId === shown.project && state.creation === null )
+        // Its state, as the Workspace Explorer marks it: open, the projects it holds show their own; folded, theirs too.
+        const status = element( 'span', 'explorer-status' );
+        const standing = open ? projectState( state, shown.project ) : projectStateHolding( state, shown.project );
+
+        if ( standing === 'waiting' || standing === 'active' )
+            status.append( stateDot( standing ) );
+
+        line.append( arrow, status, kind, element( 'span', 'explorer-name', shown.name ) );
+
+        if ( state.place === 'project' && state.projectId === shown.project && state.creation === null && !chatShown( state ) )
             line.setAttribute( 'aria-current', 'page' );
 
         return line;
+    }
+
+    /** Whether the main area shows a chat, alone or risen over the place. */
+    function chatShown( state )
+    {
+        return state.creation === null && ( state.place === 'chat' || conversationShowsExchange( state ) );
     }
 
     /**
@@ -1076,7 +1091,9 @@ export function createExplorerView( root, storage, actions )
             else
                 line.append( element( 'span', 'explorer-name', item.title ) );
 
-            if ( state.place === 'chat' && item.id === state.conversationId && state.creation === null )
+            // The chat shown is marked, alone or over its project; the active one keeps its own mark below (Todd,
+            // 2026-12-16: a click on a chat left the mark on the project).
+            if ( chatShown( state ) && item.id === state.conversationId )
                 line.setAttribute( 'aria-current', 'page' );
 
             // The chat Mila is active in (AssistantInterface.md 4.7): its icon teal, its name in the active style.
@@ -1303,6 +1320,7 @@ export function createExplorerView( root, storage, actions )
             state.conversations.map( ( item ) => [ item.id, item.title, item.project, item.wrote?.length ?? 0,
                 ( item.plan ?? [] ).map( ( step ) => step.status ).join() ] ),
             state.projects.map( ( project ) => [ project.id, project.name, project.waiting?.id ?? null, project.within ?? null ] ),
+            Object.keys( state.appFailures ?? {} ).sort(), state.conversationId, chatShown( state ), state.place, state.projectId,
             Array.from( sessionsOpen ), heldClosed.has( shownRoot?.key ), state.session?.busy === true,
             Array.from( plansOpen ), mainView, chatsClosed.has( shown?.key ), projectsClosed.has( shown?.key ),
             Array.from( opened.get( shown?.key ) ?? [] ), activeChatId( state ), state.programs, programsClosed.has( shown?.key ), state.gitStatus ] );

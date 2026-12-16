@@ -4,7 +4,7 @@
 import { element, button, iconButton } from '../dom.js';
 import { matchingProjects, projectFilters, projectSummaries, currentProject, madeInProject, projectNextAction, projectHolder, projectsWithin, projectStateHolding, appFailed,
     placesForProject, previewedProject } from '../state.js';
-import { whenLabel, folderName, activityText, dayLabel, clockLabel } from '../format.js';
+import { whenLabel, folderName, activityText, dayLabel, clockLabel, appProblemLine, fixAppLabel } from '../format.js';
 import { head, section, figure, stateDot, stateWords, pulseStrip, countsLine, helpMark } from './place-parts.js';
 
 const filterWords = { all: 'All', waiting: 'Needs you', active: 'Active', quiet: 'Quiet' };
@@ -446,12 +446,11 @@ export function renderProject( root, state, local, now, managedRow )
 
     if ( appFailed( state, project.id ) )
     {
-        const fix = button( 'button primary', 'Ask Mila to fix it', 'app-fix' );
+        const fix = button( 'button primary', fixAppLabel( project.app ), 'app-fix' );
 
         fix.dataset.project = project.id;
         appProblem = element( 'div', 'app-failure project-app-failure' );
-        appProblem.append( element( 'p', 'app-failure-line', 'There was a problem opening ' + ( typeof project.app === 'string' ? project.app : 'the app' ) + '.' ),
-            fix );
+        appProblem.append( element( 'p', 'app-failure-line', appProblemLine( project.app ) ), fix );
     }
     else if ( app !== null && typeof app === 'object' )
     {

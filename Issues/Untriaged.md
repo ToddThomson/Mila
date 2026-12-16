@@ -10,17 +10,11 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
-## After Mila fixes a project's app, the app's view still shows the old one
-
-`Apps/Assistant/Ui/views/project-app.js` (`render`, `renderFailure`), `Apps/Assistant/Ui/state.js` (`reduceAppLoaded`) @ 0.21.0-dev+198
-
-Todd, 2026-12-16, in the unpackaged window: *Ask Mila to fix it* on Ants' app sent the request, and Mila fixed the app, but the app's view was not updated, so the person was left not knowing it had worked. Not looked into: whether the session's `app.loaded` reached the page, whether the frame was started again for the new version, and whether the window's own failure message stayed over it. Todd also wondered whether the button's words meet the UI rules ("it"). To fix in the next session.
-
 ## Mila is never told that an app it made failed while shown, and what an app shows never reaches Mila
 
 `Apps/Assistant/Ui/views/project-app.js` (`record`, `app.failed`), `Apps/Assistant/Ui/state.js` (`appViews`, whose comment says it goes "to Mila with the next message"), `Apps/Assistant/Session` @ 0.21.0-dev+198
 
-Todd, 2026-12-16 ("Mila is the assistant and may need feedback from the harness or tool that something has not worked and that action is needed"): `write_app`'s check feeds problems back before a version is kept, but an app already kept that fails while shown (Ants' app, kept under the kit before +198's rule for pages no one can reach) is known only to the window, which shows "There was a problem opening ..." and an *Ask Mila to fix it* button. Found the same day: `AssistantProjectApps.md` 4.7's "what the app tells Mila the person sees" is kept in the page and never sent. Claude's proposal, not decided: the window tells the session with the kit's reason; Mila says in words what happened and fixes it, the button going; 4.7 wired in the same change. Todd's to decide: Mila starting a reply of its own at once, or raising it with the person's next message (Claude's lean: at once when nothing else runs). Also open: a waiting note (from a chat that read outside content) is no longer shown to the person at +198, so nothing accepts it and new chats never get it; what replaces the person's check (`AssistantInterface.md` 5.6) is undecided.
+Todd, 2026-12-16 ("Mila is the assistant and may need feedback from the harness or tool that something has not worked and that action is needed"): `write_app`'s check feeds problems back before a version is kept, but an app already kept that fails while shown (Ants' app, kept under the kit before +198's rule for pages no one can reach) is known only to the window, which shows "There was a problem opening ..." and an *Ask Mila to fix it* button. Found the same day: `AssistantProjectApps.md` 4.7's "what the app tells Mila the person sees" is kept in the page and never sent. Seen the same day: asked by the button, Mila got only the person's words, and `read_app` gives the document, not why it failed, so it guessed, and its new version kept the fault. Claude's proposal, not decided: the window tells the session with the kit's reason; Mila says in words what happened and fixes it, the button going; 4.7 wired in the same change. Todd's to decide: Mila starting a reply of its own at once, or raising it with the person's next message (Claude's lean: at once when nothing else runs). Also open: a waiting note (from a chat that read outside content) is no longer shown to the person at +198, so nothing accepts it and new chats never get it; what replaces the person's check (`AssistantInterface.md` 5.6) is undecided.
 
 ## A project made inside another gets its folder beside the parent's, not inside it
 

@@ -233,6 +233,8 @@ is his, restated more than once (Todd, 2026-12-12: "what we are doing right now 
   shows a whole document.
 - **Honest state.** A failure shows as a failure; nothing says done that is not.
 - **The person's words, not ours.** No engine or Mila-internal terms on screen (*Reading*, *prefill*, *records*).
+- **A control names its object.** *Delete project*, never *Delete it*: a label reads alone, to a scanning eye, a
+  screen reader and a translator (Todd, 2026-12-16).
 - **The mark's colours only**, blue and teal-green.
 - **The platform's gestures** (double click, context menu) before an invented control.
 

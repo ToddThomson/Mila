@@ -39,6 +39,7 @@ import { createAppChecks } from './app-checks.js';
 import { hostContext, themeValues } from './app-host.js';
 import { kitVersion, loadKit } from './app-kit/compose.js';
 import { readersOffered } from './readers/index.js';
+import { appProblemLine } from './format.js';
 
 const narrowQuery = window.matchMedia( '(max-width: 899.98px)' );
 
@@ -528,9 +529,7 @@ function askMilaToFix( projectId )
     if ( project === undefined )
         return;
 
-    const name = typeof project.app === 'string' && project.app.length > 0 ? project.app : project.name + '’s app';
-
-    sendTurn( 'There was a problem opening ' + name + '. Please fix it.', [], projectId );
+    sendTurn( appProblemLine( project.app ) + ' Please fix it.', [], projectId );
 }
 
 function stopTurn()
@@ -980,7 +979,7 @@ const places = createPlacesView( paneScroller, document.getElementById( 'pane' )
 const chatHead = createChatHeadView( document.getElementById( 'chat-head' ), actions );
 const transcript = createTranscriptView( transcriptScroller, document.getElementById( 'transcript' ), actions );
 const setup = createSetupView( document.getElementById( 'setup-layer' ), document.getElementById( 'setup-window' ), actions );
-const dock = createDockView( document.getElementById( 'conversation-head' ), actions );
+const dock = createDockView( document.getElementById( 'conversation-head' ), actions, windowStorage() );
 const composer = createComposerView( document.getElementById( 'composer-area' ), mainElement, actions );
 const settings = createSettingsView( document.getElementById( 'settings' ), actions );
 const search = createSearchView( document.getElementById( 'search' ), actions );

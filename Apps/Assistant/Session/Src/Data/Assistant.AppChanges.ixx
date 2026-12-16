@@ -67,6 +67,16 @@ namespace Mila::Assistant
          */
         Outcome change( std::string_view project, const std::filesystem::path& root, const nlohmann::json& arguments, std::stop_token stop );
 
+        /**
+         * @brief `write_app`'s arguments for a `write_file` or `edit_file` call @p arguments that writes @p root's
+         *        `App/app.html`, or nothing for any other call.
+         *
+         * The app is a file in the project, so the file tools reach it, and a version written by them was neither checked
+         * nor shown (Todd's Ants app, 2026-12-16): such a write is made as `write_app` makes it (Todd, the same day).
+         */
+        [[nodiscard]] static std::optional<nlohmann::json> fromFileTool( std::string_view tool, const nlohmann::json& arguments,
+            const std::filesystem::path& root );
+
     private:
 
         Send send_;

@@ -1,45 +1,72 @@
-// The head of the conversation with Mila on a place, in the main area above its transcript and never in a side panel
-// (Todd, 2026-12-12: "The conversation always occurs within the main content area"). It names the conversation and where
-// it lives, with New conversation, which gives the main area back to the place. Open as a whole chat went the same day
-// (Todd: "the diagonal arrow. There is no purpose to it"), the conversation being in the main area already. A double
-// click on the name renames a kept chat (Todd, 2026-12-13: "We still cannot name a chat!"). The conversation rises over
-// the place when the person sends or Mila replies, and its fold gives the place back (AssistantMasterSession.md 7).
+// The conversation's two controls, at its top right over the transcript, in the main area and never in a side panel
+// (Todd, 2026-12-12: "The conversation always occurs within the main content area"). New chat ends this one; Hide gives
+// the main area back to the place, as Esc does (AssistantMasterSession.md 7). The chat's name and project are not
+// repeated here: the Project Explorer marks the chat shown and renames it, and the input names the project (Todd,
+// 2026-12-16: the head was thick with what is already shown). Under a project's app the head is also the line between
+// the app and the chat, with room either side, which the person drags to share the area between them (Todd, the same day).
 
 import { element, iconButton, clear } from '../dom.js';
-import { currentChat, projectOfChat, openChatProject, conversationShowsExchange, barProject } from '../state.js';
+import { conversationShowsExchange } from '../state.js';
 
-/**
- * What the head says: the conversation's name once it is a kept chat, else *Mila*; and where it lives, the Workspace or
- * its project -- for one not yet begun, where the next message begins it.
- */
-export function conversationHeading( state )
+const shareKey = 'mila.conversation.app-share';
+
+/** The app's share of the height it and the chat divide, within bounds that leave both of them usable. */
+export function clampAppShare( share )
 {
-    const showing = conversationShowsExchange( state );
-    const chat = showing ? currentChat( state ) : null;
-    const project = showing
-        ? ( chat === null ? openChatProject( state ) : projectOfChat( state, chat ) )
-        : state.projects.find( ( candidate ) => candidate.id === barProject( state ) ) ?? null;
+    if ( !Number.isFinite( share ) )
+        return 0.6;
 
-    return { title: chat !== null && chat.named !== false ? chat.title : 'Mila', where: project === null ? 'Workspace' : project.name };
+    return Math.min( 0.85, Math.max( 0.2, share ) );
 }
 
-export function createDockView( head, actions )
+function readShare( storage )
 {
-    const context = element( 'div', 'conversation-context' );
-    const title = element( 'div', 'conversation-title' );
-    const placement = element( 'div', 'conversation-placement' );
+    try
+    {
+        const kept = storage?.getItem( shareKey );
+
+        return clampAppShare( kept === null || kept === undefined ? Number.NaN : Number( kept ) );
+    } catch {
+        return clampAppShare( Number.NaN );
+    }
+}
+
+function keepShare( storage, share )
+{
+    try
+    {
+        storage?.setItem( shareKey, String( share ) );
+    } catch {
+        // Not kept: the next start divides the area as it does at first.
+    }
+}
+
+export function createDockView( head, actions, storage )
+{
+    const controls = element( 'div', 'conversation-controls' );
     const fresh = iconButton( 'quiet-icon', 'plus', 'New chat', 'new-conversation' );
     const fold = iconButton( 'quiet-icon', 'chevronDown', 'Hide (Esc)', 'fold-conversation' );
+    const main = head.parentElement;
+    let share = readShare( storage );
+    let dragging = null;
 
-    // The chat being renamed here, and the field its name is typed in, or null.
-    let renaming = null;
-    let field = null;
-
-    context.append( title, placement );
     clear( head );
-    head.append( context, fresh, fold );
+    controls.append( fresh, fold );
+    head.append( controls );
+    head.setAttribute( 'role', 'separator' );
+    head.setAttribute( 'aria-orientation', 'horizontal' );
+    head.setAttribute( 'aria-label', 'Divider between the app and the chat' );
 
-    function onClick( event )
+    function apply()
+    {
+        main.style.setProperty( '--app-share', String( share ) );
+        main.style.setProperty( '--chat-share', String( 1 - share ) );
+        head.setAttribute( 'aria-valuenow', String( Math.round( share * 100 ) ) );
+    }
+
+    apply();
+
+    head.addEventListener( 'click', ( event ) =>
     {
         const target = event.target.closest( '[data-action]' );
 
@@ -51,77 +78,75 @@ export function createDockView( head, actions )
 
         if ( target.dataset.action === 'fold-conversation' )
             actions.dispatch( { type: 'conversation.fold' } );
+    } );
+
+    // The app above and the chat below divide what lies between the app's top and the chat's bottom.
+    function resizable()
+    {
+        return main.closest( '.app' )?.matches( '[data-mode="app"].conversing' ) === true;
     }
 
-    /** A kept chat's name, typed in place of it; the input's own chat is named when it is kept. */
-    function startRename()
+    head.addEventListener( 'pointerdown', ( event ) =>
     {
-        const state = actions.getState();
-        const chat = conversationShowsExchange( state ) ? currentChat( state ) : null;
-
-        if ( chat === null || renaming !== null )
+        if ( event.button !== 0 || event.target.closest( '.conversation-controls' ) !== null || !resizable() )
             return;
 
-        renaming = chat.id;
-        field = element( 'input', 'conversation-title-input' );
-        field.value = chat.named === false ? '' : chat.title;
-        field.setAttribute( 'aria-label', 'Name of this chat' );
-        title.hidden = true;
-        context.insertBefore( field, title );
-        field.focus();
-        field.select();
-    }
+        const above = main.querySelector( '.app-view' ).getBoundingClientRect();
+        const below = main.querySelector( '.transcript-scroll' ).getBoundingClientRect();
 
-    /** A name typed is the person's own; an empty one, or Escape, keeps the chat's name. */
-    function finishRename( keep )
+        event.preventDefault();
+        head.setPointerCapture( event.pointerId );
+        dragging = { top: above.top, height: below.bottom - above.top - head.getBoundingClientRect().height };
+        head.classList.add( 'resizing' );
+        document.body.classList.add( 'resizing-split' );
+    } );
+
+    head.addEventListener( 'pointermove', ( event ) =>
     {
-        if ( renaming === null )
+        if ( dragging === null || dragging.height <= 0 )
             return;
 
-        const identifier = renaming;
-        const typed = field.value.trim();
+        share = clampAppShare( ( event.clientY - dragging.top ) / dragging.height );
+        apply();
+    } );
 
-        renaming = null;
-        field.remove();
-        field = null;
-        title.hidden = false;
+    function finish( event )
+    {
+        if ( dragging === null )
+            return;
 
-        if ( keep && typed.length > 0 )
-            actions.send( { type: 'conversation.rename', id: identifier, title: typed } );
+        dragging = null;
+        head.classList.remove( 'resizing' );
+        document.body.classList.remove( 'resizing-split' );
+
+        if ( head.hasPointerCapture( event.pointerId ) )
+            head.releasePointerCapture( event.pointerId );
+
+        keepShare( storage, share );
     }
 
-    head.addEventListener( 'click', onClick );
-    title.addEventListener( 'dblclick', startRename );
-    context.addEventListener( 'keydown', ( event ) =>
+    head.addEventListener( 'pointerup', finish );
+    head.addEventListener( 'pointercancel', finish );
+
+    head.addEventListener( 'keydown', ( event ) =>
     {
-        if ( field === null || event.target !== field || ( event.key !== 'Enter' && event.key !== 'Escape' ) )
+        const step = event.key === 'ArrowDown' ? 0.05 : event.key === 'ArrowUp' ? -0.05 : 0;
+
+        if ( step === 0 || event.target !== head || !resizable() )
             return;
 
         event.preventDefault();
-        finishRename( event.key === 'Enter' );
-    } );
-    context.addEventListener( 'focusout', ( event ) =>
-    {
-        if ( field !== null && event.target === field )
-            finishRename( true );
+        share = clampAppShare( share + step );
+        apply();
+        keepShare( storage, share );
     } );
 
     function render( state )
     {
-        const heading = conversationHeading( state );
-
-        if ( title.textContent !== heading.title )
-        {
-            title.textContent = heading.title;
-            title.title = heading.title;
-        }
-
-        if ( placement.textContent !== heading.where )
-            placement.textContent = heading.where;
-
         fresh.hidden = !conversationShowsExchange( state );
         fold.hidden = !conversationShowsExchange( state );
+        head.tabIndex = resizable() ? 0 : -1;
     }
 
-    return { render, startRename };
+    return { render };
 }

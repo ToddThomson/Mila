@@ -4,7 +4,7 @@
 
 import { element, button, iconButton, clear, appIcons } from '../dom.js';
 import { workspaceOverview, listedChats, activityDays, activityKinds, reachOverview, projectOfChat, activeChatId } from '../state.js';
-import { attentionLine, activityText, longDate, dayLabel, clockLabel, toolWord, folderName, gatheredLine } from '../format.js';
+import { attentionLine, activityText, longDate, dayLabel, clockLabel, toolWord, folderName, gatheredLine, appProblemLine, fixAppLabel } from '../format.js';
 import { head, section, chatRow, figure } from './place-parts.js';
 import { renderProjects, renderProject, projectCard } from './projects.js';
 
@@ -378,12 +378,12 @@ export function createPlacesView( scroller, root, actions )
     {
         const notice = element( 'div', 'notice-card waiting' );
         const actionsRow = element( 'div', 'notice-actions' );
-        const fix = button( 'button primary', 'Ask Mila to fix it', 'app-fix' );
+        const fix = button( 'button primary', fixAppLabel( project.app ), 'app-fix' );
 
         fix.dataset.project = project.id;
         actionsRow.append( fix );
         notice.append( element( 'div', 'notice-kind', 'Needs you · ' + project.name ),
-            element( 'div', 'notice-title', 'There was a problem opening ' + project.app + '.' ), actionsRow );
+            element( 'div', 'notice-title', appProblemLine( project.app ) ), actionsRow );
 
         return notice;
     }

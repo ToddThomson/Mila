@@ -97,6 +97,8 @@ function aNameMilaGaveTheChatReadsAsMilas()
     assert.equal( namedLine( { ...named, result: null } ), null, 'not before it has named it' );
     assert.equal( namedLine( { ...named, result: 'This chat already has its name, so it was not changed.' } ), null );
     assert.equal( namedLine( { ...named, name: 'write_file' } ), null );
+    assert.equal( namedLine( { ...named, arguments: JSON.stringify( { title: 'Ant Explorer Fix' } ), result: 'Named this chat Ant Explorer Fix 2.' } ),
+        'Mila named this chat “Ant Explorer Fix 2”', 'the name the chat got, numbered when another chat had it' );
 }
 
 test( 'a name Mila gave the chat reads as Mila\'s, and only once it is given', aNameMilaGaveTheChatReadsAsMilas );

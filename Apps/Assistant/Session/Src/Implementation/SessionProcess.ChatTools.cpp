@@ -405,8 +405,21 @@ namespace Mila::Assistant
         const bool writes = tool.name == "write_file" || tool.name == "edit_file";
 
         registerTool( tool.name, tool.needs,
-            [this, run = tool.run, writes]( const std::string& arguments, const Mila::Agents::ToolGrant& grant, std::stop_token stop )
+            [this, name = tool.name, run = tool.run, writes]( const std::string& arguments, const Mila::Agents::ToolGrant& grant, std::stop_token stop )
             {
+                // The project's app written as a file is written as write_app writes it: checked, kept only if it loads,
+                // and shown (Todd, 2026-12-16).
+                if ( writes && conversation_folder_ && conversation_folder_from_project_ )
+                {
+                    const std::optional<nlohmann::json> as_app = AppChanges::fromFileTool( name,
+                        nlohmann::json::parse( arguments, nullptr, false ), pathFromUtf8( *conversation_folder_ ) );
+
+                    if ( as_app.has_value() )
+                    {
+                        return changeApp( as_app->dump(), stop );
+                    }
+                }
+
                 Mila::Agents::ToolResult result = run( arguments, grant, stop );
 
                 if ( writes )
