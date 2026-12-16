@@ -1,15 +1,27 @@
-{{ define "main" }}
-
-{{/* Mila Assistant's home page, since 2026-12-16 (Todd). One site, two front doors: this page is for a
-     person who wants the Assistant, and the library's landing page, the home page until then, is now
-     /library/ (layouts/_default/library.html). Every other address on the site is unchanged.
-     The claims below come from The Desktop Agent in ROADMAP.md (v0.21.0). Keep them to what that
-     release ships: nothing here may promise a feature the Assistant does not have. */}}
-
-{{/* Inbound links to the OLD home page's anchors -- Docker Hub links #p-docker, the README links
-     #evaluate -- would otherwise land on this page with nothing to scroll to. Those ids now live on
-     /library/, so send them there. Additive like the site's other script: with JavaScript off, a
-     reader lands at the top of this page, whose library band links /library/. */}}
+{{/* Mila Assistant's home page (Todd, 2026-12-16). A page of its own, not built on baseof.html: the
+     Assistant is a GUI app for a different audience than the library, so it has its own look, in
+     Mila's colours (blue structure, teal for what is clicked, amber for what waits on the person),
+     the same as the app's (Apps/Assistant/Ui/styles.css). The library's landing page is /library/
+     (layouts/_default/library.html), on the site's usual layout.
+     Status: a starting design. The app window in the hero is drawn in HTML from the app's layout,
+     to be replaced by real screenshots once the Assistant's UI is past prototype. The download
+     button is a placeholder until an installer is published. The claims follow
+     Specifications/Direction/MilaVision.md and the Assistant specs; what is not built yet stays
+     under "Coming next". The old home page's anchors are sent on to /library/ by the script below. */}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mila Assistant - a local, private, secure AI assistant</title>
+<meta name="description" content="{{ .Site.Params.description }}">
+<link rel="canonical" href="{{ .Permalink }}">
+<link rel="icon" href="{{ "mila-mark.svg" | relURL }}" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Mila Assistant - a local, private, secure AI assistant">
+<meta property="og:description" content="{{ .Site.Params.description }}">
+<meta property="og:url" content="{{ .Permalink }}">
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Mila Assistant","applicationCategory":"ProductivityApplication","operatingSystem":"Windows, macOS","description":{{ .Site.Params.description | jsonify }},"url":{{ .Permalink | jsonify }}}</script>
 <script>
 (function () {
   var moved = ['qs', 'evaluate', 'contact', 'p-cpp', 'p-python', 'p-docker', 'p-clone'];
@@ -17,135 +29,353 @@
   if (moved.indexOf(id) !== -1) location.replace('{{ "library/" | relURL }}#' + id);
 })();
 </script>
+<style>
+:root {
+  --bg: #f7f8fb;
+  --bg-2: #f0f2f7;
+  --surface: #ffffff;
+  --ink: #17171a;
+  --ink-2: #5d5d66;
+  --ink-3: #8a8a94;
+  --line: #e4e4e8;
+  --brand: #0d818c;
+  --brand-ink: #ffffff;
+  --brand-soft: #dcf0f2;
+  --accent: #0a40c2;
+  --accent-soft: #dce4f9;
+  --warm: #a8520b;
+  --warm-soft: #fbeee2;
+  --glow-1: rgba(10, 64, 194, .22);
+  --glow-2: rgba(13, 129, 140, .28);
+  --shadow: 0 30px 80px rgba(20, 23, 28, .16), 0 4px 14px rgba(20, 23, 28, .08);
+  --radius: 22px;
+  --sans: "SF Pro Display", "Segoe UI Variable Display", "Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0e1014;
+    --bg-2: #121419;
+    --surface: #161920;
+    --ink: #e8e8ec;
+    --ink-2: #9b9ba6;
+    --ink-3: #72727c;
+    --line: #2b2b33;
+    --brand: #13c1d3;
+    --brand-ink: #06272b;
+    --brand-soft: #10292d;
+    --accent: #7ea3ff;
+    --accent-soft: #1a2340;
+    --warm: #f0a35b;
+    --warm-soft: #2b1f14;
+    --glow-1: rgba(126, 163, 255, .16);
+    --glow-2: rgba(19, 193, 211, .12);
+    --shadow: 0 30px 80px rgba(0, 0, 0, .55), 0 4px 14px rgba(0, 0, 0, .4);
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0e1014; --bg-2: #121419; --surface: #161920; --ink: #e8e8ec; --ink-2: #9b9ba6; --ink-3: #72727c;
+  --line: #2b2b33; --brand: #13c1d3; --brand-ink: #06272b; --brand-soft: #10292d; --accent: #7ea3ff; --accent-soft: #1a2340;
+  --warm: #f0a35b; --warm-soft: #2b1f14; --glow-1: rgba(126, 163, 255, .16); --glow-2: rgba(19, 193, 211, .12);
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); line-height: 1.5;
+  -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+a { color: inherit; }
+.wrap { max-width: 1160px; margin: 0 auto; padding: 0 16px; }
+@media (min-width: 700px) { .wrap { padding: 0 32px; } }
+</style>
+</head>
+<body>
 
-<section class="band hero">
-  <div class="wrap wide">
-    <div><span class="lockup"><img src="{{ "mila-mark.svg" | relURL }}" alt="" width="797" height="620"><span class="word">Mila</span></span></div>
-    <p class="kicker">Mila Assistant</p>
-    <h1>Local, private and secure.</h1>
-    {{/* Todd, 2026-12-16: the message is "Local, private and secure." The wording follows
-         Specifications/Direction/MilaVision.md (sections 1, 3 and 5) and the Assistant specs. Keep in
-         step with [params] description in hugo.toml. Plain product voice: say what Mila does and what
-         the person controls; no talk of how Mila is built, and no wording that makes the software
-         sound like a creature. Anything not yet built goes under "Where Mila is going". */}}
-    <p class="lede">Mila Assistant is a personal assistant that helps you find your way around your
-    digital life: your files, your work and the web. It runs on your own computer, and nothing leaves
-    it unless you approve it.</p>
-    <div class="cta">
-      {{/* No download button until an installer is published. Point at what exists. */}}
-      <a class="btn primary" href="#assistant">See what it does</a>
-      <a class="btn" href="#promises">Our promises</a>
+<header>
+  <div class="wrap" style="display:flex;align-items:center;justify-content:space-between;height:72px;">
+    <a href="#top" style="display:flex;align-items:center;gap:10px;text-decoration:none;font-weight:700;font-size:1.15rem;letter-spacing:-.01em;">
+      <span style="display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;background:#fff;border:1px solid var(--line);box-shadow:0 4px 12px rgba(10,64,194,.15);">
+        <img src="{{ "mila-mark.svg" | relURL }}" alt="" style="width:21px;height:auto;">
+      </span>
+      Mila Assistant
+    </a>
+    <nav style="display:flex;align-items:center;gap:22px;font-size:.95rem;">
+      <a href="#promises" style="text-decoration:none;color:var(--ink-2);" class="hide-sm">Why Mila</a>
+      <a href="#how" style="text-decoration:none;color:var(--ink-2);" class="hide-sm">How it works</a>
+      <a href="#next" style="text-decoration:none;color:var(--ink-2);" class="hide-sm">Coming next</a>
+      <a href="#get" style="text-decoration:none;background:var(--ink);color:var(--bg);padding:9px 16px;border-radius:999px;font-weight:600;">Get Mila</a>
+    </nav>
+  </div>
+</header>
+
+<style>
+@media (max-width: 760px) { .hide-sm { display: none; } }
+.hero { position: relative; padding: 56px 0 40px; text-align: center; }
+.hero::before { content: ""; position: absolute; inset: -120px 0 auto 0; height: 760px; z-index: -1;
+  background: radial-gradient(600px 380px at 25% 30%, var(--glow-1), transparent 70%),
+              radial-gradient(520px 340px at 78% 22%, var(--glow-2), transparent 70%); }
+.pill { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--line); font-size: .88rem; color: var(--ink-2); }
+.pill i { width: 8px; height: 8px; border-radius: 50%; background: var(--brand); display: inline-block; }
+.hero h1 { font-size: clamp(2.6rem, 7vw, 5.2rem); line-height: 1.02; letter-spacing: -.035em; margin: 22px auto 0;
+  font-weight: 800; max-width: 12ch; }
+.hero h1 span { background: linear-gradient(100deg, var(--accent), var(--brand)); -webkit-background-clip: text;
+  background-clip: text; color: transparent; }
+.hero .lede { font-size: clamp(1.08rem, 2.2vw, 1.3rem); color: var(--ink-2); max-width: 36rem; margin: 22px auto 0; }
+.btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 30px; }
+.btn { display: inline-flex; align-items: center; gap: 8px; padding: 14px 24px; border-radius: 999px; font-weight: 600;
+  text-decoration: none; font-size: 1rem; }
+.btn.primary { background: var(--brand); color: var(--brand-ink); box-shadow: 0 8px 24px rgba(13,129,140,.28); }
+.btn.ghost { background: var(--surface); border: 1px solid var(--line); }
+.os { margin-top: 16px; font-size: .9rem; color: var(--ink-3); }
+
+/* The app window */
+.window { margin: 56px auto 0; max-width: 1040px; background: var(--surface); border: 1px solid var(--line);
+  border-radius: 18px; box-shadow: var(--shadow); overflow: hidden; text-align: left; font-size: .92rem; }
+.titlebar { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--line);
+  background: var(--bg-2); }
+.titlebar b { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
+.titlebar span { margin-left: 10px; color: var(--ink-3); font-size: .85rem; }
+.app { display: grid; grid-template-columns: 230px 1fr; min-height: 520px; }
+.side { background: var(--bg-2); border-right: 1px solid var(--line); padding: 14px 12px; }
+.search { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 10px; background: var(--surface);
+  border: 1px solid var(--line); color: var(--ink-3); font-size: .85rem; }
+.places { list-style: none; margin: 14px 0 0; padding: 0; }
+.places li { padding: 8px 12px; border-radius: 10px; color: var(--ink-2); display: flex; align-items: center; gap: 10px; }
+.places li.on { background: var(--brand-soft); color: var(--ink); font-weight: 600; }
+.places svg { width: 17px; height: 17px; flex: none; }
+.side h6 { margin: 20px 12px 6px; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.proj { padding: 7px 12px; border-radius: 10px; color: var(--ink-2); display: flex; align-items: center; gap: 10px; }
+.proj em { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.chat { display: flex; flex-direction: column; }
+.chathead { padding: 14px 22px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+.chathead small { color: var(--ink-3); }
+.folder { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: var(--bg-2);
+  font-size: .8rem; color: var(--ink-2); }
+.msgs { flex: 1; padding: 22px; display: flex; flex-direction: column; gap: 16px; max-width: 720px; width: 100%; margin: 0 auto; }
+.you { align-self: flex-end; background: var(--ink); color: var(--bg); padding: 11px 16px; border-radius: 18px 18px 4px 18px; max-width: 80%; }
+.mila { display: flex; gap: 10px; align-items: flex-start; }
+.av { width: 28px; height: 28px; border-radius: 9px; flex: none; background: #fff; border: 1px solid var(--line);
+  display: grid; place-items: center; }
+.av img { width: 16px; }
+.ask { border: 1px solid var(--warm); background: var(--warm-soft); border-radius: 14px; padding: 14px 16px; }
+.ask b { display: block; }
+.ask code { display: block; margin: 8px 0 12px; padding: 8px 10px; border-radius: 8px; background: var(--surface);
+  font: .85rem ui-monospace, "Cascadia Code", Menlo, monospace; color: var(--ink); overflow-wrap: anywhere; }
+.ask .row { display: flex; gap: 8px; flex-wrap: wrap; }
+.chip { padding: 7px 14px; border-radius: 999px; font-weight: 600; font-size: .85rem; border: 1px solid var(--line); background: var(--surface); }
+.chip.yes { background: var(--brand); color: var(--brand-ink); border-color: transparent; }
+.file { display: inline-flex; align-items: center; gap: 10px; margin-top: 10px; padding: 9px 12px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--bg); font-size: .86rem; }
+.file i { width: 26px; height: 32px; border-radius: 5px; background: #e5534b; display: inline-block; position: relative; }
+.composer { margin: 0 22px 22px; padding: 12px 14px 12px 18px; border-radius: 16px; border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; color: var(--ink-3); background: var(--bg); }
+.send { width: 32px; height: 32px; border-radius: 50%; background: var(--brand); display: grid; place-items: center; }
+@media (max-width: 760px) {
+  .app { grid-template-columns: 1fr; }
+  .side { display: none; }
+  .msgs { padding: 16px; }
+  .composer { margin: 0 16px 16px; }
+}
+</style>
+
+<main id="top">
+<section class="hero">
+  <div class="wrap">
+    <span class="pill"><i></i>A personal assistant for Windows and macOS</span>
+    <h1>Local, private and <span>secure.</span></h1>
+    <p class="lede">Mila helps you find your way around your digital life: your files, your work and the web.
+    It runs on your own computer, and nothing leaves it unless you say so.</p>
+    <div class="btns">
+      <a class="btn primary" href="#get">Get Mila Assistant</a>
+      <a class="btn ghost" href="#how">See how it works</a>
     </div>
-    <p class="platforms">Windows, and macOS on Apple Silicon</p>
+    <p class="os">Windows 11 · macOS on Apple Silicon</p>
+
+    <div class="window" role="img" aria-label="The Mila Assistant window, with a chat about finding an invoice.">
+      <div class="titlebar"><b style="background:#ff5f57"></b><b style="background:#febc2e"></b><b style="background:#28c840"></b><span>Mila Assistant</span></div>
+      <div class="app">
+        <aside class="side">
+          <div class="search"><span>Search</span><span>Ctrl K</span></div>
+          <ul class="places">
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>Workspace</li>
+            <li class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projects</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 5h16v11H8l-4 4z"/></svg>Chats</li>
+            <li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 7v5l3 2"/><circle cx="12" cy="12" r="9"/></svg>Activity</li>
+          </ul>
+          <h6>Projects</h6>
+          <div class="proj" style="color:var(--ink);font-weight:600;"><em style="background:#0d818c"></em>House</div>
+          <div class="proj"><em style="background:#a8520b"></em>Trip to Lisbon</div>
+          <div class="proj"><em style="background:#0a40c2"></em>Taxes 2026</div>
+          <div class="proj"><em style="background:#7a3fc0"></em>Garden</div>
+        </aside>
+        <div class="chat">
+          <div class="chathead"><div><b>House</b> <small>· Roof repair</small></div><span class="folder">Documents › House</span></div>
+          <div class="msgs">
+            <div class="you">Find the roofer's invoice from last spring and tell me what the warranty covers.</div>
+            <div class="mila"><span class="av"><img src="{{ "mila-mark.svg" | relURL }}" alt=""></span>
+              <div>I found it in your House folder.
+                <div class="file"><i></i><div><b>Roof invoice, April.pdf</b><br><small style="color:var(--ink-3)">Documents › House › Invoices</small></div></div>
+                <p style="margin:12px 0 0">The invoice says the work has a 10-year warranty on labour. It refers to the
+                shingle maker's own warranty for the materials. Should I look that up?</p>
+              </div>
+            </div>
+            <div class="you">Yes, please.</div>
+            <div class="mila"><span class="av"><img src="{{ "mila-mark.svg" | relURL }}" alt=""></span>
+              <div class="ask"><b>Search the web?</b>
+                <span style="color:var(--ink-2);font-size:.86rem">These exact words go to the search provider:</span>
+                <code>shingle manufacturer material warranty terms</code>
+                <div class="row"><span class="chip yes">Search</span><span class="chip">Don't search</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="composer"><span>Ask Mila anything…</span><span class="send"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--brand-ink)" stroke-width="2.6"><path d="M12 19V5M5 12l7-7 7 7"/></svg></span></div>
+        </div>
+      </div>
+    </div>
+    <p style="margin-top:14px;font-size:.82rem;color:var(--ink-3)">An example conversation in Mila Assistant.</p>
   </div>
 </section>
 
-<section class="band alt" id="assistant">
-  <div class="wrap wide">
-    <h2>Bring Mila anything</h2>
-    <p class="sub">Ask in your own words. You choose the work, and Mila chooses the model and how to
-    run it on your computer.</p>
-    <div class="feats">
-      <div class="feat">
-        <h3>Find</h3>
-        <p>Find the invoice from six months ago, or every note you wrote about a project.</p>
-      </div>
-      <div class="feat">
-        <h3>Explain</h3>
-        <p>Have a document, a contract or a confusing letter explained in plain words.</p>
-      </div>
-      <div class="feat">
-        <h3>Research</h3>
-        <p>Look into a subject on the web and get back what was found, with its sources.</p>
-      </div>
-      <div class="feat">
-        <h3>Plan</h3>
-        <p>Plan a trip, a move or a piece of work, step by step.</p>
-      </div>
-      <div class="feat">
-        <h3>Organize</h3>
-        <p>Sort out a folder of files or photographs.</p>
-      </div>
-      <div class="feat">
-        <h3>Build</h3>
-        <p>Write and build software in a project folder.</p>
-      </div>
-    </div>
-  </div>
-</section>
+<style>
+section.block { padding: 96px 0; }
+.eyebrow { font-size: .8rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+h2 { font-size: clamp(2rem, 4.6vw, 3.2rem); line-height: 1.08; letter-spacing: -.03em; margin: 12px 0 0; font-weight: 800; max-width: 18ch; }
+.intro { color: var(--ink-2); font-size: 1.12rem; max-width: 38rem; margin: 18px 0 0; }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; margin-top: 48px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 28px; }
+.card h3 { margin: 18px 0 8px; font-size: 1.35rem; letter-spacing: -.015em; }
+.card p { margin: 0; color: var(--ink-2); }
+.icon { width: 52px; height: 52px; border-radius: 15px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.icon svg { width: 26px; height: 26px; }
+@media (max-width: 860px) { .three { grid-template-columns: 1fr; } }
+</style>
 
-<section class="band" id="promises">
-  <div class="wrap wide">
-    <h2>Our promises</h2>
-    <p class="sub">Each one is something we test, not a slogan.</p>
-    <div class="feats">
-      <div class="feat">
+<section class="block" id="promises">
+  <div class="wrap">
+    <div class="eyebrow">Why Mila</div>
+    <h2>Three promises, kept by design.</h2>
+    <p class="intro">Each promise is something we test with every release, not a slogan.</p>
+    <div class="three">
+      <div class="card">
+        <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg></span>
         <h3>Local</h3>
-        <p>Your data is read and worked on only on your computer. Nothing leaves it unless you approve that exact thing, and you see what is going and where.</p>
+        <p>The AI runs on your own computer's graphics card. Your files are read and worked on there, not on someone else's server.</p>
       </div>
-      <div class="feat">
+      <div class="card">
+        <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span>
         <h3>Private</h3>
-        <p>Your files and conversations stay on your computer. What Mila keeps about you is yours to see and delete.</p>
+        <p>Nothing leaves your computer unless you approve that exact thing. Before a search or a web page, you see the words or the address that would go out.</p>
       </div>
-      <div class="feat">
+      <div class="card">
+        <span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></svg></span>
         <h3>Secure</h3>
-        <p>Only your own words decide what Mila sets out to do. Text in a web page or a file can't give it orders, and every action runs under your rules: allowed, asked about first, or refused.</p>
-      </div>
-      <div class="feat">
-        <h3>Safe</h3>
-        <p>Mila doesn't quietly take over. It works only in the folder you choose, asks before anything you haven't allowed, and any change it makes can be undone.</p>
+        <p>Every action follows your rules: allowed, asked about first, or never. Mila works only in the folders you give it.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section class="band alt" id="workspace">
-  <div class="wrap wide">
-    <h2>Your workspace</h2>
-    <p class="sub">Everything you do with Mila is kept together, on your computer.</p>
-    <div class="feats">
-      <div class="feat">
-        <h3>One conversation</h3>
-        <p>Talk to Mila about anything. Most requests end in an answer, and nothing has to become a project first.</p>
+<style>
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: 56px; align-items: center; margin-top: 72px; }
+.split:first-of-type { margin-top: 48px; }
+.split h3 { font-size: clamp(1.5rem, 3vw, 2.1rem); letter-spacing: -.02em; line-height: 1.15; margin: 0; }
+.split p { color: var(--ink-2); font-size: 1.06rem; margin: 14px 0 0; }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; box-shadow: 0 18px 40px rgba(20,23,28,.07); }
+.rule { display: flex; justify-content: space-between; align-items: center; padding: 13px 4px; border-bottom: 1px solid var(--line); gap: 12px; }
+.rule:last-child { border-bottom: 0; }
+.tag { padding: 4px 11px; border-radius: 999px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.tag.ok { background: var(--accent-soft); color: var(--accent); }
+.tag.ask { background: var(--warm-soft); color: var(--warm); }
+.tag.no { background: rgba(229, 83, 75, .12); color: #c0392b; }
+.step { display: flex; gap: 14px; padding: 12px 4px; position: relative; }
+.dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 6px; flex: none; background: var(--brand); box-shadow: 0 0 0 4px var(--brand-soft); }
+.step small { color: var(--ink-3); }
+.undo { margin-left: auto; font-size: .82rem; font-weight: 600; color: var(--brand); align-self: center; }
+.asks { display: flex; flex-wrap: wrap; gap: 10px; }
+.asks span { padding: 10px 16px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); font-size: .95rem; }
+@media (max-width: 860px) { .split { grid-template-columns: 1fr; gap: 28px; } .split.flip > :first-child { order: 2; } }
+</style>
+
+<section class="block" id="how" style="background:var(--bg-2);">
+  <div class="wrap">
+    <div class="eyebrow">How it works</div>
+    <h2>Ask in your own words. Mila does the work.</h2>
+
+    <div class="split">
+      <div>
+        <h3>Bring Mila anything.</h3>
+        <p>Find an old invoice, explain a letter, research a subject, plan a trip or sort out a folder. Most requests
+        end in an answer, and nothing has to become a project first. You choose the work, and Mila chooses the AI
+        model that suits your computer.</p>
       </div>
-      <div class="feat">
-        <h3>Projects for lasting work</h3>
-        <p>Work that goes on gets a project: a folder with its own conversations and a full history, so any change can be rolled back.</p>
+      <div class="asks">
+        <span>Find the receipt for my new laptop</span>
+        <span>Explain this lease in plain words</span>
+        <span>Plan four days in Lisbon</span>
+        <span>Sort my photos by year</span>
+        <span>What changed in this contract?</span>
+        <span>Compare these three quotes</span>
       </div>
-      <div class="feat">
-        <h3>Nothing to set up first</h3>
-        <p>You don't have to organize your digital life before Mila can help with it. Your files stay where they are.</p>
+    </div>
+
+    <div class="split flip">
+      <div class="panel">
+        <div class="rule"><span>Read files in this project</span><span class="tag ok">Allowed</span></div>
+        <div class="rule"><span>Change or add files</span><span class="tag ask">Ask first</span></div>
+        <div class="rule"><span>Search the web</span><span class="tag ask">Ask first</span></div>
+        <div class="rule"><span>Run programs</span><span class="tag no">Never</span></div>
+      </div>
+      <div>
+        <h3>You decide what Mila may do.</h3>
+        <p>Set what Mila may do on its own, what it asks about first, and what it may never do. Anything that would
+        send something off your computer is asked about every time, showing exactly what would go and where.</p>
+      </div>
+    </div>
+
+    <div class="split">
+      <div>
+        <h3>Projects for lasting work.</h3>
+        <p>When work goes on, give it a project. A project is a folder with its own conversations and a full
+        history, so any change, yours or Mila's, can be undone.</p>
+      </div>
+      <div class="panel">
+        <div class="step"><span class="dot"></span><div><b>Added "Budget.xlsx"</b><br><small>Mila · Today, 10:42</small></div><span class="undo">Undo</span></div>
+        <div class="step"><span class="dot" style="background:var(--warm);box-shadow:0 0 0 4px var(--warm-soft)"></span><div><b>Renamed "Plan.docx" to "Itinerary.docx"</b><br><small>You · Today, 9:15</small></div><span class="undo">Undo</span></div>
+        <div class="step"><span class="dot"></span><div><b>Sorted 214 photos into folders by year</b><br><small>Mila · Yesterday</small></div><span class="undo">Undo</span></div>
       </div>
     </div>
   </div>
 </section>
 
-<section class="band" id="next">
-  <div class="wrap wide">
-    <h2>Where Mila is going</h2>
-    <p class="sub">Mila Assistant grows one tested step at a time. These come next.</p>
-    <div class="feats">
-      <div class="feat">
-        <h3>An app for each project</h3>
-        <p>A small app made for your project from your files and the services you connect, changed as you talk.</p>
-      </div>
-      <div class="feat">
-        <h3>Picks up where you left off</h3>
-        <p>Mila keeps what earlier work found, so you don't explain the same thing twice, and shows where each thing it knows came from.</p>
-      </div>
-      <div class="feat">
-        <h3>Keeps work moving</h3>
-        <p>When a task stops short, Mila reviews what went wrong and tries again, and asks you one clear question when only you can answer.</p>
-      </div>
+<section class="block" id="next">
+  <div class="wrap">
+    <div class="eyebrow">Coming next</div>
+    <h2>Where Mila is going.</h2>
+    <p class="intro">Mila Assistant grows one tested step at a time.</p>
+    <div class="three">
+      <div class="card"><h3 style="margin-top:0">An app for each project</h3><p>A small app made for your project from your files and the services you connect, and changed as you talk.</p></div>
+      <div class="card"><h3 style="margin-top:0">Picks up where you left off</h3><p>Mila keeps what earlier work found, so you don't explain the same thing twice, and shows where each thing came from.</p></div>
+      <div class="card"><h3 style="margin-top:0">Keeps work moving</h3><p>When a task stops short, Mila reviews what went wrong, tries again, and asks you one clear question when only you can answer.</p></div>
     </div>
   </div>
 </section>
 
-<section class="band alt" id="developers">
-  <div class="wrap wide">
-    <p class="sub">For developers: Mila Assistant is built on the open-source Mila C++ library.
-    <a href="{{ "library/" | relURL }}">Explore the library</a>.</p>
+<section id="get" style="padding:0 0 96px;">
+  <div class="wrap">
+    <div style="border-radius:28px;padding:clamp(36px,6vw,72px);text-align:center;color:#fff;background:linear-gradient(140deg,#072a80,#0a40c2 55%,#0d818c);">
+      <h2 style="margin:0 auto;max-width:16ch;color:#fff;">Your assistant, on your computer.</h2>
+      <p style="margin:16px auto 0;max-width:32rem;opacity:.85;font-size:1.1rem;">Mila Assistant is coming soon for Windows and macOS on Apple Silicon.</p>
+      <div class="btns"><a class="btn" href="#get" style="background:#fff;color:#0a40c2;">[Download link when the installer is ready]</a></div>
+    </div>
   </div>
 </section>
+</main>
 
-{{ end }}
+<footer style="border-top:1px solid var(--line);padding:28px 0 48px;color:var(--ink-3);font-size:.9rem;">
+  <div class="wrap" style="display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;">
+    <span>© 2026 Mila Assistant</span>
+    <span>For developers: Mila Assistant is built on the open-source <a href="{{ "library/" | relURL }}">Mila C++ library</a>.</span>
+  </div>
+</footer>
+
+</body>
+</html>

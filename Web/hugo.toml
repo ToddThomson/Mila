@@ -31,7 +31,7 @@ enableRobotsTXT = false
   # The HOME page's description, which since 2026-12-16 is Mila Assistant's. The library's landing
   # page (/library/) carries its own in content/library.md. Keep this in step with the hero lede in
   # layouts/index.html, as before.
-  description = 'Mila Assistant is a local, private and secure personal assistant. It helps you find your way around your files, your work and the web, on your own computer, and nothing leaves it unless you approve it.'
+  description = 'Mila Assistant is a local, private and secure personal assistant for Windows and macOS. It helps with your files, your work and the web, on your own computer, and nothing leaves it unless you say so.'
   repo = 'https://github.com/ToddThomson/Mila'
   email = 'todd.thomson@me.com'
 
