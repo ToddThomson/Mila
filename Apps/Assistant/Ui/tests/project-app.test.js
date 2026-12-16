@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 
 import { readMessage, createAppHost, hostContext, themeValues, themeVariables, protocolVersion, refusedCode, invalidRequestCode,
     unknownMethodCode, messageLimit, teardownMilliseconds, readModelContext, contextTextLimit } from '../app-host.js';
-import { createInitialState, reduce, projectApp, shownApp, projectAppToAsk, lastAppView } from '../state.js';
+import { createInitialState, reduce, projectApp, shownApp, projectAppToAsk, lastAppView, appFailed, projectState, workspaceOverview } from '../state.js';
 import { createAppCalls, appCallMilliseconds } from '../app-calls.js';
 import { createMockSession } from '../mock/session.js';
 import { seedRuns, seedRoute, runningApp, runningRecords } from '../mock/apps/running.js';
@@ -313,6 +313,26 @@ function inProject( id )
 
     return state;
 }
+
+// Todd, 2026-12-16: an app that couldn't open waits on the person, said once wherever the project is, until a new
+// version loads.
+test( 'an app that could not be drawn waits on the person until a new version of it loads', () =>
+{
+    let state = createInitialState();
+
+    state = reduce( state, { type: 'projects.list', items: [ { ...project( 'project-a', 'Ants' ), app: 'Ant Explorer' }, project( 'project-b', 'B' ) ] } );
+    assert.equal( appFailed( state, 'project-a' ), false );
+    assert.equal( projectState( state, 'project-a' ), 'quiet' );
+
+    state = reduce( state, { type: 'app.failed', project: 'project-a' } );
+    assert.equal( appFailed( state, 'project-a' ), true );
+    assert.equal( projectState( state, 'project-a' ), 'waiting' );
+    assert.deepEqual( workspaceOverview( state ).brokenApps.map( ( held ) => held.app ), [ 'Ant Explorer' ] );
+
+    state = reduce( state, { type: 'app.loaded', project: 'project-a', app: { name: 'Ant Explorer', html: '<p>fixed</p>', kit: 1 } } );
+    assert.equal( appFailed( state, 'project-a' ), false );
+    assert.deepEqual( workspaceOverview( state ).brokenApps, [] );
+} );
 
 test( 'an open project\'s app is asked for once, and a project with none shows its page', () =>
 {

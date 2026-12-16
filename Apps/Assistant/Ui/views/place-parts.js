@@ -4,7 +4,9 @@
 import { element, button, setIcon } from '../dom.js';
 import { whenLabel, plainLine } from '../format.js';
 
-export const stateWords = { waiting: 'Waiting on you', active: 'Active', quiet: 'Quiet' };
+// *Needs you*, one phrase wherever it is said: the Workspace's section, its figure, a project's page and its dot (Todd,
+// 2026-12-16: "Please don't make the user think or guess").
+export const stateWords = { waiting: 'Needs you', active: 'Active', quiet: 'Quiet' };
 
 // The small words a heading keeps in lower case unless it begins with one.
 const minorWords = new Set( [ 'a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for', 'so', 'yet', 'at', 'by', 'in', 'of', 'on',

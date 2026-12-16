@@ -357,8 +357,10 @@ namespace Mila::Assistant
             // "the workspace should show project apps for fast access").
             const nlohmann::json root = project.value( "root", nlohmann::json( nullptr ) );
 
-            item[ "app" ] = root.is_object() && root.value( "path", nlohmann::json( nullptr ) ).is_string()
-                ? projectAppName( pathFromUtf8( root[ "path" ].get<std::string>() ) ) : nlohmann::json( nullptr );
+            const bool rooted = root.is_object() && root.value( "path", nlohmann::json( nullptr ) ).is_string();
+
+            item[ "app" ] = rooted ? projectAppName( pathFromUtf8( root[ "path" ].get<std::string>() ) ) : nlohmann::json( nullptr );
+            item[ "app_icon" ] = rooted ? projectAppIcon( pathFromUtf8( root[ "path" ].get<std::string>() ) ) : nlohmann::json( nullptr );
             items.push_back( std::move( item ) );
         }
 

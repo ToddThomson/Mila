@@ -143,6 +143,43 @@ namespace Mila::Assistant
         return true;
     }
 
+    bool ConversationStore::titleTaken( std::string_view title, std::string_view except ) const
+    {
+        const auto folded = []( std::string_view text )
+            {
+                std::string lower( text );
+                std::ranges::transform( lower, lower.begin(), []( unsigned char character ) { return static_cast<char>( std::tolower( character ) ); } );
+
+                return lower;
+            };
+
+        const std::string wanted = folded( title );
+        std::error_code missing;
+
+        if ( !std::filesystem::is_directory( directory_, missing ) )
+        {
+            return false;
+        }
+
+        for ( const auto& entry : std::filesystem::directory_iterator( directory_, missing ) )
+        {
+            if ( entry.path().extension() != ".json" )
+            {
+                continue;
+            }
+
+            const std::optional<nlohmann::json> conversation = read( entry.path() );
+
+            if ( conversation.has_value() && conversation->value( "id", std::string{} ) != except
+                && folded( conversation->value( "title", std::string{} ) ) == wanted )
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     bool ConversationStore::remove( const std::string& id ) const
     {
         if ( !isStoreIdentifier( id ) )

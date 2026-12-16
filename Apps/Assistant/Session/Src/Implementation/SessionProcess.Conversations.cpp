@@ -258,7 +258,82 @@ namespace Mila::Assistant
 
             conversation_project_sessions_[ project_id ] = { { "summary", summary }, { "exposed", exposed }, { "model", model_.name() },
                 { "written", timestamp() } };
+
+            const nlohmann::json wrote = each.value( "wrote", nlohmann::json::array() );
+
+            if ( ( wrote.is_array() && !wrote.empty() ) || each.value( "app", false ) == true )
+            {
+                renewProjectNote( project_id, name, exposed );
+            }
         }
+    }
+
+    void SessionProcess::renewProjectNote( const std::string& project_id, const std::string& name, bool exposed )
+    {
+        static constexpr int kReplyTokens = 1024;
+
+        nlohmann::json understanding = projects_.understanding( project_id );
+        const nlohmann::json waiting = understanding.is_object() ? understanding.value( "waiting", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+        const nlohmann::json current = understanding.is_object() ? understanding.value( "current", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
+
+        // The note the person would read next: one waiting is the newest word on the project, else the current one.
+        const nlohmann::json& given = waiting.is_object() ? waiting : current;
+
+        std::string question = std::format( "Your work in the project \"{}\" in this conversation changed it. Write the "
+            "project's note again as it stands now, for the next chat there: what the project is and where it stands, "
+            "what is still open, and the next step, which is never work already done. Answer with only a JSON object "
+            "{{\"summary\": \"...\", \"questions\": [\"...\"], \"next\": \"...\"}}: the summary at most {} characters, at "
+            "most {} questions, the next step one sentence. Do not call any tool.", name, kSummaryCharacters, kMostQuestions );
+
+        if ( given.is_object() )
+        {
+            question += "\n\nThe note it has now; keep what still holds:\n\n" + notesText( given, name, std::string_view{} );
+        }
+
+        const auto began = std::chrono::steady_clock::now();
+        const std::expected<Mila::Dnn::Conversation::Reply, std::string> asked = askAside( question, kReplyTokens, std::stop_token{} );
+        const double took = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - began ).count();
+
+        // The object alone, should the model wrap it in a fence or a sentence.
+        const std::string content = asked.has_value() ? asked->content : std::string{};
+        const std::size_t open = content.find( '{' );
+        const std::size_t close = content.rfind( '}' );
+        const std::string object = open != std::string::npos && close != std::string::npos && close > open
+            ? content.substr( open, close - open + 1 ) : std::string{};
+
+        nlohmann::json derived_from = given.is_object() ? given.value( "derived_from", nlohmann::json::array() ) : nlohmann::json::array();
+        const nlohmann::json written = noteFromArguments( object, newStoreIdentifier( "note" ), conversation_id_, std::string{},
+            derived_from, exposed, model_.name(), timestamp() );
+
+        // The note the project has stays when no new one could be had, so why is a warning, not an error.
+        if ( !asked.has_value() || !asked->tool_calls.empty() || !written.contains( "note" ) )
+        {
+            const std::string why = !asked.has_value() ? asked.error()
+                : !asked->tool_calls.empty() ? std::format( "the answer was a call of {}", asked->tool_calls.front().name )
+                : written.value( "result", std::string( "the answer was no note" ) );
+
+            Mila::Logging::Logger::warning( std::format( "The note of {} could not be written again in {:.0f} ms: {}", project_id, took, why ) );
+
+            return;
+        }
+
+        const std::string where = admitNote( understanding, written[ "note" ] );
+
+        try
+        {
+            projects_.saveUnderstanding( project_id, understanding );
+        }
+        catch ( const std::exception& failure )
+        {
+            Mila::Logging::Logger::warning( std::format( "The note of {} could not be kept: {}", project_id, failure.what() ) );
+
+            return;
+        }
+
+        Mila::Logging::Logger::info( std::format( "The note of {} written again in {:.0f} ms, {}", project_id, took, where ) );
+        recordEvent( { { "kind", where == "waiting" ? "understanding.waiting" : "understanding.noted" }, { "who", "mila" },
+            { "project", project_id }, { "conversation", conversation_id_ }, { "name", name } } );
+        sendProjects();
     }
 
     void SessionProcess::useFocus( const std::string& project_id )
@@ -417,7 +492,7 @@ namespace Mila::Assistant
         // Shown and stored as this reply's name_chat call, as a name the model gave in its reply is.
         announceCall( kNameChatName, arguments );
         nameChat( arguments );
-        callAnswered( ToolCall{ std::string( kNameChatName ), arguments }, std::format( "Named this chat {}.", *name ), false, false );
+        callAnswered( ToolCall{ std::string( kNameChatName ), arguments }, std::format( "Named this chat {}.", conversation_title_ ), false, false );
     }
 
     std::string SessionProcess::whereAndWhen() const
@@ -686,6 +761,14 @@ namespace Mila::Assistant
         }
 
         title = title.substr( first, last - first + 1 );
+
+        // No two chats share a name (Todd, 2026-12-16); the person's is refused rather than changed.
+        if ( store_.titleTaken( title, id ) )
+        {
+            sendError( std::format( "Another chat is called {}. Give this one a name of its own.", title ), nullptr );
+
+            return;
+        }
 
         // The person's name for the open chat ends Mila's offer to name it (AssistantInterface.md 4.7).
         if ( store_.rename( id, title, "person" ) && id == conversation_id_ )

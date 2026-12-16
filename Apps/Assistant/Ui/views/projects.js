@@ -2,12 +2,12 @@
 // The places view owns the pane, its clicks and the rows' menus; this draws what a project's places show.
 
 import { element, button, iconButton } from '../dom.js';
-import { matchingProjects, projectFilters, projectSummaries, currentProject, madeInProject, projectNextAction, projectHolder, projectsWithin,
-    placesForProject, previewedProject, activeChatId, projectApp } from '../state.js';
+import { matchingProjects, projectFilters, projectSummaries, currentProject, madeInProject, projectNextAction, projectHolder, projectsWithin, projectStateHolding, appFailed,
+    placesForProject, previewedProject } from '../state.js';
 import { whenLabel, folderName, activityText, dayLabel, clockLabel } from '../format.js';
-import { head, section, figure, stateDot, stateWords, pulseStrip, countsLine, chatRow, helpMark } from './place-parts.js';
+import { head, section, figure, stateDot, stateWords, pulseStrip, countsLine, helpMark } from './place-parts.js';
 
-const filterWords = { all: 'All', waiting: 'Waiting on you', active: 'Active', quiet: 'Quiet' };
+const filterWords = { all: 'All', waiting: 'Needs you', active: 'Active', quiet: 'Quiet' };
 const sortWords = { recent: 'Most recent', name: 'By name' };
 
 const diskNotes = { changed: 'Changed on disk since', missing: 'No longer on disk' };
@@ -311,46 +311,13 @@ function noteLines( state, local, project, now, editable )
     return block;
 }
 
-/** What the person acts on (4.5): a note waiting for them in full, with where it came from (5.6), and their instructions. */
+/**
+ * What the person acts on (4.5): their instructions. A note waiting for its check is not shown: only what the person can
+ * understand and act on is (Todd, 2026-12-16).
+ */
 function summaryOf( state, local, project, now )
 {
     const parts = [];
-    const waiting = project.waiting ?? null;
-
-    if ( waiting !== null )
-    {
-        const card = element( 'div', 'notice-card waiting note-waiting' );
-        const choices = element( 'div', 'notice-actions' );
-        const accept = button( 'button primary', 'Accept', 'note-accept' );
-        const decline = button( 'button quiet', 'Decline', 'note-decline' );
-
-        for ( const choice of [ accept, decline ] )
-        {
-            choice.dataset.project = project.id;
-            choice.dataset.note = waiting.id;
-        }
-
-        choices.append( accept, decline );
-        card.append( element( 'div', 'notice-kind', 'Waiting for you' ),
-            element( 'div', 'notice-title', 'A note written in a chat that read from outside' ),
-            element( 'p', 'note-summary', waiting.summary ?? '' ) );
-
-        const questions = noteQuestions( waiting );
-
-        if ( questions !== null )
-            card.append( questions );
-
-        if ( waiting.next )
-            card.append( element( 'p', 'note-next', 'Next: ' + waiting.next ) );
-
-        card.append( element( 'div', 'notice-text', noteSource( state, waiting, now ) ), choices );
-
-        const waitingSection = section( 'Waiting for you', 'project-waiting', null );
-
-        waitingSection.append( card );
-        parts.push( waitingSection );
-    }
-
     const instructions = section( 'Instructions', 'project-instructions',
         local.editing === 'instructions' ? null : button( 'link', project.instructions ? 'Edit' : 'Write instructions', 'project-instructions' ) );
 
@@ -416,7 +383,7 @@ function withinOf( state, project )
 }
 
 /** A project within this one, by its name and purpose; it opens that project. */
-function heldRow( project )
+function heldRow( state, project )
 {
     const row = button( 'row project-row', null, 'focus-project' );
     const main = element( 'span', 'row-main' );
@@ -424,95 +391,17 @@ function heldRow( project )
     row.dataset.project = project.id;
     main.append( element( 'span', 'row-title', project.name ),
         element( 'span', 'row-sub', project.purpose ? project.purpose : 'No purpose written' ) );
-    row.append( main );
+    row.append( stateDot( projectStateHolding( state, project.id ) ), main );
 
     return row;
-}
-
-const previewSessions = 5;
-
-/**
- * A project previewed from the Workspace Explorer or a selector (AssistantWorkspaceNodes.md 5.1): enough to know it is
- * the one wanted before going in -- where it sits, what it is for, its state, what Mila understands of it and what is
- * next, the projects within it and its latest sessions -- and *Open project*. Nothing is edited here.
- */
-export function renderProjectPreview( root, state, now )
-{
-    const project = previewedProject( state );
-
-    if ( project === null )
-        return;
-
-    const summary = projectSummaries( state, now ).find( ( candidate ) => candidate.project.id === project.id );
-    const top = element( 'div', 'place-head project-head' );
-    const titleRow = element( 'div', 'project-title-row' );
-    const holders = [];
-
-    for ( let holder = projectHolder( state, project.id ); holder !== null && !holders.includes( holder ); holder = projectHolder( state, holder.id ) )
-        holders.unshift( holder );
-
-    // Nothing opens a project (Todd, 2026-12-13: "There is no project opening"): a double click shows its explorer, and
-    // writing here begins a chat in it.
-    titleRow.append( element( 'h1', 'place-title', project.name ) );
-    top.append( element( 'div', 'eyebrow', [ 'Project', ...holders.map( ( holder ) => 'in ' + holder.name ) ].join( ' · ' ) ), titleRow,
-        element( 'p', 'project-purpose', project.purpose ? project.purpose : 'No purpose written yet.' ) );
-
-    const facts = element( 'div', 'project-facts' );
-
-    facts.append( stateDot( summary.state ), element( 'span', null, stateWords[ summary.state ] ),
-        element( 'span', 'project-fact-separator', '·' ), element( 'span', null, latestLine( summary, now ) ) );
-    top.append( facts );
-
-    const note = noteLines( state, {}, project, now, false );
-
-    if ( note !== null )
-        top.append( note );
-
-    root.append( top );
-
-    const glance = element( 'div', 'glance' );
-    const still = { action: null, data: {} };
-    const newest = summary.chats.length === 0 ? '' : 'Newest: ' + summary.chats[ 0 ].title;
-
-    glance.append( figure( summary.chats.length, summary.chats.length === 1 ? 'Chat' : 'Chats', newest, still, 'still' ),
-        figure( summary.made, summary.made === 1 ? 'File created' : 'Files created', '', still, 'still' ),
-        figure( summary.plans, summary.plans === 1 ? 'Plan' : 'Plans', '', still, 'still' ) );
-
-    const atGlance = section( 'At a glance', null, null );
-
-    atGlance.append( glance );
-    root.append( atGlance );
-
-    const held = projectsWithin( state, project.id );
-
-    if ( held.length > 0 )
-    {
-        const heldSection = section( 'Projects within it', 'preview-held', null );
-        const heldRows = element( 'div', 'rows' );
-        const summaries = projectSummaries( state, now );
-
-        heldRows.append( ...held.map( ( inner ) => projectRow( summaries.find( ( candidate ) => candidate.project.id === inner.id ), now, state ) ) );
-        heldSection.append( heldRows );
-        root.append( heldSection );
-    }
-
-    // The project's list is Sessions, the work Mila did there (AssistantMasterSession.md decision 7).
-    const sessions = section( 'Latest Chats', 'preview-sessions', null );
-    const sessionRows = element( 'div', 'rows' );
-
-    if ( summary.chats.length === 0 )
-        sessionRows.append( element( 'div', 'empty', 'No chats yet.' ) );
-    else
-        sessionRows.append( ...summary.chats.slice( 0, previewSessions ).map( ( item ) => chatRow( item, now, null, item.id === activeChatId( state ) ) ) );
-
-    sessions.append( sessionRows );
-    root.append( sessions );
 }
 
 /** A project (4.5): its head, its figures, its summary, its folders, its chats and its history. */
 export function renderProject( root, state, local, now, managedRow )
 {
-    const project = currentProject( state );
+    // A single click in the Workspace Explorer shows the same page as the project in focus (Todd, 2026-12-16: "There is
+    // no reason for this" subset).
+    const project = state.place === 'preview' ? previewedProject( state ) : currentProject( state );
 
     if ( project === null )
         return;
@@ -547,11 +436,35 @@ export function renderProject( root, state, local, now, managedRow )
     if ( act !== null )
         facts.append( act );
 
-    // Back to the app the project came into focus on (AssistantProjectApps.md 4.1).
-    if ( projectApp( state ) !== null )
-        facts.append( button( 'button', 'Open app', 'app-show' ) );
+    // Its app, from either click (AssistantProjectApps.md 4.1; Todd, 2026-12-16: no way to the app from the project's
+    // page); shown by a click, the project comes into focus on it.
+    const app = state.apps?.[ project.id ];
+
+    // An app that couldn't open says so here, as the app and the Workspace do, with the one thing to do (Todd,
+    // 2026-12-16: the note and the error guide the person, and say the same).
+    let appProblem = null;
+
+    if ( appFailed( state, project.id ) )
+    {
+        const fix = button( 'button primary', 'Ask Mila to fix it', 'app-fix' );
+
+        fix.dataset.project = project.id;
+        appProblem = element( 'div', 'app-failure project-app-failure' );
+        appProblem.append( element( 'p', 'app-failure-line', 'There was a problem opening ' + ( typeof project.app === 'string' ? project.app : 'the app' ) + '.' ),
+            fix );
+    }
+    else if ( app !== null && typeof app === 'object' )
+    {
+        const open = button( 'button', 'Open app', 'app-show' );
+
+        open.dataset.project = project.id;
+        facts.append( open );
+    }
 
     top.append( facts );
+
+    if ( appProblem !== null )
+        top.append( appProblem );
 
     const note = noteLines( state, local, project, now, true );
 
@@ -591,10 +504,10 @@ export function renderProject( root, state, local, now, managedRow )
 
     if ( held.length > 0 )
     {
-        const heldSection = section( 'Projects within it', 'project-held', null );
+        const heldSection = section( 'Projects', 'project-held', null );
         const heldRows = element( 'div', 'rows' );
 
-        heldRows.append( ...held.map( ( inner ) => heldRow( inner ) ) );
+        heldRows.append( ...held.map( ( inner ) => heldRow( state, inner ) ) );
         heldSection.append( heldRows );
         root.append( heldSection );
     }

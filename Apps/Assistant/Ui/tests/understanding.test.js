@@ -53,24 +53,23 @@ function workspace( projects, chats )
     return apply( [ { type: 'projects.list', items: projects }, { type: 'conversations.list', items: chats ?? [] } ] );
 }
 
-function aNoteWaitingMakesItsProjectWaitOnThePersonAndIsInNeedsYou()
+// Todd, 2026-12-16: only what the person can understand and act on is shown, and a note waiting for its check is not.
+function aNoteWaitingMakesNoProjectWaitOnThePerson()
 {
     const state = workspace( [ project( 'p-garden', 'Garden', { understanding: note( 'note-1' ), waiting: note( 'note-2', { exposed: true } ) } ),
         project( 'p-calc', 'Calculator', { understanding: note( 'note-3' ) } ) ] );
 
-    assert.equal( projectState( state, 'p-garden' ), 'waiting' );
+    assert.equal( projectState( state, 'p-garden' ), 'quiet', 'a waiting note made its project wait' );
     assert.equal( projectState( state, 'p-calc' ), 'quiet', 'a current note made its project wait' );
 
     const rows = waitingNotes( state );
 
     assert.equal( rows.length, 1 );
-    assert.equal( rows[ 0 ].project.id, 'p-garden' );
     assert.equal( rows[ 0 ].note.id, 'note-2' );
-    assert.deepEqual( workspaceOverview( state ).notes.map( ( row ) => row.note.id ), [ 'note-2' ] );
-    assert.deepEqual( workspaceOverview( state ).waitingProjects.map( ( summary ) => summary.project.id ), [ 'p-garden' ] );
+    assert.deepEqual( workspaceOverview( state ).waitingProjects, [] );
 }
 
-test( 'a note waiting for the person makes its project wait on them and is in Needs you', aNoteWaitingMakesItsProjectWaitOnThePersonAndIsInNeedsYou );
+test( 'a note waiting for its check makes no project wait on the person', aNoteWaitingMakesNoProjectWaitOnThePerson );
 
 function theActionBesideNextComesFromTheAppsRecordsNotTheNote()
 {

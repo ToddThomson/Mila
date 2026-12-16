@@ -380,7 +380,7 @@ test( 'an app that fails to draw shows what went wrong in its place and tells th
 
     const told = posted.find( ( message ) => message.method === 'notifications/message' );
 
-    assert.equal( document.body.one( '.kit-problem' ).textContent, 'This app could not be drawn.', 'the kit\'s words are the window\'s, not the person\'s' );
+    assert.equal( document.body.one( '.kit-problem' ).textContent, 'There was a problem opening the app.', 'the kit\'s words are the window\'s, not the person\'s' );
     assert.equal( told.params.level, 'error' );
     assert.match( told.params.data, /^kit\.chart: / );
     assert.ok( posted.some( ( message ) => message.method === 'ui/notifications/initialized' ), 'a broken app still finishes its hello' );
@@ -414,7 +414,7 @@ test( 'what an app reports is recorded by the page, cut to a line\'s length', ()
 
     assert.equal( said[ 0 ].level, 'error' );
     assert.equal( said[ 0 ].said.length, saidLimit );
-    assert.deepEqual( said[ 1 ], { direction: 'in', method: 'notifications/message', level: 'info', said: '{"part":"chart"}' } );
+    assert.deepEqual( said[ 1 ], { direction: 'in', method: 'notifications/message', level: 'info', logger: '', said: '{"part":"chart"}' } );
 } );
 
 // ---- The page's state, and the Running app drawn with the kit -------------------------------------
@@ -559,6 +559,10 @@ test( 'pages refuse what they cannot show, in words naming the part', () =>
     assert.throws( () => kit.pages( root, [ { id: 'a', name: 'A', draw }, { id: 'item', name: 'Item', draw: async ( page, params ) => params } ] ),
         /page "item" draws from params, so it is an item's page: name in "of"/ );
 
+    // As Mila wrote Ants' app (2026-12-15): pages of their own "of" a Home that opened neither, so no one reached them.
+    assert.throws( () => kit.pages( root, [ { id: 'home', name: 'Home', draw }, { id: 'biology', name: 'Biology', of: 'home', draw: ( page ) => page } ] ),
+        /page "biology" takes no params, so it is a page of its own: leave out "of" and it is a tab/ );
+
     kit.pages( root, [ { id: 'a', name: 'A', draw }, { id: 'b', name: 'B', of: 'a', draw: ( page, params ) => params } ] );
     assert.throws( () => kit.pages( root, [ { id: 'c', name: 'C', draw } ] ), /one set of pages/ );
     assert.throws( () => kit.open( 'nowhere' ), /no page called "nowhere"/ );
@@ -595,7 +599,7 @@ test( 'a page that fails to draw says so in its own place, Mila is told why, and
         { id: 'b', name: 'B', draw: () => kit.chart( {} ) } ] );
     await kit.open( 'b' );
 
-    assert.equal( root.one( '.kit-page-body' ).textContent, 'This page could not be drawn.' );
+    assert.equal( root.one( '.kit-page-body' ).textContent, 'There was a problem opening this page.' );
     assert.equal( root.all( '.kit-tab' ).length, 2 );
     assert.ok( posted.some( ( message ) => message.method === 'notifications/message' && /^kit\.chart: series is a list/.test( message.params.data ) ),
         'the window\'s log has the kit\'s words' );

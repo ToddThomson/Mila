@@ -6,7 +6,7 @@
 // (section 5).
 
 import { element, iconButton, setIcon, clear, stepMark } from '../dom.js';
-import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy, gitStatusOf, projectsWithin, projectState } from '../state.js';
+import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy, gitStatusOf, projectsWithin, projectStateHolding } from '../state.js';
 import { stateDot } from './place-parts.js';
 import { openViewMenu } from './view-menu.js';
 import { sessionDetails } from '../format.js';
@@ -499,6 +499,11 @@ export function createExplorerView( root, storage, actions )
 
             row.classList.add( 'selected' );
 
+            // A project held here shows its page, as a click in the Workspace Explorer does, the explorer staying on the
+            // project that holds it (Todd, 2026-12-16: a click that did nothing was not as the Workspace Explorer's).
+            if ( action === 'explorer-held-project' && shownRoot !== null )
+                actions.previewProject( row.dataset.identifier, shownRoot.project );
+
             return;
         }
 
@@ -985,7 +990,7 @@ export function createExplorerView( root, storage, actions )
             const line = element( 'div', 'explorer-row explorer-held-project' );
             const status = element( 'span', 'explorer-status' );
             const icon = element( 'span', 'explorer-kind' );
-            const standing = projectState( state, project.id );
+            const standing = projectStateHolding( state, project.id );
 
             line.dataset.action = 'explorer-held-project';
             line.dataset.kind = 'held-project';
@@ -1004,7 +1009,7 @@ export function createExplorerView( root, storage, actions )
             setIcon( icon, 'projects' );
             line.append( element( 'span', 'explorer-arrow' ), status, icon, element( 'span', 'explorer-name', project.name ) );
 
-            if ( selected === line.dataset.path )
+            if ( selected === line.dataset.path || ( state.place === 'preview' && state.previewId === project.id ) )
                 line.classList.add( 'selected' );
 
             out.push( line );
@@ -1233,10 +1238,13 @@ export function createExplorerView( root, storage, actions )
         const shown = explorerRoot( state );
 
         // A change of root starts the tree again; the folders the person opened in each root are kept for the session.
+        // Every folder is asked for again: the state holds one root's tree, so a root shown before was replaced by the
+        // one between, and an ask remembered from then would leave its folders "Reading..." (Todd, 2026-12-16, Ants).
         if ( ( shown?.key ?? null ) !== ( shownRoot?.key ?? null ) )
         {
             editing = null;
             selected = null;
+            asked.clear();
         }
 
         shownRoot = shown;

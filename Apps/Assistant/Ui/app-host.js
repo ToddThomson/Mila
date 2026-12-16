@@ -341,7 +341,8 @@ export function createAppHost( { html, post, record, context, version = '', sche
             const data = message.params.data;
             const said = typeof data === 'string' ? data : JSON.stringify( data ) ?? '';
 
-            record( { direction: 'in', method: message.method, level: String( message.params.level ?? 'info' ), said: said.slice( 0, saidLimit ) } );
+            record( { direction: 'in', method: message.method, level: String( message.params.level ?? 'info' ), logger: String( message.params.logger ?? '' ),
+                said: said.slice( 0, saidLimit ) } );
 
             return;
         }

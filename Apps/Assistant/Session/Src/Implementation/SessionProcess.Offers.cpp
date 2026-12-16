@@ -84,11 +84,19 @@ namespace Mila::Assistant
         }
 
         const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
-        const std::string name = chatName( parsed.is_object() ? parsed.value( "title", std::string{} ) : std::string{} );
+        const std::string given = chatName( parsed.is_object() ? parsed.value( "title", std::string{} ) : std::string{} );
 
-        if ( name.empty() || name.size() > kMostChatNameCharacters )
+        if ( given.empty() || given.size() > kMostChatNameCharacters )
         {
             return "The chat was not named: give it a name of two to five words.";
+        }
+
+        // No two chats share a name (Todd, 2026-12-16): one Mila gives that another has takes the first number free.
+        std::string name = given;
+
+        for ( int number = 2; store_.titleTaken( name, conversation_id_ ); ++number )
+        {
+            name = std::format( "{} {}", given, number );
         }
 
         // The stored chat holds this turn's message already; the rest of the turn is stored when it ends.

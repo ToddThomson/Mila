@@ -51,6 +51,10 @@ namespace Mila::Assistant
         /// @return False when no conversation has that id.
         bool rename( const std::string& id, const std::string& title, std::string_view by ) const;
 
+        /// Whether a stored conversation other than @p except is called @p title, case folded: no two chats share a name
+        /// (Todd, 2026-12-16).
+        bool titleTaken( std::string_view title, std::string_view except ) const;
+
         /// @return False when no conversation has that id.
         bool remove( const std::string& id ) const;
 

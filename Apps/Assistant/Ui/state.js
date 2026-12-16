@@ -79,7 +79,8 @@ export function createInitialState()
         appShown: true,
         // What each project's app last told Mila the person sees, `{text, structured}`, by project id
         // (AssistantProjectApps.md 4.7): given back to the app when it opens again, and to Mila with the next message.
-        appViews: {}
+        appViews: {},
+        appFailures: {}
     };
 }
 
@@ -242,6 +243,13 @@ function reduceMessage( state, message )
 
         case 'app.hide':
             return { ...state, appShown: false };
+
+        // The app could not be drawn: a fact the window saw, so it waits on the person until a new version loads (Todd,
+        // 2026-12-16, MilaVision 9.3's first step: a stuck signal the app sees, with no model).
+        // `whole` when the app drew nothing at all, which the window then stands in for; a failure is never made smaller.
+        case 'app.failed':
+            return typeof message.project !== 'string' ? state : { ...state, appFailures: { ...state.appFailures,
+                [ message.project ]: message.whole === true || state.appFailures?.[ message.project ] === 'whole' ? 'whole' : 'part' } };
 
         case 'app.viewed':
             return typeof message.project !== 'string' ? state
@@ -770,10 +778,13 @@ function reducePlaceOpen( state, message )
     const projectId = message.place === 'project' ? message.project : state.projectId;
     const previewId = message.place === 'preview' ? message.project : state.previewId ?? null;
 
+    // The project whose explorer a preview was chosen in stays beside it; none is the Workspace's.
+    const previewFrom = message.place === 'preview' ? ( typeof message.from === 'string' ? message.from : null ) : state.previewFrom ?? null;
+
     // A project newly in focus shows its app, if it has one (AssistantProjectApps.md 4.1).
     const appShown = message.place === 'project' && projectId !== state.projectId ? true : state.appShown;
 
-    return { ...state, place: message.place, projectId, previewId, appShown };
+    return { ...state, place: message.place, projectId, previewId, previewFrom, appShown };
 }
 
 /** A project's app, or that it has none; anything else from the session is no app. */
@@ -788,7 +799,28 @@ function reduceAppLoaded( state, message )
         ? { name: typeof app.name === 'string' && app.name.length > 0 ? app.name : 'App', html: app.html,
             kit: Number.isSafeInteger( app.kit ) ? app.kit : null } : null;
 
-    return { ...state, apps: { ...state.apps, [ message.project ]: given } };
+    // A new version is drawn afresh, so what failed before is no longer known to.
+    const { [ message.project ]: _, ...failures } = state.appFailures ?? {};
+
+    return { ...state, apps: { ...state.apps, [ message.project ]: given }, appFailures: failures };
+}
+
+/** Whether the app of project @p projectId failed to draw since its version loaded. */
+export function appFailed( state, projectId )
+{
+    return state.appFailures?.[ projectId ] !== undefined;
+}
+
+/** Whether the app of project @p projectId drew nothing at all, so the window shows its own message in its place. */
+export function appFailedWhole( state, projectId )
+{
+    return state.appFailures?.[ projectId ] === 'whole';
+}
+
+/** The projects whose apps failed to draw, each waiting on the person. */
+export function brokenApps( state )
+{
+    return state.projects.filter( ( project ) => typeof project.app === 'string' && appFailed( state, project.id ) );
 }
 
 /** A project that is no longer stored is not shown: its page goes back to all projects. */
@@ -1911,6 +1943,7 @@ export function workspaceOverview( state )
         newest: loose.length > 0 ? loose[ 0 ] : null,
         waiting: needsYou( state ),
         notes: waitingNotes( state ),
+        brokenApps: brokenApps( state ),
         noticed: changedOnDisk( state ),
         suggested: suggestions( state ),
         projects,
@@ -1926,6 +1959,10 @@ export function projectHere( state )
 {
     if ( state.place === 'project' )
         return state.projectId ?? null;
+
+    // A project shown from the explorer of the project holding it leaves that explorer beside it.
+    if ( state.place === 'preview' )
+        return state.projects.some( ( project ) => project.id === state.previewFrom ) ? state.previewFrom : null;
 
     if ( state.place !== 'chat' )
         return null;
@@ -2117,15 +2154,16 @@ export function projectEvents( state, projectId )
 }
 
 /**
- * A project's state (4.1), from its chats' records: waiting on the person when one of them needs them (4.3) or a note
- * waits for them (5.6), active while a reply is being written in one, quiet otherwise.
+ * A project's state (4.1), from its chats' records: waiting on the person when one of them needs them (4.3) or its app
+ * could not be drawn, active while a reply is being written in one, quiet otherwise.
  */
 export function projectState( state, projectId )
 {
     const chats = projectChats( state, projectId );
-    const project = state.projects.find( ( candidate ) => candidate.id === projectId );
-    const noteWaits = project !== undefined && project.waiting !== null && typeof project.waiting === 'object';
-    const waiting = noteWaits || needsYou( state ).some( ( row ) => row.item.project === projectId );
+
+    // Only what the person can understand and act on (Todd, 2026-12-16): a note waiting for its check is Mila's to settle,
+    // so it turns no project amber.
+    const waiting = appFailed( state, projectId ) || needsYou( state ).some( ( row ) => row.item.project === projectId );
 
     if ( waiting )
         return 'waiting';
@@ -2134,6 +2172,38 @@ export function projectState( state, projectId )
     const replying = isBusy( state ) && ( state.session.project === projectId || chats.some( ( item ) => item.id === active ) );
 
     return replying ? 'active' : 'quiet';
+}
+
+/**
+ * A project's state where the projects it holds are not shown beside it: waiting when it or any project within it, at
+ * any depth, waits on the person, so folding a project never hides what waits (Todd, 2026-12-16).
+ */
+export function projectStateHolding( state, projectId )
+{
+    const own = projectState( state, projectId );
+
+    if ( own === 'waiting' )
+        return own;
+
+    const seen = new Set( [ projectId ] );
+    const pending = [ projectId ];
+
+    while ( pending.length > 0 )
+    {
+        for ( const inner of projectsWithin( state, pending.pop() ) )
+        {
+            if ( seen.has( inner.id ) )
+                continue;
+
+            if ( projectState( state, inner.id ) === 'waiting' )
+                return 'waiting';
+
+            seen.add( inner.id );
+            pending.push( inner.id );
+        }
+    }
+
+    return own;
 }
 
 /** The count of days, oldest first, ending today: each a count of the project's chats changed and events that day. */
@@ -2482,10 +2552,13 @@ export function chatEnded( state )
 /** The project in focus whose app the session has not been asked for, or null. */
 export function projectAppToAsk( state )
 {
-    if ( state.place !== 'project' || state.projectId === null || state.apps[ state.projectId ] !== undefined )
+    // A project shown by a click is asked about too, so its page can offer its app.
+    const shown = state.place === 'project' ? state.projectId : state.place === 'preview' ? state.previewId : null;
+
+    if ( shown === null || shown === undefined || state.apps[ shown ] !== undefined )
         return null;
 
-    return state.projectId;
+    return shown;
 }
 
 /** The focused project's app, `{name, html, kit}`, or null when it has none or none is known yet. */

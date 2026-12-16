@@ -299,10 +299,13 @@ function workspaceExplorerShown()
     return isWorkspaceExplorerShown( state );
 }
 
-/** A project the Workspace Explorer or a selector chose: previewed in the pane, the person still in the Workspace. */
-function previewProject( identifier )
+/**
+ * A project an explorer or a selector chose: shown in the pane, the explorer staying where it was -- the Workspace, or
+ * the project @p from that holds it.
+ */
+function previewProject( identifier, from = null )
 {
-    dispatch( { type: 'place.open', place: 'preview', project: identifier } );
+    dispatch( { type: 'place.open', place: 'preview', project: identifier, from } );
     changeSurface( { overlay: null, settingsOpen: false } );
 }
 
@@ -512,6 +515,22 @@ function sendTurn( text, attachmentIds, focus = barProject( state ) )
     // Where Mila looks: the project the input recognised in the message, else the project in focus, or none for
     // the Workspace. The conversation is one; the session turns it to the project (AssistantMasterSession.md 4.2).
     send( { type: 'turn.send', stream_id: stream, text, attachment_ids: attachmentIds, focus } );
+}
+
+/**
+ * The person asks Mila to fix a project's app that could not be drawn, in their words and in the project (Todd,
+ * 2026-12-16: a consumer is guided by one line and one button). Mila finds why by its app's check.
+ */
+function askMilaToFix( projectId )
+{
+    const project = state.projects.find( ( candidate ) => candidate.id === projectId );
+
+    if ( project === undefined )
+        return;
+
+    const name = typeof project.app === 'string' && project.app.length > 0 ? project.app : project.name + '’s app';
+
+    sendTurn( 'There was a problem opening ' + name + '. Please fix it.', [], projectId );
 }
 
 function stopTurn()
@@ -922,6 +941,7 @@ const actions = {
     chooseProjectFolder,
     chooseSheetFolder,
     sendTurn,
+    askMilaToFix,
     stopTurn,
     openSettings,
     closeSettings,

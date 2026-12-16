@@ -5,7 +5,7 @@
 // whose Project Explorer then takes the panel.
 
 import { element, iconButton, setIcon, clear } from '../dom.js';
-import { projectsWithin, projectState, activeChatId, projectHere, isWelcoming } from '../state.js';
+import { projectsWithin, projectState, projectStateHolding, activeChatId, projectHere, isWelcoming } from '../state.js';
 import { stateDot, stateWords } from './place-parts.js';
 
 const openKey = 'mila.workspace.open';
@@ -114,7 +114,8 @@ export function workspaceTreeRows( state, open )
             const expanded = held && open.has( key );
 
             rows.push( { key, kind: 'project', id: project.id, label: project.name, depth, count: null, expandable: held, expanded,
-                current: state.place === 'preview' && state.previewId === project.id, state: projectState( state, project.id ),
+                current: state.place === 'preview' && state.previewId === project.id,
+                state: expanded ? projectState( state, project.id ) : projectStateHolding( state, project.id ),
                 active: project.id === activeProject } );
 
             if ( expanded )

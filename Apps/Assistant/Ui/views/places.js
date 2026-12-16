@@ -2,11 +2,17 @@
 // all chats, activity, and what Mila can reach. Each is drawn from the session's records; the open chat is the
 // transcript's.
 
-import { element, button, iconButton, clear } from '../dom.js';
+import { element, button, iconButton, clear, appIcons } from '../dom.js';
 import { workspaceOverview, listedChats, activityDays, activityKinds, reachOverview, projectOfChat, activeChatId } from '../state.js';
 import { attentionLine, activityText, longDate, dayLabel, clockLabel, toolWord, folderName, gatheredLine } from '../format.js';
 import { head, section, chatRow, figure } from './place-parts.js';
-import { renderProjects, renderProject, renderProjectPreview, projectCard } from './projects.js';
+import { renderProjects, renderProject, projectCard } from './projects.js';
+
+/** The project the pane shows: the one selected in the Workspace Explorer, or the one in focus. */
+function shownProjectId( state )
+{
+    return state.place === 'preview' ? state.previewId : state.projectId;
+}
 
 const activityFilters = { all: 'Everything', project: 'Projects', chat: 'Chats', file: 'Created', plan: 'Plans', sent: 'Sent from this computer' };
 
@@ -140,8 +146,16 @@ export function createPlacesView( scroller, root, actions )
         if ( action === 'preview-project' )
             actions.previewProject( project );
 
+        if ( action === 'app-fix' )
+            actions.askMilaToFix( project );
+
         if ( action === 'app-show' )
+        {
+            if ( actions.getState().place !== 'project' )
+                actions.focusProjectWithExplorer( project );
+
             actions.dispatch( { type: 'app.show' } );
+        }
 
         if ( action === 'new-project' )
             actions.newProject();
@@ -183,7 +197,7 @@ export function createPlacesView( scroller, root, actions )
     function onUnderstandingClick( action, target )
     {
         const state = actions.getState();
-        const projectId = target.dataset.project ?? state.projectId;
+        const projectId = target.dataset.project ?? shownProjectId( state );
 
         if ( action === 'project-instructions' )
             changeLocal( { editing: 'instructions' } );
@@ -239,7 +253,7 @@ export function createPlacesView( scroller, root, actions )
     {
         const kind = input.dataset.edit;
         const state = actions.getState();
-        const project = state.projects.find( ( candidate ) => candidate.id === state.projectId );
+        const project = state.projects.find( ( candidate ) => candidate.id === shownProjectId( state ) );
         const value = input.value.trim();
 
         local.editing = null;
@@ -359,19 +373,17 @@ export function createPlacesView( scroller, root, actions )
         return notice;
     }
 
-    /** A note waiting for the person (5.6): it brings the project into focus, where the note is shown in full to accept or decline. */
-    function noteNotice( row )
+    /** An app that couldn't open (MilaVision 9.3, a stuck signal the window sees): the one thing to do is ask Mila. */
+    function appNotice( project )
     {
         const notice = element( 'div', 'notice-card waiting' );
         const actionsRow = element( 'div', 'notice-actions' );
-        const open = button( 'button', 'Review the note', 'focus-project' );
+        const fix = button( 'button primary', 'Ask Mila to fix it', 'app-fix' );
 
-        open.dataset.project = row.project.id;
-        actionsRow.append( open );
-        notice.append( element( 'div', 'notice-kind', 'Needs you · ' + row.project.name ),
-            element( 'div', 'notice-title', 'A note waiting to be accepted' ),
-            element( 'div', 'notice-text', 'Mila wrote it in a chat that read from outside. New chats are given it once you accept it.' ),
-            actionsRow );
+        fix.dataset.project = project.id;
+        actionsRow.append( fix );
+        notice.append( element( 'div', 'notice-kind', 'Needs you · ' + project.name ),
+            element( 'div', 'notice-title', 'There was a problem opening ' + project.app + '.' ), actionsRow );
 
         return notice;
     }
@@ -436,15 +448,48 @@ export function createPlacesView( scroller, root, actions )
         return notice;
     }
 
+    /** The figure's words, naming what it counts. */
+    function needsYouLabel( projects, chats )
+    {
+        if ( projects > 0 && chats > 0 )
+            return 'Projects and chats need you';
+
+        if ( chats > 0 )
+            return chats === 1 ? 'Chat needs you' : 'Chats need you';
+
+        return projects === 1 ? 'Project needs you' : 'Projects need you';
+    }
+
+    /** What a project waiting on the person has in *Needs you*, in a few words: "a note and an app". */
+    function whatProjectNeeds( state, overview, project )
+    {
+        const counts = new Map();
+        const add = ( kind ) => counts.set( kind, ( counts.get( kind ) ?? 0 ) + 1 );
+
+        for ( const row of overview.waiting )
+        {
+            if ( projectOfChat( state, row.item )?.id === project.id )
+                add( row.kind );
+        }
+
+        if ( overview.brokenApps.some( ( broken ) => broken.id === project.id ) )
+            add( 'app' );
+
+        const words = { setup: [ 'the setup', 'the setup' ], plan: [ 'a plan', 'plans' ], reply: [ 'a reply', 'replies' ], app: [ 'an app', 'apps' ] };
+        const parts = Array.from( counts, ( [ kind, count ] ) => count === 1 ? words[ kind ][ 0 ] : count + ' ' + words[ kind ][ 1 ] );
+
+        return parts.length <= 1 ? parts.join( '' ) : parts.slice( 0, -1 ).join( ', ' ) + ' and ' + parts.at( -1 );
+    }
+
     /**
-     * The overview's figures (4.3): with projects, *Projects*, *Waiting on you* (the projects, by name) and *Chats*
-     * (those in no project); with none, *Chats* and *Waiting on you*.
+     * The overview's figures (4.3): with projects, *Projects*, what needs the person (the projects, by name, with what
+     * each needs) and *Chats* (those in no project); with none, *Chats* and what needs the person.
      */
     function glanceOf( overview )
     {
         const glance = element( 'div', 'glance' );
         const waiting = overview.waiting;
-        const anything = waiting.length + overview.notes.length > 0;
+        const anything = waiting.length + overview.brokenApps.length > 0;
         const toWaiting = anything ? { action: 'show-section', data: { section: 'needs-you' } } : { action: null, data: {} };
 
         if ( overview.projects.length === 0 )
@@ -453,22 +498,27 @@ export function createPlacesView( scroller, root, actions )
             const waitingNote = waiting.length === 0 ? 'Nothing right now' : waiting.map( ( row ) => row.item.title ).join( ', ' );
 
             glance.append( figure( overview.chatCount, overview.chatCount === 1 ? 'Chat' : 'Chats', newest, { action: 'open-place', data: { place: 'chats' } }, null ),
-                figure( waiting.length, 'Waiting on you', waitingNote, toWaiting, waiting.length > 0 ? 'attention' : null ) );
+                figure( waiting.length, needsYouLabel( 0, waiting.length ), waitingNote, toWaiting, waiting.length > 0 ? 'attention' : null ) );
 
             return glance;
         }
 
-        const named = overview.waitingProjects.map( ( summary ) => summary.project.name );
-        const looseWaiting = waiting.filter( ( row ) => projectOfChat( actions.getState(), row.item ) === null ).length;
-        const waitingCount = named.length + looseWaiting;
+        // Projects and chats waiting, each once however many cards it has in *Needs you* (Todd, 2026-12-16: "The 1 is
+        // "Projects" waiting on you. I think that is right"), the unit and what each needs said so a skim takes it in
+        // (Todd, the same day: "don't make the user think or guess").
+        const state = actions.getState();
+        const projectsWaiting = overview.waitingProjects.map( ( summary ) => summary.project );
+        const looseWaiting = waiting.filter( ( row ) => projectOfChat( state, row.item ) === null ).length;
+        const waitingCount = projectsWaiting.length + looseWaiting;
         const waitingNote = waitingCount === 0 ? 'Nothing right now'
-            : [ ...named, ...( looseWaiting > 0 ? [ looseWaiting + ( looseWaiting === 1 ? ' chat' : ' chats' ) ] : [] ) ].join( ', ' );
+            : [ ...projectsWaiting.map( ( project ) => project.name + ': ' + whatProjectNeeds( state, overview, project ) ),
+                ...( looseWaiting > 0 ? [ looseWaiting + ( looseWaiting === 1 ? ' chat' : ' chats' ) ] : [] ) ].join( ' · ' );
         const active = overview.activeCount;
 
         glance.append(
             figure( overview.projects.length, overview.projects.length === 1 ? 'Project' : 'Projects', active === 0 ? 'None with work under way' : active + ' with work under way',
                 { action: 'open-place', data: { place: 'projects' } }, null ),
-            figure( waitingCount, 'Waiting on you', waitingNote, toWaiting, waitingCount > 0 ? 'attention' : null ),
+            figure( waitingCount, needsYouLabel( projectsWaiting.length, looseWaiting ), waitingNote, toWaiting, waitingCount > 0 ? 'attention' : null ),
             figure( overview.chatCount, overview.chatCount === 1 ? 'Chat' : 'Chats', overview.newest === null ? 'None yet' : 'Newest: ' + overview.newest.title,
                 { action: 'open-place', data: { place: 'chats' } }, null ) );
 
@@ -479,11 +529,40 @@ export function createPlacesView( scroller, root, actions )
     {
         const overview = workspaceOverview( state );
         const waiting = overview.waiting;
-        const needed = waiting.length + overview.notes.length;
+        // Only what the person can understand and act on (Todd, 2026-12-16): a note waiting for its check is not shown.
+        const needed = waiting.length + overview.brokenApps.length;
 
         const atGlance = section( 'At a glance', null, null );
         atGlance.append( glanceOf( overview ) );
-        root.append( head( longDate( now ), 'Workspace' ), atGlance );
+        root.append( head( longDate( now ), 'Workspace' ) );
+
+        // Every project's app, at any depth, as a home screen's: a click brings its project into focus on it (Todd,
+        // 2026-12-16: a launcher, not an app of the Workspace's own).
+        const withApps = state.projects.filter( ( project ) => typeof project.app === 'string' && project.app.length > 0 )
+            .sort( ( left, right ) => left.app.localeCompare( right.app ) );
+
+        if ( withApps.length > 0 )
+        {
+            const apps = section( 'Apps', 'workspace-apps', null );
+            const tiles = element( 'div', 'app-tiles' );
+
+            for ( const project of withApps )
+            {
+                const tile = button( 'app-tile', null, 'app-show' );
+                const icon = element( 'span', 'app-tile-icon' );
+
+                icon.innerHTML = appIcons[ project.app_icon ] ?? appIcons.app;
+                tile.dataset.project = project.id;
+                tile.title = project.name;
+                tile.append( icon, element( 'span', 'app-tile-name', project.app ) );
+                tiles.append( tile );
+            }
+
+            apps.append( tiles );
+            root.append( apps );
+        }
+
+        root.append( atGlance );
 
         if ( needed > 0 || overview.suggested.length > 0 || overview.noticed.length > 0 )
         {
@@ -491,7 +570,8 @@ export function createPlacesView( scroller, root, actions )
             const needs = section( title, 'needs-you', null );
             const notices = element( 'div', 'notices' );
 
-            notices.append( ...waiting.map( noticeFor ), ...overview.notes.map( noteNotice ), ...overview.suggested.map( suggestionNotice ),
+            notices.append( ...waiting.map( noticeFor ), ...overview.brokenApps.map( appNotice ),
+                ...overview.suggested.map( suggestionNotice ),
                 ...overview.noticed.map( noticeFor ) );
             needs.append( notices );
             root.append( needs );
@@ -806,6 +886,7 @@ export function createPlacesView( scroller, root, actions )
         const reachKey = session === null ? null : [ session.folder, session.folder_access, session.allowed_for_chat, session.web_search, session.run_commands ];
         const key = JSON.stringify( [ place, state.projectId, state.previewId, state.projects, state.events, state.eventsBefore, state.conversations,
             state.conversationId, activeChatId( state ), session === null ? null : [ session.busy, session.project ], reachKey, local,
+            Object.entries( state.apps ?? {} ).map( ( [ id, app ] ) => id + ( app === null ? ':none' : ':app' ) ), state.appFailures,
             now.getMinutes() ] );
 
         if ( key === lastKey )
@@ -823,10 +904,8 @@ export function createPlacesView( scroller, root, actions )
             renderChats( state, now );
         else if ( place === 'projects' )
             renderProjects( root, state, local, now, projectSearch );
-        else if ( place === 'project' )
+        else if ( place === 'project' || place === 'preview' )
             renderProject( root, state, local, now, managedRow );
-        else if ( place === 'preview' )
-            renderProjectPreview( root, state, now );
         else if ( place === 'activity' )
             renderActivity( state, now );
         else if ( place === 'reach' )

@@ -3,7 +3,7 @@
 // torn down when either changes, so a redraw of the page never reloads it.
 
 import { element, button } from '../dom.js';
-import { currentProject, projectApp, lastAppView } from '../state.js';
+import { currentProject, projectApp, lastAppView, appFailed, appFailedWhole } from '../state.js';
 import { createAppHost, hostContext, themeValues } from '../app-host.js';
 import { composeApp, kitServes, loadKit } from '../app-kit/compose.js';
 
@@ -54,12 +54,18 @@ export function createProjectAppView( root, actions, appCalls )
             render( ...lastRender );
     } ).catch( ( error ) => actions.dispatch( { type: 'log', level: 'error', text: 'The kit for projects’ apps could not be read: ' + error.message } ) );
 
-    function record( projectName, entry )
+    function record( project, entry )
     {
+        const projectName = project.name;
+
         if ( entry.said !== undefined )
         {
             if ( entry.level === 'error' || entry.level === 'warning' )
                 actions.dispatch( { type: 'log', level: 'warning', text: projectName + '’s app reported: ' + entry.said } );
+
+            // What the kit could not draw: the app waits on the person, who can ask Mila to fix it.
+            if ( entry.level === 'error' )
+                actions.dispatch( { type: 'app.failed', project: project.id, whole: entry.logger === 'kit-app' } );
 
             return;
         }
@@ -167,7 +173,7 @@ export function createProjectAppView( root, actions, appCalls )
         // The project's data tools, answered by the session for this project alone (AssistantProjectApps.md 4.4).
         const onToolCall = ( tool, args ) => appCalls.call( project.id, tool, args );
 
-        started.host = createAppHost( { html, post, record: ( entry ) => record( project.name, entry ), context, version, onModelContext,
+        started.host = createAppHost( { html, post, record: ( entry ) => record( project, entry ), context, version, onModelContext,
             onRunning, onToolCall } );
 
         // The proxy is held as MCP Apps holds it, with scripts and its own origin; the app inside it has scripts only.
@@ -178,9 +184,9 @@ export function createProjectAppView( root, actions, appCalls )
         holder.append( frame );
     }
 
-    function renderEdge( project, app, shown )
+    function renderEdge( project, app, shown, failed = false )
     {
-        const key = shown ? project.id + '\n' + project.name + '\n' + app.name : '';
+        const key = shown ? project.id + '\n' + project.name + '\n' + app.name + '\n' + failed : '';
 
         if ( edge.dataset.key === key )
             return;
@@ -195,7 +201,49 @@ export function createProjectAppView( root, actions, appCalls )
         const page = button( 'button quiet', 'Project page', 'app-hide' );
 
         naming.append( element( 'span', 'eyebrow', 'App by Mila' ), element( 'span', 'app-edge-title', app.name === project.name ? project.name : project.name + ' · ' + app.name ) );
-        edge.append( naming, page );
+        edge.append( naming );
+
+        // A page that couldn't open says so in its place, the app's other pages still working; the one thing to do is
+        // here. An app that drew nothing has the window's message and button in its place instead (renderFailure).
+        if ( failed === 'part' )
+            edge.append( fixButton( project ) );
+
+        edge.append( page );
+    }
+
+    function fixButton( project )
+    {
+        const fix = button( 'button primary', 'Ask Mila to fix it', 'app-fix' );
+
+        fix.dataset.project = project.id;
+
+        return fix;
+    }
+
+    // In place of an app that drew nothing: what happened, then the one thing to do underneath, as the Workspace's
+    // *Needs you* says it (Todd, 2026-12-16).
+    const failure = element( 'div', 'app-failure' );
+
+    failure.addEventListener( 'click', onClick );
+    holder.append( failure );
+
+    function renderFailure( project, app, whole )
+    {
+        failure.hidden = !whole;
+
+        if ( live !== null && live.frame !== null )
+            live.frame.hidden = whole;
+
+        const key = whole ? project.id + '\n' + app.name : '';
+
+        if ( failure.dataset.key === key )
+            return;
+
+        failure.dataset.key = key;
+        failure.replaceChildren();
+
+        if ( whole )
+            failure.append( element( 'p', 'app-failure-line', 'There was a problem opening ' + app.name + '.' ), fixButton( project ) );
     }
 
     function onClick( event )
@@ -204,6 +252,9 @@ export function createProjectAppView( root, actions, appCalls )
 
         if ( target !== null && target.dataset.action === 'app-hide' )
             actions.dispatch( { type: 'app.hide' } );
+
+        if ( target !== null && target.dataset.action === 'app-fix' )
+            actions.askMilaToFix( target.dataset.project );
     }
 
     edge.addEventListener( 'click', onClick );
@@ -220,6 +271,7 @@ export function createProjectAppView( root, actions, appCalls )
         {
             stop( 'The project was closed.' );
             renderEdge( null, null, false );
+            failure.hidden = true;
 
             return;
         }
@@ -227,11 +279,13 @@ export function createProjectAppView( root, actions, appCalls )
         if ( live !== null && ( live.projectId !== project.id || live.html !== app.html ) )
             stop( live.projectId === project.id ? 'The app changed.' : 'Another project was opened.' );
 
-        renderEdge( project, app, shown );
+        renderEdge( project, app, shown, appFailedWhole( state, project.id ) ? 'whole' : appFailed( state, project.id ) ? 'part' : null );
 
         // Started once it shows, so its first size is the pane's, and once the kit is read if it was written with it.
         if ( live === null && shown && ( app.kit === null || kit !== null || !kitServes( app.kit ) ) )
             start( project, app, state.about?.version ?? '' );
+
+        renderFailure( project, app, shown && appFailedWhole( state, project.id ) );
     }
 
     return { render };

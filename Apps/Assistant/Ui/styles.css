@@ -2124,6 +2124,15 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .app-notice { margin: 24px 20px; color: var(--muted); }
 
+/* In place of an app that drew nothing: what happened, the one thing to do underneath. */
+.app-failure { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px 20px; }
+
+.app-failure[hidden] { display: none; }
+
+.app-failure-line { margin: 0; }
+
+.project-app-failure { padding: 12px 0 0; }
+
 .file-head { display: flex; align-items: flex-start; gap: 12px; }
 
 .file-head-words { flex: 1; min-width: 0; }
@@ -2245,8 +2254,13 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 /* ---- Projects (AssistantInterface.md 4.1, 4.4, 4.5) ------------------------------------------- */
 
-/* A project's state: amber waiting on the person, teal active, grey quiet. */
-.state-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: color-mix(in srgb, var(--faint-text) 70%, transparent); }
+/* A project's state: amber waiting on the person, teal active. */
+.state-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+
+/* A quiet project has no dot, as in the explorers; its place is kept so rows stay aligned (Todd, 2026-12-16). */
+.state-dot.quiet { visibility: hidden; }
+
+.project-facts .state-dot.quiet { display: none; }
 
 .state-dot.waiting { background: var(--attention); }
 
@@ -2255,6 +2269,29 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 .project-row { align-items: center; }
 
 .project-row .row-when { max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The Workspace's launcher: every project's app as a home screen's, its icon in the mark's blue (Todd, 2026-12-16). */
+.app-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px; }
+
+.app-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 8px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.app-tile:hover { border-color: var(--accent-2); }
+
+.app-tile-icon { display: flex; width: 32px; height: 32px; color: var(--accent); }
+
+.app-tile-icon svg { width: 32px; height: 32px; }
+
+.app-tile-name { max-width: 100%; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 
 .project-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
 

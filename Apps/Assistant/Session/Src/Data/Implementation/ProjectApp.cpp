@@ -36,6 +36,15 @@ namespace Mila::Assistant
         return appName( root, readStoreObject( folder / "app.json" ).value_or( nlohmann::json::object() ) );
     }
 
+    nlohmann::json projectAppIcon( const std::filesystem::path& root )
+    {
+        const nlohmann::json about = readStoreObject( root / "App" / "app.json" ).value_or( nlohmann::json::object() );
+        const nlohmann::json icon = about.value( "icon", nlohmann::json( nullptr ) );
+
+        return icon.is_string() && std::ranges::find( kAppIcons, std::string_view( icon.get_ref<const std::string&>() ) ) != kAppIcons.end()
+            ? icon : nlohmann::json( nullptr );
+    }
+
     nlohmann::json readProjectApp( const std::filesystem::path& root )
     {
         const std::filesystem::path folder = root / "App";

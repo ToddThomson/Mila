@@ -382,6 +382,14 @@ namespace Mila::Assistant
         void summarizeProjectSessions();
 
         /**
+         * @brief The project's note written again by Mila, asked aside as the session's summary is, after a chat whose
+         *        work changed the project, so its note never tells of work as still to do once it is done (Todd,
+         *        2026-12-16: the Ants note still said to make the app the chat had made). Admitted as note_understanding
+         *        admits one: waiting when the chat read from outside, replacing a note already waiting.
+         */
+        void renewProjectNote( const std::string& project_id, const std::string& name, bool exposed );
+
+        /**
          * @brief Turn the conversation to the project @p project_id, or to the Workspace for an empty id or one that names
          *        no project: its folder at the project's access, and the tools that work in a project, from the next
          *        round. The conversation itself never changes (AssistantMasterSession.md 4.2).

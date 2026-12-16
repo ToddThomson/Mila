@@ -285,6 +285,25 @@ namespace Mila::Assistant
             name = arguments[ "name" ].get<std::string>();
         }
 
+        // The icon the Workspace's launcher shows, one the window draws.
+        if ( given( "icon" ) )
+        {
+            const bool known = arguments[ "icon" ].is_string()
+                && std::ranges::find( kAppIcons, std::string_view( arguments[ "icon" ].get_ref<const std::string&>() ) ) != kAppIcons.end();
+
+            if ( !known )
+            {
+                std::string names;
+
+                for ( const std::string_view each : kAppIcons )
+                    names += ( names.empty() ? "" : ", " ) + std::string( each );
+
+                throw std::invalid_argument( std::format( "icon is one of: {}.", names ) );
+            }
+
+            about[ "icon" ] = arguments[ "icon" ];
+        }
+
         std::vector<std::string> tools = toolsOf( about );
 
         if ( given( "tools" ) )

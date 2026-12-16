@@ -513,6 +513,11 @@
             "type": "string",
             "description": "The app's name, as the window shows it."
           },
+          "icon": {
+            "type": "string",
+            "enum": [ "book", "chart", "calendar", "heart", "leaf", "coin", "map", "music", "camera", "star", "bug", "home", "flask", "globe", "list", "pulse" ],
+            "description": "The icon the workspace shows the app by, the one nearest what the app is about."
+          },
           "tools": {
             "type": "array",
             "items": {

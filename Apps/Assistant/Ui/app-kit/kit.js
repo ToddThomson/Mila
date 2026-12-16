@@ -945,6 +945,12 @@
             // (first run, 2026-12-12: a transaction's page beside Overview and History).
             need( 'pages', page.of !== undefined || page.draw.length < 2,
                 'page "' + page.id + '" draws from params, so it is an item\'s page: name in "of" the tab it opens from' );
+
+            // And the other way: a page that takes no params is a page of its own, so a tab. Mila made two such pages
+            // "of" a Home that opened neither, so no one could reach them, and the check, drawing tabs only, never drew
+            // them (Todd's Ants app, 2026-12-15).
+            need( 'pages', page.of === undefined || page.draw.length >= 2,
+                'page "' + page.id + '" takes no params, so it is a page of its own: leave out "of" and it is a tab' );
         }
 
         const first = options.first ?? list.find( ( page ) => page.of === undefined ).id;
@@ -1194,10 +1200,12 @@
         const text = error instanceof Error ? error.message : String( error );
         const box = element( 'div', 'kit-problem' );
 
-        // The kit's words are for Mila and the window's log, not the person (Todd, 2026-12-12: no engine terms on screen).
-        box.append( element( 'strong', null, 'This ' + what + ' could not be drawn.' ) );
+        // The kit's words are for Mila and the window's log, not the person (Todd, 2026-12-12: no engine terms on screen);
+        // the person's are the window's (Todd, 2026-12-16). The logger says which failed, so the window can put its own
+        // message and button in place of an app that drew nothing, and leave an app whose other pages work.
+        box.append( element( 'strong', null, what === 'app' ? 'There was a problem opening the app.' : 'There was a problem opening this page.' ) );
         root.replaceChildren( box );
-        notify( 'notifications/message', { level: 'error', logger: 'app', data: text } );
+        notify( 'notifications/message', { level: 'error', logger: what === 'app' ? 'kit-app' : 'kit-page', data: text } );
     }
 
     /**
