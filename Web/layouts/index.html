@@ -22,22 +22,46 @@
   <div class="wrap wide">
     <div><span class="lockup"><img src="{{ "mila-mark.svg" | relURL }}" alt="" width="797" height="620"><span class="word">Mila</span></span></div>
     <p class="kicker">Mila Assistant</p>
-    <h1>A private AI assistant that runs on your own computer</h1>
-    {{/* Keep in step with [params] description in hugo.toml. Plain product voice: say what Mila
-         does and what the person controls. No talk of how Mila is built, and no "lives", "thinks"
-         or other wording that makes the software sound like a creature. */}}
-    <p class="lede">Mila works with your files and the web, using an open model on your own graphics
-    card. You decide what it may do, and its work stays in the folder you pick.</p>
+    <h1>Local, private and secure.</h1>
+    {{/* Todd, 2026-12-16: the message is "Local, private and secure." Keep in step with [params]
+         description in hugo.toml. Plain product voice: say what Mila does and what the person
+         controls. No talk of how Mila is built, and no "lives", "thinks" or other wording that makes
+         the software sound like a creature. */}}
+    <p class="lede">Mila is an AI assistant that works with your files and the web on your own
+    computer. You decide what it may do, and its work stays in the folder you pick.</p>
     <div class="cta">
       {{/* No download button until an installer is published. Point at what exists. */}}
-      <a class="btn primary" href="#assistant">See what it does</a>
-      <a class="btn" href="#control">How you stay in control</a>
+      <a class="btn primary" href="#why">Why it's safe</a>
+      <a class="btn" href="#assistant">See what it does</a>
     </div>
     <p class="platforms">Windows, and macOS on Apple Silicon</p>
   </div>
 </section>
 
-<section class="band alt" id="assistant">
+<section class="band alt" id="why">
+  <div class="wrap wide">
+    <h2>Local, private and secure</h2>
+    <div class="feats">
+      <div class="feat">
+        <h3>Local</h3>
+        <p>The AI model runs on your own computer's graphics card, not on someone else's
+        server.</p>
+      </div>
+      <div class="feat">
+        <h3>Private</h3>
+        <p>Your files and conversations stay on your computer. On the web, Mila visits public sites
+        only.</p>
+      </div>
+      <div class="feat">
+        <h3>Secure</h3>
+        <p>Every action passes your rules: allowed, asked about first, or refused. Mila works only
+        inside the folder you choose, and any change can be undone.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="assistant">
   <div class="wrap wide">
     <h2>What Mila does</h2>
     <p class="sub">Tell Mila what you need in plain words, and it does the work.</p>
@@ -48,37 +72,14 @@
         to start over.</p>
       </div>
       <div class="feat">
-        <h3>Projects you can roll back</h3>
+        <h3>Projects with history</h3>
         <p>Each project is a folder with a full history. Any change, yours or Mila's, can be
-        undone.</p>
+        rolled back.</p>
       </div>
       <div class="feat">
         <h3>A tool for each project</h3>
         <p>Mila builds a small app for each project from your files and connected services, and
         updates it as you go.</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section class="band" id="control">
-  <div class="wrap wide">
-    <h2>You stay in control</h2>
-    <p class="sub">Nothing happens without your permission.</p>
-    <div class="feats">
-      <div class="feat">
-        <h3>Your rules</h3>
-        <p>You set what Mila may do on its own, what it must ask about first, and what it may never
-        do.</p>
-      </div>
-      <div class="feat">
-        <h3>Limited to one folder</h3>
-        <p>Mila reads and edits files only inside the folder you choose. On the web, it visits public
-        sites only.</p>
-      </div>
-      <div class="feat">
-        <h3>Private</h3>
-        <p>The model runs on your computer's graphics card, so your files stay with you.</p>
       </div>
     </div>
   </div>
