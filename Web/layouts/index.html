@@ -23,63 +23,119 @@
     <div><span class="lockup"><img src="{{ "mila-mark.svg" | relURL }}" alt="" width="797" height="620"><span class="word">Mila</span></span></div>
     <p class="kicker">Mila Assistant</p>
     <h1>Local, private and secure.</h1>
-    {{/* Todd, 2026-12-16: the message is "Local, private and secure." Keep in step with [params]
-         description in hugo.toml. Plain product voice: say what Mila does and what the person
-         controls. No talk of how Mila is built, and no "lives", "thinks" or other wording that makes
-         the software sound like a creature. */}}
-    <p class="lede">Mila is an AI assistant that works with your files and the web on your own
-    computer. You decide what it may do, and its work stays in the folder you pick.</p>
+    {{/* Todd, 2026-12-16: the message is "Local, private and secure." The wording follows
+         Specifications/Direction/MilaVision.md (sections 1, 3 and 5) and the Assistant specs. Keep in
+         step with [params] description in hugo.toml. Plain product voice: say what Mila does and what
+         the person controls; no talk of how Mila is built, and no wording that makes the software
+         sound like a creature. Anything not yet built goes under "Where Mila is going". */}}
+    <p class="lede">Mila Assistant is a personal assistant that helps you find your way around your
+    digital life: your files, your work and the web. It runs on your own computer, and nothing leaves
+    it unless you approve it.</p>
     <div class="cta">
       {{/* No download button until an installer is published. Point at what exists. */}}
-      <a class="btn primary" href="#why">Why it's safe</a>
-      <a class="btn" href="#assistant">See what it does</a>
+      <a class="btn primary" href="#assistant">See what it does</a>
+      <a class="btn" href="#promises">Our promises</a>
     </div>
     <p class="platforms">Windows, and macOS on Apple Silicon</p>
   </div>
 </section>
 
-<section class="band alt" id="why">
+<section class="band alt" id="assistant">
   <div class="wrap wide">
-    <h2>Local, private and secure</h2>
+    <h2>Bring Mila anything</h2>
+    <p class="sub">Ask in your own words. You choose the work, and Mila chooses the model and how to
+    run it on your computer.</p>
     <div class="feats">
       <div class="feat">
-        <h3>Local</h3>
-        <p>The AI model runs on your own computer's graphics card, not on someone else's
-        server.</p>
+        <h3>Find</h3>
+        <p>Find the invoice from six months ago, or every note you wrote about a project.</p>
       </div>
       <div class="feat">
-        <h3>Private</h3>
-        <p>Your files and conversations stay on your computer. On the web, Mila visits public sites
-        only.</p>
+        <h3>Explain</h3>
+        <p>Have a document, a contract or a confusing letter explained in plain words.</p>
       </div>
       <div class="feat">
-        <h3>Secure</h3>
-        <p>Every action passes your rules: allowed, asked about first, or refused. Mila works only
-        inside the folder you choose, and any change can be undone.</p>
+        <h3>Research</h3>
+        <p>Look into a subject on the web and get back what was found, with its sources.</p>
+      </div>
+      <div class="feat">
+        <h3>Plan</h3>
+        <p>Plan a trip, a move or a piece of work, step by step.</p>
+      </div>
+      <div class="feat">
+        <h3>Organize</h3>
+        <p>Sort out a folder of files or photographs.</p>
+      </div>
+      <div class="feat">
+        <h3>Build</h3>
+        <p>Write and build software in a project folder.</p>
       </div>
     </div>
   </div>
 </section>
 
-<section class="band" id="assistant">
+<section class="band" id="promises">
   <div class="wrap wide">
-    <h2>What Mila does</h2>
-    <p class="sub">Tell Mila what you need in plain words, and it does the work.</p>
+    <h2>Our promises</h2>
+    <p class="sub">Each one is something we test, not a slogan.</p>
+    <div class="feats">
+      <div class="feat">
+        <h3>Local</h3>
+        <p>Your data is read and worked on only on your computer. Nothing leaves it unless you approve that exact thing, and you see what is going and where.</p>
+      </div>
+      <div class="feat">
+        <h3>Private</h3>
+        <p>Your files and conversations stay on your computer. What Mila keeps about you is yours to see and delete.</p>
+      </div>
+      <div class="feat">
+        <h3>Secure</h3>
+        <p>Only your own words decide what Mila sets out to do. Text in a web page or a file can't give it orders, and every action runs under your rules: allowed, asked about first, or refused.</p>
+      </div>
+      <div class="feat">
+        <h3>Safe</h3>
+        <p>Mila doesn't quietly take over. It works only in the folder you choose, asks before anything you haven't allowed, and any change it makes can be undone.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band alt" id="workspace">
+  <div class="wrap wide">
+    <h2>Your workspace</h2>
+    <p class="sub">Everything you do with Mila is kept together, on your computer.</p>
     <div class="feats">
       <div class="feat">
         <h3>One conversation</h3>
-        <p>Every project is reached from the same chat, so there are no windows to switch and nothing
-        to start over.</p>
+        <p>Talk to Mila about anything. Most requests end in an answer, and nothing has to become a project first.</p>
       </div>
       <div class="feat">
-        <h3>Projects with history</h3>
-        <p>Each project is a folder with a full history. Any change, yours or Mila's, can be
-        rolled back.</p>
+        <h3>Projects for lasting work</h3>
+        <p>Work that goes on gets a project: a folder with its own conversations and a full history, so any change can be rolled back.</p>
       </div>
       <div class="feat">
-        <h3>A tool for each project</h3>
-        <p>Mila builds a small app for each project from your files and connected services, and
-        updates it as you go.</p>
+        <h3>Nothing to set up first</h3>
+        <p>You don't have to organize your digital life before Mila can help with it. Your files stay where they are.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="next">
+  <div class="wrap wide">
+    <h2>Where Mila is going</h2>
+    <p class="sub">Mila Assistant grows one tested step at a time. These come next.</p>
+    <div class="feats">
+      <div class="feat">
+        <h3>An app for each project</h3>
+        <p>A small app made for your project from your files and the services you connect, changed as you talk.</p>
+      </div>
+      <div class="feat">
+        <h3>Picks up where you left off</h3>
+        <p>Mila keeps what earlier work found, so you don't explain the same thing twice, and shows where each thing it knows came from.</p>
+      </div>
+      <div class="feat">
+        <h3>Keeps work moving</h3>
+        <p>When a task stops short, Mila reviews what went wrong and tries again, and asks you one clear question when only you can answer.</p>
       </div>
     </div>
   </div>
