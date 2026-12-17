@@ -70,8 +70,32 @@ namespace Mila::Tests::AI
                 return ProgramResult{ 7 };
             }
 
+            bool runsWindowPrograms() const noexcept override
+            {
+                return windows;
+            }
+
+            std::expected<ProgramResult, std::string> runBeside( const ContainedRun& run, std::string_view title,
+                std::stop_token stop ) const override
+            {
+                if ( !windows )
+                {
+                    return ProgramContainer::runBeside( run, title, stop );
+                }
+
+                last_beside = run;
+                last_title = std::string( title );
+
+                return ProgramResult{ 0 };
+            }
+
             mutable std::optional<ContainedRun> last;
             mutable int runs{ 0 };
+
+            /// Whether it runs a program with a window, and the last it was asked to run beside the application.
+            bool windows{ true };
+            mutable std::optional<ContainedRun> last_beside;
+            mutable std::string last_title;
         };
 
         class ToolGrantProgramsTest : public ::testing::Test
@@ -318,6 +342,88 @@ namespace Mila::Tests::AI
 
         ASSERT_TRUE( container->last.has_value() );
         EXPECT_EQ( container->last->folders.at( 0 ).access, FolderAccess::Read );
+    }
+
+    // ================================================================
+    // A program with a window, run beside the application (Apps/AssistantWindowPrograms.md 5)
+    // ================================================================
+
+    TEST_F( ToolGrantProgramsTest, AWindowProgramIsRefusedWithNoContainerBesideOneRunWithItsFinalPathAndItsFoldersReadOnly )
+    {
+        write( project_ / "build" / "calc.exe", "MZ" );
+        const ToolGrant without( { GrantFolder{ project_, FolderAccess::ReadWrite } }, false );
+        const auto container = std::make_shared<RecordingContainer>();
+        const ToolGrant with( { GrantFolder{ project_, FolderAccess::ReadWrite }, GrantFolder{ reference_, FolderAccess::Read } },
+            false, ProgramFolders{ { tools_ }, {}, home_ }, container );
+
+        EXPECT_FALSE( without.runsWindowPrograms() );
+
+        try
+        {
+            (void)without.runWindowProgram( "build/calc.exe", {} );
+            ADD_FAILURE() << "ran with no container";
+        } catch ( const std::runtime_error& error ) {
+            EXPECT_TRUE( contains( error.what(), "no way to run programs" ) ) << error.what();
+        }
+
+        EXPECT_TRUE( with.runsWindowPrograms() );
+        (void)with.runWindowProgram( "build/calc.exe", {} );
+
+        ASSERT_TRUE( container->last_beside.has_value() );
+        const ContainedRun& run = *container->last_beside;
+
+        EXPECT_TRUE( run.command_line.starts_with( "\"\\\\?\\" ) ) << run.command_line << ": a final path, quoted";
+        EXPECT_TRUE( run.command_line.ends_with( "\\build\\calc.exe\"" ) ) << run.command_line;
+        EXPECT_TRUE( text( run.start_folder ).ends_with( "\\build" ) ) << text( run.start_folder );
+        EXPECT_EQ( container->last_title, "calc.exe" );
+        EXPECT_FALSE( run.network );
+        EXPECT_TRUE( text( run.home ).ends_with( "\\home" ) ) << text( run.home );
+        ASSERT_EQ( run.program_folders.size(), 1u );
+        EXPECT_TRUE( text( run.program_folders[ 0 ] ).ends_with( "\\tools" ) ) << text( run.program_folders[ 0 ] );
+        ASSERT_EQ( run.folders.size(), 2u );
+
+        for ( const GrantFolder& folder : run.folders )
+        {
+            EXPECT_EQ( folder.access, FolderAccess::Read ) << text( folder.folder ) << ": a window program writes only its scratch folder";
+        }
+
+        EXPECT_EQ( container->runs, 0 ) << "run beside, never as a command";
+    }
+
+    TEST_F( ToolGrantProgramsTest, AWindowProgramOutsideTheGrantIsRefusedBesideOneInside )
+    {
+        write( outside_ / "calc.exe", "MZ" );
+        write( project_ / "calc.exe", "MZ" );
+        const auto container = std::make_shared<RecordingContainer>();
+        const ToolGrant grant( { GrantFolder{ project_, FolderAccess::ReadWrite } }, false, {}, container );
+
+        EXPECT_ANY_THROW( (void)grant.runWindowProgram( text( outside_ / "calc.exe" ), {} ) );
+        EXPECT_FALSE( container->last_beside.has_value() );
+
+        EXPECT_NO_THROW( (void)grant.runWindowProgram( "calc.exe", {} ) );
+        EXPECT_TRUE( container->last_beside.has_value() );
+    }
+
+    TEST_F( ToolGrantProgramsTest, AContainerThatRunsNoWindowProgramIsRefusedInWordsBesideOneThatDoes )
+    {
+        write( project_ / "calc.exe", "MZ" );
+        const auto container = std::make_shared<RecordingContainer>();
+        container->windows = false;
+        const ToolGrant grant( { GrantFolder{ project_, FolderAccess::ReadWrite } }, false, {}, container );
+
+        EXPECT_FALSE( grant.runsWindowPrograms() );
+
+        try
+        {
+            (void)grant.runWindowProgram( "calc.exe", {} );
+            ADD_FAILURE() << "ran beside with a container that cannot";
+        } catch ( const std::runtime_error& error ) {
+            EXPECT_TRUE( contains( error.what(), "cannot run a program with a window yet" ) ) << error.what();
+        }
+
+        container->windows = true;
+
+        EXPECT_NO_THROW( (void)grant.runWindowProgram( "calc.exe", {} ) );
     }
 
     // ================================================================
@@ -813,5 +919,110 @@ namespace Mila::Tests::AI
 
         EXPECT_TRUE( timed.timed_out );
         EXPECT_FALSE( timed.stopped );
+    }
+    // ================================================================
+    // The calculator run beside the application through mila-program-host (Apps/AssistantWindowPrograms.md 9).
+    // These open a window on this desktop for a second or two; they skip where MXC or the host is not here.
+    // ================================================================
+
+    namespace
+    {
+        class BesideRunTest : public ContainedRunTest
+        {
+        protected:
+
+            void SetUp() override
+            {
+                ContainedRunTest::SetUp();
+
+                if ( IsSkipped() )
+                {
+                    return;
+                }
+
+                if ( !container_->runsWindowPrograms() )
+                {
+                    GTEST_SKIP() << "mila-program-host.exe is not beside MXC's library, so nothing runs beside the application";
+                }
+
+                const std::filesystem::path built( MILA_TEST_CALCULATOR );
+
+                if ( !std::filesystem::is_regular_file( built ) )
+                {
+                    GTEST_SKIP() << "the test calculator was not built";
+                }
+
+                calculator_ = project_ / "build" / "calc.exe";
+                std::filesystem::create_directories( calculator_.parent_path() );
+                std::filesystem::copy_file( built, calculator_, std::filesystem::copy_options::overwrite_existing );
+            }
+
+            /// The calculator run beside, given @p arguments, as a grant hands it to the container.
+            std::expected<ProgramResult, std::string> runCalculator( std::string_view arguments, std::stop_token stop = {} ) const
+            {
+                ContainedRun run;
+                run.command_line = "\"" + text( calculator_ ) + "\" " + std::string( arguments );
+                run.start_folder = project_;
+                run.folders = { GrantFolder{ project_, FolderAccess::Read } };
+                run.home = home_;
+                run.time = std::chrono::minutes( 2 );
+
+                return container_->runBeside( run, "calc.exe", stop );
+            }
+
+            std::filesystem::path calculator_;
+        };
+    }
+
+    TEST_F( BesideRunTest, TheCalculatorRunsBesideAndWhatItPrintedIsReturnedOnceItCloses )
+    {
+        const auto started = std::chrono::steady_clock::now();
+        const std::expected<ProgramResult, std::string> result = runCalculator( "--press 12+30= --close-after 1500" );
+
+        ASSERT_TRUE( result.has_value() ) << result.error();
+        EXPECT_FALSE( result->stopped );
+        EXPECT_EQ( result->exit_code, 0 ) << result->errors;
+        EXPECT_TRUE( contains( result->output, "result: 42" ) ) << result->output;
+        EXPECT_GE( std::chrono::steady_clock::now() - started, std::chrono::milliseconds( 1500 ) ) << "returned before it closed";
+    }
+
+    TEST_F( BesideRunTest, ARunBesideIsEndedWhenStoppedBesideOneThatClosesByItself )
+    {
+        std::stop_source stop;
+        std::thread stopper( [&] { std::this_thread::sleep_for( std::chrono::milliseconds( 1500 ) ); stop.request_stop(); } );
+        const auto started = std::chrono::steady_clock::now();
+        const std::expected<ProgramResult, std::string> ended = runCalculator( "", stop.get_token() );
+        stopper.join();
+
+        ASSERT_TRUE( ended.has_value() ) << ended.error();
+        EXPECT_TRUE( ended->stopped );
+        EXPECT_LT( std::chrono::steady_clock::now() - started, std::chrono::seconds( 10 ) );
+
+        const std::expected<ProgramResult, std::string> closed = runCalculator( "--close-after 500" );
+
+        ASSERT_TRUE( closed.has_value() ) << closed.error();
+        EXPECT_FALSE( closed->stopped );
+    }
+
+    // Todd, 2026-12-16: the project is read-only to a window program, which writes a scratch folder removed as it ends.
+    TEST_F( BesideRunTest, AWriteToTheProjectIsRefusedBesideAWriteToItsScratchFolderWhichIsGoneAfter )
+    {
+        const std::filesystem::path in_project = project_ / "written.txt";
+        const std::expected<ProgramResult, std::string> project = runCalculator(
+            std::format( "--write \"{}\" --close-after 500", text( in_project ) ) );
+
+        ASSERT_TRUE( project.has_value() ) << project.error();
+        EXPECT_TRUE( contains( project->output, "could not write" ) ) << project->output;
+        EXPECT_FALSE( std::filesystem::exists( in_project ) );
+
+        const std::expected<ProgramResult, std::string> scratch = runCalculator( "--write-temp --close-after 500" );
+
+        ASSERT_TRUE( scratch.has_value() ) << scratch.error();
+        EXPECT_TRUE( contains( scratch->output, "wrote " + text( std::filesystem::path( home_ ).make_preferred() ) ) ) << scratch->output;
+
+        for ( const auto& entry : std::filesystem::directory_iterator( home_ ) )
+        {
+            EXPECT_FALSE( entry.path().filename().string().starts_with( "Window-" ) ) << text( entry.path() ) << " outlived its run";
+        }
     }
 }

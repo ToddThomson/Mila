@@ -14,6 +14,8 @@ import Assistant.Journal;
 import Assistant.PersonRecord;
 import Assistant.ProjectExplorer;
 import Assistant.ProgramRunner;
+import Assistant.ProgramTool;
+import Assistant.WindowRuns;
 import Assistant.GitStatus;
 import Assistant.RecordMaker;
 import Assistant.DataTools;
@@ -1280,11 +1282,16 @@ namespace Mila::Assistant
         // stops watching before anything it writes to goes.
         ProjectExplorer explorer_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
 
+        // The programs with a window running beside Mila, from a chat or the Programs list (AssistantWindowPrograms.md 5):
+        // said to the window, which hides Mila from screen capture while any runs, and ended with Mila. Before the
+        // program runner, which runs them through it, so it goes after.
+        WindowRuns window_runs_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
+
         // A project's programs, run in the container once granted, answered on the reading thread too (AssistantProjects.md
         // 4.6.1). Its container is its own, opened at its first run, so running a program does not hang on the commands
         // setting. The workspace is the folder commands_ lies in.
         ProgramRunner program_runner_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); },
-            commands_.parent_path(), [this] { return openProgramSetup(); } };
+            commands_.parent_path(), [this] { return openProgramSetup(); }, window_runs_ };
 
         // The person's own git status of a project's root, read by their Git in a container of its own on the reader's
         // thread, so neither the reading thread nor a reply waits on it (AssistantProjects.md 4.1).

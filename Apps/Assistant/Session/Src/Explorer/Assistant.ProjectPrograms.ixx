@@ -18,8 +18,9 @@ namespace Mila::Assistant
     export bool isProgram( const std::filesystem::path& file );
 
     /**
-     * @brief The programs in @p root, newest first: `[{path, name, built}]`, `path` relative to the root in UTF-8 with
-     *        `/` between its parts, `name` its file name, `built` when it was last written (ISO 8601, UTC).
+     * @brief The programs in @p root, newest first: `[{path, name, built, window}]`, `path` relative to the root in UTF-8
+     *        with `/` between its parts, `name` its file name, `built` when it was last written (ISO 8601, UTC), `window`
+     *        whether it opens a window of its own (Assistant.ProgramKind).
      *
      * Ignored folders are searched, since a build's output is usually ignored, but never `.git`, `.mila`, a build
      * system's own working folders (CMake's `CMakeFiles` among them, whose compiler checks make programs nobody wrote)

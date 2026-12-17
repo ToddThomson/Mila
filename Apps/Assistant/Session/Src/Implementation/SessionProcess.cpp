@@ -431,6 +431,10 @@ namespace Mila::Assistant
             {
                 // A program, asked about or started in a window of its own, never waits on a reply either.
             }
+            else if ( window_runs_.handle( request ) )
+            {
+                // The person's End on a program beside Mila, which a reply may be waiting on.
+            }
             else if ( git_status_.handle( request ) )
             {
                 // Queued for the reader's own thread: git's time is spent on neither this thread nor a reply.

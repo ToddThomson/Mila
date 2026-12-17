@@ -222,10 +222,14 @@ if(WIN32)
         "Agents/SecondNameWatch.cpp"
     )
 
+    # The calculator a window-program test runs beside Mila (Apps/AssistantWindowPrograms.md 9), built with the tests.
+    add_subdirectory( "Agents/Programs/Calculator" )
+    add_dependencies( MilaTests mila-test-calculator )
+
     # The library the program tests load, from the cache; the environment variable of the same name overrides it.
     file( TO_CMAKE_PATH "${MILA_MXC_LIBRARY}" MILA_TEST_MXC_LIBRARY )
     set_source_files_properties( "Agents/ToolGrant.Programs.cpp" PROPERTIES
-        COMPILE_DEFINITIONS "MILA_TEST_MXC_LIBRARY=\"${MILA_TEST_MXC_LIBRARY}\"" )
+        COMPILE_DEFINITIONS "MILA_TEST_MXC_LIBRARY=\"${MILA_TEST_MXC_LIBRARY}\";MILA_TEST_CALCULATOR=\"$<TARGET_FILE:mila-test-calculator>\"" )
 
     # The program tests' loopback server, and the route to the local network's gateway.
     target_link_libraries( MilaTests PRIVATE ws2_32 iphlpapi )

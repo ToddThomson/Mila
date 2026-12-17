@@ -690,6 +690,11 @@ function onTransportMessage( message )
 
     dispatch( message );
 
+    // A project's program that could not run beside Mila says why as any session error does; a chat's says it in its
+    // reply (Apps/AssistantWindowPrograms.md 5).
+    if ( message.type === 'program.window_closed' && typeof message.problem === 'string' && message.project !== '' )
+        dispatch( { type: 'error', text: message.name + ' could not run: ' + message.problem, during: null } );
+
     // The focused project's files changed: its records are brought up to date.
     if ( message.type === 'project.tree_changed' && state.place === 'project' && message.project === state.projectId )
         transport.send( { type: 'data.scan', project: message.project } );

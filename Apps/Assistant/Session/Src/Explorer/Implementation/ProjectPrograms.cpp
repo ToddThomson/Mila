@@ -7,6 +7,7 @@ module Assistant.ProjectPrograms;
 
 import std;
 import nlohmann.json;
+import Assistant.ProgramKind;
 
 namespace Mila::Assistant
 {
@@ -110,6 +111,7 @@ namespace Mila::Assistant
             std::string path;
             std::string name;
             std::string built;
+            bool window{ false };
         };
 
         std::vector<Found> found;
@@ -147,7 +149,8 @@ namespace Mila::Assistant
                 entry.disable_recursion_pending();
             }
 
-            found.push_back( { utf8( std::filesystem::relative( path, root, kind ) ), utf8( path.filename() ), builtAt( path ) } );
+            const bool window = programKindOf( path ) == ProgramKind::Window;
+            found.push_back( { utf8( std::filesystem::relative( path, root, kind ) ), utf8( path.filename() ), builtAt( path ), window } );
         }
 
         std::ranges::stable_sort( found, std::ranges::greater{}, &Found::built );
@@ -156,7 +159,7 @@ namespace Mila::Assistant
 
         for ( const Found& program : found )
         {
-            programs.push_back( { { "path", program.path }, { "name", program.name }, { "built", program.built } } );
+            programs.push_back( { { "path", program.path }, { "name", program.name }, { "built", program.built }, { "window", program.window } } );
         }
 
         return programs;

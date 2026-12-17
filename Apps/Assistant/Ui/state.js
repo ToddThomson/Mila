@@ -66,6 +66,9 @@ export function createInitialState()
         // The programs a project's build made, as the session listed them for the explorer's *Programs*
         // (AssistantProjects.md 4.6): `{key, items}`, `items` each `{path, name, built}`.
         programs: null,
+        // The programs with a window running beside Mila, each `{run, project, path, name}`: a project's program shows
+        // End on its row while it runs (Apps/AssistantWindowPrograms.md 5).
+        windowRuns: [],
         // The person's own git status of the root shown, for the explorer's status column (AssistantProjects.md 4.1):
         // `{key, repository, files}`, `files` each relative path in lower case to `modified` or `new`.
         gitStatus: null,
@@ -173,6 +176,17 @@ function reduceMessage( state, message )
         case 'project.programs_listed':
             return treeKey( message ) === null ? state : { ...state, programs: { key: treeKey( message ),
                 items: Array.isArray( message.programs ) ? message.programs.filter( ( program ) => typeof program?.path === 'string' ) : [] } };
+
+        case 'program.window_opened':
+            return Number.isInteger( message.run ) && typeof message.name === 'string'
+                ? { ...state, windowRuns: [ ...state.windowRuns.filter( ( going ) => going.run !== message.run ),
+                    { run: message.run, project: String( message.project ?? '' ), path: String( message.path ?? '' ), name: message.name } ] }
+                : state;
+
+        case 'program.window_closed':
+            return state.windowRuns.some( ( going ) => going.run === message.run )
+                ? { ...state, windowRuns: state.windowRuns.filter( ( going ) => going.run !== message.run ) }
+                : state;
 
         case 'project.file_done':
             return reduceFileDone( state, message );
@@ -2653,6 +2667,15 @@ export function messageFocus( state, text, setAside = null )
 // ---- The Project Explorer (AssistantProjects.md 4) ------------------------------------------------
 
 /** The root a tree message is about: `project:<id>`. */
+/**
+ * The run of a project's program with a window going beside Mila, shown with End on its row; undefined while none
+ * runs (Apps/AssistantWindowPrograms.md 5). `key` is the explorer root's, `path` the program's in it.
+ */
+export function windowRunOf( state, key, path )
+{
+    return ( state.windowRuns ?? [] ).find( ( run ) => 'project:' + run.project === key && run.path === path );
+}
+
 export function treeKey( message )
 {
     return typeof message.project === 'string' && message.project.length > 0 ? 'project:' + message.project : null;

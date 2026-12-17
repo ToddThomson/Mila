@@ -618,8 +618,12 @@ namespace Mila::Assistant
         // asked for: no answer covers the conversation. Nor does one in a chat that has read from outside, for a
         // call that writes or runs (5.6), as the gate decides.
         const bool exposed_and_acting = !question.exposure.empty() && ( question.needs.writes_files || question.needs.runs_programs );
+        // A program with a window can read the screen and draw over the person's windows, and a rebuild is a new one,
+        // so it is asked every time (AssistantWindowPrograms.md 3).
+        const bool window_program = question.name == ProgramTool::kName;
         const bool every_time = !offline_project_command && ( question.needs.uses_network || folder_asked || exposed_and_acting
-            || question.name == kFindRecordsName || changes_structure || question.name == kDeleteName || !places.empty() );
+            || question.name == kFindRecordsName || changes_structure || question.name == kDeleteName || !places.empty()
+            || window_program );
 
         // A folder starts read-only, so the first call that changes a file also asks to change files there.
         const bool changes_folder = question.needs.writes_files && conversation_folder_

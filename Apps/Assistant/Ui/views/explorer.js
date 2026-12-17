@@ -5,8 +5,8 @@
 // the session watches the root and the tree follows the disk. A view in a dock site, moved and folded from its head
 // (section 5).
 
-import { element, iconButton, setIcon, clear, stepMark } from '../dom.js';
-import { explorerRoot, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy, gitStatusOf, projectsWithin, projectState, projectStateHolding,
+import { element, button, iconButton, setIcon, clear, stepMark } from '../dom.js';
+import { explorerRoot, windowRunOf, milaFilesInRoot, projectChats, pathInRoot, activeChatId, isBusy, gitStatusOf, projectsWithin, projectState, projectStateHolding,
     conversationShowsExchange } from '../state.js';
 import { stateDot } from './place-parts.js';
 import { openViewMenu } from './view-menu.js';
@@ -450,6 +450,14 @@ export function createExplorerView( root, storage, actions )
             return;
         }
 
+        if ( action === 'explorer-program-end' )
+        {
+            event.stopPropagation();
+            actions.send( { type: 'program.end', run: Number( target.dataset.run ) } );
+
+            return;
+        }
+
         if ( action === 'explorer-more-entries' )
         {
             ask( shownRoot, row.dataset.path, Number( row.dataset.start ) );
@@ -603,7 +611,8 @@ export function createExplorerView( root, storage, actions )
 
         const row = event.target.closest( '.explorer-program' );
 
-        if ( row === null || shownRoot === null )
+        // A double click on End ends the program and never starts it again.
+        if ( row === null || shownRoot === null || event.target.closest( '.explorer-program-end' ) !== null )
             return;
 
         event.preventDefault();
@@ -634,7 +643,8 @@ export function createExplorerView( root, storage, actions )
 
         const row = event.target.closest( '.explorer-row' );
 
-        if ( row === null || shownRoot === null )
+        // Enter on End is its own click.
+        if ( row === null || shownRoot === null || event.target.closest( '.explorer-program-end' ) !== null )
             return;
 
         const kind = row.dataset.kind;
@@ -958,6 +968,17 @@ export function createExplorerView( root, storage, actions )
             setIcon( icon, 'document' );
             line.append( element( 'span', 'explorer-arrow' ), element( 'span', 'explorer-status' ), icon,
                 element( 'span', 'explorer-name', program.name ) );
+
+            // A program with a window running beside Mila ends here, on its own row (Apps/AssistantWindowPrograms.md 5).
+            const going = windowRunOf( state, shown.key, program.path );
+
+            if ( going !== undefined )
+            {
+                const end = button( 'setup-button explorer-program-end', 'End ' + program.name, 'explorer-program-end' );
+
+                end.dataset.run = String( going.run );
+                line.append( end );
+            }
 
             if ( selected === line.dataset.path )
                 line.classList.add( 'selected' );

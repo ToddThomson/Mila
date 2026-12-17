@@ -454,6 +454,7 @@ namespace Mila::Assistant
             container_.reset();
             container_problem_.clear();
             handlers_.erase( std::string( CommandTool::kName ) );
+            handlers_.erase( std::string( ProgramTool::kName ) );
 
             refreshTools();
 
@@ -505,6 +506,19 @@ namespace Mila::Assistant
             {
                 return CommandTool::run( arguments, grant, stop );
             } );
+
+        // Offered only where the container runs a program with a window beside Mila: Windows, for now
+        // (AssistantWindowPrograms.md 8).
+        if ( container_->runsWindowPrograms() )
+        {
+            registerTool( std::string( ProgramTool::kName ), ProgramTool::needs(),
+                [this]( const std::string& arguments, const Mila::Agents::ToolGrant& grant, std::stop_token stop )
+                {
+                    return ProgramTool::run( arguments, grant, window_runs_, stop );
+                } );
+        } else {
+            handlers_.erase( std::string( ProgramTool::kName ) );
+        }
     }
 
     void SessionProcess::useDetail( const std::string& detail )

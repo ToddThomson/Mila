@@ -335,6 +335,73 @@ namespace Mila::Agents
         }
 
         /**
+         * @brief Runs a program with a window of its own beside the application's, held to this grant, and waits until
+         *        it ends, the person closes it or stop is requested (Apps/AssistantWindowPrograms.md 5).
+         *
+         * The program is named by its path inside the granted folders and starts in the folder that holds it. The
+         * container gives it its folders to read only, a scratch home and no network, whatever this grant holds.
+         *
+         * @throws std::invalid_argument for a path in a form the grant refuses.
+         * @throws std::runtime_error when the grant holds no container or no folder, the program lies outside every
+         *         granted folder, or the container cannot run it beside the application.
+         */
+        [[nodiscard]] ProgramResult runWindowProgram( std::string_view program, std::stop_token stop ) const
+        {
+            if ( !container_ )
+            {
+                throw GrantRefusal( "this tool was granted no way to run programs" );
+            }
+
+            if ( folders_.empty() )
+            {
+                throw GrantRefusal( "this tool was granted no folder to run a program in" );
+            }
+
+            std::filesystem::path final_path;
+
+            // Closed before the run, so the program's own file is not held open while it runs.
+            {
+                const ToolGrantDetail::HeldHandle held = openChecked( program, false );
+                final_path = GrantFileSystem::finalPath( held.get() );
+            }
+
+            const std::u8string path_text = final_path.u8string();
+            const std::u8string name_text = final_path.filename().u8string();
+            const std::string name( name_text.begin(), name_text.end() );
+
+            ContainedRun run;
+            run.command_line = "\"" + std::string( path_text.begin(), path_text.end() ) + "\"";
+            run.start_folder = final_path.parent_path();
+            run.program_folders = program_final_paths_;
+            run.environment = program_environment_;
+            run.home = program_home_final_path_;
+            run.network = false;
+
+            // Bounds only the check of its folders; the program itself runs until it ends.
+            run.time = std::chrono::minutes( 2 );
+
+            for ( std::size_t index = 0; index < folders_.size(); ++index )
+            {
+                run.folders.push_back( GrantFolder{ final_paths_[ index ], FolderAccess::Read } );
+            }
+
+            std::expected<ProgramResult, std::string> result = container_->runBeside( run, name, stop );
+
+            if ( !result )
+            {
+                throw std::runtime_error( result.error() );
+            }
+
+            return std::move( *result );
+        }
+
+        /// Whether the grant's container runs a program with a window beside the application.
+        [[nodiscard]] bool runsWindowPrograms() const noexcept
+        {
+            return container_ != nullptr && container_->runsWindowPrograms();
+        }
+
+        /**
          * @brief Opens an existing file to read.
          *
          * @throws std::invalid_argument for a path in a form the grant refuses.

@@ -373,6 +373,34 @@ temporary folder is closed too, so a run's request can wait there for its host. 
 window a person types into (the host's run there was checked to start, write in its project and clean up, not typed
 into); whether macOS asks the person if Terminal may reach a project in Documents.
 
+### 7.9 A program with a window beside Mila, Windows: to measure, not run yet
+
+For R2 beside Mila (`Apps/AssistantWindowPrograms.md`), on the branch `assistant/window-programs` (`0.21.0-dev+200`),
+whose Windows half nobody has compiled. Each row is run on DEV-BUILDER and its answer written here before R2 is called
+built. The automated part is `ToolGrant.Programs.cpp`'s window tests with `MILA_MXC_LIBRARY` set, the calculator in
+`Lib/Tests/Agents/Programs/Calculator`.
+
+| What | How | Expected | Seen |
+|---|---|---|---|
+| The calculator built in the container | `run_command` with CMake, Ninja and `cl`, as 7.1 | builds | -- |
+| The calculator run beside Mila from a chat | `run_program`, the card read and answered | opens beside Mila, outlined; output in the call's result after closing | -- |
+| The same from *Programs* | the sheet read by Todd, *Run beside Mila* | the sheet's words as written; the run as above | -- |
+| *End* on the row; the reply stopped | each once | the program ends; the border gone; Mila shown to capture again | -- |
+| Mila closed, and Mila killed, while it runs | close the window; end `mila-session` in Task Manager | the host ends the run within a second | -- |
+| Topmost | a program that sets `HWND_TOPMOST` every 100 ms | cleared each time; never stays over Mila | -- |
+| The border | the window moved, resized, minimised, maximised, on the second monitor | follows; never takes a click; gone when it closes | -- |
+| Mila hidden from the program's screen read | `BitBlt` of the screen, as 7.5 | Mila's window black or blank; others seen | -- |
+| Mila in the person's own screenshot meanwhile | Win+Shift+S | blank while it runs, shown after | -- |
+| The shell | `ShellExecute` of a web address and of `notepad.exe` | refused | -- |
+| Toolkits | WinForms, WPF, Qt and Electron windows | shown and usable, or the failure written here | -- |
+| The GPU | a Direct3D 11 window drawing a triangle | drawn | -- |
+| The mouse | clicks, the wheel, a drag inside its window | reach it | -- |
+| Drag and drop | a file dragged from Explorer onto it | refused | -- |
+| UI Automation | the program reads another window's tree | refused | -- |
+| Ctrl+Alt+Del and the lock screen while it runs | each once | the person's desktop back as it was | -- |
+| The foreground | the program calls `SetForegroundWindow` every second | the count in the result matches what was seen | -- |
+| The project and the scratch folder | the program writes in each | the project refused; the scratch accepted, then gone | -- |
+
 ## 8. Others using MXC
 
 Read 2026-10-27, from each project's source:

@@ -545,9 +545,11 @@ decision 16), so there *Run* says this computer cannot run Mila's programs yet, 
     if Terminal may reach a project in Documents, since Terminal starts the run; the check ran in a folder macOS does
     not ask about.
   - *Not chosen:* the run inside `mila-session`, which has no console the person can type into.
-- **R2, a program with a window.** *Windows:* the run on Mila's desktop, the display switched to it while the program
-  runs, with a bar of Mila's own on that desktop to switch back and to end the program, and a watchdog that switches
-  back if Mila's side ends (7.5). *The Mac:* to be measured first -- Seatbelt's `guiAccess`, what it opens, and whether
+- **R2, a program with a window.** *Windows:* the run beside Mila on the person's own desktop, outlined in Mila's
+  blue, with *End* on its row and Mila's window hidden from capture while it runs (Todd, 2026-12-16: "For now 1 is
+  fine"), as `AssistantWindowPrograms.md` has it; written on a branch, not built or run yet. The first plan here, the
+  run on Mila's desktop with the display switched to it, was set aside then: the person loses their other windows and
+  the taskbar while the program runs. *The Mac:* to be measured first -- Seatbelt's `guiAccess`, what it opens, and whether
   macOS's own Screen Recording and Input Monitoring permissions already hold a windowed program from the screen and
   keyboard. Before building: windows from Qt, WinForms, WPF and Electron, one drawing with the GPU, the mouse, two
   monitors, Ctrl+Alt+Del and the lock screen.

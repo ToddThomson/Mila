@@ -4,10 +4,12 @@
  *        person reads and types into, and keeps the window open once it ends (Apps/AssistantProjects.md 4.6.1).
  *
  *     mila-program-host --console <request file> <library> <title>
+ *     mila-program-host --beside <request file> <library> <title>
  *
- * The request is MXC's, written by MxcProgramContainer, and is deleted once read. The run is started from a thread on a
- * desktop of the host's own, as a command's run is (ContainedPrograms.md 4.4): it shares this console, and sees nothing
- * else of the person's screen (Notebooks/MxcConformance.md 7.4).
+ * The request is MXC's, written by MxcProgramContainer, and is deleted once read. With --console the run is started
+ * from a thread on a desktop of the host's own, as a command's run is (ContainedPrograms.md 4.4): it shares this
+ * console, and sees nothing else of the person's screen (Notebooks/MxcConformance.md 7.4). With --beside the run is a
+ * program with a window, opened beside Mila on the person's own desktop (Beside.Windows.cpp).
  */
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -18,6 +20,8 @@
 #endif
 #include <windows.h>
 #include <sddl.h>
+
+#include "Beside.Windows.h"
 
 #include <cstdint>
 #include <cstdio>
@@ -163,6 +167,11 @@ namespace
 
 int wmain( int count, wchar_t** arguments )
 {
+    if ( count == 5 && std::wstring( arguments[ 1 ] ) == L"--beside" )
+    {
+        return Mila::ProgramHost::runBeside( arguments[ 2 ], arguments[ 3 ], arguments[ 4 ] );
+    }
+
     if ( count != 5 || std::wstring( arguments[ 1 ] ) != L"--console" )
     {
         std::fwprintf( stderr, L"mila-program-host is started by Mila to run a program.\n" );

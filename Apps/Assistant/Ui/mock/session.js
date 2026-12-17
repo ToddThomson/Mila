@@ -34,6 +34,9 @@ export function createMockSession( options )
     const models = scenario.onboarding === undefined ? fixtureModels : [ ...fixtureModels, onboardingModel ];
     const findModel = ( name ) => findFixture( name ) ?? ( scenario.onboarding !== undefined && name.toLowerCase() === onboardingModel.name ? onboardingModel : null );
     let interviewBegun = false;
+    // The mock's programs with a window running beside Mila, by run (Apps/AssistantWindowPrograms.md 5).
+    const windowRuns = new Map();
+    let nextWindowRun = 1;
     let onboardingAsked = false;
     let interviewFinished = false;
     // A person returning part way through the interview agreed to the download and went through the panes on an
@@ -2243,15 +2246,18 @@ export function createMockSession( options )
             case 'project.reveal':
                 return undefined;
 
-            // A mock's program is never granted before, and runs nowhere once it is.
+            // A mock's program is never granted before, and runs nowhere once it is. The mock's programs are
+            // calculators with a window, so each runs beside Mila until it is ended.
             case 'project.run_program':
                 return emit( { type: 'program.grant_asked', project: request.project, path: request.path,
                     name: String( request.path ).split( '/' ).pop(), identity: 'mock-build-1', built: '2026-12-07T20:00:00Z',
-                    libraries: [], writes_project: true } );
+                    libraries: [], writes_project: false, window: true } );
 
             case 'project.grant_program':
-                return emit( { type: 'program.started', project: request.project, path: request.path,
-                    name: String( request.path ).split( '/' ).pop() } );
+                return openWindowRun( request );
+
+            case 'program.end':
+                return endWindowRun( request.run );
 
             case 'conversation.delete':
                 return deleteConversation( request );
@@ -2432,12 +2438,32 @@ export function createMockSession( options )
                 if ( typeof value === 'object' && name !== 'CMakeFiles' && name !== '.git' )
                     walk( value, at );
                 else if ( typeof value === 'string' && name.toLowerCase().endsWith( '.exe' ) )
-                    programs.push( { path: at, name, built: new Date( options.now() ).toISOString() } );
+                    programs.push( { path: at, name, built: new Date( options.now() ).toISOString(), window: true } );
             }
         };
 
         walk( treeOf( root ), '' );
         emit( { type: 'project.programs_listed', ...root.names, programs } );
+    }
+
+    function openWindowRun( request )
+    {
+        const run = nextWindowRun++;
+        const named = { project: request.project, path: request.path, name: String( request.path ).split( '/' ).pop() };
+
+        windowRuns.set( run, named );
+        emit( { type: 'program.window_opened', run, ...named } );
+    }
+
+    function endWindowRun( run )
+    {
+        const named = windowRuns.get( run );
+
+        if ( named === undefined )
+            return;
+
+        windowRuns.delete( run );
+        emit( { type: 'program.window_closed', run, ...named, exit_code: null, ended: true, problem: null } );
     }
 
     function listTree( request )

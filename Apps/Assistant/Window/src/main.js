@@ -18,6 +18,7 @@ import { licenceLocations, findLicences, describeLicences, readLicence } from '.
 import { windowDataFolder } from './window-folder.js';
 import { testWorkspaceRoot, testWorkspaceFolders, sessionArguments } from './test-workspace.js';
 import { watchPage } from './page-reload.js';
+import { createCaptureGuard } from './capture-guard.js';
 
 const here = path.dirname( fileURLToPath( import.meta.url ) );
 const windowRoot = path.resolve( here, '..' );
@@ -54,6 +55,13 @@ const appUserModelId = 'me.toddt.mila';
 const launchMenuMost = 5;
 
 let mainWindow = null;
+
+// Mila's window kept from screen capture while a program with a window runs beside it (Apps/AssistantWindowPrograms.md 6).
+const captureGuard = createCaptureGuard( ( hidden ) =>
+{
+    if ( mainWindow !== null && !mainWindow.isDestroyed() )
+        mainWindow.setContentProtection( hidden );
+} );
 let sessionProcess = null;
 let pageReady = false;
 let held = [];
@@ -308,6 +316,9 @@ function deliver( message )
  */
 function onSessionMessage( message )
 {
+    // Followed as the session says it, not as the page reads it, so a page still loading leaves nothing shown.
+    captureGuard.observe( message );
+
     // A file or folder of a root shown in the system's file manager (AssistantProjects.md 4.1), named by the session,
     // which holds it inside the root; the page never names a path the window opens. It is shown, never opened.
     if ( message !== null && typeof message === 'object' && message.type === 'path.reveal' )
@@ -333,6 +344,9 @@ function onSessionExit()
     const message = { v: 1, type: 'error', text: 'Mila stopped working unexpectedly. Close the window and open it again.', during: null };
 
     sessionProcess = null;
+
+    // The session ended its programs as it went, or the host's pipe ended them as it broke.
+    captureGuard.ended();
     onSessionMessage( message );
 }
 
@@ -660,6 +674,7 @@ function createWindow()
     }
 
     mainWindow = new BrowserWindow( options );
+    mainWindow.setContentProtection( captureGuard.hidden() );
     hideDevelopmentMenuBar();
 
     const contents = mainWindow.webContents;

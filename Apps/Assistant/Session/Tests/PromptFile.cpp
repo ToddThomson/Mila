@@ -98,8 +98,9 @@ namespace Mila::Tests::Apps::Assistant
         // search_records when Mila came to read a project's records (AssistantProjectApps.md 5), read_app and write_app
         // when Mila came to write a project's app (4.6), and where_and_when when Mila came to know the date, time and
         // place (AssistantWorkspaceNodes.md 5.3). move_chat, move_to_project and chat_on_hold went when the person came to
-        // have one conversation (AssistantMasterSession.md 4.1).
-        EXPECT_EQ( prompt.tools.size(), 29u );
+        // have one conversation (AssistantMasterSession.md 4.1). run_program came when Mila came to run a program with a
+        // window beside it (AssistantWindowPrograms.md 5).
+        EXPECT_EQ( prompt.tools.size(), 30u );
 
         for ( const PromptTool& tool : prompt.tools )
         {
@@ -128,7 +129,7 @@ namespace Mila::Tests::Apps::Assistant
         const std::string on_windows = prompt.systemPromptFor( windows );
 
         for ( const std::string_view absent : { "web_search", "request_folder", "list_folder", "edit_file", "run_command",
-            "open_place", "find_records", "make_project" } )
+            "run_program", "open_place", "find_records", "make_project" } )
         {
             EXPECT_EQ( on_mac.find( absent ), std::string::npos ) << absent;
         }

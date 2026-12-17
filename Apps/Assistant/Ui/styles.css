@@ -674,6 +674,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-count { flex: none; padding: 0 6px; color: var(--faint-text); font-size: 12px; font-weight: 400; }
 
+/* A program running beside Mila ends from its own row (Apps/AssistantWindowPrograms.md 5): small, always shown. */
+.explorer-program-end { flex: none; min-width: 0; margin-left: auto; padding: 1px 8px; font-size: 12px; }
+
 .explorer-row-more { flex: none; width: 22px; height: 22px; opacity: 0; }
 
 .explorer-row-more svg { width: 14px; height: 14px; }
