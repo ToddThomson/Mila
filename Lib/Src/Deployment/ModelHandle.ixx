@@ -14,6 +14,7 @@ import Compute.MemoryHold;
 import Dnn.TensorTypes;
 import Dnn.WeightQuantization;
 import Dnn.ILanguageModel;
+import Dnn.Components.ExpertRoutingRecorder;
 import Dnn.PromptPrefixReuse;
 import Dnn.Models.Conversation.Protocol;
 import Data.BpeTokenizer;
@@ -156,6 +157,14 @@ namespace Mila::Deployment
         [[nodiscard]] const std::string& name() const noexcept;
 
         /**
+         * @brief The expert routing trace this model writes, or null when none is being recorded.
+         *
+         * Set when MILA_EXPERT_ROUTING_DIRECTORY names a folder and the model has routers (MixtureOfExperts.md 8.1).
+         * An application tags what follows with setTag, e.g. per conversation and agent role.
+         */
+        [[nodiscard]] ExpertRoutingRecorder* expertRouting() noexcept;
+
+        /**
          * @brief Keep the model's memory on its device as firmly as `hold` says, from now on.
          *
          * The application decides when: firmly while the model is in use, nothing while it is not
@@ -186,5 +195,6 @@ namespace Mila::Deployment
         std::unique_ptr<Conversation::Protocol> protocol_;
         DeploymentPlan plan_;
         PromptPrefixReuse prefix_reuse_;
+        std::shared_ptr<ExpertRoutingRecorder> expert_routing_;
     };
 }

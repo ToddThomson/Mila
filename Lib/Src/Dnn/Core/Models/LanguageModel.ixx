@@ -31,12 +31,15 @@ import Compute.DeviceType;
 import Compute.DeviceId;
 import Dnn.Component;
 import Compute.Observation;
+import Dnn.Components.ExpertRoutingRecorder;
+import Dnn.Components.ExpertRoutingObserver;
 import Compute.CpuMemoryResource;
 import Compute.DeviceTypeTraits;
 import Compute.DispatchTime;
 import Dnn.LanguageModelConfig;
 import Serialization.SafeTensors;
 import Serialization.WeightsReader;
+import Logging.Logger;
 
 namespace Mila::Dnn
 {
@@ -156,6 +159,24 @@ namespace Mila::Dnn
         std::vector<std::string> componentPaths() const override
         {
             return this->getNetwork().componentPaths();
+        }
+
+        /// Record every router's expert choice; see ILanguageModel::recordExpertRouting.
+        std::size_t recordExpertRouting( std::shared_ptr<ExpertRoutingRecorder> recorder ) override
+        {
+            const std::filesystem::path file = recorder ? recorder->file() : std::filesystem::path{};
+            auto& network = this->getNetwork();
+            const std::size_t routers = ExpertRoutingObserver<TDeviceType, TPrecision>::attach( network, std::move( recorder ) );
+
+            if ( routers > 0 )
+            {
+                const std::string message = std::format( "recording the expert choices of {} routers to '{}'; decode "
+                    "replay is off and every routing waits for its copy to the host while recording", routers, file.string() );
+
+                Logging::Logger::info( message );
+            }
+
+            return routers;
         }
 
         /**

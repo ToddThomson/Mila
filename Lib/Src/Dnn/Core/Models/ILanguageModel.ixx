@@ -17,6 +17,7 @@ import Dnn.TensorDataType;
 import Compute.DeviceId;
 import Compute.DispatchTime;
 import Compute.Observation;
+import Dnn.Components.ExpertRoutingRecorder;
 
 namespace Mila::Dnn
 {
@@ -53,6 +54,14 @@ namespace Mila::Dnn
 
         /// Every observable component path.
         [[nodiscard]] virtual std::vector<std::string> componentPaths() const = 0;
+
+        /**
+         * @brief Record every router's expert choice to recorder from now on; returns how many routers it found.
+         *
+         * Zero for a model with no Router, which is then left unobserved. Takes the model's one activation sink, so
+         * it replaces any observe() and stopObserving() ends it (MixtureOfExperts.md 8.1).
+         */
+        virtual std::size_t recordExpertRouting( std::shared_ptr<ExpertRoutingRecorder> recorder ) = 0;
 
         /// Write the live weights as a safetensors weights file that loads by the same path.
         virtual void save( const std::filesystem::path& path ) const = 0;

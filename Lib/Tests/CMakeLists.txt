@@ -64,6 +64,8 @@ add_executable( MilaTests
     "Dnn/Components/Linear/LinearConfig.cpp"
     "Dnn/Components/MixtureOfExperts/MixtureOfExpertsConfig.cpp"
     "Dnn/Components/MixtureOfExperts/RouterConfig.cpp"
+    # The routing trace's records, read back byte by byte (MixtureOfExperts.md 8.1).
+    "Dnn/Components/MixtureOfExperts/ExpertRoutingRecorder.cpp"
     "Dnn/Components/Normalization/LayerNorm/LayerNormConfig.cpp"
     "Dnn/Components/Normalization/RmsNorm/RmsNormConfig.cpp"
     "Dnn/Components/Normalization/SoftmaxConfig.cpp"

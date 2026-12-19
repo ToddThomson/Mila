@@ -13,14 +13,18 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -30,6 +34,7 @@
 import Mila;
 
 #include "Measurement/LogLikelihoodHarness.h"
+#include "Dnn/Components/MixtureOfExperts/ExpertRoutingTrace.h"
 
 namespace Mila::Tests::Dnn::Components::Transformers::Gemma
 {
@@ -754,6 +759,85 @@ namespace Mila::Tests::Dnn::Components::Transformers::Gemma
         dense.withMixtureOfExperts( 0, 0, 0 );
 
         EXPECT_THROW( constructRouted( dense ), std::invalid_argument );
+    }
+
+    // Every router's choice reaches the trace once per prefill and once per decode step, labelled by its block:
+    // the expert routing trace of MixtureOfExperts.md 8.1, on the capture's two layers of top 2 of 8.
+    TEST_F( GemmaMixtureOfExpertsCudaTests, Fp32_ExpertRoutingTrace_RecordsEveryLayerOnEveryPass )
+    {
+        if ( !captureExists() )
+        {
+            GTEST_SKIP() << "tiny MoE capture not present at: " << captureDirectory().string();
+        }
+
+        constexpr int kGenerated = 3;
+        constexpr std::size_t kDecodeSteps = kGenerated - 1;
+
+        const LogLikelihoodReference reference = readLogLikelihoodReference();
+        const std::vector<std::int32_t> prompt( reference.tokens.begin(), reference.tokens.begin() + 12 );
+
+        std::random_device entropy;
+        const unsigned int suffix = entropy();
+        const std::string trace_name = "gemma_moe_tiny_routing_" + std::to_string( suffix ) + ".mert";
+        const fs::path trace_path = fs::temp_directory_path() / trace_name;
+
+        {
+            auto network = loadedRoutedFp32( capturedConfigWithWindow( 3 ) );
+            auto recorder = std::make_shared<ExpertRoutingRecorder>( trace_path, "tiny", "test" );
+
+            const std::size_t routers = ExpertRoutingObserver<DeviceType::Cuda, TensorDataType::FP32>::attach( *network, recorder );
+
+            ASSERT_EQ( routers, static_cast<std::size_t>( kLayers ) );
+
+            const Measurement::GreedyContinuation greedy =
+                Measurement::greedyContinuationOf( *network, prompt, kGenerated, {}, kContext );
+
+            ASSERT_EQ( greedy.tokens.size(), static_cast<std::size_t>( kGenerated ) );
+
+            network->stopObserving();
+            recorder->flush();
+        }
+
+        const auto trace = ExpertRoutingTrace::read( trace_path );
+
+        std::error_code ignored;
+        fs::remove( trace_path, ignored );
+
+        ASSERT_EQ( trace.layer_paths.size(), static_cast<std::size_t>( kLayers ) );
+
+        std::vector<std::size_t> prefill_rows( static_cast<std::size_t>( kLayers ), 0 );
+        std::vector<std::size_t> decode_steps( static_cast<std::size_t>( kLayers ), 0 );
+
+        for ( const auto& routing : trace.routings )
+        {
+            EXPECT_NE( routing.pass, 0 ) << "a routing no block labelled, layer " << routing.layer;
+            EXPECT_EQ( routing.expert_count, kExperts );
+            EXPECT_EQ( routing.top_k, kTopK );
+            EXPECT_EQ( routing.weights.size(), routing.experts.size() );
+
+            for ( const std::uint16_t expert : routing.experts )
+            {
+                EXPECT_LT( expert, kExperts );
+            }
+
+            ASSERT_LT( routing.layer, static_cast<std::uint16_t>( kLayers ) );
+
+            if ( routing.pass == 1 )
+            {
+                prefill_rows[ routing.layer ] += routing.rows;
+            }
+            else if ( routing.pass == 2 )
+            {
+                EXPECT_EQ( routing.rows, 1u );
+                ++decode_steps[ routing.layer ];
+            }
+        }
+
+        for ( std::size_t layer = 0; layer < prefill_rows.size(); ++layer )
+        {
+            EXPECT_EQ( prefill_rows[ layer ], prompt.size() ) << "layer " << layer;
+            EXPECT_EQ( decode_steps[ layer ], kDecodeSteps ) << "layer " << layer;
+        }
     }
 
     TEST_F( GemmaMixtureOfExpertsCudaTests, RoutedConfig_RefusedByDenseTransformer )

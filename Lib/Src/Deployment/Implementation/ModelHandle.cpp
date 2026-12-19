@@ -48,6 +48,8 @@ import Dnn.WeightQuantization;
 import Deployment.OpenRefusal;
 import Deployment.OpenRefusedError;
 import Serialization.WeightsReader;
+import Dnn.Components.ExpertRoutingRecorder;
+import Distribution.Environment;
 
 namespace Mila::Deployment
 {
@@ -58,6 +60,71 @@ namespace Mila::Deployment
 
     namespace
     {
+        /// The variable that turns expert routing recording on: the folder each opened model writes its trace to.
+        constexpr const char* kExpertRoutingDirectory = "MILA_EXPERT_ROUTING_DIRECTORY";
+
+        /// The role every recorded routing is tagged with until the application tags it otherwise.
+        constexpr const char* kExpertRoutingRole = "MILA_EXPERT_ROUTING_ROLE";
+
+        /// The name with every character a file name may not carry on Windows, macOS or Linux replaced by '_'.
+        std::string fileNameSafe( std::string_view name )
+        {
+            std::string safe;
+            safe.reserve( name.size() );
+
+            for ( const char letter : name )
+            {
+                const auto byte = static_cast<unsigned char>( letter );
+                const bool kept = std::isalnum( byte ) != 0 || letter == '-' || letter == '_' || letter == '.';
+
+                safe.push_back( kept ? letter : '_' );
+            }
+
+            return safe;
+        }
+
+        /**
+         * @brief Start recording the model's expert routing when MILA_EXPERT_ROUTING_DIRECTORY names a folder.
+         *
+         * One trace file per opened model, <model>-<UTC time>-<4 hex digits>.mert, its stem the session tag. Nothing
+         * is created for a model with no router, and nothing at all when the variable is unset (MixtureOfExperts.md 8.1).
+         */
+        std::shared_ptr<ExpertRoutingRecorder> recordExpertRoutingWhenAsked( ILanguageModel& model, std::string_view name )
+        {
+            const std::optional<std::string> directory_setting = readEnvironmentVariable( kExpertRoutingDirectory );
+
+            if ( !directory_setting )
+            {
+                return nullptr;
+            }
+
+            const std::optional<std::string> role_setting = readEnvironmentVariable( kExpertRoutingRole );
+            const std::string role = role_setting.value_or( "session" );
+
+            const auto now = std::chrono::floor<std::chrono::seconds>( std::chrono::system_clock::now() );
+
+            std::random_device entropy;
+            std::uniform_int_distribution<unsigned int> suffix_distribution( 0, 0xFFFF );
+            const unsigned int suffix = suffix_distribution( entropy );
+
+            const std::string safe_name = fileNameSafe( name );
+            const std::string stem = std::format( "{}-{:%Y%m%dT%H%M%S}-{:04x}", safe_name, now, suffix );
+            const std::filesystem::path directory( *directory_setting );
+            const std::filesystem::path file = directory / ( stem + ".mert" );
+
+            auto recorder = std::make_shared<ExpertRoutingRecorder>( file, stem, role );
+            const std::size_t routers = model.recordExpertRouting( recorder );
+
+            if ( routers == 0 )
+            {
+                return nullptr;
+            }
+
+            std::filesystem::create_directories( directory );
+
+            return recorder;
+        }
+
         /// What only the typed model can answer, read where its type is known.
         struct LoadedModel
         {
@@ -488,6 +555,12 @@ namespace Mila::Deployment
           plan_( std::move( plan ) ),
           prefix_reuse_( prefix_reuse )
     {
+        expert_routing_ = recordExpertRoutingWhenAsked( *model_, installed_.name() );
+    }
+
+    ExpertRoutingRecorder* ModelHandle::expertRouting() noexcept
+    {
+        return expert_routing_.get();
     }
 
     dim_t ModelHandle::trainedMaximum( const InstalledModel& installed )

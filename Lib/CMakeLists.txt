@@ -241,6 +241,8 @@ PUBLIC
         "Src/Dnn/Components/MixtureOfExperts/Router.ixx"
         "Src/Dnn/Components/MixtureOfExperts/MixtureOfExperts.Config.ixx"
         "Src/Dnn/Components/MixtureOfExperts/MixtureOfExperts.ixx"
+        "Src/Dnn/Components/MixtureOfExperts/ExpertRoutingRecorder.ixx"
+        "Src/Dnn/Components/MixtureOfExperts/ExpertRoutingObserver.ixx"
 
         # Components - DeltaNet
         "Src/Dnn/Components/DeltaNet/GatedDeltaRule.Config.ixx"
@@ -1331,6 +1333,7 @@ target_sources(Mila
         "Src/Agents/Implementation/Agent.cpp"
         "Src/Agents/Implementation/SharedModel.cpp"
         "Src/Agents/ProvidedTools/Implementation/WebPageReader.cpp"
+        "Src/Dnn/Components/MixtureOfExperts/Implementation/ExpertRoutingRecorder.cpp"
 )
 
 # ----------------------------------------------------------------------------

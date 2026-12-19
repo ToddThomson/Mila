@@ -94,6 +94,12 @@ namespace Mila::Dnn
 
         ~Router() override = default;
 
+        /// The router's configuration: how many experts it chooses from and how many it picks.
+        [[nodiscard]] const RouterConfig& getConfig() const noexcept
+        {
+            return config_;
+        }
+
         /**
          * @brief Select experts for every token of @p input.
          *
@@ -231,7 +237,9 @@ namespace Mila::Dnn
 
         std::vector<ObservableStage> getObservableStages() const override
         {
-            return { { "weights", ComputePassMask{ ComputePass::Forward } } };
+            return {
+                { "weights", ComputePassMask{ ComputePass::Forward } },
+                { "indices", ComputePassMask{ ComputePass::Forward } } };
         }
 
         MemoryStats getMemoryStats() const override
@@ -472,6 +480,7 @@ namespace Mila::Dnn
             operation_->forward( logits, *weights_view_, *indices_view_ );
 
             this->publish( ComputePass::Forward, "weights", *weights_view_ );
+            this->publish( ComputePass::Forward, "indices", *indices_view_ );
 
             return { *weights_view_, *indices_view_ };
         }

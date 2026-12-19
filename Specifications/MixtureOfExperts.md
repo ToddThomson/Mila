@@ -552,7 +552,7 @@ none is answered here:
 1. **Routing locality.** A resident cache of hot experts only pays if the hit
    rate is high. Nothing in this document knows Gemma 4's routing entropy, and
    it is measurable offline from the router weights plus a corpus — cheap, and
-   it gates the whole idea.
+   it gates the whole idea. Section 8.1 records it from real sessions.
 2. **The prefetch window is closed by a serial dependency.** Layer N+1's router
    consumes layer N's output, so the next layer's expert set is not knowable
    while the current layer computes. There is no cross-layer prefetch without
@@ -576,6 +576,128 @@ publishing an MoE model, not a follow-up: a footprint report that counts an MoE
 layer as dense is wrong by a factor of 14 on the only number a user checks
 before loading. A residency design would need a second term on top, separating
 resident from active from streamed.
+
+### 8.1 Measuring routing locality from real sessions
+
+Question 1 above gates the whole axis, so the library records it. Every router
+can hand its choice to a trace file, and a report replays the trace through
+simulated caches of experts on the GPU. Real agent sessions are the input, not
+a corpus: what an agent's prompts and tool output route to is what a cache
+would see.
+
+**Status, 2026-12-19.** Built on branch `moe/expert-routing-trace`. The
+recorder's records and the report ran on Linux, where the recorder was compiled
+outside the module build with g++ 13 and the report's own tests passed. The
+observer, the model hook and the CUDA test have not been compiled or run: the
+build needs MSVC or Clang 22, and a GPU. **Untested on Windows, CUDA and
+Metal** until DEV-BUILDER builds it and runs
+`GemmaMixtureOfExpertsCudaTests.Fp32_ExpertRoutingTrace_RecordsEveryLayerOnEveryPass`.
+
+#### Recording
+
+Set `MILA_EXPERT_ROUTING_DIRECTORY` to a folder before starting Mila Assistant,
+Chat or the inference server. Every `ModelHandle` opened over a model with a
+`Router` then writes one trace there,
+`<model>-<UTC yyyymmddThhmmss>-<4 hex digits>.mert`, and logs its path. The file
+stem is the session tag. `MILA_EXPERT_ROUTING_ROLE` sets the role tag
+(default `session`), so a master run and a worker run started with different
+roles can be told apart in one report. A program that holds the handle can tag
+what follows itself, per conversation or agent, with
+`ModelHandle::expertRouting()->setTag( session, role )`; Mila Assistant does
+not call it yet. A program on `LanguageModel` directly calls
+`recordExpertRouting( recorder )`. Unset, nothing is installed and nothing is
+written.
+
+What it records, per router call: the layer, the pass, the top_k expert ids of
+every row, and the router's combine weights at BF16 (after renormalization and
+the per-expert scale).
+
+#### How it works, and what it costs
+
+- `Router` publishes `indices` beside `weights`, both on `ComputePass::Forward`
+  whether it runs in a prefill or a decode (Observability.md 6.3).
+- `ExpertRoutingObserver` is the network's one activation sink. It observes
+  every `Router` by its own path, and every other component on Prefill and
+  Decode. A router's choice waits in `ExpertRoutingRecorder` until a component
+  above it publishes on Prefill or Decode, which labels it with that pass. The
+  Gemma block publishes right after its feed-forward, so every Gemma routing is
+  labelled. A family whose blocks publish nothing gets unlabelled records, and
+  the report treats a one-row record as decode.
+- **Zero cost when off**: no sink is installed, so `publish` stays the existing
+  mask test.
+- **On, it is a measurement, not a mode to run in.** An installed observer turns
+  decode replay off (DecodeGraph.md 5.4), so a recorded decode runs the called
+  path. Each router call queues two small copies to the host and waits for them
+  once: one synchronize per layer per step. Do not time anything while
+  recording. The routing itself is the called path's, as without recording.
+- The sink is per execution context, so recording replaces any other observer,
+  and `stopObserving()` ends it.
+- A Gemma 4 drafter's routers, where present in the same network, appear as
+  layers of their own. A multi-token decode step is one record of several rows;
+  the report counts it as one step that loads the union of its rows' experts.
+
+#### The file
+
+Little-endian. A header, then records, each a kind byte ahead of its fields.
+
+| Part | Fields |
+|---|---|
+| Header | `MILAXRT\0`, u16 version (1), u16 reserved |
+| Tag (1) | u16 length + session bytes, u16 length + role bytes. Applies to the routings that follow. |
+| Layer (3) | u16 layer id, u16 length + router path. Ids count up from 0 in the order the recorder first hears of each router: network order when a model attaches it. |
+| Routing (2) | u8 pass (0 unlabelled, 1 prefill, 2 decode), u16 layer, u16 expert count (0 unknown), u8 top_k, u32 rows, u8 flags (bit 0: weights present), u16 ids [rows x top_k], then BF16 weights [rows x top_k] when present |
+
+A decode step of Gemma 4 26B-A4B is 30 routing records of 1 row, 44 bytes each
+with weights: 1,320 bytes a step (arithmetic, not a measured size).
+
+#### What to collect
+
+On DEV-BUILDER, on Gemma 4 26B-A4B with the weights used day to day:
+
+1. A master conversation of twenty turns or more, with role `master`.
+2. A worker on a coding or tool-calling task, with role `worker`.
+3. One long-document prompt, for prefill against decode.
+
+A few thousand decode steps a session is enough for the larger caches to warm
+and still leave most steps scored. Keep the files together, one folder per day.
+
+#### The report
+
+`Lib/Tools/ExpertRouting/expert_cache_report.py`, standard library only:
+
+```
+python Lib/Tools/ExpertRouting/expert_cache_report.py traces/*.mert
+python Lib/Tools/ExpertRouting/expert_cache_report.py traces/*.mert --by role --gb 4,6,8 --json report.json
+```
+
+It replays the traces in the order given through one cache, or one per role,
+session or file with `--by`. Sizes are experts per layer (`--sizes`, default
+8 to 96) and GB of expert weights (`--gb`, 10^9 bytes). An expert is 3,345,408
+bytes by default, Gemma 4 26B-A4B at Q4_0; `--expert-bytes` changes it. The
+policies:
+
+| Policy | What it keeps |
+|---|---|
+| `lru` | The most recently used experts, one pool over all layers |
+| `lru-layer` | LRU with the same budget in every layer |
+| `lfu` | The most used so far, every use counted |
+| `pinned-oracle` | A fixed set: the most used over the whole trace. An upper bound for any static set |
+| `pinned-layer-oracle` | The same, with an equal budget per layer |
+| `pinned-train` | A fixed set ranked on the first part of the trace (`--train-fraction`, 0.5), scored on the rest |
+| `pinned-lru` | Part pinned as `pinned-train` (`--pinned-share`, 0.5), LRU over the rest, scored on the rest |
+| `optimal` | Belady's offline optimum: the ceiling no policy can pass |
+
+For each it gives the decode hit rate, the MB a decode step moves, and the
+copy time and tokens per second on each host link: by default 24 GB/s for the
+5060 Ti and 6.5 GB/s for the 4070, measured in LayerSplit.md 2.1, over a
+7.75 ms resident step. The tokens per second are arithmetic: the step plus every
+missed expert at the link's full rate, one after the other, and in the JSON the
+bound with copies hidden behind the step. Prefill loads its experts through the
+cache by default (`--prefill touch`); `--prefill bypass` models a prefill that
+streams and leaves the cache as it was, which point 3 above makes the likely
+design. It also reports decode locality: how many of a token's experts repeat
+from the token before, and the share of uses the most used eighth, quarter and
+half of experts take.
 
 ---
 
