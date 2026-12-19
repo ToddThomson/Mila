@@ -120,6 +120,25 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( CommandTool::describe( result, 120 ).find( "Settings" ), std::string::npos );
     }
 
+    // Todd, 2026-12-19: four failed builds read as work done ("The work failed Claude. The user has no indication").
+    TEST( CommandToolResult, AnErrorOrARunOutOfTimeIsWorkFailedBesideASuccessAndAStopWhichAreNot )
+    {
+        Mila::Agents::ProgramResult result;
+        result.exit_code = 1;
+        EXPECT_TRUE( CommandTool::workFailed( result ) );
+
+        result.exit_code = 0;
+        EXPECT_FALSE( CommandTool::workFailed( result ) );
+
+        result.timed_out = true;
+        EXPECT_TRUE( CommandTool::workFailed( result ) );
+
+        result.timed_out = false;
+        result.exit_code = 1;
+        result.stopped = true;
+        EXPECT_FALSE( CommandTool::workFailed( result ) ) << "the person's stop is not a failure";
+    }
+
 #ifdef _WIN32
     TEST_F( CommandToolScript, AFailedProgramStopsTheCommandWithItsExitCode )
     {

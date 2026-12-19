@@ -479,7 +479,7 @@ namespace Mila::Agents
                 origin = returned.origin.value_or( tool.result_origin );
                 outcome.result = std::move( returned.text );
                 outcome.returned_bytes = outcome.result.size();
-                outcome.is_error = false;
+                outcome.is_error = returned.failed;
             }
             catch ( const GrantRefusal& refused )
             {

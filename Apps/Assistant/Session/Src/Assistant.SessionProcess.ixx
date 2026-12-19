@@ -14,6 +14,9 @@ import Assistant.Journal;
 import Assistant.PersonRecord;
 import Assistant.ProjectExplorer;
 import Assistant.ProgramRunner;
+import Assistant.ProgramResults;
+import Assistant.ProgramTool;
+import Assistant.WindowRuns;
 import Assistant.GitStatus;
 import Assistant.RecordMaker;
 import Assistant.DataTools;
@@ -200,6 +203,7 @@ namespace Mila::Assistant
         static constexpr std::string_view kInternalPrefix = "internal.";
         static constexpr std::string_view kOnboardingListed = "internal.onboarding_listed";
         static constexpr std::string_view kOnboardingInstalled = "internal.onboarding_installed";
+        static constexpr std::string_view kProgramClosed = "internal.program_closed";
 
         /// The setup's chat's title, which it keeps once the setup has ended it (AssistantOnboarding.md 4.4).
         static constexpr std::string_view kSetupChatTitle = "Greetings";
@@ -288,6 +292,13 @@ namespace Mila::Assistant
         // ---- A turn -----------------------------------------------------------------------
 
         void respond( const nlohmann::json& request );
+
+        /**
+         * @brief A program with a window that a chat's run_program opened has closed: Mila replies on its own with how
+         *        it ended (Todd, 2026-12-19), while that chat is the one in use and nothing else runs. Otherwise the
+         *        chat's next message carries it, since every turn places program_result for an ending not yet read.
+         */
+        void programClosed( const nlohmann::json& request );
 
         void onAgentEvent( const AgentEvent& event, RoundTimer& timer, const std::stop_token& stop );
 
@@ -1104,9 +1115,16 @@ namespace Mila::Assistant
                 send( "progress", { { "task", "restore" }, { "label", "Getting ready" }, { "done", done }, { "total", total } } );
             } };
 
-        // Set by the reading thread when it accepts a turn, cleared by this thread when the turn is done.
+        // Set by the reading thread when it accepts a turn, or this thread when Mila replies on its own, and cleared by
+        // this thread when the turn is done.
         std::atomic<bool> busy_{ false };
         std::atomic<bool> stop_asked_{ false };
+
+        // Whether the turn under way is a reply of Mila's own, which the person's message stops rather than waits for
+        // (Todd, 2026-12-19: "The conversation between the user and the master should be realtime"). Under
+        // reply_start_mutex_, with busy_'s change at the start of a turn.
+        std::mutex reply_start_mutex_;
+        bool own_reply_{ false };
 
         // Replaced at the start of each turn and requested by the reading thread.
         std::mutex stop_mutex_;
@@ -1280,11 +1298,20 @@ namespace Mila::Assistant
         // stops watching before anything it writes to goes.
         ProjectExplorer explorer_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
 
+        // The programs with a window running beside Mila, from a chat or the Programs list (AssistantWindowPrograms.md 5):
+        // said to the window, which hides Mila from screen capture while any runs, and ended with Mila. Before the
+        // program runner, which runs them through it, so it goes after.
+        // How the programs a chat's run_program opened ended, kept until the model reads it. Before the window runs,
+        // whose threads write it, so it goes after them.
+        ProgramResults program_results_;
+
+        WindowRuns window_runs_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
+
         // A project's programs, run in the container once granted, answered on the reading thread too (AssistantProjects.md
         // 4.6.1). Its container is its own, opened at its first run, so running a program does not hang on the commands
         // setting. The workspace is the folder commands_ lies in.
         ProgramRunner program_runner_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); },
-            commands_.parent_path(), [this] { return openProgramSetup(); } };
+            commands_.parent_path(), [this] { return openProgramSetup(); }, window_runs_ };
 
         // The person's own git status of a project's root, read by their Git in a container of its own on the reader's
         // thread, so neither the reading thread nor a reply waits on it (AssistantProjects.md 4.1).

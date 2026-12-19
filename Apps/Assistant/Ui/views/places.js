@@ -361,7 +361,7 @@ export function createPlacesView( scroller, root, actions )
         const actionsRow = element( 'div', 'notice-actions' );
         const item = row.item;
         const finishing = row.kind === 'reply' && item.finish === 'length';
-        const label = row.kind === 'setup' ? 'Continue' : row.kind === 'plan' ? 'Answer and continue' : replyActions[ item.finish ];
+        const label = row.kind === 'setup' ? 'Continue' : row.kind === 'plan' || row.kind === 'failed' ? 'Open the chat' : replyActions[ item.finish ];
         const act = button( 'button', label, finishing ? 'finish-reply' : 'open-conversation' );
         const project = projectOfChat( actions.getState(), item );
 
@@ -475,7 +475,8 @@ export function createPlacesView( scroller, root, actions )
         if ( overview.brokenApps.some( ( broken ) => broken.id === project.id ) )
             add( 'app' );
 
-        const words = { setup: [ 'the setup', 'the setup' ], plan: [ 'a plan', 'plans' ], reply: [ 'a reply', 'replies' ], app: [ 'an app', 'apps' ] };
+        const words = { setup: [ 'the setup', 'the setup' ], plan: [ 'a plan', 'plans' ], failed: [ 'a failed step', 'failed steps' ],
+            reply: [ 'a reply', 'replies' ], app: [ 'an app', 'apps' ] };
         const parts = Array.from( counts, ( [ kind, count ] ) => count === 1 ? words[ kind ][ 0 ] : count + ' ' + words[ kind ][ 1 ] );
 
         return parts.length <= 1 ? parts.join( '' ) : parts.slice( 0, -1 ).join( ', ' ) + ' and ' + parts.at( -1 );

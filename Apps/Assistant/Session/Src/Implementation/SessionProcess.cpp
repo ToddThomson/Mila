@@ -431,6 +431,10 @@ namespace Mila::Assistant
             {
                 // A program, asked about or started in a window of its own, never waits on a reply either.
             }
+            else if ( window_runs_.handle( request ) )
+            {
+                // The person's End on a program beside Mila, which a reply may be waiting on.
+            }
             else if ( git_status_.handle( request ) )
             {
                 // Queued for the reader's own thread: git's time is spent on neither this thread nor a reply.
@@ -462,10 +466,22 @@ namespace Mila::Assistant
             }
             else if ( type == "turn.send" )
             {
+                std::unique_lock<std::mutex> starting( reply_start_mutex_ );
+
                 if ( busy_.exchange( true ) )
                 {
-                    sendError( "A reply is still being written. Stop it first, or wait for it to finish.", "turn" );
-                    continue;
+                    // A reply Mila began on its own gives way to the person, who is answered next, never refused (Todd,
+                    // 2026-12-19: "The conversation between the user and the master should be realtime").
+                    if ( !own_reply_ )
+                    {
+                        starting.unlock();
+                        sendError( "A reply is still being written. Stop it first, or wait for it to finish.", "turn" );
+                        continue;
+                    }
+
+                    own_reply_ = false;
+                    starting.unlock();
+                    stopReply();
                 }
 
                 stop_asked_ = false;
@@ -680,6 +696,10 @@ namespace Mila::Assistant
         else if ( type == kOnboardingInstalled )
         {
             onboardingInstalled( request );
+        }
+        else if ( type == kProgramClosed )
+        {
+            programClosed( request );
         }
         else if ( type == "models.refresh" )
         {

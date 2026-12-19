@@ -1,6 +1,7 @@
 /**
  * @file ProgramRunner.cpp
- * @brief A project's program asked about, granted by build, and run in the container in a console window of its own.
+ * @brief A project's program asked about, granted by build, and run in the container in a console window of its own
+ *        or, with a window of its own, beside Mila.
  */
 
 module Assistant.ProgramRunner;
@@ -9,8 +10,10 @@ import std;
 import nlohmann.json;
 import Mila;
 import Assistant.BuildIdentity;
+import Assistant.ProgramKind;
 import Assistant.ProjectPrograms;
 import Assistant.ProjectTree;
+import Assistant.WindowRuns;
 import Assistant.WorkspaceFolder;
 
 namespace Mila::Assistant
@@ -51,10 +54,24 @@ namespace Mila::Assistant
 
         // A run's folders are checked for files with a second name first; this bounds that check, not the program.
         constexpr std::chrono::minutes kCheckTime{ 2 };
+
+        Mila::Agents::ProgramResult runBesideOrThrow( const Mila::Agents::ProgramContainer& container,
+            const Mila::Agents::ContainedRun& run, const std::string& name, std::stop_token stop )
+        {
+            std::expected<Mila::Agents::ProgramResult, std::string> result = container.runBeside( run, name, stop );
+
+            if ( !result.has_value() )
+            {
+                // Said as the run's problem; the page names the program before it.
+                throw std::runtime_error( result.error() );
+            }
+
+            return std::move( *result );
+        }
     }
 
-    ProgramRunner::ProgramRunner( Send send, std::filesystem::path workspace, OpenSetup open )
-        : send_( std::move( send ) ), workspace_( std::move( workspace ) ), open_( std::move( open ) )
+    ProgramRunner::ProgramRunner( Send send, std::filesystem::path workspace, OpenSetup open, WindowRuns& windows )
+        : send_( std::move( send ) ), workspace_( std::move( workspace ) ), open_( std::move( open ) ), windows_( windows )
     {
     }
 
@@ -121,7 +138,8 @@ namespace Mila::Assistant
             return std::nullopt;
         }
 
-        // An application bundle has a window of its own, which runs only once R2 is built (AssistantProjects.md 4.6.1).
+        // An application bundle has a window of its own, which runs only once R2 is built on the Mac
+        // (AssistantWindowPrograms.md 8).
         std::error_code error;
 
         if ( std::filesystem::is_directory( *named, error ) )
@@ -133,6 +151,10 @@ namespace Mila::Assistant
         }
 
         asked.program = *named;
+
+        // A program whose kind cannot be told runs in a console, as every program did before R2.
+        const bool window = programKindOf( *named ) == ProgramKind::Window;
+        asked.kind = window ? ProgramKind::Window : ProgramKind::Console;
 
         return asked;
     }
@@ -148,7 +170,9 @@ namespace Mila::Assistant
             return;
         }
 
-        if ( grantedIdentity( asked.project, asked.path ) == build->identity )
+        const bool beside = asked.kind == ProgramKind::Window;
+
+        if ( grantedIdentity( asked.project, asked.path, beside ) == build->identity )
         {
             start( asked );
 
@@ -171,7 +195,8 @@ namespace Mila::Assistant
             { "identity", build->identity },
             { "built", error ? nlohmann::ordered_json( nullptr ) : nlohmann::ordered_json( isoTime( written ) ) },
             { "libraries", std::move( libraries ) },
-            { "writes_project", asked.writable } } );
+            { "writes_project", asked.writable && !beside },
+            { "window", beside } } );
     }
 
     void ProgramRunner::grant( const Asked& asked, const std::string& identity )
@@ -205,8 +230,9 @@ namespace Mila::Assistant
         }
 
         // One build a program: a grant for an older build is of no use once it is rebuilt.
-        grants[ asked.path ] = { { "identity", identity }, { "granted", std::format( "{:%FT%TZ}",
-            std::chrono::floor<std::chrono::seconds>( std::chrono::system_clock::now() ) ) } };
+        const std::string granted_at = std::format( "{:%FT%TZ}", std::chrono::floor<std::chrono::seconds>( std::chrono::system_clock::now() ) );
+        const bool beside = asked.kind == ProgramKind::Window;
+        grants[ asked.path ] = { { "identity", identity }, { "granted", granted_at }, { "beside", beside } };
 
         std::error_code error;
         std::filesystem::create_directories( file.parent_path(), error );
@@ -264,6 +290,13 @@ namespace Mila::Assistant
         run.network = false;
         run.time = kCheckTime;
 
+        if ( asked.kind == ProgramKind::Window )
+        {
+            startBeside( asked, setup, std::move( run ) );
+
+            return;
+        }
+
         const std::expected<void, std::string> started = setup.container->runInConsole( run, name );
 
         if ( !started.has_value() )
@@ -276,12 +309,42 @@ namespace Mila::Assistant
         send_( "program.started", { { "project", asked.project }, { "path", asked.path }, { "name", name } } );
     }
 
+    void ProgramRunner::startBeside( const Asked& asked, const Setup& setup, Mila::Agents::ContainedRun run )
+    {
+        const std::string name = utf8Of( asked.program.filename() );
+
+        if ( !setup.container->runsWindowPrograms() )
+        {
+            send_( "error", { { "text", std::format( "{} has a window of its own, which Mila cannot run on this computer yet.", name ) },
+                { "during", nullptr } } );
+
+            return;
+        }
+
+        // Whatever the project is held to, the program reads it and writes none of it; the container holds the same.
+        for ( Mila::Agents::GrantFolder& folder : run.folders )
+        {
+            folder.access = Mila::Agents::FolderAccess::Read;
+        }
+
+        WindowRuns::Named named;
+        named.project = asked.project;
+        named.path = asked.path;
+        named.name = name;
+
+        const std::shared_ptr<const Mila::Agents::ProgramContainer> container = setup.container;
+        windows_.start( std::move( named ), [container, run = std::move( run ), name]( std::stop_token stop )
+            {
+                return runBesideOrThrow( *container, run, name, stop );
+            } );
+    }
+
     std::filesystem::path ProgramRunner::grantsFile( const std::string& project ) const
     {
         return projectsFolder( workspace_ ) / pathOf( project ) / std::string( kGrantsName );
     }
 
-    std::optional<std::string> ProgramRunner::grantedIdentity( const std::string& project, const std::string& path ) const
+    std::optional<std::string> ProgramRunner::grantedIdentity( const std::string& project, const std::string& path, bool beside ) const
     {
         std::ifstream in( grantsFile( project ) );
 
@@ -294,6 +357,14 @@ namespace Mila::Assistant
 
         if ( !grants.is_object() || !grants.contains( path ) || !grants[ path ].is_object() || !grants[ path ].contains( "identity" )
             || !grants[ path ][ "identity" ].is_string() )
+        {
+            return std::nullopt;
+        }
+
+        // A grant to run in a console is not one to run beside the person's windows; one kept before R2 has no mark.
+        const bool granted_beside = grants[ path ].value( "beside", false );
+
+        if ( granted_beside != beside )
         {
             return std::nullopt;
         }

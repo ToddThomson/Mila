@@ -221,6 +221,15 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   (which R2's window programs on the Mac meet, `Apps/AssistantProjects.md` 4.6.1), hardens bubblewrap (every
   capability dropped, no user namespaces, no host environment) for Linux's container, and refuses a ProcessContainer
   path that is not fully qualified.
+  **Moved to v1.3.0 on 2026-12-19** (Todd: "Go ahead with the MXC 1.3.0 update and remeasure"): `error_detail.rs`
+  and `lib.rs` are identical at both tags and `streaming.rs` differs only in doc comments, so nothing Mila calls or
+  mirrors changed. The `1.1.0-alpha` schema only gains Windows service enumeration (`processContainer.services`) and
+  an optional W365 pool, neither sent; the stable `1.0.0` schema and the telemetry code and documents are unchanged.
+  For Mila the release makes the Mac give two listed paths that are the same file the stricter rule, fixes
+  bubblewrap's deny overlay on hosts with snap or LXD mounts, and stops MXC's own Windows loaders searching `PATH`,
+  which Mila's load by full path never used. Measured on Windows the same day (`Notebooks/MxcConformance.md` 7.10):
+  68 container tests and 280 session tests pass, and the three tests of a window beside Mila; the Mac and Linux not
+  yet built on it.
 - **The version is pinned.** MXC publishes no C header (microsoft/mxc#1449), so Mila mirrors the `repr(C)` layouts of
   one version, checks `mxc_version()` on load, and refuses any other.
 - **One request contract on every platform, the latest: `1.1.0-alpha`** (Todd, 2026-12-07: "MXC is a parity item -
@@ -299,7 +308,10 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   failed too and is how a model lets a step fail; the last statement failing still makes the exit code 1. Standard
   error reaches the model labelled as such, not "Errors", since a compiler writes its banner there on a clean build.
 - **What Mila Assistant gives a command** (`Assistant.ProgramSetup`, found once when the setting is turned on): the
-  folders of Git, CMake, Ninja, Node and .NET on the person's `PATH`; Visual Studio's x64 setup, run once on the host,
+  folders of Git, CMake, Ninja, Node and .NET on the person's `PATH`; Python's (Todd, 2026-12-19): the first
+  `python.exe` on the `PATH` that is not the Store's alias in `WindowsApps`, else the `py` launcher's newest Python 3,
+  with its install's own folder (`sys.base_prefix`, where a virtual environment's library lies) and `Scripts`, and
+  `PYTHONUTF8=1` so what it prints reaches Mila whatever the code page; Visual Studio's x64 setup, run once on the host,
   for `INCLUDE`, `LIB`, `LIBPATH`, the folders they name and the folders under Visual Studio and the Windows SDK it adds
   to `PATH`; `NODE_OPTIONS=--preserve-symlinks --preserve-symlinks-main`, since Node resolves a script's real path
   from the drive's root and the container refuses that root; `_CL_=/Z7`, so a project asking for `/Zi`, whose
@@ -590,7 +602,9 @@ primarily for development and debugging".
   sets `err_exit` and `pipe_fail`, so a step that fails ends the command with its exit code, adding nothing to what it wrote,
   as section 5 has PowerShell do, a build piped to `tail` included; a failure the command handles does not; and
   `no_nomatch`, so a pattern that matches nothing stays as written.
-- `Assistant.ProgramSetup` has a macOS file: Git, CMake, Ninja, Node and .NET on the `PATH` or in Homebrew's folders, which
+- `Assistant.ProgramSetup` has a macOS file: Git, CMake, Ninja, Node, .NET and Python (`python3`, never `/usr/bin`'s,
+  which only the developer tools below give, with the folder its library lies beside: a python.org framework's version or
+  Homebrew's; added 2026-12-19, not yet built or run on the Mac) on the `PATH` or in Homebrew's folders, which
   an application opened from the Finder is not given; with one of Homebrew's, the whole prefix its links lead into; and the
   application, or the Command Line Tools folder, `xcode-select -p` lies in, since MXC grants the developer directory only
   where `/var/db/xcode_select_link` exists. Tools in a person's own folders (nvm, pyenv) are not looked for.

@@ -53,6 +53,10 @@
       "text": "Run a command in the folder with run_command, which runs Windows PowerShell 5.1: use PowerShell's own commands, such as Get-ChildItem rather than dir. A command has no internet unless you set network to true; set it only when the command needs the internet, such as to install packages. Windows PowerShell 5.1 has no && or ||: give each step its own command, or join steps with ;. A program that fails stops the command there, and nothing after it runs. When you run a program the user wanted to see work, show what it printed in your reply, and put whatever you show of what a command printed in a code block. Read each command's exit code: when it is not 0 the command failed, so fix it and run it again before going on, and never mark a step done or say it worked when it did not. Run each build, test and run step as a command of its own, not from a script file you write: a step that fails inside a script neither stops the command nor always shows in its exit code. If you run cl yourself, give it /EHsc and put all it makes in the build folder with /Fo and /Fe. Configured with no generator named, a CMake build here uses NMake, which puts the program in the build folder itself, such as build\\hello.exe, not in build\\Debug. After a build, list the folder and check that nothing it made is outside the build folder."
     },
     {
+      "when": "run_program",
+      "text": "A program you built that has a window of its own, such as a calculator, is run with run_program, never with run_command; so is a Python program with a window, such as one using tkinter, given its .py file, which Python runs with no console. Before you call it, tell the user in a sentence that it will open beside Mila and that you will see how it ran once they close it. It opens once the user agrees and your reply goes on: say what you did, then end your reply, and do not wait for it. When the user closes it, you are told how it ended through program_result, its exit code and what it printed; then tell them in a sentence or two what happened, and fix it when it failed. It can read the project's folder and write none of it, and has no internet and no clipboard, so a program that needs those will not work there; say so rather than trying to get around it. When you write the program, have it print what you need to check, such as its last result, to standard output as it closes."
+    },
+    {
       "when": "open_place",
       "text": "The user's work is in their workspace in this window: their projects, their chats, its activity and what you can reach. When the user asks to go somewhere in it or to see some of it, call open_place once, with the place they asked for; it opens there for the user and tells you what it shows, so answer from that in a sentence or two, and do not open other places to look. When several places fit, ask the user which they meant. When the user is only talking about their work, do not open anything."
     },
@@ -595,6 +599,40 @@
         },
         "required": [
           "command"
+        ]
+      }
+    },
+    {
+      "name": "run_program",
+      "description": "Open a program with a window of its own that you built in the folder the user gave you, beside Mila on the user's screen. It returns as the program opens; how it ended comes through program_result once the user closes it.",
+      "summary": "Opening {path} beside Mila",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The program's path in the folder, such as build/calc.exe, or a Python program's .py file, such as calculator.py."
+          }
+        },
+        "required": [
+          "path"
+        ]
+      }
+    },
+    {
+      "name": "program_result",
+      "description": "How a program you opened with run_program ended once the user closed it: its exit code and what it printed, or that it is still open.",
+      "summary": "How {path} ran",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "The program's path, as given to run_program."
+          }
+        },
+        "required": [
+          "path"
         ]
       }
     }

@@ -159,6 +159,53 @@ namespace Mila::Assistant
             return line;
         }
 
+        /// What the last reply failed at (ConversationSummary's `failure`), so a person sees why work stopped without
+        /// opening the chat (Todd, 2026-12-19: "The work failed Claude. The user has no indication").
+        nlohmann::json lastFailure( const nlohmann::json& messages )
+        {
+            for ( auto message = messages.rbegin(); message != messages.rend(); ++message )
+            {
+                if ( !message->is_object() || message->value( "role", std::string{} ) != "assistant" )
+                {
+                    continue;
+                }
+
+                const nlohmann::json found = message->value( "tool_calls", nlohmann::json( nullptr ) );
+                const nlohmann::json calls = found.is_array() ? found : nlohmann::json::array();
+
+                for ( auto call = calls.rbegin(); call != calls.rend(); ++call )
+                {
+                    if ( !call->is_object() || !call->value( "is_error", false ) || call->value( "decision", nlohmann::json( nullptr ) ) == "deny" )
+                    {
+                        continue;
+                    }
+
+                    const std::string name = call->value( "name", std::string{} );
+                    const nlohmann::json arguments = nlohmann::json::parse( call->value( "arguments", std::string( "{}" ) ), nullptr, false );
+
+                    if ( name == "run_command" && arguments.is_object() && arguments.value( "command", nlohmann::json( nullptr ) ).is_string() )
+                    {
+                        return "Failed: " + flattened( arguments[ "command" ].get<std::string>(), 120 );
+                    }
+
+                    const nlohmann::json summary = call->value( "summary", nlohmann::json( nullptr ) );
+
+                    return "Failed: " + ( summary.is_string() ? flattened( summary.get<std::string>(), 120 ) : name );
+                }
+
+                const std::string content = message->value( "content", std::string{} );
+
+                if ( content.find_first_not_of( " \t\r\n" ) == std::string::npos )
+                {
+                    return "Mila stopped without finishing.";
+                }
+
+                return nullptr;
+            }
+
+            return nullptr;
+        }
+
         nlohmann::json replyStart( const nlohmann::json& messages )
         {
             for ( auto message = messages.rbegin(); message != messages.rend(); ++message )
@@ -448,7 +495,7 @@ namespace Mila::Assistant
         const nlohmann::json messages = stored.is_array() ? stored : nlohmann::json::array();
 
         return { { "progress", planProgress( plan ) }, { "plan", planSteps( plan ) }, { "finish", lastFinish( messages ) },
-            { "reply_start", replyStart( messages ) }, { "wrote", filesWritten( messages ) },
+            { "reply_start", replyStart( messages ) }, { "failure", lastFailure( messages ) }, { "wrote", filesWritten( messages ) },
             { "sent", whatWasSent( conversation, messages ) }, { "offers", offersIn( messages ) },
             { "sessions", projectSessions( conversation, messages ) },
             { "setup", SetupSteps::outstandingIn( conversation.value( "setup", nlohmann::json( nullptr ) ) ) } };

@@ -75,7 +75,7 @@ namespace Mila::Assistant
     }
 
     /**
-     * @brief The build tools a command may use, found once on this Mac.
+     * @brief The build tools a command may use, found once on this Mac, Python among them.
      *
      * Only the folders of those tools are given, never the person's whole PATH. An application opened from the Finder is
      * given a PATH without Homebrew's, so Homebrew's folders are looked in as well as the PATH's.
@@ -102,13 +102,15 @@ namespace Mila::Assistant
                         programs.folders.push_back( folder );
                 };
 
-            for ( const std::string_view tool : { "git", "cmake", "ninja", "node", "dotnet" } )
+            // Python as python3, which the Mac's /usr/bin offers only through the developer tools found below, so
+            // there it is skipped as git is (Todd, 2026-12-19: "Do both steps, Python and run_program scripts").
+            for ( const std::string_view tool : { "git", "cmake", "ninja", "node", "dotnet", "python3" } )
             {
                 for ( const std::filesystem::path& folder : searched() )
                 {
                     std::error_code ignored;
 
-                    if ( !std::filesystem::exists( folder / tool, ignored ) )
+                    if ( !std::filesystem::exists( folder / tool, ignored ) || ( tool == "python3" && folder == "/usr/bin" ) )
                         continue;
 
                     add( folder );
@@ -119,6 +121,16 @@ namespace Mila::Assistant
                         add( folder.parent_path() );
                     else if ( const auto application = applicationOf( std::filesystem::canonical( folder / tool, ignored ) ) )
                         add( *application );
+
+                    // Python's library lies beside the bin its python3 is really in: a python.org framework's version,
+                    // or Homebrew's own.
+                    if ( tool == "python3" )
+                    {
+                        const std::filesystem::path real = std::filesystem::canonical( folder / tool, ignored );
+
+                        if ( !ignored )
+                            add( real.parent_path().parent_path() );
+                    }
 
                     break;
                 }
@@ -176,6 +188,10 @@ namespace Mila::Assistant
             if ( has( "dotnet" ) )
                 found.push_back( ".NET" );
 
+            // Apple's developer tools carry a python3 of their own.
+            if ( developer || has( "python3" ) )
+                found.push_back( "Python (python3)" );
+
             if ( found.empty() )
                 return "\n\nThis Mac has no build tools a command can use: to build software, the user installs Apple's Command Line Tools.";
 
@@ -215,6 +231,14 @@ namespace Mila::Assistant
             }
 
             return programs;
+        }
+
+        /// The program that runs a script with a window of its own: none, since no program with a window runs on the
+        /// Mac yet (Apps/AssistantWindowPrograms.md 8).
+        [[nodiscard]] static std::optional<std::filesystem::path> windowInterpreter( const std::filesystem::path&,
+            std::span<const std::filesystem::path> )
+        {
+            return std::nullopt;
         }
 
         /// The name and email of the person's own Git configuration, and nothing else of it, each empty where it has

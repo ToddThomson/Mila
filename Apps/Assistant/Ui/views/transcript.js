@@ -4,12 +4,30 @@
 
 import { element, button, iconButton, setIcon, clear, previewOrIcon, stepMark } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
-import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections, isPlanCall } from '../state.js';
+import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections, isPlanCall, chatWindowRunOf } from '../state.js';
 import { resultView } from './call-results.js';
 import { thoughtLabel, statsLine, finishNotice, readableArguments, namedLine, formatBytes, modelTitle, approvalWords, folderName, planProgress,
-    gatheredLine, compactionLine, compactionDetail } from '../format.js';
+    gatheredLine, compactionLine, compactionDetail, failureLine } from '../format.js';
 
 const stickDistance = 80;
+
+/** The program a run_program call names, or null. */
+function programPathOf( block )
+{
+    if ( block?.kind !== 'tool' || block.name !== 'run_program' )
+        return null;
+
+    try
+    {
+        const path = JSON.parse( block.arguments ).path;
+
+        return typeof path === 'string' ? path : null;
+    }
+    catch
+    {
+        return null;
+    }
+}
 
 export function createTranscriptView( scroller, container, actions )
 {
@@ -53,6 +71,10 @@ export function createTranscriptView( scroller, container, actions )
         if ( action === 'open-made-file' )
             actions.openCreation( actions.getState().conversationId, { path: target.dataset.path } );
 
+        // A program a chat opened ends from its call's line, since the reply no longer waits for it.
+        if ( action === 'program-end' )
+            actions.send( { type: 'program.end', run: Number( target.dataset.run ) } );
+
         if ( action === 'tool-decision' )
         {
             const place = target.dataset.placeView === undefined ? undefined
@@ -92,6 +114,42 @@ export function createTranscriptView( scroller, container, actions )
 
     container.addEventListener( 'click', onClick );
     scroller.addEventListener( 'scroll', () => { following = nearBottom(); } );
+
+    /**
+     * End on the latest run_program call of each program still open beside Mila (Apps/AssistantWindowPrograms.md 3),
+     * named for the program it ends; hidden on every other.
+     */
+    function markWindowRuns( state )
+    {
+        const latest = new Map();
+
+        for ( const record of records.values() )
+        {
+            for ( const built of record.blocks?.values() ?? [] )
+            {
+                if ( built.end === undefined )
+                    continue;
+
+                built.end.hidden = true;
+                const path = programPathOf( built.block );
+
+                if ( path !== null )
+                    latest.set( path, built );
+            }
+        }
+
+        for ( const [ path, built ] of latest )
+        {
+            const going = chatWindowRunOf( state, state.conversationId, path );
+
+            if ( going === undefined )
+                continue;
+
+            built.end.hidden = false;
+            built.end.dataset.run = String( going.run );
+            built.end.textContent = 'End ' + going.name;
+        }
+    }
 
     /** The bar changed height: a person who was at the latest turn stays there, never with it under the bar. */
     function keepToEnd()
@@ -154,6 +212,7 @@ export function createTranscriptView( scroller, container, actions )
         }
 
         placeChildren( container, children );
+        markWindowRuns( state );
 
         // A screen asking for a model reads from the top, and keeps where the person scrolled to while it is redrawn;
         // only a conversation keeps to its latest turn.
@@ -348,6 +407,10 @@ function buildSimpleEntry( entry )
 
 function buildUserTurn( entry )
 {
+    // The app's line before a reply Mila began on its own, never drawn as the person's words.
+    if ( entry.app === true )
+        return element( 'p', 'app-line', entry.text );
+
     const turn = element( 'article', 'turn user' );
 
     if ( entry.attachments.length > 0 )
@@ -435,11 +498,16 @@ function updateAssistant( record, entry, surface, plan, busy )
     const items = planRunSections( entry.id, entry.blocks, plan );
     const lastItem = items.length > 0 ? items[ items.length - 1 ] : null;
 
-    for ( const item of items )
+    // A reply that ended with no words asked nothing, so a step it left in progress stopped there: drawn as failed,
+    // never as the step under way, whatever a plan stored before the session closed such steps holds (Todd,
+    // 2026-12-19: "The ring state still is not correct!").
+    const silent = !entry.streaming && entry.app !== true && ( entry.answer ?? '' ).trim() === '';
+
+    for ( const section of items )
     {
-        if ( item.kind === 'block' )
+        if ( section.kind === 'block' )
         {
-            const shown = drawn( item.block );
+            const shown = drawn( section.block );
 
             if ( shown !== null )
                 children.push( shown );
@@ -447,7 +515,8 @@ function updateAssistant( record, entry, surface, plan, busy )
             continue;
         }
 
-        const working = entry.streaming && item === lastItem;
+        const item = silent && section.status === 'in_progress' ? { ...section, status: 'failed' } : section;
+        const working = entry.streaming && section === lastItem;
         const open = working !== surface.expanded.has( item.id );
         const built = record.steps.get( item.id ) ?? createStepRecord( item );
         const inside = item.blocks.map( drawn ).filter( ( shown ) => shown !== null );
@@ -456,7 +525,7 @@ function updateAssistant( record, entry, surface, plan, busy )
         if ( working && entry.streaming && reading )
             inside.push( record.readingLine );
 
-        updateStep( built, item, open, working );
+        updateStep( built, item, open, working, stepFailure( item ) );
         placeChildren( built.body, open ? inside : [] );
         record.steps.set( item.id, built );
         children.push( built.element );
@@ -473,7 +542,8 @@ function updateAssistant( record, entry, surface, plan, busy )
     record.entry = entry;
     record.element.classList.toggle( 'streaming', entry.streaming );
 
-    const notice = entry.streaming ? null : finishNotice( entry.finish );
+    // A reply with no words said nothing of what happened, so it says it stopped (Todd, 2026-12-19).
+    const notice = entry.streaming ? null : finishNotice( entry.finish, silent );
     record.notice.textContent = notice === null ? '' : notice;
     record.notice.hidden = notice === null;
     record.notice.classList.toggle( 'cancelled', entry.finish === 'cancelled' );
@@ -658,6 +728,20 @@ function readingLine()
 
 // ---- A plan's steps, as the reply works through them ------------------------------------------
 
+/**
+ * What a failed step failed at, on its line, so the person sees why without opening it (Todd, 2026-12-19: "The work
+ * failed Claude. The user has no indication"): the last call in it that failed and was not declined. Empty otherwise.
+ */
+function stepFailure( item )
+{
+    if ( item.status !== 'failed' )
+        return '';
+
+    const failed = item.blocks.filter( ( block ) => block.kind === 'tool' && block.isError && block.decision !== 'deny' ).pop();
+
+    return failed === undefined ? '' : failureLine( failed );
+}
+
 /** One step of a plan's run: a quiet line with its mark and its words, opening to what was done in it. */
 function createStepRecord( item )
 {
@@ -666,24 +750,26 @@ function createStepRecord( item )
     const chevron = element( 'span', 'chevron' );
     const mark = stepMark( item.status, false );
     const label = element( 'span', 'plan-run-text' );
+    const reason = element( 'span', 'plan-run-reason' );
     const body = element( 'div', 'plan-run-body' );
 
     container.dataset.step = item.id;
     toggle.dataset.identifier = item.id;
     setIcon( chevron, 'chevronRight' );
-    toggle.append( chevron, mark, label );
+    reason.hidden = true;
+    toggle.append( chevron, mark, label, reason );
     container.append( toggle, body );
 
-    return { element: container, toggle, mark, label, body, key: null };
+    return { element: container, toggle, mark, label, reason, body, key: null };
 }
 
-function updateStep( built, item, open, working )
+function updateStep( built, item, open, working, reason )
 {
     built.element.classList.toggle( 'open', open );
     built.body.hidden = !open;
     built.toggle.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
 
-    const key = JSON.stringify( [ item.status, item.text, working ] );
+    const key = JSON.stringify( [ item.status, item.text, working, reason ] );
 
     if ( built.key === key )
         return;
@@ -697,6 +783,8 @@ function updateStep( built, item, open, working )
     built.mark.replaceWith( mark );
     built.mark = mark;
     built.label.textContent = item.text;
+    built.reason.textContent = reason;
+    built.reason.hidden = reason === '';
 }
 
 // ---- Thought blocks --------------------------------------------------------------------------
@@ -799,6 +887,9 @@ function createToolRecord( block )
 
     const approval = element( 'div', 'tool-approval' );
     const made = button( 'link tool-made', 'Open', 'open-made-file' );
+
+    // A program run_program opened, ended from here while it stays open beside Mila (markWindowRuns).
+    const end = block.name === 'run_program' ? button( 'setup-button tool-end', 'End', 'program-end' ) : undefined;
     const offer = element( 'div', 'tool-offer' );
     const plan = element( 'div', 'tool-plan' );
 
@@ -813,8 +904,14 @@ function createToolRecord( block )
     detail.append( thinkingLabel, thinkingBody, argumentsBody, resultBody, items );
     card.append( toggle, plan, made, offer, detail, approval );
 
+    if ( end !== undefined )
+    {
+        end.hidden = true;
+        card.insertBefore( end, plan );
+    }
+
     return { element: card, toggle, summary, status, detail, argumentsBody, resultBody, items, itemsLabel, itemsList, itemsKey: null,
-        thinkingLabel, thinkingBody, approval, made, offer, plan, planKey: null, offerKey: null, choices: null };
+        thinkingLabel, thinkingBody, approval, made, offer, plan, planKey: null, offerKey: null, choices: null, end };
 }
 
 const choiceLabels = {

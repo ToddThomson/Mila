@@ -185,10 +185,17 @@ export function statsLine( summary )
 }
 
 /**
- * What a reply that did not finish on its own says about it, in the reply itself.
+ * What a reply that did not finish on its own says about it, in the reply itself. A reply that ended with no words
+ * asked nothing and said nothing done, so it says it stopped (Todd, 2026-12-19: "The work failed Claude. The user has
+ * no indication").
+ *
+ * @param silent Whether the reply ended with no words.
  */
-export function finishNotice( finish )
+export function finishNotice( finish, silent = false )
 {
+    if ( finish === 'stop' && silent )
+        return 'Mila stopped before finishing.';
+
     switch ( finish )
     {
         case 'length':
@@ -206,6 +213,30 @@ export function finishNotice( finish )
         default:
             return null;
     }
+}
+
+/**
+ * What a call failed at, as its step's line says it, in the words the chat summary uses (ConversationSummary's
+ * `failure`): the command for run_command, else the call's own summary.
+ */
+export function failureLine( block )
+{
+    if ( block.name === 'run_command' )
+    {
+        try
+        {
+            const parsed = JSON.parse( block.arguments );
+
+            if ( typeof parsed.command === 'string' )
+                return 'Failed: ' + parsed.command.replace( /\s+/g, ' ' ).trim();
+        }
+        catch
+        {
+            // Arguments that are not JSON fall to the summary.
+        }
+    }
+
+    return 'Failed: ' + ( typeof block.summary === 'string' && block.summary.length > 0 ? block.summary : block.name );
 }
 
 /**
@@ -458,8 +489,30 @@ export function attentionLine( row )
         return 'Still to do: ' + listed;
     }
 
+    // Work that failed says where and at what (Todd, 2026-12-19: "the context is completely unknown").
+    if ( row.kind === 'failed' )
+    {
+        const steps = Array.isArray( row.item.plan ) ? row.item.plan : [];
+        const failed = steps.findIndex( ( step ) => step.status === 'failed' );
+        const open = steps.findIndex( ( step ) => step.status === 'in_progress' );
+        const index = failed >= 0 ? failed : open;
+        const progress = row.item.progress;
+        let where = 'Stopped before finishing.';
+
+        if ( index >= 0 )
+            where = 'Stopped at step ' + ( index + 1 ) + ' of ' + steps.length + ': ' + steps[ index ].text;
+        else if ( progress && progress.current !== null )
+            where = 'Stopped at step ' + Math.min( progress.finished + 1, progress.steps ) + ' of ' + progress.steps + ': ' + progress.current;
+
+        return typeof row.item.failure === 'string' ? where + ' ' + row.item.failure : where;
+    }
+
+    // A plan that waits on the person shows what Mila asked them.
     if ( row.kind === 'plan' )
     {
+        if ( typeof row.item.reply_start === 'string' && row.item.reply_start.length > 0 )
+            return row.item.reply_start;
+
         const progress = row.item.progress;
         const step = progress.finished + 1;
 
@@ -738,12 +791,31 @@ export function programGrantWords( asked )
     if ( Array.isArray( asked.libraries ) && asked.libraries.length > 0 )
         facts.push( [ 'Built with', asked.libraries.join( ', ' ) ] );
 
+    const unchecked = 'Mila built this program, and nobody has checked what it does or what it brought in to be built.';
+
+    // A program with a window runs on the person's own desktop, where it can read the screen and draw over other
+    // windows, so the sheet says so before the yes (Apps/AssistantWindowPrograms.md 5).
+    if ( asked.window === true )
+    {
+        facts.push( [ 'It can', 'Read this project\'s folder, see your screen and draw over other windows' ] );
+        facts.push( [ 'It cannot', 'Reach the internet, your clipboard, your other programs or change any folder' ] );
+
+        return {
+            title: 'Run ' + asked.name + ' beside Mila?',
+            warning: unchecked + ' It can see what\'s on your screen while it runs, and it can draw over other windows, so don\'t '
+                + 'type a password into anything it shows.',
+            facts,
+            note: 'Mila hides its own window from it and outlines its windows. When it is built again, Mila asks again.',
+            action: 'Run beside Mila'
+        };
+    }
+
     facts.push( [ 'It can', asked.writes_project === false ? 'Read this project\'s folder' : 'Read and change this project\'s folder' ] );
     facts.push( [ 'It cannot', 'Reach the internet, your screen, your other programs or any other folder' ] );
 
     return {
         title: 'Run ' + asked.name + '?',
-        warning: 'Mila built this program, and nobody has checked what it does or what it brought in to be built.',
+        warning: unchecked,
         facts,
         note: 'It opens in a window of its own. When it is built again, Mila asks again.',
         action: 'Run it contained'
@@ -796,6 +868,15 @@ export function approvalWords( block )
     if ( block.name === 'run_command' && given.network === true )
         notes.push( 'With internet access, this command can send anything in the folder to any address.' );
 
+    // A program with a window is asked about every time, since a rebuilt one is a new program (AssistantWindowPrograms.md 3).
+    if ( block.name === 'run_program' && typeof given.path === 'string' )
+    {
+        question = 'Run this program beside Mila?';
+        facts.push( [ 'Program', given.path ] );
+        notes.push( 'Mila built it and nobody has checked it. While it runs it can see your screen and draw over other '
+            + 'windows, so don\'t type a password into anything it shows.' );
+    }
+
     if ( block.changesFolder )
     {
         question = 'Allow this change?';
@@ -828,7 +909,8 @@ const toolWords = {
     edit_file: 'Editing files',
     make_plan: 'Making plans',
     propose_plan: 'Making plans',
-    run_command: 'Commands without the internet, in the project\'s folder'
+    run_command: 'Commands without the internet, in the project\'s folder',
+    run_program: 'Programs with a window, beside Mila'
 };
 
 /** A tool allowed for a chat, as the person reads it. */

@@ -373,6 +373,92 @@ temporary folder is closed too, so a run's request can wait there for its host. 
 window a person types into (the host's run there was checked to start, write in its project and clean up, not typed
 into); whether macOS asks the person if Terminal may reach a project in Documents.
 
+### 7.9 A program with a window beside Mila, Windows: automated part passing, hand measurements not made yet
+
+For R2 beside Mila (`Apps/AssistantWindowPrograms.md`), built at `0.21.0-dev+201`. Each row is run on DEV-BUILDER and
+its answer written here before R2 is called built. The automated part is `ToolGrant.Programs.cpp`'s window tests with
+`MILA_MXC_LIBRARY` naming a copy of MXC's library with `mila-program-host.exe` beside it, the calculator in
+`Lib/Tests/Agents/Programs/Calculator`; all three passed on 2026-12-19.
+
+Measured that day by those tests: a window program's temporary folder is not the scratch home Mila gives it but the
+run's own AppContainer profile under the person's local application data, as for a command (7.1), and the whole
+profile is gone once the run ends. So what it writes there does not outlive the run either.
+
+| What | How | Expected | Seen |
+|---|---|---|---|
+| The calculator built in the container | `run_command` with CMake, Ninja and `cl`, as 7.1 | builds | 2026-12-19, Todd's run (`Win32 Calculator`, Gemma 4 26B-A4B): built once `WIN32` was on its target |
+| The calculator run beside Mila from a chat | `run_program`, the card read and answered | opens beside Mila, outlined; how it ended told once it closes | 2026-12-19, Todd's run, at `+201` with the call that waited: opened beside Mila, outlined; exit code 0 told on closing. **Its window could not be dragged by its title bar**: cause not found; neither the container's UI limits nor the outline (7.10). Not yet run with the call that returns as it opens |
+| The same from *Programs* | the sheet read by Todd, *Run beside Mila* | the sheet's words as written; the run as above | -- |
+| *End* on the row and on the call's line | each once | the program ends; the border gone; Mila shown to capture again | -- |
+| Mila closed, and Mila killed, while it runs | close the window; end `mila-session` in Task Manager | the host ends the run within a second | -- |
+| Topmost | a program that sets `HWND_TOPMOST` every 100 ms | cleared each time; never stays over Mila | -- |
+| The border | the window moved, resized, minimised, maximised, on the second monitor | follows; never takes a click; gone when it closes | -- |
+| Mila hidden from the program's screen read | `BitBlt` of the screen, as 7.5 | Mila's window black or blank; others seen | -- |
+| Mila in the person's own screenshot meanwhile | Win+Shift+S | blank while it runs, shown after | -- |
+| The shell | `ShellExecute` of a web address and of `notepad.exe` | refused | -- |
+| Toolkits | WinForms, WPF, Qt and Electron windows | shown and usable, or the failure written here | -- |
+| The GPU | a Direct3D 11 window drawing a triangle | drawn | -- |
+| The mouse | clicks, the wheel, a drag inside its window | reach it | -- |
+| Drag and drop | a file dragged from Explorer onto it | refused | -- |
+| UI Automation | the program reads another window's tree | refused | -- |
+| Ctrl+Alt+Del and the lock screen while it runs | each once | the person's desktop back as it was | -- |
+| The foreground | the program calls `SetForegroundWindow` every second | the count in the result matches what was seen | -- |
+| The project and the scratch folder | the program writes in each | the project refused; the scratch accepted, then gone | -- |
+
+### 7.10 MXC v1.3.0 on Windows: the folders above a grant, Tcl, and a window's drag, 2026-12-19
+
+After the move to v1.3.0 (`ContainedPrograms.md` 4.10). Mila's unrouted build of v1.3.0, and of v1.2.0 for comparison,
+contract `1.1.0-alpha`, the request shaped as `MxcProgramContainer`'s for a program (the project and the run's home
+read-write, Python 3.13's folder read-only as a program folder, no network), from Python's `ctypes` on DEV-BUILDER,
+Windows 11 build 26300 (`D:\Claude\mxc-130-probe`: `ancestors.c`, `run.py`, `drag.py`). The runs were started from a
+process inside the Claude desktop app's package, which redirects `AppData\Local` to that package's own `LocalCache`;
+the two folders a program could not open for their attributes, `AppData` and `AppData\Local`, are that redirect's, and
+Mila Assistant has no such redirect.
+
+**The folders above a grant**, the same on v1.2.0 and v1.3.0. A probe reads each folder from Tcl's library up to the
+drive root, and from the project up to its drive's root, writing counts and never names.
+
+| | Mila's request | `enumeratePaths` naming each folder above Python's and the project's, roots left out | `enumeratePaths` naming `C:\` alone |
+|---|---|---|---|
+| Each folder's attributes (`GetFileAttributesW`) | read | read | read |
+| Each folder listed (`FindFirstFileW`) | refused, every one | listed, except the two drive roots | listed, and every folder below `C:\` |
+| A file's contents outside the grants (`.gitconfig`) | refused | -- | refused |
+| The names in `Documents`, `.ssh`, `AppData\Roaming` | refused | -- | listed: 37, 2 and 36 names |
+
+So `enumeratePaths` is inherited: a folder named lets the run list every folder beneath it, while contents stay
+closed. MXC's documentation (`docs/schema.md` at v1.3.0) says neither that it is inherited nor which rights it gives.
+
+**A tkinter window** (Python 3.13's `pythonw.exe`, Tcl and Tk 8.6, a window shown for half a second):
+
+| Request | Result |
+|---|---|
+| Mila's request | "Can't find a usable init.tcl", on v1.2.0 and v1.3.0 |
+| With `enumeratePaths` naming each folder above Python's and the project's, roots left out | the same |
+| With `enumeratePaths` naming those and both roots; Python's and `C:\` alone; `C:\` alone (twice) | shown and closed |
+| With `enumeratePaths` naming `D:\` alone, the project's drive (twice) | "Can't find a usable init.tcl" |
+| Mila's request, `TCL_LIBRARY` set to the library's `\\?\` path | shown, with a ttk entry and button, and closed |
+| Mila's request, `TCL_LIBRARY` set to the same path with forward slashes | "Can't find a usable init.tcl" |
+
+The refusal record (7.6) shows why: Tcl lists every folder from the drive root down to its library (`C:\`,
+`C:\Users\`, `C:\Users\ToddT\` and on), and given a plain path it takes a refused listing for the file not being
+there. Given the `\\?\` form it makes the same listings, is refused the same way, and goes on. So a Python window
+program needs either the whole drive's names (`enumeratePaths` on the root, being inherited) or `TCL_LIBRARY` in that
+form, which needs nothing more than Mila's request already gives. The Mac and Linux are not measured.
+
+**A window's drag**, the test calculator (`Lib/Tests/Agents/Programs/Calculator`), a driver outside the container
+dragging its title bar 200 px to the right with `SendInput` (after checking the point was on that window) and then
+pressing Alt+Space:
+
+| | Not contained | MXC, `processContainer.ui.isolation` left out (`container`) | `handles` | `atoms` | `desktop` | `mila-program-host --beside`, outlined (twice) |
+|---|---|---|---|---|---|---|
+| Moved by | 201 px | 201 px | 201 px | 201 px | 201 px | 200 px, 200 px |
+| Its system menu after Alt+Space | shown | shown | shown | shown | shown | shown |
+
+So neither MXC's UI isolation nor the host's outline holds a window still. The calculator that would not move in 7.9
+(`main.cpp` written by Gemma 4 26B-A4B in Todd's run) is a plain Win32 window with no resizable frame, so Win+Left has
+nothing to snap; nothing in it stops a drag either. Not reproduced, and not measured: a drag through Mila Assistant
+itself, with its window kept from capture meanwhile; a display scaled above 100 %.
+
 ## 8. Others using MXC
 
 Read 2026-10-27, from each project's source:

@@ -5,8 +5,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createInitialState, reduce, projectState, workspaceOverview, waitingNotes, projectNextAction } from '../state.js';
-import { projectEventText } from '../format.js';
+import { createInitialState, reduce, projectState, workspaceOverview, waitingNotes, projectNextAction, needsYou } from '../state.js';
+import { projectEventText, attentionLine } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
 
@@ -45,7 +45,8 @@ function project( id, name, fields )
 function chat( id, projectId, fields )
 {
     return { id, title: 'Chat ' + id, created: at( 5 * hour ), updated: at( 2 * hour ), model: 'm', folder: null, project: projectId,
-        folder_from_project: false, progress: fields?.progress ?? null, finish: fields?.finish ?? 'stop', reply_start: 'Hello', wrote: [], sent: [] };
+        folder_from_project: false, progress: fields?.progress ?? null, plan: fields?.plan ?? null, failure: fields?.failure ?? null,
+        finish: fields?.finish ?? 'stop', reply_start: fields?.reply_start ?? 'Hello', wrote: [], sent: [] };
 }
 
 function workspace( projects, chats )
@@ -80,9 +81,41 @@ function theActionBesideNextComesFromTheAppsRecordsNotTheNote()
         chat( 'c-soil', 'p-garden' ) ] );
 
     assert.equal( projectNextAction( state, 'p-garden' ), null, 'the note\'s words made an action' );
-    assert.deepEqual( projectNextAction( state, 'p-calc' ), { label: 'Answer and continue', action: 'open-conversation', identifier: 'c-plan' } );
+    assert.deepEqual( projectNextAction( state, 'p-calc' ), { label: 'Open the chat', action: 'open-conversation', identifier: 'c-plan' } );
     assert.deepEqual( projectNextAction( state, 'p-trip' ), { label: 'Ask Mila to finish', action: 'finish-reply', identifier: 'c-cut' } );
 }
+
+// Todd, 2026-12-19: a failed plan offered "Answer and continue" with nothing asked ("No user would click that button").
+function aPlanThatFailedSaysWhereAndWhyAndOpensTheChatBesideOneThatAsks()
+{
+    const failedPlan = [ { text: 'Write CMakeLists.txt.', status: 'done' }, { text: 'Write the source.', status: 'failed' },
+        { text: 'Build it.', status: 'pending' } ];
+    const asking = { steps: 3, finished: 1, current: 'Build it.' };
+    // Todd, 2026-12-19, of a step left open by a reply with no words: "What does 'Answer Mila' even mean".
+    const silentPlan = [ { text: 'Write CMakeLists.txt.', status: 'done' }, { text: 'Write the source.', status: 'in_progress' } ];
+    const state = workspace( [ project( 'p-calc', 'Calculator' ), project( 'p-trip', 'Trip' ), project( 'p-quiet', 'Quiet' ) ], [
+        chat( 'c-failed', 'p-calc', { plan: failedPlan, progress: { steps: 3, finished: 1, current: 'Build it.' }, failure: 'Failed: cmake --build build' } ),
+        chat( 'c-asks', 'p-trip', { progress: asking, reply_start: 'Which compiler should I use?' } ),
+        chat( 'c-quiet', 'p-quiet', { plan: silentPlan, progress: { steps: 2, finished: 1, current: 'Write the source.' }, reply_start: '',
+            failure: 'Mila stopped without finishing.' } ) ] );
+    const rows = needsYou( state );
+    const failed = rows.find( ( row ) => row.item.id === 'c-failed' );
+    const asks = rows.find( ( row ) => row.item.id === 'c-asks' );
+    const quiet = rows.find( ( row ) => row.item.id === 'c-quiet' );
+
+    assert.equal( failed.kind, 'failed' );
+    assert.equal( attentionLine( failed ), 'Stopped at step 2 of 3: Write the source. Failed: cmake --build build' );
+    assert.deepEqual( projectNextAction( state, 'p-calc' ), { label: 'Open the chat', action: 'open-conversation', identifier: 'c-failed' } );
+
+    assert.equal( quiet.kind, 'failed', 'a reply with no words asked nothing' );
+    assert.equal( attentionLine( quiet ), 'Stopped at step 2 of 2: Write the source. Mila stopped without finishing.' );
+
+    assert.equal( asks.kind, 'plan' );
+    assert.equal( attentionLine( asks ), 'Which compiler should I use?' );
+    assert.deepEqual( projectNextAction( state, 'p-trip' ), { label: 'Open the chat', action: 'open-conversation', identifier: 'c-asks' } );
+}
+
+test( 'a plan that failed says where and why and opens the chat, beside one that asks', aPlanThatFailedSaysWhereAndWhyAndOpensTheChatBesideOneThatAsks );
 
 test( 'the action beside Next comes from the app\'s records, never the note\'s words', theActionBesideNextComesFromTheAppsRecordsNotTheNote );
 

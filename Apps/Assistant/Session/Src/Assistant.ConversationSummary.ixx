@@ -21,6 +21,9 @@ namespace Mila::Assistant
      * - `finish`: how the last reply ended (`turn.end`'s values), or null before any reply.
      * - `reply_start`: the last reply's answer as its first line on a list would show it, white space run together, at
      *   most 160 bytes and never cut inside a character; null before any reply, or for one with no answer.
+     * - `failure`: what the last reply failed at, as a line the person reads beside a step the plan holds as failed:
+     *   "Failed: " and the command for run_command or the call's summary for another, from the last call that failed
+     *   and was not declined; "Mila stopped without finishing." for a reply with no such call and no words; else null.
      * - `wrote`: `[{path, tool, time, written}]`, each file a call wrote or edited and that call did not fail, once
      *   each, the most recently written last, with the last write's time and the file it left (Assistant.Creations'
      *   fileRecord; null for a write stored before). The path is as the call named it, relative to the conversation's

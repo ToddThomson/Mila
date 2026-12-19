@@ -454,6 +454,8 @@ namespace Mila::Assistant
             container_.reset();
             container_problem_.clear();
             handlers_.erase( std::string( CommandTool::kName ) );
+            handlers_.erase( std::string( ProgramTool::kName ) );
+            handlers_.erase( std::string( ProgramTool::kResultName ) );
 
             refreshTools();
 
@@ -505,6 +507,39 @@ namespace Mila::Assistant
             {
                 return CommandTool::run( arguments, grant, stop );
             } );
+
+        // Offered only where the container runs a program with a window beside Mila: Windows, for now
+        // (AssistantWindowPrograms.md 8).
+        if ( container_->runsWindowPrograms() )
+        {
+            // Called on the reply's thread, which is the only one that changes the chat in use.
+            registerTool( std::string( ProgramTool::kName ), ProgramTool::needs(),
+                [this]( const std::string& arguments, const Mila::Agents::ToolGrant& grant, std::stop_token )
+                {
+                    const std::string chat = conversation_id_;
+
+                    return ProgramTool::run( arguments, grant, window_runs_, chat,
+                        [this, chat]( const WindowRuns::Named& named, const Mila::Agents::ProgramResult* result, std::string_view problem )
+                        {
+                            program_results_.closed( chat, named.path, ProgramTool::ending( result, problem, named.name ) );
+                            queue_.push( { { "type", kProgramClosed }, { "chat", chat }, { "name", named.name } } );
+                        },
+                        [this]( const std::filesystem::path& script )
+                        {
+                            return ProgramSetup::windowInterpreter( script, programs_.folders );
+                        } );
+                } );
+
+            // Reads only what run_program's own call already brought in, whose result exposed the chat.
+            registerTool( std::string( ProgramTool::kResultName ), Mila::Agents::ToolNeeds{},
+                [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+                {
+                    return ProgramTool::result( arguments, program_results_, window_runs_, conversation_id_ );
+                } );
+        } else {
+            handlers_.erase( std::string( ProgramTool::kName ) );
+            handlers_.erase( std::string( ProgramTool::kResultName ) );
+        }
     }
 
     void SessionProcess::useDetail( const std::string& detail )

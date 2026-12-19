@@ -10,6 +10,24 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## A Python program with a tkinter window does not start beside Mila on Windows: Tcl says it cannot find init.tcl
+
+`Lib/Tests/Agents/ToolGrant.Programs.cpp` (`ATkinterProgramRunsBesideThroughPythonwAndWhatItPrintedIsReturned`, failing, with diagnostic prints), `Apps/Assistant/Session` (the environment a `.py` run is given) @ 0.21.0-dev+201
+
+Found 2026-12-19, measured the same day (`Specifications/Notebooks/MxcConformance.md` 7.10): Tcl lists every folder from the drive root down to its library, the container refuses those listings, and given a plain path Tcl takes the refusal for `init.tcl` missing. `enumeratePaths` helps only on the drive root, and being inherited it then lets the run list every folder on the drive. `TCL_LIBRARY` set to the library's `\\?\` path lets tkinter and ttk start with Mila's request unchanged; whether to take it is Todd's call. The Mac and Linux are not measured.
+
+## Mila rewrote a whole file five times around the same compile error, then ended the reply inside its thinking with no words, the build still failing
+
+`Apps/Assistant/Session` (a reply whose last round closes no reasoning and gives no answer), `Apps/Assistant/Prompts/general.json` (`write_file` against `edit_file` after a build error) @ 0.21.0-dev+201
+
+Found 2026-12-19 in Todd's first windowed-calculator run (`conversation-20261219180343-4b0f19`, Gemma 4 26B-A4B Q4_0): after fixing the first build's wide-string errors, `cl` reported C2664 "argument 9 from 'const int' to 'HWND'" on `CreateWindow("BUTTON", b.label, b.id, ...)` (one argument too many); Mila replaced the whole 6 KB `main.cpp` with `write_file` five times, each keeping the stray `b.id`, built four times, and once called a tool that does not exist (`cmake_build`). Round 22 thought for 57 s, wrote the program inside its reasoning, never closed it, and stopped: no answer, no call, so the reply ended empty over an unbuilt write. The page showed nothing to say it failed. Not looked at: what the window drew for the empty reply.
+
+## A new chat in the Workspace is not added to the Chats list, nor named
+
+`Apps/Assistant/Session` (`beginChatIn`, `askForChatName`), `Apps/Assistant/Ui/views/workspace-explorer.js` @ 0.21.0-dev+199
+
+Todd, 2026-12-16, in the dev window: a new Workspace chat did not appear under Chats and was not named. Not looked into (the week's tokens ran out): whether the session stores and names it and the page does not list it, or it is never stored.
+
 ## Mila is never told that an app it made failed while shown, and what an app shows never reaches Mila
 
 `Apps/Assistant/Ui/views/project-app.js` (`record`, `app.failed`), `Apps/Assistant/Ui/state.js` (`appViews`, whose comment says it goes "to Mila with the next message"), `Apps/Assistant/Session` @ 0.21.0-dev+198

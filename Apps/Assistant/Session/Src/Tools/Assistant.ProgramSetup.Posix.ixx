@@ -78,6 +78,13 @@ namespace Mila::Assistant
             return programs;
         }
 
+        /// The program that runs a script with a window of its own: none, since no program runs here.
+        [[nodiscard]] static std::optional<std::filesystem::path> windowInterpreter( const std::filesystem::path&,
+            std::span<const std::filesystem::path> )
+        {
+            return std::nullopt;
+        }
+
         /// The name and email of the person's own Git configuration, and nothing else of it, each empty where it has
         /// none (MilaAssistant.md 3.7).
         [[nodiscard]] static std::pair<std::string, std::string> gitIdentity()

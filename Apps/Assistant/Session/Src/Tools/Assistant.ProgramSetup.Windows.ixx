@@ -129,7 +129,8 @@ namespace Mila::Assistant
 
     /**
      * @brief The build tools a command may use, found once on this machine: Git, CMake, Ninja, Node and .NET on the
-     *        person's PATH, and Visual Studio's compiler with the Windows SDK, through Visual Studio's own setup.
+     *        person's PATH, Python on it or through its py launcher, and Visual Studio's compiler with the Windows SDK,
+     *        through Visual Studio's own setup.
      *
      * Only the folders of those tools are given, never the person's whole PATH. The variables are what the tools
      * were measured to need in the container: Visual Studio's INCLUDE, LIB and LIBPATH; Node told not to resolve
@@ -148,10 +149,10 @@ namespace Mila::Assistant
          */
         [[nodiscard]] static std::string toolsLine( const Mila::Agents::ProgramFolders& programs )
         {
-            static constexpr std::array<std::pair<std::string_view, std::string_view>, 7> kTools{ {
+            static constexpr std::array<std::pair<std::string_view, std::string_view>, 8> kTools{ {
                 { "git.exe", "Git" }, { "cmake.exe", "CMake" }, { "ninja.exe", "Ninja" },
                 { "cl.exe", "Visual Studio's C++ compiler (cl)" }, { "msbuild.exe", "MSBuild" }, { "node.exe", "Node" },
-                { "dotnet.exe", ".NET" } } };
+                { "dotnet.exe", ".NET" }, { "python.exe", "Python (python)" } } };
 
             std::vector<std::string_view> found;
 
@@ -230,8 +231,13 @@ namespace Mila::Assistant
             }
 
             addVisualStudio( programs, add, path );
+            addPython( add, path );
 
             programs.environment.push_back( "NODE_OPTIONS=--preserve-symlinks --preserve-symlinks-main" );
+
+            // What a Python program prints reaches Mila as UTF-8 whatever the console's code page, so a character outside
+            // it is printed rather than failing the program.
+            programs.environment.push_back( "PYTHONUTF8=1" );
 
             // The compiler's separate PDB process cannot be reached from the container, so /Zi fails; _CL_ is added
             // after the command line, so /Z7 wins whatever the project asks for.
@@ -275,7 +281,76 @@ namespace Mila::Assistant
             return { value( "user.name" ), value( "user.email" ) };
         }
 
+        /**
+         * @brief The program that runs @p script with a window of its own, from the folders a command is given: Python's
+         *        pythonw.exe for a `.py` or `.pyw`; nothing for any other file or where Python was not found.
+         */
+        [[nodiscard]] static std::optional<std::filesystem::path> windowInterpreter( const std::filesystem::path& script,
+            std::span<const std::filesystem::path> folders )
+        {
+            using namespace ProgramSetupDetail;
+
+            const std::string extension = lower( script.extension().string() );
+
+            if ( extension != ".py" && extension != ".pyw" )
+                return std::nullopt;
+
+            for ( const std::filesystem::path& folder : folders )
+            {
+                std::error_code ignored;
+
+                if ( std::filesystem::exists( folder / "pythonw.exe", ignored ) )
+                    return folder / "pythonw.exe";
+            }
+
+            return std::nullopt;
+        }
+
     private:
+
+        /**
+         * @brief Python's folders, from the first python.exe on the person's PATH or else the py launcher's newest
+         *        Python 3: the folder it is in, its install's own (a virtual environment's library lies there), and the
+         *        install's Scripts, where pip puts what it installs (Todd, 2026-12-19: "Do both steps, Python and
+         *        run_program scripts").
+         *
+         * Never the python.exe in WindowsApps, which is the Store's alias that only offers to install Python.
+         */
+        template <typename TAdd>
+        static void addPython( TAdd& add, const std::vector<std::string>& host_path )
+        {
+            using namespace ProgramSetupDetail;
+
+            std::error_code error;
+            std::optional<std::filesystem::path> python;
+
+            for ( const std::string& folder : host_path )
+            {
+                const std::filesystem::path candidate = pathFromUtf8( folder );
+
+                if ( lower( folder ).find( "windowsapps" ) == std::string::npos && std::filesystem::exists( candidate / "python.exe", error ) )
+                {
+                    python = candidate / "python.exe";
+
+                    break;
+                }
+            }
+
+            const std::string asked = python.has_value() ? std::format( "\"{}\"", python->string() ) : std::string( "py.exe -3" );
+            std::string base = output( asked + " -c \"import sys; print(sys.base_prefix)\"" ).value_or( "" );
+
+            while ( !base.empty() && ( base.back() == '\n' || base.back() == '\r' ) )
+                base.pop_back();
+
+            if ( python.has_value() )
+                add( python->parent_path() );
+
+            if ( base.empty() || !std::filesystem::exists( pathFromUtf8( base ) / "python.exe", error ) )
+                return;
+
+            add( pathFromUtf8( base ) );
+            add( pathFromUtf8( base ) / "Scripts" );
+        }
 
         /// The folders Visual Studio's x64 setup adds to PATH under Visual Studio or the Windows SDK, and its three
         /// library variables with the folders they name; nothing when Visual Studio has no C++ tools here.

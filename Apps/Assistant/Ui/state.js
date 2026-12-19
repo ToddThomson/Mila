@@ -66,6 +66,9 @@ export function createInitialState()
         // The programs a project's build made, as the session listed them for the explorer's *Programs*
         // (AssistantProjects.md 4.6): `{key, items}`, `items` each `{path, name, built}`.
         programs: null,
+        // The programs with a window running beside Mila, each `{run, project, path, name}`: a project's program shows
+        // End on its row while it runs (Apps/AssistantWindowPrograms.md 5).
+        windowRuns: [],
         // The person's own git status of the root shown, for the explorer's status column (AssistantProjects.md 4.1):
         // `{key, repository, files}`, `files` each relative path in lower case to `modified` or `new`.
         gitStatus: null,
@@ -174,8 +177,25 @@ function reduceMessage( state, message )
             return treeKey( message ) === null ? state : { ...state, programs: { key: treeKey( message ),
                 items: Array.isArray( message.programs ) ? message.programs.filter( ( program ) => typeof program?.path === 'string' ) : [] } };
 
+        case 'program.window_opened':
+            return Number.isInteger( message.run ) && typeof message.name === 'string'
+                ? { ...state, windowRuns: [ ...state.windowRuns.filter( ( going ) => going.run !== message.run ),
+                    { run: message.run, project: String( message.project ?? '' ), chat: String( message.chat ?? '' ),
+                        path: String( message.path ?? '' ), name: message.name } ] }
+                : state;
+
+        case 'program.window_closed':
+            return state.windowRuns.some( ( going ) => going.run === message.run )
+                ? { ...state, windowRuns: state.windowRuns.filter( ( going ) => going.run !== message.run ) }
+                : state;
+
         case 'project.file_done':
             return reduceFileDone( state, message );
+
+        // A reply Mila begins on its own follows the app's line, such as a program closing (AssistantWindowPrograms.md 3).
+        case 'turn.app_line':
+            return message.conversation_id === state.conversationId && typeof message.text === 'string'
+                ? appendEntry( state, { kind: 'user', app: true, text: message.text, attachments: [] } ) : state;
 
         case 'turn.begin':
             return reduceTurnBegin( state, message );
@@ -1156,7 +1176,7 @@ function reduceConversationLoaded( state, message )
         if ( stored.role === 'user' )
         {
             const attachments = stored.attachments === null ? [] : stored.attachments;
-            const user = { kind: 'user', id: identifier, text: stored.content, attachments };
+            const user = { kind: 'user', id: identifier, text: stored.content, attachments, app: stored.app === true };
             entries = [ ...entries, user ];
 
             continue;
@@ -1787,6 +1807,18 @@ function planStopped( item )
     return Boolean( item.progress ) && item.progress.current !== null;
 }
 
+/**
+ * Whether a chat's plan stopped on a failure rather than a question: a step it holds as failed, or a step left open by
+ * a last reply with no words, which asked nothing (Todd, 2026-12-19: "What does 'Answer Mila' even mean").
+ */
+function planFailed( item )
+{
+    if ( Array.isArray( item.plan ) && item.plan.some( ( step ) => step.status === 'failed' ) )
+        return true;
+
+    return planStopped( item ) && ( typeof item.reply_start !== 'string' || item.reply_start.trim() === '' );
+}
+
 /** Whether a chat is the setup's, with something still to accomplish (AssistantOnboarding.md 4.4, round 11). */
 function setupUnfinished( item )
 {
@@ -1834,6 +1866,8 @@ export function needsYou( state )
     {
         if ( setupUnfinished( item ) )
             rows.push( { kind: 'setup', item } );
+        else if ( planFailed( item ) )
+            rows.push( { kind: 'failed', item } );
         else if ( planStopped( item ) )
             rows.push( { kind: 'plan', item } );
         else if ( attentionEndings.includes( item.finish ) )
@@ -1888,8 +1922,10 @@ export function projectNextAction( state, projectId )
     if ( row === undefined )
         return null;
 
-    if ( row.kind === 'plan' )
-        return { label: 'Answer and continue', action: 'open-conversation', identifier: row.item.id };
+    // What Mila asked, or what failed, is the card's line; the button only opens the chat (Todd, 2026-12-19: "No user
+    // would click that button", then "What does 'Answer Mila' even mean").
+    if ( row.kind === 'plan' || row.kind === 'failed' )
+        return { label: 'Open the chat', action: 'open-conversation', identifier: row.item.id };
 
     if ( row.item.finish === 'length' )
         return { label: 'Ask Mila to finish', action: 'finish-reply', identifier: row.item.id };
@@ -2651,6 +2687,24 @@ export function messageFocus( state, text, setAside = null )
 }
 
 // ---- The Project Explorer (AssistantProjects.md 4) ------------------------------------------------
+
+/**
+ * The run of a project's program with a window going beside Mila, shown with End on its row; undefined while none
+ * runs (Apps/AssistantWindowPrograms.md 5). `key` is the explorer root's, `path` the program's in it.
+ */
+export function windowRunOf( state, key, path )
+{
+    return ( state.windowRuns ?? [] ).find( ( run ) => 'project:' + run.project === key && run.path === path );
+}
+
+/**
+ * The run of a program a chat's run_program opened, while it goes on beside Mila: End shows on its call's line, since
+ * the reply no longer waits for it (Apps/AssistantWindowPrograms.md 3). Undefined while none runs.
+ */
+export function chatWindowRunOf( state, chat, path )
+{
+    return ( state.windowRuns ?? [] ).find( ( run ) => run.chat === chat && run.chat !== '' && run.path === path );
+}
 
 /** The root a tree message is about: `project:<id>`. */
 export function treeKey( message )

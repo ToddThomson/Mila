@@ -674,6 +674,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-count { flex: none; padding: 0 6px; color: var(--faint-text); font-size: 12px; font-weight: 400; }
 
+/* A program running beside Mila ends from its own row (Apps/AssistantWindowPrograms.md 5): small, always shown. */
+.explorer-program-end { flex: none; min-width: 0; margin-left: auto; padding: 1px 8px; font-size: 12px; }
+
 .explorer-row-more { flex: none; width: 22px; height: 22px; opacity: 0; }
 
 .explorer-row-more svg { width: 14px; height: 14px; }
@@ -1351,6 +1354,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 /* The step under way, or the one a stopped reply left (Todd, 2026-12-08): bold, its mark saying which. */
 .plan-run-step.in_progress .plan-run-text { font-weight: 600; }
+
+/* What a failed step failed at, after its words, quieter than them (Todd, 2026-12-19). */
+.plan-run-reason { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; color: var(--muted); }
 
 .plan-run-body {
   display: flex;
@@ -2222,6 +2228,9 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 /* Where a file a call wrote came from. */
 .tool-made { display: block; margin: 4px 0 0 21px; font-size: 12.5px; }
+
+/* End on the call that opened a program still beside Mila (Apps/AssistantWindowPrograms.md 3). */
+.tool-end { display: block; margin: 4px 0 0 21px; padding: 1px 8px; font-size: 12px; }
 
 /* What Mila made or moved by a call (AssistantInterface.md 5.4 and 6), under its line. */
 .tool-offer { display: flex; flex-direction: column; gap: 3px; margin: 6px 0 0 21px; font-size: 13px; }

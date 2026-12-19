@@ -63,6 +63,14 @@ namespace Mila::Assistant
     void SessionProcess::respond( const nlohmann::json& request )
     {
         const std::string text = request.value( "text", std::string{} );
+
+        // A reply Mila begins on its own, from the app's line rather than the person's words (programClosed).
+        const bool from_app = request.value( "app", false );
+
+        // Held for the whole turn, as the reading thread set it; a reply of Mila's own that gave way to the person
+        // cleared it as it ended.
+        busy_ = true;
+
         if ( !licenseAccepted() )
         {
             busy_ = false;
@@ -92,14 +100,18 @@ namespace Mila::Assistant
 
         // A long quiet gap ends the chat, judged now that the person writes again, never by a timer, so nothing is cut
         // off while they think or are away (AssistantMasterSession.md 5).
+        // A program closing is no one writing: the chat it ran in goes on however long it was open.
         const auto now = std::chrono::system_clock::now();
 
-        if ( !conversation_id_.empty() && last_message_.has_value() && now - *last_message_ > kQuietGap )
+        if ( !from_app && !conversation_id_.empty() && last_message_.has_value() && now - *last_message_ > kQuietGap )
         {
             newConversation( nlohmann::json::object() );
         }
 
-        last_message_ = now;
+        if ( !from_app )
+        {
+            last_message_ = now;
+        }
 
         // Where the person is when they write: the Workspace, or one project, whose folder and tools the reply works with
         // (AssistantMasterSession.md 4.2).
@@ -140,6 +152,12 @@ namespace Mila::Assistant
             { "tool_calls", nullptr }, { "attachments", nullptr }, { "stats", nullptr },
             { "focus", conversation_project_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_project_ ) } } );
 
+        // The app's line, shown as one and not as the person's words.
+        if ( from_app )
+        {
+            conversation_messages_.back()[ "app" ] = true;
+        }
+
         Turn sent;
         sent.role = Role::User;
         sent.content = text;
@@ -170,6 +188,18 @@ namespace Mila::Assistant
                 return stop_.get_token();
             }();
 
+        // The person wrote before this reply of Mila's own had its stop: it gives way at once.
+        if ( from_app )
+        {
+            std::lock_guard<std::mutex> starting( reply_start_mutex_ );
+
+            if ( !own_reply_ )
+            {
+                std::lock_guard<std::mutex> lock( stop_mutex_ );
+                stop_.request_stop();
+            }
+        }
+
         work_ = Work::Turn;
         sendState();
 
@@ -182,6 +212,12 @@ namespace Mila::Assistant
         // What a person waits for before the round starts, which the round's own prefill time leaves out.
         Mila::Logging::Logger::info( std::format( "{}: the model's memory held after {:.0f} ms", turn_id_,
             std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - began ).count() ) );
+
+        // The page adds the person's words as they send them; the app's line it learns here.
+        if ( from_app )
+        {
+            send( "turn.app_line", { { "conversation_id", conversation_id_ }, { "text", text } } );
+        }
 
         // After the hold, so the page shows "Getting ready" in the turn's place while memory comes back.
         send( "turn.begin", { { "stream_id", kStreamId }, { "turn_id", turn_id_ },
@@ -197,6 +233,16 @@ namespace Mila::Assistant
         if ( session().gate().find( kWhereAndWhenName ) != nullptr )
         {
             placed.insert( placed.begin(), ToolCall{ std::string( kWhereAndWhenName ), "{}" } );
+        }
+
+        // How a program this chat opened ended, until the model has read it: in Mila's own reply as it closes, or with
+        // the person's next message when they wrote first (AssistantWindowPrograms.md 3).
+        if ( session().gate().find( ProgramTool::kResultName ) != nullptr )
+        {
+            for ( const std::string& path : program_results_.unread( conversation_id_ ) )
+            {
+                placed.push_back( ToolCall{ std::string( ProgramTool::kResultName ), nlohmann::json{ { "path", path } }.dump() } );
+            }
         }
 
         round_record_.reset();
@@ -270,9 +316,12 @@ namespace Mila::Assistant
         const Mila::Agents::Response& answered = *responded;
 
         // A reply that ended on a failed try, its step never marked, leaves no step in progress for work that stopped:
-        // the step is closed as failed (Todd, 2026-12-13: "The plan WAS tried but it failed"). A step the reply left
-        // open on a question to the person ended on no failure, and stays open.
-        if ( lastWorkFailed() && plan_.failOpenStep() )
+        // the step is closed as failed (Todd, 2026-12-13: "The plan WAS tried but it failed"). So does one that ended
+        // with no words at all, which asked the person nothing (Todd, 2026-12-19: "The work failed Claude. The user has
+        // no indication"). A step the reply left open on a question to the person stays open.
+        const bool silent = turn_.answer.find_first_not_of( " \t\r\n" ) == std::string::npos && !stop.stop_requested();
+
+        if ( ( lastWorkFailed() || silent ) && plan_.failOpenStep() )
         {
             sendState();
         }
@@ -318,6 +367,39 @@ namespace Mila::Assistant
 
         sendState();
         sendConversations();
+    }
+
+    void SessionProcess::programClosed( const nlohmann::json& request )
+    {
+        const std::string chat = request.value( "chat", std::string{} );
+        const std::string name = request.value( "name", std::string{} );
+
+        // In another chat, or with nothing left unread (the person wrote and their reply read it), nothing is said here.
+        if ( chat.empty() || chat != conversation_id_ || !conversation_ended_.empty() || program_results_.unread( chat ).empty() )
+        {
+            return;
+        }
+
+        {
+            std::lock_guard<std::mutex> starting( reply_start_mutex_ );
+
+            // A reply under way, or the person's message waiting for one: their next turn places what is unread.
+            if ( busy_.exchange( true ) )
+            {
+                return;
+            }
+
+            own_reply_ = true;
+            stop_asked_ = false;
+        }
+
+        nlohmann::json own = { { "type", "turn.send" }, { "text", std::format( "{} was closed.", name ) }, { "app", true } };
+        own[ "focus" ] = conversation_context_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_context_ );
+
+        respond( own );
+
+        std::lock_guard<std::mutex> starting( reply_start_mutex_ );
+        own_reply_ = false;
     }
 
     void SessionProcess::onAgentEvent( const AgentEvent& event, RoundTimer& timer, const std::stop_token& stop )
@@ -535,6 +617,12 @@ namespace Mila::Assistant
             return ToolAnswer::Once;
         }
 
+        // How a program the person ran ended is what run_program's own call, asked about, brought in.
+        if ( question.name == ProgramTool::kResultName )
+        {
+            return ToolAnswer::Once;
+        }
+
         // A file written in the project's own folder, held at Read and change, runs in any chat: the person gave the
         // project that folder to work in, and every write is on record (5.6 rule 1's exception, Todd, 2026-11-28). A
         // file read there runs unasked too, at either access, since reading is less than writing (Todd's walk 15,
@@ -618,8 +706,12 @@ namespace Mila::Assistant
         // asked for: no answer covers the conversation. Nor does one in a chat that has read from outside, for a
         // call that writes or runs (5.6), as the gate decides.
         const bool exposed_and_acting = !question.exposure.empty() && ( question.needs.writes_files || question.needs.runs_programs );
+        // A program with a window can read the screen and draw over the person's windows, and a rebuild is a new one,
+        // so it is asked every time (AssistantWindowPrograms.md 3).
+        const bool window_program = question.name == ProgramTool::kName;
         const bool every_time = !offline_project_command && ( question.needs.uses_network || folder_asked || exposed_and_acting
-            || question.name == kFindRecordsName || changes_structure || question.name == kDeleteName || !places.empty() );
+            || question.name == kFindRecordsName || changes_structure || question.name == kDeleteName || !places.empty()
+            || window_program );
 
         // A folder starts read-only, so the first call that changes a file also asks to change files there.
         const bool changes_folder = question.needs.writes_files && conversation_folder_

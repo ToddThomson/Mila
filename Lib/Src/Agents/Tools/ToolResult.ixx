@@ -33,5 +33,9 @@ namespace Mila::Agents
 
         /// Where this result came from; the tool's own `result_origin` when not set.
         std::optional<ResultOrigin> origin;
+
+        /// The tool ran and the work it was asked for failed, its text saying how: a command that exited with an
+        /// error, say. The model reads the text as it is; the call is reported as failed, as one that threw is.
+        bool failed{ false };
     };
 }

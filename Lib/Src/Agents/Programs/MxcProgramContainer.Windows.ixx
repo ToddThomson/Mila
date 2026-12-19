@@ -36,9 +36,9 @@ namespace Mila::Agents
     namespace MxcDetail
     {
         // The only version whose layouts are mirrored here: MXC publishes no C header (microsoft/mxc#1449).
-        inline constexpr std::string_view kVersion = "1.2.0";
+        inline constexpr std::string_view kVersion = "1.3.0";
 
-        // Layouts mirror src/ffi/mxc_ffi/src/error_detail.rs and streaming.rs at microsoft/mxc v1.2.0 (#[repr(C)]).
+        // Layouts mirror src/ffi/mxc_ffi/src/error_detail.rs and streaming.rs at microsoft/mxc v1.3.0 (#[repr(C)]).
         struct ErrorDetail
         {
             char* message_utf8;
@@ -162,6 +162,70 @@ namespace Mila::Agents
 
             return result;
         }
+
+        /// Bytes the host wrote in hexadecimal, so a program's output that is not UTF-8 arrives as written.
+        inline std::string fromHex( const std::string& text )
+        {
+            std::string bytes;
+            bytes.reserve( text.size() / 2 );
+
+            for ( std::size_t index = 0; index + 1 < text.size(); index += 2 )
+            {
+                const std::string_view pair( text.data() + index, 2 );
+                unsigned value = 0;
+                std::from_chars( pair.data(), pair.data() + pair.size(), value, 16 );
+                bytes.push_back( static_cast<char>( value ) );
+            }
+
+            return bytes;
+        }
+
+        /// A pipe's two ends, closed when it goes.
+        struct Pipe
+        {
+            HANDLE read{ nullptr };
+            HANDLE write{ nullptr };
+
+            Pipe() = default;
+            Pipe( const Pipe& ) = delete;
+            Pipe& operator=( const Pipe& ) = delete;
+
+            ~Pipe()
+            {
+                closeRead();
+                closeWrite();
+            }
+
+            void closeRead()
+            {
+                if ( read != nullptr )
+                {
+                    CloseHandle( read );
+                    read = nullptr;
+                }
+            }
+
+            void closeWrite()
+            {
+                if ( write != nullptr )
+                {
+                    CloseHandle( write );
+                    write = nullptr;
+                }
+            }
+        };
+
+        /// A folder removed with everything in it when it goes.
+        struct ScratchFolder
+        {
+            std::filesystem::path folder;
+
+            ~ScratchFolder()
+            {
+                std::error_code ignored;
+                std::filesystem::remove_all( folder, ignored );
+            }
+        };
 
         /// Standard output or error read to the end, kept up to a cap, the rest read and dropped so the program never
         /// blocks on a full pipe.
@@ -410,7 +474,246 @@ namespace Mila::Agents
             return {};
         }
 
+        bool runsWindowPrograms() const noexcept override
+        {
+            std::error_code missing;
+
+            return std::filesystem::is_regular_file( hostPath(), missing );
+        }
+
+        /**
+         * @brief Runs a program with a window beside Mila through mila-program-host's window mode (Host/Beside.Windows.cpp),
+         *        on the person's own desktop, and waits for its result on a pipe.
+         *
+         * The run's folders are given to read only, its home is a scratch folder inside the one the application gave,
+         * removed when the run ends, and it has no network: it can read the screen (Notebooks/MxcConformance.md 7.5),
+         * so what it reads must have nowhere to go (Apps/AssistantWindowPrograms.md 6). The host is told "end" on stop
+         * and ends the run when its pipe from Mila breaks or Mila's process ends, so the run ends with Mila. The host is
+         * not put in a job of Mila's: a job of its own would nest with MXC's, which is not measured; the pipe and
+         * Mila's process are the watchdogs.
+         */
+        std::expected<ProgramResult, std::string> runBeside( const ContainedRun& run, std::string_view title,
+            std::stop_token stop ) const override
+        {
+            if ( run.home.empty() )
+            {
+                return std::unexpected( std::string( "a program runs only with a home the application gives, where its settings and caches go" ) );
+            }
+
+            const std::filesystem::path host = hostPath();
+
+            if ( !std::filesystem::is_regular_file( host ) )
+            {
+                return std::unexpected( std::string( "mila-program-host.exe is not beside MXC's library" ) );
+            }
+
+            static std::atomic<unsigned> made{ 0 };
+            const unsigned number = made++;
+            const std::wstring scratch_name = std::format( L"Window-{}-{}", GetCurrentProcessId(), number );
+
+            ContainedRun beside = run;
+            beside.network = false;
+            beside.home = run.home / scratch_name;
+
+            for ( GrantFolder& folder : beside.folders )
+            {
+                folder.access = FolderAccess::Read;
+            }
+
+            std::error_code made_error;
+            std::filesystem::create_directories( beside.home, made_error );
+
+            if ( made_error )
+            {
+                return std::unexpected( std::string( "a scratch folder could not be made for the program" ) );
+            }
+
+            MxcDetail::ScratchFolder scratch;
+            scratch.folder = beside.home;
+
+            ProgramResult result;
+            std::vector<std::wstring> denied;
+            const auto deadline = std::chrono::steady_clock::now() + run.time;
+            const bool checked = withhold( beside, deadline, stop, denied, result.withheld );
+            forget( beside.home );
+
+            if ( !checked )
+            {
+                if ( stop.stop_requested() )
+                {
+                    result.stopped = true;
+
+                    return result;
+                }
+
+                return std::unexpected( std::string( "the program's folders are too large to check for files with a second name in time" ) );
+            }
+
+            // In this process's temporary folder, which no run reaches, as runInConsole's request is.
+            const std::filesystem::path request_file = std::filesystem::temp_directory_path()
+                / std::format( L"mila-run-{}-window-{}.json", GetCurrentProcessId(), number );
+
+            {
+                const std::string request = makeRequest( beside, denied, std::nullopt ).dump();
+                std::ofstream out( request_file, std::ios::binary | std::ios::trunc );
+                out << request;
+
+                if ( !out )
+                {
+                    return std::unexpected( std::string( "the program's container could not be described to its host" ) );
+                }
+            }
+
+            std::expected<std::string, std::string> answer = startHost( host, library_path_, request_file, title, beside.start_folder, stop );
+            std::error_code ignored;
+            std::filesystem::remove( request_file, ignored );
+
+            if ( !answer )
+            {
+                return std::unexpected( answer.error() );
+            }
+
+            return readResult( *answer, std::move( result ) );
+        }
+
     private:
+
+        std::filesystem::path hostPath() const
+        {
+            return library_path_.parent_path() / L"mila-program-host.exe";
+        }
+
+        /// Forgets a folder's watch once its run has ended and the folder is gone.
+        void forget( const std::filesystem::path& folder ) const
+        {
+            const std::lock_guard lock( mutex_ );
+            watches_.erase( MxcDetail::plain( folder ) );
+        }
+
+        /// Starts the host's window mode with a pipe each way and returns what it writes, once it ends.
+        static std::expected<std::string, std::string> startHost( const std::filesystem::path& host,
+            const std::filesystem::path& library, const std::filesystem::path& request_file, std::string_view title, const std::filesystem::path& start_folder,
+            std::stop_token stop )
+        {
+            MxcDetail::Pipe to_host;
+            MxcDetail::Pipe from_host;
+
+            if ( !CreatePipe( &to_host.read, &to_host.write, nullptr, 0 ) || !CreatePipe( &from_host.read, &from_host.write, nullptr, 0 ) )
+            {
+                return std::unexpected( std::format( "the program's host could not be given its pipes (error {})", GetLastError() ) );
+            }
+
+            // Mila's own ends are never inheritable, so a process another thread starts meanwhile cannot keep the pipe
+            // from breaking when Mila ends; only the host's ends are, for as long as it takes to start it.
+            SetHandleInformation( to_host.read, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT );
+            SetHandleInformation( from_host.write, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT );
+
+            // Only the host's two ends are inherited, never another handle this process happens to hold.
+            std::array<HANDLE, 2> handed{ to_host.read, from_host.write };
+            SIZE_T list_size = 0;
+            InitializeProcThreadAttributeList( nullptr, 1, 0, &list_size );
+            std::vector<std::byte> list_memory( list_size );
+            const auto attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>( list_memory.data() );
+
+            if ( !InitializeProcThreadAttributeList( attributes, 1, 0, &list_size ) )
+            {
+                return std::unexpected( std::format( "the program's host could not be started (error {})", GetLastError() ) );
+            }
+
+            const SIZE_T handed_size = handed.size() * sizeof( HANDLE );
+            UpdateProcThreadAttribute( attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, handed.data(), handed_size, nullptr, nullptr );
+
+            STARTUPINFOEXW startup{};
+            startup.StartupInfo.cb = sizeof( startup );
+            startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+            startup.StartupInfo.hStdInput = to_host.read;
+            startup.StartupInfo.hStdOutput = from_host.write;
+            startup.StartupInfo.hStdError = nullptr;
+            startup.lpAttributeList = attributes;
+
+            // No name in Windows holds a quote, so each argument is quoted whole.
+            const std::wstring title_text = std::filesystem::path( std::u8string( title.begin(), title.end() ) ).wstring();
+            std::wstring command_line = std::format( L"\"{}\" --beside \"{}\" \"{}\" \"{}\" {}", host.wstring(), request_file.wstring(),
+                library.wstring(), title_text, GetCurrentProcessId() );
+            const std::wstring folder = MxcDetail::plain( start_folder );
+
+            PROCESS_INFORMATION process{};
+            const DWORD creation = CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | EXTENDED_STARTUPINFO_PRESENT;
+            const BOOL started = CreateProcessW( host.c_str(), command_line.data(), nullptr, nullptr, TRUE, creation, nullptr,
+                folder.c_str(), &startup.StartupInfo, &process );
+            const DWORD start_error = GetLastError();
+            DeleteProcThreadAttributeList( attributes );
+
+            // The host's ends are its own now; closing Mila's copies lets the pipes break when either side goes.
+            to_host.closeRead();
+            from_host.closeWrite();
+
+            if ( !started )
+            {
+                return std::unexpected( std::format( "the program's window could not be opened (error {})", start_error ) );
+            }
+
+            CloseHandle( process.hThread );
+            std::string answer;
+
+            {
+                const HANDLE told = to_host.write;
+                const std::stop_callback on_stop( stop, [told] { writeEnd( told ); } );
+                std::array<char, 16 * 1024> buffer{};
+
+                for ( ;; )
+                {
+                    DWORD read = 0;
+                    const BOOL done = ReadFile( from_host.read, buffer.data(), static_cast<DWORD>( buffer.size() ), &read, nullptr );
+
+                    if ( !done || read == 0 )
+                    {
+                        break;
+                    }
+
+                    answer.append( buffer.data(), read );
+                }
+
+                WaitForSingleObject( process.hProcess, INFINITE );
+            }
+
+            CloseHandle( process.hProcess );
+
+            return answer;
+        }
+
+        static void writeEnd( HANDLE pipe )
+        {
+            constexpr std::string_view kEnd = "end\n";
+            DWORD written = 0;
+            WriteFile( pipe, kEnd.data(), static_cast<DWORD>( kEnd.size() ), &written, nullptr );
+        }
+
+        /// The host's one line, its result or why it could not start the run.
+        static std::expected<ProgramResult, std::string> readResult( const std::string& answer, ProgramResult result )
+        {
+            const auto line = nlohmann::json::parse( answer, nullptr, false );
+
+            if ( !line.is_object() )
+            {
+                return std::unexpected( std::string( "the program's host ended without saying how the program ran" ) );
+            }
+
+            if ( !line.value( "started", false ) )
+            {
+                return std::unexpected( line.value( "problem", std::string( "the program's host gave no reason" ) ) );
+            }
+
+            result.exit_code = line.value( "exit_code", 0 );
+            result.output = MxcDetail::fromHex( line.value( "output_hex", std::string() ) );
+            result.output_dropped = line.value( "output_dropped", std::uint64_t{ 0 } );
+            result.errors = MxcDetail::fromHex( line.value( "errors_hex", std::string() ) );
+            result.errors_dropped = line.value( "errors_dropped", std::uint64_t{ 0 } );
+            result.stopped = line.value( "ended", false );
+            result.foreground_taken = line.value( "foreground_taken", std::uint32_t{ 0 } );
+
+            return result;
+        }
 
         MxcProgramContainer( const MxcDetail::Library& library, std::filesystem::path library_path )
             : library_( library ), library_path_( std::move( library_path ) ), desktop_( std::make_unique<ToolDesktop>() )

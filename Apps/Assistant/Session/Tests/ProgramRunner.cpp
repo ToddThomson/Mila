@@ -2,10 +2,13 @@
  * @file ProgramRunner.cpp
  * @brief A project's program run only once its build is granted, the grant kept in Mila's workspace and asked again
  *        for a new build, and the run given the project, the program folders, a home of its own and no network
- *        (AssistantProjects.md 4.6.1, R1).
+ *        (AssistantProjects.md 4.6.1, R1); one with a window of its own run beside Mila, its project read-only
+ *        (Apps/AssistantWindowPrograms.md 5).
  */
 
 #include <gtest/gtest.h>
+#include <chrono>
+#include <cstdint>
 #include <expected>
 #include <filesystem>
 #include <format>
@@ -14,12 +17,14 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <thread>
 #include <vector>
 
 import nlohmann.json;
 import Mila;
 import Assistant.BuildIdentity;
 import Assistant.ProgramRunner;
+import Assistant.WindowRuns;
 import Assistant.WorkspaceFolder;
 
 namespace Mila::Tests::Apps::Assistant
@@ -46,9 +51,46 @@ namespace Mila::Tests::Apps::Assistant
                 return {};
             }
 
+            bool runsWindowPrograms() const noexcept override
+            {
+                return true;
+            }
+
+            std::expected<Mila::Agents::ProgramResult, std::string> runBeside( const Mila::Agents::ContainedRun& run, std::string_view title,
+                std::stop_token ) const override
+            {
+                std::lock_guard lock( beside_mutex );
+                besides.push_back( run );
+                beside_titles.emplace_back( title );
+
+                return Mila::Agents::ProgramResult{};
+            }
+
             mutable std::vector<Mila::Agents::ContainedRun> runs;
             mutable std::vector<std::string> titles;
+
+            /// Run beside the application, on a thread of the window runs' own.
+            mutable std::mutex beside_mutex;
+            mutable std::vector<Mila::Agents::ContainedRun> besides;
+            mutable std::vector<std::string> beside_titles;
         };
+
+#if defined( _WIN32 )
+        /// A Windows program with a window of its own, its optional header naming the graphical subsystem; a
+        /// different @p contents is a different build.
+        std::string windowProgram( const char* contents )
+        {
+            constexpr std::size_t header = 0x80;
+            std::string bytes( 512, '\0' );
+            bytes[ 0 ] = 'M';
+            bytes[ 1 ] = 'Z';
+            bytes[ 0x3c ] = static_cast<char>( header );
+            bytes.replace( header, 4, std::string_view( "PE\0\0", 4 ) );
+            bytes[ header + 4 + 20 + 68 ] = 2;
+
+            return bytes + contents;
+        }
+#endif
 
         std::string programName( std::string_view stem )
         {
@@ -109,13 +151,32 @@ namespace Mila::Tests::Apps::Assistant
 #endif
             }
 
+#if defined( _WIN32 )
+            /// A program with a window of its own in the project's build folder.
+            void makeWindowProgram( const char* contents ) const
+            {
+                std::filesystem::create_directories( root_ / "build" );
+                std::ofstream( root_ / "build" / "calc.exe", std::ios::binary ) << windowProgram( contents );
+            }
+#endif
+
+            void keep( std::string_view type, nlohmann::ordered_json fields )
+            {
+                std::lock_guard lock( sent_mutex_ );
+                sent_.push_back( { std::string( type ), nlohmann::json::parse( fields.dump() ) } );
+            }
+
             ProgramRunner& runner( bool writable = true )
             {
                 container_ = std::make_shared<RecordingContainer>();
+                windows_ = std::make_unique<WindowRuns>( [this]( std::string_view type, nlohmann::ordered_json fields )
+                    {
+                        keep( type, std::move( fields ) );
+                    } );
                 runner_ = std::make_unique<ProgramRunner>(
                     [this]( std::string_view type, nlohmann::ordered_json fields )
                     {
-                        sent_.push_back( { std::string( type ), nlohmann::json::parse( fields.dump() ) } );
+                        keep( type, std::move( fields ) );
                     },
                     workspace_,
                     [this]() -> std::expected<ProgramRunner::Setup, std::string>
@@ -125,15 +186,21 @@ namespace Mila::Tests::Apps::Assistant
                         programs.environment = { "TOOL=1" };
 
                         return ProgramRunner::Setup{ container_, programs };
-                    } );
+                    },
+                    *windows_ );
                 runner_->setRoots( { { "p", { root_, writable } } } );
 
                 return *runner_;
             }
 
-            void ask( const char* type, std::optional<std::string> identity = std::nullopt )
+            void ask( const char* type, std::optional<std::string> identity = std::nullopt, std::string path = {} )
             {
-                nlohmann::json request = { { "type", type }, { "project", "p" }, { "path", "build/" + programName( "hello" ) } };
+                if ( path.empty() )
+                {
+                    path = "build/" + programName( "hello" );
+                }
+
+                nlohmann::json request = { { "type", type }, { "project", "p" }, { "path", path } };
 
                 if ( identity.has_value() )
                 {
@@ -143,8 +210,10 @@ namespace Mila::Tests::Apps::Assistant
                 EXPECT_TRUE( runner_->handle( request ) );
             }
 
-            nlohmann::json last( std::string_view type ) const
+            nlohmann::json last( std::string_view type )
             {
+                std::lock_guard lock( sent_mutex_ );
+
                 for ( auto found = sent_.rbegin(); found != sent_.rend(); ++found )
                 {
                     if ( found->first == type )
@@ -156,12 +225,41 @@ namespace Mila::Tests::Apps::Assistant
                 return nullptr;
             }
 
+            /// The last message of @p type, waited for while a window run's thread says it.
+            nlohmann::json waitFor( std::string_view type )
+            {
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds( 5 );
+
+                while ( std::chrono::steady_clock::now() < deadline )
+                {
+                    const nlohmann::json found = last( type );
+
+                    if ( !found.is_null() )
+                    {
+                        return found;
+                    }
+
+                    std::this_thread::sleep_for( std::chrono::milliseconds( 10 ) );
+                }
+
+                return nullptr;
+            }
+
+            void clearSent()
+            {
+                std::lock_guard lock( sent_mutex_ );
+                sent_.clear();
+            }
+
             std::filesystem::path base_;
             std::filesystem::path root_;
             std::filesystem::path workspace_;
-            std::shared_ptr<RecordingContainer> container_;
-            std::unique_ptr<ProgramRunner> runner_;
+            // What was said outlives the window runs, which say a run's close as they go.
+            std::mutex sent_mutex_;
             std::vector<std::pair<std::string, nlohmann::json>> sent_;
+            std::shared_ptr<RecordingContainer> container_;
+            std::unique_ptr<WindowRuns> windows_;
+            std::unique_ptr<ProgramRunner> runner_;
         };
     }
 
@@ -225,7 +323,7 @@ namespace Mila::Tests::Apps::Assistant
         runner();
         ask( "project.run_program" );
         ask( "project.grant_program", last( "program.grant_asked" )[ "identity" ].get<std::string>() );
-        sent_.clear();
+        clearSent();
 
         ask( "project.run_program" );
 
@@ -240,7 +338,7 @@ namespace Mila::Tests::Apps::Assistant
         ask( "project.run_program" );
         ask( "project.grant_program", last( "program.grant_asked" )[ "identity" ].get<std::string>() );
         makeProgram( "the second build" );
-        sent_.clear();
+        clearSent();
 
         ask( "project.run_program" );
 
@@ -281,7 +379,7 @@ namespace Mila::Tests::Apps::Assistant
 
         for ( const char* path : { "notes.txt", "../outside.exe", "build/missing.exe", ".mila/x.exe" } )
         {
-            sent_.clear();
+            clearSent();
             EXPECT_TRUE( runner_->handle( { { "type", "project.run_program" }, { "project", "p" }, { "path", path } } ) );
             EXPECT_TRUE( last( "program.grant_asked" ).is_null() ) << path;
             EXPECT_FALSE( last( "error" ).is_null() ) << path;
@@ -313,6 +411,109 @@ namespace Mila::Tests::Apps::Assistant
         ASSERT_FALSE( last( "error" ).is_null() );
         EXPECT_NE( last( "error" )[ "text" ].get<std::string>().find( "Hello.app has a window of its own" ), std::string::npos );
         EXPECT_TRUE( container_->runs.empty() );
+    }
+#endif
+#if defined( _WIN32 )
+    // Windows alone tells a program with a window from a console one; elsewhere none runs beside Mila yet
+    // (Apps/AssistantWindowPrograms.md 8).
+
+    // Todd, 2026-12-16: the grant per build names what a window program can do that a console one cannot.
+    TEST_F( ProgramRunnerTest, AWindowProgramsSheetSaysItRunsBesideWithTheProjectReadOnlyBesideAConsoleProgramsSheet )
+    {
+        makeWindowProgram( "the first build" );
+        runner();
+        ask( "project.run_program", std::nullopt, "build/calc.exe" );
+
+        const nlohmann::json window = last( "program.grant_asked" );
+
+        ASSERT_FALSE( window.is_null() );
+        EXPECT_EQ( window[ "window" ], true );
+        EXPECT_EQ( window[ "writes_project" ], false ) << "whatever the project is held to";
+        EXPECT_TRUE( last( "program.window_opened" ).is_null() );
+
+        clearSent();
+        ask( "project.run_program" );
+
+        const nlohmann::json console = last( "program.grant_asked" );
+
+        ASSERT_FALSE( console.is_null() );
+        EXPECT_EQ( console[ "window" ], false );
+        EXPECT_EQ( console[ "writes_project" ], true );
+    }
+
+    TEST_F( ProgramRunnerTest, AGrantedWindowProgramRunsBesideWithItsFoldersReadOnlyAndIsSaidAsItOpensAndCloses )
+    {
+        makeWindowProgram( "the first build" );
+        runner();
+        ask( "project.run_program", std::nullopt, "build/calc.exe" );
+        ask( "project.grant_program", last( "program.grant_asked" )[ "identity" ].get<std::string>(), "build/calc.exe" );
+
+        const nlohmann::json closed = waitFor( "program.window_closed" );
+
+        ASSERT_FALSE( closed.is_null() );
+        EXPECT_EQ( closed[ "project" ], "p" );
+        EXPECT_EQ( closed[ "path" ], "build/calc.exe" );
+        EXPECT_EQ( closed[ "name" ], "calc.exe" );
+        EXPECT_FALSE( last( "program.window_opened" ).is_null() );
+        EXPECT_TRUE( last( "program.started" ).is_null() ) << "said by the window runs, not as a console's start";
+        EXPECT_TRUE( container_->runs.empty() ) << "never in a console";
+
+        std::lock_guard lock( container_->beside_mutex );
+        ASSERT_EQ( container_->besides.size(), 1u );
+        EXPECT_EQ( container_->beside_titles[ 0 ], "calc.exe" );
+        EXPECT_EQ( container_->besides[ 0 ].folders.at( 0 ).access, Mila::Agents::FolderAccess::Read );
+        EXPECT_FALSE( container_->besides[ 0 ].network );
+    }
+
+    TEST_F( ProgramRunnerTest, AGrantKeptToRunInAConsoleDoesNotRunTheSameBuildBeside )
+    {
+        makeWindowProgram( "the first build" );
+        runner();
+        const std::string identity = identifyBuild( root_ / "build" / "calc.exe" )->identity;
+
+        // As a grant kept before window programs ran: the same build, with no mark that it may run beside.
+        std::filesystem::create_directories( projectsFolder( workspace_ ) / "p" );
+        std::ofstream( projectsFolder( workspace_ ) / "p" / "granted-programs.json" )
+            << nlohmann::json{ { "build/calc.exe", { { "identity", identity }, { "granted", "2026-12-01T00:00:00Z" } } } }.dump();
+
+        ask( "project.run_program", std::nullopt, "build/calc.exe" );
+
+        EXPECT_FALSE( last( "program.grant_asked" ).is_null() );
+        EXPECT_TRUE( last( "program.window_opened" ).is_null() );
+
+        ask( "project.grant_program", identity, "build/calc.exe" );
+        ASSERT_FALSE( waitFor( "program.window_closed" ).is_null() );
+        clearSent();
+
+        ask( "project.run_program", std::nullopt, "build/calc.exe" );
+
+        EXPECT_TRUE( last( "program.grant_asked" ).is_null() ) << "granted to run beside now";
+        EXPECT_FALSE( waitFor( "program.window_closed" ).is_null() );
+    }
+
+    TEST_F( ProgramRunnerTest, ARebuiltWindowProgramIsAskedAboutAgain )
+    {
+        makeWindowProgram( "the first build" );
+        runner();
+        ask( "project.run_program", std::nullopt, "build/calc.exe" );
+        ask( "project.grant_program", last( "program.grant_asked" )[ "identity" ].get<std::string>(), "build/calc.exe" );
+        ASSERT_FALSE( waitFor( "program.window_closed" ).is_null() );
+        makeWindowProgram( "the second build" );
+        clearSent();
+
+        ask( "project.run_program", std::nullopt, "build/calc.exe" );
+
+        EXPECT_FALSE( last( "program.grant_asked" ).is_null() );
+        EXPECT_TRUE( last( "program.window_opened" ).is_null() );
+    }
+
+    TEST_F( ProgramRunnerTest, AnEndIsAnsweredByTheWindowRunsAndNotByTheRunner )
+    {
+        makeWindowProgram( "the first build" );
+        runner();
+
+        EXPECT_TRUE( windows_->handle( { { "type", "program.end" }, { "run", 1 } } ) );
+        EXPECT_FALSE( runner_->handle( { { "type", "program.end" }, { "run", 1 } } ) ) << "the window runs' to answer";
     }
 #endif
 }

@@ -53,8 +53,9 @@ namespace Mila::Assistant
                 && arguments[ "network" ].get<bool>();
         }
 
-        /// `command`, and optionally `time_seconds` and `network`.
-        [[nodiscard]] static std::string run( const std::string& arguments_text, const ToolGrant& grant, std::stop_token stop )
+        /// `command`, and optionally `time_seconds` and `network`. A command that exited with an error or ran out of its
+        /// time is a call that failed, so the person sees it as one (workFailed).
+        [[nodiscard]] static Mila::Agents::ToolResult run( const std::string& arguments_text, const ToolGrant& grant, std::stop_token stop )
         {
             const auto arguments = nlohmann::json::parse( arguments_text );
             const std::string command = arguments.at( "command" ).get<std::string>();
@@ -83,8 +84,17 @@ namespace Mila::Assistant
             request.output_bytes = kMostOutputBytes;
 
             const ProgramResult result = grant.narrowedTo( given ).runProgram( request, stop );
+            Mila::Agents::ToolResult described( describe( result, seconds ) );
+            described.failed = workFailed( result );
 
-            return describe( result, seconds );
+            return described;
+        }
+
+        /// Whether a command's work failed: it exited with an error or ran out of its time. One the person stopped did
+        /// not fail; the stop is theirs (Todd, 2026-12-19: "The work failed Claude. The user has no indication").
+        [[nodiscard]] static bool workFailed( const ProgramResult& result ) noexcept
+        {
+            return !result.stopped && ( result.timed_out || result.exit_code != 0 );
         }
 
         /// What the model reads of a command that ran: its exit code or how it ended, what it printed, and what the

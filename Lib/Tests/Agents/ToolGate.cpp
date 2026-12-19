@@ -376,6 +376,38 @@ namespace Mila::Tests::AI
         EXPECT_FALSE( outcome.returned_bytes );
     }
 
+    // Todd, 2026-12-19: a build that failed reached the person as work done ("The work failed Claude. The user has no
+    // indication").
+    TEST_F( ToolGateTest, AToolWhoseWorkFailedIsAnErrorWithItsOwnWordsBesideOneWhoseWorkDid )
+    {
+        bool fails = true;
+
+        Tool command{ "run_command", "Run a command.",
+            R"({"type":"object","properties":{"command":{"type":"string"}},"required":["command"]})",
+            [&fails]( std::string_view, const ToolGrant&, std::stop_token )
+            {
+                ToolResult result( fails ? "Exit code: 1\nerror C2664" : "Exit code: 0" );
+                result.failed = fails;
+
+                return result;
+            } };
+
+        gate_.add( std::move( command ) );
+
+        const auto allowed = []( const ToolQuestion& ) { return ToolAnswer::Once; };
+        const ToolOutcome failed = gate_.answer( "run_command", R"({"command":"cmake --build build"})", allowed, {} );
+
+        EXPECT_TRUE( failed.ran );
+        EXPECT_TRUE( failed.is_error );
+        EXPECT_EQ( failed.result, "Exit code: 1\nerror C2664" ) << "the model reads the tool's own words";
+
+        fails = false;
+        const ToolOutcome worked = gate_.answer( "run_command", R"({"command":"cmake --build build"})", allowed, {} );
+
+        EXPECT_FALSE( worked.is_error );
+        EXPECT_EQ( worked.result, "Exit code: 0" );
+    }
+
     TEST_F( ToolGateTest, ACallThatRunsOutOfItsTimeIsAskedToStopAndTheResponseGoesOn )
     {
         Tool slow = deleteTool();

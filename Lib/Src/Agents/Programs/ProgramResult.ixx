@@ -33,6 +33,10 @@ namespace Mila::Agents
         /// outside them, or in a folder granted less (ContainedPrograms.md 4.3).
         std::vector<std::string> withheld;
 
+        /// How many times a program with a window took the foreground from the person's own windows while it ran
+        /// beside the application (Apps/AssistantWindowPrograms.md 4); 0 for any other run.
+        std::uint32_t foreground_taken{ 0 };
+
         /// Hosts the run asked for and was not connected to, having no public address. Kept where the network goes through
         /// Mila's proxy, which is macOS (ContainedPrograms.md 11.4).
         std::vector<std::string> refused_hosts;

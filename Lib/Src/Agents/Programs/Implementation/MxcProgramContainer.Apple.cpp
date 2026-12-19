@@ -31,7 +31,7 @@ namespace Mila::Agents
     namespace
     {
         // The only version whose layouts mila-program-host mirrors.
-        constexpr std::string_view kVersion = "1.2.0";
+        constexpr std::string_view kVersion = "1.3.0";
 
         constexpr std::string_view kHostName = "mila-program-host";
 
