@@ -1,11 +1,13 @@
 # Many Agents on Local Compute: Batching and Dynamic Deployment
 
-**Status:** direction, round 1 (2026-12-17). Written from one discussion between Todd and Claude Duet that morning,
+**Status:** direction, round 2 (2026-12-19). Round 1 (2026-12-17) was written from one discussion between Todd and Claude Duet that morning,
 which began as a question about virtualizing Mila's compute backends and became one about running many agents, each
 with its own state, on the compute a local machine has. Only Todd's own words decide anything here; each statement is
 marked **decided** (Todd said it, or said yes to it in those words), **current thinking** (Todd's, not yet a
 decision), **proposed** (Claude's, not taken up) or **open**. Nothing built, nothing measured for it. Every figure is
-marked *measured* (with its source) or *arithmetic* (with its inputs).
+marked *measured* (with its source) or *arithmetic* (with its inputs). Round 2 adds section 14, from a second
+discussion on 2026-12-19: a supervisor model, MoE experts in host memory, and a disk tier for parked state, which no
+spec designs yet (14.2).
 
 Todd asked for this note to stand on its own ("Perhaps it is best to write this session up in a new spec and then
 utilize a session to bring together related thoughts and ideas"), so it does not edit the specs it overlaps. Section 10
@@ -217,7 +219,7 @@ cache at 8,192 positions (the same table). So roughly **10 to 17 sequences** res
 drafter and the display's share. *Arithmetic.*
 
 So thousands of agents can exist only as parked states, in host memory (about 0.8 GB each at 8K, *measured*,
-`../Apps/AssistantMasterSession.md` 8.4) or later on disk; tens step at once on one card. Where it fails first is
+`../Apps/AssistantMasterSession.md` 8.4) or later on disk (14.5); tens step at once on one card. Where it fails first is
 host memory for parked states and the device memory each live ring holds, not the batch's step time.
 
 ## 8. A ladder towards it (*proposed*, Claude's, not decided)
@@ -248,6 +250,24 @@ Steps 1 to 3 are library work. Todd has not said where on this ladder to begin, 
    within one batch width.
 6. **How this note joins the specs it overlaps** (section 10), in the session Todd named.
 
+Added in round 2 (2026-12-19, section 14):
+
+7. **Which model is the supervisor,** on the dev machine and on a person's machine, and whether it can be the same
+   model as the master (14.1, 14.3).
+8. **When the master takes its card back:** at once, parking the supervisor mid-step, or when the supervisor's
+   current step ends. Asked on 2026-12-19; Todd said the supervisor can be interrupted (14.1), not when.
+9. **Whether the supervisor works in small steps** that each record their result in the workspace graph (14.4).
+   Asked, not answered.
+10. **Whether a disk tier comes, and when:** `../Apps/AssistantMasterSession.md` 8.2's decision (2026-12-14) is that
+    spilling to disk waits for 8.4's measurements. Also unmeasured: the drive's read and write rates, and the context
+    length below which re-prefill is cheaper than a disk round trip (14.4).
+11. **Whether a parked state outlives the process.** 8.2 says no ("Only for the life of the process"); a disk tier
+    that survives restarts would need the matching 8.2 avoids (14.5).
+12. **Experts in host memory:** whether ~12.8 GB of pinned host memory is available on Windows beside the app, how
+    prefill runs when the bank is not on the card, and routing locality (`../MixtureOfExperts.md` 8) (14.3).
+13. **The machine profile:** which inputs the deployment decision reads, how each is measured, and when it is
+    measured again (14.3).
+
 ## 10. Overlaps and conflicts with existing specs
 
 Read on `dev` at `ae6378e`. Nothing here is edited by this note; each row says what would change when they are brought
@@ -276,6 +296,15 @@ together.
 | `../MemoryFootprint.md`, `../Deployment/ModelSelection.md` | Pricing one model at batch 1; ranking models for a use case | **Overlap.** Pricing a batch's width and choosing a model per intelligence (4.3) | Their batch-1 examples, when a batch is priced |
 | `../Notebooks/DeviceAssumptions.md` | Device choice is the planner's; `withDevice` becomes the allowed devices | **Consistent.** Nothing fixed (2.7) is the same rule | None |
 | `../Apps/AssistantWorkspaceNodes.md`, `MilaVision.md` 9.3 | The workspace as nodes; the supervisor over them | **Overlap.** The graph as demand (4.4) | None yet: long term |
+| `../Apps/AssistantMasterSession.md` 8.2 *(round 2)* | Parked state in pinned host memory; "Spilling to disk waits for 8.4's measurements" (Todd, 2026-12-14); "Only for the life of the process" | **Extension** pending measurements: a disk tier for parked state (14.5). **Conflict** with the proposal that a parked supervisor survives restarts (14.4) | 8.2's *Where it goes* and *Only for the life of the process* bullets, if Todd takes a disk tier |
+| `../Apps/AssistantMasterSession.md` 6 *(round 2)* | The supervisor comes later, designed on its own; a "meta" master over the workspace | **Overlap.** Section 14 is the first placement thinking for it: what model, on which device, and how it yields | Section 6, when the supervisor is designed |
+| `../TieredKvCache.md` 6, 6a *(round 2)* | Two tiers, device and pinned host, for one context too long for the device; not eviction, not a whole cache in host memory; FlexGen's GPU, CPU and disk named only as prior work | **Extension.** A third tier, below host memory, holding whole parked sequences, not part of one context (14.5) | Its area line and section 6's *Not this* list, to say which spec owns a disk tier |
+| `../MixtureOfExperts.md` 8 *(round 2)* | Expert residency an open design axis; streaming every active expert caps decode near 39 tok/s on the 5060 Ti; decode-only; routing locality unknown | **Overlap.** The supervisor is the first use where nobody waits on decode, so a streamed ceiling may be acceptable (14.3) | Section 8's framing, to name the supervisor as a use |
+| `../LayerSplit.md` 2 *(round 2)* | "A split does not reach the 100B+ MoE class, which needs expert weights in host memory; 32 GB of host RAM rules that out on this machine" | **Consistent.** It sets the supervisor's size ceiling on the dev machine (14.3) | None |
+| `../Qwen4.md` 5 *(round 2)* | Flash-Next fits no consumer card; "a reason to port the 27B and not the preview" | **Overlap.** Qwen 4's MoE as a supervisor depends on the 27B (14.1, 14.3) | None until the 27B checkpoint |
+| `MilaVision.md` 9.3 *(round 2)* | A supervisor scheduled over the workspace; reads journals | **Overlap.** Section 14 adds its model, placement and interruption | 9.3, a line on where the supervisor runs |
+| `../Deployment.md` 12.10, `../Deployment/ModelSelection.md` *(round 2)* | Desktop and dedicated budgets, active and background holds; ranking models for a use case | **Overlap.** A machine profile as deployment input, and a supervisor model chosen per machine (14.3) | When the profile is specified |
+| `../PromptCaching.md` *(round 2)* | Prefix reuse across turns | **Overlap.** It is what drop and rebuild recovers on resume (14.4) | None |
 | `../../BACKLOG.md`, *A second model on a computer with room for one does no work* | A second model resident for background work where the machine has room | **Overlap.** One placement a deployment may choose (4.3) | Its wording, if placement becomes deployment's |
 
 ## 11. Not in this note
@@ -323,6 +352,18 @@ answered are quoted where they land above.
 13. "Yes, let's write this up. However, I am aware that this may overlap with existing specs. Perhaps it is best to
     write this session up in a new spec and then utilize a session to bring together related thoughts and ideas"
 
+Todd's messages of 2026-12-19 (round 2, section 14), in order, as written (typographic quotes made plain):
+
+1. "Hi Claude, I've been considering a use for larger MoE models that could be used effectively for non-interactive
+   agent tasks and specifically Mila supervisor model use"
+2. "Master is: best snappy model for interactive use. / Supervisor: smarter, bigger, slower but non interactive;
+   scheduled / Dev builder has 32gb. However the Assistant would need to understand the end users machine. Another
+   intelligent deployment decision / Mila has Gemma 4 and qwen 3.8 and 4 MoE" (line breaks shown as /)
+3. "Yes the supervisor could be interrupted by the user running with master interactively"
+4. "I thought save to ssd, but what are your thoughts"
+5. "I can't recall if we've thought through a disk tier. I don't think so"
+6. "Check the specs" (answering Claude's offer to check for a disk tier and add this round here)
+
 Claude corrected itself during the discussion: its first reply said Mila re-prefills the whole history every turn,
 from an old note; prompt caching has reused the prefix since 2026-07 (`../PromptCaching.md`).
 
@@ -333,4 +374,109 @@ from an old note; prompt caching has reused the prefix since 2026-07 (`../Prompt
 - `../Deployment.md`, `../LayerSplit.md`, `../MemoryFootprint.md`, `../Deployment/ModelSelection.md` -- the planner,
   placement and pricing a deployment decision would use.
 - `../Direction.md` 6.5 and 6.6 -- composition and all the compute the machine has.
+- `../TieredKvCache.md`, `../MixtureOfExperts.md` 8, `../Qwen4.md` -- the host tier, expert residency and the MoE
+  models section 14 builds on.
 - Section 10 for the rest.
+
+## 14. Round 2 (2026-12-19): the supervisor, experts in host memory and a disk tier
+
+From a second discussion between Todd and Claude Duet on 2026-12-19 (21:12 to 21:25 UTC; Todd's messages are in
+section 12, second list). The marks are the same as the rest of this note. Read against `dev` at `ae6378e`.
+
+### 14.1 What Todd said
+
+1. **Larger MoE models for work nobody waits on** (*current thinking*): "I've been considering a use for larger MoE
+   models that could be used effectively for non-interactive agent tasks and specifically Mila supervisor model use".
+2. **Two roles** (*decided*, as roles; which model fills each is open, 9.7): "Master is: best snappy model for
+   interactive use. Supervisor: smarter, bigger, slower but non interactive; scheduled".
+3. **The person's machine is an input to deployment** (*current thinking*, the same rule as 4.3): "Dev builder has
+   32gb. However the Assistant would need to understand the end users machine. Another intelligent deployment
+   decision".
+4. **The models in hand:** "Mila has Gemma 4 and qwen 3.8 and 4 MoE". Read against the specs: Gemma 4 26B-A4B is built
+   and is an MoE, top 8 of 128 experts (`../MixtureOfExperts.md`); Qwen 3.8 27B is dense (`../Qwen3.8.md`); Qwen 4 has
+   MoE on every layer and is partly ported (`../Qwen4.md`, status 2026-10-08: phases 0 to 2 partly built, and no 27B
+   checkpoint at that date).
+5. **The supervisor yields to the person** (*current thinking*): "Yes the supervisor could be interrupted by the user
+   running with master interactively".
+6. **Park it on the SSD** (*current thinking*; Todd asked for Claude's view): "I thought save to ssd, but what are your
+   thoughts".
+7. **No disk tier so far** (Todd's recollection, confirmed in 14.2): "I can't recall if we've thought through a disk
+   tier. I don't think so".
+
+### 14.2 What the specs say about a disk tier
+
+No spec designs one. The nearest text:
+
+- `../Apps/AssistantMasterSession.md` 8.2: a parked state goes to pinned host memory on CUDA, or to pageable memory on
+  the Mac. "**Spilling to disk waits for 8.4's measurements** (Todd, 2026-12-14): the planner's budget for it needs
+  numbers that do not exist yet." And a state lives "Only for the life of the process", so nothing is matched to the
+  weights, template and prompt across launches.
+- `../TieredKvCache.md`: two tiers, pinned host and device, for one context too long for the device. Its section 6
+  rules out eviction and a whole cache in host memory; section 6a names FlexGen's GPU, CPU and disk tiers only as prior
+  work.
+- `../MemoryFootprint.md`: "The spill is to system RAM over PCIe, not to disk" -- the driver's spill, not a tier.
+- `../Direction.md` 6.4 and `MilaVision.md`'s *Saved sessions* row ("Resume with no prefill") name no medium.
+- This note's 7.2 says thousands of sequences live only as parked states, "in host memory ... or later on disk".
+
+So a disk tier would be new, and 8.2's decision that it waits for measurements stands; this round does not change it.
+
+### 14.3 Where the supervisor runs (*proposed*, Claude's, not taken up)
+
+- **Three roles:** the master for speed, workers for volume, the supervisor for judgment on a schedule.
+- **It runs while the person is away and borrows the master's card;** when they come back the master takes the card
+  and the supervisor is parked. Whether at once or at the end of the supervisor's step is open (9.8).
+- **Experts in host memory, the rest on the card,** for an MoE too large for the card it is given: the expert bank in
+  pinned host memory, attention and the shared layers on the device. `../MixtureOfExperts.md` 8 has already priced
+  this and names what is unknown: streaming helps decode only, a prefill chunk touches nearly every expert, routing
+  locality is unmeasured, and the router's serial dependency closes the prefetch window.
+- **A machine profile as an input to the deployment decision:** device memory and free host memory, each card's link,
+  and a short measured probe of tokens a second, at install and when the hardware changes. Claude's message put the
+  5060 Ti on x16; `../LayerSplit.md` 2 has it at PCIe Gen5 x8, ~24 GB/s from host (*measured*), and the 4070 at Gen4
+  x4 through the chipset, ~6.5 GB/s (*measured*). Its conclusion, that the 5060 Ti is the better home for streamed
+  experts, holds.
+
+What the dev machine allows (*arithmetic*, inputs named; nothing here is measured as a whole):
+
+| Case | Inputs | Result |
+|---|---|---|
+| Gemma 4 26B-A4B's expert bank in host memory | 128 experts x 5,947,392 parameters x 30 layers (`../MixtureOfExperts.md` 8) at 4.5 bits a weight | ~22.8B parameters, ~12.8 GB; leaves ~19 GB of the 32 GB before Windows, the app and any parked state |
+| The whole of it on the 5060 Ti | 13.54 GiB at FP4 (`../LayerSplit.md`) against 16,311 MiB | Fits, with ~2.4 GiB left for cache and workspace; but then the master is not on that card |
+| Every active expert streamed, on the 5060 Ti | ~0.80 GB a token (`../MixtureOfExperts.md` 8) over ~24 GB/s | ~33 ms a token, a ceiling of ~30 tok/s before compute (section 8 gives ~39 tok/s at the link's nominal 31.5 GB/s) |
+| The same on the 4070 | ~0.80 GB a token over ~6.5 GB/s | ~123 ms a token, a ceiling of ~8 tok/s before compute |
+| Qwen 4 Flash-Next | Expert bank 68 GB at 4.5 bits (`../Qwen4.md` 5) | More than the 32 GB of host memory; does not run on this machine with experts in host memory |
+
+So on the dev machine "bigger" ends near the 26B to 27B class on one card, or about 45B to 60B split over both
+(`../LayerSplit.md`, *derived*), which matches LayerSplit's line on the 100B+ MoE class. Gemma 4 26B-A4B needs no
+offload on the 5060 Ti alone; experts in host memory matter when the master holds that card, on the 4070, or on a
+person's smaller card. Which model the supervisor is on each machine is a deployment decision (14.1.3, 9.7).
+
+### 14.4 What an interruption costs (*proposed*, Claude's, not taken up)
+
+- **Park, or drop and rebuild.** Parking saves the state and resumes where it stopped. Dropping discards the cache
+  and prefills again on resume, with prefix reuse (`../PromptCaching.md`) recovering what is shared. Parked in host
+  memory, the supervisor's state competes with the experts for the same 32 GB.
+- **Disk as the default for a long supervisor context,** drop and rebuild only for a short one, where prefill is
+  cheaper than a disk round trip. Claude's reasons: with experts in host memory a prefill streams nearly the whole
+  bank (14.3), so restoring beats rebuilding; host memory stays with the experts; and a parked state on disk could
+  outlive a restart, which suits scheduled work. That last reason conflicts with 8.2 (9.11). Claude also said a few GB
+  of cache reads back from an NVMe drive in a second or two and that wear is not a concern; neither is measured on the
+  dev machine (9.10).
+- **The handoff:** copy the state off the device first, so the master has its card at once, then write it to disk in
+  the background. For scale: a 768 MB state of Gemma 4 12B at 8,192 positions restores in 34 ms on the 5060 Ti
+  (*measured*, quoted in 4.1); the copy out is of the same size. A small pinned staging buffer, as proposed, lets the device copy finish only as fast as the
+  writer drains it, unless the state first lands whole in host memory; which of the two is open.
+- **Small recorded steps:** the supervisor works in steps that each record their result in the workspace graph, so an
+  interruption loses one step at most, and after a long gap the next step can start fresh instead of resuming.
+  Asked, not answered (9.9).
+
+### 14.5 The shape of a disk tier (*proposed*, Claude's, not taken up)
+
+- **What it holds:** whole parked sequences, each written as one contiguous file, not pages, so reads and writes stay
+  sequential.
+- **When it is used:** a deployment move, such as the supervisor yielding to the master, or a host tier that is full.
+- **What it needs:** a staging buffer in pinned memory, a writer that runs in the background, and a record of where
+  each parked sequence lives (Claude said the workspace graph).
+- **Where it sits:** below the tiers that exist, device and pinned host (`../TieredKvCache.md`,
+  `../Apps/AssistantMasterSession.md` 8.2).
+- **What it reopens:** a file that outlives the process has to be matched to the weights, template and prompt that
+  made it, which 8.2's "Only for the life of the process" was written to avoid (9.11).
