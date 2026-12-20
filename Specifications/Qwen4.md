@@ -5,8 +5,8 @@ carry over, and what a Qwen 4 27B port has to build.
 
 **2026-12-19: the Qwen 4 Mila ports is `Qwen/Qwen4-35B-A3B`**, an MoE (`model_type` `qwen4_moe`), as the supervisor
 model; no 27B is published. Its facts, its fit and its plan are `Models/Qwen4-MoE.md`, which closes this document's
-section 10 questions 1-4 for that model. The architecture and formulas below stand until its phase A diff says
-otherwise.
+section 10 questions 1-4 for that model. Its phase A diff (2026-12-19, `transformers` 5.27.1) found no formula
+change: `qwen4_moe` runs `qwen4_exp`'s modeling code, so the architecture and formulas below stand.
 
 *Status: draft, 2026-10-08; Phase 0 built and its gate passed (`Tools/Converters/Qwen4/`); Phase 1 built and its
 CPU gate passed; Phase 2's `GatedResidual` and `NgramEmbedding` built on CPU and CUDA (FP32 and BF16) and their gates

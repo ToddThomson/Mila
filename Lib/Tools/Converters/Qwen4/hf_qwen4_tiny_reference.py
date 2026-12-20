@@ -1,6 +1,6 @@
 # HuggingFace reference for the Qwen 4 components and network (Qwen4.md 8.1, Phase 0).
 #
-# Builds a tiny Qwen4ExpForCausalLM from transformers' qwen4_exp and draws every weight at random -- every
+# Builds a tiny Qwen 4 model from transformers' qwen4_exp (or qwen4_moe) and draws every weight at random -- every
 # norm away from its identity, the PLE convolution away from the zeros the reference initializes it to -- so
 # a misplaced norm or a skipped convolution cannot hide. The model is saved as a HuggingFace checkpoint and
 # converted with Qwen4/convert_weights.py at FP32 and BF16. No network, no GPU, no 27B checkpoint.
@@ -13,9 +13,15 @@
 #   - 16 n-gram shards, so a lexical shard order differs from the numeric one (shard_10 sorts before shard_2);
 #   - a 64-wide indexer head under a 32-dimension rotary width, so the indexer's partial rotation shows.
 #
-# Two variants, so either 27B is covered (Qwen4.md 3.5). --variant moe is the reference as written: a routed
-# MoE with a gated shared expert on every layer. --variant dense substitutes the reference's own SwiGLU MLP
-# for every MoE block -- the shape a dense 27B most plausibly has, since qwen4_exp has no dense layer.
+# Three variants. --variant moe is qwen4_exp as written: a routed MoE with a gated shared expert on every
+# layer. --variant dense substitutes the reference's own SwiGLU MLP for every MoE block (Qwen4.md 3.5).
+# --variant a3b is Qwen/Qwen4-35B-A3B's class, qwen4_moe, with that checkpoint's n-gram padding of 512 rows
+# (Specifications/Models/Qwen4-MoE.md, phase A); its modeling code is qwen4_exp's, so at this scale the class,
+# its config path and the padding are what it adds. Its n-gram base differs so that the padding binds.
+#
+# moe and dense run on transformers 5.16 or later; a3b needs the release that ships qwen4_moe (5.27.1 was read).
+# The indexer's output changed between them -- a mask through 5.19, key indices by 5.27 -- and the capture
+# records both as the same [query, key] selection, so a capture's format does not depend on the version.
 #
 # One capture holds three runs of the same weights:
 #   chunked  the prompt prefilled in two chunks through the cache, then one-token decode steps. Every
@@ -32,6 +38,7 @@
 #
 #   python hf_qwen4_tiny_reference.py --variant moe --output-dir ../../../../Data/Models/Qwen4/qwen4_tiny_moe
 #   python hf_qwen4_tiny_reference.py --variant dense --output-dir ../../../../Data/Models/Qwen4/qwen4_tiny_dense
+#   python hf_qwen4_tiny_reference.py --variant a3b --output-dir ../../../../Data/Models/Qwen4/qwen4_tiny_a3b
 
 import argparse
 import sys
@@ -57,9 +64,40 @@ EOS_POSITIONS = ( 9, 12, 27 )
 
 DENSE_INTERMEDIATE_SIZE = 512
 
+VARIANTS = ( 'moe', 'dense', 'a3b' )
 
-def tiny_config() -> Qwen4ExpTextConfig:
-    config = Qwen4ExpTextConfig(
+# Qwen/Qwen4-35B-A3B pads each n-gram table to a multiple of 512 rows; Flash-Next and the other variants, 128.
+# At the other variants' base of 1,000 the table has 16,826 rows, which both divisors pad to 16,896; a base of
+# 1,100 gives 18,634 rows, padded to 18,944 at 512 and 18,688 at 128, so the padding is exercised.
+A3B_NGRAM_DIVISOR = 512
+A3B_NGRAM_BASE = 1100
+
+# Inside the dense-exact prefix every query selects every key it sees, so attention there is exactly dense. The
+# logits can still differ by rounding, 1.2e-7 for moe on transformers 5.19 and 5.27.1 with torch 2.11: on 5.27.1
+# attention output there is bit-equal and the difference first appears in the next MoE, where later tokens route
+# to other experts in the two runs. 1e-5 is the absolute tolerance the component gates hold FP32 to (Qwen4.md 9,
+# phase 2).
+DENSE_PREFIX_TOLERANCE = 1e-5
+
+
+def model_class( variant: str ):
+    if variant == 'a3b':
+        from transformers.models.qwen4_moe.modeling_qwen4_moe import Qwen4MoeForCausalLM
+
+        return Qwen4MoeForCausalLM
+
+    return Qwen4ExpForCausalLM
+
+
+def tiny_config( variant: str = 'moe' ) -> Qwen4ExpTextConfig:
+    config_class = Qwen4ExpTextConfig
+
+    if variant == 'a3b':
+        from transformers.models.qwen4_moe.configuration_qwen4_moe import Qwen4MoeTextConfig
+
+        config_class = Qwen4MoeTextConfig
+
+    config = config_class(
         vocab_size=256,
         hidden_size=256,
         num_hidden_layers=4,
@@ -91,8 +129,8 @@ def tiny_config() -> Qwen4ExpTextConfig:
         ple_conv_kernel_size=4,
         ngram_size=3,
         heads_per_ngram=8,
-        ngram_vocab_size_base=1000,
-        make_ngram_vocab_size_divisible_by=128,
+        ngram_vocab_size_base=A3B_NGRAM_BASE if variant == 'a3b' else 1000,
+        make_ngram_vocab_size_divisible_by=A3B_NGRAM_DIVISOR if variant == 'a3b' else 128,
         split_ngram_parts=16,
         indexer_n_heads=4,
         indexer_kv_heads=1,
@@ -179,11 +217,51 @@ class Capture:
         self.tensors[ key ] = value.contiguous().clone()
 
 
-def selected_mask( mask: torch.Tensor ) -> torch.Tensor:
-    """The indexer's additive mask as 1 where a key is selected: [batch, query, key]."""
-    selected = mask == 0 if mask.is_floating_point() else mask
+def selected_mask( output: torch.Tensor, key_length: int ) -> torch.Tensor:
+    """The indexer's selection as 1 where a key is selected, [batch, query, key]. Through transformers 5.19 the
+    indexer returns an additive or boolean mask [batch, 1, query, key]; by 5.27 it returns the selected keys'
+    indices [batch, query, slots], -1 in an empty slot."""
+    if output.is_floating_point():
+        return ( output == 0 )[ :, 0 ].to( torch.int32 )
 
-    return selected[ :, 0 ].to( torch.int32 )
+    if output.dtype == torch.bool:
+        return output[ :, 0 ].to( torch.int32 )
+
+    # Empty slots scatter into one extra column, which is dropped.
+    indices = torch.where( output >= 0, output, key_length ).long()
+    selected = torch.zeros( ( *output.shape[ :-1 ], key_length + 1 ), dtype=torch.int32 )
+    selected.scatter_( -1, indices, 1 )
+
+    return selected[ ..., : key_length ]
+
+
+def indexer_key_length( module, inputs, kwargs ) -> int:
+    """How many keys the indexer's call sees: the layer's cache, which transformers 5.27 updates before the
+    indexer runs, or the call's own tokens when there is no cache."""
+    cache = kwargs.get( 'cache', kwargs.get( 'past_key_values' ) )
+
+    if cache is None and len( inputs ) > 3:
+        cache = inputs[ 3 ]
+
+    hidden_states = kwargs[ 'hidden_states' ] if 'hidden_states' in kwargs else inputs[ 0 ]
+
+    return cache.get_seq_length( module.layer_idx ) if cache is not None else hidden_states.shape[ 1 ]
+
+
+def register_selection_hooks( model, store: dict ):
+    """Each full-attention layer's selection, [query, key], kept per layer for an uncached pass."""
+    handles = []
+
+    for index, layer in enumerate( model.model.layers ):
+        if layer.layer_type == 'linear_attention':
+            continue
+
+        def hook( module, inputs, kwargs, output, index=index ):
+            store[ index ] = selected_mask( output, indexer_key_length( module, inputs, kwargs ) )[ 0 ]
+
+        handles.append( layer.self_attn.indexer.register_forward_hook( hook, with_kwargs=True ) )
+
+    return handles
 
 
 def register_hooks( model: Qwen4ExpForCausalLM, capture: Capture ):
@@ -221,11 +299,12 @@ def register_hooks( model: Qwen4ExpForCausalLM, capture: Capture ):
             def attention_hook( module, inputs, output, prefix=prefix ):
                 capture.put( f'{prefix}.mixer', output[ 0 ] )
 
-            def indexer_hook( module, inputs, output, prefix=prefix ):
-                capture.put( f'{prefix}.indexer.selected', selected_mask( output ) )
+            def indexer_hook( module, inputs, kwargs, output, prefix=prefix ):
+                key_length = indexer_key_length( module, inputs, kwargs )
+                capture.put( f'{prefix}.indexer.selected', selected_mask( output, key_length ) )
 
             handles.append( layer.self_attn.register_forward_hook( attention_hook ) )
-            handles.append( layer.self_attn.indexer.register_forward_hook( indexer_hook ) )
+            handles.append( layer.self_attn.indexer.register_forward_hook( indexer_hook, with_kwargs=True ) )
 
         handles.append( layer.mlp.register_forward_hook( output_hook( f'{prefix}.mlp' ) ) )
 
@@ -289,7 +368,7 @@ def lift_indexer_budget( model, total: int ):
 def main():
     parser = argparse.ArgumentParser( description=__doc__ )
     parser.add_argument( '--seed', type=int, default=20261008 )
-    parser.add_argument( '--variant', choices=[ 'moe', 'dense' ], default='moe' )
+    parser.add_argument( '--variant', choices=VARIANTS, default='moe' )
     parser.add_argument( '--output-dir', type=Path, required=True )
     parser.add_argument( '--skip-conversion', action='store_true',
         help='Write the checkpoint and the capture only' )
@@ -298,9 +377,9 @@ def main():
     output = arguments.output_dir.resolve()
     checkpoint = output / 'hf_checkpoint'
 
-    config = tiny_config()
+    config = tiny_config( arguments.variant )
     torch.manual_seed( arguments.seed )
-    model = Qwen4ExpForCausalLM( config )
+    model = model_class( arguments.variant )( config )
 
     if arguments.variant == 'dense':
         substitute_dense_feedforward( model, config )
@@ -324,8 +403,16 @@ def main():
     for handle in handles:
         handle.remove()
 
+    selections = {}
+    handles = register_selection_hooks( model, selections )
+
     with torch.no_grad():
         full_logits = model( input_ids=tokens, use_cache=False ).logits[ 0 ]
+
+    for handle in handles:
+        handle.remove()
+
+    with torch.no_grad():
         lift_indexer_budget( model, total )
         dense_logits = model( input_ids=tokens, use_cache=False ).logits[ 0 ]
 
@@ -382,15 +469,21 @@ def main():
     print( f'\nwrote {output}' )
     print( f'{len( tensors )} captured tensors over steps {[ step for step, _, _ in steps ]}' )
     print( f'chunked against full logits, max |difference| {cache_error:.3e}' )
-    print( f'selection against dense logits, max |difference| {selection_effect:.3e} '
-           f'(zero through position {dense_exact_positions - 1})' )
+    # The prefix where the budget cannot bind must be exactly dense: every query there selects every key it sees.
+    # Past it, selection must change something, or the capture does not exercise QSA at all.
+    causal = torch.tril( torch.ones( total, total, dtype=torch.int32 ) )[ : dense_exact_positions ]
 
-    # The prefix where the budget cannot bind must be exactly dense; past it, selection must change something,
-    # or the capture does not exercise QSA at all.
+    for index, selected in selections.items():
+        if not torch.equal( selected[ : dense_exact_positions ], causal ):
+            raise RuntimeError( f'layer {index}: a query in the dense-exact prefix did not select every key it sees' )
+
     prefix_error = ( full_logits[ : dense_exact_positions ] - dense_logits[ : dense_exact_positions ] ).abs().max().item()
+    print( f'selection against dense logits, max |difference| {selection_effect:.3e}; through position '
+           f'{dense_exact_positions - 1}, every key selected in {len( selections )} layers and logits within {prefix_error:.3e}' )
 
-    if prefix_error != 0.0:
-        raise RuntimeError( f'selection changed logits inside the dense-exact prefix: {prefix_error:.3e}' )
+    if prefix_error > DENSE_PREFIX_TOLERANCE:
+        raise RuntimeError( f'logits inside the dense-exact prefix differ by {prefix_error:.3e}, '
+                            f'more than rounding ({DENSE_PREFIX_TOLERANCE:.0e})' )
 
     if selection_effect == 0.0:
         raise RuntimeError( 'selection never changed a logit: the capture does not exercise QSA' )

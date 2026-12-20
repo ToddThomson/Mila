@@ -1,6 +1,7 @@
 # Qwen 4 35B-A3B: the Supervisor Model and Expert Caching
 
-**Status:** design, draft, 2026-12-19. Nothing built. Written the day Todd chose the model and its two storage
+**Status:** design, draft, 2026-12-19. Phase A's tooling built (`Lib/Tools/Converters/Qwen4/`); nothing in the
+library. Written the day Todd chose the model and its two storage
 decisions; each statement is marked **decided** (Todd's words), **proposed** (Claude's, not taken up) or **open**.
 Every figure is *measured* (with its source), *published* (another party's number, with its page) or *arithmetic*
 (with its inputs). The model's facts were read from Hugging Face on 2026-12-19.
@@ -37,7 +38,7 @@ with 128 x 128 block-scaled FP8.
 | Field | Value | Note |
 |---|---|---|
 | `architectures`; `model_type` | `Qwen4MoeForConditionalGeneration`; `qwen4_moe` | `../Qwen4.md` was written from `qwen4_exp` (Flash-Next) |
-| Saved by | `transformers` 5.26.0.dev0 | The reference implementation is re-read, not assumed (8, phase A) |
+| Saved by | `transformers` 5.26.0.dev0 | `qwen4_moe` is in the 5.27.1 release; its code is `qwen4_exp`'s (8, phase A) |
 | Layers; width | 40; 2048 | `10 x (3 x (Gated DeltaNet -> MoE) -> 1 x (Qwen Sparse Attention -> MoE))` |
 | Sparse attention | 16 query heads, 2 KV heads, head dim 256, 64 rotary dims | Indexer: 4 heads, 1 KV head, dim 128, budget 2048 tokens, compression 4 |
 | Gated DeltaNet | 16 key heads, 32 value heads, dim 128, conv kernel 4 | State in FP32 (`mamba_ssm_dtype`) |
@@ -49,6 +50,7 @@ with 128 x 128 block-scaled FP8.
 | Vision tower | 27 layers, width 1152 | Out of scope |
 | Parameters | "35B with 3B activated, plus 20B n-gram embedding and 2B MTP" | 56,823,261,843 in the files |
 | Released format | BF16 (113.6 GB); Qwen's own FP8 (60.2 GB) | No QAT. BF16 is the format it was trained in |
+| FP8 build | Routed experts at FP8 E4M3, 128 x 128 block scales; the n-gram table at FP8 with one per-tensor scale; everything else BF16 | Read from its `quantization_config` and index (8, phase A) |
 | Thinking | `reasoning_effort`: `xhigh`, `high` (default), `low`, `off`; `preserve_thinking` on | `enable_thinking=False` is `off` |
 | Sampling | Thinking: temperature 1.0, top_p 0.95, top_k 20. Not thinking: 0.7, 0.8, 20, presence penalty 1.5 | Measured at these (CLAUDE.md, *Measurement*) |
 
@@ -106,7 +108,9 @@ So, on this machine:
 **Decided** (Todd, 2026-12-19): the table runs from the SSD; "I would start with FP8 and then measure FP4 to see if the
 quality holds."
 
-- **FP8 first, then FP4 measured.** The quality of each is measured against the BF16 reference (8, phase C gate). No
+- **FP8 first, then FP4 measured.** Qwen's own FP8 build stores the table at FP8 with one scale for the whole
+  table (2), so the FP8 starting point is Qwen's table as published. The quality of each is measured against the
+  BF16 reference (8, phase C gate). No
   card publishes the effect of quantizing the table on its own: ISTA-DASLab's Q8_0 table is "not benchmarked", and the
   NVFP4 and MLX cards report only whole-model numbers (*published*, read 2026-12-19). So Mila's measurement isolates it:
   the same weights with the table at BF16, FP8 and FP4.
@@ -201,6 +205,48 @@ shapes, scaled down. Run the converter's name map over the 35B-A3B's own index.
 *Gate:* every tensor accounted for, consumed, moved to metadata or skipped (vision, MTP); each formula difference
 listed; the phase 0 and 2 gates re-run against the new reference.
 
+**Progress (2026-12-19).** Read at `transformers` 5.27.1, the first release that ships `qwen4_moe`:
+
+- **Which FP8 checkpoint is used for what.** *Decided* (Todd): "I think we should use the 8bit hf model for the
+  size". *Proposed* (Claude, not taken up): the FP8 build is the conversion source and the reference for the
+  chassis check of phase C, where both engines run the same weights; BF16 stays the yardstick for the quality
+  measurements, since FP8 carries its own error. One sample of Qwen's FP8 against BF16 would show whether FP8 can
+  stand in for BF16 with that gap stated.
+- **No formula changed.** `qwen4_moe` is `qwen4_exp` with new config defaults (indexer, MTP compatibility) and
+  no modeling code of its own. `qwen4_exp` from 5.19 to 5.27.1, class by class: the QSA indexer is rewritten as
+  vectorized code but selects the same `budget / ratio` complete blocks plus the open tail, pools and rotates
+  the same way and scores the same way; the DeltaNet key-head repeat moved into the delta-rule kernels; the
+  router, experts, gated residual, n-gram embedding and norms are unchanged. The rest is the `cache` rename,
+  states kept for speculative decoding and packed-sequence handling for training.
+- **The tiny reference re-run.** With the same seed, the 5.27.1 capture equals the 5.19 capture Mila's gates
+  read: weights bit-equal, every n-gram id and embedding exact, every indexer selection equal, every other value
+  within 1.13e-6 of FP32. The 5.16-to-5.19 step was not diffed; Mila's gates pass against the 5.19 capture.
+- **What the tooling needed.** The indexer returns key indices by 5.27, where it returned a mask; the capture
+  records both as `[query, key]`. The tiny reference's check that selection leaves the dense prefix's logits
+  exactly unchanged fails by 1.2e-7 on 5.19 and 5.27.1 alike with torch 2.11: attention there is bit-equal and
+  the difference first appears in the next MoE, where later tokens route to other experts. The check now
+  requires every prefix query to select every key it sees, and the logits within 1e-5. `from_pretrained` in
+  5.27.1 fetches Hub kernels by default; the gate passes `use_kernels=False`.
+- **A tiny `a3b` variant**: `qwen4_moe`'s class with the 35B-A3B's n-gram padding of 512 rows, at a base where
+  that padding binds. The two checkpoints differ from Flash-Next only in sizes (width, heads, experts,
+  `hc_lowrank`, n-gram base and padding); structurally they are one model.
+- **The name map.** Over the BF16 index, 1,102 tensors consumed or moved to metadata, 364 skipped, none
+  unaccounted. Over the FP8 index, the converter now expands FP8 as it reads it (each expert's weight times its
+  block scales, the table's shards times its one scale, as `transformers` computes them); 62,463 consumed or
+  moved to metadata, 30,721 of them scales, 1,898 skipped. On the tiny `a3b` checkpoint rewritten in that
+  layout, every expanded tensor equals `transformers`' own expansion and every other tensor the full-precision
+  conversion.
+- **The reference on a 32 GB machine** is `Tools/Converters/Qwen4/hf_qwen4_layer_stream.py`, the method of
+  `../Qwen3.8.md` 8 as the Gemma 26B parity gate applies it: one decoder layer resident (~0.8B parameters),
+  the n-gram table never loaded, only the rows the prompt's n-gram ids name read from the shards. It reads the
+  BF16 files or Qwen's FP8 build, expanding FP8 by `transformers`' own expansion, so from the FP8 build it is a
+  weights-only reference. Its self-test, on an eight-layer `qwen4_moe` model read from checkpoint files, is bitwise
+  against the whole model from both layouts, and dropping sparse selection or the PLE diverges. The stacked
+  BF16 expert layout passes straight to the module's parameters and is not in the self-test.
+- **Open.** The converter concatenates the n-gram table in memory, 20.5B values, which no 32 GB machine holds;
+  it must stream the table, and phase B decides whether Mila stores it at FP8 as Qwen does. The FP8 weights
+  (60.2 GB) do not fit the 45 GB free on D: of DEV-BUILDER. The layer stream has not run on the real weights.
+
 **Phase B -- the components dense attention needs.** `PerLayerEmbedding` (`../Qwen4.md` 9, phase 2.3), with the
 n-gram gather from a memory-mapped file (5.1). The indexer and sparse attention wait: below 2,051 tokens dense
 attention equals sparse attention exactly (`../Qwen4.md` 9, phase 4).
@@ -211,8 +257,8 @@ transformer and `Qwen4Model` with `planDeployment` and `load`; the MoE feed-forw
 the shared expert's sigmoid gate. Split across both cards, experts at 4.5 bits, the table at FP8 on the SSD.
 *Gate:* the tiny reference's logits at prefill and each decode step; on the real checkpoint, per-layer parity against
 the BF16 reference at contexts of at most 2,051 tokens; KL divergence of the next-token distribution against BF16 with
-the table at BF16, FP8 and FP4, everything else fixed. *Open:* the BF16 reference is 113.6 GB, more than this machine
-holds, so it runs layer by layer, each layer's weights loaded in turn; this is settled in phase A.
+the table at BF16, FP8 and FP4, everything else fixed. The reference, 113.6 GB at BF16 and 60.2 GB at FP8, more than this
+machine holds, runs layer by layer (`hf_qwen4_layer_stream.py`, phase A progress).
 
 **Phase D -- sparse attention in the network.** The indexer and sparse decode, then sparse prefill (`../Qwen4.md` 9,
 phase 5).
@@ -245,7 +291,8 @@ read from, not what is computed); decode replays. Then time per task on supervis
 3. **The n-gram gather and replay** (5.1): between replayed steps, as proposed, or another way.
 4. **The resident set**: fixed from traces, or promoted between tasks (6).
 5. **An SSD tier for experts** (5.2), after phase E.
-6. **The BF16 reference on a 32 GB machine** (phase C).
+6. **The reference on a 32 GB machine**: layer by layer (phase A progress); open is only whether the FP8 build
+   stands in for BF16 in the quality measurements.
 7. **MTP.** Out of scope as for 3.8; every published speed uses it, so it is a later question for decode rate.
 8. **Family placement**: `../Qwen4.md` 6 proposes a `Qwen4` family beside `Qwen`; unchanged.
 

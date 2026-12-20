@@ -20,8 +20,9 @@ Converters/
     convert_weights.py    — Qwen 3.8 27B (hybrid DeltaNet / full-attention stack)
     convert_tokenizer.py
   Qwen4/
-    convert_weights.py    — Qwen 4 (qwen4_exp), a skeleton until a 27B checkpoint exists
+    convert_weights.py    — Qwen 4 (qwen4_exp, qwen4_moe), BF16 or Qwen's FP8 checkpoint; a skeleton until the chassis exists
     hf_qwen4_tiny_reference.py
+    hf_qwen4_layer_stream.py
     qwen4_phase0_gate.py
 ```
 
@@ -312,24 +313,41 @@ the packer and the BF16 converter cannot be allowed to disagree about what fuses
 
 ## Qwen 4
 
-No Qwen 4 27B checkpoint exists yet. This directory is Phase 0 of `Specifications/Qwen4.md` section 9:
-a reference and a converter that need none.
+The Qwen 4 Mila ports is `Qwen/Qwen4-35B-A3B` (`Specifications/Models/Qwen4-MoE.md`); its `qwen4_moe` class
+runs `qwen4_exp`'s modeling code. This directory is Phase 0 of `Specifications/Qwen4.md` section 9 and the
+tooling of `Qwen4-MoE.md` phase A: a reference and a converter that need no real weights.
 
-> **Requires transformers 5.16.0 or newer** for `models/qwen4_exp/`. Validated on **5.16.0**.
+> **Requires transformers 5.16.0 or newer** for `models/qwen4_exp/`, and the release that ships
+> `models/qwen4_moe/` for the `a3b` variant. Validated on **5.19.0** (`moe`, `dense`) and **5.27.1** (all three).
+> 5.27.1 kernelizes `from_pretrained` by default; the gate passes `use_kernels=False`, so no Hub kernels are needed.
 
 ```powershell
-# The tiny reference: a random qwen4_exp model, its capture, and its conversion at FP32 and BF16
+# The tiny reference: a random Qwen 4 model, its capture, and its conversion at FP32 and BF16
 python Qwen4/hf_qwen4_tiny_reference.py --variant moe --output-dir <data-dir>/Models/Qwen4/qwen4_tiny_moe
 python Qwen4/hf_qwen4_tiny_reference.py --variant dense --output-dir <data-dir>/Models/Qwen4/qwen4_tiny_dense
+python Qwen4/hf_qwen4_tiny_reference.py --variant a3b --output-dir <data-dir>/Models/Qwen4/qwen4_tiny_a3b
 
 # The Phase 0 gate: deterministic capture, every converted tensor equal to the reference's, lexical shards
-# refused, a stacked expert bank converted like a per-expert one; --flash-next also runs the name map over
-# Qwen/Qwen3.8-Flash-Next's config and weight index (two small downloads, no weights)
-python Qwen4/qwen4_phase0_gate.py --work-dir <data-dir>/Models/Qwen4/phase0_gate --flash-next
+# refused, a stacked expert bank converted like a per-expert one, and (a3b) the checkpoint rewritten in
+# Qwen's FP8 layout converted to transformers' own expansion of it. --flash-next and --qwen4-moe-indexes also
+# run the name map over those repositories' config and weight index (small downloads, no weights)
+python Qwen4/qwen4_phase0_gate.py --work-dir <data-dir>/Models/Qwen4/phase0_gate --flash-next --qwen4-moe-indexes
+
+# The real model's reference, one decoder layer resident, from the BF16 or Qwen's FP8 files; prove it first
+python Qwen4/hf_qwen4_layer_stream.py --self-test --work-dir <scratch-dir>
+python Qwen4/hf_qwen4_layer_stream.py --model <snapshot> --prompt-ids <ids> --output <weights-dir>/qwen4/qwen4_35b_a3b_ref.bin
 ```
 
-**The tiny reference** has two variants, so either 27B is covered: `moe` is `qwen4_exp` as written, `dense`
-puts the reference's own SwiGLU MLP in place of every MoE block. Its capture holds three runs of one set of
+**The layer stream** runs the 35B-A3B on a 32 GB machine: it builds one decoder layer from the shards, runs it
+on the four-stream state and frees it, and reads only the n-gram table's rows the prompt names. FP8 is expanded
+by `transformers`' own `finegrained_fp8` expansion: a weights-only reference, without the FP8 activations
+`transformers`' FP8 kernels use. Its self-test runs a small `qwen4_moe` model whole and streamed from checkpoint
+files, from the BF16 and the FP8 layout; both must agree bitwise, and dropping sparse selection or the PLE must not.
+
+**The tiny reference** has three variants: `moe` is `qwen4_exp` as written, `dense` puts the reference's own
+SwiGLU MLP in place of every MoE block, and `a3b` is `qwen4_moe` with the 35B-A3B's n-gram padding of 512 rows.
+The indexer's selection is recorded as `[query, key]` whether `transformers` returns a mask (to 5.19) or key
+indices (5.27). Its capture holds three runs of one set of
 weights: `chunked` (a two-chunk prefill and eight decode steps through the cache, with every component's
 input and output per step), `full` (one uncached pass, logits at every position) and `dense` (the indexer's
 budget lifted past the sequence, the Phase 4 reference). The capture's keys are `<step>.<component>`, for
@@ -345,6 +363,11 @@ example `prefill1.layer1.ple.ngram_ids` or `decode3.layer3.indexer.selected`.
    carry exactly.
 3. **The expert bank is written stacked**, passing a stacked checkpoint through and stacking a per-expert
    one. A dense feed-forward is recognized from the tensor names.
+4. **Qwen's FP8 checkpoint is expanded as it is read**: each routed expert's FP8 weight times its 128 x 128
+   `weight_scale_inv` blocks, and the n-gram shards times the table's single `weight_scale`, as
+   `transformers` computes them. An FP8 tensor with no scale refuses.
 
-The Mila tensor names it writes are proposals; no Mila component reads them until Phase 4.
+The Mila tensor names it writes are proposals; no Mila component reads them until the chassis is built.
+At the 35B-A3B's size the n-gram table (20.5B values) is concatenated in memory, which does not fit a 32 GB
+machine; streaming it is `Qwen4-MoE.md` phase B's.
 

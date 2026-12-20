@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 # ============================================================================
 # File: convert_weights.py
-# Convert Qwen 4 (qwen4_exp) weights to Mila format
+# Convert Qwen 4 (qwen4_exp, qwen4_moe) weights to Mila format
 # ============================================================================
 
 """
 Convert Qwen 4 weights from HuggingFace to Mila binary format.
 
-A skeleton (Specifications/Qwen4.md section 9, Phase 0). No Qwen 4 27B checkpoint
-exists yet, so the names are the architecture preview's, Qwen/Qwen3.8-Flash-Next,
-which are also what transformers' qwen4_exp saves; it is exercised on the tiny
-reference (hf_qwen4_tiny_reference.py). The Mila-side names are proposals: no Mila
-component reads them until Phase 4.
+A skeleton (Specifications/Qwen4.md section 9, Phase 0). Its names are the
+architecture preview's, Qwen/Qwen3.8-Flash-Next, which transformers' qwen4_exp
+saves and Qwen/Qwen4-35B-A3B (qwen4_moe, the same modeling code) shares; it is
+exercised on the tiny reference (hf_qwen4_tiny_reference.py). The Mila-side names
+are proposals: no Mila component reads them until the chassis is built
+(Specifications/Models/Qwen4-MoE.md, phase C).
 
 Carried over from the Qwen 3.8 converter unchanged, through common.apply_transform:
 the per-head de-interleave of the gated q_proj, the in_proj_qkv split into [q|k] and
@@ -41,6 +42,14 @@ New for Qwen 4:
 
   5. A dense feed-forward is accepted beside the MoE one, detected from the tensor
      names, since whether the 27B is dense is open (Qwen4.md section 10, question 1).
+
+  6. Qwen's FP8 checkpoint is expanded to full precision as it is read. It stores
+     the routed experts as FP8 E4M3 with a per-block weight_scale_inv beside each
+     weight (block size from config.json's quantization_config), and the n-gram
+     table's shards as FP8 with one per-tensor weight_scale shared by every shard.
+     The value is FP8 times its scale, as transformers' finegrained_fp8 computes it,
+     in FP32 before the output dtype is applied. An FP8 tensor with no scale, or a
+     scale beside a tensor that is not FP8, refuses.
 
 Usage:
     python Qwen4/convert_weights.py --model <checkpoint-dir> --output <weights-dir>/qwen4/model_bf16.bin
@@ -87,7 +96,7 @@ LOCAL_TRANSFORMS = ( 'ngram_shards', 'stack_gate_up', 'stack', 'squeeze_conv' )
 
 def resolve_qwen4_geometry( config: dict, checkpoint: ShardedCheckpoint, prefix: str,
                             max_layers: int = 0 ) -> dict:
-    """Every geometry field Mila needs, read and validated from a qwen4_exp config.json."""
+    """Every geometry field Mila needs, read and validated from a qwen4_exp or qwen4_moe config.json."""
     text = config.get( 'text_config', config )
 
     num_layers = text[ 'num_hidden_layers' ]
@@ -522,6 +531,96 @@ def transform( mapping: TensorMapping, sources, head_dim: int, divisor: int ):
     return weight.reshape( weight.shape[ 0 ], weight.shape[ -1 ] )
 
 
+# ============================================================================
+# FP8 checkpoints
+# ============================================================================
+
+def fp8_block_size( config: dict ):
+    """The (rows, columns) block of a per-block FP8 checkpoint, or None for one that is not quantized."""
+    quantization = config.get( 'quantization_config' ) or config.get( 'text_config', {} ).get( 'quantization_config' )
+
+    if not quantization:
+        return None
+
+    if quantization.get( 'quant_method' ) != 'fp8':
+        raise ValueError( f"quantization_config names '{quantization.get( 'quant_method' )}'; only fp8 is expanded" )
+
+    block = quantization.get( 'weight_block_size' )
+
+    if block is None or len( block ) != 2:
+        raise ValueError( f'fp8 quantization_config has weight_block_size {block}; a two-axis block is expected' )
+
+    return tuple( int( size ) for size in block )
+
+
+def fp8_scale_name( source: str, names ):
+    """The scale that expands `source` in Qwen's FP8 layout, or None: a linear's per-block weight_scale_inv
+    beside it, or the n-gram table's single per-tensor weight_scale, shared by all of its shards."""
+    if source.endswith( '.weight' ):
+        block = source.removesuffix( 'weight' ) + 'weight_scale_inv'
+
+        if block in names:
+            return block
+
+    match = NGRAM_SHARD_PATTERN.search( source )
+
+    if match is not None:
+        table = source[ : match.start() ] + '.weight_scale'
+
+        if table in names:
+            return table
+
+    return None
+
+
+def expand_fp8_blocks( weight: torch.Tensor, scale: torch.Tensor, block_size ) -> torch.Tensor:
+    """A 2-D FP8 weight times its per-block scales; edge blocks are partial, so the scale grid rounds up."""
+    if weight.dim() != 2:
+        raise ValueError( f'per-block FP8 weight of shape {tuple( weight.shape )}; only 2-D weights carry block scales' )
+
+    rows, columns = weight.shape
+    block_rows, block_columns = block_size
+    grid = ( math.ceil( rows / block_rows ), math.ceil( columns / block_columns ) )
+
+    if tuple( scale.shape ) != grid:
+        raise ValueError( f'weight {tuple( weight.shape )} at block {block_size} needs scales {grid}, '
+                          f'the checkpoint has {tuple( scale.shape )}' )
+
+    expanded = scale.repeat_interleave( block_rows, dim=0 ).repeat_interleave( block_columns, dim=1 )
+
+    return weight * expanded[ : rows, : columns ]
+
+
+def read_source( checkpoint: ShardedCheckpoint, source: str, names, block_size ) -> torch.Tensor:
+    """A checkpoint tensor as the converter's transforms expect it: FP8 expanded by its scale to FP32,
+    anything else as stored."""
+    tensor = checkpoint.tensor( source )
+    scale_name = fp8_scale_name( source, names )
+
+    if tensor.dtype != torch.float8_e4m3fn:
+        if scale_name is not None:
+            raise ValueError( f'{source} is {tensor.dtype}, yet {scale_name} is beside it' )
+
+        return tensor
+
+    if scale_name is None:
+        raise ValueError( f'{source} is FP8 with no scale beside it' )
+
+    weight = tensor.to( torch.float32 )
+    scale = checkpoint.tensor( scale_name ).to( torch.float32 )
+
+    if scale_name.endswith( '.weight_scale_inv' ):
+        if block_size is None:
+            raise ValueError( f'{scale_name} is a per-block scale, but config.json names no fp8 weight_block_size' )
+
+        return expand_fp8_blocks( weight, scale, block_size )
+
+    if scale.numel() != 1:
+        raise ValueError( f'{scale_name} has {scale.numel()} values; the n-gram table carries one per-tensor scale' )
+
+    return weight * scale.reshape( () )
+
+
 def output_shape( mapping: TensorMapping, checkpoint: ShardedCheckpoint, divisor: int ):
     shapes = [ checkpoint.shape( source ) for source in mapping.sources ]
 
@@ -657,6 +756,7 @@ def convert_qwen4( model_name: str, output_path: str, dtype: str = 'bfloat16', m
 
     geometry = resolve_qwen4_geometry( config, checkpoint, prefix, max_layers )
     constants = _ngram_constants( checkpoint, prefix, geometry )
+    block_size = fp8_block_size( config )
 
     shards = geometry[ 'split_ngram_parts' ]
 
@@ -693,8 +793,9 @@ def convert_qwen4( model_name: str, output_path: str, dtype: str = 'bfloat16', m
 
     with writer:
         for mapping in mappings:
-            sources = [ checkpoint.tensor( source ) for source in mapping.sources ]
+            sources = [ read_source( checkpoint, source, names, block_size ) for source in mapping.sources ]
             consumed.update( mapping.sources )
+            consumed.update( scale for scale in ( fp8_scale_name( source, names ) for source in mapping.sources ) if scale )
             tensor = transform( mapping, sources, head_dim, divisor )
             writer.write( mapping.mila, _qwen38._tensor_to_numpy( tensor, dtype ) )
 
@@ -725,7 +826,7 @@ def _report_unconsumed( checkpoint: ShardedCheckpoint, consumed, num_layers: int
 
 
 if __name__ == '__main__':
-    parser = argparse.ArgumentParser( description='Convert Qwen 4 (qwen4_exp) weights to Mila format' )
+    parser = argparse.ArgumentParser( description='Convert Qwen 4 (qwen4_exp, qwen4_moe) weights to Mila format' )
     parser.add_argument( '--model', type=str, required=True,
         help='HuggingFace model name, or a local checkpoint directory' )
     parser.add_argument( '--output', type=str, required=True, help='Output path for the Mila weight file' )
