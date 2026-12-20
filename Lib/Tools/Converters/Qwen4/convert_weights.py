@@ -315,7 +315,7 @@ def _per_layer_embedding( mila: str, hf: str, names ):
     source = f'{hf}.ple'
 
     return [
-        TensorMapping( f'{mila}.ngram_table',
+        TensorMapping( f'{mila}.ngram.weight',
             ngram_shard_names( names, f'{source}.ple_embedding.ngram_embedding' ), transform='ngram_shards' ),
         TensorMapping( f'{mila}.fc_key_proj.weight', ( f'{source}.key_proj.weight', ), is_linear=True ),
         TensorMapping( f'{mila}.fc_value_proj.weight', ( f'{source}.value_proj.weight', ), is_linear=True ),
@@ -845,7 +845,7 @@ def _verify_geometry( entries, geometry: dict, constants: dict ):
     unchecked = []
 
     for name, _, shape in entries:
-        if name.endswith( '.ple.ngram_table' ):
+        if name.endswith( '.ple.ngram.weight' ):
             layer = int( name.split( '.', 1 )[ 0 ].removeprefix( 'tf_layer_' ) )
             want = ( math.ceil( constants[ layer ][ 'total_rows' ] / divisor ) * divisor, head_width )
         else:

@@ -131,7 +131,7 @@ def runtime_reference( model: Qwen4ExpForCausalLM, metadata: dict ):
 
         if i in ple_layers:
             ple = f'{hf}.ple'
-            expected[ f'{mila}.ple.ngram_table' ] = state[ f'{ple}.ple_embedding.ngram_embedding.weight' ]
+            expected[ f'{mila}.ple.ngram.weight' ] = state[ f'{ple}.ple_embedding.ngram_embedding.weight' ]
             expected[ f'{mila}.ple.fc_key_proj.weight' ] = state[ f'{ple}.key_proj.weight' ]
             expected[ f'{mila}.ple.fc_value_proj.weight' ] = state[ f'{ple}.value_proj.weight' ]
 
@@ -261,7 +261,7 @@ def check_lexical_refusal( directory: Path ):
     if lexical == numeric:
         raise AssertionError( 'the tiny checkpoint has too few shards for lexical and numeric order to differ' )
 
-    mapping = TensorMapping( 'tf_layer_1.ple.ngram_table', lexical, transform='ngram_shards' )
+    mapping = TensorMapping( 'tf_layer_1.ple.ngram.weight', lexical, transform='ngram_shards' )
     sources = [ torch.zeros( 1, 1 ) for _ in lexical ]
 
     try:
@@ -445,7 +445,7 @@ def check_fp8_expansion( directory: Path, variant: str ):
         rows = torch.cat( [ rewritten[ shard ].to( torch.float32 ) * scale
                             for shard in ngram_shard_names( shards, table ) ] )
         padding = math.ceil( rows.shape[ 0 ] / divisor ) * divisor - rows.shape[ 0 ]
-        expected[ f'tf_layer_{layer}.ple.ngram_table' ] = torch.nn.functional.pad( rows, ( 0, 0, 0, padding ) )
+        expected[ f'tf_layer_{layer}.ple.ngram.weight' ] = torch.nn.functional.pad( rows, ( 0, 0, 0, padding ) )
 
     if set( converted ) != set( expected ):
         raise AssertionError( 'the FP8 conversion writes a different tensor set from the full-precision one' )

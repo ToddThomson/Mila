@@ -21,6 +21,7 @@ import Dnn.TensorTypes;
 import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
 import Dnn.TensorOps;
+import Compute.Device;
 import Compute.DeviceAllocation;
 import Compute.DeviceId;
 import Compute.DeviceType;
@@ -199,6 +200,45 @@ namespace Mila::Dnn
 
             fill( *history_, static_cast<std::int32_t>( config_.getEosTokenId() ), this->getExecutionContext() );
             state_primed_ = false;
+        }
+
+        /// Where a snapshot of the retained ids lives: host memory, [B, history length].
+        using StateSnapshot = Tensor<TensorDataType::INT32, CpuMemoryResource>;
+
+        /// A snapshot sized for the built geometry. Allocates; hold it and reuse it.
+        StateSnapshot makeStateSnapshot() const
+        {
+            requireBuilt( "makeStateSnapshot" );
+
+            return StateSnapshot( Device::Cpu(), history_->shape(), this->getName() + ".state_snapshot" );
+        }
+
+        /// Copy the retained ids out. Refused before any chunk was seen, as CausalConv1d refuses it: there is no history.
+        void snapshotState( StateSnapshot& destination ) const
+        {
+            requireBuilt( "snapshotState" );
+            requireMatchingSnapshot( destination, "snapshotState" );
+
+            if ( !state_primed_ )
+            {
+                throw std::logic_error( std::format(
+                    "NgramEmbedding '{}': snapshotState before any chunk was seen -- there is no history yet", this->getName() ) );
+            }
+
+            copy( *history_, destination, this->getExecutionContext() );
+            this->getExecutionContext()->synchronize();
+        }
+
+        /// Replace the retained ids, and with them the fact that there are retained ids.
+        void restoreState( const StateSnapshot& source )
+        {
+            requireBuilt( "restoreState" );
+            requireMatchingSnapshot( source, "restoreState" );
+
+            copy( source, *history_, this->getExecutionContext() );
+            this->getExecutionContext()->synchronize();
+
+            state_primed_ = true;
         }
 
         std::vector<std::string> getParameterNames() const override
@@ -569,6 +609,16 @@ namespace Mila::Dnn
                 ngram_ids_view_.emplace( ngram_ids_->view( shape_t{ input_shape[ 0 ], input_shape[ 1 ], config_.getHeads() } ) );
                 output_view_.emplace( output_->view( shape_t{ input_shape[ 0 ], input_shape[ 1 ], config_.getEmbeddingDim() } ) );
                 view_shape_ = input_shape;
+            }
+        }
+
+        void requireMatchingSnapshot( const StateSnapshot& snapshot, const char* caller ) const
+        {
+            if ( snapshot.shape() != history_->shape() )
+            {
+                throw std::invalid_argument( std::format(
+                    "NgramEmbedding '{}': {} was given a snapshot shaped for a different geometry -- take it from "
+                    "makeStateSnapshot() on this component", this->getName(), caller ) );
             }
         }
 

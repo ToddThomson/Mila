@@ -44,4 +44,19 @@ namespace Mila::Dnn
         constexpr DeviceType device = TMemoryResource::device_type;
         TensorOps<device>::split( input, output_a, output_b, output_c, exec_context );
     }
+
+    /**
+     * @brief Repeat @p input along its last dimension into @p output: [..., D] to [..., count * D], every other
+     * dimension equal. Qwen 4's token embedding enters its residual streams this way.
+     */
+    export template<TensorDataType TDataType, typename TMemoryResource>
+        requires isValidTensor<TDataType, TMemoryResource>
+    void repeat(
+        const Tensor<TDataType, TMemoryResource>& input,
+        Tensor<TDataType, TMemoryResource>& output,
+        IExecutionContext* exec_context = nullptr )
+    {
+        constexpr DeviceType device = TMemoryResource::device_type;
+        TensorOps<device>::repeat( input, output, exec_context );
+    }
 }

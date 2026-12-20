@@ -10,6 +10,12 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## After a network's resetKvCache, the next prefill throws "KV cache must be initialized before prefill()"
+
+`Lib/Src/Dnn/Components/Attention/GQA/GroupedQueryAttention.ixx` (`resetKvCache`, `prefill`), and so `resetKvCache` on `GemmaTransformer`, `QwenTransformer` and `Qwen4Transformer` @ 0.21.0-dev+207
+
+Found 2026-12-20 writing Qwen 4's network test: `resetKvCache` clears `cache_initialized_`, `prefill` refuses while it is clear, and only `forward()` initializes the cache again, though the class comment says "The cache self-initializes on the first prefill/forward". Nothing in `Lib/Src` calls a network's `resetKvCache`, which is why no path has met it. Likely fix: `prefill` initializes the cache as `forward()` does. The Qwen 4 test builds a network per prompt instead.
+
 ## The Gemma 4 26B-A4B BF16 weights on the PC are a 32 KB file, so the three tests that load them fail
 
 `Data/models/gemma/gemma4_26b_a4b_it_qat_bf16.bin` (32,734 bytes, written 2026-10-19 22:44, the same minute as `gemma4_12b_it_bf16.bin`), `Lib/Tests/Dnn/Models/Gemma/GemmaModel.MixtureOfExperts.{Load,Parity}.Cuda.cpp` @ 0.21.0-dev+205

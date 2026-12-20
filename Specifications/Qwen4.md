@@ -463,8 +463,8 @@ CPU operations were retired 2026-10-11.)
 - `NgramEmbedding` reproduces every n-gram id exactly and every embedding bit for bit, across the EOS tokens and
   the chunk boundary. The multipliers exceed 2^53, so the decimal-string encoding of Section 3.4 is needed, not
   merely careful.
-- The table is the parameter `weight` of the n-gram component; the converter's `ple.ngram_table` is renamed when
-  Phase 4 composes the per-layer embedding.
+- The table is the parameter `weight` of the n-gram component. The converter named it `ple.ngram_table` until the
+  network composed the per-layer embedding, and now names it `ple.ngram.weight` (Models/Qwen4-MoE.md 8, step 6).
 - Mila's safetensors reader refuses int64 tensors, so the tiny reference also writes `weights_fp32.safetensors`
   (every floating weight under its HuggingFace name) and the n-gram constants as text; the gates read those.
 

@@ -258,5 +258,60 @@ namespace Mila::Dnn::Compute::Cuda
                 B * T, D0, D1, D2,
                 stream );
         }
+
+        /**
+         * @brief Repeat a tensor along its last dimension: output[..., i * D + j] = input[..., j].
+         *
+         * Input [..., D], output [..., count * D], every other dimension equal. One pitched device copy per repeat,
+         * which a CUDA graph records like a kernel.
+         */
+        template<TensorDataType TDataType, typename TMemoryResource>
+            requires isValidTensor<TDataType, TMemoryResource>
+        static void repeat(
+            const Dnn::Tensor<TDataType, TMemoryResource>& input,
+            Dnn::Tensor<TDataType, TMemoryResource>& output,
+            IExecutionContext* exec_context = nullptr )
+        {
+            using NativeType = typename Cuda::TensorDataTypeMap<TDataType>::device_type;
+
+            const auto& in_shape = input.shape();
+            const auto& out_shape = output.shape();
+
+            if ( in_shape.empty() || in_shape.size() != out_shape.size()
+                || !std::equal( in_shape.begin(), in_shape.end() - 1, out_shape.begin() ) )
+            {
+                throw std::invalid_argument( "StructuralOps::repeat: shapes must agree in every dimension but the last" );
+            }
+
+            const std::size_t width = static_cast<std::size_t>( in_shape.back() );
+            const std::size_t repeated_width = static_cast<std::size_t>( out_shape.back() );
+
+            if ( width == 0 || repeated_width % width != 0 )
+            {
+                throw std::invalid_argument( std::format(
+                    "StructuralOps::repeat: output width {} is not a whole number of input widths {}", repeated_width, width ) );
+            }
+
+            const std::size_t rows = static_cast<std::size_t>( input.size() ) / width;
+
+            if ( rows == 0 )
+                return;
+
+            cudaStream_t stream = cudaStreamDefault;
+
+            if ( exec_context )
+            {
+                stream = cast_context_<DeviceType::Cuda>( exec_context )->getStream();
+            }
+
+            const auto* source = static_cast<const NativeType*>( input.rawData() );
+            auto* destination = static_cast<NativeType*>( output.rawData() );
+
+            for ( std::size_t i = 0; i < repeated_width / width; ++i )
+            {
+                cudaCheckStatus( cudaMemcpy2DAsync( destination + i * width, repeated_width * sizeof( NativeType ), source,
+                    width * sizeof( NativeType ), width * sizeof( NativeType ), rows, cudaMemcpyDeviceToDevice, stream ) );
+            }
+        }
     };
 }

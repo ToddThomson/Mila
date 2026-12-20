@@ -1,7 +1,7 @@
 # Qwen 4 35B-A3B: the Supervisor Model and Expert Caching
 
-**Status:** design, draft, 2026-12-19. Phase A's tooling built (`Lib/Tools/Converters/Qwen4/`); nothing in the
-library. Written the day Todd chose the model and its two storage
+**Status:** design, draft, 2026-12-19. Phases A and B done; phase C in progress (section 8). Written the day Todd chose
+the model and its two storage
 decisions; each statement is marked **decided** (Todd's words), **proposed** (Claude's, not taken up) or **open**.
 Every figure is *measured* (with its source), *published* (another party's number, with its page) or *arithmetic*
 (with its inputs). The model's facts were read from Hugging Face on 2026-12-19.
@@ -318,7 +318,8 @@ machine holds, runs layer by layer (`hf_qwen4_layer_stream.py`, phase A progress
 7. **`Qwen4Model`**, `planDeployment` and `load`, and the per-layer parity on the real checkpoint, one layer
    resident at a time as the reference runs.
 
-*Progress* (2026-12-20). Steps 1 and 2 are built and tested on the 5060 Ti in FP32 and BF16, Windows only so far.
+*Progress* (2026-12-20). Steps 1, 2, 4, 5 and 6 are built and tested in FP32 and BF16, Windows only so far: steps 1
+and 2 on the 5060 Ti, steps 4 to 6 on both cards.
 - **Step 1.** The bare router holds `.proj` alone and binds a buffer of ones where the selection reads
   `per_expert_scale`, so `RouterOp` is unchanged. It refuses `scale` and `per_expert_scale`, and saves the projection
   alone. Its weights are the renormalized softmax of `x . W` to float rounding. Gemma's router reference at layer 5 is
@@ -335,8 +336,80 @@ machine holds, runs layer by layer (`hf_qwen4_layer_stream.py`, phase A progress
   - have the reader keep the parsed metadata object, so a family's config reads its own keys.
 
   Todd's call (*open*). Until then a test builds the config by hand.
-- **Not yet done: the platforms.** The gate has no Metal operation; Metal and Linux are phase C's to finish before it is
-  done.
+- **Step 4.** `Qwen4FeedForward` (`Components/Transformers/Qwen4/`) is the component `ffn` with the converter's children
+  `router`, `experts`, `shared` and `shared_gate`; the router reads the gated residual's output with no norm between.
+  `TExpertQuantization` is the bank's alone: the shared expert, the router and the gate stay at the activation
+  precision, the first plan of 9.2. Against the capture's `layer<i>.mlp`, at every layer, both prefill chunks and
+  every decode step, its worst error is 0.005 of the FP32 tolerance (1e-5 absolute plus 1e-5 relative) and 0.22 of
+  BF16's (3e-3 plus 3e-2). BF16's absolute term is smaller than the stream tests' 3e-2 because this output is small
+  (largest 0.12): at 3e-2 a shared gate stuck at one half passed. Mutation-checked: that gate, the shared expert
+  dropped, the gate fixed at one, and gate and up swapped in the shared expert or in the bank each fail both
+  precisions by 9 times the tolerance or more. A decode step under replay equals a called one at every later token.
+- **Step 5.** `Qwen4DeltaNetBlock` and `Qwen4AttentionBlock` (`Components/Transformers/Qwen4/`) take the `n * H`
+  stream and return it, with the converter's children: `attn_residual`, the mixer's own, `mlp_residual` and `ffn`.
+  A block takes its layer index, and on a layer with a per-layer embedding holds it as `ple`, the converter's name.
+  The block builds and counts the embedding but does not run it: the embedding reads the token ids, so the network
+  runs it before the block's step (step 6). The attention block attends densely and loads no `indexer`, which is
+  phase D's. The gate reads the converter's own weights file and the capture's `layer<i>.input` and
+  `.output` (the embedding's output added at layer 1):
+  - **DeltaNet layers 0 to 2:** every row of both prefill chunks and every decode step, so the recurrent state and
+    the convolution windows carry through all 32 positions. Worst error 0.07 of FP32's tolerance and 0.56 of BF16's.
+  - **Attention layer 3:** the capture ran Qwen's sparse attention. The rows whose query kept every key it sees (11,
+    read from the capture's `indexer.selected`) are gated against it: 0.03 of FP32's tolerance and 0.65 of BF16's.
+    Every row of the two chunks and the decode steps is gated against one prefill of all 32 positions: 0.02 and 0.44.
+
+  The FP32 tolerance is 1e-5 absolute plus 1e-5 relative. BF16 has one pair for each block: 2e-2 plus 2e-2 for the
+  DeltaNet and 8e-3 plus 8e-3 for attention. The stream tests' 3e-2 plus 3e-2 let a residual with `fc_up` zeroed
+  pass the attention block, because the relative term is scaled to a stream that mostly passes straight through.
+  The DeltaNet's BF16 error is about twice the attention's, so one pair cannot serve both.
+
+  Mutation-checked:
+  - `norm_gate` offset by one, `q_norm` and `k_norm` offset by minus one, the output gate's rows of `fc_qkv_proj`
+    zeroed, `fc_in_proj_z` zeroed, `A_log` zeroed, `conv_v` zeroed, and the wrong RoPE theta each fail FP32 by 11,000
+    times its tolerance or more, and BF16 by 13 times or more.
+  - Either residual's `fc_inject` zeroed, or the attention residual's `fc_up` zeroed, fail FP32 by 980 times or more.
+    In BF16 they fail by 1.4 times or more (attention) and 2 times or more (DeltaNet).
+
+  The BF16 multiples were measured at 3e-2 plus 3e-2 and scaled to these pairs, which is exact, since both terms
+  scale together.
+
+  The DeltaNet's state copied out after a chunk and copied back in repeats the next chunk bit for bit. A decode step
+  of each block under replay equals a called one at every later token. Each block's predicted parameter and state
+  bytes equal what its build allocates.
+- **Step 6.** `Qwen4Transformer` (`Components/Transformers/Qwen4/Qwen4.ixx`): `temb`, the embedding repeated into the
+  streams, each layer's `ple` then its block, the read-only `final_mixer` and `lm_head`. Qwen 4 has no final norm: the
+  final mixer's norm is the head's. The repeat is a new tensor op, `repeat`, beside `split`; on CUDA it is one pitched
+  device copy per stream, which a CUDA graph records. The network reads past the file's `indexer.*`, phase D's, and
+  refuses any other name it does not hold. Against the tiny reference's `dense.logits` (HuggingFace's run with the
+  indexer's budget lifted, so dense):
+  - every one of the 32 positions, each the last of a prompt prefilled from 0, in one chunk and at the capture's chunk
+    of 13, so every prompt past 13 tokens crosses a chunk boundary;
+  - the capture's two chunks, then each of the 8 decode steps.
+
+  Worst logit error: FP32 1.8e-6 (bound 1e-4); BF16 0.037, relative L2 0.040 (bounds 0.1 and 0.1). Every gross
+  wiring fault tried moves the logits by 1.0 or more in both precisions: the embedding's value projection zeroed, its
+  n-gram table zeroed, its convolution zeroed, the final mixer's norm offset by one. The final mixer's `fc_up` zeroed
+  moves them by 0.043, inside BF16's own error; FP32 fails it at 430 times its bound. A top-token check is not part of
+  the BF16 gate: at position 15 the reference's top two logits differ by 0.0007.
+
+  Decode under the network's replay stays on, and each step equals a called network's bit for bit. Its self-check
+  runs a step twice from the same state, so the n-gram history is held and put back with the DeltaNet states:
+  `NgramEmbedding` and `PerLayerEmbedding` gained the snapshot `CausalConv1d` has. With the history's restore taken
+  out, replay turned itself off and every logit from position 26 on was wrong. The network's predicted memory equals
+  what its build allocates.
+
+  The converter now names the n-gram table `tf_layer_<i>.ple.ngram.weight`, the component's own name, which `../Qwen4.md`
+  deferred to the network; the tiny model was converted again.
+- **Not yet done in step 6.**
+  - The n-gram table in its file. A decode step then needs host work before it, outside the recorded step
+    (`prepareDecode`), and `LanguageModelNetwork::decode` gives a family no hook there. That is a change to the
+    network base, step 7's to propose.
+  - Rewind, a saved position and the log-likelihood path, which `../Qwen4.md` phase 5 extends to the per-layer
+    embedding's state.
+  - A network's `resetKvCache` leaves the attention refusing the next prefill, in every family. Filed in
+    `Issues/Untriaged.md`; the test builds a network per prompt.
+- **Not yet done: the platforms.** The shared expert's gate and `repeat` have no Metal operation; Metal and Linux are
+  phase C's to finish before it is done.
 
 **What the whole model on the cards needs.** The bank at 4.5 bits does not fit one card (4), and the split across
 both cards (`../LayerSplit.md`) is designed but not built: no stage, placement or boundary exists in `Lib/Src`. The

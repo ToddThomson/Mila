@@ -1,0 +1,637 @@
+/**
+ * @file Qwen4.DeltaNetBlock.ixx
+ * @brief Qwen 4 Gated DeltaNet decoder block over the n-stream residual state (inference: prefill + decode).
+ */
+
+export module Dnn.Components.Qwen4DeltaNetBlock;
+
+import std;
+export import Dnn.Components.Qwen4Config;
+export import Dnn.Components.ITransformerBlock;
+
+import Dnn.ITensor;
+import Dnn.Tensor;
+import Dnn.TensorTypes;
+import Dnn.TensorDataType;
+import Dnn.TensorDataTypeTraits;
+import Dnn.TensorOps;
+import Dnn.ActivationType;
+import Dnn.Component;
+import Dnn.ComponentType;
+import Dnn.CompositeComponent;
+import Compute.Device;
+import Compute.DeviceAllocation;
+import Compute.DeviceId;
+import Compute.DeviceType;
+import Compute.DeviceTypeTraits;
+import Compute.IExecutionContext;
+import Compute.ExecutionContextFactory;
+import Compute.GqaState;
+import Compute.Observation;
+import Dnn.Components.RmsNorm;
+import Dnn.Components.Linear;
+import Dnn.Components.Activation;
+import Dnn.Components.AttentionOutputGate;
+import Dnn.Components.CausalConv1d;
+import Dnn.Components.GatedDeltaRule;
+import Dnn.Components.GatedResidual;
+import Dnn.Components.PerLayerEmbedding;
+import Dnn.Components.MixtureOfExperts;
+import Dnn.Components.Qwen4FeedForward;
+import Dnn.Quantization.Weight.Policies;
+
+namespace Mila::Dnn
+{
+    using namespace Mila::Dnn::Compute;
+    using namespace Mila::Dnn::Quant::Weight;
+
+    /**
+     * @brief One Qwen 4 Gated DeltaNet layer: two gated residuals around the DeltaNet mixer and the MoE feed-forward.
+     *
+     *   x = attn_residual.read( S );  S = attn_residual.inject( S, out_proj( gated_norm( delta_rule( ... ), z ) ) )
+     *   x = mlp_residual.read( S );   S = mlp_residual.inject( S, ffn( x ) )
+     *
+     * The mixer is Qwen 3.8's (`QwenDeltaNetBlock`): q and k, v, z, a and b projected from x, the depthwise causal
+     * convolutions with SiLU, the delta rule, the gated norm per value head with its raw weight, and out_proj. Qwen 4
+     * reads the gated norm's activation from `output_gate_type` (Specifications/Qwen4.md 3.2); every Qwen 4 read sets
+     * sigmoid. The gated residual's norm is the input norm, so the mixer has none of its own.
+     *
+     * Children carry the converter's names: fc_in_proj_qk, fc_in_proj_v, fc_in_proj_z, fc_in_proj_a, fc_in_proj_b,
+     * conv_qk, conv_v, delta_rule, norm_gate, fc_out_proj, attn_residual, mlp_residual, ffn, and ple on a layer with a
+     * per-layer embedding. The block builds and counts its per-layer embedding but does not run it: the embedding reads
+     * the token ids, which the network holds, so the network runs it before the block's step.
+     *
+     * @tparam TExpertQuantization The routed bank's weight policy. Every other projection holds the activation
+     *         precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
+     * @tparam TGateActivation     The gated norm's activation on z.
+     */
+    export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
+        ActivationType TGateActivation = ActivationType::Sigmoid>
+        requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
+    class Qwen4DeltaNetBlock : public CompositeComponent<TDeviceType, TPrecision>, public ITransformerBlock<TDeviceType, TPrecision>
+    {
+    public:
+        using MR = typename DeviceTypeTraits<TDeviceType>::memory_resource;
+        using CompositeComponentBase = CompositeComponent<TDeviceType, TPrecision>;
+        using TensorType = Tensor<TPrecision, MR>;
+
+        using RmsNormType = RmsNorm<TDeviceType, TPrecision>;
+        using LinearType = Linear<TDeviceType, TPrecision>;
+        using ConvType = CausalConv1d<TDeviceType, TPrecision>;
+        using ConvActivationType = Activation<TDeviceType, TPrecision, ActivationType::Silu>;
+        using DeltaRuleType = GatedDeltaRule<TDeviceType, TPrecision>;
+        using OutputGateType = AttentionOutputGate<TDeviceType, TPrecision, TGateActivation>;
+        using ResidualType = GatedResidual<TDeviceType, TPrecision>;
+        using FeedForwardType = Qwen4FeedForward<TDeviceType, TPrecision, TExpertQuantization>;
+        using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision>;
+
+        /**
+         * @param name The block's name; its children are named under it as the converter names them.
+         * @param config The network's geometry.
+         * @param layer The block's index in the network, which decides whether it holds a per-layer embedding.
+         * @param device_id The device to build on, or none to take the parent's.
+         */
+        explicit Qwen4DeltaNetBlock( const std::string& name, const Qwen4Config& config, dim_t layer,
+            std::optional<DeviceId> device_id = std::nullopt )
+            : CompositeComponentBase( name ), config_( config ), layer_( layer )
+        {
+            config_.validate();
+
+            createGraph();
+
+            if ( device_id.has_value() )
+            {
+                if ( device_id->type != TDeviceType )
+                {
+                    throw std::invalid_argument( "Qwen4DeltaNetBlock: device type mismatch" );
+                }
+
+                owned_exec_context_ = createExecutionContext( device_id.value() );
+                this->setExecutionContext( owned_exec_context_.get() );
+            }
+        }
+
+        ~Qwen4DeltaNetBlock() override = default;
+
+        // ====================================================================
+        // ITransformerBlock -- inference path
+        // ====================================================================
+
+        /// @param input [B, T, n * H], the residual state.
+        /// @param position_offset Position of the first row; the rows before it are in the carried state.
+        TensorType& prefill( const TensorType& input, dim_t position_offset ) override
+        {
+            if ( !this->isBuilt() )
+                throw std::runtime_error( "Qwen4DeltaNetBlock::prefill: must be built before prefill()." );
+
+            auto& output = run( input, input.shape()[ 0 ], input.shape()[ 1 ], position_offset, false );
+
+            this->publish( ComputePass::Prefill, "output", output );
+
+            return output;
+        }
+
+        TensorType& decode( const TensorType& input, dim_t position ) override
+        {
+            if ( !this->isBuilt() )
+                throw std::runtime_error( "Qwen4DeltaNetBlock::decode: must be built before decode()." );
+
+            auto& output = run( input, input.shape()[ 0 ], 1, position, true );
+
+            this->publish( ComputePass::Decode, "output", output );
+
+            return output;
+        }
+
+        /// No-op: the block has no grouped-query attention.
+        void setState( const GqaState& ) override
+        {
+        }
+
+        /// False: the mixer's memory is a recurrent state, not a key/value cache.
+        bool supportsKvCache() const noexcept override
+        {
+            return false;
+        }
+
+        /// Start a new generation session: drop the recurrent state and both convolution windows.
+        void resetKvCache() override
+        {
+            if ( delta_rule_ )
+                delta_rule_->resetState();
+
+            if ( conv_qk_ )
+                conv_qk_->resetState();
+
+            if ( conv_v_ )
+                conv_v_->resetState();
+        }
+
+        /// Always false: a recurrent state is a summary of every position, so a suffix cannot be dropped from it.
+        bool rewindKvCache( dim_t, dim_t ) override
+        {
+            return false;
+        }
+
+        /**
+         * @brief Everything the block carries between chunks: both convolution windows and the recurrent state.
+         *
+         * Restoring the mixer alone would leave each window describing tokens the mixer no longer has seen.
+         */
+        struct StateSnapshot
+        {
+            typename ConvType::StateSnapshot query_key_window;
+            typename ConvType::StateSnapshot value_window;
+            typename DeltaRuleType::StateSnapshot recurrent;
+        };
+
+        /// Snapshots sized for the built geometry. Allocates; hold them and reuse them.
+        StateSnapshot makeStateSnapshot() const
+        {
+            requireStatefulChildren( "makeStateSnapshot" );
+
+            return StateSnapshot{ conv_qk_->makeStateSnapshot(), conv_v_->makeStateSnapshot(), delta_rule_->makeStateSnapshot() };
+        }
+
+        void snapshotState( StateSnapshot& destination ) const
+        {
+            requireStatefulChildren( "snapshotState" );
+
+            conv_qk_->snapshotState( destination.query_key_window );
+            conv_v_->snapshotState( destination.value_window );
+            delta_rule_->snapshotState( destination.recurrent );
+        }
+
+        void restoreState( const StateSnapshot& source )
+        {
+            requireStatefulChildren( "restoreState" );
+
+            conv_qk_->restoreState( source.query_key_window );
+            conv_v_->restoreState( source.value_window );
+            delta_rule_->restoreState( source.recurrent );
+        }
+
+        /// The three pieces a snapshot holds, as their FP32 bytes; nothing for an empty conversation.
+        [[nodiscard]] std::size_t stateBytes( dim_t cached_length ) const override
+        {
+            if ( cached_length == 0 )
+                return 0;
+
+            std::size_t bytes = 0;
+
+            for ( const auto* piece : snapshotPieces( transferSnapshot() ) )
+                bytes += pieceBytes( *piece );
+
+            return bytes;
+        }
+
+        void copyStateOut( dim_t cached_length, std::span<std::byte> destination ) override
+        {
+            requireStateBytes( destination.size(), stateBytes( cached_length ) );
+
+            if ( cached_length == 0 )
+                return;
+
+            StateSnapshot& transfer = transferSnapshot();
+            snapshotState( transfer );
+
+            std::byte* out = destination.data();
+
+            for ( const auto* piece : snapshotPieces( transfer ) )
+            {
+                std::memcpy( out, piece->rawData(), pieceBytes( *piece ) );
+                out += pieceBytes( *piece );
+            }
+        }
+
+        void copyStateIn( dim_t cached_length, std::span<const std::byte> source ) override
+        {
+            requireStateBytes( source.size(), stateBytes( cached_length ) );
+
+            if ( cached_length == 0 )
+                return;
+
+            StateSnapshot& transfer = transferSnapshot();
+            const std::byte* in = source.data();
+
+            for ( auto* piece : snapshotPieces( transfer ) )
+            {
+                std::memcpy( piece->rawData(), in, pieceBytes( *piece ) );
+                in += pieceBytes( *piece );
+            }
+
+            restoreState( transfer );
+        }
+
+        // ====================================================================
+        // Component interface
+        // ====================================================================
+
+        const ComponentType getType() const override
+        {
+            return ComponentType::Transformer;
+        }
+
+        std::vector<ObservableStage> getObservableStages() const override
+        {
+            return { { "output", ComputePassMask{ ComputePass::Prefill, ComputePass::Decode } } };
+        }
+
+        MemoryStats getMemoryStats() const override
+        {
+            MemoryStats stats;
+
+            for ( const auto& child : this->getComponents() )
+                stats += child->getMemoryStats();
+
+            for ( auto* t : { q_.get(), k_.get() } )
+            {
+                if ( t )
+                    stats.device_state_bytes += occupiedTensorBytes( *t );
+            }
+
+            return stats;
+        }
+
+        /// What onBuilding() would allocate for this context, without allocating.
+        MemoryStats getRequiredMemory( const BuildContext& context ) const override
+        {
+            validateBuildContext( context );
+
+            const BlockContexts contexts = resolveBlockContexts( context );
+            const std::string n = this->getName();
+
+            auto linear = [&]( const char* suffix )
+            {
+                return this->template getComponentAs<LinearType>( n + "." + suffix );
+            };
+
+            MemoryStats stats;
+
+            if ( config_.hasPerLayerEmbedding( layer_ ) )
+                stats += perLayerEmbedding()->getRequiredMemory( contexts.stream );
+
+            stats += residual( "attn_residual" )->getRequiredMemory( contexts.stream );
+
+            for ( const char* projection : { "fc_in_proj_qk", "fc_in_proj_v", "fc_in_proj_z", "fc_in_proj_a", "fc_in_proj_b" } )
+                stats += linear( projection )->getRequiredMemory( contexts.hidden );
+
+            stats += this->template getComponentAs<ConvType>( n + ".conv_qk" )->getRequiredMemory( contexts.query_key );
+            stats += this->template getComponentAs<ConvType>( n + ".conv_v" )->getRequiredMemory( contexts.value );
+            stats += this->template getComponentAs<ConvActivationType>( n + ".conv_act_qk" )->getRequiredMemory( contexts.query_key );
+            stats += this->template getComponentAs<ConvActivationType>( n + ".conv_act_v" )->getRequiredMemory( contexts.value );
+            stats += this->template getComponentAs<DeltaRuleType>( n + ".delta_rule" )->getRequiredMemory( contexts.value );
+            stats += this->template getComponentAs<RmsNormType>( n + ".norm_gate" )->getRequiredMemory( contexts.per_head );
+            stats += this->template getComponentAs<OutputGateType>( n + ".output_gate" )->getRequiredMemory( contexts.value );
+            stats += linear( "fc_out_proj" )->getRequiredMemory( contexts.value );
+            stats += residual( "mlp_residual" )->getRequiredMemory( contexts.stream );
+            stats += feedForward()->getRequiredMemory( contexts.hidden );
+
+            stats.device_state_bytes += 2 * occupiedDeviceBytes(
+                storageBytes<TPrecision>( contexts.batch * contexts.chunk * config_.getDeltaNetKeyWidth() ),
+                context.getAllocationGranularity() );
+
+            return stats;
+        }
+
+        std::shared_ptr<FeedForwardType> feedForward() const
+        {
+            return this->template getComponentAs<FeedForwardType>( this->getName() + ".ffn" );
+        }
+
+        /// The per-layer embedding the network runs before this block, or null on a layer without one.
+        std::shared_ptr<PerLayerEmbeddingType> perLayerEmbedding() const
+        {
+            if ( !config_.hasPerLayerEmbedding( layer_ ) )
+                return nullptr;
+
+            return this->template getComponentAs<PerLayerEmbeddingType>( this->getName() + ".ple" );
+        }
+
+        std::string toString() const override
+        {
+            return std::format( "Qwen4DeltaNetBlock: {}, {} key / {} value heads x {}, streams {} x {}\n", this->getName(),
+                config_.getLinearNumKeyHeads(), config_.getLinearNumValueHeads(), config_.getLinearHeadDim(),
+                config_.getStreams(), config_.getModelDim() );
+        }
+
+    protected:
+
+        struct BlockContexts
+        {
+            BuildContext stream;
+            BuildContext hidden;
+            BuildContext query_key;
+            BuildContext value;
+            BuildContext per_head;
+
+            dim_t batch{ 0 };
+            dim_t chunk{ 0 };
+        };
+
+        BlockContexts resolveBlockContexts( const BuildContext& context ) const
+        {
+            BlockContexts contexts;
+            contexts.batch = context.inputShape()[ 0 ];
+            contexts.chunk = context.getPrefillSize();
+
+            const dim_t B = contexts.batch;
+            const dim_t chunk = contexts.chunk;
+
+            contexts.stream = context.withShape( shape_t{ B, chunk, config_.getStreamWidth() } );
+            contexts.hidden = context.withShape( shape_t{ B, chunk, config_.getModelDim() } );
+            contexts.query_key = context.withShape( shape_t{ B, chunk, queryKeyWidth() } );
+            contexts.value = context.withShape( shape_t{ B, chunk, config_.getDeltaNetValueWidth() } );
+            contexts.per_head = context.withShape( shape_t{
+                B, chunk * config_.getLinearNumValueHeads(), config_.getLinearHeadDim() } );
+
+            return contexts;
+        }
+
+        void onBuilding( const BuildContext& context ) override
+        {
+            validateBuildContext( context );
+
+            const BlockContexts contexts = resolveBlockContexts( context );
+            const std::string n = this->getName();
+
+            auto linear = [&]( const char* suffix, const BuildContext& child_context )
+            {
+                auto component = this->template getComponentAs<LinearType>( n + "." + suffix );
+                component->build( child_context );
+
+                return component;
+            };
+
+            if ( auto embedding = perLayerEmbedding() )
+                embedding->build( contexts.stream );
+
+            attn_residual_ = residual( "attn_residual" );
+            attn_residual_->build( contexts.stream );
+
+            qk_proj_ = linear( "fc_in_proj_qk", contexts.hidden );
+            v_proj_ = linear( "fc_in_proj_v", contexts.hidden );
+            z_proj_ = linear( "fc_in_proj_z", contexts.hidden );
+            a_proj_ = linear( "fc_in_proj_a", contexts.hidden );
+            b_proj_ = linear( "fc_in_proj_b", contexts.hidden );
+
+            conv_qk_ = this->template getComponentAs<ConvType>( n + ".conv_qk" );
+            conv_qk_->build( contexts.query_key );
+
+            conv_v_ = this->template getComponentAs<ConvType>( n + ".conv_v" );
+            conv_v_->build( contexts.value );
+
+            conv_act_qk_ = this->template getComponentAs<ConvActivationType>( n + ".conv_act_qk" );
+            conv_act_qk_->build( contexts.query_key );
+
+            conv_act_v_ = this->template getComponentAs<ConvActivationType>( n + ".conv_act_v" );
+            conv_act_v_->build( contexts.value );
+
+            delta_rule_ = this->template getComponentAs<DeltaRuleType>( n + ".delta_rule" );
+            delta_rule_->build( contexts.value );
+
+            norm_gate_ = this->template getComponentAs<RmsNormType>( n + ".norm_gate" );
+            norm_gate_->build( contexts.per_head );
+
+            output_gate_ = this->template getComponentAs<OutputGateType>( n + ".output_gate" );
+            output_gate_->build( contexts.value );
+
+            out_proj_ = linear( "fc_out_proj", contexts.value );
+
+            mlp_residual_ = residual( "mlp_residual" );
+            mlp_residual_->build( contexts.stream );
+
+            ffn_ = feedForward();
+            ffn_->build( contexts.hidden );
+
+            auto device = this->getExecutionContext()->getDeviceId();
+            const shape_t split_shape{ contexts.batch, contexts.chunk, config_.getDeltaNetKeyWidth() };
+
+            q_ = std::make_shared<TensorType>( device, split_shape, n + ".q" );
+            k_ = std::make_shared<TensorType>( device, split_shape, n + ".k" );
+        }
+
+        void onTrainingModeChanging( TrainingMode training_mode ) override
+        {
+            for ( const auto& child : this->getComponents() )
+                child->setTrainingMode( training_mode );
+        }
+
+    private:
+        Qwen4Config config_;
+        dim_t layer_;
+        std::unique_ptr<IExecutionContext> owned_exec_context_{ nullptr };
+
+        // Not part of the block's state: a buffer the state's copies pass through.
+        mutable std::optional<StateSnapshot> transfer_snapshot_;
+
+        std::shared_ptr<ResidualType> attn_residual_{ nullptr };
+        std::shared_ptr<LinearType> qk_proj_{ nullptr };
+        std::shared_ptr<LinearType> v_proj_{ nullptr };
+        std::shared_ptr<LinearType> z_proj_{ nullptr };
+        std::shared_ptr<LinearType> a_proj_{ nullptr };
+        std::shared_ptr<LinearType> b_proj_{ nullptr };
+        std::shared_ptr<ConvType> conv_qk_{ nullptr };
+        std::shared_ptr<ConvType> conv_v_{ nullptr };
+        std::shared_ptr<ConvActivationType> conv_act_qk_{ nullptr };
+        std::shared_ptr<ConvActivationType> conv_act_v_{ nullptr };
+        std::shared_ptr<DeltaRuleType> delta_rule_{ nullptr };
+        std::shared_ptr<RmsNormType> norm_gate_{ nullptr };
+        std::shared_ptr<OutputGateType> output_gate_{ nullptr };
+        std::shared_ptr<LinearType> out_proj_{ nullptr };
+        std::shared_ptr<ResidualType> mlp_residual_{ nullptr };
+        std::shared_ptr<FeedForwardType> ffn_{ nullptr };
+
+        // The q/k split of the convolved query-key stream, sized at the prefill chunk.
+        std::shared_ptr<TensorType> q_{ nullptr };
+        std::shared_ptr<TensorType> k_{ nullptr };
+
+        /// [q | k], the convolved projection the converter splits from in_proj_qkv.
+        dim_t queryKeyWidth() const noexcept { return 2 * config_.getDeltaNetKeyWidth(); }
+
+        std::shared_ptr<ResidualType> residual( const char* suffix ) const
+        {
+            return this->template getComponentAs<ResidualType>( this->getName() + "." + suffix );
+        }
+
+        StateSnapshot& transferSnapshot() const
+        {
+            if ( !transfer_snapshot_ )
+                transfer_snapshot_.emplace( makeStateSnapshot() );
+
+            return *transfer_snapshot_;
+        }
+
+        template<typename TSnapshot>
+        static auto snapshotPieces( TSnapshot& snapshot )
+        {
+            return std::array{ &snapshot.query_key_window, &snapshot.value_window, &snapshot.recurrent };
+        }
+
+        template<typename TPiece>
+        static std::size_t pieceBytes( const TPiece& piece ) noexcept
+        {
+            return static_cast<std::size_t>( piece.size() ) * sizeof( float );
+        }
+
+        void requireStateBytes( std::size_t given, std::size_t expected ) const
+        {
+            if ( given != expected )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4DeltaNetBlock '{}': {} bytes given for a state that takes {}", this->getName(), given, expected ) );
+            }
+        }
+
+        void requireStatefulChildren( const std::string& operation ) const
+        {
+            if ( !conv_qk_ || !conv_v_ || !delta_rule_ )
+            {
+                throw std::runtime_error( std::format(
+                    "Qwen4DeltaNetBlock '{}': {} requires a built block", this->getName(), operation ) );
+            }
+        }
+
+        TensorType& run( const TensorType& input, dim_t B, dim_t T, dim_t position, bool is_decode )
+        {
+            const dim_t key_width = config_.getDeltaNetKeyWidth();
+            const dim_t heads = config_.getLinearNumValueHeads();
+            const dim_t head_dim = config_.getLinearHeadDim();
+
+            // --- DeltaNet sublayer --------------------------------------------
+            auto& x = attn_residual_->read( input );
+
+            auto& qk = qk_proj_->forward( x );
+            auto& v_projected = v_proj_->forward( x );
+            auto& z = z_proj_->forward( x );
+            auto& a = a_proj_->forward( x );
+            auto& b = b_proj_->forward( x );
+
+            auto& conv_qk_out = is_decode ? conv_qk_->decode( qk, position ) : conv_qk_->prefill( qk, position );
+            auto& conv_v_out = is_decode ? conv_v_->decode( v_projected, position ) : conv_v_->prefill( v_projected, position );
+
+            auto& qk_activated = conv_act_qk_->forward( conv_qk_out );
+            auto& v_activated = conv_act_v_->forward( conv_v_out );
+
+            auto q = q_->view( shape_t{ B, T, key_width }, 0 );
+            auto k = k_->view( shape_t{ B, T, key_width }, 0 );
+
+            split( qk_activated, q, k, this->getExecutionContext() );
+
+            auto& core = is_decode
+                ? delta_rule_->decode( q, k, v_activated, a, b, position )
+                : delta_rule_->prefill( q, k, v_activated, a, b, position );
+
+            auto& core_normed = norm_gate_->forward( core.view( shape_t{ B, T * heads, head_dim }, 0 ) );
+            auto& gated = output_gate_->forward( z, core_normed.view( shape_t{ B, T, heads * head_dim }, 0 ) );
+
+            auto& mixed = out_proj_->forward( gated );
+            auto& after_mixer = attn_residual_->inject( input, mixed );
+
+            // --- Feed-forward sublayer ----------------------------------------
+            auto& ffn_input = mlp_residual_->read( after_mixer );
+            auto& ffn_output = ffn_->forward( ffn_input );
+
+            return mlp_residual_->inject( after_mixer, ffn_output );
+        }
+
+        void createGraph()
+        {
+            const std::string n = this->getName();
+            const dim_t model_dim = config_.getModelDim();
+            const dim_t value_width = config_.getDeltaNetValueWidth();
+            const dim_t gating_width = config_.getLinearNumValueHeads();
+            const dim_t kernel = config_.getLinearConvKernelDim();
+
+            if ( config_.hasPerLayerEmbedding( layer_ ) )
+                this->addComponent( std::make_shared<PerLayerEmbeddingType>( n + ".ple", config_.getPerLayerEmbeddingConfig( layer_ ) ) );
+
+            this->addComponent( std::make_shared<ResidualType>( n + ".attn_residual", config_.getResidualConfig() ) );
+
+            auto projection = [&]( const char* suffix, dim_t in, dim_t out )
+            {
+                this->addComponent( std::make_shared<LinearType>( n + "." + suffix, LinearConfig( in, out ).withBias( false ) ) );
+            };
+
+            projection( "fc_in_proj_qk", model_dim, queryKeyWidth() );
+            projection( "fc_in_proj_v", model_dim, value_width );
+            projection( "fc_in_proj_z", model_dim, value_width );
+            projection( "fc_in_proj_a", model_dim, gating_width );
+            projection( "fc_in_proj_b", model_dim, gating_width );
+
+            this->addComponent( std::make_shared<ConvType>( n + ".conv_qk", CausalConv1dConfig( queryKeyWidth(), kernel ) ) );
+            this->addComponent( std::make_shared<ConvType>( n + ".conv_v", CausalConv1dConfig( value_width, kernel ) ) );
+            this->addComponent( std::make_shared<ConvActivationType>( n + ".conv_act_qk", ActivationConfig() ) );
+            this->addComponent( std::make_shared<ConvActivationType>( n + ".conv_act_v", ActivationConfig() ) );
+
+            this->addComponent( std::make_shared<DeltaRuleType>( n + ".delta_rule",
+                GatedDeltaRuleConfig( config_.getLinearNumKeyHeads(), config_.getLinearNumValueHeads(),
+                    config_.getLinearHeadDim(), config_.getLinearHeadDim() ) ) );
+
+            // The gated norm takes the RAW weight, unlike every other norm of the family (Qwen4.md 3.2).
+            this->addComponent( std::make_shared<RmsNormType>( n + ".norm_gate",
+                RmsNormConfig( shape_t{ config_.getLinearHeadDim() } ).withEpsilon( config_.getRMSNormEpsilon() ).withBias( false ) ) );
+
+            this->addComponent( std::make_shared<OutputGateType>( n + ".output_gate", AttentionOutputGateConfig() ) );
+
+            projection( "fc_out_proj", value_width, model_dim );
+
+            this->addComponent( std::make_shared<ResidualType>( n + ".mlp_residual", config_.getResidualConfig() ) );
+
+            this->addComponent( std::make_shared<FeedForwardType>( n + ".ffn", config_ ) );
+        }
+
+        void validateBuildContext( const BuildContext& context ) const
+        {
+            const auto& s = context.inputShape();
+
+            if ( s.size() != 3 )
+                throw std::invalid_argument( std::format(
+                    "Qwen4DeltaNetBlock: input must be rank 3 [B, T, streams * H], got rank {}", s.size() ) );
+
+            if ( s.back() != config_.getStreamWidth() )
+                throw std::invalid_argument( std::format(
+                    "Qwen4DeltaNetBlock: the residual state is {} wide, got {}", config_.getStreamWidth(), s.back() ) );
+        }
+    };
+}

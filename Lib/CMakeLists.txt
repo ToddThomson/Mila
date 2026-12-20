@@ -462,6 +462,10 @@ PUBLIC
         "Src/Dnn/Components/Transformers/Qwen/Qwen.DeltaNetBlock.Workspace.ixx"
         "Src/Dnn/Components/Transformers/Qwen/Qwen.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.Config.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.FeedForward.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.AttentionBlock.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.DeltaNetBlock.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.ixx"
 
         "Src/Data/Tokenizers/Tokenizer.ixx"
         "Src/Data/Tokenizers/TokenizerVocabulary.ixx"

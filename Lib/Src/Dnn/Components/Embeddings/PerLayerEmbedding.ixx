@@ -162,6 +162,38 @@ namespace Mila::Dnn
             conv_->resetState();
         }
 
+        /// The two pieces carried across chunks and decode steps, restored together: the n-gram ids and the
+        /// convolution's rows each describe the same tokens.
+        struct StateSnapshot
+        {
+            typename NgramEmbeddingType::StateSnapshot ngram_history;
+            typename CausalConv1dType::StateSnapshot conv_window;
+        };
+
+        /// Snapshots sized for the built geometry. Allocates; hold them and reuse them.
+        StateSnapshot makeStateSnapshot() const
+        {
+            requireBuilt( "makeStateSnapshot" );
+
+            return StateSnapshot{ ngram_->makeStateSnapshot(), conv_->makeStateSnapshot() };
+        }
+
+        void snapshotState( StateSnapshot& destination ) const
+        {
+            requireBuilt( "snapshotState" );
+
+            ngram_->snapshotState( destination.ngram_history );
+            conv_->snapshotState( destination.conv_window );
+        }
+
+        void restoreState( const StateSnapshot& source )
+        {
+            requireBuilt( "restoreState" );
+
+            ngram_->restoreState( source.ngram_history );
+            conv_->restoreState( source.conv_window );
+        }
+
         NgramEmbeddingType& ngram() const
         {
             return *this->template getComponentAs<NgramEmbeddingType>( this->getName() + ".ngram" );
