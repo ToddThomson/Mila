@@ -117,7 +117,7 @@ quality holds."
 - **What others do** (*published*, model cards and serving recipes, 2026-12-19; figures for context, not a design source):
   ISTA-DASLab keeps it at BF16 or Q8_0, "memory-mapped from its file" on the SSD; ggml-org stores it at IQ4_NL and loads
   it "lazy ... from disk"; `mlx-community`'s oQ4e build stores it at affine 4-bit (12.8 GB) with an SSD option that
-  "reads only the rows each token needs"; RadixArk's NVFP4 build stores it at FP8-E4M3; vLLM's recipe holds it in host
+  "reads only the rows each token needs"; RadixArk's and NVIDIA's NVFP4 builds store it at FP8-E4M3; vLLM's recipe holds it in host
   memory by default (20.5 GB FP8); SGLang offers a file backend.
 - **A memory-mapped file, read by row** (built in phase B). A token reads 16 rows, so the read is small; a prefill
   chunk of 2,048 tokens reads ~32,768 rows, each pulling a 4 KiB page unless rows cluster (4). The hash stays on the
@@ -296,6 +296,54 @@ the BF16 reference at contexts of at most 2,051 tokens; KL divergence of the nex
 the table at BF16, FP8 and FP4, everything else fixed. The reference, 113.6 GB at BF16 and 60.2 GB at FP8, more than this
 machine holds, runs layer by layer (`hf_qwen4_layer_stream.py`, phase A progress).
 
+**Build order** (2026-12-20, Todd: "Yes, start phase C"), each step tested before the next:
+
+1. **`Router` with Qwen's chain.** `Router` composes Gemma's chain (an unscaled norm, a learned `scale`, a
+   `per_expert_scale` on each weight); Qwen's is the bare projection, softmax over all experts, top-k, renormalized
+   (`../Qwen4.md` 3.5). `RouterConfig::withLearnedScales( false )` drops the norm and both vectors; `RouterOp`
+   already selects in Qwen's order.
+2. **The shared expert's gate**, `y = routed + sigmoid( x . w ) * shared( x )`, one scalar a token. No operation
+   broadcasts a per-token scalar over a row, so this is a new component with a CUDA operation:
+   `SharedExpertGate`, one parameter `weight` [1, H], the dot product, sigmoid and sum in one kernel.
+3. **`Qwen4Config`**, read from the converter's metadata (`architecture` `qwen4`).
+4. **`Qwen4FeedForward`**: the router, the bank (SwiGLU experts, `TExpertQuantization`), the shared expert as a
+   `GatedMLP`, and its gate. Its gate is its output against the capture's `layer<i>.mlp`.
+5. **The two blocks**, `Qwen4DeltaNetBlock` and `Qwen4AttentionBlock`: the gated residual read, the mixer, the
+   inject, then the same around the feed-forward, over the `n * H` stream. The mixers are Qwen 3.8's components
+   (`GatedDeltaRule`, `CausalConv1d`, `Gqa`, `Rope`, `AttentionOutputGate`) wired again, since the 3.8 blocks hold
+   theirs beside a dense feed-forward and a single-stream residual (`../Qwen4.md` 6). The DeltaNet gate is sigmoid.
+6. **`Qwen4Transformer`**: the embedding repeated into the streams, `PerLayerEmbedding` before its layer, the
+   blocks, the read-only final mixer and `lm_head`. *Gate:* the tiny reference's `dense.logits` at a whole prefill,
+   at the capture's two chunks and at each decode step (8.3 of `../Qwen4.md`), FP32 and BF16; decode under replay.
+7. **`Qwen4Model`**, `planDeployment` and `load`, and the per-layer parity on the real checkpoint, one layer
+   resident at a time as the reference runs.
+
+*Progress* (2026-12-20). Steps 1 and 2 are built and tested on the 5060 Ti in FP32 and BF16, Windows only so far.
+- **Step 1.** The bare router holds `.proj` alone and binds a buffer of ones where the selection reads
+  `per_expert_scale`, so `RouterOp` is unchanged. It refuses `scale` and `per_expert_scale`, and saves the projection
+  alone. Its weights are the renormalized softmax of `x . W` to float rounding. Gemma's router reference at layer 5 is
+  unchanged.
+- **Step 2.** `SharedExpertGate` (`OperationType::SharedExpertGateOp`) matches its definition, computed on the host in
+  double, to float rounding, and to one bfloat16 step in BF16.
+- **Step 3, the geometry.** `Qwen4Config` (`Components/Transformers/Qwen4/`) holds the geometry with no published
+  defaults, so an unset field is refused. It holds each per-layer embedding's n-gram config whole, and gives the
+  residual, final-mixer, router, bank and gate configs. Tested on the tiny model's geometry.
+- **Not yet done: reading the geometry from the weights.** `WeightsReader` parses metadata into the fixed
+  `WeightsMetadata` struct by string search. That cannot carry Qwen 4's per-layer keys
+  (`ple_layer_<i>_multipliers`, ...) or its lists (`full_attention_layers`, `ple_layers`). Two ways:
+  - grow the struct again, with a map for the per-layer keys;
+  - have the reader keep the parsed metadata object, so a family's config reads its own keys.
+
+  Todd's call (*open*). Until then a test builds the config by hand.
+- **Not yet done: the platforms.** The gate has no Metal operation; Metal and Linux are phase C's to finish before it is
+  done.
+
+**What the whole model on the cards needs.** The bank at 4.5 bits does not fit one card (4), and the split across
+both cards (`../LayerSplit.md`) is designed but not built: no stage, placement or boundary exists in `Lib/Src`. The
+per-layer parity needs neither, since it holds one layer at a time. The KL measurements against BF16 need the
+whole model's logits; they can also run one layer at a time, or wait for the split or the expert cache (phase F).
+Which is Todd's call (*open*).
+
 **Phase D -- sparse attention in the network.** The indexer and sparse decode, then sparse prefill (`../Qwen4.md` 9,
 phase 5).
 *Gate:* `../Qwen4.md` phase 5's gate on the real checkpoint beyond 2,051 tokens, and the replay self-check on the full
@@ -318,12 +366,32 @@ read from, not what is computed); decode replays. Then time per task on supervis
 
 ## 9. Open decisions
 
-1. **Experts' format.** At most ~4.5 bits fits host memory (4). Q4_0 or Mila's FP4 for the bank, measured against BF16.
-   Published comparisons for scale: bartowski's Q4_K_M has a mean KL divergence of 0.059 against BF16 and kenwaylabs'
-   all-NVFP4 build 0.108, falling to 0.053 with attention, linear attention and the shared expert at FP8
-   (*published*, model cards, 2026-12-19).
+1. **Experts' format.** At most ~4.5 bits fits host memory (4). Three arms, each measured by KL divergence against
+   BF16 (phase C's gate): Q4_0, Mila's FP4, and NVIDIA's NVFP4 experts (*decided*, Todd, 2026-12-20: "add NVFP4 to
+   the spec"). Phase C runs on the formats Mila already has; the comparison follows it.
+   - **NVIDIA's build** (`nvidia/Qwen4-35B-A3B-NVFP4`, posted 2026-12-14, Apache 2.0, post-training quantization with
+     Model Optimizer): the routed experts at NVFP4, W4A4 (E2M1 in blocks of 16, an E4M3 scale per block, an FP32
+     scale per tensor, a static input scale); the n-gram table at FP8 with one scale, Qwen's layout, alone in its
+     first shard (20.48 GB); everything else BF16; 46.88 GB in all. At `reasoning_effort` `xhigh` and the thinking
+     sampling, its six benchmarks match BF16 (GPQA Diamond 86.70 against 86.53, Terminal-Bench 2.1 85.67 against
+     83.71) (*published*, its card, read 2026-12-20). No KL divergence is published.
+   - **Why it is an arm.** Its experts were calibrated from BF16, where a Q4_0 or FP4 bank converted from Qwen's FP8
+     build is quantized twice. At 4.5 bits a weight (arithmetic: 4 + 8 / 16) it is the bank size section 4 assumes.
+   - **What Mila would run.** NVFP4 weights with BF16 activations (W4A16), decoded in the bank's kernels, so the
+     same weights run on the 4070, the 5060 Ti and Metal. FP4 activations need Blackwell's FP4 tensor cores, so W4A4
+     would run on the 5060 Ti alone; it is not proposed. W4A16 is not the configuration NVIDIA evaluated, so its card's
+     scores do not carry over: the arm is measured like the others.
+   - **What it needs.** NVFP4 as a weight policy, the sibling of `PerGroupFp4` that `../MixtureOfExperts.md` 7.1
+     plans, its scales carried as companion tensors, and the bank's decode and grouped prefill kernels reading it:
+     `Lib/Src` work, agreed before it starts. Only the expert shards (2-4, ~26.4 GB) are needed if the table equals
+     Qwen's bytes.
+   - Published comparisons for scale: bartowski's Q4_K_M has a mean KL divergence of 0.059 against BF16 and
+     kenwaylabs' all-NVFP4 build 0.108, falling to 0.053 with attention, linear attention and the shared expert at
+     FP8 (*published*, model cards, 2026-12-19).
 2. **What is held at higher precision.** Every card read keeps the router and the gated residual high, most keep the
-   indexer, the shared expert and attention at 8 bits or more. Mila's roles are `../Qwen4.md` 10's question 6.
+   indexer, the shared expert and attention at 8 bits or more. NVIDIA's and Qwen's own builds quantize only the routed
+   experts and the n-gram table, everything else BF16; with the bank in host memory (4) that costs ~5.6 GB of device
+   memory (arithmetic, section 4), so it is the first plan measured. Mila's roles are `../Qwen4.md` 10's question 6.
 3. **The n-gram gather and replay** (5.1): built between replayed steps in phase B; the network's wiring is phase C's.
 4. **The resident set**: fixed from traces, or promoted between tasks (6).
 5. **An SSD tier for experts** (5.2), after phase E.
@@ -341,6 +409,8 @@ read from, not what is computed); decode replays. Then time per task on supervis
 - Model cards read 2026-12-19, for published sizes, quality and storage: `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`,
   `bartowski/Qwen4-35B-A3B-GGUF`, `ggml-org/Qwen4-35B-A3B-GGUF`, `unsloth/Qwen4-35B-A3B-GGUF`,
   `RadixArk/Qwen4-35B-A3B-NVFP4`, `kenwaylabs/Qwen4-35B-A3B-NVFP4`, `mlx-community/Qwen4-35B-A3B-oQ4e-mtp`.
+- `nvidia/Qwen4-35B-A3B-NVFP4`: `README.md`, `config.json`, `hf_quant_config.json`, `model.safetensors.index.json`.
+  Read 2026-12-20.
 - Serving recipes the model card links: `recipes.vllm.ai/Qwen/Qwen4-35B-A3B`,
   `docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B`. Read as published figures; no engine's source was read
   (CLAUDE.md, *Sources*).

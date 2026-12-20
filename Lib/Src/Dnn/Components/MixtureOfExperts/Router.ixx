@@ -5,6 +5,10 @@
  * Gemma 4's routing chain (Specifications/Notebooks/Gemma4MoE.md Phase 1):
  *   logits           = proj( rms_norm_without_scale( x ) * scale * hidden_size^-0.5 )
  *   weights, indices = top_k( softmax( logits ) ), renormalized, times per_expert_scale[ index ]
+ *
+ * Qwen's (RouterConfig::withLearnedScales( false ), Specifications/Qwen4.md section 3.5):
+ *   logits           = proj( x )
+ *   weights, indices = top_k( softmax( logits ) ), renormalized
  */
 
 export module Dnn.Components.Router;
@@ -108,8 +112,7 @@ namespace Mila::Dnn
                 throw std::runtime_error( "Router::forward: must be built before use." );
             }
 
-            auto& normalized = norm_->forward( input );
-            auto& logits = proj_->forward( normalized );
+            auto& logits = proj_->forward( routerInput( input ) );
 
             return route( input, logits );
         }
@@ -128,8 +131,7 @@ namespace Mila::Dnn
                 throw std::runtime_error( "Router::decodeTokens: must be built before use." );
             }
 
-            auto& normalized = norm_->forward( input );
-            auto& logits = proj_->decode( normalized );
+            auto& logits = proj_->decode( routerInput( input ) );
 
             return route( input, logits );
         }
@@ -140,7 +142,8 @@ namespace Mila::Dnn
          * onBuilding() then allocates none of them, after checking each covers the build shape. The slots are owned
          * and counted by the installer.
          *
-         * @param normed  [..., hidden_size], the norm's output.
+         * @param normed  [..., hidden_size], the norm's output; null for a router without learned scales, which has
+         *                no norm.
          * @param logits  [..., num_experts], the projection's output.
          * @param weights [..., top_k] combine weights.
          * @param indices [..., top_k] expert indices.
@@ -156,7 +159,15 @@ namespace Mila::Dnn
 
             const std::string n = this->getName();
 
-            this->template getComponentAs<RmsNormType>( n + ".norm" )->installSharedOutput( std::move( normed ) );
+            if ( config_.hasLearnedScales() )
+            {
+                this->template getComponentAs<RmsNormType>( n + ".norm" )->installSharedOutput( std::move( normed ) );
+            }
+            else if ( normed )
+            {
+                throw std::invalid_argument( std::format( "Router '{}': a norm slot for a router with no norm", n ) );
+            }
+
             this->template getComponentAs<LinearType>( n + ".proj" )->installSharedOutput( std::move( logits ) );
 
             weights_ = std::move( weights );
@@ -166,10 +177,15 @@ namespace Mila::Dnn
 
         std::vector<std::string> getParameterNames() const override
         {
+            if ( !config_.hasLearnedScales() )
+            {
+                return {};
+            }
+
             return { "scale", "per_expert_scale" };
         }
 
-        /// The projection and the two owned vectors; the norm's derived weight is not counted.
+        /// The projection and the two owned vectors, when learned; the norm's derived weight is not counted.
         dim_t parameterCount() const override
         {
             dim_t count = this->template getComponentAs<LinearType>( this->getName() + ".proj" )->parameterCount();
@@ -189,6 +205,12 @@ namespace Mila::Dnn
 
         void loadParameter( const std::string& name, const ITensorBlob& blob ) override
         {
+            if ( !config_.hasLearnedScales() && ( name == "scale" || name == "per_expert_scale" ) )
+            {
+                throw std::invalid_argument( std::format(
+                    "Router '{}': '{}' given to a router without learned scales", this->getName(), name ) );
+            }
+
             if ( name == "scale" )
             {
                 this->loadParameterFromBlob( "scale", blob, *scale_, scale_->shape() );
@@ -220,6 +242,11 @@ namespace Mila::Dnn
             this->template getComponentAs<LinearType>( this->getName() + ".proj" )
                 ->saveFlatTensors( writer, owned_prefix + "proj", pass );
 
+            if ( !config_.hasLearnedScales() )
+            {
+                return;
+            }
+
             this->saveParameterToWriter( writer, owned_prefix + "scale", *scale_, pass );
             this->saveParameterToWriter( writer, owned_prefix + "per_expert_scale", *per_expert_scale_, pass );
         }
@@ -250,6 +277,11 @@ namespace Mila::Dnn
                 {
                     stats.device_parameter_bytes += occupiedTensorBytes( *tensor );
                 }
+            }
+
+            if ( unit_scale_ )
+            {
+                stats.device_state_bytes += occupiedTensorBytes( *unit_scale_ );
             }
 
             // Installed slots are owned and counted by the installer.
@@ -284,13 +316,25 @@ namespace Mila::Dnn
 
             MemoryStats stats;
 
-            stats += this->template getComponentAs<RmsNormType>( n + ".norm" )->getRequiredMemory( context );
+            if ( config_.hasLearnedScales() )
+            {
+                stats += this->template getComponentAs<RmsNormType>( n + ".norm" )->getRequiredMemory( context );
+            }
+
             stats += this->template getComponentAs<LinearType>( n + ".proj" )->getRequiredMemory( context );
 
             const std::size_t granularity = context.getAllocationGranularity();
 
-            // scale and per_expert_scale are two allocations.
-            if ( !scale_ )
+            // scale and per_expert_scale are two allocations; without them, the unit scale the selection reads is one.
+            if ( !config_.hasLearnedScales() )
+            {
+                if ( !unit_scale_ )
+                {
+                    stats.device_state_bytes +=
+                        occupiedDeviceBytes( storageBytes<TPrecision>( config_.getNumExperts() ), granularity );
+                }
+            }
+            else if ( !scale_ )
             {
                 stats.device_parameter_bytes +=
                     context.occupiedParameterBytes( storageBytes<TPrecision>( config_.getHiddenSize() ) )
@@ -338,31 +382,43 @@ namespace Mila::Dnn
             const std::string n = this->getName();
             auto device = this->getExecutionContext()->getDeviceId();
 
-            norm_ = this->template getComponentAs<RmsNormType>( n + ".norm" );
-            norm_->build( context );
+            if ( config_.hasLearnedScales() )
+            {
+                norm_ = this->template getComponentAs<RmsNormType>( n + ".norm" );
+                norm_->build( context );
+            }
 
             proj_ = this->template getComponentAs<LinearType>( n + ".proj" );
             proj_->build( context );
 
-            if ( !scale_ )
+            if ( config_.hasLearnedScales() )
             {
-                scale_ = this->template makeParameter<TensorType>( context, shape_t{ config_.getHiddenSize() }, n + ".scale" );
-                per_expert_scale_ = this->template makeParameter<TensorType>(
-                    context, shape_t{ config_.getNumExperts() }, n + ".per_expert_scale" );
-            }
+                if ( !scale_ )
+                {
+                    scale_ = this->template makeParameter<TensorType>( context, shape_t{ config_.getHiddenSize() }, n + ".scale" );
+                    per_expert_scale_ = this->template makeParameter<TensorType>(
+                        context, shape_t{ config_.getNumExperts() }, n + ".per_expert_scale" );
+                }
 
-            if ( context.shouldInitializeParameters() )
+                if ( context.shouldInitializeParameters() )
+                {
+                    fill( *scale_, 1.0f, this->getExecutionContext() );
+                    fill( *per_expert_scale_, 1.0f, this->getExecutionContext() );
+                }
+
+                deriveNormWeight();
+            }
+            else if ( !unit_scale_ )
             {
-                fill( *scale_, 1.0f, this->getExecutionContext() );
-                fill( *per_expert_scale_, 1.0f, this->getExecutionContext() );
+                // The selection multiplies each weight by its expert's scale; one is exact in every precision.
+                unit_scale_ = std::make_shared<TensorType>( device, shape_t{ config_.getNumExperts() }, n + ".unit_scale" );
+                fill( *unit_scale_, 1.0f, this->getExecutionContext() );
             }
-
-            deriveNormWeight();
 
             shape_t logits_shape = input_shape;
             logits_shape.back() = config_.getNumExperts();
 
-            operation_->setParameters( per_expert_scale_.get(), nullptr );
+            operation_->setParameters( config_.hasLearnedScales() ? per_expert_scale_.get() : unit_scale_.get(), nullptr );
             operation_->build( context.withShape( logits_shape ) );
 
             shape_t routing_shape = input_shape;
@@ -399,6 +455,11 @@ namespace Mila::Dnn
         void save_( ModelArchive& archive, SerializationMode mode ) const override
         {
             CompositeComponentBase::save_( archive, mode );
+
+            if ( !config_.hasLearnedScales() )
+            {
+                return;
+            }
 
             this->saveParameterToArchive( archive, "scale", *scale_ );
             this->saveParameterToArchive( archive, "per_expert_scale", *per_expert_scale_ );
@@ -438,6 +499,9 @@ namespace Mila::Dnn
         std::shared_ptr<TensorType> scale_{ nullptr };
         std::shared_ptr<TensorType> per_expert_scale_{ nullptr };
 
+        // Ones, read by the selection in place of per_expert_scale when the router learns no scales. Not a parameter.
+        std::shared_ptr<TensorType> unit_scale_{ nullptr };
+
         // Self-allocated at build, or installed slots (installSharedOutputs) this router views a prefix of.
         std::shared_ptr<TensorType> weights_{ nullptr };
         std::shared_ptr<IndexTensorType> indices_{ nullptr };
@@ -450,11 +514,25 @@ namespace Mila::Dnn
             const std::string n = this->getName();
             const dim_t hidden_size = config_.getHiddenSize();
 
-            this->addComponent( std::make_shared<RmsNormType>( n + ".norm",
-                RmsNormConfig( shape_t{ hidden_size } ).withEpsilon( config_.getEpsilon() ).withBias( false ) ) );
+            if ( config_.hasLearnedScales() )
+            {
+                this->addComponent( std::make_shared<RmsNormType>( n + ".norm",
+                    RmsNormConfig( shape_t{ hidden_size } ).withEpsilon( config_.getEpsilon() ).withBias( false ) ) );
+            }
 
             this->addComponent( std::make_shared<LinearType>( n + ".proj",
                 LinearConfig( hidden_size, config_.getNumExperts() ).withBias( false ) ) );
+        }
+
+        // What the projection reads: the scaled norm of the input under Gemma's chain, the input itself under Qwen's.
+        const TensorType& routerInput( const TensorType& input )
+        {
+            if ( !config_.hasLearnedScales() )
+            {
+                return input;
+            }
+
+            return norm_->forward( input );
         }
 
         // Top_k of the projection's logits into the routing views, shaped as the input.

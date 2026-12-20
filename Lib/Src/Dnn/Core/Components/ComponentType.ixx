@@ -62,6 +62,7 @@ namespace Mila::Dnn
 
         // Leaf components added after the list above; appended so no earlier value moves.
         SharedKvAttention,
+        SharedExpertGate,
 
         // Reserve range for custom components (1000+)
         CustomComponentStart = 1000,
@@ -131,6 +132,8 @@ namespace Mila::Dnn
                 return "Rope";
             case ComponentType::SharedKvAttention:
                 return "SharedKvAttention";
+            case ComponentType::SharedExpertGate:
+                return "SharedExpertGate";
 
             case ComponentType::Network:
                 return "Network";
@@ -203,6 +206,8 @@ namespace Mila::Dnn
             return ComponentType::Rope;
         if ( low == "sharedkvattention" )
             return ComponentType::SharedKvAttention;
+        if ( low == "sharedexpertgate" )
+            return ComponentType::SharedExpertGate;
         if ( low == "network" )
             return ComponentType::Network;
 
@@ -273,6 +278,8 @@ namespace Mila::Dnn
                 return "rope";
             case ComponentType::SharedKvAttention:
                 return "skva";
+            case ComponentType::SharedExpertGate:
+                return "segate";
             case ComponentType::Network:
                 return "net";
 
@@ -339,6 +346,8 @@ namespace Mila::Dnn
             return ComponentType::Rope;
         if ( s == "skva" )
             return ComponentType::SharedKvAttention;
+        if ( s == "segate" )
+            return ComponentType::SharedExpertGate;
         if ( s == "net" )
             return ComponentType::Network;
         

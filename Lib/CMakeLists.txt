@@ -239,6 +239,8 @@ PUBLIC
         # Components - MixtureOfExperts
         "Src/Dnn/Components/MixtureOfExperts/Router.Config.ixx"
         "Src/Dnn/Components/MixtureOfExperts/Router.ixx"
+        "Src/Dnn/Components/MixtureOfExperts/SharedExpertGate.Config.ixx"
+        "Src/Dnn/Components/MixtureOfExperts/SharedExpertGate.ixx"
         "Src/Dnn/Components/MixtureOfExperts/MixtureOfExperts.Config.ixx"
         "Src/Dnn/Components/MixtureOfExperts/MixtureOfExperts.ixx"
 
@@ -459,6 +461,7 @@ PUBLIC
         "Src/Dnn/Components/Transformers/Qwen/Qwen.DeltaNetBlock.ixx"
         "Src/Dnn/Components/Transformers/Qwen/Qwen.DeltaNetBlock.Workspace.ixx"
         "Src/Dnn/Components/Transformers/Qwen/Qwen.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.Config.ixx"
 
         "Src/Data/Tokenizers/Tokenizer.ixx"
         "Src/Data/Tokenizers/TokenizerVocabulary.ixx"
@@ -754,6 +757,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/Moe.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/MoeGather.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/MoeGrouped.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/SharedExpertGate.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/Kernels/SoftmaxCrossEntropy.Fp32.warp.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/Kernels/SoftmaxCrossEntropy.Fp32.block.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/Kernels/SoftmaxCrossEntropy.cu"
@@ -824,6 +828,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/DeltaNet/Kernels/GatedDeltaRule.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Routing/Kernels/Router.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/Moe.cuh"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/SharedExpertGate.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/Kernels/SoftmaxCrossEntropy.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/Kernels/Transfer.Copy.h"
                 "Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/Kernels/TensorOps.Fill.h"
@@ -911,6 +916,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/DeltaNet/CudaGatedDeltaRuleOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Routing/CudaRouterOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/CudaMoeOp.ixx"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/CudaSharedExpertGateOp.ixx"
                 
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/CudaSoftmaxCrossEntropyOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/CudaSoftmaxCrossEntropyOp.Dispatch.ixx"

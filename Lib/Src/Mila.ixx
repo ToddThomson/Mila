@@ -273,6 +273,7 @@ export import Dnn.Components.Softmax;
 export import Dnn.Components.MLP;
 export import Dnn.Components.GatedMLP;
 export import Dnn.Components.Router;
+export import Dnn.Components.SharedExpertGate;
 export import Dnn.Components.MixtureOfExperts;
 export import Dnn.Components.GptBlock;
 
@@ -300,6 +301,7 @@ export import Dnn.Components.QwenAttentionBlock;
 export import Dnn.Components.QwenDeltaNetBlock;
 export import Dnn.Components.QwenDeltaNetBlockWorkspace;
 export import Dnn.Components.QwenTransformer;
+export import Dnn.Components.Qwen4Config;
 
 // ============================================================================
 // Deployment - how a model runs on the hardware in front of it (Specifications/Deployment.md)

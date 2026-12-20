@@ -10,6 +10,12 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## The Gemma 4 26B-A4B BF16 weights on the PC are a 32 KB file, so the three tests that load them fail
+
+`Data/models/gemma/gemma4_26b_a4b_it_qat_bf16.bin` (32,734 bytes, written 2026-10-19 22:44, the same minute as `gemma4_12b_it_bf16.bin`), `Lib/Tests/Dnn/Models/Gemma/GemmaModel.MixtureOfExperts.{Load,Parity}.Cuda.cpp` @ 0.21.0-dev+205
+
+Found 2026-12-20 in `x64-claude-verify`: `Fp4Load_FitsSection8AndMatchesHuggingFaceGreedy`, `Q4_0Load_FitsSection8AndMatchesHuggingFaceGreedy` and `LayerStream_MatchesHuggingFaceReference` throw "Failed to read rank of 'tf_layer_24.ffn.mlp.fc_down.weight'" -- the header names tensors the file does not hold. Looks like a conversion cut short; not reconverted (about 50 GB, and D: has 50 GB free). `Gemma.InstructionRetention` and `Gemma.LogLikelihood` read the same path and were not run.
+
 ## A Python program with a tkinter window does not start beside Mila on Windows: Tcl says it cannot find init.tcl
 
 `Lib/Tests/Agents/ToolGrant.Programs.cpp` (`ATkinterProgramRunsBesideThroughPythonwAndWhatItPrintedIsReturned`, failing, with diagnostic prints), `Apps/Assistant/Session` (the environment a `.py` run is given) @ 0.21.0-dev+201

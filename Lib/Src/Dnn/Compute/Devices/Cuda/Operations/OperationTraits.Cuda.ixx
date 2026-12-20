@@ -41,6 +41,7 @@ import Compute.CudaSamplingOp;
 import Compute.CudaNextTokenLogProbabilityOp;
 import Compute.CudaRouterOp;
 import Compute.CudaMoeOp;
+import Compute.CudaSharedExpertGateOp;
 import Dnn.Quantization.Weight.Policies;
 import Dnn.Quantization.KvCache.Policy;
 import Dnn.Quantization.KvCache.PerTokenKvFp8;
@@ -560,6 +561,22 @@ namespace Mila::Dnn::Compute
     struct OperationTraits<OperationType::RouterOp, DeviceType::Cuda, TensorDataType::BF16, void>
     {
         using type = Cuda::Routing::CudaRouterOp<TensorDataType::BF16>;
+    };
+
+    // -------------------------------------------------------------------------
+    // SharedExpertGateOp -- CUDA specializations
+    // -------------------------------------------------------------------------
+
+    template<>
+    struct OperationTraits<OperationType::SharedExpertGateOp, DeviceType::Cuda, TensorDataType::FP32, void>
+    {
+        using type = Cuda::Moe::CudaSharedExpertGateOp<TensorDataType::FP32>;
+    };
+
+    template<>
+    struct OperationTraits<OperationType::SharedExpertGateOp, DeviceType::Cuda, TensorDataType::BF16, void>
+    {
+        using type = Cuda::Moe::CudaSharedExpertGateOp<TensorDataType::BF16>;
     };
 
     // -------------------------------------------------------------------------

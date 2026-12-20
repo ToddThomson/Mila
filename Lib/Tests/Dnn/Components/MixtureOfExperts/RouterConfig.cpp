@@ -63,6 +63,17 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         EXPECT_EQ( restored.getNumExperts(), 128 );
         EXPECT_EQ( restored.getTopK(), 8 );
         EXPECT_FLOAT_EQ( restored.getEpsilon(), 1e-5f );
+        EXPECT_TRUE( restored.hasLearnedScales() );
+    }
+
+    TEST( RouterConfigTests, Metadata_RoundTripPreservesABareChain )
+    {
+        const RouterConfig source = RouterConfig( 2048, 256, 8 ).withLearnedScales( false );
+        RouterConfig restored( 1, 1, 1 );
+
+        restored.fromMetadata( source.toMetadata() );
+
+        EXPECT_FALSE( restored.hasLearnedScales() );
     }
 
     TEST( RouterConfigTests, ToString_NonEmpty )

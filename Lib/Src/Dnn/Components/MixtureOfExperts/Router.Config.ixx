@@ -41,7 +41,23 @@ namespace Mila::Dnn
         /// Experts each token is dispatched to.
         dim_t getTopK() const noexcept { return top_k_; }
 
+        /**
+         * @brief Whether the router learns its input's scale and each expert's: Gemma 4's chain (the default).
+         *
+         * Off, the router is the bare projection Qwen routes through (Specifications/Qwen4.md section 3.5): no
+         * norm, no `scale`, no `per_expert_scale`.
+         */
+        template<typename Self>
+        decltype(auto) withLearnedScales( this Self&& self, bool learned_scales )
+        {
+            self.learned_scales_ = learned_scales;
+
+            return std::forward<Self>( self );
+        }
+
         float getEpsilon() const noexcept { return epsilon_; }
+
+        bool hasLearnedScales() const noexcept { return learned_scales_; }
 
         void validate() const override
         {
@@ -74,7 +90,8 @@ namespace Mila::Dnn
             meta.set( "hidden_size", static_cast<std::int64_t>( hidden_size_ ) )
                 .set( "num_experts", static_cast<std::int64_t>( num_experts_ ) )
                 .set( "top_k", static_cast<std::int64_t>( top_k_ ) )
-                .set( "epsilon", epsilon_ );
+                .set( "epsilon", epsilon_ )
+                .set( "learned_scales", learned_scales_ );
 
             return meta;
         }
@@ -100,13 +117,19 @@ namespace Mila::Dnn
             {
                 epsilon_ = *v;
             }
+
+            if ( auto v = meta.tryGetBool( "learned_scales" ) )
+            {
+                learned_scales_ = *v;
+            }
         }
 
         std::string toString() const override
         {
             std::ostringstream oss;
             oss << "RouterConfig( hidden_size=" << hidden_size_ << ", num_experts=" << num_experts_
-                << ", top_k=" << top_k_ << ", epsilon=" << epsilon_ << " )";
+                << ", top_k=" << top_k_ << ", epsilon=" << epsilon_
+                << ", learned_scales=" << ( learned_scales_ ? "true" : "false" ) << " )";
 
             return oss.str();
         }
@@ -116,5 +139,6 @@ namespace Mila::Dnn
         dim_t num_experts_{ 0 };
         dim_t top_k_{ 0 };
         float epsilon_{ 1e-6f };
+        bool learned_scales_{ true };
     };
 }

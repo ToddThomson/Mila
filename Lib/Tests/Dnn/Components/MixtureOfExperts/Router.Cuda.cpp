@@ -345,6 +345,67 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
             }
         }
 
+        // Qwen's chain: the bare projection, so the logits are the dot products themselves and no expert's weight is
+        // scaled. The same tie as above, with expert 3 above the rest so a selection of {0, 3} shows the chain is bare.
+        template<TensorDataType TPrecision>
+        void expectBareChainWeightsMatchDefinition( double weight_tolerance_relative, double weight_tolerance_absolute )
+        {
+            const TensorDataType precision = TPrecision;
+
+            Router<DeviceType::Cuda, TPrecision> router( "router",
+                RouterConfig( kHidden, kExperts, kTopK ).withLearnedScales( false ), Device::Cuda( 0 ) );
+            router.build( BuildContext( shape_t{ 1, kHidden }, RuntimeMode::Inference, false ) );
+
+            std::vector<float> projection( kExperts * kHidden );
+
+            for ( int64_t i = 0; i < kHidden; ++i )
+            {
+                projection[ 0 * kHidden + i ] = 0.25f;
+                projection[ 1 * kHidden + i ] = 0.125f;
+                projection[ 2 * kHidden + i ] = 0.125f;
+                projection[ 3 * kHidden + i ] = 0.5f;
+            }
+
+            loadValues( *router.findComponent( "router.proj" ), "weight", precision,
+                projection.data(), projection.size(), shape_t{ kExperts, kHidden } );
+
+            std::vector<float> input( kHidden );
+
+            for ( int64_t i = 0; i < kHidden; ++i )
+            {
+                input[ i ] = 0.125f * static_cast<float>( i % 4 ) - 0.125f;
+            }
+
+            const RoutingResult routing = route( router, input.data(), 1, kHidden );
+
+            std::vector<double> logits( kExperts, 0.0 );
+
+            for ( int64_t e = 0; e < kExperts; ++e )
+            {
+                for ( int64_t i = 0; i < kHidden; ++i )
+                {
+                    logits[ e ] += static_cast<double>( projection[ e * kHidden + i ] ) * input[ i ];
+                }
+            }
+
+            // Every input sums to 0.5, so the logits are 0.125, 0.0625, 0.0625, 0.25: experts 3 and 0.
+            const double selected_mass = std::exp( logits[ 3 ] ) + std::exp( logits[ 0 ] );
+
+            EXPECT_EQ( ( std::set<std::int32_t>( routing.indices.begin(), routing.indices.end() ) ),
+                ( std::set<std::int32_t>{ 0, 3 } ) );
+
+            for ( int64_t slot = 0; slot < kTopK; ++slot )
+            {
+                const std::int32_t expert = routing.indices[ slot ];
+                ASSERT_TRUE( expert == 0 || expert == 3 );
+
+                const double want = std::exp( logits[ expert ] ) / selected_mass;
+                const double tolerance = weight_tolerance_absolute + weight_tolerance_relative * std::fabs( want );
+
+                EXPECT_NEAR( routing.weights[ slot ], want, tolerance ) << "expert " << expert;
+            }
+        }
+
         std::unique_ptr<IExecutionContext> context_;
     };
 
@@ -360,6 +421,16 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
     TEST_F( RouterCudaTests, Bf16_ExactTieSelectsLowerIndexAndWeightsMatchDefinition )
     {
         expectExactTieSelectsLowerIndex<TensorDataType::BF16>( kBf16Relative, 0.0 );
+    }
+
+    TEST_F( RouterCudaTests, Fp32_BareChain_WeightsAreTheRenormalizedSoftmax )
+    {
+        expectBareChainWeightsMatchDefinition<TensorDataType::FP32>( 0.0, 1e-6 );
+    }
+
+    TEST_F( RouterCudaTests, Bf16_BareChain_WeightsAreTheRenormalizedSoftmax )
+    {
+        expectBareChainWeightsMatchDefinition<TensorDataType::BF16>( kBf16Relative, 0.0 );
     }
 
     // Gemma4MoE.md Phase 5, "FP32, end to end".
@@ -413,6 +484,23 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         EXPECT_EQ( predicted.device_parameter_bytes, actual.device_parameter_bytes ) << "parameters";
         EXPECT_EQ( predicted.device_state_bytes, actual.device_state_bytes ) << "state";
         EXPECT_EQ( predicted.device_gradient_bytes, actual.device_gradient_bytes ) << "gradients";
+    }
+
+    TEST_F( RouterCudaTests, Bf16_BareChain_GetRequiredMemory_MatchesBuiltFootprint )
+    {
+        const BuildContext context = BuildContext( shape_t{ 3, kHidden }, RuntimeMode::Inference, false )
+            .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) );
+        const RouterConfig config = RouterConfig( kHidden, kExperts, kTopK ).withLearnedScales( false );
+
+        Router<DeviceType::Cuda, TensorDataType::BF16> predictor( "router", config, Device::Cuda( 0 ) );
+        const MemoryStats predicted = predictor.getRequiredMemory( context );
+
+        Router<DeviceType::Cuda, TensorDataType::BF16> built( "router", config, Device::Cuda( 0 ) );
+        built.build( context );
+        const MemoryStats actual = built.getMemoryStats();
+
+        EXPECT_EQ( predicted.device_parameter_bytes, actual.device_parameter_bytes ) << "parameters";
+        EXPECT_EQ( predicted.device_state_bytes, actual.device_state_bytes ) << "state";
     }
 
     // ====================================================================
@@ -471,5 +559,21 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         std::sort( names.begin(), names.end() );
 
         EXPECT_EQ( names, ( std::vector<std::string>{ "router.per_expert_scale", "router.proj.weight", "router.scale" } ) );
+    }
+
+    TEST_F( RouterCudaTests, Fp32_BareChain_ParametersAreTheProjectionAlone )
+    {
+        Router<DeviceType::Cuda, TensorDataType::FP32> router( "router",
+            RouterConfig( kHidden, kExperts, kTopK ).withLearnedScales( false ), Device::Cuda( 0 ) );
+        router.build( BuildContext( shape_t{ 3, kHidden }, RuntimeMode::Inference, false ) );
+
+        EXPECT_EQ( router.parameterCount(), kExperts * kHidden );
+        EXPECT_TRUE( router.getParameterNames().empty() );
+        EXPECT_THROW( (void)router.findComponent( "router.norm" ), std::out_of_range );
+
+        const std::vector<float> scale( kHidden, 1.0f );
+
+        EXPECT_THROW( loadValues( router, "scale", TensorDataType::FP32, scale.data(), scale.size(), shape_t{ kHidden } ),
+            std::invalid_argument );
     }
 }
