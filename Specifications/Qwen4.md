@@ -3,6 +3,11 @@
 The Qwen 4 architecture (`qwen4_exp`): what it adds to the Qwen 3.8 hybrid, which of Mila's Qwen 3.8 pieces
 carry over, and what a Qwen 4 27B port has to build.
 
+**2026-12-19: the Qwen 4 Mila ports is `Qwen/Qwen4-35B-A3B`**, an MoE (`model_type` `qwen4_moe`), as the supervisor
+model; no 27B is published. Its facts, its fit and its plan are `Models/Qwen4-MoE.md`, which closes this document's
+section 10 questions 1-4 for that model. The architecture and formulas below stand until its phase A diff says
+otherwise.
+
 *Status: draft, 2026-10-08; Phase 0 built and its gate passed (`Tools/Converters/Qwen4/`); Phase 1 built and its
 CPU gate passed; Phase 2's `GatedResidual` and `NgramEmbedding` built on CPU and CUDA (FP32 and BF16) and their gates
 passed. The CPU operations were retired 2026-10-11 (`Notebooks/CpuOperationsRetirement.md`); every gate now runs

@@ -253,7 +253,9 @@ Steps 1 to 3 are library work. Todd has not said where on this ladder to begin, 
 Added in round 2 (2026-12-19, section 14):
 
 7. **Which model is the supervisor,** on the dev machine and on a person's machine, and whether it can be the same
-   model as the master (14.1, 14.3).
+   model as the master (14.1, 14.3). *Decided* on the dev machine (Todd, 2026-12-19): the supervisor is Qwen 4
+   35B-A3B, with expert caching; the master is Gemma 4 26B-A4B, whole on the 5060 Ti and never offloaded
+   (`../Models/Qwen4-MoE.md` 1). A person's machine stays open.
 8. **When the master takes its card back:** at once, parking the supervisor mid-step, or when the supervisor's
    current step ends. Asked on 2026-12-19; Todd said the supervisor can be interrupted (14.1), not when.
 9. **Whether the supervisor works in small steps** that each record their result in the workspace graph (14.4).

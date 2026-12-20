@@ -528,6 +528,10 @@ result"). Every kernel in it is Mila's own:
 
 ## 8. Expert Residency — an Open Design Axis
 
+**2026-12-19:** the first residency design is the supervisor's, Qwen 4 35B-A3B, in `Models/Qwen4-MoE.md` 5 and 6:
+the bank in pinned host memory, device slots read beside mapped host memory so decode replays. The master, Gemma 4
+26B-A4B, stays wholly resident (Todd, 2026-12-19). What proves family-neutral there is carried back here.
+
 Every fit analysis so far assumes the whole expert bank is resident. That
 assumption is worth challenging rather than inheriting, because the **working
 set is far smaller than the resident set**: in Gemma 4 26B-A4B, top-8 of 128

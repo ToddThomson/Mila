@@ -1,0 +1,263 @@
+# Qwen 4 35B-A3B: the Supervisor Model and Expert Caching
+
+**Status:** design, draft, 2026-12-19. Nothing built. Written the day Todd chose the model and its two storage
+decisions; each statement is marked **decided** (Todd's words), **proposed** (Claude's, not taken up) or **open**.
+Every figure is *measured* (with its source), *published* (another party's number, with its page) or *arithmetic*
+(with its inputs). The model's facts were read from Hugging Face on 2026-12-19.
+
+This document owns the 35B-A3B as Mila's supervisor: what the model is, how it fits Todd's machine, where its experts
+and its n-gram table live, how the expert cache works, and the plan to build it. It does not redesign what other specs
+own (section 3): the Qwen 4 architecture is `../Qwen4.md`'s, the router and stacked bank are `../MixtureOfExperts.md`'s,
+and the supervisor's place among Mila's agents is `../Direction/DynamicDeployment.md`'s. A decision made here that
+belongs to one of them is carried to it in the same change.
+
+---
+
+## 1. What it is for
+
+- **Two roles** (*decided*, Todd, 2026-12-19): "Master is: best snappy model for interactive use. Supervisor: smarter,
+  bigger, slower but non interactive; scheduled".
+- **The supervisor is Qwen 4 35B-A3B** (*decided*): "the MoE changes are for coming for supervisor models that can run
+  non-interactively. This will be qwen 4 35b a3b." It can be used as an agent too.
+- **The master stays whole on its card** (*decided*): "The Gemma 4 26B A4b runs within the 16GB VRAM without any
+  offloading or expert caching. The master must stay this way as it interacts with the user and must be 'snappy'".
+  Expert caching is the supervisor's alone.
+- **Rate is measured, not assumed away** (*decided*): "The supervisor runs non-interactively so the latency issue and
+  decode rate should not be an issue (of course we will measure to see and then make the call)".
+- **No Qwen 4 27B is assumed.** None is published; Todd, 2026-12-19: "The 35B MoE model will likely be the only one."
+
+---
+
+## 2. The model
+
+Read 2026-12-19 from `Qwen/Qwen4-35B-A3B` (created 2026-12-03, Apache 2.0, commit `c93e56b8`): its `config.json`,
+`generation_config.json`, model card and file list. The official `Qwen/Qwen4-35B-A3B-FP8` has the same architecture
+with 128 x 128 block-scaled FP8.
+
+| Field | Value | Note |
+|---|---|---|
+| `architectures`; `model_type` | `Qwen4MoeForConditionalGeneration`; `qwen4_moe` | `../Qwen4.md` was written from `qwen4_exp` (Flash-Next) |
+| Saved by | `transformers` 5.26.0.dev0 | The reference implementation is re-read, not assumed (8, phase A) |
+| Layers; width | 40; 2048 | `10 x (3 x (Gated DeltaNet -> MoE) -> 1 x (Qwen Sparse Attention -> MoE))` |
+| Sparse attention | 16 query heads, 2 KV heads, head dim 256, 64 rotary dims | Indexer: 4 heads, 1 KV head, dim 128, budget 2048 tokens, compression 4 |
+| Gated DeltaNet | 16 key heads, 32 value heads, dim 128, conv kernel 4 | State in FP32 (`mamba_ssm_dtype`) |
+| Experts | 256 routed, top 8, plus 1 shared; width 512 | MoE on every layer; router aux loss 0.001 |
+| Gated residual | 4 streams, rank 256 | `../Qwen4.md` 3.1 |
+| N-gram embedding | ~20.5B parameters, before layer index 2 (`ple_layer_ids` [2], 1-based) | `ngram_vocab_size_base` 10,000,000; 16 heads of 128; 128 shards |
+| Vocabulary; context | 248,320; 1,048,576 native | `tie_word_embeddings` false |
+| MTP | 1 layer, full attention, "trained with multi-steps" | Out of scope here, as in `../Qwen4.md` |
+| Vision tower | 27 layers, width 1152 | Out of scope |
+| Parameters | "35B with 3B activated, plus 20B n-gram embedding and 2B MTP" | 56,823,261,843 in the files |
+| Released format | BF16 (113.6 GB); Qwen's own FP8 (60.2 GB) | No QAT. BF16 is the format it was trained in |
+| Thinking | `reasoning_effort`: `xhigh`, `high` (default), `low`, `off`; `preserve_thinking` on | `enable_thinking=False` is `off` |
+| Sampling | Thinking: temperature 1.0, top_p 0.95, top_k 20. Not thinking: 0.7, 0.8, 20, presence penalty 1.5 | Measured at these (CLAUDE.md, *Measurement*) |
+
+Not on the card: a tool-calling format, and the `transformers` version it requires.
+
+---
+
+## 3. What it reuses, and where it differs
+
+| Spec | What it gives this model | What changes here |
+|---|---|---|
+| `../Qwen4.md` | The architecture and its formulas (3.1-3.6); phases 0 and 1 built; `GatedResidual` and `NgramEmbedding` built on CUDA | Its plan targets a 27B that does not exist. This model is the Qwen 4 Mila ports; its section 2 gains this model's column and section 10's questions 1-4 are closed from section 2 above |
+| `../MixtureOfExperts.md` | `Router` and `RouterOp` (softmax over all, select, renormalize), the stacked bank, the grouped kernels; limits: top_k at most 16, the Q4_0 grouped prefill at most 256 experts | Section 8 calls expert residency an open axis; section 6 below is its first design, and the family-neutral part is carried back to section 8 |
+| `../Direction/DynamicDeployment.md` 14 | The supervisor as a role, borrowing the master's card while the person is away, a disk tier | 9.7 (which model) is closed by section 1 |
+| `../LayerSplit.md` 2 | The dev machine's links: 5060 Ti PCIe Gen5 x8, ~24 GB/s from host; 4070 Gen4 x4 through the chipset, ~6.5 GB/s (*measured*) | -- |
+| `../Apps/AssistantMasterSession.md` 8.2 | Parked state in pinned host memory; disk waits for its 8.4 measurements | Unchanged |
+
+---
+
+## 4. Memory on DEV-BUILDER
+
+DEV-BUILDER: RTX 5060 Ti 16 GB, RTX 4070 12 GB, 32 GB of host memory. *Arithmetic* throughout; Q4_0 is 4.5 bits a
+weight (18 bytes per 32 weights).
+
+| Term | Inputs | Result |
+|---|---|---|
+| One expert | 3 x 2048 x 512 = 3,145,728 parameters | 1.77 MB at 4.5 bits; 3.1 MB at FP8 |
+| Expert bank | 40 layers x 256 x 3,145,728 | 32.2B parameters: 18.1 GB at 4.5 bits, 32.2 GB at FP8 |
+| Experts a token reads | 40 x 8 routed | 1.0B parameters, 0.57 GB at 4.5 bits; plus 40 shared experts, always resident |
+| N-gram table | 160,003,584 rows x 128 (published, ISTA-DASLab's card) | 20.5B: 41.0 GB BF16, 20.5 GB FP8, ~10-13 GB at 4 bits with scales |
+| N-gram rows a token reads | 16 heads x one 128-wide row | 2 KiB at FP8; each row on its own 4 KiB page of the file unless rows cluster |
+| Everything else | ~35B less the bank: attention, DeltaNet, shared experts, gated residual, indexer, embeddings, `lm_head` | ~2.8B: 5.6 GB BF16, ~3 GB mostly 8-bit |
+| KV cache | 10 full-attention layers x 2 x 2 heads x 256 x 2 B | 20 KiB a token; 5 GiB at 262,144 tokens |
+| DeltaNet state | 30 layers x 32 heads x 128 x 128 x 4 B | 60 MiB a sequence |
+
+So, on this machine:
+
+- **Not on one card.** The bank alone at 4.5 bits (18.1 GB) is more than the 5060 Ti holds.
+- **On both cards, with no cache**: the bank at 4.5 bits plus the rest is ~21-24 GB of the 28 GB, with the n-gram
+  table off the cards. This is the first configuration (8, phase C).
+- **In host memory**: the bank at 4.5 bits (18.1 GB) and the table at FP8 (20.5 GB) together exceed 32 GB, which is why
+  the table lives on the SSD (5.1).
+- **The supervisor on one card with a cache**: on the 4070, ~4-6 GB of expert slots after the rest, the cache and
+  workspace, about 2,300-3,400 of the 10,240 experts (22-33 %); borrowing the 5060 Ti, ~8-10 GB, 4,500-5,600 (44-55 %).
+- **The cost of a miss**: a token whose experts all miss moves 0.57 GB: ~24 ms over the 5060 Ti's link, ~87 ms over the
+  4070's. A prefill chunk touches nearly every expert, so streaming the bank once per chunk costs ~0.75 s or ~2.8 s,
+  which bounds a 2,048-token chunk near 2,700 or 730 tokens a second from the link alone.
+
+---
+
+## 5. Decisions on storage
+
+### 5.1 The n-gram table runs from the SSD
+
+**Decided** (Todd, 2026-12-19): the table runs from the SSD; "I would start with FP8 and then measure FP4 to see if the
+quality holds."
+
+- **FP8 first, then FP4 measured.** The quality of each is measured against the BF16 reference (8, phase C gate). No
+  card publishes the effect of quantizing the table on its own: ISTA-DASLab's Q8_0 table is "not benchmarked", and the
+  NVFP4 and MLX cards report only whole-model numbers (*published*, read 2026-12-19). So Mila's measurement isolates it:
+  the same weights with the table at BF16, FP8 and FP4.
+- **What others do** (*published*, model cards and serving recipes, 2026-12-19; figures for context, not a design source):
+  ISTA-DASLab keeps it at BF16 or Q8_0, "memory-mapped from its file" on the SSD; ggml-org stores it at IQ4_NL and loads
+  it "lazy ... from disk"; `mlx-community`'s oQ4e build stores it at affine 4-bit (12.8 GB) with an SSD option that
+  "reads only the rows each token needs"; RadixArk's NVFP4 build stores it at FP8-E4M3; vLLM's recipe holds it in host
+  memory by default (20.5 GB FP8); SGLang offers a file backend.
+- **Proposed: a memory-mapped file, read by row.** A token reads 16 rows, so the read is small; a prefill chunk of
+  2,048 tokens reads ~32,768 rows, each pulling a 4 KiB page unless rows cluster (4). The gather runs on the host into
+  a pinned staging buffer that the device reads, so `NgramEmbedding`'s hash and gather keep their split
+  (`../Qwen4.md` 9, phase 2 progress): the hash stays on the device; the gather becomes a host read. *Open:* whether
+  the host gather sits inside a replayed decode step (it cannot: a decode step is a pure function of device memory,
+  CLAUDE.md), so the n-gram ids for step t+1 are known only after step t's token. Decode therefore runs the gather
+  between replayed steps, as the sampled token already crosses to the host. To be confirmed in phase C.
+- **The page cache does the caching.** The OS keeps hot pages; Mila does not build a cache over the table until a
+  measurement shows the page cache falls short.
+- **On the Mac and Linux** the same file is memory-mapped the same way (`mmap`); on Windows, a file mapping. On the Mac
+  the staging buffer is unified memory, with no copy to a device.
+
+### 5.2 The experts live in pinned host memory, with a possible SSD tier
+
+**Decided** (Todd, 2026-12-19): "most definitely pinned memory for the most part. There may be a SSD caching level. We
+would need to measure and see the mem sizes".
+
+- **Pinned host memory holds the whole bank** at the chosen format (18.1 GB at 4.5 bits); the device holds a resident
+  subset (section 6). Pinned memory is wired: the OS does not page it out.
+- **An SSD tier only if host memory cannot hold the bank** beside Windows, the app and parked states. Measured first:
+  the free host memory with Mila Assistant and the master running, and the bank's size at each format.
+- **What others publish** (*published*, 2026-12-19): SGLang's experimental 16 GB recipe keeps "32 of 256 routed experts
+  per layer on the GPU" with a "24 GiB host RAM budget" for the rest, at 98-99 tokens a second decode, measured on a
+  96 GB card standing in for a 16 GB one; "Validation on a physical 16 GB GPU is pending". No model card read gives
+  expert offload numbers on a 16 GB card.
+- **On the Mac**, memory is unified: there is no copy over a link, so the "cache" is only whether the bank fits in
+  memory and how much of it is wired. Measured on a Mac with enough memory, which the 16 GB test Mac is not
+  (`../Metal/MetalBackend.md`).
+
+---
+
+## 6. The expert cache (*proposed*, Claude's, not taken up)
+
+The constraint that shapes it: **a decode step must be a pure function of device memory** (CLAUDE.md, *Quantization
+Pipeline*; `../DecodeGraph.md`). A cache that reads the routing back to the host and then copies the missing experts
+breaks replay, and the self-check turns replay off. So no host decision happens per token.
+
+- **Slots and a map on the device.** Each layer has a number of device slots for experts. A device table maps each of
+  the layer's 256 experts to a slot, or to its address in pinned host memory, which CUDA maps into the device's
+  address space.
+- **Decode reads where the expert is.** The grouped kernel reads a resident expert from its slot and a missing one
+  straight from mapped pinned memory over the link. Nothing on the host runs per token, the weights never change, so
+  the step replays. The cost of a miss is the link's rate (4).
+- **The resident set changes outside the step.** Proposed first: a fixed set per layer, chosen from routing traces
+  (section 7) and loaded at start, the `pinned-train` policy of the trace report. Then, if traces show drift over a
+  task, a promotion pass between tasks or between turns. A promotion inside decode would be device work: a kernel that
+  copies a hot expert into a slot and updates the table, which replay allows because it reads only device memory and
+  constant host weights.
+- **Prefill streams.** A chunk touches nearly every expert, so prefill copies each layer's bank to the device by the
+  copy engine, double-buffered, as `../TieredKvCache.md` streams its host tier. Prefill is not replayed. Whether a
+  prefill leaves the resident set alone (`--prefill bypass` in the report) is measured.
+- **Where the format matters.** The bank's grouped kernels today run Q4_0 and FP4 (`../MixtureOfExperts.md` 7.6); a
+  mixed resident-and-mapped read is a change to those kernels, the main new kernel work here.
+- **Metal.** No link and no copy: the bank is in unified memory and the grouped kernel reads it in place. The design
+  reduces to the bank fitting in memory (5.2).
+- **Linux** is CUDA's design, built and tested in WSL.
+
+---
+
+## 7. Measuring routing
+
+The slots are sized from traces of the supervisor's own work, not guessed. Branch `moe/expert-routing-trace` (not
+merged) records each router's choice and replays traces through simulated caches; the report's policies (`lru`,
+`lfu`, `pinned-train`, `pinned-lru`, `optimal` and others) and its link model apply here with this model's expert size.
+
+- **Proposed: slimmed to Todd's rule on library API** (no public API exists for a diagnostic, 2026-09-15): the library
+  gains only `Router` publishing `indices` beside `weights`; the recorder and the report move to `Lib/Tools`.
+- **What to record:** supervisor-shaped tasks (long reads, tool output, scheduled summaries), thinking at the default
+  effort, the default sampling; prefill and decode labelled.
+- **What the report ranks by:** time per task, prefill included, before decode tokens a second, since nobody waits on
+  the supervisor (*proposed*).
+
+---
+
+## 8. Plan
+
+One variable at a time; each phase's gate is written before it runs. Every `Lib/Src` change is agreed before it starts.
+Each phase is built and tested on Windows and on Linux in WSL; Metal follows each phase where a Mac can hold what it
+tests, and where it cannot, the spec says so (CLAUDE.md, *Windows, macOS and Linux*).
+
+**Phase A -- read and diff.** Read the model's `modeling_qwen4_moe.py` at the `transformers` that ships it and diff it
+against `qwen4_exp` at 5.16.0, formula by formula. Extend the tiny reference with a `qwen4_moe` variant at this model's
+shapes, scaled down. Run the converter's name map over the 35B-A3B's own index.
+*Gate:* every tensor accounted for, consumed, moved to metadata or skipped (vision, MTP); each formula difference
+listed; the phase 0 and 2 gates re-run against the new reference.
+
+**Phase B -- the components dense attention needs.** `PerLayerEmbedding` (`../Qwen4.md` 9, phase 2.3), with the
+n-gram gather from a memory-mapped file (5.1). The indexer and sparse attention wait: below 2,051 tokens dense
+attention equals sparse attention exactly (`../Qwen4.md` 9, phase 4).
+*Gate:* `../Qwen4.md`'s phase 2 gate for `PerLayerEmbedding`, with the table read from a file.
+
+**Phase C -- the chassis, correct, with no cache.** `Qwen4Config`, the blocks over the four-stream state, the
+transformer and `Qwen4Model` with `planDeployment` and `load`; the MoE feed-forward through `Router` and the bank, with
+the shared expert's sigmoid gate. Split across both cards, experts at 4.5 bits, the table at FP8 on the SSD.
+*Gate:* the tiny reference's logits at prefill and each decode step; on the real checkpoint, per-layer parity against
+the BF16 reference at contexts of at most 2,051 tokens; KL divergence of the next-token distribution against BF16 with
+the table at BF16, FP8 and FP4, everything else fixed. *Open:* the BF16 reference is 113.6 GB, more than this machine
+holds, so it runs layer by layer, each layer's weights loaded in turn; this is settled in phase A.
+
+**Phase D -- sparse attention in the network.** The indexer and sparse decode, then sparse prefill (`../Qwen4.md` 9,
+phase 5).
+*Gate:* `../Qwen4.md` phase 5's gate on the real checkpoint beyond 2,051 tokens, and the replay self-check on the full
+network.
+
+**Phase E -- routing, and the memory sizes.** Record traces (7); measure free host memory with Mila Assistant and the
+master running, and the bank's size at each format.
+*Gate:* none; the report and the sizes decide phase F's slots and whether an SSD tier is needed.
+
+**Phase F -- the cache.** The supervisor on one card, the bank in pinned host memory, slots sized from phase E.
+*Gate:* logits equal phase C's with every expert resident, then with the cache on (the cache changes where weights are
+read from, not what is computed); decode replays. Then time per task on supervisor tasks, on the 4070 and borrowing the
+5060 Ti. Todd makes the call.
+
+**Phase G -- the product.** The precision plan and export through `Tools/ExportArtifact`; the footprint in
+`MemoryStats` and `planDeployment` (the bank's host bytes, the slots, the table's file); `reasoning_effort` and
+`preserve_thinking` in the protocol; the supervisor's place in Mila Assistant (`../Direction/DynamicDeployment.md`).
+
+---
+
+## 9. Open decisions
+
+1. **Experts' format.** At most ~4.5 bits fits host memory (4). Q4_0 or Mila's FP4 for the bank, measured against BF16.
+   Published comparisons for scale: bartowski's Q4_K_M has a mean KL divergence of 0.059 against BF16 and kenwaylabs'
+   all-NVFP4 build 0.108, falling to 0.053 with attention, linear attention and the shared expert at FP8
+   (*published*, model cards, 2026-12-19).
+2. **What is held at higher precision.** Every card read keeps the router and the gated residual high, most keep the
+   indexer, the shared expert and attention at 8 bits or more. Mila's roles are `../Qwen4.md` 10's question 6.
+3. **The n-gram gather and replay** (5.1): between replayed steps, as proposed, or another way.
+4. **The resident set**: fixed from traces, or promoted between tasks (6).
+5. **An SSD tier for experts** (5.2), after phase E.
+6. **The BF16 reference on a 32 GB machine** (phase C).
+7. **MTP.** Out of scope as for 3.8; every published speed uses it, so it is a later question for decode rate.
+8. **Family placement**: `../Qwen4.md` 6 proposes a `Qwen4` family beside `Qwen`; unchanged.
+
+---
+
+## 10. Sources
+
+- `Qwen/Qwen4-35B-A3B`: `config.json`, `generation_config.json`, `README.md`, the API's file list; `Qwen/Qwen4-35B-A3B-FP8`
+  likewise. Read 2026-12-19.
+- Model cards read 2026-12-19, for published sizes, quality and storage: `ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF`,
+  `bartowski/Qwen4-35B-A3B-GGUF`, `ggml-org/Qwen4-35B-A3B-GGUF`, `unsloth/Qwen4-35B-A3B-GGUF`,
+  `RadixArk/Qwen4-35B-A3B-NVFP4`, `kenwaylabs/Qwen4-35B-A3B-NVFP4`, `mlx-community/Qwen4-35B-A3B-oQ4e-mtp`.
+- Serving recipes the model card links: `recipes.vllm.ai/Qwen/Qwen4-35B-A3B`,
+  `docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B`. Read as published figures; no engine's source was read
+  (CLAUDE.md, *Sources*).
