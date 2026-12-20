@@ -24,6 +24,7 @@ import Compute.CudaElementwiseActivationOp;
 import Compute.CudaResidualOp;
 import Compute.CudaGatedResidualOp;
 import Compute.CudaNgramEmbeddingOp;
+import Compute.CudaPerLayerEmbeddingOp;
 import Compute.CudaCausalConv1dOp;
 import Compute.CudaGatedDeltaRuleOp;
 import Compute.CudaRmsNormOp;
@@ -316,6 +317,22 @@ namespace Mila::Dnn::Compute
     struct OperationTraits<OperationType::NgramEmbeddingOp, DeviceType::Cuda, TensorDataType::BF16, void>
     {
         using type = Cuda::Embedding::CudaNgramEmbeddingOp<TensorDataType::BF16>;
+    };
+
+    // -------------------------------------------------------------------------
+    // PerLayerEmbeddingOp -- CUDA specializations
+    // -------------------------------------------------------------------------
+
+    template<>
+    struct OperationTraits<OperationType::PerLayerEmbeddingOp, DeviceType::Cuda, TensorDataType::FP32, void>
+    {
+        using type = Cuda::Embedding::CudaPerLayerEmbeddingOp<TensorDataType::FP32>;
+    };
+
+    template<>
+    struct OperationTraits<OperationType::PerLayerEmbeddingOp, DeviceType::Cuda, TensorDataType::BF16, void>
+    {
+        using type = Cuda::Embedding::CudaPerLayerEmbeddingOp<TensorDataType::BF16>;
     };
 
     // -------------------------------------------------------------------------

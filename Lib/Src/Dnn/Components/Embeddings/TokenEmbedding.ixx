@@ -104,6 +104,9 @@ namespace Mila::Dnn
         static_assert( !kIsQuantized || TTableQuantization::kPerChannel || kIsInt6Table,
             "TokenEmbedding: a quantized table is FP8 per vocabulary row or INT6 per 32 elements of a row" );
 
+        static_assert( TTableResidency != EmbeddingTableResidency::File,
+            "TokenEmbedding: a token table is read by every position of every chunk; only NgramEmbedding reads its table from a file" );
+
         // Where the device's memory is the host's -- the CPU, unified memory -- the axis has no second position.
         static_assert( !kIsHostResident || DeviceTypeTraits<TDeviceType>::memory_separate_from_host,
             "TokenEmbedding: a host-resident table needs a device whose memory is separate from the host's; on this one the table is already in host memory" );

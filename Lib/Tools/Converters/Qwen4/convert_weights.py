@@ -51,8 +51,15 @@ New for Qwen 4:
      in FP32 before the output dtype is applied. An FP8 tensor with no scale, or a
      scale beside a tensor that is not FP8, refuses.
 
+  7. With --ngram-table-files each n-gram table is written at FP8 to a file of its
+     own beside the output, ngram_table.tf_layer_<i>.safetensors, for the component
+     that reads its table from the file (Specifications/Models/Qwen4-MoE.md 5.1). It
+     is streamed a shard at a time, never held whole; an FP8 source's bytes and scale
+     are copied unchanged, and a full-precision one is quantized onto one scale.
+
 Usage:
     python Qwen4/convert_weights.py --model <checkpoint-dir> --output <weights-dir>/qwen4/model_bf16.bin
+    python Qwen4/convert_weights.py --model <checkpoint-dir> --output <weights-dir>/qwen4/model_bf16.bin --ngram-table-files
 """
 
 import sys
@@ -64,6 +71,7 @@ import importlib.util
 import json
 import math
 import re
+import struct
 
 import torch
 
@@ -621,6 +629,127 @@ def read_source( checkpoint: ShardedCheckpoint, source: str, names, block_size )
     return weight * scale.reshape( () )
 
 
+# ============================================================================
+# The n-gram table as its own file
+# ============================================================================
+
+FP8_E4M3_MAX = 448.0
+
+
+def ngram_table_file_name( mila_layer: str ) -> str:
+    """The file a layer's table is written to, beside the Mila weights: ngram_table.tf_layer_<i>.safetensors."""
+    return f'ngram_table.{mila_layer}.safetensors'
+
+
+def _safetensors_header( entries ) -> bytes:
+    """A safetensors header for (name, dtype, shape, nbytes) entries laid out in order, padded to 8 bytes."""
+    header = { '__metadata__': { 'format': 'pt' } }
+    offset = 0
+
+    for name, dtype, shape, nbytes in entries:
+        header[ name ] = { 'dtype': dtype, 'shape': list( shape ), 'data_offsets': [ offset, offset + nbytes ] }
+        offset += nbytes
+
+    encoded = json.dumps( header, separators=( ',', ':' ) ).encode( 'utf-8' )
+    encoded += b' ' * ( -len( encoded ) % 8 )
+
+    return encoded
+
+
+def write_ngram_table_file( checkpoint: ShardedCheckpoint, shards, names, path: Path, divisor: int ):
+    """One layer's n-gram table as NgramEmbedding's file residency reads it (Specifications/Models/Qwen4-MoE.md 5.1):
+    `weight` [rows, width] FP8 E4M3 and `weight_scale`, one FP32 value, value = byte * scale.
+
+    Written a shard at a time in numeric order and padded to the divisor, so the table is never held whole: at 35B-A3B
+    it is 20 GB at FP8. Qwen's FP8 build already stores it so, and its bytes and scale are copied unchanged. A table
+    at full precision is quantized here in two passes, its absolute maximum first, onto one scale that maps it to
+    E4M3's largest value."""
+    if tuple( shards ) != ngram_shard_names( shards, shards[ 0 ].rsplit( '.shard_', 1 )[ 0 ] ):
+        raise ValueError( f'{path.name}: n-gram shards are not in numeric order' )
+
+    shapes = [ checkpoint.shape( shard ) for shard in shards ]
+    width = shapes[ 0 ][ 1 ]
+
+    if any( len( shape ) != 2 or shape[ 1 ] != width for shape in shapes ):
+        raise ValueError( f'{path.name}: shards do not share one row width: {sorted( set( shapes ) )}' )
+
+    rows = sum( shape[ 0 ] for shape in shapes )
+    padded = math.ceil( rows / divisor ) * divisor
+    scale_names = { fp8_scale_name( shard, names ) for shard in shards }
+
+    if len( scale_names ) != 1:
+        raise ValueError( f'{path.name}: shards name different scales: {sorted( map( str, scale_names ) )}' )
+
+    scale_name = scale_names.pop()
+
+    if scale_name is not None:
+        if scale_name.endswith( '.weight_scale_inv' ):
+            raise ValueError( f'{scale_name}: the n-gram table carries one per-tensor scale, not per-block scales' )
+
+        scale = checkpoint.tensor( scale_name ).to( torch.float32 )
+
+        if scale.numel() != 1:
+            raise ValueError( f'{scale_name} has {scale.numel()} values; the n-gram table carries one per-tensor scale' )
+
+        scale = float( scale.reshape( () ) )
+
+        def shard_bytes( shard ):
+            tensor = checkpoint.tensor( shard )
+
+            if tensor.dtype != torch.float8_e4m3fn:
+                raise ValueError( f'{shard} is {tensor.dtype}, yet {scale_name} is beside it' )
+
+            return tensor.contiguous().view( torch.uint8 ).numpy()
+    else:
+        absolute_maximum = 0.0
+
+        for shard in shards:
+            absolute_maximum = max( absolute_maximum, float( checkpoint.tensor( shard ).to( torch.float32 ).abs().max() ) )
+
+        if not math.isfinite( absolute_maximum ):
+            raise ValueError( f'{path.name}: the table holds a value that is not finite' )
+
+        scale = absolute_maximum / FP8_E4M3_MAX if absolute_maximum > 0.0 else 1.0
+
+        def shard_bytes( shard ):
+            values = checkpoint.tensor( shard ).to( torch.float32 ) / scale
+
+            return values.clamp( -FP8_E4M3_MAX, FP8_E4M3_MAX ).to( torch.float8_e4m3fn ).view( torch.uint8 ).numpy()
+
+    if not math.isfinite( scale ) or scale <= 0.0:
+        raise ValueError( f'{path.name}: scale {scale} is not a positive finite value' )
+
+    table_bytes = padded * width
+    header = _safetensors_header( [
+        ( 'weight', 'F8_E4M3', ( padded, width ), table_bytes ),
+        ( 'weight_scale', 'F32', ( 1, ), 4 ) ] )
+
+    path.parent.mkdir( parents=True, exist_ok=True )
+
+    with open( path, 'wb' ) as file:
+        file.write( struct.pack( '<Q', len( header ) ) )
+        file.write( header )
+        data_start = file.tell()
+
+        for index, shard in enumerate( shards ):
+            data = shard_bytes( shard )
+
+            if data.shape != tuple( shapes[ index ] ):
+                raise ValueError( f'{shard}: header gives {shapes[ index ]}, read {data.shape}' )
+
+            data.tofile( file )
+
+        file.write( bytes( ( padded - rows ) * width ) )
+        file.write( struct.pack( '<f', scale ) )
+
+        if file.tell() - data_start != table_bytes + 4:
+            raise RuntimeError( f'{path.name}: wrote {file.tell() - data_start} data bytes, declared {table_bytes + 4}' )
+
+    print( f'  {path.name}: [{padded}, {width}] FP8 E4M3, scale {scale:.6g}, {path.stat().st_size / 1024**3:.3f} GiB' )
+
+    return scale_name
+
+
 def output_shape( mapping: TensorMapping, checkpoint: ShardedCheckpoint, divisor: int ):
     shapes = [ checkpoint.shape( source ) for source in mapping.sources ]
 
@@ -746,7 +875,8 @@ def _verify_geometry( entries, geometry: dict, constants: dict ):
 # Conversion
 # ============================================================================
 
-def convert_qwen4( model_name: str, output_path: str, dtype: str = 'bfloat16', max_layers: int = 0 ):
+def convert_qwen4( model_name: str, output_path: str, dtype: str = 'bfloat16', max_layers: int = 0,
+                  ngram_table_files: bool = False ):
     root = _qwen38._resolve_checkpoint( model_name )
     config = json.loads( ( root / 'config.json' ).read_text( encoding='utf-8' ) )
 
@@ -773,6 +903,10 @@ def convert_qwen4( model_name: str, output_path: str, dtype: str = 'bfloat16', m
         print( f'  {key:34s} {value}' )
 
     mappings = expand_qwen4_tensor_map( geometry, prefix, names )
+    table_mappings = [ mapping for mapping in mappings if mapping.transform == 'ngram_shards' ]
+
+    if ngram_table_files:
+        mappings = [ mapping for mapping in mappings if mapping.transform != 'ngram_shards' ]
 
     raw_name = model_name.rstrip( '/' ).rsplit( '/', 1 )[ -1 ]
     model_id = raw_name.replace( '.', '_' ).replace( '-', '_' )
@@ -785,7 +919,9 @@ def convert_qwen4( model_name: str, output_path: str, dtype: str = 'bfloat16', m
     for mapping in mappings:
         writer.declare( mapping.mila, dtype, output_shape( mapping, checkpoint, divisor ) )
 
-    _verify_geometry( writer.entries, geometry, constants )
+    _verify_geometry( writer.entries + ( [ ( mapping.mila, dtype, output_shape( mapping, checkpoint, divisor ) )
+                                           for mapping in table_mappings ] if ngram_table_files else [] ),
+                      geometry, constants )
 
     print( f'\n  {len( writer.entries )} Mila tensors, {writer.total_data_bytes() / 1024**3:.3f} GiB payload' )
 
@@ -798,6 +934,17 @@ def convert_qwen4( model_name: str, output_path: str, dtype: str = 'bfloat16', m
             consumed.update( scale for scale in ( fp8_scale_name( source, names ) for source in mapping.sources ) if scale )
             tensor = transform( mapping, sources, head_dim, divisor )
             writer.write( mapping.mila, _qwen38._tensor_to_numpy( tensor, dtype ) )
+
+    if ngram_table_files:
+        print( '\n  N-gram tables, FP8 in files of their own:' )
+
+        for mapping in table_mappings:
+            path = Path( output_path ).parent / ngram_table_file_name( mapping.mila.split( '.', 1 )[ 0 ] )
+            scale_name = write_ngram_table_file( checkpoint, mapping.sources, names, path, divisor )
+            consumed.update( mapping.sources )
+
+            if scale_name is not None:
+                consumed.add( scale_name )
 
     for layer in constants:
         source = f'{prefix}layers.{layer}.ple.ple_embedding'
@@ -834,6 +981,9 @@ if __name__ == '__main__':
         help='Target dtype (default: bfloat16)' )
     parser.add_argument( '--max-layers', type=int, default=0,
         help='Convert only the first N layers -- a structural smoke test, not a model' )
+    parser.add_argument( '--ngram-table-files', action='store_true',
+        help='Write each n-gram table at FP8 to ngram_table.tf_layer_<i>.safetensors beside the output, '
+             'for the table read from its file, and leave it out of the Mila file' )
 
     args = parser.parse_args()
-    convert_qwen4( args.model, args.output, args.dtype, args.max_layers )
+    convert_qwen4( args.model, args.output, args.dtype, args.max_layers, args.ngram_table_files )

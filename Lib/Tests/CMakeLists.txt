@@ -335,6 +335,7 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Connections/Residual.Cuda.cpp"
         "Dnn/Components/Connections/GatedResidual.Cuda.cpp"
         "Dnn/Components/Embeddings/NgramEmbedding.Cuda.cpp"
+        "Dnn/Components/Embeddings/PerLayerEmbedding.Cuda.cpp"
         "Dnn/Components/Convolutions/CausalConv1d.Cuda.cpp"
         "Dnn/Components/DeltaNet/GatedDeltaRule.Cuda.cpp"
         "Dnn/Components/Embeddings/TokenEmbedding.Cuda.cpp"

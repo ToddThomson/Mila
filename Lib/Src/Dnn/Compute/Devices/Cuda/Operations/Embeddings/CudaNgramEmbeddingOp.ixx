@@ -2,7 +2,8 @@
  * @file CudaNgramEmbeddingOp.ixx
  * @brief CUDA implementation of the hashed n-gram embedding: the hash with its id history, and the gather.
  *
- * The hash and the gather are separate launches so that where the table lives decides only the gather.
+ * The hash and the gather are separate launches so that where the table lives decides only the gather; a table read
+ * from a file by the host replaces the gather with a dequantization of the rows it read.
  */
 
 module;
@@ -53,13 +54,14 @@ namespace Mila::Dnn::Compute::Cuda::Embedding
         }
 
         /**
-         * @brief Table rows for every head of every position, then the history advanced past this chunk.
+         * @brief Table rows for every head of every position, then, when @p advance_history, the history advanced
+         * past this chunk.
          *
          * @param token_ids [B, T] INT32.
          * @param history   [B, ngram_size - 1] INT32: the ids before this chunk, eos where there were none.
          * @param ngram_ids [B, T, heads] INT32.
          */
-        void hash( const ITensor& token_ids, ITensor& history, ITensor& ngram_ids ) const
+        void hash( const ITensor& token_ids, ITensor& history, ITensor& ngram_ids, bool advance_history = true ) const
         {
             const auto& shape = token_ids.shape();
 
@@ -73,7 +75,25 @@ namespace Mila::Dnn::Compute::Cuda::Embedding
                 static_cast<std::int32_t*>( history.rawData() ),
                 static_cast<std::int32_t*>( ngram_ids.rawData() ),
                 narrowToKernelIndex( shape[ 0 ] ), narrowToKernelIndex( shape[ 1 ] ),
-                constants_, context_->getStream() );
+                constants_, advance_history, context_->getStream() );
+        }
+
+        /**
+         * @brief out = rows * scale, for rows the host gathered from a table stored at FP8 E4M3 with one scale.
+         *
+         * @param rows   FP8 E4M3 bytes on the device, one per output element.
+         * @param output [..., heads * row_width].
+         */
+        void dequantizeRows( const ITensor& rows, float scale, ITensor& output ) const
+        {
+            if ( rows.size() < output.size() )
+            {
+                throw std::runtime_error( "CudaNgramEmbeddingOp::dequantizeRows - fewer rows than the output holds" );
+            }
+
+            cuda_ngram_dequantize_fp8( static_cast<NativeType*>( output.rawData() ),
+                static_cast<const std::uint8_t*>( rows.rawData() ), scale,
+                narrowToKernelIndex( output.size() ), context_->getStream() );
         }
 
         /// out[ b, t, head * row_width + c ] = table[ ngram_ids[ b, t, head ], c ].

@@ -1,11 +1,13 @@
 /**
  * @file NgramEmbedding.cu
- * @brief Kernels and host launchers for the hashed n-gram embedding: the hash with its history, and the gather.
+ * @brief Kernels and host launchers for the hashed n-gram embedding: the hash with its history, the gather, and the
+ * dequantization of rows read from an FP8 table file.
  */
 
 #include <cstdint>
 #include <cuda_runtime.h>
 #include <cuda_bf16.h>
+#include <cuda_fp8.h>
 #include "device_launch_parameters.h"
 #include "CudaUtils.h"
 #include "NgramEmbedding.cuh"
@@ -25,7 +27,7 @@ namespace Mila::Dnn::Compute::Cuda::Embedding
         }
 
         __global__ void ngram_hash_kernel( const std::int32_t* __restrict__ token_ids, std::int32_t* __restrict__ history,
-            std::int32_t* __restrict__ ngram_ids, int length, NgramHashConstants constants )
+            std::int32_t* __restrict__ ngram_ids, int length, NgramHashConstants constants, bool advance_history )
         {
             __shared__ std::int32_t old_history[ kMaxNgramSize ];
 
@@ -95,7 +97,7 @@ namespace Mila::Dnn::Compute::Cuda::Embedding
 
             __syncthreads();
 
-            if ( threadIdx.x == 0 )
+            if ( advance_history && threadIdx.x == 0 )
             {
                 for ( int j = 0; j < history_length; ++j )
                 {
@@ -104,6 +106,15 @@ namespace Mila::Dnn::Compute::Cuda::Embedding
                 }
             }
         }
+
+        template<typename T>
+        __device__ __forceinline__ T store( float value );
+
+        template<>
+        __device__ __forceinline__ float store<float>( float value ) { return value; }
+
+        template<>
+        __device__ __forceinline__ __nv_bfloat16 store<__nv_bfloat16>( float value ) { return __float2bfloat16( value ); }
 
         template<typename T>
         __device__ __forceinline__ T quietNan();
@@ -147,17 +158,50 @@ namespace Mila::Dnn::Compute::Cuda::Embedding
 
             cudaCheck( cudaGetLastError() );
         }
+
+        template<typename T>
+        __global__ void ngram_dequantize_fp8_kernel( T* __restrict__ output, const __nv_fp8_e4m3* __restrict__ rows, float scale, int count )
+        {
+            const int i = blockIdx.x * blockDim.x + threadIdx.x;
+
+            if ( i < count )
+            {
+                output[ i ] = store<T>( static_cast<float>( rows[ i ] ) * scale );
+            }
+        }
+
+        template<typename T>
+        void launchDequantizeFp8( T* output, const std::uint8_t* rows, float scale, int count, cudaStream_t stream )
+        {
+            if ( count > 0 )
+            {
+                ngram_dequantize_fp8_kernel<T><<<ceil_div( count, kGatherBlockSize ), kGatherBlockSize, 0, stream>>>(
+                    output, reinterpret_cast<const __nv_fp8_e4m3*>( rows ), scale, count );
+            }
+
+            cudaCheck( cudaGetLastError() );
+        }
     }
 
     void cuda_ngram_hash( const std::int32_t* token_ids, std::int32_t* history, std::int32_t* ngram_ids,
-        int batch, int length, const NgramHashConstants& constants, cudaStream_t stream )
+        int batch, int length, const NgramHashConstants& constants, bool advance_history, cudaStream_t stream )
     {
         if ( batch > 0 )
         {
-            ngram_hash_kernel<<<batch, kHashBlockSize, 0, stream>>>( token_ids, history, ngram_ids, length, constants );
+            ngram_hash_kernel<<<batch, kHashBlockSize, 0, stream>>>( token_ids, history, ngram_ids, length, constants, advance_history );
         }
 
         cudaCheck( cudaGetLastError() );
+    }
+
+    void cuda_ngram_dequantize_fp8( float* output, const std::uint8_t* rows, float scale, int count, cudaStream_t stream )
+    {
+        launchDequantizeFp8( output, rows, scale, count, stream );
+    }
+
+    void cuda_ngram_dequantize_fp8( __nv_bfloat16* output, const std::uint8_t* rows, float scale, int count, cudaStream_t stream )
+    {
+        launchDequantizeFp8( output, rows, scale, count, stream );
     }
 
     void cuda_ngram_gather( float* output, const float* table, const std::int32_t* ngram_ids,

@@ -54,6 +54,7 @@ namespace Mila::Dnn
         Router,
         MixtureOfExperts,
         GatedResidual,
+        PerLayerEmbedding,
         Transformer,
 
         // Top-level networks
@@ -116,6 +117,8 @@ namespace Mila::Dnn
                 return "MixtureOfExperts";
             case ComponentType::GatedResidual:
                 return "GatedResidual";
+            case ComponentType::PerLayerEmbedding:
+                return "PerLayerEmbedding";
             case ComponentType::Transformer:
                 return "Transformer";
             case ComponentType::TokenEmbedding :
@@ -186,6 +189,8 @@ namespace Mila::Dnn
             return ComponentType::MixtureOfExperts;
         if ( low == "gatedresidual" )
             return ComponentType::GatedResidual;
+        if ( low == "perlayerembedding" )
+            return ComponentType::PerLayerEmbedding;
         if ( low == "transformer" )
             return ComponentType::Transformer;
         if ( low == "tokenembedding" )
@@ -254,6 +259,8 @@ namespace Mila::Dnn
                 return "moe";
             case ComponentType::GatedResidual:
                 return "gres";
+            case ComponentType::PerLayerEmbedding:
+                return "ple";
             case ComponentType::Transformer:
                 return "tf";
             case ComponentType::TokenEmbedding:
@@ -322,6 +329,8 @@ namespace Mila::Dnn
             return ComponentType::MixtureOfExperts;
         if ( s == "gres" )
             return ComponentType::GatedResidual;
+        if ( s == "ple" )
+            return ComponentType::PerLayerEmbedding;
         if ( s == "tf" )
             return ComponentType::Transformer;
         if ( s == "lpe" )

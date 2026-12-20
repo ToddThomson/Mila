@@ -11,6 +11,7 @@ export module Dnn.Components.NgramEmbedding;
 
 import std;
 export import Dnn.Components.NgramEmbeddingConfig;
+export import Dnn.Components.EmbeddingTableResidency;
 
 import Dnn.Component;
 import Dnn.ComponentType;
@@ -35,6 +36,7 @@ import Serialization.Metadata;
 import Serialization.Mode;
 import Serialization.Tensor;
 import Serialization.SafeTensors;
+import Serialization.WeightsReader;
 
 namespace Mila::Dnn
 {
@@ -44,18 +46,35 @@ namespace Mila::Dnn
     /**
      * @brief Token ids [B, T] to n-gram features [B, T, embedding_dim].
      *
-     * One parameter, `weight`, the table [table_rows, embedding_dim / heads]. The hash's constants are
-     * configuration, not parameters. Inference-only.
+     * With the table on the device (the default) it is one parameter, `weight`, [table_rows, embedding_dim / heads],
+     * at TPrecision. The hash's constants are configuration, not parameters. Inference-only.
+     *
+     * TTableResidency = EmbeddingTableResidency::File leaves the table in a weights file, memory-mapped, and has no
+     * parameter: mapTable() names the file, which holds `weight` [table_rows, row_width] at FP8 E4M3 and
+     * `weight_scale`, one FP32 scale for the whole table -- the table as Qwen ships it in its FP8 build. The hash
+     * still runs on the device; its ids come back to the host, which copies the rows they name into a pinned
+     * staging buffer, and the device dequantizes them. Decode splits that in two, because a decode step must be a
+     * pure function of device memory (Specifications/DecodeGraph.md): prepareDecode() hashes without advancing the
+     * history and reads the rows, outside the step; decode() advances the history and dequantizes the rows already
+     * on the device, and is what a recording holds. With the table on the device, prepareDecode() does nothing, so a
+     * caller can make the same two calls for either.
      */
-    export template<DeviceType TDeviceType, TensorDataType TPrecision>
+    export template<DeviceType TDeviceType, TensorDataType TPrecision,
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
     class NgramEmbedding : public Component<TDeviceType, TPrecision>
     {
     public:
         using ComponentBase = Component<TDeviceType, TPrecision>;
         using MR = typename DeviceTypeTraits<TDeviceType>::memory_resource;
+        using StagingMR = typename DeviceTypeTraits<TDeviceType>::host_staging_memory_resource;
         using TensorType = Tensor<TPrecision, MR>;
         using IndexTensorType = Tensor<TensorDataType::INT32, MR>;
+
+        static constexpr bool kTableInFile = ( TTableResidency == EmbeddingTableResidency::File );
+
+        static_assert( TTableResidency != EmbeddingTableResidency::Host,
+            "NgramEmbedding: the table is on the device or in a file; pinned host memory holds no table this size" );
 
         explicit NgramEmbedding( const std::string& name, const NgramEmbeddingConfig& config,
             std::optional<DeviceId> device_id = std::nullopt )
@@ -78,6 +97,46 @@ namespace Mila::Dnn
         ~NgramEmbedding() override = default;
 
         /**
+         * @brief Map the table's file. Before the first prefill; the file stays mapped for the component's life.
+         *
+         * @throws std::invalid_argument when the file's `weight` is not FP8 E4M3 [table_rows, row_width] or its
+         *         `weight_scale` is not one FP32 value.
+         */
+        void mapTable( const std::filesystem::path& file ) requires kTableInFile
+        {
+            auto reader = std::make_unique<WeightsReader>( file );
+
+            const shape_t expected{ config_.getTableRows(), config_.getRowWidth() };
+
+            if ( !reader->hasTensor( "weight" ) || reader->getTensorDataType( "weight" ) != TensorDataType::FP8_E4M3
+                || reader->getTensorShape( "weight" ) != expected )
+            {
+                throw std::invalid_argument( std::format(
+                    "NgramEmbedding '{}': {} must hold 'weight' at FP8 E4M3 [{}, {}]", this->getName(), file.string(),
+                    expected[ 0 ], expected[ 1 ] ) );
+            }
+
+            if ( !reader->hasTensor( "weight_scale" ) || reader->getTensorDataType( "weight_scale" ) != TensorDataType::FP32
+                || reader->getTensorSizeBytes( "weight_scale" ) != sizeof( float ) )
+            {
+                throw std::invalid_argument( std::format(
+                    "NgramEmbedding '{}': {} must hold one FP32 'weight_scale'", this->getName(), file.string() ) );
+            }
+
+            const auto scale_blob = reader->readTensorBlob<CpuMemoryResource>( "weight_scale" );
+            std::memcpy( &table_scale_, scale_blob.data(), sizeof( float ) );
+
+            if ( !std::isfinite( table_scale_ ) || table_scale_ <= 0.0f )
+            {
+                throw std::invalid_argument( std::format(
+                    "NgramEmbedding '{}': {} has a table scale of {}", this->getName(), file.string(), table_scale_ ) );
+            }
+
+            table_bytes_ = reader->mappedTensorBytes( "weight" );
+            table_file_ = std::move( reader );
+        }
+
+        /**
          * @brief Embed a chunk starting at @p position_offset.
          *
          * At offset 0 the sequence starts here and the history is all eos; past that the retained ids supply it.
@@ -89,17 +148,36 @@ namespace Mila::Dnn
                 resetState();
             }
 
-            auto& output = run( token_ids, position_offset > 0 );
+            auto& output = run( token_ids, position_offset > 0, true );
 
             this->publish( ComputePass::Prefill, "output", output );
 
             return output;
         }
 
-        /// Embed one token against the retained ids.
+        /**
+         * @brief Host work for the next decode(): with the table in its file, hash @p token_ids without advancing
+         * the history and copy the rows they name to the device. Nothing with the table on the device.
+         *
+         * Outside a recorded step: it reads the ids back to the host and waits for them. Repeating it for the same
+         * token is harmless, which the replay self-check relies on.
+         */
+        void prepareDecode( const IndexTensorType& token_ids )
+        {
+            if constexpr ( kTableInFile )
+            {
+                requireReady( token_ids, true );
+                resizeViews( token_ids.shape() );
+
+                operation_->hash( token_ids, *history_, *ngram_ids_view_, false );
+                readRowsFromFile( token_ids.shape() );
+            }
+        }
+
+        /// Embed one token against the retained ids; with the table in its file, after prepareDecode() of it.
         TensorType& decode( const IndexTensorType& token_ids, dim_t /*position*/ )
         {
-            auto& output = run( token_ids, true );
+            auto& output = run( token_ids, true, false );
 
             this->publish( ComputePass::Decode, "output", output );
 
@@ -125,7 +203,14 @@ namespace Mila::Dnn
 
         std::vector<std::string> getParameterNames() const override
         {
-            return { "weight" };
+            if constexpr ( kTableInFile )
+            {
+                return {};
+            }
+            else
+            {
+                return { "weight" };
+            }
         }
 
         std::vector<ITensor*> getParameters() const override
@@ -145,12 +230,19 @@ namespace Mila::Dnn
 
         dim_t parameterCount() const override
         {
-            return table_ ? table_->size() : 0;
+            if constexpr ( kTableInFile )
+            {
+                return config_.getTableRows() * config_.getRowWidth();
+            }
+            else
+            {
+                return table_ ? table_->size() : 0;
+            }
         }
 
         void loadParameter( const std::string& name, const ITensorBlob& blob ) override
         {
-            if ( name != "weight" )
+            if ( kTableInFile || name != "weight" )
             {
                 throw std::invalid_argument( std::format( "NgramEmbedding '{}': no parameter '{}'", this->getName(), name ) );
             }
@@ -221,11 +313,19 @@ namespace Mila::Dnn
             }
 
             for ( const ITensor* tensor : { static_cast<const ITensor*>( history_.get() ), static_cast<const ITensor*>( ngram_ids_.get() ),
-                                            static_cast<const ITensor*>( output_.get() ) } )
+                                            static_cast<const ITensor*>( output_.get() ), static_cast<const ITensor*>( rows_.get() ) } )
             {
                 if ( tensor )
                 {
                     stats.device_state_bytes += occupiedTensorBytes( *tensor );
+                }
+            }
+
+            for ( const ITensor* tensor : { static_cast<const ITensor*>( host_ids_.get() ), static_cast<const ITensor*>( host_rows_.get() ) } )
+            {
+                if ( tensor )
+                {
+                    stats.host_state_bytes += occupiedTensorBytes( *tensor );
                 }
             }
 
@@ -240,10 +340,11 @@ namespace Mila::Dnn
 
             const std::size_t granularity = context.getAllocationGranularity();
             const dim_t tokens = input_shape[ 0 ] * input_shape[ 1 ];
+            const dim_t entries = tokens * config_.getHeads();
 
             MemoryStats stats;
 
-            if ( !table_ )
+            if ( !kTableInFile && !table_ )
             {
                 stats.device_parameter_bytes += occupiedDeviceBytes(
                     storageBytes<TPrecision>( config_.getTableRows() * config_.getRowWidth() ), granularity );
@@ -251,10 +352,17 @@ namespace Mila::Dnn
 
             stats.device_state_bytes += occupiedDeviceBytes(
                 storageBytes<TensorDataType::INT32>( input_shape[ 0 ] * config_.getHistoryLength() ), granularity );
-            stats.device_state_bytes += occupiedDeviceBytes(
-                storageBytes<TensorDataType::INT32>( tokens * config_.getHeads() ), granularity );
+            stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TensorDataType::INT32>( entries ), granularity );
             stats.device_state_bytes += occupiedDeviceBytes(
                 storageBytes<TPrecision>( tokens * config_.getEmbeddingDim() ), granularity );
+
+            if constexpr ( kTableInFile )
+            {
+                const dim_t row_bytes = entries * config_.getRowWidth();
+
+                stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TensorDataType::UINT8>( row_bytes ), granularity );
+                stats.host_state_bytes += storageBytes<TensorDataType::INT32>( entries ) + storageBytes<TensorDataType::UINT8>( row_bytes );
+            }
 
             return stats;
         }
@@ -264,7 +372,8 @@ namespace Mila::Dnn
             std::ostringstream oss;
             oss << "NgramEmbedding: " << this->getName() << std::endl;
             oss << "Orders 2.." << config_.getNgramSize() << ", " << config_.getHeads() << " heads, table "
-                << config_.getTableRows() << " x " << config_.getRowWidth() << std::endl;
+                << config_.getTableRows() << " x " << config_.getRowWidth()
+                << ( kTableInFile ? ", FP8 in a mapped file" : "" ) << std::endl;
 
             return oss.str();
         }
@@ -284,18 +393,29 @@ namespace Mila::Dnn
 
             auto device = this->getExecutionContext()->getDeviceId();
             const std::string n = this->getName();
+            const dim_t entries = input_shape[ 0 ] * input_shape[ 1 ] * config_.getHeads();
 
-            if ( !table_ )
+            if constexpr ( kTableInFile )
             {
-                table_ = std::make_shared<TensorType>( device, shape_t{ config_.getTableRows(), config_.getRowWidth() }, n + ".weight" );
+                rows_ = std::make_shared<RowTensorType>( device, shape_t{ entries * config_.getRowWidth() }, n + ".rows" );
+                host_ids_ = std::make_shared<HostIndexTensorType>( device, shape_t{ entries }, n + ".host_ids" );
+                host_rows_ = std::make_shared<HostRowTensorType>( device, shape_t{ entries * config_.getRowWidth() }, n + ".host_rows" );
+            }
+            else
+            {
+                if ( !table_ )
+                {
+                    table_ = std::make_shared<TensorType>( device, shape_t{ config_.getTableRows(), config_.getRowWidth() }, n + ".weight" );
+                }
+
+                if ( context.shouldInitializeParameters() )
+                {
+                    fill_uniform( *table_, -0.02f, 0.02f, this->getExecutionContext() );
+                }
+
+                operation_->setParameters( table_.get(), nullptr );
             }
 
-            if ( context.shouldInitializeParameters() )
-            {
-                fill_uniform( *table_, -0.02f, 0.02f, this->getExecutionContext() );
-            }
-
-            operation_->setParameters( table_.get(), nullptr );
             operation_->build( context );
 
             batch_ = input_shape[ 0 ];
@@ -317,6 +437,9 @@ namespace Mila::Dnn
 
     private:
         using OpType = typename OperationTraits<OperationType::NgramEmbeddingOp, TDeviceType, TPrecision>::type;
+        using RowTensorType = Tensor<TensorDataType::UINT8, MR>;
+        using HostIndexTensorType = Tensor<TensorDataType::INT32, StagingMR>;
+        using HostRowTensorType = Tensor<TensorDataType::UINT8, StagingMR>;
 
         NgramEmbeddingConfig config_;
 
@@ -324,6 +447,16 @@ namespace Mila::Dnn
         std::shared_ptr<OpType> operation_{ nullptr };
 
         std::shared_ptr<TensorType> table_{ nullptr };
+
+        // The table in its file: the mapping, its FP8 bytes and the one scale.
+        std::unique_ptr<WeightsReader> table_file_{ nullptr };
+        std::span<const std::byte> table_bytes_{};
+        float table_scale_{ 0.0f };
+
+        // FP8 rows on the device, and their host staging: [entries * row_width] bytes, ids [entries].
+        std::shared_ptr<RowTensorType> rows_{ nullptr };
+        std::shared_ptr<HostIndexTensorType> host_ids_{ nullptr };
+        std::shared_ptr<HostRowTensorType> host_rows_{ nullptr };
 
         // The last ngram_size - 1 token ids, [B, ngram_size - 1]: the hash's whole memory.
         std::shared_ptr<IndexTensorType> history_{ nullptr };
@@ -337,7 +470,76 @@ namespace Mila::Dnn
         dim_t built_tokens_{ 0 };
         shape_t view_shape_{};
 
-        TensorType& run( const IndexTensorType& token_ids, bool use_state )
+        TensorType& run( const IndexTensorType& token_ids, bool use_state, bool read_rows )
+        {
+            requireReady( token_ids, use_state );
+            resizeViews( token_ids.shape() );
+
+            if constexpr ( kTableInFile )
+            {
+                // A prefill reads its rows here; a decode reads them in prepareDecode(), and hashes again only to
+                // advance the history, writing the same ids.
+                operation_->hash( token_ids, *history_, *ngram_ids_view_ );
+
+                if ( read_rows )
+                {
+                    readRowsFromFile( token_ids.shape() );
+                }
+
+                operation_->dequantizeRows( *rows_, table_scale_, *output_view_ );
+            }
+            else
+            {
+                operation_->hash( token_ids, *history_, *ngram_ids_view_ );
+                operation_->gather( *ngram_ids_view_, *output_view_ );
+            }
+
+            state_primed_ = true;
+
+            return *output_view_;
+        }
+
+        // The rows the last hash named, from the mapped file into the device's row buffer.
+        void readRowsFromFile( const shape_t& input_shape )
+        {
+            if ( !table_file_ )
+            {
+                throw std::logic_error( std::format( "NgramEmbedding '{}': no table file mapped -- call mapTable() first", this->getName() ) );
+            }
+
+            const dim_t entries = input_shape[ 0 ] * input_shape[ 1 ] * config_.getHeads();
+            const dim_t row_width = config_.getRowWidth();
+            const dim_t table_rows = config_.getTableRows();
+
+            auto host_ids = host_ids_->view( shape_t{ entries } );
+            auto device_ids = ngram_ids_view_->view( shape_t{ entries } );
+
+            copy( device_ids, host_ids, this->getExecutionContext() );
+            this->getExecutionContext()->synchronize();
+
+            const std::int32_t* ids = host_ids.data();
+            std::byte* staged = reinterpret_cast<std::byte*>( host_rows_->data() );
+
+            for ( dim_t entry = 0; entry < entries; ++entry )
+            {
+                const dim_t row = ids[ entry ];
+
+                if ( row < 0 || row >= table_rows )
+                {
+                    throw std::runtime_error( std::format(
+                        "NgramEmbedding '{}': the hash named row {} of a {}-row table", this->getName(), row, table_rows ) );
+                }
+
+                std::memcpy( staged + entry * row_width, table_bytes_.data() + row * row_width, static_cast<std::size_t>( row_width ) );
+            }
+
+            auto host_rows = host_rows_->view( shape_t{ entries * row_width } );
+            auto device_rows = rows_->view( shape_t{ entries * row_width } );
+
+            copy( host_rows, device_rows, this->getExecutionContext() );
+        }
+
+        void requireReady( const IndexTensorType& token_ids, bool use_state ) const
         {
             requireBuilt( "run" );
 
@@ -358,20 +560,16 @@ namespace Mila::Dnn
                     "NgramEmbedding '{}': continuation requested before any chunk was seen -- call prefill() at "
                     "position 0 first", this->getName() ) );
             }
+        }
 
+        void resizeViews( const shape_t& input_shape )
+        {
             if ( input_shape != view_shape_ )
             {
                 ngram_ids_view_.emplace( ngram_ids_->view( shape_t{ input_shape[ 0 ], input_shape[ 1 ], config_.getHeads() } ) );
                 output_view_.emplace( output_->view( shape_t{ input_shape[ 0 ], input_shape[ 1 ], config_.getEmbeddingDim() } ) );
                 view_shape_ = input_shape;
             }
-
-            operation_->hash( token_ids, *history_, *ngram_ids_view_ );
-            operation_->gather( *ngram_ids_view_, *output_view_ );
-
-            state_primed_ = true;
-
-            return *output_view_;
         }
 
         void requireBuilt( const char* caller ) const

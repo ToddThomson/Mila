@@ -252,6 +252,8 @@ PUBLIC
         "Src/Dnn/Components/Embeddings/TokenEmbedding.Config.ixx"
         "Src/Dnn/Components/Embeddings/NgramEmbedding.ixx"
         "Src/Dnn/Components/Embeddings/NgramEmbedding.Config.ixx"
+        "Src/Dnn/Components/Embeddings/PerLayerEmbedding.ixx"
+        "Src/Dnn/Components/Embeddings/PerLayerEmbedding.Config.ixx"
 
         # Components - Positional Encodings
         "Src/Dnn/Components/Encodings/Lpe/Lpe.ixx"
@@ -744,6 +746,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Operations/Residual/Kernels/Residual.Bf16.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Residual/Kernels/GatedResidual.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/Kernels/NgramEmbedding.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/Kernels/PerLayerEmbedding.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Convolutions/Kernels/CausalConv1d.Fp32.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Convolutions/Kernels/CausalConv1d.Bf16.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/DeltaNet/Kernels/GatedDeltaRule.cu"
@@ -816,6 +819,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Residual/Kernels/Residual.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Residual/Kernels/GatedResidual.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/Kernels/NgramEmbedding.cuh"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/Kernels/PerLayerEmbedding.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Convolutions/Kernels/CausalConv1d.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/DeltaNet/Kernels/GatedDeltaRule.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Routing/Kernels/Router.cuh"
@@ -902,6 +906,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Residual/CudaResidualOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Residual/CudaGatedResidualOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/CudaNgramEmbeddingOp.ixx"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/CudaPerLayerEmbeddingOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Convolutions/CudaCausalConv1dOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/DeltaNet/CudaGatedDeltaRuleOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Routing/CudaRouterOp.ixx"

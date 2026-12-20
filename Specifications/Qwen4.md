@@ -481,7 +481,18 @@ CPU operations were retired 2026-10-11.)
   the floor mod each fail. The last is caught only by the hand-built test: no product in the tiny reference
   reaches 2^63, so the capture never produces a negative mixed value (`Issues/Untriaged.md`).
 
-Open: `PerLayerEmbedding`, `QsaIndexer` and the sparse decode attention.
+**Progress (2026-12-19).** Component 3 is built with a CUDA operation, FP32 and BF16, and passes its gate
+(`Models/Qwen4-MoE.md` 8, phase B progress, for the numbers):
+
+- `PerLayerEmbedding` is a composite: component 2 as `.ngram`, the key and value projections, the key, query and
+  convolution norms (unit offset, grouped by H) and the dilated depthwise convolution, with the converter's names.
+  Its operation holds the two steps no existing operation does: the gate over each stream and the closing
+  `G + silu(conv)` added to the stream. Its output matches the capture at both prefill chunks and every decode step,
+  and its decode under replay equals a called decode.
+- Component 2 gains a third residency, its table read from an FP8 file (`Models/Qwen4-MoE.md` 5.1), and with it
+  `prepareDecode()`, the host work a replayed decode step needs done before it runs.
+
+Open: `QsaIndexer` and the sparse decode attention.
 
 ### Phase 3 -- Release day
 

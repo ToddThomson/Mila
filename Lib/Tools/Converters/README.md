@@ -333,6 +333,11 @@ python Qwen4/hf_qwen4_tiny_reference.py --variant a3b --output-dir <data-dir>/Mo
 # run the name map over those repositories' config and weight index (small downloads, no weights)
 python Qwen4/qwen4_phase0_gate.py --work-dir <data-dir>/Models/Qwen4/phase0_gate --flash-next --qwen4-moe-indexes
 
+# The tiny model with its n-gram table in an FP8 file; the table file beside the capture is what the file-table
+# tests of PerLayerEmbedding read
+python Qwen4/convert_weights.py --model <data-dir>/Models/Qwen4/qwen4_tiny_moe/hf_checkpoint --output <scratch-dir>/model_fp32.bin --dtype float32 --ngram-table-files
+copy <scratch-dir>/ngram_table.tf_layer_1.safetensors <data-dir>/Models/Qwen4/qwen4_tiny_moe/
+
 # The real model's reference, one decoder layer resident, from the BF16 or Qwen's FP8 files; prove it first
 python Qwen4/hf_qwen4_layer_stream.py --self-test --work-dir <scratch-dir>
 python Qwen4/hf_qwen4_layer_stream.py --model <snapshot> --prompt-ids <ids> --output <weights-dir>/qwen4/qwen4_35b_a3b_ref.bin
@@ -366,8 +371,13 @@ example `prefill1.layer1.ple.ngram_ids` or `decode3.layer3.indexer.selected`.
 4. **Qwen's FP8 checkpoint is expanded as it is read**: each routed expert's FP8 weight times its 128 x 128
    `weight_scale_inv` blocks, and the n-gram shards times the table's single `weight_scale`, as
    `transformers` computes them. An FP8 tensor with no scale refuses.
+5. **`--ngram-table-files` writes each n-gram table at FP8 to a file of its own**, beside the output:
+   `ngram_table.tf_layer_<i>.safetensors`, holding `weight` [rows, width] at FP8 E4M3 and `weight_scale`, one FP32
+   value, as `NgramEmbedding` reads a table from its file (`Qwen4-MoE.md` 5.1). It is written a shard at a time and
+   never held whole. Qwen's FP8 build already stores the table so, and its bytes and scale are copied unchanged; a
+   BF16 or FP32 table is quantized onto one scale, its absolute maximum over 448.
 
-The Mila tensor names it writes are proposals; no Mila component reads them until the chassis is built.
-At the 35B-A3B's size the n-gram table (20.5B values) is concatenated in memory, which does not fit a 32 GB
-machine; streaming it is `Qwen4-MoE.md` phase B's.
+The Mila tensor names it writes are proposals; no Mila component reads the whole file until the chassis is built.
+Without `--ngram-table-files` the n-gram table is concatenated in memory, which at the 35B-A3B's size (20.5B values)
+does not fit a 32 GB machine.
 

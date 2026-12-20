@@ -372,6 +372,38 @@ namespace Mila::Dnn::Serialization
         }
 
         /**
+         * @brief A tensor's bytes in place in the mapped file, for reading a few rows at a time.
+         *
+         * Valid while the reader lives. Reading a byte faults its page in from the file, and the operating system's
+         * page cache keeps the pages in use, so a tensor larger than host memory can be read by row (Qwen 4's n-gram
+         * table, Specifications/Models/Qwen4-MoE.md 5.1). On Linux and the Mac the range is advised as randomly
+         * accessed, which turns off read-ahead for it; Windows reads ahead only on sequential faults.
+         */
+        std::span<const std::byte> mappedTensorBytes( const std::string& name ) const
+        {
+            requireTensorBytes();
+
+            const auto& blob_meta = getTensorBlobMetadata( name );
+            const std::uint8_t* begin = map_base_ + blob_meta.offset;
+
+#ifndef _WIN32
+            const std::uintptr_t page = static_cast<std::uintptr_t>( ::sysconf( _SC_PAGESIZE ) );
+            const std::uintptr_t first = reinterpret_cast<std::uintptr_t>( begin ) & ~( page - 1 );
+            const std::uintptr_t end = reinterpret_cast<std::uintptr_t>( begin ) + static_cast<std::uintptr_t>( blob_meta.nbytes );
+
+            ::madvise( reinterpret_cast<void*>( first ), static_cast<std::size_t>( end - first ), MADV_RANDOM );
+#endif
+
+            return { reinterpret_cast<const std::byte*>( begin ), static_cast<std::size_t>( blob_meta.nbytes ) };
+        }
+
+        /// A tensor's shape, from the index; no I/O is performed.
+        const shape_t& getTensorShape( const std::string& name ) const
+        {
+            return getTensorBlobMetadata( name ).shape;
+        }
+
+        /**
          * @brief Stream every tensor blob to a consumer in file-offset order.
          *
          * Replaces the per-tensor seek+read loop. Because the whole file is mapped

@@ -39,10 +39,20 @@ namespace Mila::Dnn::Compute::Cuda::Embedding
      * The products wrap in uint64 and are reinterpreted as int64, and the modulus is a floor mod. One block per
      * batch row: the block reads the history before any thread writes it, so the update is in place.
      *
-     * @param token_ids [B, T]; @param history [B, history_length], read then overwritten; @param ngram_ids [B, T, heads].
+     * @param token_ids [B, T]; @param history [B, history_length], read, then overwritten when @p advance_history;
+     * @param ngram_ids [B, T, heads]. Without the advance the call can be repeated for the same chunk.
      */
     void cuda_ngram_hash( const std::int32_t* token_ids, std::int32_t* history, std::int32_t* ngram_ids,
-        int batch, int length, const NgramHashConstants& constants, cudaStream_t stream );
+        int batch, int length, const NgramHashConstants& constants, bool advance_history, cudaStream_t stream );
+
+    /**
+     * @brief out[ i ] = float( rows[ i ] as FP8 E4M3 ) * scale: rows the host gathered from a table stored at FP8
+     * with one scale.
+     *
+     * The scale is the table's, fixed for the model's life, so it travels by value and a recorded step replays it.
+     */
+    void cuda_ngram_dequantize_fp8( float* output, const std::uint8_t* rows, float scale, int count, cudaStream_t stream );
+    void cuda_ngram_dequantize_fp8( __nv_bfloat16* output, const std::uint8_t* rows, float scale, int count, cudaStream_t stream );
 
     /**
      * @brief out[ i, c ] = table[ ngram_ids[ i ], c ], copied without conversion.

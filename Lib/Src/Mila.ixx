@@ -219,6 +219,7 @@ export import Dnn.Components.RmsNorm;
 export import Dnn.Components.EmbeddingTableResidency;
 export import Dnn.Components.TokenEmbedding;
 export import Dnn.Components.NgramEmbedding;
+export import Dnn.Components.PerLayerEmbedding;
 
 // Compute.OperationTraits is PUBLIC: component templates name it at instantiation (see the
 // Compute - Base note) -- consumers instantiating any component need it visible.

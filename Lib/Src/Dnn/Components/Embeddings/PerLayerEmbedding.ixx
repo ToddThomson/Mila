@@ -1,0 +1,426 @@
+/**
+ * @file PerLayerEmbedding.ixx
+ * @brief Qwen 4's per-layer embedding: hashed n-gram features gated into every residual stream before one layer.
+ *
+ * See Specifications/Qwen4.md section 3.4. It reads the stream state S [B, T, n * H] and the chunk's token ids, and
+ * returns S with the embedding added.
+ */
+
+export module Dnn.Components.PerLayerEmbedding;
+
+import std;
+export import Dnn.Components.PerLayerEmbeddingConfig;
+export import Dnn.Components.EmbeddingTableResidency;
+
+import Dnn.Component;
+import Dnn.ComponentType;
+import Dnn.CompositeComponent;
+import Dnn.Tensor;
+import Dnn.ITensor;
+import Dnn.TensorTypes;
+import Dnn.TensorDataType;
+import Dnn.TensorDataTypeTraits;
+import Dnn.TensorOps;
+import Dnn.Components.NgramEmbedding;
+import Dnn.Components.RmsNorm;
+import Dnn.Components.Linear;
+import Dnn.Components.CausalConv1d;
+import Compute.DeviceAllocation;
+import Compute.DeviceId;
+import Compute.DeviceType;
+import Compute.DeviceTypeTraits;
+import Compute.IExecutionContext;
+import Compute.ExecutionContext;
+import Compute.ExecutionContextFactory;
+import Compute.OperationTraits;
+import Compute.Observation;
+
+namespace Mila::Dnn
+{
+    using namespace Mila::Dnn::Compute;
+
+    /**
+     * @brief Adds hashed n-gram features to every residual stream, gated by the stream itself.
+     *
+     *   E  = NgramEmbedding( ids )                                   [.., D]
+     *   K  = GroupedRmsNorm( key_proj( E ) )                         [.., n * H]
+     *   V  = value_proj( E )                                         [.., H]
+     *   Q  = GroupedRmsNorm( S )                                     [.., n * H]
+     *   G  = sigmoid( signed_sqrt( < K_i, Q_i > / sqrt(H) ) ) * V    [.., n * H], one gate per stream
+     *   S' = S + ( G + silu( CausalConv1d_dilated( GroupedRmsNorm( G ) ) ) )
+     *
+     * Two pieces of state carry across chunks and decode steps: the n-gram id history and the convolution's
+     * (kernel - 1) * dilation retained rows. With the n-gram table in a file (TTableResidency =
+     * EmbeddingTableResidency::File), each decode() is preceded by prepareDecode() of the same token, outside a
+     * recorded step (NgramEmbedding).
+     *
+     * Children, by name: `.ngram`, `.fc_key_proj`, `.fc_value_proj`, `.norm_key`, `.norm_query`, `.norm_conv`,
+     * `.conv` -- the converter's names. Inference-only.
+     */
+    export template<DeviceType TDeviceType, TensorDataType TPrecision,
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device>
+        requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
+    class PerLayerEmbedding : public CompositeComponent<TDeviceType, TPrecision>
+    {
+    public:
+        using MR = typename DeviceTypeTraits<TDeviceType>::memory_resource;
+        using CompositeComponentBase = CompositeComponent<TDeviceType, TPrecision>;
+        using TensorType = Tensor<TPrecision, MR>;
+        using IndexTensorType = Tensor<TensorDataType::INT32, MR>;
+        using NgramEmbeddingType = NgramEmbedding<TDeviceType, TPrecision, TTableResidency>;
+        using RmsNormType = RmsNorm<TDeviceType, TPrecision>;
+        using LinearType = Linear<TDeviceType, TPrecision>;
+        using CausalConv1dType = CausalConv1d<TDeviceType, TPrecision>;
+
+        static constexpr bool kTableInFile = ( TTableResidency == EmbeddingTableResidency::File );
+
+        explicit PerLayerEmbedding( const std::string& name, const PerLayerEmbeddingConfig& config,
+            std::optional<DeviceId> device_id = std::nullopt )
+            : CompositeComponentBase( name ), config_( config )
+        {
+            config_.validate();
+
+            createGraph();
+
+            if ( device_id.has_value() )
+            {
+                if ( device_id->type != TDeviceType )
+                {
+                    throw std::invalid_argument( "PerLayerEmbedding: device type mismatch" );
+                }
+
+                owned_exec_context_ = createExecutionContext( device_id.value() );
+                this->setExecutionContext( owned_exec_context_.get() );
+            }
+        }
+
+        ~PerLayerEmbedding() override = default;
+
+        /// Map the n-gram table's file (NgramEmbedding::mapTable). Before the first prefill.
+        void mapTable( const std::filesystem::path& file ) requires kTableInFile
+        {
+            ngram().mapTable( file );
+        }
+
+        /**
+         * @brief The stream after the embedding, for a chunk starting at @p position_offset.
+         *
+         * @param stream    [B, T, n * H], the residual state.
+         * @param token_ids [B, T], the chunk's tokens.
+         * @param position_offset The chunk's first position; at 0 the n-gram history and the convolution's rows
+         *        start empty.
+         * @return [B, T, n * H], valid until the next call.
+         */
+        TensorType& prefill( const TensorType& stream, const IndexTensorType& token_ids, dim_t position_offset )
+        {
+            requireBuilt( "prefill" );
+            requireMatchingShapes( stream, token_ids );
+
+            // At offset 0 both children start a fresh sequence: the history all eos, the convolution's left context zero.
+            auto& embeddings = ngram_->prefill( token_ids, position_offset );
+            auto& normed_gated = gateAndNormalize( stream, embeddings );
+            auto& conv = conv_->prefill( normed_gated, position_offset );
+
+            operation_->combine( stream, *gated_view_, conv, *output_view_ );
+
+            this->publish( ComputePass::Prefill, "output", *output_view_ );
+
+            return *output_view_;
+        }
+
+        /// Host work for the next decode() (NgramEmbedding::prepareDecode); nothing with the table on the device.
+        void prepareDecode( const IndexTensorType& token_ids )
+        {
+            requireBuilt( "prepareDecode" );
+
+            ngram_->prepareDecode( token_ids );
+        }
+
+        /// One token: @p stream [B, 1, n * H], @p token_ids [B, 1].
+        TensorType& decode( const TensorType& stream, const IndexTensorType& token_ids, dim_t position )
+        {
+            requireBuilt( "decode" );
+            requireMatchingShapes( stream, token_ids );
+
+            auto& embeddings = ngram_->decode( token_ids, position );
+            auto& normed_gated = gateAndNormalize( stream, embeddings );
+            auto& conv = conv_->decode( normed_gated, position );
+
+            operation_->combine( stream, *gated_view_, conv, *output_view_ );
+
+            this->publish( ComputePass::Decode, "output", *output_view_ );
+
+            return *output_view_;
+        }
+
+        /// The next prefill starts a fresh sequence: the id history to eos, the convolution's rows to zero.
+        void resetState()
+        {
+            requireBuilt( "resetState" );
+
+            ngram_->resetState();
+            conv_->resetState();
+        }
+
+        NgramEmbeddingType& ngram() const
+        {
+            return *this->template getComponentAs<NgramEmbeddingType>( this->getName() + ".ngram" );
+        }
+
+        const ComponentType getType() const override
+        {
+            return ComponentType::PerLayerEmbedding;
+        }
+
+        std::vector<ObservableStage> getObservableStages() const override
+        {
+            return { { "output", ComputePassMask{ ComputePass::Prefill, ComputePass::Decode } } };
+        }
+
+        MemoryStats getMemoryStats() const override
+        {
+            MemoryStats stats;
+
+            for ( const auto& child : this->getComponents() )
+            {
+                stats += child->getMemoryStats();
+            }
+
+            for ( const ITensor* tensor : { static_cast<const ITensor*>( gated_.get() ), static_cast<const ITensor*>( output_.get() ) } )
+            {
+                if ( tensor )
+                {
+                    stats.device_state_bytes += occupiedTensorBytes( *tensor );
+                }
+            }
+
+            return stats;
+        }
+
+        /// What onBuilding() would allocate for this context, without allocating: the children and two owned buffers.
+        MemoryStats getRequiredMemory( const BuildContext& context ) const override
+        {
+            const auto& stream_shape = context.inputShape();
+
+            validateStreamShape( stream_shape );
+
+            const std::string n = this->getName();
+
+            MemoryStats stats;
+
+            stats += this->template getComponentAs<NgramEmbeddingType>( n + ".ngram" )->getRequiredMemory(
+                context.withShape( tokenShape( stream_shape ) ) );
+            stats += this->template getComponentAs<LinearType>( n + ".fc_key_proj" )->getRequiredMemory(
+                context.withShape( widthShape( stream_shape, config_.getEmbeddingDim() ) ) );
+            stats += this->template getComponentAs<LinearType>( n + ".fc_value_proj" )->getRequiredMemory(
+                context.withShape( widthShape( stream_shape, config_.getEmbeddingDim() ) ) );
+
+            for ( const char* norm : { ".norm_key", ".norm_query", ".norm_conv" } )
+            {
+                stats += this->template getComponentAs<RmsNormType>( n + norm )->getRequiredMemory( context );
+            }
+
+            stats += this->template getComponentAs<CausalConv1dType>( n + ".conv" )->getRequiredMemory( context );
+
+            const std::size_t granularity = context.getAllocationGranularity();
+
+            stats.device_state_bytes += 2 * occupiedDeviceBytes( storageBytes<TPrecision>( elementCount( stream_shape ) ), granularity );
+
+            return stats;
+        }
+
+        std::string toString() const override
+        {
+            std::ostringstream oss;
+            oss << "PerLayerEmbedding: " << this->getName() << std::endl;
+            oss << "Streams: " << config_.getStreams() << " x " << config_.getModelDim() << ", features "
+                << config_.getEmbeddingDim() << ", conv " << config_.getConvKernelWidth() << " at dilation "
+                << config_.getConvDilation() << std::endl;
+
+            return oss.str();
+        }
+
+    protected:
+
+        void onExecutionContextSet() override
+        {
+            CompositeComponentBase::onExecutionContextSet();
+
+            operation_ = std::make_shared<OpType>( this->getExecutionContext(), config_ );
+        }
+
+        void onBuilding( const BuildContext& context ) override
+        {
+            const auto& stream_shape = context.inputShape();
+
+            validateStreamShape( stream_shape );
+
+            const std::string n = this->getName();
+            auto device = this->getExecutionContext()->getDeviceId();
+
+            ngram_ = this->template getComponentAs<NgramEmbeddingType>( n + ".ngram" );
+            ngram_->build( context.withShape( tokenShape( stream_shape ) ) );
+
+            key_proj_ = this->template getComponentAs<LinearType>( n + ".fc_key_proj" );
+            key_proj_->build( context.withShape( widthShape( stream_shape, config_.getEmbeddingDim() ) ) );
+
+            value_proj_ = this->template getComponentAs<LinearType>( n + ".fc_value_proj" );
+            value_proj_->build( context.withShape( widthShape( stream_shape, config_.getEmbeddingDim() ) ) );
+
+            norm_key_ = this->template getComponentAs<RmsNormType>( n + ".norm_key" );
+            norm_key_->build( context );
+
+            norm_query_ = this->template getComponentAs<RmsNormType>( n + ".norm_query" );
+            norm_query_->build( context );
+
+            norm_conv_ = this->template getComponentAs<RmsNormType>( n + ".norm_conv" );
+            norm_conv_->build( context );
+
+            conv_ = this->template getComponentAs<CausalConv1dType>( n + ".conv" );
+            conv_->build( context );
+
+            operation_->build( context );
+
+            gated_ = std::make_shared<TensorType>( device, stream_shape, n + ".gated" );
+            output_ = std::make_shared<TensorType>( device, stream_shape, n + ".output" );
+
+            built_stream_shape_ = stream_shape;
+            view_shape_ = shape_t{};
+        }
+
+        void onTrainingModeChanging( TrainingMode training_mode ) override
+        {
+            for ( const auto& child : this->getComponents() )
+            {
+                child->setTrainingMode( training_mode );
+            }
+        }
+
+    private:
+        using OpType = typename OperationTraits<OperationType::PerLayerEmbeddingOp, TDeviceType, TPrecision>::type;
+
+        PerLayerEmbeddingConfig config_;
+
+        std::unique_ptr<IExecutionContext> owned_exec_context_{ nullptr };
+        std::shared_ptr<OpType> operation_{ nullptr };
+
+        std::shared_ptr<NgramEmbeddingType> ngram_{ nullptr };
+        std::shared_ptr<LinearType> key_proj_{ nullptr };
+        std::shared_ptr<LinearType> value_proj_{ nullptr };
+        std::shared_ptr<RmsNormType> norm_key_{ nullptr };
+        std::shared_ptr<RmsNormType> norm_query_{ nullptr };
+        std::shared_ptr<RmsNormType> norm_conv_{ nullptr };
+        std::shared_ptr<CausalConv1dType> conv_{ nullptr };
+
+        std::shared_ptr<TensorType> gated_{ nullptr };
+        std::shared_ptr<TensorType> output_{ nullptr };
+        std::optional<TensorType> gated_view_;
+        std::optional<TensorType> output_view_;
+
+        shape_t built_stream_shape_{};
+        shape_t view_shape_{};
+
+        void createGraph()
+        {
+            const std::string n = this->getName();
+            const dim_t stream_width = config_.getStreamWidth();
+
+            this->addComponent( std::make_shared<NgramEmbeddingType>( n + ".ngram", config_.getNgramConfig() ) );
+
+            this->addComponent( std::make_shared<LinearType>( n + ".fc_key_proj",
+                LinearConfig( config_.getEmbeddingDim(), stream_width ).withBias( false ) ) );
+
+            this->addComponent( std::make_shared<LinearType>( n + ".fc_value_proj",
+                LinearConfig( config_.getEmbeddingDim(), config_.getModelDim() ).withBias( false ) ) );
+
+            for ( const char* norm : { ".norm_key", ".norm_query", ".norm_conv" } )
+            {
+                this->addComponent( std::make_shared<RmsNormType>( n + norm,
+                    RmsNormConfig( shape_t{ stream_width } )
+                        .withEpsilon( config_.getEpsilon() )
+                        .withBias( false )
+                        .withUnitOffset( 1.0f )
+                        .withGroupSize( config_.getModelDim() ) ) );
+            }
+
+            this->addComponent( std::make_shared<CausalConv1dType>( n + ".conv",
+                CausalConv1dConfig( stream_width, config_.getConvKernelWidth() )
+                    .withBias( false )
+                    .withDilation( config_.getConvDilation() ) ) );
+        }
+
+        // G into gated_view_, and GroupedRmsNorm( G ), the convolution's input.
+        TensorType& gateAndNormalize( const TensorType& stream, const TensorType& embeddings )
+        {
+            resizeViews( stream.shape() );
+
+            auto& key = norm_key_->forward( key_proj_->forward( embeddings ) );
+            auto& value = value_proj_->forward( embeddings );
+            auto& query = norm_query_->forward( stream );
+
+            operation_->gate( key, query, value, *gated_view_ );
+
+            return norm_conv_->forward( *gated_view_ );
+        }
+
+        static shape_t widthShape( const shape_t& stream_shape, dim_t width )
+        {
+            shape_t shape = stream_shape;
+            shape.back() = width;
+
+            return shape;
+        }
+
+        static shape_t tokenShape( const shape_t& stream_shape )
+        {
+            return shape_t{ stream_shape[ 0 ], stream_shape[ 1 ] };
+        }
+
+        void resizeViews( const shape_t& stream_shape )
+        {
+            if ( stream_shape == view_shape_ )
+            {
+                return;
+            }
+
+            if ( elementCount( stream_shape ) > elementCount( built_stream_shape_ ) )
+            {
+                throw std::invalid_argument( std::format(
+                    "PerLayerEmbedding '{}': stream is larger than the built shape", this->getName() ) );
+            }
+
+            gated_view_.emplace( gated_->view( stream_shape ) );
+            output_view_.emplace( output_->view( stream_shape ) );
+
+            view_shape_ = stream_shape;
+        }
+
+        void requireBuilt( const char* caller ) const
+        {
+            if ( !this->isBuilt() )
+            {
+                throw std::runtime_error( std::format( "PerLayerEmbedding '{}': {} before build", this->getName(), caller ) );
+            }
+        }
+
+        void requireMatchingShapes( const TensorType& stream, const IndexTensorType& token_ids ) const
+        {
+            validateStreamShape( stream.shape() );
+
+            if ( token_ids.shape() != tokenShape( stream.shape() ) )
+            {
+                throw std::invalid_argument( std::format(
+                    "PerLayerEmbedding '{}': token ids must be [B, T] of the stream's [B, T, n * H]", this->getName() ) );
+            }
+        }
+
+        void validateStreamShape( const shape_t& stream_shape ) const
+        {
+            if ( stream_shape.size() != 3 || stream_shape.back() != config_.getStreamWidth() )
+            {
+                throw std::invalid_argument( std::format(
+                    "PerLayerEmbedding '{}': stream must be [B, T, {}]", this->getName(), config_.getStreamWidth() ) );
+            }
+        }
+    };
+}

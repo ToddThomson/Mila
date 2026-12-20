@@ -119,13 +119,20 @@ quality holds."
   it "lazy ... from disk"; `mlx-community`'s oQ4e build stores it at affine 4-bit (12.8 GB) with an SSD option that
   "reads only the rows each token needs"; RadixArk's NVFP4 build stores it at FP8-E4M3; vLLM's recipe holds it in host
   memory by default (20.5 GB FP8); SGLang offers a file backend.
-- **Proposed: a memory-mapped file, read by row.** A token reads 16 rows, so the read is small; a prefill chunk of
-  2,048 tokens reads ~32,768 rows, each pulling a 4 KiB page unless rows cluster (4). The gather runs on the host into
-  a pinned staging buffer that the device reads, so `NgramEmbedding`'s hash and gather keep their split
-  (`../Qwen4.md` 9, phase 2 progress): the hash stays on the device; the gather becomes a host read. *Open:* whether
-  the host gather sits inside a replayed decode step (it cannot: a decode step is a pure function of device memory,
-  CLAUDE.md), so the n-gram ids for step t+1 are known only after step t's token. Decode therefore runs the gather
-  between replayed steps, as the sampled token already crosses to the host. To be confirmed in phase C.
+- **A memory-mapped file, read by row** (built in phase B). A token reads 16 rows, so the read is small; a prefill
+  chunk of 2,048 tokens reads ~32,768 rows, each pulling a 4 KiB page unless rows cluster (4). The hash stays on the
+  device; its ids come back to the host, which copies the rows they name from the mapping into a pinned staging
+  buffer; the device copies them in and dequantizes them. The file holds `weight` [rows, 128] at FP8 E4M3 and
+  `weight_scale`, one FP32 value: Qwen's own layout, so the converter copies Qwen's bytes unchanged
+  (`EmbeddingTableResidency::File`, which only `NgramEmbedding` offers).
+- **Decode reads its rows between replayed steps.** The host read cannot sit inside a replayed decode step (a decode
+  step is a pure function of device memory, CLAUDE.md), and the ids for step t+1 are known only after step t's token.
+  So decode is split: `prepareDecode()` runs outside the recording, hashing without advancing the history and copying
+  the rows in; the recorded step hashes again, advancing the history and writing the same ids, and dequantizes. The
+  preparation is idempotent, which the replay self-check needs, since it runs the pass twice. Phase C passes it to the
+  network's `prepare` hook, which runs before every run of a replayed pass.
+- **The host read is serial for now.** A prefill chunk's 32,768 row copies run on one thread; whether that bounds a
+  2,048-token chunk is measured in phase C.
 - **The page cache does the caching.** The OS keeps hot pages; Mila does not build a cache over the table until a
   measurement shows the page cache falls short.
 - **On the Mac and Linux** the same file is memory-mapped the same way (`mmap`); on Windows, a file mapping. On the Mac
@@ -243,14 +250,43 @@ listed; the phase 0 and 2 gates re-run against the new reference.
   weights-only reference. Its self-test, on an eight-layer `qwen4_moe` model read from checkpoint files, is bitwise
   against the whole model from both layouts, and dropping sparse selection or the PLE diverges. The stacked
   BF16 expert layout passes straight to the module's parameters and is not in the self-test.
-- **Open.** The converter concatenates the n-gram table in memory, 20.5B values, which no 32 GB machine holds;
-  it must stream the table, and phase B decides whether Mila stores it at FP8 as Qwen does. The FP8 weights
-  (60.2 GB) do not fit the 45 GB free on D: of DEV-BUILDER. The layer stream has not run on the real weights.
+- **The layer stream on the real weights** (2026-12-19, Qwen's FP8 build, BF16 compute on the 5060 Ti): all 40
+  layers of a 41-token prompt in 121 s, one layer resident. The prompt is one user turn through the model's own
+  template, which adds the system line "Reasoning effort is set to high" and opens a think block; the reference's
+  first token is "The" at logit 29.0, the next 18.1. The reference is kept at
+  `D:\Claude\qwen4moe\qwen4_35b_a3b_fp8_ref.bin` for phase C's per-layer check.
+- **The tokenizer is not at the top of the FP8 build.** Its `tokenizer.json`, vocabulary, merges and chat template
+  are in a `tokenizer-compat/` folder; the top level has a `tokenizer_config.json` and processor configs only. Phase G's
+  packaging reads it from there.
 
 **Phase B -- the components dense attention needs.** `PerLayerEmbedding` (`../Qwen4.md` 9, phase 2.3), with the
 n-gram gather from a memory-mapped file (5.1). The indexer and sparse attention wait: below 2,051 tokens dense
 attention equals sparse attention exactly (`../Qwen4.md` 9, phase 4).
 *Gate:* `../Qwen4.md`'s phase 2 gate for `PerLayerEmbedding`, with the table read from a file.
+
+**Progress (2026-12-19).** `PerLayerEmbedding` is built with its CUDA operation at FP32 and BF16, and `NgramEmbedding`
+reads its table from an FP8 file (5.1):
+
+- **`PerLayerEmbedding`** composes the n-gram embedding, the key and value projections, the three grouped
+  unit-offset norms and the dilated depthwise convolution; its own operation is the gate (the per-stream score, its
+  signed square root and sigmoid) and the closing `G + silu(conv)` added to the stream. Against the tiny reference at
+  both prefill chunks and every decode step its worst error is 0.077 of the FP32 tolerance (1e-5 absolute plus 1e-5
+  relative) and 0.32 of BF16's (3e-2 plus 3e-2). Its decode under replay equals a called decode at every later token.
+- **The table from its file** gives bit for bit what the same dequantized values give on the device, at every prefill
+  and decode step, for the n-gram embedding alone and inside `PerLayerEmbedding`, and under replay with
+  `prepareDecode()` between replays. Preparing twice changes nothing. A table not at FP8, without its scale, or of
+  another shape is refused.
+- **The converter** writes each table at FP8 to `ngram_table.tf_layer_<i>.safetensors` with `--ngram-table-files`,
+  a shard at a time in numeric order and padded, never held whole; Qwen's FP8 bytes and scale are copied, a BF16
+  table is quantized onto one scale (absolute maximum over 448). On the tiny checkpoint it decodes to within E4M3's
+  rounding of the reference table. On the 35B-A3B's FP8 build it writes the table, 160,003,584 rows by 128 (19.07
+  GiB, no padding needed), in 28 s; 640 rows sampled across the 128 shards equal Qwen's bytes and the scale is Qwen's.
+- **Mutation-checked:** the gate without its signed square root fails both precisions' gate; a dequantize that
+  drops the scale fails every file-table equality test.
+- **Platforms.** Built and tested on Windows on both cards, and on Linux in WSL on the 5060 Ti with the same errors
+  (the WSL build is sm_120 alone, so it does not run on the 4070). The Metal
+  operations for `GatedResidual`, `NgramEmbedding` and `PerLayerEmbedding` do not exist yet, so none of Qwen 4 runs on
+  the Mac; they are phase C's on the Mac, and the 16 GB test Mac cannot hold the model (5.2).
 
 **Phase C -- the chassis, correct, with no cache.** `Qwen4Config`, the blocks over the four-stream state, the
 transformer and `Qwen4Model` with `planDeployment` and `load`; the MoE feed-forward through `Router` and the bank, with
@@ -288,7 +324,7 @@ read from, not what is computed); decode replays. Then time per task on supervis
    (*published*, model cards, 2026-12-19).
 2. **What is held at higher precision.** Every card read keeps the router and the gated residual high, most keep the
    indexer, the shared expert and attention at 8 bits or more. Mila's roles are `../Qwen4.md` 10's question 6.
-3. **The n-gram gather and replay** (5.1): between replayed steps, as proposed, or another way.
+3. **The n-gram gather and replay** (5.1): built between replayed steps in phase B; the network's wiring is phase C's.
 4. **The resident set**: fixed from traces, or promoted between tasks (6).
 5. **An SSD tier for experts** (5.2), after phase E.
 6. **The reference on a 32 GB machine**: layer by layer (phase A progress); open is only whether the FP8 build

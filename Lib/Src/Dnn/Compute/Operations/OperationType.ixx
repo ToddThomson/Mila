@@ -45,6 +45,7 @@ namespace Mila::Dnn::Compute
 		ResidualOp,					///< Residual connection operation
 		GatedResidualOp,			///< Hyper-connection residual: n streams read through a learned mix, written back gated
 		NgramEmbeddingOp,			///< Hashed n-gram embedding: token n-grams hashed to table rows, then gathered
+		PerLayerEmbeddingOp,		///< Per-layer embedding: n-gram features gated into every residual stream
 		SoftmaxOp,					///< Softmax activation function
 		DropoutOp,					///< Dropout regularization operation
 		SamplingOp,					///< Device-side token sampling from logits
@@ -77,6 +78,7 @@ namespace Mila::Dnn::Compute
 		constexpr std::string_view Residual             = "ResidualOp";
 		constexpr std::string_view GatedResidual        = "GatedResidualOp";
 		constexpr std::string_view NgramEmbedding       = "NgramEmbeddingOp";
+		constexpr std::string_view PerLayerEmbedding    = "PerLayerEmbeddingOp";
 		constexpr std::string_view Softmax              = "SoftmaxOp";
 		constexpr std::string_view Dropout              = "DropoutOp";
 		constexpr std::string_view Sampling             = "SamplingOp";
@@ -110,6 +112,7 @@ namespace Mila::Dnn::Compute
 			case OperationType::ResidualOp:              return OperationNames::Residual;
 			case OperationType::GatedResidualOp:         return OperationNames::GatedResidual;
 			case OperationType::NgramEmbeddingOp:        return OperationNames::NgramEmbedding;
+			case OperationType::PerLayerEmbeddingOp:     return OperationNames::PerLayerEmbedding;
 			case OperationType::SoftmaxOp:               return OperationNames::Softmax;
 			case OperationType::DropoutOp:               return OperationNames::Dropout;
 			case OperationType::SamplingOp:              return OperationNames::Sampling;

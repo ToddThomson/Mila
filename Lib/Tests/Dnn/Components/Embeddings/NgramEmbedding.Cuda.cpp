@@ -9,10 +9,13 @@
 
 #include <gtest/gtest.h>
 #include <cuda_runtime.h>
+#include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <map>
 #include <memory>
@@ -98,6 +101,121 @@ namespace Mila::Tests::Dnn::Components::Embeddings
             return NgramEmbeddingConfig( 3, 2, 8, 0 )
                 .withHashConstants( { 3, 5, 7 }, { 7, 11, 13, 17 }, { 0, 7, 18, 31 }, 48 );
         }
+
+        constexpr dim_t kSmallTableRows = 48;
+        constexpr dim_t kSmallRowWidth = 2;
+        constexpr float kSmallTableScale = 0.37f;
+
+        /// Every byte of the small table, an FP8 E4M3 pattern that is never NaN.
+        std::vector<uint8_t> smallTableBytes()
+        {
+            std::vector<uint8_t> bytes( static_cast<size_t>( kSmallTableRows * kSmallRowWidth ) );
+
+            for ( size_t i = 0; i < bytes.size(); ++i )
+            {
+                uint8_t byte = static_cast<uint8_t>( ( i * 37 + 11 ) & 0xFF );
+
+                if ( ( byte & 0x7F ) == 0x7F )
+                {
+                    byte ^= 1;
+                }
+
+                bytes[ i ] = byte;
+            }
+
+            return bytes;
+        }
+
+        /// FP8 E4M3 (the fn variant: no infinities, one NaN pattern) to float, exactly.
+        float decodeE4M3( uint8_t byte )
+        {
+            const int exponent = ( byte >> 3 ) & 0xF;
+            const int mantissa = byte & 0x7;
+
+            const float magnitude = exponent == 0
+                ? std::ldexp( static_cast<float>( mantissa ) / 8.0f, -6 )
+                : std::ldexp( 1.0f + static_cast<float>( mantissa ) / 8.0f, exponent - 7 );
+
+            return ( byte >> 7 ) ? -magnitude : magnitude;
+        }
+
+        /// A safetensors file of the given entries: name, dtype, shape and bytes, in order.
+        struct FileEntry
+        {
+            std::string name;
+            std::string dtype;
+            std::vector<int64_t> shape;
+            std::vector<uint8_t> bytes;
+        };
+
+        void writeSafeTensors( const fs::path& path, const std::vector<FileEntry>& entries )
+        {
+            std::string header = "{";
+            size_t offset = 0;
+
+            for ( size_t i = 0; i < entries.size(); ++i )
+            {
+                std::string shape;
+
+                for ( size_t d = 0; d < entries[ i ].shape.size(); ++d )
+                {
+                    shape += ( d ? "," : "" ) + std::to_string( entries[ i ].shape[ d ] );
+                }
+
+                header += std::format( "{}\"{}\":{{\"dtype\":\"{}\",\"shape\":[{}],\"data_offsets\":[{},{}]}}",
+                    i ? "," : "", entries[ i ].name, entries[ i ].dtype, shape, offset, offset + entries[ i ].bytes.size() );
+                offset += entries[ i ].bytes.size();
+            }
+
+            header += "}";
+
+            while ( header.size() % 8 != 0 )
+            {
+                header += ' ';
+            }
+
+            std::ofstream file( path, std::ios::binary );
+            const uint64_t length = header.size();
+            file.write( reinterpret_cast<const char*>( &length ), sizeof( length ) );
+            file.write( header.data(), static_cast<std::streamsize>( header.size() ) );
+
+            for ( const auto& entry : entries )
+            {
+                file.write( reinterpret_cast<const char*>( entry.bytes.data() ), static_cast<std::streamsize>( entry.bytes.size() ) );
+            }
+        }
+
+        std::vector<uint8_t> scaleBytes( float scale )
+        {
+            std::vector<uint8_t> bytes( sizeof( float ) );
+            std::memcpy( bytes.data(), &scale, sizeof( float ) );
+
+            return bytes;
+        }
+
+        /// A directory of its own under the system's temporary directory, removed with the object.
+        class ScratchDirectory
+        {
+        public:
+            ScratchDirectory()
+            {
+                static int counter = 0;
+
+                path_ = fs::temp_directory_path() / std::format( "MilaNgramTable-{}-{}", std::chrono::steady_clock::now().time_since_epoch().count(), counter++ );
+                fs::create_directories( path_ );
+            }
+
+            ~ScratchDirectory()
+            {
+                std::error_code ignored;
+                fs::remove_all( path_, ignored );
+            }
+
+            const fs::path& path() const { return path_; }
+
+        private:
+            fs::path path_;
+        };
     }
 
     template<typename TPrecisionTag>
@@ -107,6 +225,7 @@ namespace Mila::Tests::Dnn::Components::Embeddings
         static constexpr TensorDataType P = TPrecisionTag::value;
 
         using EmbeddingType = Mila::Dnn::NgramEmbedding<DeviceType::Cuda, P>;
+        using FileEmbeddingType = Mila::Dnn::NgramEmbedding<DeviceType::Cuda, P, EmbeddingTableResidency::File>;
         using DeviceTensor = Tensor<P, CudaDeviceMemoryResource>;
 
         void SetUp() override
@@ -143,7 +262,45 @@ namespace Mila::Tests::Dnn::Components::Embeddings
             return device;
         }
 
-        std::vector<int32_t> idsOnHost( EmbeddingType& embedding )
+        /// The small table, its bytes written to a file under @p directory and mapped.
+        std::unique_ptr<FileEmbeddingType> builtFromFile( const fs::path& directory, dim_t length )
+        {
+            const fs::path path = directory / "ngram_table.safetensors";
+
+            writeSafeTensors( path, {
+                { "weight", "F8_E4M3", { kSmallTableRows, kSmallRowWidth }, smallTableBytes() },
+                { "weight_scale", "F32", { 1 }, scaleBytes( kSmallTableScale ) } } );
+
+            auto embedding = std::make_unique<FileEmbeddingType>( "ngram", smallConfig(), Device::Cuda( 0 ) );
+            embedding->build( BuildContext( shape_t{ 1, length }, RuntimeMode::Inference, false ) );
+            embedding->mapTable( path );
+
+            return embedding;
+        }
+
+        /// The small table's file values held on the device: each byte dequantized on the host.
+        std::unique_ptr<EmbeddingType> builtWithDequantizedTable( dim_t length )
+        {
+            auto embedding = built( smallConfig(), length );
+            const auto bytes = smallTableBytes();
+
+            HostFp32 table( Device::Cpu(), shape_t{ kSmallTableRows, kSmallRowWidth } );
+
+            for ( size_t i = 0; i < bytes.size(); ++i )
+            {
+                table.data()[ i ] = decodeE4M3( bytes[ i ] ) * kSmallTableScale;
+            }
+
+            // On the embedding's own stream: build() filled the table there, and a copy on another stream could
+            // land before that fill does.
+            copy( table, *static_cast<DeviceTensor*>( embedding->getParameters()[ 0 ] ), embedding->getExecutionContext() );
+            embedding->getExecutionContext()->synchronize();
+
+            return embedding;
+        }
+
+        template<typename TEmbedding>
+        std::vector<int32_t> idsOnHost( TEmbedding& embedding )
         {
             embedding.synchronize();
 
@@ -434,5 +591,178 @@ namespace Mila::Tests::Dnn::Components::Embeddings
 
         EXPECT_EQ( id_mismatches, 0 );
         EXPECT_EQ( embedding_mismatches, 0 ) << "rows that are not the table row their id names";
+    }
+
+    // ====================================================================
+    // D. The table in an FP8 file (Specifications/Models/Qwen4-MoE.md 5.1)
+    // ====================================================================
+
+    // Rows read from the file and dequantized equal the same values held on the device as a table, at every prefill
+    // and decode step, ids and embeddings alike, bit for bit.
+    TYPED_TEST( NgramEmbeddingCudaTests, FileTable_EqualsTheSameValuesOnTheDevice )
+    {
+        ScratchDirectory directory;
+        const std::vector<int32_t> tokens{ 2, 3, 4, 0, 6, 2, 9, 4, 4, 0, 1, 3 };
+        constexpr int kPrompt = 4;
+
+        auto on_device = this->builtWithDequantizedTable( kPrompt );
+        auto from_file = this->builtFromFile( directory.path(), kPrompt );
+
+        const std::vector<int32_t> prompt( tokens.begin(), tokens.begin() + kPrompt );
+        const auto expected_prompt = this->toFloat( on_device->prefill( this->idTensor( prompt ), 0 ) );
+        const auto actual_prompt = this->toFloat( from_file->prefill( this->idTensor( prompt ), 0 ) );
+
+        EXPECT_EQ( std::memcmp( actual_prompt.data(), expected_prompt.data(), static_cast<size_t>( expected_prompt.size() ) * sizeof( float ) ), 0 );
+
+        for ( int t = kPrompt; t < static_cast<int>( tokens.size() ); ++t )
+        {
+            auto ids = this->idTensor( { tokens[ t ] } );
+
+            on_device->prepareDecode( ids );
+            from_file->prepareDecode( ids );
+
+            const auto expected = this->toFloat( on_device->decode( ids, t ) );
+            const auto actual = this->toFloat( from_file->decode( ids, t ) );
+
+            EXPECT_EQ( this->idsOnHost( *from_file ), this->idsOnHost( *on_device ) ) << "position " << t;
+            EXPECT_EQ( std::memcmp( actual.data(), expected.data(), static_cast<size_t>( expected.size() ) * sizeof( float ) ), 0 )
+                << "position " << t;
+        }
+    }
+
+    // prepareDecode() leaves the history alone, so calling it twice for one token -- as the replay self-check does --
+    // changes nothing the decode then computes.
+    TYPED_TEST( NgramEmbeddingCudaTests, FileTable_PreparingTwiceChangesNothing )
+    {
+        ScratchDirectory directory;
+
+        auto once = this->builtFromFile( directory.path(), 3 );
+        auto twice = this->builtFromFile( directory.path(), 3 );
+
+        for ( auto* embedding : { once.get(), twice.get() } )
+        {
+            (void)embedding->prefill( this->idTensor( { 2, 3, 4 } ), 0 );
+        }
+
+        auto ids = this->idTensor( { 6 } );
+
+        once->prepareDecode( ids );
+        twice->prepareDecode( ids );
+        twice->prepareDecode( ids );
+
+        const auto expected = this->toFloat( once->decode( ids, 3 ) );
+        const auto actual = this->toFloat( twice->decode( ids, 3 ) );
+
+        EXPECT_EQ( std::memcmp( actual.data(), expected.data(), static_cast<size_t>( expected.size() ) * sizeof( float ) ), 0 );
+    }
+
+    // One decode step recorded and replayed for every later token, prepareDecode() between replays: a step that read
+    // a host value, or rows the recording froze, would diverge from a twin that calls decode every time.
+    TYPED_TEST( NgramEmbeddingCudaTests, FileTable_ReplayedDecodeEqualsCalledDecode )
+    {
+        ScratchDirectory directory;
+        const std::vector<int32_t> tokens{ 2, 3, 4, 0, 6, 2, 9, 4, 4, 0, 1, 3, 5, 0, 7 };
+        constexpr int kPrompt = 4;
+
+        auto called = this->builtFromFile( directory.path(), kPrompt );
+        auto replayed = this->builtFromFile( directory.path(), kPrompt );
+
+        const std::vector<int32_t> prompt( tokens.begin(), tokens.begin() + kPrompt );
+        (void)called->prefill( this->idTensor( prompt ), 0 );
+        (void)replayed->prefill( this->idTensor( prompt ), 0 );
+
+        auto input = this->idTensor( { tokens[ kPrompt ] } );
+        auto first = this->idTensor( { tokens[ kPrompt ] } );
+        called->prepareDecode( first );
+        (void)called->decode( first, kPrompt );
+        replayed->prepareDecode( input );
+        (void)replayed->decode( input, kPrompt );
+        replayed->synchronize();
+
+        auto* cuda_context = dynamic_cast<CudaExecutionContext*>( replayed->getExecutionContext() );
+        ASSERT_NE( cuda_context, nullptr );
+        cudaStream_t stream = cuda_context->getStream();
+
+        HostInt32 host_token( Device::Cpu(), shape_t{ 1, 1 } );
+
+        auto writeToken = [&]( int32_t token ) {
+            host_token.data()[ 0 ] = token;
+            ASSERT_EQ( cudaMemcpyAsync( input.rawData(), host_token.data(), sizeof( int32_t ), cudaMemcpyHostToDevice, stream ), cudaSuccess );
+        };
+
+        writeToken( tokens[ kPrompt + 1 ] );
+        replayed->prepareDecode( input );
+
+        cudaGraph_t graph = nullptr;
+        cudaGraphExec_t graph_exec = nullptr;
+
+        ASSERT_EQ( cudaStreamBeginCapture( stream, cudaStreamCaptureModeThreadLocal ), cudaSuccess );
+        const auto* replayed_output = &replayed->decode( input, kPrompt + 1 );
+        ASSERT_EQ( cudaStreamEndCapture( stream, &graph ), cudaSuccess );
+        ASSERT_EQ( cudaGraphInstantiate( &graph_exec, graph, 0 ), cudaSuccess );
+
+        for ( int t = kPrompt + 1; t < static_cast<int>( tokens.size() ); ++t )
+        {
+            if ( t > kPrompt + 1 )
+            {
+                writeToken( tokens[ t ] );
+                replayed->prepareDecode( input );
+            }
+
+            ASSERT_EQ( cudaGraphLaunch( graph_exec, stream ), cudaSuccess );
+
+            auto ids = this->idTensor( { tokens[ t ] } );
+            called->prepareDecode( ids );
+
+            const auto expected = this->toFloat( called->decode( ids, t ) );
+            const auto actual = this->toFloat( *replayed_output );
+
+            EXPECT_EQ( this->idsOnHost( *replayed ), this->idsOnHost( *called ) ) << "position " << t;
+            EXPECT_EQ( std::memcmp( actual.data(), expected.data(), static_cast<size_t>( expected.size() ) * sizeof( float ) ), 0 )
+                << "position " << t;
+        }
+
+        cudaGraphExecDestroy( graph_exec );
+        cudaGraphDestroy( graph );
+    }
+
+    TYPED_TEST( NgramEmbeddingCudaTests, FileTable_RefusesATableNotAtFp8 )
+    {
+        ScratchDirectory directory;
+        const fs::path path = directory.path() / "bf16_table.safetensors";
+
+        writeSafeTensors( path, {
+            { "weight", "BF16", { kSmallTableRows, kSmallRowWidth }, std::vector<uint8_t>( kSmallTableRows * kSmallRowWidth * 2, 0 ) },
+            { "weight_scale", "F32", { 1 }, scaleBytes( kSmallTableScale ) } } );
+
+        typename TestFixture::FileEmbeddingType embedding( "ngram", smallConfig(), Device::Cuda( 0 ) );
+
+        EXPECT_THROW( embedding.mapTable( path ), std::invalid_argument );
+    }
+
+    TYPED_TEST( NgramEmbeddingCudaTests, FileTable_RefusesATableWithoutItsScale )
+    {
+        ScratchDirectory directory;
+        const fs::path path = directory.path() / "unscaled_table.safetensors";
+
+        writeSafeTensors( path, { { "weight", "F8_E4M3", { kSmallTableRows, kSmallRowWidth }, smallTableBytes() } } );
+
+        typename TestFixture::FileEmbeddingType embedding( "ngram", smallConfig(), Device::Cuda( 0 ) );
+
+        EXPECT_THROW( embedding.mapTable( path ), std::invalid_argument );
+    }
+
+    TYPED_TEST( NgramEmbeddingCudaTests, FileTable_RefusesATableOfAnotherShape )
+    {
+        ScratchDirectory directory;
+        const fs::path path = directory.path() / "short_table.safetensors";
+
+        writeSafeTensors( path, {
+            { "weight", "F8_E4M3", { kSmallTableRows - 1, kSmallRowWidth }, std::vector<uint8_t>( ( kSmallTableRows - 1 ) * kSmallRowWidth, 0 ) },
+            { "weight_scale", "F32", { 1 }, scaleBytes( kSmallTableScale ) } } );
+
+        typename TestFixture::FileEmbeddingType embedding( "ngram", smallConfig(), Device::Cuda( 0 ) );
+
+        EXPECT_THROW( embedding.mapTable( path ), std::invalid_argument );
     }
 }
