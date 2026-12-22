@@ -391,7 +391,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( container->runs, 0 ) << "run beside, never as a command";
     }
 
-    // Todd, 2026-12-19: a Python program with a window runs beside Mila too, through Python's own pythonw.
+    // 2026-12-19: a Python program with a window runs beside Mila too, through Python's own pythonw.
     TEST_F( ToolGrantProgramsTest, AScriptRunsThroughAnInterpreterInTheProgramFoldersBesideOneOutsideWhichIsRefused )
     {
         write( project_ / "calculator.py", "import tkinter" );
@@ -1035,7 +1035,7 @@ namespace Mila::Tests::AI
         EXPECT_FALSE( closed->stopped );
     }
 
-    // Todd, 2026-12-16: the project is read-only to a window program, and nothing it writes outlives the run. Its
+    // 2026-12-16: the project is read-only to a window program, and nothing it writes outlives the run. Its
     // temporary folder is in the run's own AppContainer profile, where MXC puts TEMP (Notebooks/MxcConformance.md 7.1),
     // and MXC removes that profile as the run ends; measured 2026-12-19.
     TEST_F( BesideRunTest, AWriteToTheProjectIsRefusedBesideAWriteToItsTemporaryFolderWhichIsGoneAfter )
@@ -1096,7 +1096,7 @@ namespace Mila::Tests::AI
         }
     }
 
-    // Todd, 2026-12-19: a Python program with a window runs beside Mila through Python's pythonw, the calculator app's
+    // 2026-12-19: a Python program with a window runs beside Mila through Python's pythonw, the calculator app's
     // tkinter among them; measured here before it is offered.
     TEST_F( BesideRunTest, ATkinterProgramRunsBesideThroughPythonwAndWhatItPrintedIsReturned )
     {

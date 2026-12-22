@@ -97,7 +97,7 @@ bld/
 # CMake/CTest test-discovery scratch emitted at the configure root
 cmake_test_discovery_*.json
 
-# Claude's Visual Studio cache/options directory
+# Claude Code's local settings directory
 .claude/
 .claude/settings.local.json
 

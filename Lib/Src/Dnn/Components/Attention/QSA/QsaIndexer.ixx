@@ -1,0 +1,492 @@
+/**
+ * @file QsaIndexer.ixx
+ * @brief Qwen sparse attention's indexer: for each query, the tokens its attention reads.
+ *
+ * See Specifications/Qwen4.md section 3.3. It reads the attention's input [B, T, H] and returns, per query, the token
+ * positions of its top key blocks and its tail.
+ */
+
+export module Dnn.Components.QsaIndexer;
+
+import std;
+export import Dnn.Components.QsaIndexerConfig;
+
+import Dnn.Component;
+import Dnn.ComponentType;
+import Dnn.CompositeComponent;
+import Dnn.Tensor;
+import Dnn.ITensor;
+import Dnn.TensorTypes;
+import Dnn.TensorDataType;
+import Dnn.TensorDataTypeTraits;
+import Dnn.TensorOps;
+import Dnn.Components.RmsNorm;
+import Dnn.Components.Linear;
+import Compute.CpuMemoryResource;
+import Compute.DeviceAllocation;
+import Compute.Device;
+import Compute.DeviceId;
+import Compute.DeviceType;
+import Compute.DeviceTypeTraits;
+import Compute.IExecutionContext;
+import Compute.ExecutionContext;
+import Compute.ExecutionContextFactory;
+import Compute.OperationTraits;
+import Compute.Observation;
+
+namespace Mila::Dnn
+{
+    using namespace Mila::Dnn::Compute;
+
+    /**
+     * @brief Chooses, for each query, the key blocks its attention reads.
+     *
+     *   [ q | k_raw ] = fc_qk_proj( x )                                  heads query heads, one key head
+     *   q_h           = RoPE( q_norm( q_h ) )
+     *   kc[b]         = RoPE_at(4b)( k_norm( mean( k_raw of block b ) ) ),  cached as each block completes
+     *   score[b]      = sum_h relu( q_h . kc[b] ) / sqrt( head_dim )
+     *   selected      = the top budget / ratio blocks' tokens, then the tail      ascending, -1 past the end
+     *
+     * A query that sees no more blocks than the budget keeps every token it sees, so below budget + ratio tokens the
+     * selection is dense causal attention. The compressed keys and the raw keys of the block still open carry across
+     * chunks and decode steps.
+     *
+     * Children, by name: `.fc_qk_proj`, `.q_norm`, `.k_norm` -- the converter's names. The key norm's weight is read
+     * by the operation; the norm itself never runs. Inference-only.
+     */
+    export template<DeviceType TDeviceType, TensorDataType TPrecision>
+        requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
+    class QsaIndexer : public CompositeComponent<TDeviceType, TPrecision>
+    {
+    public:
+        using MR = typename DeviceTypeTraits<TDeviceType>::memory_resource;
+        using CompositeComponentBase = CompositeComponent<TDeviceType, TPrecision>;
+        using TensorType = Tensor<TPrecision, MR>;
+        using IndexTensorType = Tensor<TensorDataType::INT32, MR>;
+        using ScoreTensorType = Tensor<TensorDataType::FP32, MR>;
+        using RmsNormType = RmsNorm<TDeviceType, TPrecision>;
+        using LinearType = Linear<TDeviceType, TPrecision>;
+
+        explicit QsaIndexer( const std::string& name, const QsaIndexerConfig& config,
+            std::optional<DeviceId> device_id = std::nullopt )
+            : CompositeComponentBase( name ), config_( config )
+        {
+            config_.validate();
+
+            createGraph();
+
+            if ( device_id.has_value() )
+            {
+                if ( device_id->type != TDeviceType )
+                {
+                    throw std::invalid_argument( "QsaIndexer: device type mismatch" );
+                }
+
+                owned_exec_context_ = createExecutionContext( device_id.value() );
+                this->setExecutionContext( owned_exec_context_.get() );
+            }
+        }
+
+        ~QsaIndexer() override = default;
+
+        /**
+         * @brief Each query's selection for a chunk starting at @p position.
+         *
+         * @param input [B, T, H], the attention's input.
+         * @param position The position of the chunk's first token.
+         * @return [B, T, budget + ratio - 1] token positions, valid until the next call.
+         */
+        IndexTensorType& prefill( const TensorType& input, dim_t position )
+        {
+            run( input, position, false );
+
+            this->publish( ComputePass::Prefill, "selected", *selected_view_ );
+
+            return *selected_view_;
+        }
+
+        /// One token, @p input [B, 1, H]; the position is read from the execution context on the device.
+        IndexTensorType& decode( const TensorType& input, dim_t position )
+        {
+            run( input, position, true );
+
+            this->publish( ComputePass::Decode, "selected", *selected_view_ );
+
+            return *selected_view_;
+        }
+
+        /**
+         * @brief Whether the indexer's state is valid at @p position after holding @p cached_length positions.
+         *
+         * Complete blocks before the position stay; the open block holds the raw keys of the last block only, so the
+         * position must start a block or lie in the block still open.
+         */
+        [[nodiscard]] bool canRewind( dim_t position, dim_t cached_length ) const noexcept
+        {
+            const dim_t ratio = config_.getCompressRatio();
+
+            return position >= 0 && position <= cached_length
+                && ( position % ratio == 0 || position / ratio == cached_length / ratio );
+        }
+
+        /// The bytes a saved state of @p cached_length positions takes: complete blocks' compressed keys, then the open
+        /// block's filled rows.
+        [[nodiscard]] std::size_t stateBytes( dim_t cached_length ) const
+        {
+            requireBuilt( "stateBytes" );
+
+            return operation_->stateBytes( built_batch_, cached_length );
+        }
+
+        /// Copy the state to host memory, ordered on the context; complete once its stream synchronizes.
+        void copyStateOut( dim_t cached_length, std::span<std::byte> destination )
+        {
+            requireBuilt( "copyStateOut" );
+
+            operation_->copyStateOut( *compressed_keys_, *open_block_, built_batch_, cached_length, destination );
+        }
+
+        /// Put back a state copyStateOut took.
+        void copyStateIn( dim_t cached_length, std::span<const std::byte> source )
+        {
+            requireBuilt( "copyStateIn" );
+
+            operation_->copyStateIn( *compressed_keys_, *open_block_, built_batch_, cached_length, source );
+        }
+
+        /// The open block's raw keys, on the host in FP32: what a return to a saved position needs of this indexer.
+        using OpenBlockSnapshot = Tensor<TensorDataType::FP32, CpuMemoryResource>;
+
+        /// A snapshot sized for the built geometry. Allocates; hold it and reuse it.
+        OpenBlockSnapshot makeOpenBlockSnapshot() const
+        {
+            requireBuilt( "makeOpenBlockSnapshot" );
+
+            return OpenBlockSnapshot( Device::Cpu(), open_block_->shape(), this->getName() + ".open_block_snapshot" );
+        }
+
+        /**
+         * @brief Copy the open block out, for a later return to the current position.
+         *
+         * The complete blocks' compressed keys are positional and never rewritten below the position they reach, so
+         * the open block is all a later write can take from a saved position: its slots are reused once the sequence
+         * passes the block.
+         */
+        void snapshotOpenBlock( OpenBlockSnapshot& destination ) const
+        {
+            requireBuilt( "snapshotOpenBlock" );
+            requireMatchingSnapshot( destination, "snapshotOpenBlock" );
+
+            copy( *open_block_, destination, this->getExecutionContext() );
+            this->getExecutionContext()->synchronize();
+        }
+
+        /// Put back an open block snapshotOpenBlock took.
+        void restoreOpenBlock( const OpenBlockSnapshot& source )
+        {
+            requireBuilt( "restoreOpenBlock" );
+            requireMatchingSnapshot( source, "restoreOpenBlock" );
+
+            copy( source, *open_block_, this->getExecutionContext() );
+            this->getExecutionContext()->synchronize();
+        }
+
+        const QsaIndexerConfig& getConfig() const noexcept
+        {
+            return config_;
+        }
+
+        const ComponentType getType() const override
+        {
+            return ComponentType::QsaIndexer;
+        }
+
+        std::vector<ObservableStage> getObservableStages() const override
+        {
+            return { { "selected", ComputePassMask{ ComputePass::Prefill, ComputePass::Decode } } };
+        }
+
+        MemoryStats getMemoryStats() const override
+        {
+            MemoryStats stats;
+
+            for ( const auto& child : this->getComponents() )
+            {
+                stats += child->getMemoryStats();
+            }
+
+            const ITensor* owned[] = { query_.get(), keys_.get(), compressed_keys_.get(), open_block_.get(), scores_.get(),
+                selected_.get() };
+
+            for ( const ITensor* tensor : owned )
+            {
+                if ( tensor )
+                {
+                    stats.device_state_bytes += occupiedTensorBytes( *tensor );
+                }
+            }
+
+            return stats;
+        }
+
+        /// What onBuilding() would allocate for this context, without allocating: the children and the owned buffers.
+        MemoryStats getRequiredMemory( const BuildContext& context ) const override
+        {
+            const auto& input_shape = context.inputShape();
+
+            validateInputShape( input_shape );
+
+            const std::string n = this->getName();
+            const dim_t batch = input_shape[ 0 ];
+            const dim_t tokens = input_shape[ 1 ];
+
+            MemoryStats stats;
+
+            stats += this->template getComponentAs<LinearType>( n + ".fc_qk_proj" )->getRequiredMemory( context );
+            stats += this->template getComponentAs<RmsNormType>( n + ".q_norm" )->getRequiredMemory(
+                context.withShape( queryNormShape( batch, tokens ) ) );
+            stats += this->template getComponentAs<RmsNormType>( n + ".k_norm" )->getRequiredMemory(
+                context.withShape( keyNormShape() ) );
+
+            const std::size_t granularity = context.getAllocationGranularity();
+            const Buffers buffers = buffersFor( batch, tokens );
+
+            stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TPrecision>( buffers.query ), granularity )
+                + occupiedDeviceBytes( storageBytes<TPrecision>( buffers.keys ), granularity )
+                + occupiedDeviceBytes( storageBytes<TPrecision>( buffers.compressed_keys ), granularity )
+                + occupiedDeviceBytes( storageBytes<TPrecision>( buffers.open_block ), granularity )
+                + occupiedDeviceBytes( storageBytes<TensorDataType::FP32>( buffers.scores ), granularity )
+                + occupiedDeviceBytes( storageBytes<TensorDataType::INT32>( buffers.selected ), granularity );
+
+            return stats;
+        }
+
+        std::string toString() const override
+        {
+            std::ostringstream oss;
+            oss << "QsaIndexer: " << this->getName() << std::endl;
+            oss << config_.toString() << std::endl;
+
+            return oss.str();
+        }
+
+    protected:
+
+        void onExecutionContextSet() override
+        {
+            CompositeComponentBase::onExecutionContextSet();
+
+            operation_ = std::make_shared<OpType>( this->getExecutionContext(), config_ );
+        }
+
+        void onBuilding( const BuildContext& context ) override
+        {
+            const auto& input_shape = context.inputShape();
+
+            validateInputShape( input_shape );
+
+            const std::string n = this->getName();
+            const auto device = this->getExecutionContext()->getDeviceId();
+            const dim_t batch = input_shape[ 0 ];
+            const dim_t tokens = input_shape[ 1 ];
+            const dim_t d = config_.getHeadDim();
+
+            qk_proj_ = this->template getComponentAs<LinearType>( n + ".fc_qk_proj" );
+            qk_proj_->build( context );
+
+            q_norm_ = this->template getComponentAs<RmsNormType>( n + ".q_norm" );
+            q_norm_->build( context.withShape( queryNormShape( batch, tokens ) ) );
+
+            k_norm_ = this->template getComponentAs<RmsNormType>( n + ".k_norm" );
+            k_norm_->build( context.withShape( keyNormShape() ) );
+
+            operation_->build( context );
+
+            const Buffers buffers = buffersFor( batch, tokens );
+
+            query_ = std::make_shared<TensorType>( device, shape_t{ batch, tokens, config_.getNumHeads() * d }, n + ".query" );
+            keys_ = std::make_shared<TensorType>( device, shape_t{ batch, tokens, d }, n + ".keys" );
+            compressed_keys_ = std::make_shared<TensorType>( device, shape_t{ batch, config_.getMaxBlocks(), d }, n + ".compressed_keys" );
+            open_block_ = std::make_shared<TensorType>( device, shape_t{ batch, config_.getCompressRatio(), d }, n + ".open_block" );
+            scores_ = std::make_shared<ScoreTensorType>( device, shape_t{ buffers.scores }, n + ".scores" );
+            selected_ = std::make_shared<IndexTensorType>( device, shape_t{ batch, tokens, config_.getSelectionWidth() }, n + ".selected" );
+
+            built_batch_ = batch;
+            built_tokens_ = tokens;
+            view_tokens_ = 0;
+        }
+
+        void onTrainingModeChanging( TrainingMode training_mode ) override
+        {
+            for ( const auto& child : this->getComponents() )
+            {
+                child->setTrainingMode( training_mode );
+            }
+        }
+
+    private:
+        using OpType = typename OperationTraits<OperationType::QsaIndexerOp, TDeviceType, TPrecision>::type;
+
+        // The score scratch a prefill fills per pass; a chunk whose queries see more blocks is scored in runs of queries.
+        static constexpr std::size_t kScoreScratchBytes = std::size_t{ 32 } << 20;
+
+        struct Buffers
+        {
+            dim_t query;
+            dim_t keys;
+            dim_t compressed_keys;
+            dim_t open_block;
+            dim_t scores;
+            dim_t selected;
+        };
+
+        QsaIndexerConfig config_;
+
+        std::unique_ptr<IExecutionContext> owned_exec_context_{ nullptr };
+        std::shared_ptr<OpType> operation_{ nullptr };
+
+        std::shared_ptr<LinearType> qk_proj_{ nullptr };
+        std::shared_ptr<RmsNormType> q_norm_{ nullptr };
+        std::shared_ptr<RmsNormType> k_norm_{ nullptr };
+
+        std::shared_ptr<TensorType> query_{ nullptr };
+        std::shared_ptr<TensorType> keys_{ nullptr };
+        std::shared_ptr<TensorType> compressed_keys_{ nullptr };
+        std::shared_ptr<TensorType> open_block_{ nullptr };
+        std::shared_ptr<ScoreTensorType> scores_{ nullptr };
+        std::shared_ptr<IndexTensorType> selected_{ nullptr };
+
+        std::optional<TensorType> query_view_;
+        std::optional<TensorType> keys_view_;
+        std::optional<IndexTensorType> selected_view_;
+
+        dim_t built_batch_{ 0 };
+        dim_t built_tokens_{ 0 };
+        dim_t view_tokens_{ 0 };
+
+        void createGraph()
+        {
+            const std::string n = this->getName();
+
+            this->addComponent( std::make_shared<LinearType>( n + ".fc_qk_proj",
+                LinearConfig( config_.getModelDim(), config_.getProjectionWidth() ).withBias( false ) ) );
+
+            // Unit offset: Qwen's norms scale by (1 + weight).
+            for ( const char* norm : { ".q_norm", ".k_norm" } )
+            {
+                this->addComponent( std::make_shared<RmsNormType>( n + norm,
+                    RmsNormConfig( shape_t{ config_.getHeadDim() } )
+                        .withEpsilon( config_.getEpsilon() )
+                        .withBias( false )
+                        .withUnitOffset( 1.0f ) ) );
+            }
+        }
+
+        void run( const TensorType& input, dim_t position, bool is_decode )
+        {
+            if ( !this->isBuilt() )
+            {
+                throw std::runtime_error( std::format( "QsaIndexer '{}': {} before build", this->getName(),
+                    is_decode ? "decode" : "prefill" ) );
+            }
+
+            validateInputShape( input.shape() );
+
+            const dim_t batch = input.shape()[ 0 ];
+            const dim_t tokens = input.shape()[ 1 ];
+
+            if ( batch != built_batch_ || tokens > built_tokens_ || ( is_decode && tokens != 1 ) )
+            {
+                throw std::invalid_argument( std::format(
+                    "QsaIndexer '{}': input [{}, {}] does not fit the built [{}, {}]{}", this->getName(), batch, tokens,
+                    built_batch_, built_tokens_, is_decode ? ", or a decode step is not one token" : "" ) );
+            }
+
+            resizeViews( tokens );
+
+            auto& qk = qk_proj_->forward( input );
+
+            split( qk, *query_view_, *keys_view_, this->getExecutionContext() );
+
+            const dim_t d = config_.getHeadDim();
+            auto& normed = q_norm_->forward( query_view_->view( queryNormShape( batch, tokens ) ) );
+            auto query = normed.view( shape_t{ batch, tokens, config_.getNumHeads() * d } );
+
+            operation_->rotateQueries( query, batch, tokens, position, is_decode );
+            operation_->compress( *compressed_keys_, *open_block_, *keys_view_, keyNormWeight(), batch, tokens, position, is_decode );
+            operation_->select( *selected_view_, query, *compressed_keys_, *scores_, batch, tokens, position, is_decode );
+        }
+
+        void requireBuilt( const char* caller ) const
+        {
+            if ( !this->isBuilt() )
+                throw std::runtime_error( std::format( "QsaIndexer '{}': {} before build", this->getName(), caller ) );
+        }
+
+        void requireMatchingSnapshot( const OpenBlockSnapshot& snapshot, const char* caller ) const
+        {
+            if ( snapshot.shape() != open_block_->shape() )
+            {
+                throw std::invalid_argument( std::format(
+                    "QsaIndexer '{}': {} was given a snapshot shaped for a different geometry -- take it from "
+                    "makeOpenBlockSnapshot() on this indexer", this->getName(), caller ) );
+            }
+        }
+
+        const ITensor& keyNormWeight() const
+        {
+            return *k_norm_->getParameters().at( 0 );
+        }
+
+        Buffers buffersFor( dim_t batch, dim_t tokens ) const
+        {
+            const dim_t d = config_.getHeadDim();
+            const dim_t max_blocks = config_.getMaxBlocks();
+            const dim_t row_bytes = static_cast<dim_t>( sizeof( float ) ) * batch * max_blocks;
+            const dim_t score_rows = std::clamp<dim_t>( static_cast<dim_t>( kScoreScratchBytes ) / row_bytes, 1, tokens );
+
+            return Buffers{
+                batch * tokens * config_.getNumHeads() * d,
+                batch * tokens * d,
+                batch * max_blocks * d,
+                batch * config_.getCompressRatio() * d,
+                batch * max_blocks * score_rows,
+                batch * tokens * config_.getSelectionWidth() };
+        }
+
+        shape_t queryNormShape( dim_t batch, dim_t tokens ) const
+        {
+            return shape_t{ batch, tokens * config_.getNumHeads(), config_.getHeadDim() };
+        }
+
+        shape_t keyNormShape() const
+        {
+            return shape_t{ 1, 1, config_.getHeadDim() };
+        }
+
+        void resizeViews( dim_t tokens )
+        {
+            if ( tokens == view_tokens_ )
+            {
+                return;
+            }
+
+            const dim_t d = config_.getHeadDim();
+
+            query_view_.emplace( query_->view( shape_t{ built_batch_, tokens, config_.getNumHeads() * d } ) );
+            keys_view_.emplace( keys_->view( shape_t{ built_batch_, tokens, d } ) );
+            selected_view_.emplace( selected_->view( shape_t{ built_batch_, tokens, config_.getSelectionWidth() } ) );
+
+            view_tokens_ = tokens;
+        }
+
+        void validateInputShape( const shape_t& input_shape ) const
+        {
+            if ( input_shape.size() != 3 || input_shape.back() != config_.getModelDim() )
+            {
+                throw std::invalid_argument( std::format(
+                    "QsaIndexer '{}': input must be [B, T, {}]", this->getName(), config_.getModelDim() ) );
+            }
+        }
+    };
+}

@@ -3,7 +3,7 @@
 How an agent carries a task to its end over many responses, knows how it ended, and leaves a record of every step:
 the task, its budget, the autonomy policy, the trace and the folder that holds them.
 
-**Status:** agreed 2026-11-03 (Todd, decisions in section 10). Not scheduled, no code, apart from compaction's seam
+**Status:** agreed 2026-11-03 (decisions in section 10). Not scheduled, no code, apart from compaction's seam
 (section 7), which is part of v0.21.0's compaction item. This carries
 `Direction.md` 6.1 and `MilaProductFamily.md` *Agentic* into today's `Mila::Agents`.
 
@@ -156,7 +156,7 @@ measurement, not a number to pick now.
 
 **Thought similarity** stays deferred, as `MilaProductFamily.md` has it.
 
-**Inside one response, [RepetitionGuard.md](RepetitionGuard.md) owns it** (Todd, 2026-12-05, its decision 9): loops
+**Inside one response, [RepetitionGuard.md](RepetitionGuard.md) owns it** (its decision 9): loops
 measured in a share of agentic replies, half of them in the thinking, which this section's two signals cannot see,
 and a measured action for each kind (`../Notebooks/AgentLoops.md`). This section keeps the signal across the responses
 of a task, among them calls that change while nothing improves -- an edit, a failed build, another edit -- built only
@@ -247,7 +247,7 @@ gives the window nothing new it must show.
 
 ## 10. Decisions
 
-All decided 2026-11-03 (Todd; 2 to 7 "Agreed", each as recommended):
+All decided 2026-11-03 (2 to 7 as recommended):
 
 1. **The library owns tasks,** since Chat, Mila Assistant and a developer's program would otherwise each write their own
    (`Direction.md` 3.3).
@@ -277,7 +277,7 @@ in a final run. No number is promised until a phase has measured it.
 
 Modules, one type each, under `Lib/Src/Agents/Tasks/`: `Agents.Task`, `Agents.TaskBudget`, `Agents.TaskEnd`,
 `Agents.TaskOutcome`, `Agents.TaskPolicy`, `Agents.TaskFolder`, `Agents.TaskStep`, `Agents.TaskTrace`, `Agents.TaskPlan`.
-`Mila::Agents` gains `run`, so `Lib/Src` changes only with Todd's direction, phase by phase.
+`Mila::Agents` gains `run`, so `Lib/Src` changes only with agreement, phase by phase.
 
 ## 12. Relationship to other specs
 

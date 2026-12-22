@@ -429,6 +429,11 @@ namespace Mila::Assistant
 
             case DeviceShortfall::Reason::DeviceDoesNotReportMemory:
                 return "This GPU does not report its memory, so no context can be measured for it. Choose one yourself.";
+
+            case DeviceShortfall::Reason::HostMemoryDoesNotFit:
+                return std::format( "A context of {} needs {} of this computer's memory set aside for the GPU, and it can "
+                    "set aside {}.", shortfall.contextLength(), formatBytes( shortfall.pinnedBytes() ),
+                    formatBytes( shortfall.reading().pinnable_host_bytes ) );
         }
 
         return refusal.toString();

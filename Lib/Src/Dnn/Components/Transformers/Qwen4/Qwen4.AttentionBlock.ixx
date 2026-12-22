@@ -31,12 +31,15 @@ import Compute.Observation;
 import Dnn.Components.RmsNorm;
 import Dnn.Components.Rope;
 import Dnn.Components.Gqa;
+import Dnn.Components.QsaIndexer;
 import Dnn.Components.Linear;
 import Dnn.Components.AttentionOutputGate;
 import Dnn.Components.GatedResidual;
 import Dnn.Components.PerLayerEmbedding;
+import Dnn.Components.EmbeddingTableResidency;
 import Dnn.Components.MixtureOfExperts;
 import Dnn.Components.Qwen4FeedForward;
+import Dnn.Components.Qwen4BlockWorkspace;
 import Dnn.Quantization.Weight.Policies;
 import Dnn.Quantization.KvCache.Policy;
 
@@ -54,20 +57,23 @@ namespace Mila::Dnn
      *   x = attn_residual.read( S );  S = attn_residual.inject( S, o_proj( sigmoid( gate ) * attention( x ) ) )
      *   x = mlp_residual.read( S );   S = mlp_residual.inject( S, ffn( x ) )
      *
-     * The gated residual's norm is the input norm, so the mixer has none of its own. The mixer is Qwen 3.8's,
-     * unchanged: the projection fused as [query | gate | key | value], per-head unit-offset q and k norms, partial
-     * rotary over the leading rotary_dim channels, and a sigmoid output gate. Attention is dense; it equals Qwen's sparse
-     * attention while a query sees at most budget + compress_ratio - 1 tokens (Qwen4.md 3.3), and the indexer that
-     * makes it sparse is phase D's (Models/Qwen4-MoE.md 8).
+     * The gated residual's norm is the input norm, so the mixer has none of its own. The mixer is Qwen 3.8's: the
+     * projection fused as [query | gate | key | value], per-head unit-offset q and k norms, partial rotary over the
+     * leading rotary_dim channels, and a sigmoid output gate. With an indexer (Qwen4.md 3.3) each query attends only the
+     * keys the indexer selects from the same input: the selected decode, and the selected prefill once a chunk's queries
+     * see more than budget + compress_ratio - 1 tokens, below which the selection is every key and prefill is dense.
      *
      * Children carry the converter's names: fc_qkv_proj, q_norm, k_norm, fc_o_proj, attn_residual, mlp_residual, ffn,
-     * and ple on a layer with a per-layer embedding. The block builds and counts its per-layer embedding but does not run
-     * it: the embedding reads the token ids, which the network holds, so the network runs it before the block's step.
+     * indexer with a sparse attention, and ple on a layer with a per-layer embedding. The block builds and counts its
+     * per-layer embedding but does not run it: the embedding reads the token ids, which the network holds, so the
+     * network runs it before the block's step.
      *
      * @tparam TExpertQuantization The routed bank's weight policy. Every other projection holds the activation
      *         precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
+     * @tparam TTableResidency     Where the per-layer embedding's n-gram table is held (NgramEmbedding).
      */
-    export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant>
+    export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4AttentionBlock : public CompositeComponent<TDeviceType, TPrecision>, public ITransformerBlock<TDeviceType, TPrecision>
     {
@@ -79,11 +85,12 @@ namespace Mila::Dnn
         using RmsNormType = RmsNorm<TDeviceType, TPrecision>;
         using RopeType = Rope<TDeviceType, TPrecision>;
         using AttentionType = GroupedQueryAttention<TDeviceType, TPrecision, NoKvCompression>;
+        using IndexerType = QsaIndexer<TDeviceType, TPrecision>;
         using LinearType = Linear<TDeviceType, TPrecision>;
         using OutputGateType = AttentionOutputGate<TDeviceType, TPrecision, ActivationType::Sigmoid>;
         using ResidualType = GatedResidual<TDeviceType, TPrecision>;
         using FeedForwardType = Qwen4FeedForward<TDeviceType, TPrecision, TExpertQuantization>;
-        using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision>;
+        using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision, TTableResidency>;
 
         /**
          * @param name The block's name; its children are named under it as the converter names them.
@@ -181,23 +188,88 @@ namespace Mila::Dnn
 
         bool rewindKvCache( dim_t position, dim_t cached_length ) override
         {
+            if ( indexer_ && !indexer_->canRewind( position, cached_length ) )
+                return false;
+
             return attn_ && attn_->rewindKvCache( position, cached_length );
         }
 
-        /// The cache's rows: the gated residuals and the feed-forward carry nothing between steps.
+        /// What a return to a saved position needs of this block: the indexer's open block, where it has an indexer.
+        /// The cache is positional and keeps every row below the position.
+        struct StateSnapshot
+        {
+            std::optional<typename IndexerType::OpenBlockSnapshot> open_block;
+        };
+
+        /// A snapshot sized for the built geometry. Allocates; hold it and reuse it.
+        StateSnapshot makeStateSnapshot() const
+        {
+            return StateSnapshot{ indexer_ ? std::optional( indexer_->makeOpenBlockSnapshot() ) : std::nullopt };
+        }
+
+        void snapshotState( StateSnapshot& destination ) const
+        {
+            if ( indexer_ )
+                indexer_->snapshotOpenBlock( requireOpenBlock( destination ) );
+        }
+
+        /// Whether the cache accepts a rewind to @p position, the position @p source was taken at. Changes nothing.
+        [[nodiscard]] bool canRewindTo( dim_t position, dim_t cached_length ) const
+        {
+            return attn_ && position >= 0 && position <= cached_length;
+        }
+
+        /**
+         * @brief Return to @p position, where @p source was taken: the cache cut back, the indexer's open block put
+         *        back. Any position the snapshot was taken at, block-aligned or not.
+         */
+        bool rewindToSnapshot( dim_t position, dim_t cached_length, const StateSnapshot& source )
+        {
+            if ( !canRewindTo( position, cached_length ) || !attn_->rewindKvCache( position, cached_length ) )
+                return false;
+
+            if ( indexer_ )
+                indexer_->restoreOpenBlock( requireOpenBlock( source ) );
+
+            return true;
+        }
+
+        /// The cache's rows, then the indexer's compressed keys and open block, then the per-layer embedding's history
+        /// and window: the gated residuals and the feed-forward carry nothing between steps.
         [[nodiscard]] std::size_t stateBytes( dim_t cached_length ) const override
         {
-            return requireAttention().kvCacheStateBytes( cached_length );
+            return requireAttention().kvCacheStateBytes( cached_length ) + indexerStateBytes( cached_length )
+                + embeddingStateBytes( cached_length );
         }
 
         void copyStateOut( dim_t cached_length, std::span<std::byte> destination ) override
         {
-            requireAttention().copyKvCacheOut( cached_length, destination );
+            const std::size_t cache_bytes = requireAttention().kvCacheStateBytes( cached_length );
+            const std::size_t indexer_bytes = indexerStateBytes( cached_length );
+
+            requireStateBytes( destination.size(), stateBytes( cached_length ) );
+            requireAttention().copyKvCacheOut( cached_length, destination.first( cache_bytes ) );
+
+            if ( indexer_ )
+                indexer_->copyStateOut( cached_length, destination.subspan( cache_bytes, indexer_bytes ) );
+
+            if ( auto embedding = perLayerEmbedding() )
+                embedding->copyStateOut( cached_length, destination.subspan( cache_bytes + indexer_bytes ) );
         }
 
         void copyStateIn( dim_t cached_length, std::span<const std::byte> source ) override
         {
-            requireAttention().copyKvCacheIn( cached_length, source );
+            const std::size_t cache_bytes = requireAttention().kvCacheStateBytes( cached_length );
+            const std::size_t indexer_bytes = indexerStateBytes( cached_length );
+
+            requireStateBytes( source.size(), stateBytes( cached_length ) );
+            requireAttention().copyKvCacheIn( cached_length, source.first( cache_bytes ) );
+
+            if ( indexer_ )
+                indexer_->copyStateIn( cached_length, source.subspan( cache_bytes, indexer_bytes ) );
+
+            if ( auto embedding = perLayerEmbedding() )
+                embedding->copyStateIn( cached_length, source.subspan( cache_bytes + indexer_bytes ) );
         }
 
         // ====================================================================
@@ -214,6 +286,19 @@ namespace Mila::Dnn
             return { { "output", ComputePassMask{ ComputePass::Prefill, ComputePass::Decode } } };
         }
 
+        /**
+         * @brief Take every activation but the per-layer embedding's from the transformer's workspace (pooling); before
+         *        build(). A block without one allocates its own, as a harness that builds blocks itself does.
+         */
+        void installSharedWorkspace( const Qwen4BlockWorkspace<TDeviceType, TPrecision>& workspace )
+        {
+            if ( this->isBuilt() )
+                throw std::logic_error( "Qwen4AttentionBlock::installSharedWorkspace: must be called before build()" );
+
+            workspace_ = workspace;
+            workspace_installed_ = true;
+        }
+
         MemoryStats getMemoryStats() const override
         {
             MemoryStats stats;
@@ -221,10 +306,14 @@ namespace Mila::Dnn
             for ( const auto& child : this->getComponents() )
                 stats += child->getMemoryStats();
 
-            for ( auto* t : { query_gate_.get(), q_.get(), gate_.get(), k_.get(), v_.get() } )
+            // An installed workspace is counted once, by the transformer.
+            if ( !workspace_installed_ )
             {
-                if ( t )
-                    stats.device_state_bytes += occupiedTensorBytes( *t );
+                for ( auto* t : { query_gate_.get(), q_.get(), gate_.get(), k_.get(), v_.get() } )
+                {
+                    if ( t )
+                        stats.device_state_bytes += occupiedTensorBytes( *t );
+                }
             }
 
             return stats;
@@ -233,7 +322,8 @@ namespace Mila::Dnn
         /**
          * @brief What onBuilding() would allocate for this context, without allocating.
          *
-         * Children are named rather than walked: each is built with its own context.
+         * Children are named rather than walked: each is built with its own context. The transformer states that it
+         * will install a workspace through the context, since it installs it only between this and the build.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {
@@ -241,22 +331,36 @@ namespace Mila::Dnn
 
             const BlockContexts contexts = resolveBlockContexts( context );
             const std::string n = this->getName();
+            const bool pooled = workspace_installed_ || context.hasInstalledOutput();
+
+            auto required = [&]( const auto& component, const BuildContext& child_context )
+            {
+                return component->getRequiredMemory( child_context.withInstalledOutput( pooled ) );
+            };
 
             MemoryStats stats;
 
             if ( config_.hasPerLayerEmbedding( layer_ ) )
-                stats += perLayerEmbedding()->getRequiredMemory( contexts.stream );
+                stats += perLayerEmbedding()->getRequiredMemory( contexts.stream.withInstalledOutput( false ) );
 
-            stats += residual( "attn_residual" )->getRequiredMemory( contexts.stream );
-            stats += this->template getComponentAs<LinearType>( n + ".fc_qkv_proj" )->getRequiredMemory( contexts.hidden );
-            stats += norm( "q_norm" )->getRequiredMemory( contexts.query_norm );
-            stats += norm( "k_norm" )->getRequiredMemory( contexts.key_norm );
-            stats += this->template getComponentAs<RopeType>( n + ".rope" )->getRequiredMemory( contexts.rope );
-            stats += this->template getComponentAs<AttentionType>( n + ".gqa" )->getRequiredMemory( contexts.qkv );
-            stats += this->template getComponentAs<OutputGateType>( n + ".output_gate" )->getRequiredMemory( contexts.query );
-            stats += this->template getComponentAs<LinearType>( n + ".fc_o_proj" )->getRequiredMemory( contexts.query );
-            stats += residual( "mlp_residual" )->getRequiredMemory( contexts.stream );
-            stats += feedForward()->getRequiredMemory( contexts.hidden );
+            stats += required( residual( "attn_residual" ), contexts.stream );
+            stats += required( this->template getComponentAs<LinearType>( n + ".fc_qkv_proj" ), contexts.hidden );
+            stats += required( norm( "q_norm" ), contexts.query_norm );
+            stats += required( norm( "k_norm" ), contexts.key_norm );
+            stats += required( this->template getComponentAs<RopeType>( n + ".rope" ), contexts.rope );
+            stats += required( this->template getComponentAs<AttentionType>( n + ".gqa" ), contexts.qkv );
+
+            // The indexer's outputs are its own: no workspace slot holds them.
+            if ( config_.hasIndexer() )
+                stats += indexer()->getRequiredMemory( contexts.hidden.withInstalledOutput( false ) );
+
+            stats += required( this->template getComponentAs<OutputGateType>( n + ".output_gate" ), contexts.query );
+            stats += required( this->template getComponentAs<LinearType>( n + ".fc_o_proj" ), contexts.query );
+            stats += required( residual( "mlp_residual" ), contexts.stream );
+            stats += required( feedForward(), contexts.hidden );
+
+            if ( pooled )
+                return stats;
 
             const std::size_t granularity = context.getAllocationGranularity();
             const dim_t q_elements = contexts.batch * contexts.chunk * config_.getQProjectionWidth();
@@ -267,6 +371,15 @@ namespace Mila::Dnn
             stats.device_state_bytes += 2 * occupiedDeviceBytes( storageBytes<TPrecision>( kv_elements ), granularity );
 
             return stats;
+        }
+
+        /// The key selection, or null when the configuration has no indexer.
+        std::shared_ptr<IndexerType> indexer() const
+        {
+            if ( !config_.hasIndexer() )
+                return nullptr;
+
+            return this->template getComponentAs<IndexerType>( this->getName() + ".indexer" );
         }
 
         std::shared_ptr<FeedForwardType> feedForward() const
@@ -339,39 +452,76 @@ namespace Mila::Dnn
 
             const BlockContexts contexts = resolveBlockContexts( context );
             const std::string n = this->getName();
+            const auto& w = workspace_;
+
+            // With a workspace installed, each child takes its slot before its build and allocates no output.
+            auto install = [&]( auto& component, const auto& slot )
+            {
+                if ( workspace_installed_ )
+                    component->installSharedOutput( slot );
+            };
 
             if ( auto embedding = perLayerEmbedding() )
                 embedding->build( contexts.stream );
 
             attn_residual_ = residual( "attn_residual" );
+            installResidual( attn_residual_, w.after_mixer );
             attn_residual_->build( contexts.stream );
 
             qkv_proj_ = this->template getComponentAs<LinearType>( n + ".fc_qkv_proj" );
+            install( qkv_proj_, w.qkv );
             qkv_proj_->build( contexts.hidden );
 
             q_norm_ = norm( "q_norm" );
+            install( q_norm_, w.query_normed );
             q_norm_->build( contexts.query_norm );
 
             k_norm_ = norm( "k_norm" );
+            install( k_norm_, w.key_normed );
             k_norm_->build( contexts.key_norm );
 
             rope_ = this->template getComponentAs<RopeType>( n + ".rope" );
             rope_->build( contexts.rope );
 
             attn_ = this->template getComponentAs<AttentionType>( n + ".gqa" );
+            install( attn_, w.attended );
             attn_->build( contexts.qkv );
 
+            if ( config_.hasIndexer() )
+            {
+                indexer_ = indexer();
+                indexer_->build( contexts.hidden.withInstalledOutput( false ) );
+            }
+
             output_gate_ = this->template getComponentAs<OutputGateType>( n + ".output_gate" );
+            install( output_gate_, w.attention_gated );
             output_gate_->build( contexts.query );
 
             o_proj_ = this->template getComponentAs<LinearType>( n + ".fc_o_proj" );
+            install( o_proj_, w.mixer_output );
             o_proj_->build( contexts.query );
 
             mlp_residual_ = residual( "mlp_residual" );
+            installResidual( mlp_residual_, w.stream );
             mlp_residual_->build( contexts.stream );
 
             ffn_ = feedForward();
+
+            if ( workspace_installed_ )
+                ffn_->installSharedWorkspace( w );
+
             ffn_->build( contexts.hidden );
+
+            if ( workspace_installed_ )
+            {
+                query_gate_ = w.query_gate;
+                q_ = w.query;
+                gate_ = w.gate;
+                k_ = w.key;
+                v_ = w.value;
+
+                return;
+            }
 
             auto device = this->getExecutionContext()->getDeviceId();
             const shape_t q_shape{ contexts.batch, contexts.chunk, config_.getQProjectionWidth() };
@@ -402,6 +552,7 @@ namespace Mila::Dnn
         std::shared_ptr<RmsNormType> k_norm_{ nullptr };
         std::shared_ptr<RopeType> rope_{ nullptr };
         std::shared_ptr<AttentionType> attn_{ nullptr };
+        std::shared_ptr<IndexerType> indexer_{ nullptr };
         std::shared_ptr<OutputGateType> output_gate_{ nullptr };
         std::shared_ptr<LinearType> o_proj_{ nullptr };
         std::shared_ptr<ResidualType> mlp_residual_{ nullptr };
@@ -414,12 +565,61 @@ namespace Mila::Dnn
         std::shared_ptr<TensorType> k_{ nullptr };
         std::shared_ptr<TensorType> v_{ nullptr };
 
+        Qwen4BlockWorkspace<TDeviceType, TPrecision> workspace_{};
+        bool workspace_installed_{ false };
+
+        // Both residuals share the workspace's slots but their outputs.
+        void installResidual( const std::shared_ptr<ResidualType>& residual, const std::shared_ptr<TensorType>& output ) const
+        {
+            if ( !workspace_installed_ )
+                return;
+
+            const auto& w = workspace_;
+
+            residual->installSharedOutputs( w.residual_normed, w.residual_down, w.residual_activated, w.residual_up,
+                w.sublayer_input, w.residual_raw_weights, w.residual_weights, output );
+        }
+
         AttentionType& requireAttention() const
         {
             if ( !attn_ )
                 throw std::logic_error( std::format( "Qwen4AttentionBlock '{}': no KV cache before build", this->getName() ) );
 
             return *attn_;
+        }
+
+        std::size_t indexerStateBytes( dim_t cached_length ) const
+        {
+            return indexer_ ? indexer_->stateBytes( cached_length ) : 0;
+        }
+
+        std::size_t embeddingStateBytes( dim_t cached_length ) const
+        {
+            const auto embedding = perLayerEmbedding();
+
+            return embedding ? embedding->stateBytes( cached_length ) : 0;
+        }
+
+        template<typename TSnapshot>
+        auto& requireOpenBlock( TSnapshot& snapshot ) const
+        {
+            if ( !snapshot.open_block )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4AttentionBlock '{}': a snapshot taken without an indexer -- take it from makeStateSnapshot() "
+                    "on this block", this->getName() ) );
+            }
+
+            return *snapshot.open_block;
+        }
+
+        void requireStateBytes( std::size_t given, std::size_t expected ) const
+        {
+            if ( given != expected )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4AttentionBlock '{}': {} bytes given for a state that takes {}", this->getName(), given, expected ) );
+            }
         }
 
         std::shared_ptr<RmsNormType> norm( const char* suffix ) const
@@ -466,11 +666,24 @@ namespace Mila::Dnn
             else
                 rope_->prefill( q_roped, k_roped, position );
 
-            auto& attended = is_decode
-                ? attn_->decode( q_roped, k_roped, v, position )
-                : attn_->prefill( q_roped, k_roped, v, position );
+            TensorType* attended = nullptr;
 
-            auto& gated = output_gate_->forward( gate, attended );
+            if ( indexer_ )
+            {
+                const auto& selected = is_decode ? indexer_->decode( x, position ) : indexer_->prefill( x, position );
+
+                attended = is_decode
+                    ? &attn_->decode( q_roped, k_roped, v, position, selected )
+                    : &attn_->prefill( q_roped, k_roped, v, position, selected );
+            }
+            else
+            {
+                attended = is_decode
+                    ? &attn_->decode( q_roped, k_roped, v, position )
+                    : &attn_->prefill( q_roped, k_roped, v, position );
+            }
+
+            auto& gated = output_gate_->forward( gate, *attended );
             auto& mixed = o_proj_->forward( gated );
             auto& after_attention = attn_residual_->inject( input, mixed );
 
@@ -511,8 +724,12 @@ namespace Mila::Dnn
             this->addComponent( std::make_shared<RopeType>( n + ".rope", rope_config ) );
 
             auto gqa_config = GqaConfig( config_.getQProjectionWidth(), config_.getNumHeads(), config_.getNumKVHeads() )
-                .withWindow( dim_t{ 0 } );
+                .withWindow( dim_t{ 0 } )
+                .withSelectedKeys( config_.getSelectedKeys() );
             this->addComponent( std::make_shared<AttentionType>( n + ".gqa", gqa_config ) );
+
+            if ( config_.hasIndexer() )
+                this->addComponent( std::make_shared<IndexerType>( n + ".indexer", config_.getIndexerConfig() ) );
 
             this->addComponent( std::make_shared<OutputGateType>( n + ".output_gate", AttentionOutputGateConfig() ) );
 

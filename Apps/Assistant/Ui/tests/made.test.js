@@ -1,5 +1,5 @@
 // What Mila made (AssistantInterface.md phase 8): the page's selectors over each chat's files, the drawer's request and
-// answer, and the mock's answers, which stand in for the session's. Keep under a reply was taken out on Todd's walk,
+// answer, and the mock's answers, which stand in for the session's. Keep under a reply was taken out on the walk,
 // 2026-12-01.
 
 import { test } from 'node:test';

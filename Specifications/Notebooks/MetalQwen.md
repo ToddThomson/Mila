@@ -3,7 +3,7 @@
 Phase 6 of `Metal/MetalBackend.md`, its second model. **Question:** does FP16 hold up on Qwen 3.8 27B, with its DeltaNet
 layers' recurrence, in the formats its packages carry?
 
-**Scope (Todd, 2026-11-06).** Ahead of Phase 8, because an agent on Metal opens a model through every family's type, and
+**Scope.** Ahead of Phase 8, because an agent on Metal opens a model through every family's type, and
 Qwen's needs operations Metal did not have. Built here, each in FP16 and BF16:
 
 - the elementwise activation (every functor CUDA's carries; Qwen uses SiLU and sigmoid);
@@ -12,7 +12,7 @@ Qwen's needs operations Metal did not have. Built here, each in FP16 and BF16:
 - Linear on two- and three-bit codebook weights, at the group sizes CUDA carries;
 - the tensor operations CUDA's math partition has: add, subtract, multiply, divide and sum.
 
-And one library change (Todd, 2026-11-06): Qwen's weight dispatch builds a plan wherever its Linears exist on the device
+And one library change: Qwen's weight dispatch builds a plan wherever its Linears exist on the device
 at the precision (`OperationSupported`), where it built quantized plans for BF16 compute only. CUDA builds what it built.
 
 **What fits this Mac.** The GPU's working set is 11.84 GiB (`Notebooks/MetalDeviceAndMemory.md`). The packages on the PC:
@@ -61,7 +61,7 @@ equals packing.py's quantize and dequantize, the tensors the plan leaves unquant
 exactly, and dropping the three-bit high plane moves a tensor by 1.73. The FP4 rounding runs on the host: CUDA's torch
 divides by a constant through its reciprocal, which moved some scales by their last bit.
 
-**The bars, measured 2026-11-07** (`D:\Claude\metal\qwen\hf_bf16_distances.py` and
+**The bars, measured 2026-11-07** (`metal\qwen\hf_bf16_distances.py` and
 `QwenModel.HuggingFaceReference.Cuda.cpp` on the 5060 Ti). HuggingFace FP32 reads 9.443303 nats over the book.
 
 | Check | HuggingFace BF16 | Mila CUDA BF16 | Bar |
@@ -100,7 +100,7 @@ inside FP16's range, but over four layers only: FP16's range on the whole model 
 ### 2.2 The model
 
 2026-11-07, `QwenModel.HuggingFaceReference.Metal.cpp`, the bars of section 1.2. **All 10 checks pass in FP16 and BF16.**
-Log `D:\Claude\metal\qwen\gate-metal.log`.
+Log `metal\qwen\gate-metal.log`.
 
 | Check | Bar | Metal FP16 | Metal BF16 |
 |---|---|---|---|
@@ -120,7 +120,7 @@ would cross sixteen.
 
 ## 3. Forced failures
 
-2026-11-07, `D:\Claude\metal\qwen\mutate_qwen.py` (Gemma's engine): each change made alone in the Mac's copy, built, and
+2026-11-07, `metal\qwen\mutate_qwen.py` (Gemma's engine): each change made alone in the Mac's copy, built, and
 the tests of section 2.1 run. **30 of 31 caught.**
 
 | Caught | Changes |

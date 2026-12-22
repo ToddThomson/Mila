@@ -180,7 +180,7 @@ function scenario19AsksInWordsAndTheYesHasMilaMakeTheProject()
     assert.equal( project.undo, true );
     assert.equal( recorded.offer.project, project.id );
 
-    // The Workspace chat it was made from goes with it, whole (Todd, 2026-12-15).
+    // The Workspace chat it was made from goes with it, whole.
     const asking = answered.find( ( event ) => event.type === 'turn.begin' ).conversation_id;
     const chats = latest( 'conversations.list' ).items;
 
@@ -189,7 +189,7 @@ function scenario19AsksInWordsAndTheYesHasMilaMakeTheProject()
     assert.equal( chats.find( ( item ) => item.id === 'conversation-7' ).project ?? null, null );
     assert.equal( latest( 'session.state' ).project, project.id, 'the conversation works in it' );
 
-    // The window brings it into focus too, so the next message goes on there (Todd, 2026-12-15).
+    // The window brings it into focus too, so the next message goes on there.
     const focused = answered.find( ( event ) => event.type === 'project.made' );
 
     assert.equal( focused?.id, project.id, 'the window is told to bring it into focus' );

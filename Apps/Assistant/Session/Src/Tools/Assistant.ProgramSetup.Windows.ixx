@@ -311,8 +311,8 @@ namespace Mila::Assistant
         /**
          * @brief Python's folders, from the first python.exe on the person's PATH or else the py launcher's newest
          *        Python 3: the folder it is in, its install's own (a virtual environment's library lies there), and the
-         *        install's Scripts, where pip puts what it installs (Todd, 2026-12-19: "Do both steps, Python and
-         *        run_program scripts").
+         *        install's Scripts, where pip puts what it installs (2026-12-19: Python programs, and
+         *        run_program's scripts).
          *
          * Never the python.exe in WindowsApps, which is the Store's alias that only offers to install Python.
          */

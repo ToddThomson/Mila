@@ -1,20 +1,16 @@
 # Mila Assistant Projects: a Root Folder, History, the Project Explorer and a Timeline of Chats
 
 **Status:** design, round 2 (2026-11-29); built: the commands' home out of the root (3.6), phase 1's root but a
-folder outside it, and phases 3 and 4 but what they take from history (12). Todd set the direction after walk 12 of the HelloWorld walk,
-and took Claude's six points the same evening ("I agree with all your points"). **It is in v0.21.0** (Todd: "this is
-all going to go into 0.21 ... We don't have to completely finish it all, but "History" and the folder view of a
-project with dock sites is a must"). Later the same evening Todd added a chat's lifetime, what it leaves and the
-project's timeline of chats (sections 7 and 8), starting from Claude's recommendations: "Let's start with your
-recommendations then we'll walk through what we build then iterate." Building starts 2026-11-29. Section 11 lists what
+folder outside it, and phases 3 and 4 but what they take from history (12). The direction was set after walk 12 of the HelloWorld test,
+with section 1.1's six points. **It is in v0.21.0**, of which history and the project's folder view with dock sites
+are required. A chat's lifetime, what it leaves and the project's timeline of chats (sections 7 and 8) start from the
+recommendations there, to be walked through as built and iterated. Building starts 2026-11-29. Section 11 lists what
 is still open.
 
-**Round 2 (2026-11-29).** Todd took question B as leaned, and set history's shape: git underneath ("My concept was to
-have a Git based project based history under the hood"), kept in the root's own `.mila` folder rather than Mila's
-store ("Why wouldn't the project .Mila work area contain our history feature use"), with the project's own git used
-independently of it ("We must be aware that Git can be used by the project independent of Mila's internal use"). A
+**Round 2 (2026-11-29).** Question B is decided as recommended, and history's shape is set: git underneath, kept in
+the root's own `.mila` folder rather than Mila's store, with the project's own git used independently of it. A
 test of each platform's sandbox (3.6) showed `.mila` must be closed to commands whole, so commands' home moved out of
-it, into Mila's store (`../ContainedPrograms.md` 4.7, Todd: "let's move commands out of .mila"). Sections 1.1, 2.2,
+it, into Mila's store (`../ContainedPrograms.md` 4.7). Sections 1.1, 2.2,
 3.5, 3.6, 9, 10 and 11 carry it.
 
 This replaces how `AssistantInterface.md` holds a project's folders (its 4.1 *Files* group, 4.5 *Folders*, 5.5's
@@ -25,9 +21,8 @@ where the two disagree on a project's folder, its history or the window's sites,
 
 ## 1. The idea
 
-Todd, 2026-11-28: "a project should have a root directory and then be completely file driven with contained folder
-heirarchy with git essentially built in. The "Project Explorer" is a view that can be attached to the RHS or LHS side
-docking sites. The user and Mila can work together on the structure."
+A project has a root folder and is driven by its files, a contained folder hierarchy with history built in on git. The
+Project Explorer is a view docked at the window's left or right. The person and Mila work on the structure together.
 
 - **A project is its root folder.** It has exactly one root, and everything its work makes lives under it as files,
   in folders the person and Mila arrange. Its chats, history and notes are Mila's records *about* that folder.
@@ -44,9 +39,9 @@ originals; chats, history and understanding are Mila's derivations, kept in Mila
 History turns the safety of a change from a question asked before it into a restore available after it, which is
 what lets the project's own writes run unasked (`AssistantInterface.md` 5.6, rule 1's exception, walk 12).
 
-### 1.1 Settled with Todd (2026-11-28)
+### 1.1 Settled (2026-11-28)
 
-1. *No longer holds (Todd, 2026-12-06: "It does not in my estimation"); replaced by section 10's layout, where a
+1. *No longer holds (2026-12-06); replaced by section 10's layout, where a
    project's sessions live in its own folder and the workspace's chats in the workspace's (corrected 2026-12-09:
    beside `.mila`, not in it). Its reason, cloud sync
    carrying conversations, is answered by sealing them (`AssistantStoreProtection.md`).* As it read:
@@ -59,7 +54,7 @@ what lets the project's own writes run unasked (`AssistantInterface.md` 5.6, rul
    theirs to use, through commands, asked as commands are, and independent of Mila's (3.5). In the window the words
    are *History*, *Version* and *Restore*; *git*, *commit* and *revert* never appear unless the person's own repository
    is the subject.
-3. **History is git underneath** (Todd, 2026-11-29): git's own format, through libgit2 or a git shipped with the
+3. **History is git underneath**: git's own format, through libgit2 or a git shipped with the
    session, chosen once each one's licence is read for the Mac App Store and the Microsoft Store (3.5).
 4. **The explorer's tree costs what it looks like it costs**: ignore rules, folders read when opened, and watching the
    disk while shown, by each platform's own mechanism from the start (section 4.4).
@@ -71,7 +66,7 @@ what lets the project's own writes run unasked (`AssistantInterface.md` 5.6, rul
 
 ### 2.1 One per project, chosen when it is made
 
-A project is made with its root, **proposed, not asked** (Todd, 2026-11-29: "Let's try your recommendation"; the
+A project is made with its root, **proposed, not asked** (2026-11-29; the
 picker of round 1 would have stopped Mila's reply on a second question after the person had said yes):
 
 - **`make_project`** (`AssistantInterface.md` 5.4) takes the folder its chat works in, at the access the chat holds
@@ -92,15 +87,15 @@ name is forgotten.
 
 **Every chat in the project holds the root from its start**, which replaces `AssistantInterface.md` 5.5's *standing
 grant* of a folder among several. ~~`request_folder` in a project's chat is answered with the root, unasked.~~
-*Revised 2026-11-29* (Todd's walk 17): **a chat that holds a folder is not offered `request_folder`**, so a project's
+*Revised 2026-11-29* (walk 17): **a chat that holds a folder is not offered `request_folder`**, so a project's
 chat never is. Offered it, the 26B planned `make_project` and `request_folder` in one round, before `make_project`'s
 result named the folder, then noticed it already had one. The prompt says `request_folder` is for files the person
 already has, that new lasting work gets its folder from its project, and never to ask for a folder for a project, not
 even in the reply that makes it. A folder the person already has for new work is given with *Change folder...* or the
 sheet's *Choose...*, never as a path in the model's arguments, so the model never names a folder it is granted.
 
-**A project is named for the thing being made or done** (Todd's walk 17, 2026-11-29: asked for "a simple Hello World
-software project using C++ 23 modules", the 26B named it *C++ 23 Modules*, and "Hello World should have been used"):
+**A project is named for the thing being made or done** (walk 17, 2026-11-29: asked for "a simple Hello World
+software project using C++ 23 modules", the 26B named it *C++ 23 Modules*, where *Hello World* was the thing made):
 two to four words in the person's own words, never the language, tools or method it is made with. The name matters
 twice, since the folder is named for it. Renaming a project does not rename its folder: whether it should is open.
 
@@ -128,7 +123,7 @@ A chat in no project is unchanged: no folder until it asks, a folder starting re
 Moving a chat that holds a folder into a project with a root drops that folder to read-only for the chat, the
 root becoming its read-and-change folder. Today a chat holds one folder (`AssistantInterface.md` 5.5, phase 3), so
 whether the grant takes the root and a read-only folder together is checked in `Mila::Agents` first, and is a
-proposal to Todd if it does not.
+library change to propose if it does not.
 
 ### 2.4 Projects stored before
 
@@ -154,7 +149,7 @@ and the plan step then in progress, as a stored call keeps today (`AssistantInte
 added, changed and removed, each with its SHA-256 and size. The history is a line, one version after another. It
 has no branches.
 
-**What Mila made is read from the history once it exists** (Claude's recommendation, taken 2026-11-28): a version by
+**What Mila made is read from the history once it exists** (decided 2026-11-28): a version by
 Mila names its chat and call, so a chat's files are the versions it made, and the Made drawer's *every write* is that
 file's versions. Until then, and for a chat in no project, which has no root and so no history, it stays read from the
 stored calls (`AssistantInterface.md`, phase 8's decisions).
@@ -199,12 +194,12 @@ as every app tool has been.
 
 ### 3.5 How history is stored: git underneath, in the root's `.mila`
 
-**Decided 2026-11-29 (Todd).** History is a git repository whose git directory is the root's `.mila/History` and
+**Decided 2026-11-29.** History is a git repository whose git directory is the root's `.mila/History` and
 whose work tree is the root. A version is a commit on one line, and what it records of Mila's -- the chat, the call,
 the model, the plan step -- is in the commit's trailers as ids alone, their meaning kept in Mila's store, so nothing of
 a conversation reaches a synced root.
 
-**Why git** (Claude's earlier lean, its own store of files by SHA-256, withdrawn): git's index already finds a change
+**Why git** (an earlier proposal, Mila's own store of files by SHA-256, withdrawn): git's index already finds a change
 by size and modified time and hashes only what differs (3.2); it reads the root's `.gitignore` files as git reads
 them (4.2); it compresses and deltas small edits; its reference updates are crash-safe; and a person who wants the
 history as a repository already has one.
@@ -212,11 +207,11 @@ history as a repository already has one.
 **Which git, still open:** libgit2 linked into the session, or a git shipped with it. Neither can be the person's
 own: most people have none, and macOS's `/usr/bin/git` offers to install Xcode's tools. Both are GPLv2 (libgit2 with
 a linking exception), and how each meets the Mac App Store's terms is read from the texts before either is chosen.
-Claude's lean: libgit2, in the session, with no process per change, no helper program to sign, and its configuration
+Recommended: libgit2, in the session, with no process per change, no helper program to sign, and its configuration
 fully the session's; built per release as MXC is (`../ContainedPrograms.md` 4.10). If neither passes on the Mac, the
 fallback is Mila writing git's object format itself, which keeps the format at most of the cost of a store of its own.
 
-**The project's own git, used independently** (Todd, 2026-11-29):
+**The project's own git, used independently**:
 
 - Mila's git directory is never named `.git`, has its own index, and never touches the person's; `.mila/.gitignore`
   keeps `.mila` out of the person's repository.
@@ -265,13 +260,13 @@ Windows is measured through `Agents.MxcProgramContainer` before history records 
 
 ### 3.8 History beside the person's git (open, question K)
 
-*Raised 2026-12-08; Todd: "I need to think the Mila History feature through in a full session ... The user Git repo
-for a 'Software' project is sufficient for now."* Until that session, a project the person chose git for has git's
+*Raised 2026-12-08:* Mila's history needs a design session of its own, and for a software project the person's own
+git repository is enough for now. Until that session, a project the person chose git for has git's
 commits and nothing between them, and every other project has no undo; both are as today. Commands stay asked until
 history exists (phase 2), and the explorer's git status (4.1) does not wait for it.
 
 In a software project the person's repository and Mila's history record the same files. What was said, for that
-session to start from (Claude's view, not decided):
+session to start from (not decided):
 
 - **The cost of both:** two histories of one tree and two ideas for the person; the disk they take (text compresses
   and deltas well, not measured); a branch switch or pull recorded as one large version; a restore leaving files the
@@ -298,13 +293,11 @@ The root's tree: folders first, then files, each by name with an icon by kind, f
 
 - **Which tree:** the project of the place shown, a project's page or a chat in it. ~~In a chat in no project that
   holds a folder, that folder, marked *Read* or *Read and change*. Elsewhere it says *Open a project to see its files*.~~
-  *Revised 2026-11-29* (Todd's walk 17: "There is absolutely no need to show the project view when there is no
-  project"): **outside a project the explorer is not shown and takes no room**, a chat's own folder included; a site it
+  *Revised 2026-11-29* (walk 17): **outside a project the explorer is not shown and takes no room**, a chat's own folder included; a site it
   empties takes none either, and it returns where the person put it when a project is shown. Its key does nothing
   there.
 - **Marks:** a file open in the drawer is marked as the open chat is in the sidebar. **A file's change status is the
-  person's own git's, and only where the root is their repository** (Todd, 2026-12-08: "Only the user's git status, not
-  Mila's History"): in the status column, *modified* and *new* against the repository's last commit, read without
+  person's own git's, not Mila's history, and only where the root is their repository**: in the status column, *modified* and *new* against the repository's last commit, read without
   writing anything of theirs; ignored files stay dimmed. A root with no repository of the person's shows no change
   marks. Mila's history marks nothing in the tree: it records a version after each of Mila's changes, so it would
   mark only what the person changed since, which they act on nowhere; it is reached from *History* and a file's
@@ -314,7 +307,7 @@ The root's tree: folders first, then files, each by name with an icon by kind, f
   status runs the program the repository's own `core.fsmonitor` names (git-config's documentation: "most Git
   commands" run it, `git status` among them), and a contained command can write that configuration, so run as the
   person it would let a command leave its container.
-  *Proposed, Claude, 2026-12-08, after Todd asked whether a dependency is needed at all; built the same day
+  *Proposed 2026-12-08, to need no dependency; built the same day
   (`Assistant.GitStatus`) and seen on Windows; built and run on the Mac 2026-12-09, through the built `mila-session`
   and the Mac's container with the person's own `/usr/bin/git`, a changed file and a new one marked, an unchanged
   file and an ignored folder not.* The run is a command's: the root to read only whatever the project
@@ -323,8 +316,7 @@ The root's tree: folders first, then files, each by name with an icon by kind, f
   safe.directory=<root> status --porcelain=v2 -z --untracked-files=all`: no optional locks, so the index is never
   written back; the monitor off as well as contained; and the root named safe, since the container's user need not own
   the folder (git-config's documentation: `safe.directory` is honoured on the command line, a protected scope). The
-  marks are Visual Studio's, which the person reads in its Solution Explorer every day (Todd, 2026-12-08: "I prefer the
-  standard marks VS uses"): a red tick for *changed* and a green plus for *new*, each saying which on hover. They are
+  marks are Visual Studio's, which the person reads in its Solution Explorer every day: a red tick for *changed* and a green plus for *new*, each saying which on hover. They are
   the one place the window's two colours are left (`AssistantInterface.md` 4.7), since their colour is their meaning.
   Visual Studio's blue lock for a file unchanged is not drawn; whether it should be is open. A rename's new
   name and a file added to the index are *new*; a merge conflict is *changed*; a deleted file has no row to mark; a
@@ -335,13 +327,12 @@ The root's tree: folders first, then files, each by name with an icon by kind, f
   `../ContainedPrograms.md` phase 4, and the status is never read uncontained, so this part of the feature waits on that
   phase there. ~~A file
   changed since the latest version is marked *changed*.~~ ~~A file Mila wrote carries Mila's mark.~~ *Removed
-  2026-12-08* (Todd: "No one cares about that level of detail"); what Mila wrote is in its session.
+  2026-12-08* as detail nobody needs; what Mila wrote is in its session.
 - **Its head:** the root's name, a menu (*Show ignored files*, *Open in Explorer* / *Finder* / *Files*, *History*),
   and the view's own *Move to the right* or *Move to the left* and fold (section 5).
 
-*Revised and built 2026-11-29* (Todd's walk 17: "The project view "explorer" does show the list of files but not the
-root directory. This should be a Folder View of the project for it's files but also the chats ... There should also be
-a History "status" for all files ... it should be to the left"). The head names the project. **The tree's first row is
+*Revised and built 2026-11-29* (walk 17: the explorer listed the files but not the root; it is a folder view of the
+project's files and its chats, with a history status for every file, on the left). The head names the project. **The tree's first row is
 the project's folder**, by its own name, its path on hover, open by default, with its files beneath; it has the folder
 menu but *Rename*, since renaming it would take it from the project (2.2). **After it, *Chats*,** the project's chats
 newest first with their count, each opening as its row in the sidebar does, marked while it is the chat open; the
@@ -350,7 +341,7 @@ their own beside the folder, never inside it. **A row's status is at its left**,
 the person's git status, *modified* and *new* (revised 2026-12-08: not Mila's history's). Enter or Space opens a row, as a click does.
 Other things a project holds (what Mila made, its plans) may join *Chats* as groups of their own; none is built.
 
-*Revised and built 2026-11-30* (Todd's walk 20: the project was named three times on the left). **The head names the
+*Revised and built 2026-11-30* (walk 20: the project was named three times on the left). **The head names the
 view, *Project***, as Visual Studio's names its pane and puts the solution on the first row; the project is named once,
 by its folder's row. The line under the head that said *Read and change* or *Read* is gone: the folder's row says what
 Mila may do there on hover, beneath its path, and a folder Mila may only read says *Read only* on the row. The view is
@@ -364,12 +355,12 @@ default list kept in the app for what a project makes and nobody browses (`node_
 `__pycache__`, `.venv`, `target`, `.DS_Store`, `Thumbs.db`). The same rules decide what history records (3.1), so the
 explorer and the history always agree. *Show ignored files* shows them, dimmed, without recording them.
 
-*Changed 2026-12-07 (Todd's walk of Hello World App, where `src` went from the tree mid-turn: Mila's own `.gitignore`
+*Changed 2026-12-07 (a test of Hello World App, where `src` went from the tree mid-turn: Mila's own `.gitignore`
 listed `src/`):* **ignored files are shown, dimmed, by default**, and *Show ignored files* is unchecked to hide them,
 so nothing leaves the tree without a trace. And **a write to a `.gitignore` says what it did**: when it leaves out
 files Mila wrote in the chat, the write's result names them as no longer kept by git and the project's history
 (`Assistant.IgnoreRules`' `ignoredOf`), a fact about the write, with nothing said of what to do. And **the tree follows
-a `.gitignore` changed in place** (the same walk: Mila rewrote it at Todd's word and the tree stayed as it was): the
+a `.gitignore` changed in place** (the same test: Mila rewrote it when asked and the tree stayed as it was): the
 watcher on each platform reports a `.gitignore` written, as well as one added, removed or renamed, and every open folder
 at or below its own is read again (`foldersToReread`). Windows' `ReadDirectoryChangesW` and Linux's inotify had been
 asked only for names, and macOS's FSEvents only for folders.
@@ -440,18 +431,16 @@ was watched while it was hidden. The window on Linux is unverified, since WSL ru
 ### 4.5 The sidebar beside it
 
 The sidebar keeps the projects and their *Chats* (`AssistantInterface.md` 4.1). Its *Files* group, Mila's files only,
-goes once the explorer is built, and a project's row gains *Show its files*, which opens the explorer on it (Todd's
-walk 16, 2026-11-29: "I like the Files list in projects. But it should show the container directories ( Perhaps
-"Files" is then not needed )").
+goes once the explorer is built, and a project's row gains *Show its files*, which opens the explorer on it (walk 16, 2026-11-29: the list
+should show the folders, which makes *Files* unneeded).
 
 *Revised 2026-11-30 (walk 20):* the sidebar no longer lists projects or their chats, nor *Show its files*; it is Search
 and the four places (`AssistantInterface.md` 4.1), and the explorer alone shows what a project holds.
 
 ### 4.6 Programs
 
-**A project's programs, listed, and run once that is safe** (Todd, 2026-12-07: "Should we have an "artifacts" ( suggest a good user appropriate
-name ) bucket for a software project? The user can then just run in a window or terminal?", then "Let's just build it
-as a first try"). *Programs* is the person's word for what they run; *artifact* stays the build's word for what CI
+**A project's programs, listed, and run once that is safe** (2026-12-07): a software project lists what its build
+made, which the person runs in a window or a terminal. *Programs* is the person's word for what they run; *artifact* stays the build's word for what CI
 keeps (`CLAUDE.md`).
 
 - **What it lists:** the programs the project's build made, newest first, each its file name, its path in the folder on
@@ -463,19 +452,16 @@ keeps (`CLAUDE.md`).
 - **Where:** a *Programs* group in the Project Explorer under *Sessions*, drawn only while there are programs, folding
   as *Sessions* does. It is read again when the project shows, when its tree changes and when a reply begins or ends.
 - **A program runs only contained and granted** (4.6.1, R1). The first try's *Run* started it in a terminal as the
-  person, outside the container, with no grant asked; it was removed the same day (Todd, 2026-12-07: "Today's run is to
-  be removed. It is not secure. One of Mila's promises is security"), and *Run* came back as R1.
+  person, outside the container, with no grant asked; it was removed the same day as not secure, since security is one of Mila's promises, and *Run* came back as R1.
 - **Not yet:** asking the build system which programs it makes (CMake's file API) in place of finding them on disk.
   *The list built 2026-12-07 on Windows; its macOS and Linux halves built and their tests run 2026-12-09, and on the
   Mac a program a C compiler made was taken for one and run through the built session.*
-- **Decided (Todd, 2026-12-07):** a program Mila built, and every dependency it pulled in, is untrusted until the
-  person grants it rights: "We definitely do need to guard against malicious deps and code. It cannot be trusted until
-  the user has granted rights." Running it is a grant of the harness, given only after the person is warned: "Running a
-  Mila program is a harness grant. The user MUST be warned and a grant must be given. I still feel the run feature is
-  right but it is critical security risk!" It runs in the container with **every vector stopped** -- files outside the
+- **Decided:** a program Mila built, and every dependency it pulled in, is untrusted until the
+  person grants it rights, since malicious dependencies and code have to be guarded against. Running it is a grant of
+  the harness, given only after the person is warned: the run feature is right, and it is a critical security risk.
+  It runs in the container with **every vector stopped** -- files outside the
   project, the network, the screen, the keyboard, other programs' windows, the clipboard, injected input -- and
-  anything wider is a grant of its own, with its own warning. **Every build is a new app** (Todd, 2026-12-07: "Every
-  built is a new app which retriggers the warnings and grants"): a grant holds for the build it was given to, and a
+  anything wider is a grant of its own, with its own warning. **Every build is a new app**, which brings the warnings and grants again: a grant holds for the build it was given to, and a
   rebuilt program is warned about and granted again, the wider grants with it. Open: what identifies a build -- the
   program file's contents alone, or with the libraries beside it it loads, since a dependency can change while the
   program's own file does not.
@@ -488,26 +474,25 @@ keeps (`CLAUDE.md`).
   contained terminal program is measured too (7.7).
 - **Still proposed:** *Run with...* (arguments, saved in the project). A double click runs a program (4.6.1).
 
-#### 4.6.1 The contained run, by phases (proposed, Claude, 2026-12-07; Todd: "Let's get it done!")
+#### 4.6.1 The contained run, by phases (proposed 2026-12-07)
 
 Containment is the guarantee; the record, the facts and a review only tell, and none of them ever widens a grant or
 stands in for one. Each phase is done on Windows and the Mac together; Linux has no container (`ContainedPrograms.md`
 decision 16), so there *Run* says this computer cannot run Mila's programs yet, and every phase lists that gap.
 
-- **R1, a terminal program, contained and granted.** *Built 2026-12-07 on Windows* (Todd: "let's prioritize win
-  please"), the defaults below Claude's while decisions 1, 3 and 4 wait: checked end to end through the real session,
-  container and host (`D:\Claude\r1\drive.py`) -- asked first; on the yes run in a console of its own on Mila's
+- **R1, a terminal program, contained and granted.** *Built 2026-12-07 on Windows*, with the provisional defaults below while decisions 1, 3 and 4 wait: checked end to
+  end through the real session, container and host by a scripted drive -- asked first; on the yes run in a console of its own on Mila's
   desktop, typed into, its write outside the project and its copy of the screen refused; the window closed on Enter;
   the same build run again unasked; the program ended with its host; a rebuild asked again; a yes given to the old
-  build refused. *Built on the Mac 2026-12-09* (Todd: "Let's do 2 now", the platforms brought level), measured first
+  build refused. *Built on the Mac 2026-12-09*, the platforms brought level, measured first
   (`Notebooks/MxcConformance.md` 7.8) and checked through the built session, container and host
-  (`D:\Claude\nodes-e2e\gitdrive.py`): asked first; on the yes run in a Terminal window of its own titled with its
+  by a scripted drive: asked first; on the yes run in a Terminal window of its own titled with its
   name, its write in the project made, its request, launcher and temporary folder gone, the window kept for a key.
   Typing, Ctrl+C and the refusals were measured through the same host's way of starting a run, in a terminal of the
   measurement's own, not yet by a person in that window. *Not on Linux* (no container).
-  - *Starting it* (Todd, 2026-12-08): a double click on the program's row, Enter, or *Run* in its menu (right click),
+  - *Starting it*: a double click on the program's row, Enter, or *Run* in its menu (right click),
     beside *Show in Explorer* or *Finder*; a single click selects it, as a file manager's does. No control on the row.
-  - *The window* (Todd, 2026-12-08), as Visual Studio's console after a run: titled with the program's name, it holds
+  - *The window*, as Visual Studio's console after a run: titled with the program's name, it holds
     the program's output, then `hello.exe exited with code 0.` and `Press any key to close this window.` Nothing
     about the container: the grant said it, and the window does not say it again. A run that cannot start says why in
     one line, with the same last line.
@@ -546,8 +531,7 @@ decision 16), so there *Run* says this computer cannot run Mila's programs yet, 
     not ask about.
   - *Not chosen:* the run inside `mila-session`, which has no console the person can type into.
 - **R2, a program with a window.** *Windows:* the run beside Mila on the person's own desktop, outlined in Mila's
-  blue, with *End* on its row and Mila's window hidden from capture while it runs (Todd, 2026-12-16: "For now 1 is
-  fine"), as `AssistantWindowPrograms.md` has it; built at `0.21.0-dev+201` with its automated tests passing, the hand
+  blue, with *End* on its row and Mila's window hidden from capture while it runs (option 1, for now), as `AssistantWindowPrograms.md` has it; built at `0.21.0-dev+201` with its automated tests passing, the hand
   measurements not made yet. The first plan here, the
   run on Mila's desktop with the display switched to it, was set aside then: the person loses their other windows and
   the taskbar while the program runs. *The Mac:* to be measured first -- Seatbelt's `guiAccess`, what it opens, and whether
@@ -570,17 +554,17 @@ decision 16), so there *Run* says this computer cannot run Mila's programs yet, 
   card as Mila's reading, never as a pass. Which model, local or the frontier model of `MilaVision.md` 9.1, is decided
   when this phase starts.
 
-**Todd's to decide before R1 is built:**
+**To decide before R1 is built:**
 
 1. *What a run may write.* The project's folder read-write, as a command has -- or the project read-only and a folder
    of the run's own, so a program cannot rewrite the sources it came from.
-2. *Decided (Todd, 2026-12-07):* every platform sends MXC's latest contract, `1.1.0-alpha`, so the Mac has the record
+2. *Decided:* every platform sends MXC's latest contract, `1.1.0-alpha`, so the Mac has the record
    as Windows does (`ContainedPrograms.md` 4.10).
 3. *The record on commands too.* The build is where a dependency's install script runs, so Mila's commands want the
    record as much as *Run*; it costs about 1 to 1.3 s a command on Windows and 0.36 s on the Mac (7.6).
 4. *The build's identity* as written above, the program and the libraries beside it.
 
-R1 was built with Claude's defaults for 1, 3 and 4 (Todd asked for the contained run next, with these still open):
+R1 was built with provisional defaults for 1, 3 and 4, these still open:
 the project's folder to write, as a command has; the record not yet on (it is R3); the identity as above. Each is a
 small change when decided.
 
@@ -618,7 +602,7 @@ usual width. The layout is kept as one entry, `mila.dock`. The sidebar's *...* m
 
 **Mila arranges files with tools for it, and the person in the explorer.** The file tools are `Mila::Agents`'s, which
 Chat offers too (`../ToolCalling.md` 5), so tools that make folders and move files are proposed there, through the
-grant, for Todd's agreement before they are built:
+grant, to be agreed before they are built:
 
 | Tool | Does |
 |---|---|
@@ -640,27 +624,26 @@ it is measured before it is proposed.
 
 ## 7. A chat's lifetime, and what it leaves
 
-*Claude's recommendations, the starting point Todd chose on 2026-11-28, to be walked through as built and iterated.*
+*The recommendations taken as the starting point on 2026-11-28, to be walked through as built and iterated.*
 
 ### 7.1 A chat is a session
 
-**The words (decided, Todd, 2026-12-01: "Let's go with chats and project sessions"):** a conversation in a project is a
+**The words (decided 2026-12-01):** a conversation in a project is a
 **session**; one in no project stays a **chat**. The difference is real, not a label: a session writes to its project's
 journal (7.3) and a chat does not. A chat crosses the line once, when the project it asked for is made: it moves in
-as the project's first session (7.4, Todd, 2026-12-06 evening, after a morning when it stayed a chat and a new session
-started instead). *Built first, 2026-12-01:* until Mila or the person names it, a session is titled
+as the project's first session (7.4, 2026-12-06, after a test where it stayed a chat and a new session started
+instead). *Built first, 2026-12-01:* until Mila or the person names it, a session is titled
 *New session* (a chat *New chat*), and its head says *Session* with the start of the person's first message beside the
-title as a hint, in their words and never stored as its name (Todd: "the chat title could be more informative"); a name
+title as a hint, in their words and never stored as its name, so the title says more; a name
 from Mila within seconds waits for a second model for background work (`../Direction/MilaVision.md` 9.1). The rest of
 this section, and the window's other words, still say *chat* for both until they are brought to this.
 
-Todd, 2026-11-28: "I am currently uncertain about the lifetime of a chat. I've been using Claude Code sessions/chats
-for a year now and I never go back to add to a chat once a new chat has started." So **a chat in a project has a start
+In practice a chat is not added to once a newer one has started. So **a chat in a project has a start
 and an end, and once ended it is a record**: read-only, kept in the project's timeline (section 8), never added to.
 What carries forward is what it left, as in this repository, where a session's work carries forward in its specs, its
 worklog and its commit rather than in its transcript.
 
-*Changed 2026-12-07 (Todd, after his walk: "Either a chat can resume or cannot. This is what needs to be decided"):*
+*Changed 2026-12-07, since a chat either resumes or does not:*
 **every chat can be resumed** (`AssistantInterface.md` 4.7), but the setup's, which hands off to the person's first
 chat of their own (`AssistantOnboarding.md` 4.4; restored the same day, after a first request written there stayed in
 it). What follows stays the design for a project's session ending with its summary (phase 6), not built, and is decided
@@ -686,8 +669,8 @@ section 10, `read_project_notes`). It is compaction carried across chats instead
 
 ### 7.2 The end of a chat updates the project
 
-**The app places the step, and Mila writes the words** (Todd's rule of 2026-11-28: "The harness/app should be
-involved when a mechanic needs to be placed in the path"). When a chat ends:
+**The app places the step, and Mila writes the words**: the app is involved only where a mechanic belongs in the
+path. When a chat ends:
 
 1. **The app writes what its records prove:** the files it changed (its versions), each plan and how far it came, the
    commands that ran and how each ended, and what it read from outside. Nothing here comes from the model.
@@ -707,7 +690,7 @@ at once.
 
 ### 7.3 What a chat leaves, by class
 
-**The project's record is its Journal, writeable by all intelligences** (Todd, 2026-12-01): the app, the model, a
+**The project's record is its Journal, writeable by all intelligences**: the app, the model, a
 peer, the person, an expert and the supervisor each write to it, every entry saying who wrote it
 (`../Direction/MilaVision.md` 1.1). The classes below are its kinds of entry, and section 8's timeline is a view of it.
 
@@ -730,10 +713,8 @@ The classes match how this repository keeps itself: decisions are its specs, ope
 
 ### 7.4 Work that needs a place of its own is a project's
 
-**Decided, Todd, 2026-12-06,** after his walk of the morning ("If the chat request requires a container for anything
-(files, etc) then it must be a project"; "Mila should tell the user that a project is needed and tell them a new chat
-session will start in the project. If the user declines then that should also be fine ... If Mila cannot comply then it
-should say so"):
+**Decided 2026-12-06:** a request that needs a place for anything (files and the like) is a project's; Mila tells the
+person a project is needed and that a session will start in it; a no is fine, and what Mila cannot do it says.
 
 - **The rule.** A request that needs a place of its own -- files to make or change, a folder, commands to run -- is
   done in a project. A chat in no project has no folder: `request_folder` is offered to none, and work on files the
@@ -749,8 +730,8 @@ should say so"):
 - **What needs no place,** a question, a discussion, an explanation, is answered in the chat it was asked in.
 - **No chat introduces Mila again:** the person met it in Greetings (`AssistantOnboarding.md` 4.4).
 
-**Widened the same day** (Todd, after "I'd like to learn everything about frogs" was offered a plan in a chat: "Yes,
-multiple chat sessions in a project is needed (not a plan). A project can be just a set of sessions"):
+**Widened the same day** (after "I'd like to learn everything about frogs" was offered a plan in a chat): a project
+may be several sessions and no plan, a set of sessions alone:
 
 - **A project is also for work that goes on beyond one sitting,** files or not -- learning a subject, planning a trip,
   writing something long -- as well as for work that needs a place of its own. What ends in one sitting, a question, a
@@ -768,10 +749,10 @@ multiple chat sessions in a project is needed (not a plan). A project can be jus
 7.1 decided: a conversation in a project is a **session**, one in none a **chat**, and Mila says so to the person in those
 words.
 
-**Changed the same evening** (Todd, after his walk of "I'd like to learn about frogs", where the card came with "no
-conversation about why Mila is proposing a project", and "the card is also wrong"):
+**Changed the same evening** (after a test of "I'd like to learn about frogs", where the card came with no word of why
+Mila proposed a project, and was itself wrong):
 
-- **A yes moves the chat into the project** ("If a project is granted than the chat moves into project"): it becomes the
+- **A yes moves the chat into the project:** it becomes the
   project's first session, and Mila goes on with the request in the same reply. *This replaces the morning's bullet
   above*, where the chat stayed and a new session started with the request; the `conversation.started` event that
   carried it is gone.
@@ -779,23 +760,18 @@ conversation about why Mila is proposing a project", and "the card is also wrong
   made, its purpose and the folder it would be made in (`Assistant.ProjectsFolder`'s `projectFolderFor` and
   `projectNameFor`, nothing made to say it), and *Start the project* and *Not now*. The call's arguments stay folded
   under its line.
-- **Words before the card.** Mila must tell the person the reason before it asks for their grant (Todd, the same
-  evening): the prompt's project passage and `make_project`'s own description both say to write why what they asked
+- **Words before the card.** Mila must tell the person the reason before it asks for their grant: the prompt's project passage and `make_project`'s own description both say to write why what they asked
   for needs a project of its own, before the call and never without those words. The reason is the request's, not the
-  move's (Todd: "It's not really about moving the chat into a project ... It about the creation of the project because
-  of the chat"): neither Mila's words nor the card speak of the chat moving, which follows a yes. **The session holds to
-  it** (Todd, the same evening: "build
-  the gate for make_project without words"): a `make_project` call in a reply that has written the person nothing yet
+  move's, since the project is made because of the chat: neither Mila's words nor the card speak of the chat moving, which follows a yes. **The session holds to
+  it:** a `make_project` call in a reply that has written the person nothing yet
   is not put to them; it runs to a refusal that makes nothing and tells Mila to say why first and call again
   (`Assistant.Offers`' `projectUnexplained`).
 
 `move_to_project` still moves the chat it is called in, which is now what `make_project` does too.
 
-**Changed 2026-12-07: a project is asked about in conversation, never on a card** (Todd, after his walk of "I'd like to
-learn everything about frogs": "I don't want the user to be asked or told anything via a tool call"; "User interaction
-should be conversational when it can be. There is a place for dialog boxes, but in general a chat session should be
-conversational"; "I had thought that cards were only displayed for model actions ... that require a user to grant the
-tool call or deny"). *This replaces the evening's card and its words-before-the-card gate above.* The morning's "as
+**Changed 2026-12-07: a project is asked about in conversation, never on a card.** The person is never asked or told
+anything through a tool call; a chat is conversational, and a card appears only for a call that needs the person's
+grant. *This replaces the evening's card and its words-before-the-card gate above.* The morning's "as
 `make_project` is always asked about (`AssistantInterface.md` 5.4)" misread 5.4, which since 2026-11-28 has had a project
 agreed in words; this returns to it.
 
@@ -815,21 +791,20 @@ agreed in words; this returns to it.
   order its words and its call is not one the model can be relied on to keep; asking in words needs no ordering.
 - **How calls are drawn** (`AssistantInterface.md` 5.4): a card only for a call waiting on the person's grant; every other
   call one quiet line, its tool's name in what the line opens to.
-- **A session works in its project's own folder without being asked** (Todd's walk, the same day: "The model is
-  asking for a folder, but The Project already has a folder that has been created by Mila"). A project made for work
+- **A session works in its project's own folder without being asked** (the same day, a session asked for a folder
+  though Mila had made the project's). A project made for work
   done in conversation holds its folder unused (10.1); when a session's work comes to need files, its `request_folder`
   now takes the project's own folder at once, read and write, with no card, since the person agreed to the folder with
   the project. The picker remains only for a project with no folder of its own, which none made since 10.1 is. The
-  window says *Read and write* where it said *Read and change* (Todd: "read and write or read and edit is better").
-- **`make_project`'s `folder` is `works_on_files`** (Todd's walk, the same day: "Why does the extra detail show:
-  folder: false ? A folder was created for the project!"). Since 10.1 every project has its folder, and the argument
+  window says *Read and write* where it said *Read and change*.
+- **`make_project`'s `folder` is `works_on_files`** (the same day, the line showed *folder: false* for a project that
+  had one). Since 10.1 every project has its folder, and the argument
   says only whether its sessions work on files and run commands there. The line's record names no *Open* link to the
   project the chat has just moved into, whose head already names it.
 
 ## 8. The project's timeline
 
-**A project's chats are a time series** (Todd, 2026-11-28: "Chats in a project are a time series ... a project then
-needs a timeline for the series of chats it contains"). The timeline is a view of records the project keeps anyway,
+**A project's chats are a time series**, and a project needs a timeline of them. The timeline is a view of records the project keeps anyway,
 not a store of its own:
 
 - **Chats are spans**, from start to end, in order, each drawn by its name and its summary, open questions marked.
@@ -844,7 +819,7 @@ not a store of its own:
 summary and opened to what it left; a version opens its files and *Restore* (3.7). The sidebar's *Chats* group under
 a project shows the same chats in the same order.
 
-**Where this is going** (*current thinking*, Todd, 2026-11-28; `../Direction/MilaVision.md` 9.2): a work loop of a
+**Where this is going** (*current thinking*, 2026-11-28; `../Direction/MilaVision.md` 9.2): a work loop of a
 person, who may be absent, and agents that use Mila, in which chats are more like experiments. A timeline of chats
 that each end with what they found is the record such a loop needs: each experiment's question, what it did, and what
 came of it, the next one started from the last one's result. Nothing in this section builds the loop; it keeps the
@@ -861,9 +836,9 @@ on Linux stated as unverified since WSL runs no desktop.
   session inherits the access. Whether `request_folder`'s grant survives a restart in the sandbox today is checked
   first, since a project's root depends on it. **Open, to check from Apple's documentation before the Mac App Store
   package:** inside the sandbox `~/Documents` is the app's own container, not the person's Documents folder, as far as
-  Claude knows, so a folder Mila makes there unasked (2.1) would not be where the person looks; the likely shape is
+  is known, so a folder Mila makes there unasked (2.1) would not be where the person looks; the likely shape is
   the person choosing `Documents/Mila` once in the picker, kept by a bookmark, with every made folder inside it. The
-  development build is not sandboxed and makes it in `~/Documents/Mila`. *Confirmed 2026-12-02:* in Todd's run of the
+  development build is not sandboxed and makes it in `~/Documents/Mila`. *Confirmed 2026-12-02:* in a run of the
   sandboxed package the project was made in the container's `Documents/Mila`. Apple lists no entitlement for the documents
   folder, only for Downloads, Music, Movies and Pictures, and the picker with an app-scoped bookmark is its way to lasting
   access; a child process is not given what the picker gave, so the session is passed a bookmark. Not built.
@@ -876,22 +851,20 @@ on Linux stated as unverified since WSL runs no desktop.
 
 ### 10.1 The Workspace and its projects, each with its `.mila` (decided 2026-12-06)
 
-**Decided, Todd, 2026-12-06:** "a chat is a non-project session. They are contained in the Workspace 'Chats'. Projects
-have chat sessions which live in 'Sessions'. A project has a .Mila folder; a Workspace has a .Mila folder. They are for
-various things but persistent context/memory is primary." "A project is a container." The Workspace's folder is
-`Documents\Mila` ("Yes, Documents\Mila"); `~/Documents/Mila` on macOS and Linux (Linux: the XDG documents folder).
+**Decided 2026-12-06:** a chat is a session in no project, kept in the Workspace's *Chats*; a project's sessions live
+in its *Sessions*; a project and the Workspace each have a `.mila` folder, for persistent context and memory first. A
+project is a container. The Workspace's folder is
+`Documents\Mila`; `~/Documents/Mila` on macOS and Linux (Linux: the XDG documents folder).
 
-*Corrected 2026-12-09 (Todd: "The chat sessions are an important project component and are listed in each project by
-the explorer. These are user interactions with Mila. Memories that Mila stores would go into .mila. Isn't .mila just for
-the harness and the Mila model to store configuration, memories / context, etc?"; asked where sessions live, "My
-thought has always been 3": a folder of the project's own, which the model may read and only Mila writes).* The layout
-below first put `Sessions` inside `.mila`, a misreading of the words above: `Sessions` is the project's, beside `.mila`,
+*Corrected 2026-12-09:* a project's sessions are its own component, listed by the explorer, in a folder of the
+project's own that the model may read and only Mila writes; `.mila` holds the harness's and the model's configuration
+and memories. The layout below first put `Sessions` inside `.mila`, a misreading: `Sessions` is the project's, beside `.mila`,
 and `.mila` is the harness's and Mila's own. The Workspace's chats are likewise at its top level, in `Chats`, outside
-its `.mila` (Todd, the same day).
+its `.mila`.
 
 ```
 Documents/Mila/                          the Workspace
-    Chats/                               the chats: any number, each in no project (Todd, 2026-12-09)
+    Chats/                               the chats: any number, each in no project
         <id>.json, <id>.rounds.jsonl     a chat and its round record
     .mila/                               the harness's and Mila's own for the Workspace
         person.json                      what Mila knows of the person (AssistantPersonRecord.md)
@@ -919,12 +892,12 @@ Documents/Mila/                          the Workspace
                                          Commands/<id>/ (a command's home, ContainedPrograms.md 4.7)
 ```
 
-- **`Sessions` is read by the model and written by Mila alone** (Todd, 2026-12-09). The explorer lists it as it lists
+- **`Sessions` is read by the model and written by Mila alone**. The explorer lists it as it lists
   the sessions today. The model's file tools may read a session and never write one; a command is given `Sessions` to
   read inside a root it may change, so a `git clean -fdx` or `rm -rf` in the root leaves it. How each container holds
   a read-only folder inside a writable one, and whether a command can rename it away first (as Seatbelt allowed for a
   folder inside a denied one, 3.6), is measured on each platform before anything is kept there.
-- **A session grows only** (Todd, 2026-12-09: "A session is a linear progression. It can grow only"). Mila appends to
+- **A session grows only:** it is a linear progression. Mila appends to
   it and never rewrites, shortens or reorders what is there; a compaction shortens what the model is given, never the
   session. *Found the same day:* today a conversation is one JSON file Mila rewrites whole at every save
   (`ConversationStore::save`), its title and naming among its fields (`rename`), so the move changes its form to an
@@ -937,15 +910,13 @@ Documents/Mila/                          the Workspace
 - **Every project has a folder,** since its sessions and memory live in it. A project of sessions alone -- learning
   about frogs -- has a folder that holds only its `Sessions` and `.mila`; `make_project`'s `folder` now says whether its sessions are offered the
   file and command tools, not whether a folder exists (7.4). *Built 2026-12-06, ahead of the rest of this section*
-  (Todd: "let's make sure that projects are made in Documents/Mila for now ( they should be able to be made anywhere
-  though )"): every project Mila makes gets its folder in the Workspace, and a project of sessions alone keeps it in
+  (projects are made in `Documents/Mila` for now, and are to be makeable anywhere): every project Mila makes gets its folder in the Workspace, and a project of sessions alone keeps it in
   its root with `files: false`, so its sessions are not offered the file and command tools and a session's
   `request_folder` offers the project's own folder first (another chosen in the picker takes its place, the made folder
   going while it is empty). A folder the person chooses for a project, anywhere, is kept as before (2.1). The records
   stay in `%LOCALAPPDATA%` until the `.mila` folders are built with the seal, as the last bullet says.
-- **The Workspace holds any number of chats, at its top level** (Todd, 2026-12-09: "Who knows the user might want to
-  investigate a topic and ask questions. It is a chat. Nothing may come of it or perhaps after a while the user will
-  promote to a project"). A chat and a session differ: a session is one of a project's chat sessions, in time order,
+- **The Workspace holds any number of chats, at its top level:** a person may look into a topic and ask questions in
+  a chat, and nothing may come of it, or it may become a project later. A chat and a session differ: a session is one of a project's chat sessions, in time order,
   and a chat belongs to no project.
 - **A chat promoted to a project, or gathered into one, moves its file** from the Workspace's `Chats` to the project's
   `Sessions`, where it becomes one of its sessions; deleting a project's folder deletes its sessions with it, as a
@@ -956,8 +927,7 @@ Documents/Mila/                          the Workspace
   says, when the person seals their workspace, which answers why chats were once kept out of a folder a sync client
   might carry to a cloud: what it carries cannot be read away from the person's account. The `.mila` folders are
   denied to every command (3.6), and no file tool reads or writes them; `Sessions` is the model's to read alone, and
-  `Chats` is written by Mila alone. Every node, a chat or a project, searches every other (Todd,
-  2026-12-09; `AssistantWorkspaceNodes.md` 6).
+  `Chats` is written by Mila alone. Every node, a chat or a project, searches every other (`AssistantWorkspaceNodes.md` 6).
 - **On each platform the same,** `Documents` being the person's documents folder there; a Documents folder redirected to
   OneDrive on Windows carries the Workspace with it, sealed.
 - **Moving an existing store** -- `Conversations`, `Projects` and `person.json` under `%LOCALAPPDATA%` -- is one step at
@@ -1011,12 +981,12 @@ since history is its own record.
 
 ## 11. Questions
 
-Open, each for Todd:
+Open:
 
-- **A. History's storage.** *Decided 2026-11-29 (Todd):* git underneath, in the root's `.mila/History` (3.5). Still
-  open: libgit2 or a git shipped with the session, after each licence is read for the two Stores; Claude's lean,
+- **A. History's storage.** *Decided 2026-11-29:* git underneath, in the root's `.mila/History` (3.5). Still
+  open: libgit2 or a git shipped with the session, after each licence is read for the two Stores; recommended,
   libgit2.
-- **B. Where a new root is proposed.** *Decided 2026-11-29 (Todd: "B, agreed"):* a folder named for the project under
+- **B. Where a new root is proposed.** *Decided 2026-11-29:* a folder named for the project under
   the person's documents folder (`Documents\Mila` on Windows, `~/Documents/Mila` on macOS, the XDG documents folder's
   `Mila` on Linux), the picker free to choose any other; and no project exists without a root, since a project is its
   root.
@@ -1026,8 +996,8 @@ Open, each for Todd:
   they move it to the platform's trash as well (the Recycle Bin, the macOS Trash, the freedesktop trash), which is one
   more mechanism per platform. Lean: removal in a root, since history keeps it; and Chat, with no history, asks.
 - **E. The person's change as its own version** before Mila's next change (3.1): lean yes, as above.
-- **F. The tools of section 6 in `Mila::Agents`**, which changes the library's file tools and so needs Todd's
-  direction; or in the app only, leaving Chat without them.
+- **F. The tools of section 6 in `Mila::Agents`**, which changes the library's file tools and so needs
+  agreement; or in the app only, leaving Chat without them.
 - **G. Chats in no project:** do they end and leave a summary too, or stay open conversations? Lean: they stay as
   today, since a timeline is a project's; a chat moved into a project starts its span there.
 - **H. Two chats under way in one project at once.** Under 7.1 starting a chat ends the one before, so a project has
@@ -1038,7 +1008,7 @@ Open, each for Todd:
 - **J. Whether an ended chat may ever be reopened**, for a person who does want to add to one. Lean: no, *Continue
   from this* instead, revisited at the walk-through if it is missed.
 - **K. History beside the person's git** in a software project (3.8): whether both run, how they meet in the window,
-  and when Mila commits. Open until Todd's session on history; the person's git alone until then.
+  and when Mila commits. Open until the design session on history; the person's git alone until then.
 
 ## 12. Phases
 
@@ -1070,9 +1040,8 @@ lands on Windows, macOS and Linux.
 7. **The timeline.** The project's page drawn as its chats in time with what each left (section 8), the sidebar's
    *Chats* group in the same order. Reads phase 2's versions and phase 6's summaries, so it comes after both.
 
-**v0.21.0 needs phases 1 to 4** (Todd: history and the folder view with dock sites are a must); phase 5 follows when it
-can, in this release if there is time. Phases 6 and 7 were asked for the same evening ("a project then needs a
-timeline"); whether they are in v0.21.0 is settled at the walk-through of what phases 1 to 4 build. The order is 1, 2,
+**v0.21.0 needs phases 1 to 4** (history and the folder view with dock sites are required); phase 5 follows when it
+can, in this release if there is time. Phases 6 and 7 were asked for the same evening; whether they are in v0.21.0 is settled at the walk-through of what phases 1 to 4 build. The order is 1, 2,
 3, 4, 6, 7, 5.
 
 ## 13. Relationship to other specs

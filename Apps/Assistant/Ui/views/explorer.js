@@ -1,6 +1,6 @@
 // The Project Explorer (AssistantProjects.md 4): the project as the tree's first row, and in it, as peers, its folder
-// with its files beneath, folders first, each folder read from the session when it is opened, and its sessions (Todd,
-// 2026-12-01: "The tree starts at the project level and then is the container for file assets and sessions"). The files Mila wrote
+// with its files beneath, folders first, each folder read from the session when it is opened, and its sessions
+// (2026-12-01: the tree starts at the project, the container of its files and sessions). The files Mila wrote
 // carry a mark at the row's left, opening what Mila made; the person's own New folder and Rename; and while it shows,
 // the session watches the root and the tree follows the disk. A view in a dock site, moved and folded from its head
 // (section 5).
@@ -12,7 +12,7 @@ import { stateDot } from './place-parts.js';
 import { openViewMenu } from './view-menu.js';
 import { sessionDetails } from '../format.js';
 
-// Ignored files are shown, dimmed, until the person hides them (Todd's walk, 2026-12-07: src/ went from the tree mid-turn
+// Ignored files are shown, dimmed, until the person hides them (walk, 2026-12-07: src/ went from the tree mid-turn
 // when Mila's .gitignore listed it, and nothing said why). Kept under a new name, so a choice made when hiding was the
 // default does not carry over.
 const hiddenKey = 'mila.explorer.ignoredHidden';
@@ -65,9 +65,8 @@ const chatPathPrefix = '\u0001chat/';
 
 /**
  * A folder's entries as the explorer lists them: the project's `App` and `Data` left out. The app is used, not browsed,
- * and `Data` holds Mila's records of the person's files, the files themselves listed beside it (Todd, 2026-12-12: "An
- * end user does not care about the project App directory with the app source"; "This is likely true about the Data
- * directory too"). Both stay on disk, with the project.
+ * and `Data` holds Mila's records of the person's files, the files themselves listed beside it (2026-12-12: the
+ * person does not care about the app's source folder, nor the Data folder). Both stay on disk, with the project.
  */
 export function listedEntries( path, entries )
 {
@@ -80,7 +79,7 @@ export function createExplorerView( root, storage, actions )
     const head = element( 'div', 'explorer-head' );
     const icon = element( 'span', 'explorer-icon' );
     // The head names the view, and the project is named once, by the tree's first row, with its own name, not its
-    // folder's (Todd, 2026-12-01: "Project" over "Hello World 2" read as the project's name).
+    // folder's (2026-12-01: "Project" over "Hello World 2" read as the project's name).
     const title = element( 'div', 'explorer-title', 'Project Explorer' );
     const more = iconButton( 'quiet-icon view-more', 'more', 'More for the project', 'explorer-menu' );
     const rail = iconButton( 'quiet-icon explorer-rail', 'tree', 'Project Explorer', 'explorer-fold' );
@@ -237,8 +236,8 @@ export function createExplorerView( root, storage, actions )
         if ( was === null || shownRoot === null )
             return;
 
-        // A chat's name is the person's own; an empty one keeps the chat's name (Todd, 2026-12-13: "We still cannot
-        // name a chat!").
+        // A chat's name is the person's own; an empty one keeps the chat's name (2026-12-13: a chat could not
+        // be named).
         if ( was.kind === 'chat_rename' )
         {
             const title = value.trim();
@@ -337,7 +336,7 @@ export function createExplorerView( root, storage, actions )
         openViewMenu( root, row.querySelector( '.explorer-row-more' ) ?? row, items, at );
     }
 
-    // The panel goes where the Navigator is, so it has no *Move to* of its own (Todd's walk 22, 2026-11-30).
+    // The panel goes where the Navigator is, so it has no *Move to* of its own (walk 22, 2026-11-30).
     function headMenu()
     {
         const items = [ { label: 'Show ignored files', checked: showIgnored, choose: toggleIgnored } ];
@@ -509,7 +508,7 @@ export function createExplorerView( root, storage, actions )
             row.classList.add( 'selected' );
 
             // A project held here shows its page, as a click in the Workspace Explorer does, the explorer staying on the
-            // project that holds it (Todd, 2026-12-16: a click that did nothing was not as the Workspace Explorer's).
+            // project that holds it (2026-12-16: a click that did nothing was not as the Workspace Explorer's).
             if ( action === 'explorer-held-project' && shownRoot !== null )
                 actions.previewProject( row.dataset.identifier, shownRoot.project );
 
@@ -539,7 +538,7 @@ export function createExplorerView( root, storage, actions )
             return;
         }
 
-        // A step opens its session where the step began (Todd, 2026-12-01: "There is no index into the session").
+        // A step opens its session where the step began (2026-12-01: a step led nowhere in its session).
         if ( action === 'explorer-step' )
         {
             actions.openConversationAt( row.dataset.identifier, Number( row.dataset.step ) );
@@ -777,7 +776,7 @@ export function createExplorerView( root, storage, actions )
         const status = element( 'span', 'explorer-status' );
         const change = shownRoot === null || entry.kind === 'link' ? null : gitStatusOf( state, shownRoot.key, path );
 
-        // Visual Studio's marks, which the person reads every day in its Solution Explorer (Todd, 2026-12-08): a red
+        // Visual Studio's marks, which the person reads every day in its Solution Explorer: a red
         // tick for a changed file, a green plus for a new one.
         if ( change !== null )
         {
@@ -806,7 +805,7 @@ export function createExplorerView( root, storage, actions )
         if ( entry.kind === 'link' )
             line.classList.add( 'link' );
 
-        // A file Mila wrote carries no mark of it (Todd, 2026-12-08: "No one cares about that level of detail"); it is
+        // A file Mila wrote carries no mark of it (2026-12-08: too fine a detail); it is
         // still the file the drawer shows when opened from Mila's line.
         const written = !folder ? mila.get( path.toLowerCase() ) : undefined;
 
@@ -904,8 +903,8 @@ export function createExplorerView( root, storage, actions )
      */
     function folderRow( shown, state, folders )
     {
-        // Named *Files*, not by the folder's own name, which is usually the project's and read as the project twice (Todd's
-        // review, 2026-12-10: "the Project name and folder view are the same"); the folder's path is on hover.
+        // Named *Files*, not by the folder's own name, which is usually the project's and read as the project twice
+        // (review, 2026-12-10: the project's name and its folder read the same); the folder's path is on hover.
         const line = row( { name: 'Files', kind: 'folder', ignored: false }, '', 1, state, new Map(), folders );
         const writable = shown.access === 'read_write';
 
@@ -988,7 +987,7 @@ export function createExplorerView( root, storage, actions )
     }
 
     /**
-     * The projects this one holds, by name, first under it and drawn only while there are any (Todd's review, 2026-12-10:
+     * The projects this one holds, by name, first under it and drawn only while there are any (review, 2026-12-10:
      * "The Project Explorer is missing its "Projects""): a click selects one, and a double click or Enter opens it, as in
      * the Workspace Explorer (AssistantWorkspaceNodes.md 5.1).
      */
@@ -1071,8 +1070,8 @@ export function createExplorerView( root, storage, actions )
         group.setAttribute( 'aria-expanded', open ? 'true' : 'false' );
         setIcon( arrow, open ? 'chevronDown' : 'chevronRight' );
         setIcon( kind, 'chats' );
-        // The chats that talked in the project (Todd, 2026-12-15: "Chats" is correct now).
-        // No count (Todd's review, 2026-12-10: "please remove the session count in the Sessions").
+        // The chats that talked in the project (2026-12-15: named *Chats*).
+        // No count (review, 2026-12-10).
         group.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', 'Chats' ) );
         out.push( group );
 
@@ -1112,8 +1111,8 @@ export function createExplorerView( root, storage, actions )
             else
                 line.append( element( 'span', 'explorer-name', item.title ) );
 
-            // The chat shown is marked, alone or over its project; the active one keeps its own mark below (Todd,
-            // 2026-12-16: a click on a chat left the mark on the project).
+            // The chat shown is marked, alone or over its project; the active one keeps its own mark below
+            // (2026-12-16: a click on a chat left the mark on the project).
             if ( chatShown( state ) && item.id === state.conversationId )
                 line.setAttribute( 'aria-current', 'page' );
 
@@ -1132,7 +1131,7 @@ export function createExplorerView( root, storage, actions )
     }
 
     /**
-     * What a session did, under its row (Todd, 2026-12-01: "Can we see 'plans', etc"): its plan, folded until the person
+     * What a session did, under its row (2026-12-01): its plan, folded until the person
      * opens it, and a note of it waiting for them. A step that has begun opens the session where it began; one not yet
      * begun has nowhere to open, and is not drawn as if it had. Its step in progress spins while the session is working.
      */
@@ -1277,7 +1276,7 @@ export function createExplorerView( root, storage, actions )
 
         // A change of root starts the tree again; the folders the person opened in each root are kept for the session.
         // Every folder is asked for again: the state holds one root's tree, so a root shown before was replaced by the
-        // one between, and an ask remembered from then would leave its folders "Reading..." (Todd, 2026-12-16, Ants).
+        // one between, and an ask remembered from then would leave its folders "Reading..." (Ants).
         if ( ( shown?.key ?? null ) !== ( shownRoot?.key ?? null ) )
         {
             editing = null;
@@ -1287,7 +1286,7 @@ export function createExplorerView( root, storage, actions )
 
         shownRoot = shown;
 
-        // The explorer follows the main view (Todd, 2026-12-01: "When the focus changes the Explorer must update"): what
+        // The explorer follows the main view (2026-12-01: the explorer follows the focus): what
         // it shows is the row marked, so a row clicked before is no longer, and a file shown has its folders opened to it.
         const mainView = JSON.stringify( [ state.place, state.projectId ?? null, state.conversationId ?? null, state.creation?.request ?? null ] );
         let reveal = false;

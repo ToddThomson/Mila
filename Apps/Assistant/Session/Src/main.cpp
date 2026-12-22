@@ -251,8 +251,7 @@ int main( int argc, char* argv[] )
             settings.model = *line.model;
         }
 
-        // Unset, every GPU of the type this build sees, among which the planner chooses the card (LayerSplit.md 12.3,
-        // Todd, 2026-11-17), or every device when there is none, so the load's refusal says what is missing.
+        // Unset, every GPU of the type this build sees, among which the planner chooses the card (LayerSplit.md 12.3), or every device when there is none, so the load's refusal says what is missing.
         Mila::Deployment::AllowedDevices devices;
 
         if ( line.devices )

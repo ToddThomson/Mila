@@ -1,4 +1,4 @@
-// A reload of the page returns the person to the place they were on (Todd's review, 2026-12-10: each change to the page
+// A reload of the page returns the person to the place they were on (review, 2026-12-10: each change to the page
 // reloaded the window onto the Workspace, away from the project being reviewed). Kept in the window's session storage,
 // which outlives a reload and not a new window, so a window started afresh opens as it always has.
 

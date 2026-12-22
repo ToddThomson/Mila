@@ -202,8 +202,8 @@ namespace Mila::Tests::Apps::Assistant
         };
     }
 
-    // Todd, 2026-12-19: Mila said nothing for the 7 minutes the calculator was open ("The conversation between the user
-    // and the master should be realtime").
+    // 2026-12-19: Mila said nothing for the 7 minutes the calculator was open (the conversation
+    // with the master is realtime).
     TEST_F( ProgramToolTest, AWindowProgramOpensAndTheCallReturnsAtOnceItsEndingReadOnceItClosed )
     {
         const std::string told = run( "build/calc.exe" );
@@ -266,8 +266,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( read( "build/other.exe" ).text.starts_with( "refused: " ) );
     }
 
-    // Todd, 2026-12-19: the Calculator App's tkinter program runs beside Mila too ("Do both steps, Python and run_program
-    // scripts").
+    // 2026-12-19: the Calculator App's tkinter program runs beside Mila too.
     TEST_F( ProgramToolTest, APythonProgramOpensThroughPythonwBesideOneRefusedInWordsWhereThereIsNoPython )
     {
         const std::filesystem::path python = base_ / "Python";

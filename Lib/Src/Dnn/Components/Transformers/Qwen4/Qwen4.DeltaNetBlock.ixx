@@ -36,8 +36,10 @@ import Dnn.Components.CausalConv1d;
 import Dnn.Components.GatedDeltaRule;
 import Dnn.Components.GatedResidual;
 import Dnn.Components.PerLayerEmbedding;
+import Dnn.Components.EmbeddingTableResidency;
 import Dnn.Components.MixtureOfExperts;
 import Dnn.Components.Qwen4FeedForward;
+import Dnn.Components.Qwen4BlockWorkspace;
 import Dnn.Quantization.Weight.Policies;
 
 namespace Mila::Dnn
@@ -64,9 +66,11 @@ namespace Mila::Dnn
      * @tparam TExpertQuantization The routed bank's weight policy. Every other projection holds the activation
      *         precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
      * @tparam TGateActivation     The gated norm's activation on z.
+     * @tparam TTableResidency     Where the per-layer embedding's n-gram table is held (NgramEmbedding).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
-        ActivationType TGateActivation = ActivationType::Sigmoid>
+        ActivationType TGateActivation = ActivationType::Sigmoid,
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4DeltaNetBlock : public CompositeComponent<TDeviceType, TPrecision>, public ITransformerBlock<TDeviceType, TPrecision>
     {
@@ -83,7 +87,7 @@ namespace Mila::Dnn
         using OutputGateType = AttentionOutputGate<TDeviceType, TPrecision, TGateActivation>;
         using ResidualType = GatedResidual<TDeviceType, TPrecision>;
         using FeedForwardType = Qwen4FeedForward<TDeviceType, TPrecision, TExpertQuantization>;
-        using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision>;
+        using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision, TTableResidency>;
 
         /**
          * @param name The block's name; its children are named under it as the converter names them.
@@ -211,18 +215,14 @@ namespace Mila::Dnn
             delta_rule_->restoreState( source.recurrent );
         }
 
-        /// The three pieces a snapshot holds, as their FP32 bytes; nothing for an empty conversation.
+        /// The three pieces a snapshot holds, as their FP32 bytes, then the per-layer embedding's history and window;
+        /// nothing for an empty conversation.
         [[nodiscard]] std::size_t stateBytes( dim_t cached_length ) const override
         {
             if ( cached_length == 0 )
                 return 0;
 
-            std::size_t bytes = 0;
-
-            for ( const auto* piece : snapshotPieces( transferSnapshot() ) )
-                bytes += pieceBytes( *piece );
-
-            return bytes;
+            return mixerStateBytes() + embeddingStateBytes( cached_length );
         }
 
         void copyStateOut( dim_t cached_length, std::span<std::byte> destination ) override
@@ -242,6 +242,9 @@ namespace Mila::Dnn
                 std::memcpy( out, piece->rawData(), pieceBytes( *piece ) );
                 out += pieceBytes( *piece );
             }
+
+            if ( auto embedding = perLayerEmbedding() )
+                embedding->copyStateOut( cached_length, destination.subspan( mixerStateBytes() ) );
         }
 
         void copyStateIn( dim_t cached_length, std::span<const std::byte> source ) override
@@ -261,6 +264,22 @@ namespace Mila::Dnn
             }
 
             restoreState( transfer );
+
+            if ( auto embedding = perLayerEmbedding() )
+                embedding->copyStateIn( cached_length, source.subspan( mixerStateBytes() ) );
+        }
+
+        /**
+         * @brief Take every activation but the per-layer embedding's from the transformer's workspace (pooling); before
+         *        build(). A block without one allocates its own, as a harness that builds blocks itself does.
+         */
+        void installSharedWorkspace( const Qwen4BlockWorkspace<TDeviceType, TPrecision>& workspace )
+        {
+            if ( this->isBuilt() )
+                throw std::logic_error( "Qwen4DeltaNetBlock::installSharedWorkspace: must be called before build()" );
+
+            workspace_ = workspace;
+            workspace_installed_ = true;
         }
 
         // ====================================================================
@@ -284,52 +303,65 @@ namespace Mila::Dnn
             for ( const auto& child : this->getComponents() )
                 stats += child->getMemoryStats();
 
-            for ( auto* t : { q_.get(), k_.get() } )
+            // An installed workspace is counted once, by the transformer.
+            if ( !workspace_installed_ )
             {
-                if ( t )
-                    stats.device_state_bytes += occupiedTensorBytes( *t );
+                for ( auto* t : { q_.get(), k_.get() } )
+                {
+                    if ( t )
+                        stats.device_state_bytes += occupiedTensorBytes( *t );
+                }
             }
 
             return stats;
         }
 
-        /// What onBuilding() would allocate for this context, without allocating.
+        /**
+         * @brief What onBuilding() would allocate for this context, without allocating.
+         *
+         * The transformer states that it will install a workspace through the context, since it installs it only
+         * between this and the build.
+         */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {
             validateBuildContext( context );
 
             const BlockContexts contexts = resolveBlockContexts( context );
             const std::string n = this->getName();
+            const bool pooled = workspace_installed_ || context.hasInstalledOutput();
 
-            auto linear = [&]( const char* suffix )
+            auto required = [&]( const auto& component, const BuildContext& child_context )
             {
-                return this->template getComponentAs<LinearType>( n + "." + suffix );
+                return component->getRequiredMemory( child_context.withInstalledOutput( pooled ) );
             };
 
             MemoryStats stats;
 
             if ( config_.hasPerLayerEmbedding( layer_ ) )
-                stats += perLayerEmbedding()->getRequiredMemory( contexts.stream );
+                stats += perLayerEmbedding()->getRequiredMemory( contexts.stream.withInstalledOutput( false ) );
 
-            stats += residual( "attn_residual" )->getRequiredMemory( contexts.stream );
+            stats += required( residual( "attn_residual" ), contexts.stream );
 
             for ( const char* projection : { "fc_in_proj_qk", "fc_in_proj_v", "fc_in_proj_z", "fc_in_proj_a", "fc_in_proj_b" } )
-                stats += linear( projection )->getRequiredMemory( contexts.hidden );
+                stats += required( this->template getComponentAs<LinearType>( n + "." + projection ), contexts.hidden );
 
-            stats += this->template getComponentAs<ConvType>( n + ".conv_qk" )->getRequiredMemory( contexts.query_key );
-            stats += this->template getComponentAs<ConvType>( n + ".conv_v" )->getRequiredMemory( contexts.value );
-            stats += this->template getComponentAs<ConvActivationType>( n + ".conv_act_qk" )->getRequiredMemory( contexts.query_key );
-            stats += this->template getComponentAs<ConvActivationType>( n + ".conv_act_v" )->getRequiredMemory( contexts.value );
-            stats += this->template getComponentAs<DeltaRuleType>( n + ".delta_rule" )->getRequiredMemory( contexts.value );
-            stats += this->template getComponentAs<RmsNormType>( n + ".norm_gate" )->getRequiredMemory( contexts.per_head );
-            stats += this->template getComponentAs<OutputGateType>( n + ".output_gate" )->getRequiredMemory( contexts.value );
-            stats += linear( "fc_out_proj" )->getRequiredMemory( contexts.value );
-            stats += residual( "mlp_residual" )->getRequiredMemory( contexts.stream );
-            stats += feedForward()->getRequiredMemory( contexts.hidden );
+            stats += required( this->template getComponentAs<ConvType>( n + ".conv_qk" ), contexts.query_key );
+            stats += required( this->template getComponentAs<ConvType>( n + ".conv_v" ), contexts.value );
+            stats += required( this->template getComponentAs<ConvActivationType>( n + ".conv_act_qk" ), contexts.query_key );
+            stats += required( this->template getComponentAs<ConvActivationType>( n + ".conv_act_v" ), contexts.value );
+            stats += required( this->template getComponentAs<DeltaRuleType>( n + ".delta_rule" ), contexts.value );
+            stats += required( this->template getComponentAs<RmsNormType>( n + ".norm_gate" ), contexts.per_head );
+            stats += required( this->template getComponentAs<OutputGateType>( n + ".output_gate" ), contexts.value );
+            stats += required( this->template getComponentAs<LinearType>( n + ".fc_out_proj" ), contexts.value );
+            stats += required( residual( "mlp_residual" ), contexts.stream );
+            stats += required( feedForward(), contexts.hidden );
 
-            stats.device_state_bytes += 2 * occupiedDeviceBytes(
-                storageBytes<TPrecision>( contexts.batch * contexts.chunk * config_.getDeltaNetKeyWidth() ),
-                context.getAllocationGranularity() );
+            if ( !pooled )
+            {
+                stats.device_state_bytes += 2 * occupiedDeviceBytes(
+                    storageBytes<TPrecision>( contexts.batch * contexts.chunk * config_.getDeltaNetKeyWidth() ),
+                    context.getAllocationGranularity() );
+            }
 
             return stats;
         }
@@ -394,10 +426,19 @@ namespace Mila::Dnn
 
             const BlockContexts contexts = resolveBlockContexts( context );
             const std::string n = this->getName();
+            const auto& w = workspace_;
 
-            auto linear = [&]( const char* suffix, const BuildContext& child_context )
+            // With a workspace installed, each child takes its slot before its build and allocates no output.
+            auto install = [&]( auto& component, const auto& slot )
+            {
+                if ( workspace_installed_ )
+                    component->installSharedOutput( slot );
+            };
+
+            auto linear = [&]( const char* suffix, const BuildContext& child_context, const std::shared_ptr<TensorType>& slot )
             {
                 auto component = this->template getComponentAs<LinearType>( n + "." + suffix );
+                install( component, slot );
                 component->build( child_context );
 
                 return component;
@@ -407,48 +448,69 @@ namespace Mila::Dnn
                 embedding->build( contexts.stream );
 
             attn_residual_ = residual( "attn_residual" );
+            installResidual( attn_residual_, w.after_mixer );
             attn_residual_->build( contexts.stream );
 
-            qk_proj_ = linear( "fc_in_proj_qk", contexts.hidden );
-            v_proj_ = linear( "fc_in_proj_v", contexts.hidden );
-            z_proj_ = linear( "fc_in_proj_z", contexts.hidden );
-            a_proj_ = linear( "fc_in_proj_a", contexts.hidden );
-            b_proj_ = linear( "fc_in_proj_b", contexts.hidden );
+            qk_proj_ = linear( "fc_in_proj_qk", contexts.hidden, w.deltanet_query_key );
+            v_proj_ = linear( "fc_in_proj_v", contexts.hidden, w.deltanet_value );
+            z_proj_ = linear( "fc_in_proj_z", contexts.hidden, w.deltanet_z );
+            a_proj_ = linear( "fc_in_proj_a", contexts.hidden, w.deltanet_a );
+            b_proj_ = linear( "fc_in_proj_b", contexts.hidden, w.deltanet_b );
 
             conv_qk_ = this->template getComponentAs<ConvType>( n + ".conv_qk" );
+            install( conv_qk_, w.convolved_query_key );
             conv_qk_->build( contexts.query_key );
 
             conv_v_ = this->template getComponentAs<ConvType>( n + ".conv_v" );
+            install( conv_v_, w.convolved_value );
             conv_v_->build( contexts.value );
 
             conv_act_qk_ = this->template getComponentAs<ConvActivationType>( n + ".conv_act_qk" );
+            install( conv_act_qk_, w.activated_query_key );
             conv_act_qk_->build( contexts.query_key );
 
             conv_act_v_ = this->template getComponentAs<ConvActivationType>( n + ".conv_act_v" );
+            install( conv_act_v_, w.activated_value );
             conv_act_v_->build( contexts.value );
 
             delta_rule_ = this->template getComponentAs<DeltaRuleType>( n + ".delta_rule" );
+            install( delta_rule_, w.core );
             delta_rule_->build( contexts.value );
 
             norm_gate_ = this->template getComponentAs<RmsNormType>( n + ".norm_gate" );
+            install( norm_gate_, w.core_normed );
             norm_gate_->build( contexts.per_head );
 
             output_gate_ = this->template getComponentAs<OutputGateType>( n + ".output_gate" );
+            install( output_gate_, w.deltanet_gated );
             output_gate_->build( contexts.value );
 
-            out_proj_ = linear( "fc_out_proj", contexts.value );
+            out_proj_ = linear( "fc_out_proj", contexts.value, w.mixer_output );
 
             mlp_residual_ = residual( "mlp_residual" );
+            installResidual( mlp_residual_, w.stream );
             mlp_residual_->build( contexts.stream );
 
             ffn_ = feedForward();
+
+            if ( workspace_installed_ )
+                ffn_->installSharedWorkspace( w );
+
             ffn_->build( contexts.hidden );
 
-            auto device = this->getExecutionContext()->getDeviceId();
-            const shape_t split_shape{ contexts.batch, contexts.chunk, config_.getDeltaNetKeyWidth() };
+            if ( workspace_installed_ )
+            {
+                q_ = w.deltanet_query;
+                k_ = w.deltanet_key;
+            }
+            else
+            {
+                auto device = this->getExecutionContext()->getDeviceId();
+                const shape_t split_shape{ contexts.batch, contexts.chunk, config_.getDeltaNetKeyWidth() };
 
-            q_ = std::make_shared<TensorType>( device, split_shape, n + ".q" );
-            k_ = std::make_shared<TensorType>( device, split_shape, n + ".k" );
+                q_ = std::make_shared<TensorType>( device, split_shape, n + ".q" );
+                k_ = std::make_shared<TensorType>( device, split_shape, n + ".k" );
+            }
         }
 
         void onTrainingModeChanging( TrainingMode training_mode ) override
@@ -482,9 +544,24 @@ namespace Mila::Dnn
         std::shared_ptr<ResidualType> mlp_residual_{ nullptr };
         std::shared_ptr<FeedForwardType> ffn_{ nullptr };
 
-        // The q/k split of the convolved query-key stream, sized at the prefill chunk.
+        // The q/k split of the convolved query-key stream, sized at the prefill chunk; the workspace's when installed.
         std::shared_ptr<TensorType> q_{ nullptr };
         std::shared_ptr<TensorType> k_{ nullptr };
+
+        Qwen4BlockWorkspace<TDeviceType, TPrecision> workspace_{};
+        bool workspace_installed_{ false };
+
+        // Both residuals share the workspace's slots but their outputs.
+        void installResidual( const std::shared_ptr<ResidualType>& residual, const std::shared_ptr<TensorType>& output ) const
+        {
+            if ( !workspace_installed_ )
+                return;
+
+            const auto& w = workspace_;
+
+            residual->installSharedOutputs( w.residual_normed, w.residual_down, w.residual_activated, w.residual_up,
+                w.sublayer_input, w.residual_raw_weights, w.residual_weights, output );
+        }
 
         /// [q | k], the convolved projection the converter splits from in_proj_qkv.
         dim_t queryKeyWidth() const noexcept { return 2 * config_.getDeltaNetKeyWidth(); }
@@ -512,6 +589,24 @@ namespace Mila::Dnn
         static std::size_t pieceBytes( const TPiece& piece ) noexcept
         {
             return static_cast<std::size_t>( piece.size() ) * sizeof( float );
+        }
+
+        /// The convolution windows' and the recurrent state's FP32 bytes.
+        std::size_t mixerStateBytes() const
+        {
+            std::size_t bytes = 0;
+
+            for ( const auto* piece : snapshotPieces( transferSnapshot() ) )
+                bytes += pieceBytes( *piece );
+
+            return bytes;
+        }
+
+        std::size_t embeddingStateBytes( dim_t cached_length ) const
+        {
+            const auto embedding = perLayerEmbedding();
+
+            return embedding ? embedding->stateBytes( cached_length ) : 0;
         }
 
         void requireStateBytes( std::size_t given, std::size_t expected ) const

@@ -3,15 +3,14 @@
 How an agent asks its model one short question about the conversation without the question or its answer joining the
 conversation: first, the name of a chat that has none.
 
-**Status:** proposed 2026-12-13, and overtaken the same evening. Todd asked for it that day ("We still cannot name a chat!
-This is just such a basic thing and it doesn't work. It must!"), after deciding on 2026-12-12 that Mila names an unnamed
+**Status:** proposed 2026-12-13, and overtaken the same evening. Asked for that day, since a chat still could not be
+named, after it was decided on 2026-12-12 that Mila names an unnamed
 chat in one extra model round when its first reply ends (`../Apps/AssistantWorkspaceNodes.md` 5.3, *Open*, choice B).
-**Decided that evening** (Todd): "The first thing that Mila MUST do is name the chat upon receipt of the first message
-that the user starts the chat with", which he takes up at the start of the next session. *Built meanwhile, to be
+**Decided that evening:** the first thing Mila does is name the chat, on the person's first message; taken up at the
+start of the next session. *Built meanwhile, to be
 replaced:* the question asked in the app after an unnamed first reply (`SessionProcess::askForChatName`), through the
-agent's public `prompt` and the model's `generate`, with no library change; its reply cap of 1,024 tokens is a number of
-Claude's, not Mila's (section 5 and *Thinking* below are unmeasured). On Gemma 4 26B-A4B in Todd's test workspace it
-ran five times: one name; one `name_chat` call, refused then and accepted since; two replies that reached the cap (512,
+agent's public `prompt` and the model's `generate`, with no library change; its reply cap of 1,024 tokens is a guess, not
+measured (section 5 and *Thinking* below are unmeasured). On Gemma 4 26B-A4B in a test workspace it ran five times: one name; one `name_chat` call, refused then and accepted since; two replies that reached the cap (512,
 then 1,024), whose tokens were not looked at; one that failed before failures were logged.
 
 ---
@@ -21,9 +20,9 @@ then 1,024), whose tokens were not looked at; one that failed before failures we
 Mila Assistant offers `name_chat` in a chat's first reply, and its prompt asks the model to call it before anything else
 (`Apps/Assistant/Prompts/general.json`, passage `name_chat`). Models skip it:
 
-- Gemma 4 26B-A4B Q4_0, Todd's run of 2026-12-13 14:44: a chat in Household spending replied, called three tools, and
+- Gemma 4 26B-A4B Q4_0, a run of 2026-12-13 14:44: a chat in Household spending replied, called three tools, and
   never `name_chat`. On 2026-12-12 it named none of four chats (5.3).
-- Gemma 4 12B Q4_0, my run of the same day: the Workspace chat replied and named nothing.
+- Gemma 4 12B Q4_0, a run of the same day: the Workspace chat replied and named nothing.
 
 A call the model may make is one it may skip. A name has to come from a question the model has to answer.
 

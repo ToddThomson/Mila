@@ -93,7 +93,7 @@ Not yet timed apart.
 
 ## 3. What the library needed
 
-Found by building the model, tried first on the Mac's copy, and agreed by Todd (2026-11-05). None is a `#if` for Metal:
+Found by building the model, tried first on the Mac's copy, and agreed (2026-11-05). None is a `#if` for Metal:
 
 1. **`LlamaTransformer::backward` compiled every operation's `backward`**, since it is virtual, and Metal's operations
    declare none (Phase 3's decision). `DeviceTypeTraits` now says whether a device trains (`supports_training`: CUDA
@@ -111,7 +111,7 @@ Found by building the model, tried first on the Mac's copy, and agreed by Todd (
 
 ### Forced failures
 
-Twelve, each a change built and run against the tests that must fail. Scripts `D:\Claude\metal\phase4\mutate.py` (Mac)
+Twelve, each a change built and run against the tests that must fail. Scripts `metal\phase4\mutate.py` (Mac)
 and `mutate_windows.py`.
 
 | Change | Caught by |
@@ -136,7 +136,7 @@ and `mutate_windows.py`.
 - **Windows**, `x64-claude-verify`: all targets with no warnings; the full suite 2480 pass, 12 skip and the 4 failures already
   filed (the Gemma 12B drafter test, three on a partial Gemma 26B file), the CUDA 3B test among the passes; Agents 10,
   Chat 33, Desktop 14.
-- **Not run:** Todd's `x64-profile`.
+- **Not run:** `x64-profile`.
 
 ## 4. The measures, written before their run
 
@@ -181,7 +181,7 @@ rate.
 
 ## 5. The measures' results
 
-2026-11-05, on AC at both ends, no sleep in the log. Logs `D:\Claude\metal\phase4\measures`.
+2026-11-05, on AC at both ends, no sleep in the log. Logs `metal\phase4\measures`.
 
 ### Rates, against llama.cpp
 
@@ -254,7 +254,7 @@ to 18.65 tokens/s, 0.83 of llama.cpp, and after 8000 from 4.93 to 17.75.
 
 ### Weights without a copy
 
-`D:\Claude\metal\phase4\measures\nocopy.cpp`, metal-cpp outside the library, on the 7.2 GB weights file:
+`metal\phase4\measures\nocopy.cpp`, metal-cpp outside the library, on the 7.2 GB weights file:
 
 - **Accepted.** `newBufferWithBytesNoCopy` wrapped the whole read-only mapping, rounded up to the 16 KB page, in 0.22 ms,
   under `maxBufferLength` (9.53 GB). The buffer's contents are the mapping.

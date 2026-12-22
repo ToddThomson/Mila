@@ -8,7 +8,7 @@ the first measurement, and how the first release came to run its tools without a
 
 Every tool call a Mila model makes is executed by whichever program is hosting it. Chat runs its own
 (`registerTool` in `Apps/Chat/Src/Chat.ixx`, one stub tool registered in `main.cpp`); MIS executes none and
-returns each call to its client (`MilaISCodexAgent.md`); a developer's program would write its own. Todd's
+returns each call to its client (`MilaISCodexAgent.md`); a developer's program would write its own. The
 proposal (2026-10-23): one common, secure local service that executes the tool calls of Mila's own apps and of
 end users' apps alike.
 
@@ -74,13 +74,13 @@ Not read yet: Linux (bubblewrap, Landlock, seccomp) and macOS sandboxing.
 
 ## 5. Phase 1: the cost of a round trip
 
-**Gate, written before the run** (`D:\Claude\tool-broker-probe\gate.md`): a warm round trip to a resident worker
+**Gate, written before the run** (`tool-broker-probe\gate.md`): a warm round trip to a resident worker
 over a message-mode named pipe — 256-byte request, 1 KiB reply, 20,000 calls after 1,000 warm-up — has a median
 under 100 us; starting a process per call (created suspended, assigned to a kill-on-close job object, a 1 KiB
 reply read from its stdout, waited for) has a median over 10 ms. Forced failure: arm B must exceed arm A on every
 run.
 
-**Result**, 2026-10-23, Todd's development machine, four runs from one build (`cl /O2`), nothing else running:
+**Result**, 2026-10-23, the development machine, four runs from one build (`cl /O2`), nothing else running:
 
 | Arm | Median (us) | p99 (us) | Max (us) |
 |---|---|---|---|
@@ -155,7 +155,7 @@ Each phase's gate is written before its run.
 
 ## 8. 2026-10-23, later: the broker knows the user and the agent
 
-**Requirement (Todd):** the broker is the holder of the security rules, and it must know who the user is and who
+**Requirement:** the broker is the holder of the security rules, and it must know who the user is and who
 the agent is. Every rule and every line of the audit trace is keyed on that pair. This replaces the leanings in
 6.1 and 6.2, which keyed rules on the application alone.
 
@@ -210,10 +210,10 @@ come from the second or third row of the table.
 
 ### 8.5 Answers and recommendations, same day
 
-1. **Local user only** (Todd: MIS serves the session harness and does not take part). MIS stays a wire; its
+1. **Local user only** (MIS serves the session harness and does not take part). MIS stays a wire; its
    clients' own harnesses run their tools. Serving people other than the machine's user would make the broker a
    network-facing, multi-tenant authorization service -- a different product.
-2. **Secrets will come eventually** (Todd). Recommended rule from the start: a secret never reaches an agent or a
+2. **Secrets will come eventually**. Recommended rule from the start: a secret never reaches an agent or a
    model. The broker hands it only to the worker that uses it, so a compromised agent can make a call it is
    granted but cannot take the token away.
 3. **Who starts the agent: the application** (recommended). On a normal Windows desktop, as understood here and
@@ -230,13 +230,13 @@ and decrypt what it stores for the user. Protecting secrets from them needs the 
 accounts. *Recommended:* a per-user broker that holds no secrets first; secrets arrive with the move to its own
 account, and that move is their gate. Not decided.
 
-**Decided 2026-10-24 (Todd):** the first broker runs per user and holds no secrets, and its move to an account of
+**Decided 2026-10-24:** the first broker runs per user and holds no secrets, and its move to an account of
 its own is the gate for secrets; the application starts its agent, and the broker identifies the agent by the
 signed program at the other end of the pipe. Carried to `ToolBroker.md`.
 
 ## 9. 2026-10-24: a harness that rewrites itself
 
-Todd added *Harness^2: Recursive Agent Harnessing for an Open World* (Xu et al., arXiv 2610.14224, 2026-10-09).
+Added: *Harness^2: Recursive Agent Harnessing for an Open World* (Xu et al., arXiv 2610.14224, 2026-10-09).
 Read: the abstract and the HTML body; the prompts in its Appendix H are encoded in the page and were only partly
 legible.
 
@@ -295,7 +295,7 @@ Microsoft Learn, read 2026-10-24: *Launch an AppContainer*, *AppContainer isolat
   are not associated with the job; the `Create` page says such processes are "limited by the job object unless
   the CREATE_BREAKAWAY_FROM_JOB flag is specified". Only measuring whether the policy refuses such a child can settle which holds.
 
-On Todd's development machine (Windows 11 26H2, build 26300.9711): the root of D: grants nothing to *ALL
+On the development machine (Windows 11 26H2, build 26300.9711): the root of D: grants nothing to *ALL
 APPLICATION PACKAGES*, so a plain AppContainer would already read nothing of `D:\Repos\Mila`; the firewall is on
 in all three profiles.
 
@@ -341,7 +341,7 @@ shape section 7's rule for secrets will take.
 policy -- read-write, read-only and denied paths, outbound network, UI -- launched through a process container on
 Windows 11, Seatbelt on macOS and bubblewrap on Linux; SDKs for Rust, .NET and Node, a C library (`mxc_ffi.dll`,
 the one the .NET SDK loads) that takes the policy as JSON, and an executor (`wxc-exec.exe`) that does the same. Its Windows table gives process isolation from build
-26300.9550 on 26H2, which Todd's machine passes.
+26300.9550 on 26H2, which the development machine passes.
 
 An independent analysis (Tyler Holmwood, *MXC Internals*, Origin, 2026-06-04, read through a summary) describes
 three Windows tiers: an operating-system call that builds the AppContainer or less-privileged token and the file
@@ -352,7 +352,7 @@ found. Telemetry is off unless the user consents and the application enables it.
 
 ### 10.5 Decided: the first release runs its tools without an operating-system sandbox
 
-Todd questioned the premise: the plan was "getting a bit complex", and could it progress without AppContainer?
+The premise was questioned: the plan was getting complex, and could it progress without AppContainer?
 The case for: the first tools are Mila's own code, with no shell, no third-party server and no tool a model writes,
 so the threat is a model steered into misusing tools that behave correctly -- reading outside the project, or
 sending data out through a fetched URL -- and checks in the broker's own code hold that. A sandbox exists to hold
@@ -361,13 +361,13 @@ names; the earlier decision that no tool runs unsandboxed is reversed; the rule 
 servers out becomes load-bearing; and nothing may call the tools sandboxed. Exfiltration through a URL is stopped
 by no sandbox either, only by asking with the arguments shown.
 
-**Decided 2026-10-24 (Todd):** "let's go this direction to begin with". v0.21.0 runs Mila's own tools with no
+**Decided 2026-10-24,** as a start: v0.21.0 runs Mila's own tools with no
 operating-system sandbox, limited by the broker's path and address checks; a shell, third-party MCP servers and
-tools an agent writes wait for a sandbox; nothing shown to the person calls a tool sandboxed. MXC "looks quite
-promising" for Windows, with its macOS and Linux equivalents, as Vnext. Carried to `ToolBroker.md` sections 6 and
+tools an agent writes wait for a sandbox; nothing shown to the person calls a tool sandboxed. MXC looks
+promising for Windows, with its macOS and Linux equivalents, as Vnext. Carried to `ToolBroker.md` sections 6 and
 9, ROADMAP *The Desktop Agent*, `BACKLOG.md` and `Issues/Vnext.md`.
 
-**Also decided the same day (Todd):** the desktop app works in a project area, the folder the person chose, and
+**Also decided the same day:** the desktop app works in a project area, the folder the person chose, and
 `.mila` inside it is the model's own space for the files it creates and uses (`ToolBroker.md` 6.1).
 
 ## 11. Phase 3: the round trip through the broker
@@ -383,7 +383,7 @@ the same worker directly with no broker between, must be faster than the broker 
 is not means the arms are wrong. Expected, by arithmetic from section 5: about 14 us for the two hops, plus the
 JSON parsing.
 
-**Result**, 2026-10-24, Todd's development machine, four runs from one build, CPU otherwise idle (3% load before
+**Result**, 2026-10-24, the development machine, four runs from one build, CPU otherwise idle (3% load before
 the runs). The harness is `Lib/Tests/Apps/ToolBroker/RoundTrip.Windows.cpp` (`ToolBrokerRoundTrip`), the worker the
 tests' echo worker in its MCP mode. Messages came out at 259 and 1,028 bytes, a few over the targets because
 later ids have more digits than the one the sizes were fitted with.

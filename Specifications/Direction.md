@@ -4,7 +4,7 @@ The positioning, layering and release plan for the releases after v0.20. v0.20 i
 builds on; it is not revised by this document.
 
 Written 2026-09-19; adopted 2026-09-23, when section 5 became v0.21.0 and its open decisions were
-settled (section 8). On 2026-10-10 section 5 became v0.22.0 (Todd): v0.21.0 ships the families finished and
+settled (section 8). On 2026-10-10 section 5 became v0.22.0: v0.21.0 ships the families finished and
 measured first, and section 5 builds on them. On 2026-10-25 tool calling was placed in a level of the Mila
 library by `ToolCalling.md` (3.2, 8); on 2026-10-31 that level became a library of its own, and on 2026-11-02 it came
 back into the one Mila library as `Mila::Agents` (decision 2), and most of section 5 came back to
@@ -52,20 +52,20 @@ format, and an ecosystem of applications. Mila does not race it there. Mila is a
 library for harnessing intelligence rather than a runtime you call; it trains as well as infers; the product family
 sits on top of it; it goes deep on NVIDIA rather than wide; and measurement is a feature of its own — the
 long-context protocol that found a loss in a published build (`ModelFamilyParity.md` 8.2, G2) could not run on
-llama.cpp's own tools. Todd: "it's not a shift, it's where Mila must go to be a useful tool to an engineer or
-researcher." Speed beside llama.cpp is evidence that the work is professional, never the race (section 9).
+llama.cpp's own tools. It is not a shift: it is where Mila must go to be a useful tool to an engineer or a
+researcher. Speed beside llama.cpp is evidence that the work is professional, never the race (section 9).
 
 ### 1.3 Two audiences, one brand
 
-Decided 2026-10-24 (Todd): "Mila is the brand name. [Mila Assistant] IS the showcase agentic application
-for end users. Mila C++23 library is the dev target audience." The trait above is the library's, and the
+Decided 2026-10-24: Mila is the brand. Mila Assistant is the showcase agentic application for end
+users, and the Mila C++23 library is for developers. The trait above is the library's, and the
 library's reader is the developer. Mila Assistant (`MilaAssistant.md`) is for the person who
 runs local models: it shows them what Mila can do, an agent at work with the conversation as its face. It
 is judged as an end-user product -- installed without a toolkit, written in end-user prose -- and beside
 other desktop apps for local models its case is the quality of the models it runs and the agent, not
 breadth. It adds no capability of its own (3.3): what it shows, a developer can build.
 
-**Decided 2026-11-18 (Todd): Mila Assistant is the top-level product, and the library is
+**Decided 2026-11-18: Mila Assistant is the top-level product, and the library is
 equally important.** "Showcase" above is superseded: it is a safe, secure, private and local personal assistant for
 navigating a person's digital life, the general purpose meta app the stack was built bottom to top to serve. The trait
 and the question in section 1 remain the library's test. `Direction/MilaVision.md` is the vision all work now builds
@@ -129,7 +129,7 @@ the shipped models are made from.
 
 ### 3.2 `Mila::Agents`
 
-The level above the model, in the Mila library (`Lib/Src/Agents/`; Todd, 2026-11-03, decision 2): built in the Mila
+The level above the model, in the Mila library (`Lib/Src/Agents/`; 2026-11-03, decision 2): built in the Mila
 target like every other folder of the library, none of which imports it (`Publishing/hooks/check_layers.py`). A
 program writes `import Mila;` and has it, and one that uses no agent links none of it. This is the "native agent core" `MilaProductFamily.md` left as an
 open decision, grown to own the application contract. It holds:
@@ -140,13 +140,13 @@ open decision, grown to own the application contract. It holds:
   erasures that exist today: the binding's per-family session classes and MIS's family enum. Chat's `ModelVariant`
   went when Chat moved onto the agent.
 - **The agent, `Mila::Agents::Agent`.** The application-facing object.
-- **The agent core and tool calling** (`ToolCalling.md`, Todd, 2026-10-25): the tool type, the permissions every
+- **The agent core and tool calling** (`ToolCalling.md`): the tool type, the permissions every
   call passes with the application's hook for asking the person, the grant that holds a tool to its folders and
   network, and the loop that parses a call, runs it, splices the result into the open turn and continues.
   Through `Mila::Agents` the application never runs a call itself. The models API has no tools; the agents API
   provides the file and web tools two applications offer, each application chooses which to offer, and every other
   tool is its own.
-- **The task and the autonomy policy** (after v0.21.0; `Agents/AgentTasks.md`, agreed by Todd, 2026-11-03).
+- **The task and the autonomy policy** (after v0.21.0; `Agents/AgentTasks.md`, agreed 2026-11-03).
 
 `MilaProductFamily.md`'s standing rule, that there is no "runtime services" layer, still holds for
 the model level. `Mila::Agents` is that layer, built on purpose as a level of its own, so that the model level never
@@ -205,7 +205,7 @@ agent = Mila::Agents::Agent::create( "gemma-4-12b-it-q4_0", {}, std::move( held 
 ```
 
 `Agent` names no device and no precision: the handle chooses both at load, the device among those the request allows
-and the precision the device's (`ModelHandle.md` 10.7, Todd, 2026-11-07). A program that wants a particular pair loads
+and the precision the device's (`ModelHandle.md` 10.7). A program that wants a particular pair loads
 the typed model itself, beneath the agent. Until `0.21.0-dev+127` `Agent` was `BasicAgent<Cuda, BF16>`.
 
 ### 4.2 Rules
@@ -232,15 +232,14 @@ the typed model itself, beneath the agent. Until `0.21.0-dev+127` `Agent` was `B
 
 ### 4.3 An agent is a model and a session
 
-Decided 2026-10-27 (Todd), for v0.21.0 under *The Desktop Agent* (decision 5), and built the same day
+Decided 2026-10-27, for v0.21.0 under *The Desktop Agent* (decision 5), and built the same day
 (`Lib/Src/Agents/Session.ixx`, `Agent.ixx`); Chat's session holds one, and since `+105` Mila Assistant holds its own. The type
 is `Mila::Agents::Session`: "context" in Mila is the model's window
 (`contextLength()`), and 6.4 already speaks of an agent saving its session.
 
 **The session** is everything a program gives an agent, and the conversation: the system prompt, the tool gate
 (the tools, the rules, the grant and the tools the person allowed for that conversation), the way the person is
-asked, the limits, the conversation, and the template variables and sampling the program asked for (Todd,
-2026-10-27), and its compaction policy (`Agents/Compaction.md`). It needs no model, so a program builds one before it has chosen a model. It is copied freely: a copy
+asked, the limits, the conversation, and the template variables and sampling the program asked for, and its compaction policy (`Agents/Compaction.md`). It needs no model, so a program builds one before it has chosen a model. It is copied freely: a copy
 is a fork of the conversation. Its builders are the only ones: the agent has none that forward to it.
 
 **The agent** is a model handle and a session. It checks what the session asks of the model against that model's
@@ -290,7 +289,7 @@ conversation through Gemma, Llama and Qwen comes before anything relies on it.
 
 ## 5. Intelligence Your Program Owns
 
-Most of this section ships in v0.21.0 (Todd, 2026-11-02, decision 5): the handle, the agent and its tool loop, Chat and
+Most of this section ships in v0.21.0 (decision 5): the handle, the agent and its tool loop, Chat and
 Mila Assistant on it, compaction, the binding, the QuickStarts and the public message. Selecting a deployment's features,
 use cases, and the inference server rebuilt on the agents API are v0.22.0's. The subsections keep the design as it was
 written.
@@ -335,12 +334,12 @@ The in-process loop, extracted from Chat into Mila::Agents, with the delivered s
 `MilaProductFamily.md` decided on and deferred: tool-result tokens appended to the live cache, no
 re-render and no re-tokenize. Which kind of prefix reuse a model offers -- a rewind to any position,
 or for Qwen a return to a position whose recurrent state it saved -- is a model property the core reads
-from the handle (decided 2026-10-03, Todd; `ModelFamilyParity.md` 8.3, Q5).
+from the handle (decided 2026-10-03; `ModelFamilyParity.md` 8.3, Q5).
 
 *Success:* across a multi-turn tool session, measured for every family, a round within a response
 prefills only the results it adds, and the next message prefills only what the template requires --
 what it renders differently from what the model holds, such as the reasoning it drops. Restated
-2026-10-25 (Todd) from "prefill tokens per turn equal the tokens the turn added", which no template
+2026-10-25 from "prefill tokens per turn equal the tokens the turn added", which no template
 that drops earlier reasoning can meet. Met at `0.21.0-dev+99` (`Lib/Tests/Agents/Agent.Cuda.cpp`): a second
 round prefilled 20 tokens of 21 its results added on Gemma 4 26B-A4B, 24 of 25 on Qwen 3.8 27B and 19
 of 19 on Llama 3.1 8B -- the first is the token the reply stopped at, already in the cache when the
@@ -447,7 +446,7 @@ model name resolves to the same package the objective ranks first.
 
 ### 6.6 All the compute the machine has
 
-*Direction, Todd, 2026-11-07; not scheduled.* Mila has more than one compute backend, and a machine can
+*Direction, 2026-11-07; not scheduled.* Mila has more than one compute backend, and a machine can
 hold cards of more than one kind: on Windows and Linux, NVIDIA and AMD cards together. Fully realized, the
 agents API uses the compute that is there in the way the planner judges best, within the devices the user
 allows (`Deployment.md` 12.8). An application holds no device: it passes what the user allowed and reads
@@ -499,11 +498,10 @@ What it needs, none of it designed:
 
 Settled 2026-09-23, each on the leaning this section recorded, when section 5 became v0.21.0.
 
-1. **The name of the object: `Mila::Agents::Agent`,** in module `Agents.Agent` (revised 2026-10-25, Todd). It was
+1. **The name of the object: `Mila::Agents::Agent`,** in module `Agents.Agent` (revised 2026-10-25). It was
    the namespace's name, which is now that of the whole library, so the object takes the name `ToolCalling.md`
    already gave it.
-2. **Where the agent level lives: in the one Mila library and its one target, as `Mila::Agents`** (Todd, 2026-11-02,
-   and for the target and the import 2026-11-03). It was a library at `Mila/AI/` until 2026-10-25, a level inside the
+2. **Where the agent level lives: in the one Mila library and its one target, as `Mila::Agents`** (and for the target and the import 2026-11-03). It was a library at `Mila/AI/` until 2026-10-25, a level inside the
    Mila target until 2026-10-31, then a library of its own beside Mila, reversed because a developer met two products,
    two sets of docs and, in Python, two packages for what is one thing: a developer installs Mila, and a program uses its
    models API, its agents API or both. It then kept a target (`MilaAgents`), an option (`MILA_ENABLE_AGENTS`) and an
@@ -521,24 +519,23 @@ Settled 2026-09-23, each on the leaning this section recorded, when section 5 be
    no earlier than the release after it. It would make .NET and other compilers' C++ straightforward,
    and `Mila::Agents`'s rule 1 keeps it small enough to be cheap. Its first form, over today's binding surface
    and experimental, is `DotNetBinding.md` (2026-10-21).
-4. **Where the applications live: `Apps/Chat`, `Apps/Assistant` and `Apps/Server`** (Todd, 2026-11-02). Mila is the
+4. **Where the applications live: `Apps/Chat`, `Apps/Assistant` and `Apps/Server`**. Mila is the
    repository and the brand; at its top are `Lib/`, `Apps/`, `Specifications/` and `Issues/`, and a test lives with what it tests, in `Lib/Tests` or the app's own folder. An application
    beside the library read as a peer of it, as Mila::Agents did. Samples stay teaching code, in `Lib/Samples`; the applications
    stay maintained products, and `mila-store` stays in `Lib/Store`, the store from the shell. The folders were
    `Applications`, brought forward to v0.21.0 on 2026-10-11 (`Notebooks/MilaCommandLineReview.md` 4.1), then top-level
    projects from 2026-10-31.
-5. **Sequencing against the ROADMAP: most of section 5 ships in v0.21.0** (Todd, 2026-11-02: "Much of 0.22 is already
-   there"), and what stays for v0.22.0 is in its heading. It was v0.22.0, after v0.21.0 completes Qwen 3.8 and Gemma 4
-   (moved 2026-10-10, Todd; it was v0.21.0 with them), before any new chassis — which agrees with the rule that the handle is a precondition
-   for every new model. Muse Glimmer follows in ROADMAP's Future. One piece comes forward (Todd, 2026-10-24):
+5. **Sequencing against the ROADMAP: most of section 5 ships in v0.21.0** (2026-11-02: much of v0.22.0 was already
+   there), and what stays for v0.22.0 is in its heading. It was v0.22.0, after v0.21.0 completes Qwen 3.8 and Gemma 4
+   (moved 2026-10-10; it was v0.21.0 with them), before any new chassis — which agrees with the rule that the handle is a precondition
+   for every new model. Muse Glimmer follows in ROADMAP's Future. One piece comes forward:
    v0.21.0 ships Mila Assistant as an agent harness with tool calling. Its tool calling is designed in
    `ToolCalling.md` (2026-10-25), which replaced the tool broker's design. So does the session the agent holds
-   (4.3; Todd, 2026-10-27), with Chat and Mila Assistant each built on it and Chat's family-specific types gone.
+   (4.3), with Chat and Mila Assistant each built on it and Chat's family-specific types gone.
 6. **Tool registration: a compiled-in registry** — a callable plus a schema, registered on the agent.
    Declarative subprocess tools alongside it remain open for section 6, carried from
-   `MilaProductFamily.md` Open Decision 5. **Tool calling is `Mila::Agents`'s structure** (Todd, 2026-10-25,
-   `ToolCalling.md`): every call passes its permissions and runs under a grant, the models API has no
-   tools, and the agents API provides those two applications offer, each offered by the application's choice (Todd, 2026-11-01). MCP and tools in processes of their own come later. A per-user tool broker
+   `MilaProductFamily.md` Open Decision 5. **Tool calling is `Mila::Agents`'s structure** (`ToolCalling.md`): every call passes its permissions and runs under a grant, the models API has no
+   tools, and the agents API provides those two applications offer, each offered by the application's choice. MCP and tools in processes of their own come later. A per-user tool broker
    (`ToolBroker.md`, 2026-10-24) is at most an application built on those pieces, needed only when the rules must
    hold against the application itself.
 7. **How a composed model meets the handle: a C++ concept** the model satisfies — no registration,
@@ -573,8 +570,8 @@ Settled 2026-09-23, each on the leaning this section recorded, when section 5 be
 
 ## 11. Relationship To Other Specs
 
-- `Direction/MilaVision.md` — where Mila is going, the product and the library together (1.3). Its question 4 is decided
-  (Todd, 2026-11-18): source labels and their enforcement are `Mila::Agents`', and stores and connectors stay an
+- `Direction/MilaVision.md` — where Mila is going, the product and the library together (1.3). Its question 4 is decided:
+  source labels and their enforcement are `Mila::Agents`', and stores and connectors stay an
   application's, as 6.4 says.
 - `MilaProductFamily.md` — v0.20's definition. Its Agentic design, measurement and open decisions carry
   into section 6.1 by reference; its adaptor layering is replaced by section 3.

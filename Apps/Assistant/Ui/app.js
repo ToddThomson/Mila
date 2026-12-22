@@ -147,7 +147,7 @@ function changeLayout( layout, keep )
 function foldView( view )
 {
     // Outside a project the panel is the Workspace Explorer's; a project with no folder has nothing to show or fold
-    // (Todd's walk 17, 2026-11-29).
+    // (walk 17, 2026-11-29).
     if ( view === 'explorer' && explorerRoot( state ) === null && !workspaceExplorerShown() )
         return;
 
@@ -229,7 +229,7 @@ function openConversation( identifier, then )
     if ( identifier !== null && identifier === currentChatId() )
     {
         // Opened in its context: a project's chat over the project, which comes into focus; a Workspace chat risen over
-        // the Workspace, or with the pane to itself (Todd, 2026-12-15). One not loaded yet, as after a reload of the
+        // the Workspace, or with the pane to itself. One not loaded yet, as after a reload of the
         // page, is asked for, never shown empty.
         const home = chatContext( state, state.conversations.find( ( item ) => item.id === identifier ) );
 
@@ -272,7 +272,7 @@ function openConversationAt( identifier, step )
     revealStep = { id: identifier, step, loaded };
 }
 
-/** A project comes into focus, its page on its summary (4.5); nothing opens a project (Todd, 2026-12-15). */
+/** A project comes into focus, its page on its summary (4.5); nothing opens a project. */
 function focusProject( identifier )
 {
     dispatch( { type: 'place.open', place: 'project', project: identifier } );
@@ -332,7 +332,7 @@ function openWorkspacePanel()
 
 const startKey = 'mila.navigator.start';
 
-/** What the window opens on: the Workspace, or the project the person was last in (Todd's walk 22, 2026-11-30). */
+/** What the window opens on: the Workspace, or the project the person was last in (walk 22, 2026-11-30). */
 function startView()
 {
     try
@@ -422,9 +422,9 @@ function applyStartView()
 }
 
 /**
- * The recent projects and chats, newest first, that File's Open Recent and the taskbar's or the Dock's menu list (Todd's
- * walk 22: "Recents go into the File->Open Recent"; 2026-12-01: "right click the Mila Assistant icon and select a chat or
- * a project"). A chat is a session in no project; a project's sessions are reached through it.
+ * The recent projects and chats, newest first, that File's Open Recent and the taskbar's or the Dock's menu list
+ * (walk 22: the recents go in File > Open Recent; 2026-12-01: a right click on Mila Assistant's icon chooses a chat or a
+ * project). A chat is a session in no project; a project's sessions are reached through it.
  */
 function recentItems()
 {
@@ -519,8 +519,8 @@ function sendTurn( text, attachmentIds, focus = barProject( state ) )
 }
 
 /**
- * The person asks Mila to fix a project's app that could not be drawn, in their words and in the project (Todd,
- * 2026-12-16: a consumer is guided by one line and one button). Mila finds why by its app's check.
+ * The person asks Mila to fix a project's app that could not be drawn, in their words and in the project
+ * (2026-12-16: a consumer is guided by one line and one button). Mila finds why by its app's check.
  */
 function askMilaToFix( projectId )
 {
@@ -1003,8 +1003,8 @@ const projectAppView = createProjectAppView( document.getElementById( 'app-view'
  * What the window shows: nothing while it cannot yet tell whether the first-run setup is due; the setup's sheet
  * alone; the screen asking for a model, in the workspace's place while none is loaded; the open chat; a project's app;
  * a place; or, on a place, the conversation with Mila in its stead, since the conversation is always in the main area
- * and never in a side panel (Todd, 2026-12-12: "The conversation always occurs within the main content area. The chat
- * view becomes active").
+ * and never in a side panel (2026-12-12: the conversation is always in the main area, and the
+ * chat's view becomes active).
  */
 function paneMode()
 {
@@ -1033,8 +1033,7 @@ function paneMode()
 
 /**
  * Whether the conversation shows in the main area beside a project's app: the app above it, the conversation below
- * (Todd, the same day: "the "App" view and mila input box may have to be in a top and bottom pane in the main content
- * area"). With no exchange the app has the area, and the input is at its foot.
+ * (the same day: the app and the input share the main area, top and bottom). With no exchange the app has the area, and the input is at its foot.
  */
 function conversationUnderApp( mode )
 {
@@ -1044,7 +1043,7 @@ function conversationUnderApp( mode )
 /**
  * The surface as the sites draw it. The Navigator's panel is the Project Explorer in a project and the Workspace
  * Explorer in none (AssistantWorkspaceNodes.md 5.1), `workspace` saying which; a project with no folder has no panel
- * and takes no room (Todd's walk 17, 2026-11-29), and a narrow window's emptied site does not slide over the pane.
+ * and takes no room (walk 17, 2026-11-29), and a narrow window's emptied site does not slide over the pane.
  */
 function shownSurface()
 {
@@ -1054,7 +1053,7 @@ function shownSurface()
     if ( explorerRoot( state ) === null && !workspace )
         layout = withoutView( layout, 'explorer' );
 
-    // Properties tells of the file open over the place, so it shows only while one is (Todd's walk 24, 2026-11-30).
+    // Properties tells of the file open over the place, so it shows only while one is (walk 24, 2026-11-30).
     if ( state.creation === null )
         layout = withoutView( layout, 'properties' );
 

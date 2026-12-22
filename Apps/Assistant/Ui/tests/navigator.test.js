@@ -1,7 +1,7 @@
-// The Navigator (Todd's walks 22 and 28, 2026-11-30): the Workspace and the project in focus, and nothing else (Todd,
-// 2026-12-15: "Only the current project in focus needs to be shown"); the last project in focus is kept, for a window
+// The Navigator (walks 22 and 28, 2026-11-30): the Workspace and the project in focus, and nothing else
+// (2026-12-15: only the project in focus is shown); the last project in focus is kept, for a window
 // that starts on it. The conversation is no place
-// of its own, so the strip has no Chat (Todd, 2026-12-15).
+// of its own, so the strip has no Chat.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ function sessionIn( conversationId )
     return { model: 'm', busy: false, streams: [ { stream_id: 's', conversation_id: conversationId } ] };
 }
 
-// Todd, 2026-12-01: "The order of the icons in the navigator: Workspace, Project, Chat"; 2026-12-15: the Chat went, as
+// 2026-12-01: the icons ordered Workspace, Project, Chat; 2026-12-15: the Chat went, as
 // both a chat and the project were marked.
 test( 'the strip is the Workspace and the project in focus, marked, and never a chat', () =>
 {
@@ -38,8 +38,7 @@ test( 'the strip is the Workspace and the project in focus, marked, and never a 
         'a project deleted leaves the strip' );
 } );
 
-// Todd, 2026-12-16: "The Nav bar needs to show the Project icon which directs to the project explorer when clicked (for an
-// active project)".
+// 2026-12-16: the strip shows the project in focus, whose icon opens the project's explorer.
 test( 'the project Mila\'s active chat is in stays on the strip when the person leaves it', () =>
 {
     const projects = [ { id: 'p-ants', name: 'Ants' }, { id: 'p-whales', name: 'Whales' } ];

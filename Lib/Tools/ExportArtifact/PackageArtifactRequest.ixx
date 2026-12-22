@@ -51,6 +51,9 @@ namespace Mila::Tools
         /// The draft model the package carries for speculative decoding. Empty when it carries none.
         std::filesystem::path drafter;
 
+        /// Files besides the weights the model reads by name, each with its manifest role.
+        std::vector<std::pair<std::string, std::filesystem::path>> other_files;
+
         /// Build over a package directory that already describes a model.
         bool replace{ false };
     };

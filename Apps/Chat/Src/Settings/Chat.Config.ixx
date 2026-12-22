@@ -97,7 +97,7 @@ namespace Mila::ChatApp
         std::filesystem::path tokenizer_path;
 
         /// The most tokens one reply may generate, its thinking included. None by default: no publisher's card sets
-        /// one, so a reply runs to the context or Ctrl+C (Todd, 2026-11-13).
+        /// one, so a reply runs to the context or Ctrl+C.
         std::optional<std::size_t> max_new_tokens;
 
         /// The user's own sampling, from the session file, a flag or /set. A knob left empty takes the model's.

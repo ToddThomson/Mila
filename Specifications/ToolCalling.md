@@ -2,7 +2,7 @@
 
 How a model's tool calls run through Mila::Agents: what the library provides and what an application brings.
 
-**Status:** design, agreed 2026-10-25 (Todd), conceptually and with no release attached. Built to it at `+97`:
+**Status:** design, agreed 2026-10-25, conceptually and with no release attached. Built to it at `+97`:
 `Mila::Agents::Agent` (`Lib/Src/Agents/Agent.ixx`) with tools registered as a callable and a schema, the ask hook and its
 three answers, no hook meaning deny, a call of a tool not offered or a tool that throws answered with an error result,
 and a stopped reply running no waiting call. Built at `+98`: section 4's limits per response (`AgentLimits` --
@@ -63,9 +63,9 @@ choice to leave the structure, not a way around it.
 - **A summary, written for the person,** which is what a question shows. The description is written for the model.
 - **Declared needs:** whether it reads files, writes files, uses the network or runs programs. They are facts the
   person is shown, the permissions of 3.3 decide on and a call's grant is narrowed to, not hints to the model. Which
-  folders are touched is the grant's, not the tool's. *Running programs added 2026-10-27 (Todd,
-  `ContainedPrograms.md`).*
-- **The source is a field,** shown to the person. *Decided 2026-10-26 (Todd):* the name the model reads is letters,
+  folders are touched is the grant's, not the tool's. *Running programs added 2026-10-27
+  (`ContainedPrograms.md`).*
+- **The source is a field,** shown to the person. *Decided 2026-10-26:* the name the model reads is letters,
   digits, `_` and `-`, since Anthropic's tool names refuse a dot; two tools of one name are refused when the second
   is registered, so two sources cannot collide.
 - **The description is prompt text the model reads.** It is pinned when approved; a changed description is asked
@@ -78,16 +78,16 @@ choice to leave the structure, not a way around it.
 How a call reaches the tool. **Initially in-process only:** a function of the application, called in its process.
 
 - **The arguments are checked against the schema before anything runs.** The model's output is untrusted input.
-  *Decided 2026-10-26 (Todd):* Mila checks a stated part of JSON Schema itself (`ArgumentSchema`): type,
+  *Decided 2026-10-26:* Mila checks a stated part of JSON Schema itself (`ArgumentSchema`): type,
   properties, required, additionalProperties, enum, const, items, and the length, range and item-count limits, at
   any depth. A schema with any other keyword is refused when the tool is registered, so no check is claimed that
   is not made. A call that fails is answered with an error naming what failed; no one is asked and nothing runs.
-- A timeout, cancellation, and a cap on the result's size. *Decided 2026-10-26 (Todd):* a tool sets its own time
+- A timeout, cancellation, and a cap on the result's size. *Decided 2026-10-26:* a tool sets its own time
   and its own cap in tokens, else the response's (`AgentLimits` `tool_time`, `result_tokens`); none is set by
   default. A call out of its time is asked to stop through its `std::stop_token`, the model reads that it ran out,
   and the response goes on. A result over the cap is cut, by tokens, to the first that fit, with a note of how many
   of how many.
-- **A call is told the room its result has** (Todd, 2026-11-30). Before a call runs the agent measures the next prompt
+- **A call is told the room its result has**. Before a call runs the agent measures the next prompt
   with the call's turn in place and empty, and gives the tool, through its grant, what is left once the reply has its
   room (`Compaction.md` 4, *A result leaves the reply its room*), no more than the tool's cap, with a function that
   counts a text in the model's tokens (`ResultRoom`, `ToolGrant::resultRoom`). A tool that returns a part of something
@@ -104,13 +104,13 @@ A gate that every call passes; inside `Mila::Agents` there is no path to executi
 
 - **In:** the agent, the tool, the arguments and the tool's declared needs. **Out:** allow, ask or deny, and with
   allow a **grant** -- which folders, read-only or read-write, and whether the network -- and the call's time and
-  size caps. *Decided 2026-10-27 (Todd):* the application gives the agent's session the most any call may reach
+  size caps. *Decided 2026-10-27:* the application gives the agent's session the most any call may reach
   (`Session::withGrant`, `Direction.md` 4.3); each call allowed is given that narrowed to its tool's needs -- no folder to a tool that declares
   no files, read-only to one that only reads, the network only to one that uses it -- so what a call reaches comes
   from the application's data, never the model's text. The caps stay with the gate, which enforces them (`+100`),
   rather than in the grant. The question shows the grant the call would be given.
 - **Rules match on arguments,** not only on the tool: a read inside the project folder can be allowed while one
-  outside it is denied. *Decided 2026-10-26 (Todd):* a rule names a tool, or a pattern of tools, and conditions on
+  outside it is denied. *Decided 2026-10-26:* a rule names a tool, or a pattern of tools, and conditions on
   arguments named by JSON Pointer -- one of some values, or matching a pattern. Of the rules that apply, deny wins
   over ask and ask over allow; a call no rule applies to is asked about. A condition compares text, so a pattern on
   a path decides whether a call is asked about, never what the tool can reach: that is the grant's.
@@ -121,7 +121,7 @@ A gate that every call passes; inside `Mila::Agents` there is no path to executi
   from Mila's own data, never from text the model wrote.**
 - **Answers:** once, for this conversation, or deny. Making a rule permanent is a change to the rules, never an
   answer to a question. An answer for the conversation stands in for asking again; it never overrides a deny rule.
-  *Decided 2026-11-18 (Todd):* a tool that declares `uses_network` is never allowed for the conversation, and that answer
+  *Decided 2026-11-18:* a tool that declares `uses_network` is never allowed for the conversation, and that answer
   counts as once, because what it sends is approved call by call (`Apps/AssistantInterface.md` 5.7).
 - **No hook means no one to ask,** so ask is deny.
 - **A denial reaches the model as a result** saying the person declined, so it can continue. A stopped reply
@@ -129,7 +129,7 @@ A gate that every call passes; inside `Mila::Agents` there is no path to executi
 - **A record of every call** -- the decision, who decided, duration, sizes -- reaches the application as an event.
   Where it is kept is the application's.
 
-**What a result may cause.** *Decided 2026-11-18 (Todd, `Apps/AssistantInterface.md` 5.6 and its question F): the mark
+**What a result may cause.** *Decided 2026-11-18 (`Apps/AssistantInterface.md` 5.6 and its question F): the mark
 and its enforcement are the library's, so the gate reads the mark and a developer gets the same protection. Interface
 built at `+156`.*
 
@@ -138,14 +138,14 @@ built at `+156`.*
   is the program's own answer, such as the folder the person chose or a plan step recorded. **Outside is the default,**
   so a tool that says nothing is the safe case. Of the provided tools, the four that read and the web page reader are
   Outside; `write_file` and `edit_file` answer in their own words and are Application. **A result may name its own
-  origin** (`ToolResult`, `0.21.0-dev+160`, Todd, 2026-11-20), which decides for that call: a search whose matches come
+  origin** (`ToolResult`, `0.21.0-dev+160`), which decides for that call: a search whose matches come
   from the program's own records or from content that may not direct the agent says which on each result, so the
   program's own words expose nothing. A tool's function that returns a string has the tool's origin.
 - **A conversation is exposed from the first Outside call that ran.** The gate keeps what exposed it, in order
   (`ToolGate::exposure()`, each an `ExposureSource`: the tool, its arguments, when). A call stopped or out of its time
   exposes nothing, since the model reads only the gate's own words for it, and nor does one its grant refused
   (`GrantRefusal`: no folder, folders only to read, no network, no way to run programs), which is decided from the grant
-  before anything is opened or sent (`0.21.0-dev+160`, Todd, 2026-11-20). Any other failure still exposes, since its
+  before anything is opened or sent (`0.21.0-dev+160`). Any other failure still exposes, since its
   words may come from what the tool met, such as a server's error. The mark is on the conversation, not on a
   passage: what the model writes after reading something carries the least trust of what it read.
 - **The mark lives in the session, never in the turns,** so it survives compaction and a change of model by
@@ -162,7 +162,7 @@ built at `+156`.*
   *This chat has read*, with its newest three and how many more. Neither offers *for this conversation* where the gate
   would count it as once.
 - **The outcome says whether the call exposed the conversation** (`ToolOutcome::exposes`), for the application's record.
-- **A program may place calls of its own after the person's message** (`Agent::respond( message, placed )`, Todd,
+- **A program may place calls of its own after the person's message** (`Agent::respond( message, placed )`,
   2026-11-21, `Apps/AssistantInterface.md` 5.6 and phase 7's decisions), so what it keeps for a conversation, such as
   a project's notes, reaches the model as a result read as data rather than as the person's words or the system
   prompt. Each placed call is a turn of its own after the message, one call a turn since Llama's template renders no
@@ -193,7 +193,7 @@ opened.
   only when that path lies within the granted folder's own final path. Short names, differences of case, symbolic
   links, junctions and mount points all lead to that final path, so the comparison decides for them. A hard link
   does not: which of a file's names is reported is not documented (Raymond Chen's *The Old New Thing*, 2016-04-06
-  and 2019-04-10, give different answers), so *decided 2026-10-27 (Todd)* a file with more than one name on disk
+  and 2019-04-10, give different answers), so *decided 2026-10-27* a file with more than one name on disk
   is refused. A new file or folder is created only in a folder already opened and checked, through the handle
   that folder was opened by, and never through a name that already exists, a link included; nothing is truncated
   before the file is checked.
@@ -253,7 +253,7 @@ opened.
     - A listing gives a link `DT_LNK`; `fstatat` on the folder reports the link itself, and, followed, its target's
       kind, or `ENOENT` for a link to nothing, which is listed as a link and as no folder.
     - `O_RESOLVE_BENEATH` refuses a link out of the folder (`ENOTCAPABLE`), as *Not chosen* expected.
-  - *Privacy consent, measured 2026-11-17* with Todd at the Mac answering macOS's questions: a child process of an
+  - *Privacy consent, measured 2026-11-17* with a person at the Mac answering macOS's questions: a child process of an
     Electron app, as `mila-session` is of Mila Assistant's window, opening a folder macOS protects
     (`~/mila-work/grant-probe/consent.sh`).
     - Opened with no open panel, Downloads and Desktop each brought macOS's question, the open waiting on the answer
@@ -322,7 +322,7 @@ opened.
     so that is a shared question, filed, not a Linux one; and comparing every path in a case-blind way, which would
     let a folder named `PROJECT` pass for a granted `project` on a volume that heeds case.
   - *Measured 2026-11-17* in WSL (Ubuntu 26.04, kernel 6.18.58) on tmpfs (`/tmp`), ext4 (the home folder) and the
-    Windows drive (`/mnt/d`, 9p), with a probe outside the repository (`D:\Claude\linuxgrant\probe`):
+    Windows drive (`/mnt/d`, 9p), with a probe outside the repository:
     - `/proc/self/fd` reports one path for a file or folder however it was reached -- through a symbolic link out or
       in, with `./` and doubled slashes -- on all three; a file still open after it is deleted reports its last path
       and ` (deleted)`, and a folder renamed while open reports its new path, so the check is made as the file is
@@ -351,16 +351,16 @@ opened.
     Clang 22) 98 on tmpfs, the case-ignoring test skipped, and 95 on the Windows drive, which makes no pipe or socket
     and ignores case, so the path in another case is allowed there through the stored names; 98 on Windows and 99 on
     the development Mac, each skipping the case-heeding test its temporary folder cannot run.
-- **Network.** The grant connects only to public addresses. *Decided 2026-10-27 (Todd):* public is globally
+- **Network.** The grant connects only to public addresses. *Decided 2026-10-27:* public is globally
   reachable as IANA's IPv4 and IPv6 special-purpose registries record it, multicast refused too, and an IPv6
   address that carries an IPv4 one -- IPv4-mapped, NAT64, 6to4 -- is public only when that IPv4 address is
   (`PublicAddress`); without that last rule `::ffff:127.0.0.1` would pass. The check is made on the address each
   connection is about to be made to, once the name is resolved, so the decision is on the connection, not on the
   name. A redirect is a new connection and is checked the same way. No proxy is used, one named in the
   environment included, since the connection checked would be the proxy's.
-- **Where.** *Decided 2026-10-27 (Todd):* Windows only for now. *Decided 2026-11-15 (Todd):* macOS too, in
+- **Where.** *Decided 2026-10-27:* Windows only for now. *Decided 2026-11-15:* macOS too, in
   v0.21.0, macOS being a platform at parity with Windows (`BACKLOG.md`, *Mila on Apple Silicon*), by the design under
-  *Files on macOS* above, built in 0.21.0-dev+152. *Decided 2026-11-17 (Todd):* Linux too, at parity with the other
+  *Files on macOS* above, built in 0.21.0-dev+152. *Decided 2026-11-17:* Linux too, at parity with the other
   two (`CLAUDE.md`), by the design under *Files on Linux* above, built in 0.21.0-dev+153 and tested in WSL, where
   Mila Assistant's window cannot run, so the window on Linux is unverified. `Agents.GrantFileSystem` has four
   candidate files: Windows', macOS's (`.Apple`), Linux's (`.Linux`) and one that refuses every call (`.Null`),
@@ -369,7 +369,7 @@ opened.
   the same code on all three.
 - **What it holds.** A tool that works through its grant is held to it. One that opens files directly is not; an
   in-process tool is the application's own code, and that is the application's choice.
-- **Programs.** *Decided 2026-10-27 (Todd):* the grant also runs a program for a tool that declares it runs
+- **Programs.** *Decided 2026-10-27:* the grant also runs a program for a tool that declares it runs
   programs, through a container the grant holds, as it holds its transport (`ContainedPrograms.md`). The program
   and everything it starts reach the grant's folders, and the network as the grant gives it; no other of the
   person's files by any name, nor their windows, screen, clipboard or input. Much of their registry under `HKCU` is
@@ -384,7 +384,7 @@ opened.
 
 The checks are the hard, security-critical part, so they are Mila's and not each application's: written once, and
 each tested by an access the grant refuses beside the same kind of access inside the grant, allowed. *Decided
-2026-10-26 (Todd):* the tests do not also run each access with its check removed; that step belongs to the
+2026-10-26:* the tests do not also run each access with its check removed; that step belongs to the
 operating-system sandbox's own measurement (`Vnext.md`), not to the grant's.
 
 ## 4. The loop and the splice
@@ -392,17 +392,17 @@ operating-system sandbox's own measurement (`Vnext.md`), not to the grant's.
 - Generate; when a call completes, pause, run it through section 3, append the result's tokens to the live cache,
   and continue the same turn, until the model gives its answer.
 - **Limits per turn:** the most tool rounds, the total time, the reply budget. Stopping a reply cancels a call that
-  is waiting or running. *Decided 2026-10-25 (Todd):* the library sets none by default -- the context bounds a
+  is waiting or running. *Decided 2026-10-25:* the library sets none by default -- the context bounds a
   response that has none -- and an application sets its own; Chat keeps the four rounds it has always run, except
   with the tools Mila::Agents provides, whose work takes more, where it sets none, as Build & Code does; a number
   no measurement set. The reply budget counts every round's tokens. The time the person takes to answer a question
   is not the response's. The calls of the last round allowed are answered as not run, since no round would read
   their results. A running call is asked to stop through a `std::stop_token`; an in-process tool can only
   cooperate, and what it returns after the stop is not given to the model.
-- **A limit reached asks instead of ending.** *Decided 2026-12-05 (Todd):* when a response reaches its rounds or its
+- **A limit reached asks instead of ending.** *Decided 2026-12-05:* when a response reaches its rounds or its
   reply budget, the agent asks the program, through the same path a call's question takes, whether to go on; yes gives
   the response that limit's amount again, no ends it as above, and a program with no way to ask ends it. The program
-  answers, not necessarily a person (Todd, 2026-12-05): Mila Assistant and Chat ask the person; an autonomous task
+  answers, not necessarily a person: Mila Assistant and Chat ask the person; an autonomous task
   answers from its policy over the trace (`Agents/AgentTasks.md` 5), and its task budget, which never asks, bounds the
   whole run. The loop a model falls into is not left to these limits -- the repetition guard ends it
   (`Agents/RepetitionGuard.md`) and needs no one -- so a limit reached is slow work that never repeats, which the
@@ -412,7 +412,7 @@ operating-system sandbox's own measurement (`Vnext.md`), not to the grant's.
   Qwen 3.8 on a task larger than HelloWorld. It sets no time limit by default, since one depends on the machine;
   `tool_time` still bounds a single call. Measured on 53 HelloWorld replays of the 26B: 18 rounds median and 39 at
   most, 7,298 tokens generated at most (`Notebooks/AgentLoops.md` 7).
-- **A call that does not parse is answered, not the end of the response.** *Decided 2026-12-06 (Todd):* each span
+- **A call that does not parse is answered, not the end of the response.** *Decided 2026-12-06:* each span
   the reply reader could not read (`ModelHandle.md` 3.4) is reported as written, as before, and is then answered after
   the round's readable calls with a result saying it could not be read and nothing ran, so the next round can make it
   again. In the history it is a call named `unknown` with no arguments -- a template renders a result only after a
@@ -420,15 +420,15 @@ operating-system sandbox's own measurement (`Vnext.md`), not to the grant's.
   response the model reads its span as it wrote it. Before, a reply whose only call did not parse ended the response,
   the model never told: 43 of 352 HelloWorld replays ended so, with the build half done (`Notebooks/AgentLoops.md` 12).
   A model that writes the same unreadable call again and again meets the repetition guard's call rule, since each is
-  answered alike. *Decided 2026-12-12 (Todd):* the result also says why, where the template's grammar can tell
+  answered alike. *Decided 2026-12-12:* the result also says why, where the template's grammar can tell
   (`ReplyGrammar::describe_unreadable_call`; Gemma 4's names a string never closed with its marker, or where the
   arguments stop reading). Told only "could not be read", Gemma 4 26B-A4B closed an app's HTML with a backtick three
   times running, then wrote a test app to see whether the tool worked.
 - **A result larger than the context left** is cut or refused, and the model told which; it never silently
-  overflows. *Decided 2026-10-25 (Todd):* cut, by tokens, to the first that fit, with a note of how many of how
+  overflows. *Decided 2026-10-25:* cut, by tokens, to the first that fit, with a note of how many of how
   many; refused only when none fit. The cut keeps the prompt inside the context and reserves nothing for the
   answer, so the result cap of 3.2 is what keeps an ordinary result small.
-- **The splice.** *Decided 2026-10-25 (Todd):* within a response the model continues from its own tokens, not from
+- **The splice.** *Decided 2026-10-25:* within a response the model continues from its own tokens, not from
   a rendering of them. A round's prompt is the last round's prompt and its reply as generated, followed by the
   results as the template frames them after a call -- the model's protocol gives that text, tested against the
   template's full rendering -- so a round prefills only the results it adds. A reply whose last call is left open is
@@ -437,10 +437,10 @@ operating-system sandbox's own measurement (`Vnext.md`), not to the grant's.
   a call gives the program a folder and the program then offers the folder's tools -- the turns before the response
   are rendered again with the new framing, and the response follows them as generated, then the results. Continued
   unchanged, the round would read the framing the response began with, and the model could call a tool it is never
-  shown (2026-11-26, Todd's walk of Mila Assistant: Gemma 4 26B-A4B, given a folder, reasoned "It doesn't list
+  shown (2026-11-26, a walk of Mila Assistant: Gemma 4 26B-A4B, given a folder, reasoned "It doesn't list
   `write_file`" and said it could not write files). Rendered whole, as it first was, Gemma 4's own template puts a
   reply's text after its results and closes the turn the model is still in, so a reply that said a sentence and then
-  called `request_folder` read the sentence after the folder it asked for (Todd, 2026-11-28, from walk 5's round
+  called `request_folder` read the sentence after the folder it asked for (from walk 5's round
   record; checked against `chat_template.jinja` with jinja2). It prefills again from where the framing changed, early in
   the prompt, once. Across responses the
   conversation is rendered: Gemma and Llama prefill from where the rendering first differs from what they hold,
@@ -455,7 +455,7 @@ operating-system sandbox's own measurement (`Vnext.md`), not to the grant's.
 
 ### 4.1 The round record
 
-*Decided 2026-11-27 (Todd), after a walk of Mila Assistant in which Gemma 4 26B-A4B's reply was the word "thought" on
+*Decided 2026-11-27, after a walk of Mila Assistant in which Gemma 4 26B-A4B's reply was the word "thought" on
 line after line and nobody could say whether the model wrote the word or a channel marker the reply reader hid:* an
 application can know everything a round read and wrote, without a guess. It is a feature, not a diagnostic, for the
 reason `Observability.md` section 1 gives: a program built on Mila::Agents that cannot see what its model was given
@@ -497,7 +497,7 @@ measured.
 
 ## 5. What the application brings
 
-- **Which tools it offers, and any of its own.** The models API has none. *Decided 2026-11-01 (Todd), replacing "the tools are
+- **Which tools it offers, and any of its own.** The models API has none. *Decided 2026-11-01, replacing "the tools are
   all the application's" of 2026-10-25:* Mila::Agents provides the tools two applications offer, since neither may be built
   from the other's code: the six file tools (`FileTools`) and reading a web page (`WebPageReader`), each carrying its
   name, description, schema, summary and needs, each written through its grant. Offering one is the application's
@@ -518,7 +518,7 @@ measured.
   let an application offer its tools to other agents.
 - **Tools in a process of their own** arrive with the client: such a tool is an MCP server Mila starts over stdio.
   The approval round trip MCP specifies for one -- its input-required result -- is `ToolBroker.md` section 5.
-- **A sandbox** under the same containment interface, enforcing a grant whole. *Reversed 2026-10-27 (Todd):*
+- **A sandbox** under the same containment interface, enforcing a grant whole. *Reversed 2026-10-27:*
   Microsoft's execution containers, kept out on 2026-10-25, come into v0.21.0 as an experiment, a program run
   through the grant (3.4, `ContainedPrograms.md`); MCP servers and code an agent writes run through it later.
 - **Remote servers' sign-in tokens,** held where neither the model nor the agent's text can reach them.
@@ -546,15 +546,15 @@ system's file and socket calls for the grant; HTTP, TLS and process launching co
    `Direction/MilaVision.md` section 8, whose proposals are not yet decided. `Apps/AssistantInterface.md` 5.6 and 5.7 are
    a first concrete proposal: a mark on the conversation, and no answer *for this conversation* for a tool that uses the
    network.
-3. **Connections through the grant.** *Decided 2026-10-27 (Todd):* a tool fetches through the grant's own
+3. **Connections through the grant.** *Decided 2026-10-27:* a tool fetches through the grant's own
    transport (`ToolGrant::transport`), libcurl with each connection's address checked before it is made, so every
    connection, a redirect's included, is checked. A transport the application supplies, such as the Python
    binding's, is never a grant's.
-4. **Where the agents API sits in the build.** *Decided 2026-11-03 (Todd), replacing a target of its own of 2026-11-02 and
+4. **Where the agents API sits in the build.** *Decided 2026-11-03, replacing a target of its own of 2026-11-02 and
    a library of its own of 2026-10-31: `Lib/Src/Agents/`, built in the Mila target and brought by `import Mila;`*
    (`Direction.md` decision 2). Still open: whether the tool pieces become a target of their own, so a
    program wanting tools alone needs no GPU stack -- asked when such a program exists.
-5. **The record of a call.** *Decided 2026-10-26 (Todd):* the event of each call answered carries the decision and
+5. **The record of a call.** *Decided 2026-10-26:* the event of each call answered carries the decision and
    who made it (`ToolDecision`), how long the tool ran and the size of what it returned; it carries the call, so
    the arguments whole. Whether they are kept whole is the application's, which keeps the record.
 

@@ -1,6 +1,6 @@
 // What a call found or did, in the person's words: one plain line, and when it gave many things -- records, rows,
-// tries -- those things a click deeper (Todd, 2026-12-13: "The details are not going to be important to 99.9% of the
-// users ... let the user drill into the detail for multi item output"). The tool's name, its arguments and its raw
+// tries -- those things a click deeper (2026-12-13: the details matter to almost no
+// one, so the person drills into them for output of many items). The tool's name, its arguments and its raw
 // result are the model's, never drawn.
 
 const shortDate = new Intl.DateTimeFormat( 'en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' } );
@@ -215,7 +215,7 @@ function failure( block )
 
 /**
  * What went wrong, for the person: the gate's "Error: tool 'x' failed:" prefix taken off, and the lines written for the
- * model alone -- what its data calls gave, what to do next -- left out (Todd, 2026-12-12: "KISS").
+ * model alone -- what its data calls gave, what to do next -- left out (2026-12-12).
  */
 export function failureText( result )
 {

@@ -120,7 +120,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( CommandTool::describe( result, 120 ).find( "Settings" ), std::string::npos );
     }
 
-    // Todd, 2026-12-19: four failed builds read as work done ("The work failed Claude. The user has no indication").
+    // 2026-12-19: four failed builds read as work done, with no sign of the failure.
     TEST( CommandToolResult, AnErrorOrARunOutOfTimeIsWorkFailedBesideASuccessAndAStopWhichAreNot )
     {
         Mila::Agents::ProgramResult result;

@@ -481,6 +481,16 @@ namespace Mila::Distribution
                 request.directory, request.drafter, std::string( kDrafterRole ) ) );
         }
 
+        for ( const auto& [ role, path ] : request.other_files )
+        {
+            if ( !std::filesystem::exists( path, ignored ) )
+            {
+                throw std::runtime_error( std::format( "{} not found: {}", role, path.string() ) );
+            }
+
+            manifest.files.push_back( adoptIntoPackage( request.directory, path, role ) );
+        }
+
         // Declared, not merely copied. A pull fetches what the manifest declares and nothing
         // else, so a license left undeclared reaches the hub repository and never reaches the
         // recipient's disk -- which is precisely the copy the license travels with. See

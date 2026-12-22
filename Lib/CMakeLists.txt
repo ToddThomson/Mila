@@ -463,6 +463,7 @@ PUBLIC
         "Src/Dnn/Components/Transformers/Qwen/Qwen.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.Config.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.FeedForward.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.Block.Workspace.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.AttentionBlock.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.DeltaNetBlock.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.ixx"
@@ -492,8 +493,10 @@ PUBLIC
         "Src/Data/Tokenizers/SpecialTokens.ixx"
         "Src/Dnn/Serialization/SafeTensors.ixx"
         "Src/Dnn/Serialization/TensorSavePass.ixx"
+        "Src/Dnn/Serialization/MappedFilePrefetch.ixx"
         "Src/Dnn/Serialization/WeightsMetadata.ixx"
         "Src/Dnn/Serialization/WeightsReader.ixx"
+        "Src/Dnn/Serialization/PackageFiles.ixx"
         "Src/Dnn/Serialization/Serializer.ixx"
         
         "Src/Dnn/Compute/Operations/IKvCacheLifecycle.ixx"
@@ -545,6 +548,9 @@ PUBLIC
         "Src/Dnn/Models/Qwen/Qwen.Protocol.ixx"
         "Src/Dnn/Models/Qwen/Qwen.ChatProtocol.ixx"
         "Src/Dnn/Models/Qwen/Qwen.Architecture.ixx"
+        "Src/Dnn/Models/Qwen4/Qwen4Model.ixx"
+        "Src/Dnn/Models/Qwen4/Qwen4.ChatProtocol.ixx"
+        "Src/Dnn/Models/Qwen4/Qwen4.Architecture.ixx"
         "Src/Dnn/Models/ArchitectureList.ixx"
         "Src/Dnn/Models/Architectures.ixx"
         "Src/Dnn/Models/ChatProtocolForArchitecture.ixx"
@@ -568,6 +574,9 @@ PUBLIC
 
         "Src/Dnn/Components/Attention/OutputGate/AttentionOutputGate.Config.ixx"
         "Src/Dnn/Components/Attention/OutputGate/AttentionOutputGate.ixx"
+
+        "Src/Dnn/Components/Attention/QSA/QsaIndexer.Config.ixx"
+        "Src/Dnn/Components/Attention/QSA/QsaIndexer.ixx"
         
         "Src/Dnn/Core/Components/Component.MemoryStats.ixx"
         "Src/Dnn/Core/Models/Model.RuntimeMode.ixx"
@@ -593,6 +602,7 @@ PUBLIC
         "Src/Dnn/Models/LlaMa/LlamaModelConfig.ixx"
         "Src/Dnn/Models/Gemma/GemmaModelConfig.ixx"
         "Src/Dnn/Models/Qwen/QwenModelConfig.ixx"
+        "Src/Dnn/Models/Qwen4/Qwen4ModelConfig.ixx"
         #"Src/Dnn/Compute/Operations/GqaOpTypeMap.ixx"
         #"Src/Dnn/Compute/Operations/GqaOpTypeMap.Template.ixx"
         "Src/Dnn/Compute/Operations/GqaState.ixx"
@@ -697,6 +707,8 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Cache.Fp32.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Cache.Bf16.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Decode.Fp32.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Gather.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Selected.cu"
             # Gqa.Decode.Bf16.cu (the CUDA-core decode kernel) is retired from the build and kept in-tree
             # for reference: it profiled issue-bound, not bandwidth-bound (GqaDecodeAttention.md). Both
             # define cuda_gqa_decode_attention_bf16, so exactly one is compiled.
@@ -754,6 +766,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Operations/Residual/Kernels/GatedResidual.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/Kernels/NgramEmbedding.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/Kernels/PerLayerEmbedding.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/QSA/Kernels/QsaIndexer.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Convolutions/Kernels/CausalConv1d.Fp32.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Convolutions/Kernels/CausalConv1d.Bf16.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/DeltaNet/Kernels/GatedDeltaRule.cu"
@@ -761,6 +774,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/Moe.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/MoeGather.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/MoeGrouped.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/MoeRoutedStaging.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/SharedExpertGate.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/Kernels/SoftmaxCrossEntropy.Fp32.warp.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/Kernels/SoftmaxCrossEntropy.Fp32.block.cu"
@@ -772,6 +786,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/Kernels/Random.cu"
             "Src/Dnn/Compute/Devices/Cuda/Optimizers/Kernels/CudaAdamW.cu"
             "Src/Dnn/Compute/Devices/Cuda/Kernels/DecodePosition.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Implementation/CudaExpertStaging.cpp"
     )
 
     # Kernel declaration headers: shipped, because the module units #include them with
@@ -828,6 +843,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Residual/Kernels/GatedResidual.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/Kernels/NgramEmbedding.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Embeddings/Kernels/PerLayerEmbedding.cuh"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/QSA/Kernels/QsaIndexer.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Convolutions/Kernels/CausalConv1d.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/DeltaNet/Kernels/GatedDeltaRule.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Routing/Kernels/Router.cuh"
@@ -883,6 +899,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/Common/CudaKvCacheCopy.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqaOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaSharedKvAttentionOp.ixx"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/QSA/CudaQsaIndexerOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqa.Plans.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqa.Dispatch.ixx"
     
@@ -920,6 +937,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/DeltaNet/CudaGatedDeltaRuleOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Routing/CudaRouterOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/CudaMoeOp.ixx"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/CudaExpertStaging.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/CudaSharedExpertGateOp.ixx"
                 
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/CudaSoftmaxCrossEntropyOp.ixx"
@@ -1336,6 +1354,7 @@ endif()
 # not everything that imports Mila. The handle's file is where every family's model is instantiated.
 target_sources(Mila
     PRIVATE
+        "Src/Dnn/Serialization/Implementation/MappedFilePrefetch.cpp"
         "Src/Deployment/Implementation/ModelHandle.cpp"
         "Src/Deployment/Implementation/PublishedModelFit.cpp"
         "Src/Distribution/Implementation/PublishedModel.cpp"

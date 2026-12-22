@@ -346,8 +346,8 @@ namespace Mila::Assistant
         }
 
         // A person who stopped part way finds the interview's chat under Needs you: a launch opens the Workspace, not the
-        // chat (Todd's walk, 2026-12-01: "What should Mila open with when not started with a specific chat or project. I
-        // think it should be the Workspace").
+        // chat (walk, 2026-12-01: started with no chat or project named, Mila opens
+        // on the Workspace).
         if ( !settings_.interview_conversation.empty() && store_.load( settings_.interview_conversation ).has_value() )
         {
             return;
@@ -565,7 +565,7 @@ namespace Mila::Assistant
         // The model says the setup's last words itself; the chat ends after them, with no line from the app, and the
         // person's next message begins their first chat of their own (AssistantOnboarding.md 4.4, 2026-11-29).
         // Greetings is for the introductions alone, so its last reply asks nothing: a question here would be answered in a
-        // chat that takes no more messages (Todd's walk, 2026-12-06: "This was a real setback").
+        // chat that takes no more messages (walk, 2026-12-06).
         return std::format( "{} The introductions are done, and this chat ends with this reply, so ask no question in it. In "
             "a few sentences, greet them by the name you kept, if any, and tell them in plain words what you can do, from "
             "the list. Then end your reply with this sentence, word for word and nothing after it: When you're ready, let's "
@@ -582,8 +582,8 @@ namespace Mila::Assistant
 
     void SessionProcess::endSetupChat()
     {
-        // Kept as the record of the setup, under its own name (Todd, 2026-11-29: "This is a handoff point to a "new" chat
-        // or a chat within a project").
+        // Kept as the record of the setup, under its own name (2026-11-29: the setup hands off to a new
+        // chat, or a chat in a project).
         conversation_ended_ = timestamp();
         saveConversation();
         sendConversations();

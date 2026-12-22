@@ -576,4 +576,61 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         EXPECT_THROW( loadValues( router, "scale", TensorDataType::FP32, scale.data(), scale.size(), shape_t{ kHidden } ),
             std::invalid_argument );
     }
+
+    // A routing trace reads the experts each token chose from the router's published ids (Models/Qwen4-MoE.md 7): they
+    // must be the ids forward() returns, every slot in order.
+    TEST_F( RouterCudaTests, Fp32_PublishesTheIdsItRoutesTo )
+    {
+        using IndexTensor = Tensor<TensorDataType::INT32, CudaDeviceMemoryResource>;
+
+        constexpr int64_t kTokens = 3;
+
+        Router<DeviceType::Cuda, TensorDataType::FP32> router( "router",
+            RouterConfig( kHidden, kExperts, kTopK ).withLearnedScales( false ), Device::Cuda( 0 ) );
+        router.build( BuildContext( shape_t{ kTokens, kHidden }, RuntimeMode::Inference, false ) );
+
+        const auto stages = router.getObservableStages();
+        ASSERT_TRUE( std::ranges::any_of( stages, []( const auto& stage ) { return stage.name == "indices"; } ) );
+
+        std::vector<float> projection( kExperts * kHidden );
+
+        for ( std::size_t i = 0; i < projection.size(); ++i )
+            projection[ i ] = 0.03125f * static_cast<float>( ( i * 7 ) % 11 ) - 0.125f;
+
+        loadValues( *router.findComponent( "router.proj" ), "weight", TensorDataType::FP32,
+            projection.data(), projection.size(), shape_t{ kExperts, kHidden } );
+
+        std::vector<float> input( kTokens * kHidden );
+
+        for ( std::size_t i = 0; i < input.size(); ++i )
+            input[ i ] = 0.0625f * static_cast<float>( ( i * 5 ) % 9 ) - 0.25f;
+
+        std::vector<std::int32_t> published;
+
+        const std::size_t observed = router.observe( "router", ComputePassMask{ ComputePass::Forward },
+            [&]( std::string_view, ComputePass, std::string_view stage, const ITensor& value )
+            {
+                if ( stage != "indices" )
+                    return;
+
+                const auto* ids = dynamic_cast<const IndexTensor*>( &value );
+                ASSERT_NE( ids, nullptr ) << "the ids are not an INT32 device tensor";
+
+                router.synchronize();
+
+                HostInt32 host( Device::Cpu(), ids->shape() );
+                copy( *ids, host, context_.get() );
+                context_->synchronize();
+
+                published.assign( host.data(), host.data() + host.size() );
+            } );
+
+        ASSERT_EQ( observed, 1u );
+
+        const RoutingResult routing = route( router, input.data(), kTokens, kHidden );
+        router.stopObserving();
+
+        ASSERT_EQ( routing.indices.size(), static_cast<std::size_t>( kTokens * kTopK ) );
+        EXPECT_EQ( published, routing.indices );
+    }
 }

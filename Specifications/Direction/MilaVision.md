@@ -1,10 +1,9 @@
 # The Mila Vision
 
-**Role:** Direction. **Written:** 2026-11-18, against `0.21.0-dev+153`, from a discussion between Todd and Claude that
-began with a design chat Todd had with ChatGPT. The whole discussion, word for word, and the evidence read for it are
-in [`../Notebooks/MilaVisionDiscussion.md`](../Notebooks/MilaVisionDiscussion.md).
+**Role:** Direction. **Written:** 2026-11-18, against `0.21.0-dev+153`. The evidence read for it is in
+[`../Notebooks/MilaVisionEvidence.md`](../Notebooks/MilaVisionEvidence.md).
 
-**This is where Mila is going. Everything we do from now on builds towards it** (Todd, 2026-11-18). We get there by
+**This is where Mila is going. Everything we do from now on builds towards it**. We get there by
 small engineering steps, each discussed and specified (section 11).
 
 Every statement here carries one of four standings, because a vision that blurs them turns a suggestion into a
@@ -12,59 +11,55 @@ commitment:
 
 | Standing | Meaning |
 |---|---|
-| **Decided** | Todd said so. Changing it is Todd's. |
-| **Current thinking** | Todd agreed with it as where things stand today. Design on it, and expect it may move. |
-| **Proposed** | Claude's recommendation. Nothing rests on it until Todd takes it up. |
+| **Decided** | Settled. Changing it is a decision of its own. |
+| **Current thinking** | Where things stand today. Design on it, and expect it may move. |
+| **Proposed** | A recommendation. Nothing rests on it until it is taken up. |
 | **Open** | A question that needs discussion. |
 
-Text from ChatGPT is input under advisement. It appears here only where Todd took it up, or as a proposal or question
+Text from ChatGPT is input under advisement. It appears here only where it was taken up, or as a proposal or question
 marked as such.
 
 ---
 
 ## 1. The vision
 
-**Decided (Todd, 2026-11-18).**
+**Decided.**
 
-**Mila Assistant is the top-level product:** "a safe, secure, private and most importantly a local personal assistant.
-It helps you navigate your digital life."
+**Mila Assistant is the top-level product:** a safe, secure, private and, above all, local personal assistant that
+helps a person navigate their digital life.
 
-**The Mila library is equally important:** "the underlying Mila Library, the LLM tech stack/platform underpins it all
-and is equally important."
+**The Mila library is equally important:** the LLM stack underneath it underpins everything.
 
-**The two are one project built in one direction:** "The idea has always been to build and understand the tech from
-bottom to top and then use it with a general purpose meta app."
+**The two are one project built in one direction:** the technology is built and understood from bottom to top, then
+put to use through a general purpose meta app.
 
-Workspace projects are "a good component", and not the whole scope. Someone may ask Mila to find an invoice from six
+Workspace projects are a good component, and not the whole scope. Someone may ask Mila to find an invoice from six
 months ago, plan a holiday, explain a document, research a subject, organize photographs, remember a commitment,
 develop software or sort out an administrative problem. These are all natural requests to the same intelligence, and
 most of them should never have to become a project.
 
 ### 1.1 The goal as it looks today (2026-12-01)
 
-**Current thinking (Todd, 2026-12-01):** "We want to find a simple, universal process (which can be improved upon over
-time by Mila itself) that can solve problems over time. Then the over time part can be improved upon." The goal "will
-be an evolving / moving target for a while", so this section is rewritten as it moves, each version dated, and the
-earlier ones are in the history. It came from reading a stopped run (9.3), and from Todd's question beside it: "Can all
-problems solvable by intelligence [human or AI] be contained in a generic project container?"
+**Current thinking:** a simple, universal process that solves problems over time, and that Mila itself can improve.
+The goal will move for a while, so this section is rewritten as it moves, each version dated, and the earlier ones are
+in the history. It came from reading a stopped run (9.3), and from the question beside it: whether every problem
+intelligence, human or AI, can solve fits one generic project container.
 
-**The picture, as it stands** (*current thinking* where Todd's words are quoted, *proposed* elsewhere):
+**The picture, as it stands** (*current thinking* where marked, *proposed* elsewhere):
 
 - **A person brings Mila anything,** and most of it ends in a reply (section 1). What outlives one reply is **lasting
   work**, and lasting work is held in one shape, whatever it is about: a goal; a check that says when it is done; a
   place to work in, a folder or none; and its journal (*proposed*). Whether every problem fits that shape is open
   (section 14, question 10).
-- **The project's record is its Journal, writeable by all intelligences** (*decided*, Todd, 2026-12-01: "The
-  project's record will be a 'Journal'. Writeable by all intelligences"). The app, the model doing the work, a peer, the
+- **The project's record is its Journal, writeable by all intelligences** (*decided* 2026-12-01). The app, the model doing the work, a peer, the
   person, an expert and the supervisor all write to it, and every entry says who wrote it and what it rests on
   (*proposed*). Entries the app writes from what it saw are facts: the commands and how each ended, the files written,
   the plan's progress. Entries a model writes are beliefs, each with its evidence, until something checks them (9.3 has
   the run that showed why). The person's entries carry the person's authority, and an expert's are content from outside
   (9.1, section 8): they inform the work and do not direct it. `../Apps/AssistantProjects.md` 7.3's classes are the
   journal's kinds of entry, and its timeline (section 8) is a view of the journal.
-- **The journal is kept whole; what a reader is given is a view of it** (*current thinking*, Todd, 2026-12-01, asking
-  how big a journal should be: "if we keep its History nothing is ever lost. But there is likely a size limit (just like
-  the context window)"). The journal is append-only, kept in the project's history and never trimmed; a long output is
+- **The journal is kept whole; what a reader is given is a view of it** (*current thinking*, 2026-12-01): kept in
+  history, nothing is ever lost, but a reader has a size limit, as a context window does. The journal is append-only, kept in the project's history and never trimmed; a long output is
   stored beside it and referred to. The limit is on the view, built for its reader's context and job, as the planner
   prices a context for a device. By arithmetic, run 4's record alone was about 9,000 tokens under one fixed rule, so ten
   such attempts would outgrow a 64K window; a view is layered (*proposed*):
@@ -75,7 +70,7 @@ problems solvable by intelligence [human or AI] be contained in a generic projec
   2. **The latest attempt or two in detail,** since detail is where a cause hides: run 4's was the first line of its
      configure output.
   3. **Everything older on request,** through a tool that reads the journal by time, author or search. That is what
-     makes "nothing is ever lost" useful.
+     makes keeping everything useful.
 
   The app condenses facts without a model (a command, its exit code, its first error lines). A belief shown wrong is
   marked refuted and kept, so no attempt repeats it. Condensing across attempts is compaction across chats
@@ -83,22 +78,20 @@ problems solvable by intelligence [human or AI] be contained in a generic projec
   it (section 9, *Labels that survive compaction*). Readers differ: a reviewer is given layers 1 and 2, the supervisor
   a line or two per journal. How small layer 2 can be before a review stops finding the cause is measured before any
   budget is set.
-- **Work is done in attempts, and every attempt writes to the journal** (*current thinking*, Todd: "We need a way for
-  the project state to be updated for a next try whether initiated by the user or automatically"). A project's
-  conversations are **sessions**, and one in no project is a **chat** (*decided*, Todd, 2026-12-01: "Let's go with
-  chats and project sessions"); a session writes to the journal and a chat does not. A session working towards the
+- **Work is done in attempts, and every attempt writes to the journal** (*current thinking*): the project's state is
+  updated for the next try, whether the person starts it or Mila does. A project's conversations are **sessions**, and
+  one in no project is a **chat** (*decided* 2026-12-01); a session writes to the journal and a chat does not. A session working towards the
   goal is one attempt (9.2); the supervisor's work with nobody there is a session too.
 - **An attempt that stops short climbs a ladder of help,** each rung reading the journal, not the transcript, and
-  writing what it found back to it (*current thinking*, Todd: "I really like the 1..4 process"):
+  writing what it found back to it (*current thinking*):
   1. **Reflection:** the model that tried reads the journal afresh and writes what to try next.
-  2. **Peer review:** another local model reads the journal. Todd: "I quite like 2. Peer level review."
-  3. **The person:** one precise question, built from the evidence. Todd: "The human in the loop. This can be an
-     optimization on time and tokens. The user provides a quick answer and gets the model back on track instantly."
-  4. **Expert review:** a frontier model through its API, the send seen and approved (section 3, 9.1). Todd: "Can
-     escalate to expert level review (frontier model API)."
-- **Effort is chosen per role, and Mila may change it as the work goes** (*current thinking*, Todd, 2026-12-01: "The
-  Mila harness philosophy is to work with intelligences. The lever is there with the reasoning level ... We do own the
-  model stack and could make reasoning adjustments on the fly"). It came from watching Qwen 3.8 at its default, xhigh,
+  2. **Peer review:** another local model reads the journal.
+  3. **The person:** one precise question, built from the evidence. It saves time and tokens: a quick answer puts the
+     model back on track at once.
+  4. **Expert review:** a frontier model through its API, the send seen and approved (section 3, 9.1).
+- **Effort is chosen per role, and Mila may change it as the work goes** (*current thinking*, 2026-12-01): the harness
+  works with intelligences, the reasoning level is a lever, and owning the model stack allows adjusting it on the fly.
+  It came from watching Qwen 3.8 at its default, xhigh,
   think 33,000 tokens before its first call in the retry, and spend 83% of run 4's output thinking. *Proposed:* doing
   the work (writing a file, running a build, marking a step) at a low level; reflecting and reviewing, one round each
   over a short journal view, at the highest; and a stuck attempt raising the level before the ladder calls a peer.
@@ -121,7 +114,7 @@ problems solvable by intelligence [human or AI] be contained in a generic projec
 **What does not move with it:** the promises (section 3), the person in control (section 7), content that may not
 direct Mila (section 8), and suitability decided by measurement, never by a model's name (9.1).
 
-**First evidence** (2026-12-01, `D:\Claude\reflection`, Claude's machine): run 4's record, built by a fixed rule, and a
+**First evidence** (2026-12-01, on the development machine): run 4's record, built by a fixed rule, and a
 prompt that names no cause, given to two models at their defaults. Gemma 4 26B-A4B, reviewing as a peer, named a real
 cause in 5 of 5 runs at about 50 seconds each; Qwen 3.8 27B fp4-cb3, reflecting on its own attempt, listed one but
 ranked it after more of what had already failed, in 465 seconds (one run). Small samples; whether an attempt started
@@ -129,27 +122,24 @@ from a review then finishes is the next measurement.
 
 ### 1.2 The Workspace: intelligent nodes, fixed rules, free structure (2026-12-09)
 
-**Current thinking (Todd, 2026-12-09):** "The Workspace is the root node. A "project" is an intelligent node. Each
-project is a container with general information, knowledge, connectors to datasources, etc." And: "I don't want
-constraining structure ... From an engineering/implementation view we need some structure but the vision should be
-structure that is free to change based on the structure itself." On how we get there: "This is fairly "grand" in scope
-and will require iterative design and implementation ... we will adjust course ( pretty much how we want the mila
-system to work )."
+**Current thinking:** the Workspace is the root node, and a project is an intelligent node: a container with general
+information, knowledge, connectors to data sources and the like. No structure constrains it: the engineering needs
+some, but the structure is free to change itself. It is large in scope, so it is designed and built iteratively, with
+course adjusted as it goes, as the Mila system itself is meant to work.
 
-It came from a discussion of the workspace as a tree of projects, each with intelligence of its own, the Workspace
-being the collective; a ChatGPT session Todd brought to it was read as input under advisement, and what is taken from
+It came from thinking of the workspace as a tree of projects, each with intelligence of its own, the Workspace being
+the collective; a ChatGPT session was read as input under advisement, and what is taken from
 it below is marked *proposed*. Its example: a Health node holding Running, Sleep and Nutrition, each with its own
 knowledge, conversations and sources, and Health understanding what none of them sees alone.
 
-**The picture, as it stands** (*current thinking* where Todd's words are quoted, *proposed* elsewhere):
+**The picture, as it stands** (*current thinking* where marked, *proposed* elsewhere):
 
 - **The Workspace is the root node, and every project is a node beneath it.** A node is a container with what it knows,
   its conversations, its sources and the connectors that reach them, and the intelligence that works on them. Nodes
-  hold nodes. **The chats are nodes too** (*decided*, Todd, later the same day): "the workspace is a graph of projects
-  AND non-project chats ( only a chat that lives in a project is a session ( chat session )", and "Everything in the
-  workspace should be avail to a chat." Then: "Knowledge, applied intelligence is stored in every node. Each node
-  should be able to search every other node."
-- **The rules are fixed; the structure is free** (Todd's words above; the line between the two *proposed*). The
+  hold nodes. **The chats are nodes too** (*decided*, the same day): the workspace is a graph of projects and of chats in
+  no project, and only a chat that lives in a project is a session. Everything in the workspace is available to a chat,
+  knowledge and applied intelligence are stored in every node, and each node can search every other.
+- **The rules are fixed; the structure is free** (*current thinking*; the line between the two *proposed*). The
   engineering fixes only what any structure needs:
   1. a node's identity and its container, its `.mila`, which outlive a move or a new name;
   2. its record, the journal (1.1), append-only, so every change to the structure is seen and can be undone;
@@ -189,15 +179,14 @@ knowledge, conversations and sources, and Health understanding what none of them
   a node above others reads its nodes as the supervisor reads journals. On the 16 GB reference card one model takes each
   node's part in turn (9.1), so the collective is shared time, not agents running side by side; a machine with room may
   do more.
-- **A project has an app of its own, and the Workspace is where they live** (*current thinking*, Todd, 2026-12-11):
-  "a project app is your local, private, secure app tailored to you. Brought to you by Mila. Your workspace is your
-  iPad. In essence this is a new operating system centered around you, for you. All local, private secure." Then:
-  "The workspace is the user's own. Semantic and structured search for the human user and Mila agents are allowed at
-  any level", and what sets such an app apart from an old-style one: "the mila app input is conversational ( perhaps
-  there are could be some static nav/function)". Mila writes each app for the person and changes it as they talk;
+- **A project has an app of its own, and the Workspace is where they live** (*current thinking*): a
+  project app is the person's own local, private, secure app, made for them by Mila, and the workspace is where those
+  apps live, as on a tablet: an operating system centred on the person, all local. The workspace is the person's own,
+  and semantic and structured search, by the person and by Mila's agents, is allowed at any level. What sets such an
+  app apart from an old-style one is that its input is conversational, perhaps beside some fixed navigation. Mila writes each app for the person and changes it as they talk;
   connectors bring the project its data. The design is
   `../Apps/AssistantProjectApps.md`, project nodes first, the Workspace's own later.
-- **How we get there** (Todd, above): iteratively, learning along the way and changing course, as Mila itself is meant
+- **How we get there** (above): iteratively, learning along the way and changing course, as Mila itself is meant
   to work. Nothing here is fixed ahead of being built and used. Each step is a small design, built, used and measured
   (section 11), and this section is rewritten as the picture moves, as 1.1 is.
 
@@ -241,7 +230,7 @@ Each word in the vision has to mean something that can be checked. A promise nob
 
 | Word | What it promises | Standing |
 |---|---|---|
-| **Local** | **Your data is read, indexed and reasoned over only on your machine, and nothing leaves it unless you approve that specific thing.** | Current thinking (Todd, 2026-11-18) |
+| **Local** | **Your data is read, indexed and reasoned over only on your machine, and nothing leaves it unless you approve that specific thing.** | Current thinking |
 | **Private** | What Mila holds about you is yours: you can see it, trace it and delete it, and it is protected at rest. | Proposed |
 | **Secure** | Content Mila reads cannot make it act against you, and each action runs under what you allowed. | Proposed |
 | **Safe** | Mila does not quietly take over. It understands, proposes and acts at levels you control, and what it did can be seen and, where possible, undone. | Proposed |
@@ -266,9 +255,8 @@ person's data is accepted. Tool connections already pass through the grant's own
 
 ## 4. Two perspectives, one Mila
 
-**Current thinking (Todd, 2026-11-18):** the activity view is "quite a nice way of pairing human and digital
-intelligence", and the digital-world view "gives a [more] structured approach to the engineering on the LLM tech stack
-/ platform".
+**Current thinking:** the activity view pairs human and digital intelligence, and the digital-world view gives the
+engineering on the LLM stack its structure.
 
 - **The person works through intent and activities.** They say what they want. They do not first decide whether it is
   a chat, a project, research or a document.
@@ -315,36 +303,33 @@ with no folder and asks when it needs one. How far standing access goes is secti
 The evolving representation of the person's world that lets Mila be personal without being told everything again.
 Carried from the discussion. The shape below is *proposed*.
 
-**Mila learns about the person as another person would** (*current thinking*, Todd, 2026-12-06: "I want Mila to
-learn about the user just as another person would through session exchanges (at the end of a session or during?) (but
-also through scheduled supervisor or special processes that look at the workspace projects). Said and inferred are v
-important markers"). Nothing about the person is a fixed form filled in once: the greeting asks what is needed before
+**Mila learns about the person as another person would** (*current thinking*, 2026-12-06): through
+exchanges in sessions, at their end or during them, and through scheduled supervisor runs or other processes that read
+the workspace's projects; *said* and *inferred* are important markers. Nothing about the person is a fixed form filled in once: the greeting asks what is needed before
 anything else, and the rest is learned from chats and project sessions, and by processes that read across the
 workspace. Every entry says whether the person **said** it or Mila **inferred** it, and from where. It came from the
 greeting's two fixed fields, said to every chat word for word, which steered chats that had nothing to do with them
-(Todd: "we are pigeonholing again"). The context Mila builds is per project (its journal, 1.1) and overall (this
+into a fixed recipe. The context Mila builds is per project (its journal, 1.1) and overall (this
 section). The design is `../Apps/AssistantPersonRecord.md` (*proposed*).
 
-**Notes, journals and learned context are one thing: Mila's persistent memory** (*current thinking*, Todd, 2026-12-06:
-"One of the short comings of working with harnesses is the amount of repeated work that is done. The Mila experience
-should be different"). A harness starts each session from nothing and redoes what an earlier one found -- reading the
+**Notes, journals and learned context are one thing: Mila's persistent memory** (*current thinking*, 2026-12-06).
+A harness starts each session from nothing and redoes what an earlier one found -- reading the
 same files, rediscovering the same build, asking the same questions. Mila keeps what was learned -- a project's note
 and journal, what it knows of the person, what a run found -- and starts the next session from it, so work done once is
 not done again. Whether a session did repeat earlier work is a measure of this, to be taken on the replays.
 
-**Where it lives: the Workspace and each project, each with its `.mila`** (*decided*, Todd, 2026-12-06: "a chat is a
-non-project session. They are contained in the Workspace 'Chats'. Projects have chat sessions which live in
-'Sessions'. A project has a .Mila folder; a Workspace has a .Mila folder. They are for various things but persistent
-context/memory is primary"; "A project is a container"). The Workspace is `Documents/Mila`; its `.mila` holds what
+**Where it lives: the Workspace and each project, each with its `.mila`** (*decided* 2026-12-06): a chat
+lives in the Workspace's `Chats`, a project's sessions in its `Sessions`, and the Workspace and each project, a
+container, have a `.mila` folder whose first use is persistent context and memory. The Workspace is `Documents/Mila`; its `.mila` holds what
 Mila knows of the person, and each project's folder holds its own `.mila` with its note and its journal: `.mila` is
 the harness's and Mila's own. The conversations lie beside it, the chats in the Workspace's `Chats` and a project's
-sessions in its `Sessions`, which the model may read and only Mila writes (Todd, 2026-12-09). The words are fixed with
+sessions in its `Sessions`, which the model may read and only Mila writes. The words are fixed with
 it: a **chat** is one in no project, any number of them at the Workspace's top level, where nothing may come of one or
 it is promoted to a project; a **session** is one of a project's chat sessions, in time order. The layout is `../Apps/AssistantProjects.md` 10.1, sealed as `../Apps/AssistantStoreProtection.md` says.
 
 **An index, not a second copy of someone's life.** Originals stay where they are. Everything Mila derives points back
-to its source and can be deleted and rebuilt. This is how "Mila never quietly takes ownership of your digital life"
-becomes a property of the design.
+to its source and can be deleted and rebuilt. This is how Mila never quietly taking ownership of a person's digital
+life becomes a property of the design.
 
 **Each record says:**
 
@@ -410,7 +395,7 @@ private; the person's typed words direct Mila and may still be private.
 | The app's own prompts | Yes | Not applicable | Proposed |
 | A public web page | No | Its address, only with approval | Proposed |
 | A stranger's message | No | Only with approval | Proposed |
-| The person's own files | No, to begin with, and the cost is counted before this is final | Only with approval | Decided to start (Todd, 2026-11-18, `../Apps/AssistantInterface.md` question E): a file in their folder may have come from anywhere |
+| The person's own files | No, to begin with, and the cost is counted before this is final | Only with approval | Decided to start (`../Apps/AssistantInterface.md` question E): a file in their folder may have come from anywhere |
 | A downloaded document | **Open**, starting from no | Only with approval | Needs discussion |
 | Mail from people they know | **Open** | Only with approval | Needs discussion: an account can be compromised |
 | What the model wrote after reading any of these | Takes the least trust of what it read | Takes the most privacy of what it read | Proposed |
@@ -467,12 +452,11 @@ LLM Agents against Prompt Injections" (arXiv 2506.08837) surveys such patterns a
 
 ### 9.1 The intelligence Mila can use (2026-11-26)
 
-**Current thinking (Todd, 2026-11-26):** Mila understands that more than one intelligence may be available to it --
-"using a frontier model via an API *could* be avail (the whole harnessing intelligence thing)", and "the compute
-environment with multiple devices could be used with multiple models". The steps below are tentatively in v0.21.0 (Todd,
-the same day: "Let's not lose the small first steps. Tentatively add to 0.21"), the first work to drain.
+**Current thinking:** Mila understands that more than one intelligence may be available to it: a frontier model
+through an API could be, and a machine with several devices could run several models. The steps below are
+tentatively in v0.21.0, the first work to drain.
 
-**Proposed (Claude's, 2026-11-26):**
+**Proposed (2026-11-26):**
 
 - **The harness keeps a list of what it can use.** Each entry says where it runs (a device here, or a service over the
   network), what it was measured to do (the `agentic` mark, the context the planner gives it here), what it costs
@@ -505,12 +489,12 @@ the same day: "Let's not lose the small first steps. Tentatively add to 0.21"), 
 
 ### 9.2 A work loop, with chats as experiments (2026-11-28)
 
-**Current thinking (Todd, 2026-11-28):** "I also feel that should work towards a work loop that has a user
-(optional), agents, that use Mila and where chats are more like experiments." It came with a project's chats becoming
+**Current thinking:** a work loop of the person (optional) and agents that use Mila, where chats are more like
+experiments. It came with a project's chats becoming
 a time series, each chat a session that ends and leaves what it found (`../Apps/AssistantProjects.md` sections 7 and
 8).
 
-**Proposed (Claude's, 2026-11-28):**
+**Proposed (2026-11-28):**
 
 - **A chat is one experiment:** a question or a goal at its start, what was tried, and what came of it at its end,
   in the summary the end of every chat already writes. The next chat starts from the last one's result, by the person
@@ -530,10 +514,9 @@ passing, a build), or by the model -- and how far the loop may run before the pe
 
 ### 9.3 A supervisor over the workspace (2026-11-30)
 
-**Current thinking (Todd, 2026-11-30):** "Mila also needs a workspace Meta model that routinely looks at all tasks,
-projects, any long lived work. If a model gets stuck or fails the meta model can then try to use the user or frontier
-intelligence to get it unstuck." And: "Mila will have a supervisor model scheduled for periodic scheduled runs over the
-workspace." It came from a run that showed the need: Qwen 3.8 27B building a Hello World project with C++ 23 modules
+**Current thinking:** a supervisor model over the workspace routinely looks at every task, project and piece of
+long-lived work, on periodic scheduled runs; when a model gets stuck or fails, it turns to the person or to a frontier
+model to get it unstuck. It came from a run that showed the need: Qwen 3.8 27B building a Hello World project with C++ 23 modules
 ran out of context mid-recovery at 18,432 tokens, and, run again with another build, said it had written files that
 the record shows it never wrote. The aim behind it is iterative project learning: even in failure, Mila assesses and
 tries again.
@@ -542,7 +525,7 @@ This is who notices. Section 9.1 has a frontier model used "by the app when the 
 running as experiments, but neither says what finds work that has stopped. *Since 2026-12-09* (1.2, *proposed*): the
 supervisor is the Workspace node's own agent, the root of the workspace's nodes.
 
-**Proposed (Claude's, 2026-11-30):**
+**Proposed (2026-11-30):**
 
 - **Stuck is a signal the app sees, never a model's opinion of itself** (9.1's rule). The first signals need no model:
   a reply that ended at the end of its context or at its round limit; the same command failing twice with the same
@@ -559,7 +542,7 @@ supervisor is the Workspace node's own agent, the root of the workspace's nodes.
   mechanism is named here before the design is: while Mila Assistant runs, its own timer; with it closed, the
   operating system's scheduler (Task Scheduler on Windows, a launchd agent on macOS, a systemd user timer on Linux),
   from recall and not yet read.
-- **Getting work unstuck climbs the ladder in 1.1** (*current thinking*, Todd, 2026-12-01): reflection, peer review by
+- **Getting work unstuck climbs the ladder in 1.1** (*current thinking*): reflection, peer review by
   another local model, a question to the person, expert review by a frontier model under section 3's rules. The
   supervisor drafts the question either way, from the evidence and not from the attempt's conclusion: run 4 asked the
   person to choose between three ways on, all resting on a wrong diagnosis, where "CMake chose NMake Makefiles and `cl`
@@ -588,7 +571,7 @@ supervisor's question and a frontier send share one approval.
 ## 10. Where Mila stands today
 
 Read in the tree at `0.21.0-dev+153`. What can leave the machine was inventoried on 2026-11-18
-(`../Notebooks/MilaVisionDiscussion.md` section 8); the session was read and not run, and the window was measured on
+(`../Notebooks/MilaVisionEvidence.md` section 4); the session was read and not run, and the window was measured on
 Windows only.
 
 | Fact | Against the vision |
@@ -625,21 +608,20 @@ credential store on Windows (macOS and Linux written, not yet built). Encryption
 
 ## 11. Small engineering steps
 
-**Decided (Todd, 2026-11-18):** "take small engineering steps to get there", with "discussion and specs as we move
-forward".
+**Decided:** small engineering steps get there, each discussed and specified as we go.
 
 The order below is *proposed*. Each step is small enough to finish, useful alone, and leaves something measured or
-tested. Any change to `Lib/Src` or `Apps/` needs Todd's direction first, and every feature step lands on Windows, macOS
+tested. Any change to `Lib/Src` or `Apps/` needs agreement first (`CLAUDE.md`), and every feature step lands on Windows, macOS
 and Linux, with Linux's window stated as unverified because WSL cannot run it (`CLAUDE.md`).
 
 | # | Step | Level | Done when |
 |---|---|---|---|
-| 1 | **Inventory of everything that can leave the machine.** *Done 2026-11-18:* `../Notebooks/MilaVisionDiscussion.md` section 8; its gaps are filed | Read-only | A table in the notebook gives, for each path, what goes out, where, and who approves it; each gap is filed |
+| 1 | **Inventory of everything that can leave the machine.** *Done 2026-11-18:* `../Notebooks/MilaVisionEvidence.md` section 4; its gaps are filed | Read-only | A table in the notebook gives, for each path, what goes out, where, and who approves it; each gap is filed |
 | 2 | **Close what needs no new design:** every search asked, as the specs already say; the publisher contacted only when the person asks, with no token unless a gated model needs one; no proxy discovery in a window that uses no network | App, library | Each has a test or a network log that fails before and passes after |
 | 3 | **Approve each outward action specifically:** no *for this conversation* on one, the question shows what leaves and where, a link shows its address before it opens, and redirects and `http` are decided | `Mila::Agents`, app | Tests on the gate and the page; checked in the window |
 | 4 | **Test the local promise:** no approval, no accepted connection, through a scripted transport | `Mila::Agents`, tests | A conformance test that fails with the check removed |
 | 5 | **Protect what is at rest:** the search key in the credential store, then a design for encrypting conversations | App, spec | Key moved on all three platforms; design agreed |
-| 6 | **Discuss and specify trust:** section 8's table, invariants and `../ToolCalling.md` open decision 2 | Spec | Todd's decisions recorded |
+| 6 | **Discuss and specify trust:** section 8's table, invariants and `../ToolCalling.md` open decision 2 | Spec | Decisions recorded |
 | 7 | **Labels on what enters a conversation,** starting with tool results, kept through storage and compaction | `Mila::Agents` | A label survives each path, by test |
 | 8 | **Carry source records in the project store** when `../Apps/AssistantInterface.md` phase 4 builds it | App | The phase 4 schema holds them |
 | 9 | **Read-only "find it" over past chats and a chosen folder:** "find the invoice from six months ago" | Spec, library, app | Measured: found, cited correctly, and honest when not found |
@@ -650,18 +632,18 @@ and Linux, with Linux's window stated as unverified because WSL cannot run it (`
 **How the Assistant's phases follow this order** (*proposed*, 2026-11-18). `../Apps/AssistantInterface.md` section 12
 places its phases against these steps: its T1 is steps 2 to 4, T2 is steps 5 and 7, phase 4 is step 8, phase 5 is step 9
 and phase 11 is step 10. Its sections 5.6 and 5.7 and `../Apps/AssistantOnboarding.md` 4.2 detail steps 2, 3, 6 and 7, and
-Todd took their recommendations on 2026-11-18 ("Proceed with your recommendations").
+their recommendations were taken on 2026-11-18.
 
 ## 12. How this governs the work
 
-**Decided (Todd, 2026-11-18): everything we do from now on builds towards this.**
+**Decided: everything we do from now on builds towards this.**
 
 *Proposed as what that means in practice:*
 
 - **A piece of work names what it advances:** a part of this vision, or the foundation it depends on. Library work
   counts fully. Family parity, deployment, quantization, backends and kernels are what make a capable local model
   possible on a person's own machine.
-- **A change must not move away from the vision silently.** One that conflicts with it stops and is put to Todd, under
+- **A change must not move away from the vision silently.** One that conflicts with it stops and is raised, under
   `CLAUDE.md` *Stop and fix before working around*.
 - **New designs say how they serve it,** and a spec that disagrees with this one is corrected or this one is.
 - **Vocabulary follows it:** Mila Assistant is the product, not "the showcase".
@@ -669,7 +651,7 @@ Todd took their recommendations on 2026-11-18 ("Proceed with your recommendation
   the design that owns the area carries it (`../README.md` rule 1).
 
 **Releases.** The scope and date of v0.21.0 are unchanged by this document. Whether any of section 11 enters it is
-Todd's. Claude's recommendation is that v0.21.0 takes the small corrections (steps 1 and 2 at most) and no new theme.
+open. Recommended: v0.21.0 takes the small corrections (steps 1 and 2 at most) and no new theme.
 
 ## 13. Risks
 
@@ -687,16 +669,16 @@ Todd's. Claude's recommendation is that v0.21.0 takes the small corrections (ste
 
 ## 14. Open decisions
 
-1. **The final form of the local promise.** Section 3 is Todd's current thinking.
+1. **The final form of the local promise.** Section 3 is current thinking.
 2. **Trust:** how Mila treats downloaded documents and mail from known people (section 8). The person's own files start
    as content that may not direct Mila (`../Apps/AssistantInterface.md` 5.6, question E, decided 2026-11-18).
 3. **Standing access:** how much may Mila read without being asked each time, beyond a folder the person named? A named
    folder starts read-only and is listed where it can be removed (`../Apps/AssistantInterface.md` 4.12, question G,
    decided 2026-11-18).
-4. **The boundary.** *Decided (Todd, 2026-11-18):* labels and enforcement go in `Mila::Agents`, the store and connectors
+4. **The boundary.** *Decided:* labels and enforcement go in `Mila::Agents`, the store and connectors
    in the app (`../Apps/AssistantInterface.md` question F). `../Direction.md` 6.4's line on retrieval stores stands, and
    this is added beside it.
-5. **How Mila files and organizes on its own.** *Decided for projects (Todd, 2026-11-18):*
+5. **How Mila files and organizes on its own.** *Decided for projects:*
    `../Apps/AssistantInterface.md` questions A and H.
 6. **The words:** is *Your Workspace* too small a name for a person's digital world, and how is the product described
    publicly? ChatGPT's "personal intelligence environment" and "an intelligence layer between a person and their digital
@@ -704,10 +686,10 @@ Todd's. Claude's recommendation is that v0.21.0 takes the small corrections (ste
 7. **The audience statement** in the public message, once something ships that makes it true.
 8. **A frontier model** as an opt-in resource: whether, when, and how it is presented under the local promise.
    *Current thinking and a proposal since 2026-11-26: section 9.1.*
-9. **What enters v0.21.0,** beyond this. *Decided (Todd, 2026-11-18):* the link that shows its address before it opens,
-   from step 3, enters it. The rest of section 11 is still Todd's to place.
-10. **One shape for all lasting work** (Todd, 2026-12-01: "Can all problems solvable by intelligence [human or AI] be
-    contained in a generic project container?"). Claude's lean: yes for work that outlives a reply, with the kind of
+9. **What enters v0.21.0,** beyond this. *Decided:* the link that shows its address before it opens,
+   from step 3, enters it. The rest of section 11 is still to be placed.
+10. **One shape for all lasting work** (2026-12-01): whether every problem intelligence, human or AI, can solve fits
+    one generic project container. Recommended: yes for work that outlives a reply, with the kind of
     check as what differs. A check a machine can run (a build passes) lets the ladder go on with nobody there; a check
     that is the person's judgement (a letter, a plan) goes only as far as a draft; a standing goal (keeping up with mail)
     has no done, only a recurring check; and acting in the world is held at the approval whatever the project. A
@@ -716,7 +698,7 @@ Todd's. Claude's recommendation is that v0.21.0 takes the small corrections (ste
 11. **The workspace's nodes** (1.2, 2026-12-09): exactly what is fixed in a node and what it holds as content; how a
     node above reads the nodes it holds; whether search over the workspace, the knowledge service or a node's own
     structure comes first; and how the projects built today, a folder with its `.mila` in `Documents/Mila`, become the
-    first nodes. *Taken up 2026-12-09* (Todd: "I think that is a good start"): `../Apps/AssistantWorkspaceNodes.md`
+    first nodes. *Taken up 2026-12-09:* `../Apps/AssistantWorkspaceNodes.md`
     designs it, its journal and tree built first.
 
 ## 15. Relationship to other specs
@@ -728,5 +710,5 @@ Todd's. Claude's recommendation is that v0.21.0 takes the small corrections (ste
 - `../Agents/AgentTasks.md`, `../Agents/Compaction.md` -- long work and the labels it must keep.
 - `../ContainedPrograms.md` -- programs held to their grant.
 - `../ContextProfile.md`, `../Deployment/ModelSelection.md` -- what a model can be relied on for.
-- `../Notebooks/MilaVisionDiscussion.md` -- the full discussion and its evidence. It is cited for evidence and never as
-  the authority.
+- `../Notebooks/MilaVisionEvidence.md` -- the evidence read for it. It is cited for evidence and never as the
+  authority.

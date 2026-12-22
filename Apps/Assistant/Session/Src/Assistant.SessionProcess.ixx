@@ -168,8 +168,8 @@ namespace Mila::Assistant
         /// The app's own tool that names the chat, offered while it has no name (AssistantInterface.md 4.7).
         static constexpr std::string_view kNameChatName = "name_chat";
 
-        /// Mila changes the workspace as the person can in the window (AssistantWorkspaceNodes.md 5.2; Todd, 2026-12-10:
-        /// "Mila must be able to do whatever manual project can be done in the UI"): a project's name, purpose,
+        /// Mila changes the workspace as the person can in the window (AssistantWorkspaceNodes.md 5.2; 2026-12-10:
+        /// Mila can do whatever the person can do to a project in the window): a project's name, purpose,
         /// instructions and what holds it; any chat renamed; a project or chat deleted, asked every time.
         static constexpr std::string_view kChangeProjectName = "change_project";
         static constexpr std::string_view kRenameChatName = "rename_chat";
@@ -185,8 +185,8 @@ namespace Mila::Assistant
 
 
         /// The app's own tool that says the person's date, time and time zone now, and where they are: placed after every
-        /// message, so Mila always knows (Todd, 2026-12-13: "Mila does not know the date and time or it's location. It
-        /// must").
+        /// message, so Mila always knows (2026-12-13: it knew neither the date and time nor
+        /// where it was).
         static constexpr std::string_view kWhereAndWhenName = "where_and_when";
 
         /// The interview's own tools (AssistantOnboarding.md 4.4, rounds 11 and 13): what the person asked to be called,
@@ -211,8 +211,8 @@ namespace Mila::Assistant
         /// A chat's title until Mila or the person names it (MilaAssistant.md 6.3).
         static constexpr std::string_view kUnnamedChatTitle = "New chat";
 
-        /// The title a conversation has until it is named, in a project or none (Todd, 2026-12-13: "A chat is a chat is
-        /// a chat"); the page shows a chat stored as a project's *New session* as this one.
+        /// The title a conversation has until it is named, in a project or none (2026-12-13: a chat is a chat,
+        /// wherever it is); the page shows a chat stored as a project's *New session* as this one.
         [[nodiscard]] static std::string unnamedTitle( std::string_view )
         {
             return std::string( kUnnamedChatTitle );
@@ -295,7 +295,7 @@ namespace Mila::Assistant
 
         /**
          * @brief A program with a window that a chat's run_program opened has closed: Mila replies on its own with how
-         *        it ended (Todd, 2026-12-19), while that chat is the one in use and nothing else runs. Otherwise the
+         *        it ended, while that chat is the one in use and nothing else runs. Otherwise the
          *        chat's next message carries it, since every turn places program_result for an ending not yet read.
          */
         void programClosed( const nlohmann::json& request );
@@ -379,8 +379,7 @@ namespace Mila::Assistant
 
         /**
          * @brief A message written in another context than the chat's: the chat under way ends as it stands, and a new
-         *        chat begins in @p context, unnamed, the model's conversation going on so nothing is read again (Todd,
-         *        2026-12-15). Its project summaries are not asked for here, so the reply does not wait on them; the caller
+         *        chat begins in @p context, unnamed, the model's conversation going on so nothing is read again. Its project summaries are not asked for here, so the reply does not wait on them; the caller
          *        names it with startUnnamed once the focus is in use.
          */
         void beginChatIn( const std::string& context );
@@ -394,8 +393,8 @@ namespace Mila::Assistant
 
         /**
          * @brief The project's note written again by Mila, asked aside as the session's summary is, after a chat whose
-         *        work changed the project, so its note never tells of work as still to do once it is done (Todd,
-         *        2026-12-16: the Ants note still said to make the app the chat had made). Admitted as note_understanding
+         *        work changed the project, so its note never tells of work as still to do once it is done
+         *        (2026-12-16: the Ants note still said to make the app the chat had made). Admitted as note_understanding
          *        admits one: waiting when the chat read from outside, replacing a note already waiting.
          */
         void renewProjectNote( const std::string& project_id, const std::string& name, bool exposed );
@@ -455,12 +454,12 @@ namespace Mila::Assistant
 
         /**
          * @brief Make a chat's folder the root of a project stored before it had one: the folder a piece of work was
-         *        begun in is where the project's later chats start (Todd, 2026-11-27). A project with a root gains no
+         *        begun in is where the project's later chats start. A project with a root gains no
          *        other folder this way.
          *
          * @param making The folder joins as the project is made from Mila's suggestion, which leaves it undoable.
          * @param access Read and change for a folder given to the project's chat, which is the person's own choice in
-         *        the picker (Todd, 2026-11-28); a chat's folder that joins keeps the access the chat held it with.
+         *        the picker; a chat's folder that joins keeps the access the chat held it with.
          * @return Whether the folder joined.
          */
         bool adoptFolder( const std::string& project_id, const std::string& folder, const std::string& conversation, bool making,
@@ -506,8 +505,8 @@ namespace Mila::Assistant
 
         /**
          * @brief The model's name for a chat its reply left unnamed, asked once the reply is over in one short question
-         *        that never joins the conversation, or nothing (Agents/QuestionAside.md; Todd, 2026-12-13: "This is a
-         *        basic function that every chat app provides!"). The question follows the conversation as the next
+         *        that never joins the conversation, or nothing (Agents/QuestionAside.md; 2026-12-13: every chat
+         *        app provides it). The question follows the conversation as the next
          *        reply's prompt would, so the model's cache keeps the conversation and only the question is read.
          *
          * @return The name, or why there is none.
@@ -1121,7 +1120,7 @@ namespace Mila::Assistant
         std::atomic<bool> stop_asked_{ false };
 
         // Whether the turn under way is a reply of Mila's own, which the person's message stops rather than waits for
-        // (Todd, 2026-12-19: "The conversation between the user and the master should be realtime"). Under
+        // (2026-12-19: the conversation with the master is realtime). Under
         // reply_start_mutex_, with busy_'s change at the start of a turn.
         std::mutex reply_start_mutex_;
         bool own_reply_{ false };
@@ -1236,8 +1235,8 @@ namespace Mila::Assistant
         std::string conversation_project_;
 
         // The chat's context, where it is kept: one project, or empty for the Workspace. A message written in another
-        // context begins a new chat there; a project made from a Workspace chat takes the chat with it (Todd,
-        // 2026-12-15: "The chat's context is either a project or the workspace").
+        // context begins a new chat there; a project made from a Workspace chat takes the chat with it
+        // (2026-12-15: a chat's context is a project or the Workspace).
         std::string conversation_context_;
 
         // A chat begun by beginChatIn: named by the question after its reply, name_chat never offered for it.
@@ -1288,7 +1287,7 @@ namespace Mila::Assistant
         bool panes_done_{ false };
 
         // Whether the page's first `ready` has been answered: the remembered model opens after it, not before, so the
-        // window shows the workspace while the model loads (Todd's walk 26, 2026-11-30).
+        // window shows the workspace while the model loads (walk 26, 2026-11-30).
         bool ready_answered_{ false };
 
         // Set when the person agreed to the download while the worker was still listing.

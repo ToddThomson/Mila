@@ -1,4 +1,4 @@
-// A project's programs, listed (AssistantProjects.md 4.6; Todd, 2026-12-07: "Let's just build it as a first try") and run
+// A project's programs, listed (AssistantProjects.md 4.6; 2026-12-07) and run
 // contained once the person has granted the build (4.6.1): the session lists them, the page keeps them by the root they
 // are of, and the sheet before a run warns and asks. A program with a window runs beside Mila, its sheet saying what
 // that lets it do, and ends from its row (Apps/AssistantWindowPrograms.md 5).
@@ -31,7 +31,7 @@ test( 'the sheet before a program runs warns that nobody has checked it and says
     assert.equal( programGrantWords( { name: 'no path' } ), null );
 } );
 
-// Todd, 2026-12-16: the grant per build names the two openings, reading the screen and drawing over other windows.
+// 2026-12-16: the grant per build names the two openings, reading the screen and drawing over other windows.
 test( 'the sheet before a program with a window runs says it runs beside Mila, sees the screen and changes no folder', () =>
 {
     const words = programGrantWords( { project: 'p', path: 'build/calc.exe', name: 'calc.exe', identity: 'abc', libraries: [],

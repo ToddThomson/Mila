@@ -64,7 +64,7 @@ ratio flip, in all three runs. If none does, this notebook says so, and no decis
 **What this cannot say.** Real activations and weights are not normal. It is a chip with no M5 accelerators, so a choice here
 says nothing about M5, and Phase 7 may make it per family. Every shape is a multiple of the tile, so remainders are Phase 3's.
 
-**Extended 2026-11-05 to every weight format, before its runs (Todd).** Same machine, same rules of validity, and section 2's choice rule: own stays unless a TensorOps path is more than 10% faster.
+**Extended 2026-11-05 to every weight format, before its runs.** Same machine, same rules of validity, and section 2's choice rule: own stays unless a TensorOps path is more than 10% faster.
 It covers the formats in `MetalBackend.md` section 1 that a Linear reads, stored as `Lib/Src/Dnn/Quantization/Weight` lays them out: FP8 per channel; FP4 at groups 128 and 64; Q4_0; Q6_K;
 2-bit codebook at groups 32 and 64; 3-bit at 64 and 128. Weights are normal with sigma 0.02, encoded by each format's own rule; a codebook's table is a fixed spread, since it is fitted offline. Results are in section 6.
 
@@ -248,7 +248,7 @@ These are limited by arithmetic, not memory: FP4 at 0.204 ms is 288 billion weig
 
 **What this does not settle.** Weights are normal, and a codebook's table a fixed spread, not fitted. Tiles were carried over from section 2's sweep, and not swept again on expanded weights. FP8's scale pass was not tuned. The FP8 KV cache, TokenEmbedding and mixture of experts were not run; they read these same layouts, and Phase 5 and 6 test them on models.
 
-**What went wrong.** A progress note to Todd read FP4's 0.301 ms as 195 GB/s, at the chip's limit, counting two bytes a weight where FP4 has half a byte; that was the weight rate, and corrected the same night. The first look at decode (the table's first row) is noisy for the reason above.
+**What went wrong.** A progress note read FP4's 0.301 ms as 195 GB/s, at the chip's limit, counting two bytes a weight where FP4 has half a byte; that was the weight rate, and corrected the same night. The first look at decode (the table's first row) is noisy for the reason above.
 
 ### Results
 
@@ -451,8 +451,8 @@ M1 Pro's peak is about 200. Section 6 found that kernel limited by arithmetic. C
 ### 7.1 MLX's one-row shape, for FP4, Q4_0 and six bits
 
 2026-11-09, at `0.21.0-dev+130`. The bar is 0.85 of MLX's decode on the same Mac (`Metal/MetalBackend.md` section 6), and
-`Notebooks/MetalRates.md` 7 found the one-row quantized product 72 to 75% of every quantized model's decode. Todd chose
-MLX's one-row product as the design, cited. Built as `linear_quantized_row` (`MetalBackend.md` 4.2 has the shape and the
+`Notebooks/MetalRates.md` 7 found the one-row quantized product 72 to 75% of every quantized model's decode. MLX's one-row
+product was chosen as the design, cited. Built as `linear_quantized_row` (`MetalBackend.md` 4.2 has the shape and the
 citation).
 
 **Gate, written before the run.** Every Metal Linear test passes, FP16 and BF16, with a new test of one row over one,
@@ -461,7 +461,7 @@ the new kernel is caught by a test; then each model's decode is timed against ML
 its HuggingFace gate on Metal still passes.
 
 **Results.** Built first for FP4, Q4_0 and six bits. Every Metal Linear test passed (177), and 12 of 12 forced failures
-were caught (`D:\Claude\metal\row\mutate.sh`). Profiled decode, GPU time a token:
+were caught (`metal\row\mutate.sh`). Profiled decode, GPU time a token:
 
 | Product | Own lanes | MLX's one-row shape |
 |---|---|---|
@@ -495,7 +495,7 @@ product went from 35.00 to 33.95 ms a token, and alone it now runs within 3% of 
 three of Gemma's four shapes.
 
 Gate: the 194 Metal Linear and RMSNorm tests pass; 20 of 20 forced failures are caught
-(`D:\Claude\metal\decode134\mutate.sh`, 11 in this kernel: either offset, a prescale of each plane, a pair's mask, the
+(`metal\decode134\mutate.sh`, 11 in this kernel: either offset, a prescale of each plane, a pair's mask, the
 pairs' plane address, the pairs read against the nibbles' values, the scale index, an output's code or scale address, a
 partial pass dropped); Gemma 4 12B's HuggingFace gate on Metal passes in FP16 and BF16, and its drafter's greedy check.
 

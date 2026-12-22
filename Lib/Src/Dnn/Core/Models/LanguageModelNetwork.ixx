@@ -139,7 +139,7 @@ namespace Mila::Dnn
         {
             this->getExecutionContext()->setDecodePosition( position );
 
-            TensorType& logits = replayed( decode_replay_, input, [] {},
+            TensorType& logits = replayed( decode_replay_, input, [ & ] { onPrepareDecode( input, position ); },
                 [ & ]() -> TensorType& { return onDecode( input, position ); } );
 
             cached_length_ = std::max( cached_length_, position + 1 );
@@ -367,7 +367,8 @@ namespace Mila::Dnn
          * Each layer's cache rows, or a recurrent layer's state, and the cached length; and what savePosition kept,
          * moved out of the network, which keeps no saved position afterwards. Reuses the state's host memory where it
          * fits. Ordered on the network's stream after the work before it; complete once the stream synchronizes.
-         * Implemented by GemmaTransformer, LlamaTransformer and QwenTransformer; any other network throws.
+         * Implemented by GemmaTransformer, LlamaTransformer, QwenTransformer and Qwen4Transformer; any other network
+         * throws.
          */
         void saveState( ModelState& state )
         {
@@ -467,6 +468,19 @@ namespace Mila::Dnn
         /// The family's decode step, the one decode() runs (DecodeGraph.md section 4.4).
         virtual TensorType& onDecode( const TokenIndexType& input, dim_t position ) = 0;
 
+        /**
+         * @brief Host work the decode step reads, put in place before every run of it, called or replayed.
+         *
+         * Never recorded, and run again before each of the self-check's two runs, so it must leave the same device
+         * memory however often it runs for one step. Qwen 4 reads the n-gram rows of a table kept in its file here
+         * (Models/Qwen4-MoE.md 8, step 7). Nothing by default.
+         */
+        virtual void onPrepareDecode( const TokenIndexType& input, dim_t position )
+        {
+            ( void )input;
+            ( void )position;
+        }
+
         /// The family's multi-token decode, the one decodeTokens() runs. Throws on a family without one.
         virtual TensorType& onDecodeTokens( const TokenIndexType& input, dim_t position )
         {
@@ -502,7 +516,8 @@ namespace Mila::Dnn
         /**
          * @brief Whether every layer accepts a rewind to `position` from `cached_length`.
          *
-         * Implemented by GemmaTransformer, LlamaTransformer and QwenTransformer; false on any other network.
+         * Implemented by GemmaTransformer, LlamaTransformer, QwenTransformer and Qwen4Transformer; false on any other
+         * network.
          */
         virtual bool onRewindKvCache( dim_t position, dim_t cached_length )
         {

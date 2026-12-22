@@ -351,7 +351,7 @@ namespace Mila::Bindings
             const std::string& subject )
         {
             // No device named allows every CUDA device, and the planner gives the model the card where it gets the
-            // longest context (LayerSplit.md 12.3, Todd, 2026-11-17).
+            // longest context (LayerSplit.md 12.3).
             DeploymentRequest request;
             request.withAllowedDevices( device_index
                 ? AllowedDevices( DeviceId{ DeviceType::Cuda, *device_index } )
@@ -417,6 +417,15 @@ namespace Mila::Bindings
                         "CUDA device {} does not report its free memory, so no context length can be chosen "
                         "for '{}'. Pass context_length as a number.",
                         device_index, subject );
+
+                case DeviceShortfall::Reason::HostMemoryDoesNotFit:
+                    return std::format(
+                        "'{}' does not fit with CUDA device {} at context_length {}: it needs {} of pinned system "
+                        "memory, and this computer pins {}. context_length='auto' chooses the longest "
+                        "that fits.",
+                        subject, device_index, shortfall.contextLength(),
+                        formatGigabytes( shortfall.pinnedBytes() ),
+                        formatGigabytes( shortfall.reading().pinnable_host_bytes ) );
             }
 
             return std::format( "'{}' does not fit on CUDA device {}.", subject, device_index );

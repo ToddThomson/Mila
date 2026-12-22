@@ -471,10 +471,10 @@ function updateAssistant( record, entry, surface, plan, busy )
     const folded = foldedTries( entry.blocks );
     const thoughts = foldedThoughts( entry.blocks, folded.hidden );
 
-    // A try that failed and was tried again is drawn as the last try's count, not a line of its own (Todd, 2026-12-12:
+    // A try that failed and was tried again is drawn as the last try's count, not a line of its own (2026-12-12:
     // "Not sure why the user has to see the same failure 3 times"); the thinking that led to a step is in its detail.
     // A call the app placed before the reply began -- the project's notes, records and app -- is what Mila knows from the
-    // start, not its work (Todd, 2026-12-13: "Mila should not need to find the data source for this project").
+    // start, not its work (2026-12-13: Mila need not find the project's data source).
     const drawn = ( block ) =>
     {
         if ( folded.hidden.has( block.id ) || thoughts.hidden.has( block.id ) || block.placed === true )
@@ -499,8 +499,8 @@ function updateAssistant( record, entry, surface, plan, busy )
     const lastItem = items.length > 0 ? items[ items.length - 1 ] : null;
 
     // A reply that ended with no words asked nothing, so a step it left in progress stopped there: drawn as failed,
-    // never as the step under way, whatever a plan stored before the session closed such steps holds (Todd,
-    // 2026-12-19: "The ring state still is not correct!").
+    // never as the step under way, whatever a plan stored before the session closed such steps holds
+    // (2026-12-19: the ring's state was still wrong).
     const silent = !entry.streaming && entry.app !== true && ( entry.answer ?? '' ).trim() === '';
 
     for ( const section of items )
@@ -542,7 +542,7 @@ function updateAssistant( record, entry, surface, plan, busy )
     record.entry = entry;
     record.element.classList.toggle( 'streaming', entry.streaming );
 
-    // A reply with no words said nothing of what happened, so it says it stopped (Todd, 2026-12-19).
+    // A reply with no words said nothing of what happened, so it says it stopped.
     const notice = entry.streaming ? null : finishNotice( entry.finish, silent );
     record.notice.textContent = notice === null ? '' : notice;
     record.notice.hidden = notice === null;
@@ -558,7 +558,7 @@ function updateAssistant( record, entry, surface, plan, busy )
 /**
  * The calls folded into a later try at the same tool: a call that failed, followed by another of the same tool with only
  * Mila's thoughts between, is `hidden`, and the last of such a run is drawn with its count in `tries` and the tries
- * before it, in order, in `earlier`, so each one's outcome stays a click away (Todd, 2026-12-13: the failed writes
+ * before it, in order, in `earlier`, so each one's outcome stays a click away (2026-12-13: the failed writes
  * showed nothing of what was tried).
  */
 export function foldedTries( blocks )
@@ -595,7 +595,7 @@ export function foldedTries( blocks )
 /**
  * Mila's thoughts folded into the step they led to: a run of thoughts followed by a call is `hidden` and kept in
  * `before` under the call drawn for it, a try folded away passing its thoughts on to the try that is drawn. Thoughts
- * before Mila's words, or still being written, stay lines of their own (Todd, 2026-12-12: fold the thought lines).
+ * before Mila's words, or still being written, stay lines of their own (2026-12-12: fold the thought lines).
  */
 export function foldedThoughts( blocks, triesHidden = new Set() )
 {
@@ -713,7 +713,7 @@ function updateBlock( built, block, live, expanded, busy )
 
 /**
  * The ring and "Working": the model taking in the message, or a call's result, before it writes. It said "Reading",
- * the engine's word for it, which told the person nothing (Todd, 2026-12-12: "why is the session "Reading"?").
+ * the engine's word for it, which told the person nothing (2026-12-12: *Reading*).
  */
 function readingLine()
 {
@@ -729,8 +729,8 @@ function readingLine()
 // ---- A plan's steps, as the reply works through them ------------------------------------------
 
 /**
- * What a failed step failed at, on its line, so the person sees why without opening it (Todd, 2026-12-19: "The work
- * failed Claude. The user has no indication"): the last call in it that failed and was not declined. Empty otherwise.
+ * What a failed step failed at, on its line, so the person sees why without opening it (2026-12-19: failed
+ * work gave the person no sign of it): the last call in it that failed and was not declined. Empty otherwise.
  */
 function stepFailure( item )
 {
@@ -1017,13 +1017,13 @@ function updateTool( built, block, expanded, busy )
     built.detail.hidden = !open;
 
     // What a call would do is shown only while the person is asked to allow it: that is what they allow. Otherwise the
-    // call is what it found (Todd, 2026-12-13).
+    // call is what it found.
     const asking = waiting && !shownAsProject;
 
     built.argumentsBody.hidden = !asking;
 
-    // An app's own text is not the card's to show: the app shows (Todd, 2026-12-12: "Why would the whole App be shown in
-    // the card?").
+    // An app's own text is not the card's to show: the app shows (2026-12-12: not the whole app
+    // in the card).
     if ( asking )
         built.argumentsBody.textContent = readableArguments( block.arguments, block.name === 'write_app' ? [ 'html', 'edits' ] : [] );
 
@@ -1095,7 +1095,7 @@ function updatePlan( built, block, working )
         built.plan.append( element( 'div', 'plan-progress', planProgress( block.plan ) ) );
 
     // The steps are the reply's sections as it works through them, so here they are listed only when the person opens
-    // the plan's line: listed here as well, each step showed twice (Todd, 2026-12-13: "Duplicated output").
+    // the plan's line: listed here as well, each step showed twice (2026-12-13).
     if ( !listed )
         return;
 
@@ -1156,7 +1156,7 @@ function updateOffer( built, block )
     if ( typeof offer.purpose === 'string' && offer.purpose.length > 0 )
         built.offer.append( element( 'div', 'offer-text', offer.purpose ) );
 
-    // The chat that made the project moved into it (Todd, 2026-12-06); earlier chats it gathered are named. An offer made
+    // The chat that made the project moved into it; earlier chats it gathered are named. An offer made
     // between the morning and evening of that day left the chat where it was, and says nothing of it.
     if ( offer.moved === true )
         built.offer.append( element( 'div', 'offer-text', 'This chat moved into it.' ) );
@@ -1175,12 +1175,12 @@ function updateOffer( built, block )
         built.offer.append( where );
     }
 
-    // No link to the project this chat moved into, whose head already names it (Todd's walk, 2026-12-07).
+    // No link to the project this chat moved into, whose head already names it (walk, 2026-12-07).
     if ( offer.state === 'accepted' && typeof offer.project === 'string' )
     {
         if ( offer.moved !== true )
         {
-            // Its name brings it into focus; nothing opens a project (Todd, 2026-12-15).
+            // Its name brings it into focus; nothing opens a project.
             const focus = button( 'link', offer.name, 'offer-focus-project' );
             focus.dataset.project = offer.project;
             built.offer.append( focus );

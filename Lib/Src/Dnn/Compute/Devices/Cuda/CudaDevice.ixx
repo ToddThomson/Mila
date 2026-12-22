@@ -256,6 +256,57 @@ namespace Mila::Dnn::Compute
             return status == cudaSuccess ? info : DeviceMemoryInfo{};
         }
 
+        std::size_t readPinnableHostBytes( std::size_t wanted ) const override
+        {
+            // Pinned a block at a time, so a refusal costs the reading at most one block.
+            constexpr std::size_t kBlockBytes = std::size_t{ 256 } << 20;
+
+            int previous_device = 0;
+
+            if ( cudaGetDevice( &previous_device ) != cudaSuccess )
+            {
+                return 0;
+            }
+
+            const int device_id = getDeviceId().index;
+
+            if ( previous_device != device_id && cudaSetDevice( device_id ) != cudaSuccess )
+            {
+                return 0;
+            }
+
+            std::vector<void*> blocks;
+            std::size_t pinned = 0;
+
+            while ( pinned < wanted )
+            {
+                const std::size_t bytes = std::min( kBlockBytes, wanted - pinned );
+                void* block = nullptr;
+
+                if ( cudaHostAlloc( &block, bytes, cudaHostAllocMapped ) != cudaSuccess )
+                {
+                    cudaGetLastError();
+
+                    break;
+                }
+
+                blocks.push_back( block );
+                pinned += bytes;
+            }
+
+            for ( void* block : blocks )
+            {
+                cudaFreeHost( block );
+            }
+
+            if ( previous_device != device_id )
+            {
+                cudaSetDevice( previous_device );
+            }
+
+            return pinned;
+        }
+
         /**
          * @brief The allocation granularity assumed for this device.
          *

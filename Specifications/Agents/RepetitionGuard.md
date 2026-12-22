@@ -4,12 +4,12 @@ How Mila notices that a model has fallen into a loop inside a response -- thinki
 same call over -- and gets it out, so that agentic work never hangs until the context ends it. For the agent in
 process and for every harness that drives a model through the inference server.
 
-**Status:** decided 2026-12-05 (Todd, section 11); phases 0 to 2 admitted to v0.21.0, phase 3 after it. Phase 0 run;
+**Status:** decided 2026-12-05 (section 11); phases 0 to 2 admitted to v0.21.0, phase 3 after it. Phase 0 run;
 phase 1 begun 2026-12-05 on Windows: `RepetitionWatch`, closing the thought, ending the response on a loop in the
 answer, and the reporting, built and tested without a loop to act on; its replays, the budget of 4.4, the limits
 asking, macOS and Linux still to do. Phase 2 built and run the same day on Windows, without and with the cut of 5.1
 (`../Notebooks/AgentLoops.md` 8 and 9): no false alarm; no call loop came, so the held close is tested but not seen
-live; two failures outside the design (a counting loop, and a loop inside a call's arguments) are for Todd. The
+live; two failures outside the design (a counting loop, and a loop inside a call's arguments) are open. The
 commoner one, a turn that seemed to end with nothing said, was a call that did not parse, which the agent now answers
 (`ToolCalling.md` 4, `../Notebooks/AgentLoops.md` 12); it is not the guard's. The Metal side is written and not built.
 Proposed 2026-12-01 as `LoopGuard.md`, renamed because a published method carries that name (Xu et al., section 12).
@@ -21,7 +21,7 @@ the task-level signal across responses (decision 9).
 ## 1. What happens today
 
 - **Nothing ends a round that repeats itself.** It runs until the person stops it or the context is full: thinking,
-  16,843 tokens in Todd's run of 2026-12-01 and 185,930 characters in 642 s on 2026-11-27; a reply, 2 h 52 min on the
+  16,843 tokens in a run of 2026-12-01 and 185,930 characters in 642 s on 2026-11-27; a reply, 2 h 52 min on the
   Mac on 2026-11-17 (`Issues/Untriaged.md`).
 - **Nothing ends a response that repeats a call.** Two of fifty replays wrote the same file with the same contents 377
   and 547 times; walk 11 made 863 calls until compaction (2026-11-28).
@@ -30,7 +30,7 @@ the task-level signal across responses (decision 9).
 
 ## 2. What was found
 
-From `../Notebooks/AgentLoops.md`, on Gemma 4 26B-A4B Q4_0 and Todd's HelloWorld message at `+178`:
+From `../Notebooks/AgentLoops.md`, on Gemma 4 26B-A4B Q4_0 and a HelloWorld message at `+178`:
 
 1. **It happens a share of the time:** 3 of 50 replays stuck (6%; about 2% to 16% at 95%), one thinking loop and two
    call loops.
@@ -70,13 +70,13 @@ and the answer apart; never a call's arguments, whose file contents may repeat l
 - **It fires** when the last lines are one block of 1 to 16 lines said three times in a row, and the block holds at
   least 16 characters that are not spaces. A shorter block fires at 16 repeats, which catches "thought" or
   "IsNullOrThought" a line (2026-11-27, 11-17) and not a run of closing braces.
-- **Measured:** on Todd's round 2 it fires at thought token 4,935, on the four-line block, about 1,180 tokens into the
+- **Measured:** on the original run's round 2 it fires at thought token 4,935, on the four-line block, about 1,180 tokens into the
   loop. Over all 952 assistant texts of the day's replays it fired once, on run 11's thinking loop.
 
 The block length, the repeat count and the 16 characters stand as measured and are settled at phase 0 (decision 3).
 A block that is itself a shorter block said over is judged as the shorter one, so a short line said nine times is not a
 three-line block said three times (found writing the watch's tests; phase 0's script lacked it, and none of its hits
-depended on it). **Sixteen lines, not eight** (2026-12-05, for Todd to confirm): phase 1's run 48 looped 8,000 tokens
+depended on it). **Sixteen lines, not eight** (2026-12-05, to be confirmed): phase 1's run 48 looped 8,000 tokens
 in a cycle of ten lines, two wordings of one line taking turns, which a block of 8 cannot see; with 16 it fires at
 character 6,380 of 21,104, and across all 2,470 texts of the 143 saved conversations it fires nowhere else.
 
@@ -84,7 +84,7 @@ character 6,380 of 21,104, and across all 2,470 texts of the 143 saved conversat
 
 A **call loop** is a cycle of 1 to 4 rounds made three times in a row with the same calls -- names and arguments, the
 arguments compared as parsed JSON with keys sorted -- in which at least one call got the same result, character for
-character, every time (Todd, 2026-12-05, from phase 0). It reads turns, not tokens, so the agent reads its session and
+character, every time (from phase 0). It reads turns, not tokens, so the agent reads its session and
 the server reads a request's messages (`Conversation::repeatedCallRun`, over `std::span<const Turn>`).
 
 The cycle of more than one round is walk 11's: `update_step`, a write of `.git/COMMIT_EDITMSG`, `git commit --amend`,
@@ -97,10 +97,10 @@ again with a byte-identical observation (section 12).
 
 ### 4.3 Not yet
 
-- **A tool named over and over in the thinking without a call.** Todd's run circled about 4,000 tokens, redrafting the
+- **A tool named over and over in the thinking without a call.** The original run circled about 4,000 tokens, redrafting the
   same files, before the exact repeats began; this signal would fire there. Round 1's planning names tools often and
   rightly, so its threshold needs phase 0's corpus before it is turned on.
-- **A round that does not think after an error result** (Todd, 2026-12-05, a candidate for phase 2). In every call loop
+- **A round that does not think after an error result** (a candidate for phase 2). In every call loop
   recorded the model stopped thinking and copied its last round: replays 28 and 31 at 13 to 52 tokens a round, replay
   38's eleven failed edits with no thinking at all (`../Notebooks/AgentLoops.md` 2 and 7). It would fire a round
   earlier than 4.2, on the state the held close of 5.2 mends; its false alarms -- a model rightly retrying at once --
@@ -115,7 +115,7 @@ again with a byte-identical observation (section 12).
 ### 4.4 The backstop: a thinking budget in Mila Assistant
 
 The guard ends loops that repeat; a round that thinks on without repeating is ended by a budget, which stays the
-application's under `ToolCalling.md` 4. **Mila Assistant sets one per round** (Todd, 2026-12-05), keyed on the
+application's under `ToolCalling.md` 4. **Mila Assistant sets one per round**, keyed on the
 effort the response runs at, as its other limits are, and reaching its rounds or reply budget asks the person rather
 than ending the response (`ToolCalling.md` 4, 2026-12-05). Phase 0 measured the
 longest thinking of a round that was not a loop (2,730 tokens, one model on small tasks), and the value is set from
@@ -138,7 +138,7 @@ within a few hundred tokens, in the same words, and the reply was ended at the t
 the looping text just before they think. So the other way is built beside it: the close keeps the block's first
 time and cuts what repeats it from what the model reads next (its tokens, the continued prompt and the history's
 reasoning); what streamed to the person is unchanged. Two phase 2 runs of fifty, without and with the cut, decide
-it (Todd, 2026-12-05).
+it.
 
 ### 5.2 A call loop: hold the close
 
@@ -177,11 +177,11 @@ has no close to put in or hold back. Its thinking loop cannot arise; its call lo
 - **`AgentEvent::Kind::LoopInterrupted`**, with which detector fired, where, and the action, before the action takes
   effect. The round record keeps it.
 - **`Response`** counts the guard's actions and says when the guard ended it.
-- **The person sees the endings, not the recoveries** (decision 4, Todd, 2026-12-05): a thought closed or a round
+- **The person sees the endings, not the recoveries** (decision 4): a thought closed or a round
   held is silent -- Mila Assistant marks the thought where it was closed, and the session sends the page
   `turn.loop_interrupted` for it -- and a reply the guard ended is said plainly, in Mila Assistant and in Chat's one
   line. Neither explains the mechanism. Frontier products recover the same way unseen; an ending is said because the
-  work stopped. Current thinking (Todd, 2026-12-05), not decided: the conversation shows only what the person or an
+  work stopped. Current thinking, not decided: the conversation shows only what the person or an
   autonomous agent needs, and a setting lets an advanced person see more, these recoveries among it.
 - **The inference server** logs each action and reports it in the response (decision 5).
 
@@ -213,7 +213,7 @@ beside the `ChatProtocol` it already has, and knows nothing of the server.
 - **Not a change to the cache.** Xu et al. prune a loop's repeated tail from the KV cache, which breaks the attention
   that sustains it; the model still thinks on, where closing the thought gets its call.
 - **Not a refusal of the repeated call.** Measured: no effect (2.4).
-- **Not running calls written in the thinking.** Those are drafts in an untrained format -- Todd's run rewrote
+- **Not running calls written in the thinking.** Those are drafts in an untrained format -- the original run rewrote
   `hello.cppm` three times there and changed its mind about the extension -- and the close gets the real call in the
   model's own format through the gate.
 - **Not a higher temperature.** The card's is already 1.0, and Pipis et al. call temperature a stopgap.
@@ -227,7 +227,7 @@ unverified (`CLAUDE.md`). Models at their card's settings; Gemma 4 26B-A4B as th
 3.8 in every phase's last run.
 
 0. **The corpus, no library code.** Both detectors as scripts over every recorded conversation: the day's replays,
-   the walks under `D:\Claude\helloworld`, `Data\TestUser`, Todd's own store, and a set of answers that hold code. They
+   the walks under `helloworld`, `Data\TestUser`, a real user's store, and a set of answers that hold code. They
    must fire on every known loop and nowhere else; the thresholds of 4.1 and 4.2 are settled here, and 4.3's first
    signal is measured. Beside them:
    - **A length rule** that reads only a round's token count, its threshold set for the same false alarms, and where
@@ -245,7 +245,7 @@ unverified (`CLAUDE.md`). Models at their card's settings; Gemma 4 26B-A4B as th
    budget's value, which this corpus of one model on small tasks cannot set, comes from phase 1's last runs (decision
    14). Still to do: the 12B, Qwen 3.8 and the Mac, whose loops are in walk logs rather than saved conversations.
 1. **Thinking loops:** `RepetitionWatch`, the close of 5.1, the reporting of 6, Mila Assistant's budget of 4.4, and
-   its limits asking on reaching them (`ToolCalling.md` 4). Gate: fifty replays of Todd's message, no thinking loop
+   its limits asking on reaching them (`ToolCalling.md` 4). Gate: fifty replays of the HelloWorld message, no thinking loop
    surviving, and the other outcomes within the noise of the fifty above. The last runs, on the 26B, the 12B and Qwen
    3.8 with a task larger than HelloWorld at each effort, set the limits' values.
 2. **Call loops:** the held close in both samplers, then 4.2 and 5.2 in the agent. Gate: the sampler's held-token
@@ -267,13 +267,13 @@ unverified (`CLAUDE.md`). Models at their card's settings; Gemma 4 26B-A4B as th
 
 ## 11. Decisions
 
-Decided by Todd, 2026-12-05.
+Decided 2026-12-05.
 
 1. **On by default in the library**, with `session.withRepetitionGuard( RepetitionGuard::off() )`, as correctness and
    not one of `ToolCalling.md` 4's limits.
 2. **Close where it fires**, keeping the looping text, as measured; or cut the repeats first -- decided by phase 2's
    two runs (5.1). They did not decide it (two loops a side, `AgentLoops.md` 9), so the cut is a setting of the
-   guard, `RepetitionGuard::cut`, on by default; neither is removed (Todd, 2026-12-05).
+   guard, `RepetitionGuard::cut`, on by default; neither is removed.
 3. **The thresholds** of 4.1 and 4.2 and the 64-token hold stand as measured, settled at phase 0 against the length
    rule.
 4. **What the person sees**, as in 6: silent recoveries, stated endings (revised 2026-12-05).

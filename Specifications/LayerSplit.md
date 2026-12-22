@@ -293,7 +293,7 @@ construction, from prices that read no bound context and from one free-memory re
 every device the build sees may be used. The planner's objective adds devices only when no single
 allowed device holds an acceptable deployment (`Deployment.md` section 5, rule 2), and the planner orders
 the stages. A caller who wants a particular order fixes the placement instead (6.1), which is the fully
-fixed request. Decided 2026-11-07 (Todd), section 12.2.
+fixed request. Decided 2026-11-07, section 12.2.
 
 **The prefill chunk is shared.** A chunk's rows flow through every stage, so one chunk size applies to
 all of them. Among devices, chunk rungs and split points the planner searches:
@@ -402,7 +402,7 @@ section 8). Adaptor work is outside the feature freeze by definition.
   which is where the plan now comes from. `context_length: "auto"` is resolved in the same plan. `/models`
   renders the plan's binding constraint, naming the short card; the stats line names every card in use. A bare
   number, as `"device": 1` or `--device 1` read before, is refused, naming the new form: a number alone means CUDA
-  only by assumption (Todd, 2026-11-07).
+  only by assumption.
 - **Python binding.** `from_store( name, context_length="auto", devices=... )`, accepting a device or a
   set of them, all when unset. `devices` replaces `device_index` (`Mila_py.cpp:382` and siblings): one
   concept, one name. The QuickStart Python samples and `getting-started.md` change in the same commit.
@@ -663,12 +663,12 @@ never splits. The stages bind by construction order, not
 through a `Stage` composite (section 4).
 
 1. **Tied tables** (3.5): a copy on each end, or a host-resident embedding gather.
-2. **Device order. DECIDED 2026-11-07 (Todd): a list of devices is permission, never order.** The request
+2. **Device order. DECIDED 2026-11-07: a list of devices is permission, never order.** The request
    names the devices the planner may use; the planner always orders the stages; a caller who wants an
    order fixes the placement (6.1). A list that meant both would decide a layer order for a user who only
    meant to allow two cards. Still open: the planner's rule, by free memory, by index, or by which order
    leaves the largest minimum headroom.
-3. **Chat's default devices. DECIDED 2026-11-17 (Todd): every GPU of the type the build sees.** In Chat, Mila
+3. **Chat's default devices. DECIDED 2026-11-17: every GPU of the type the build sees.** In Chat, Mila
    Assistant's session and the Python binding alike, a load that names no device allows every GPU of the one type
    the build sees, and the planner gives the model the card where it gets the longest context (`Deployment.md`
    section 5 and decision 8), each card planned alone. It was the first GPU from 2026-11-07, which is CUDA's own

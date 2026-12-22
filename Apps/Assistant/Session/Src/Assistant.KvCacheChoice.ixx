@@ -17,7 +17,7 @@ namespace Mila::Assistant
      *
      * The planner prices both and the caller chooses (Specifications/Deployment.md section 2). Choosing this way runs a
      * model measured agentic with the FP8 cache on the 16 GB card -- Gemma 4 26B-A4B, Qwen 3.8 27B fp4-cb3 -- as it was
-     * measured (Todd, 2026-11-25), and leaves every model that reaches that context uncompressed as it was.
+     * measured, and leaves every model that reaches that context uncompressed as it was.
      *
      * @param uncompressed The best context the uncompressed cache plans; empty when nothing fits.
      * @param fp8 The same with the FP8 cache; empty when nothing fits or the model takes no FP8 cache.

@@ -2,8 +2,8 @@
 
 Evidence for whether `Mila::Agents` needs a build target and an import of its own, against `Direction.md` decision 2,
 which gives compile cost and Clang's source-location ceiling as the reasons and records no measurement of either.
-The measurements themselves changed nothing in the repository's build; Todd then agreed the merge, the same day (`Direction.md`
-decision 2). Scripts and logs: `D:\Claude\agents-merge`.
+The measurements themselves changed nothing in the repository's build; the merge was agreed the same day (`Direction.md`
+decision 2). Scripts and logs: `agents-merge`.
 
 ## 2026-11-03: MSVC
 

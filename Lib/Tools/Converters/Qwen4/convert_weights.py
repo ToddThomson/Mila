@@ -497,9 +497,14 @@ def qwen4_mila_metadata( geometry: dict, constants: dict, dtype: str, model_id: 
         metadata[ 'hidden_dim' ] = geometry[ 'intermediate_size' ]
 
     # Decimal strings: a multiplier can exceed 2^53, which a reader parsing JSON numbers as double rounds.
+    divisor = geometry[ 'make_ngram_vocab_size_divisible_by' ]
+
     for layer, values in constants.items():
         for key in NGRAM_CONSTANTS:
             metadata[ f'ple_layer_{layer}_{key}' ] = ','.join( str( value ) for value in values[ key ] )
+
+        # The table's rows as written, padded: the configuration needs them where the table is in a file of its own.
+        metadata[ f'ple_layer_{layer}_table_rows' ] = math.ceil( values[ 'total_rows' ] / divisor ) * divisor
 
     return metadata
 

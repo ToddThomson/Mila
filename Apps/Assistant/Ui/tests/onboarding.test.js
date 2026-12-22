@@ -39,9 +39,8 @@ function aFirstRunBeginsAtTheWelcome()
 
 test( 'a first run begins at the welcome', aFirstRunBeginsAtTheWelcome );
 
-// Todd's walk, 2026-12-01: quit at Greetings before answering and launched again, "it showed the last part of the
-// onboarding"; then "What should Mila open with when not started with a specific chat or project. I think it should be
-// the Workspace". The chat waits under Needs you, and goes on where it was when opened.
+// Walk, 2026-12-01: quit at Greetings before answering and launched again, the last part of the setup
+// showed; started with no chat or project named, Mila opens on the Workspace. The chat waits under Needs you, and goes on where it was when opened.
 function aLaunchPartWayThroughTheInterviewOpensTheWorkspaceWithItsChatWaiting()
 {
     const { clock, session, played } = play( 22 );
@@ -77,7 +76,7 @@ function aLaunchPartWayThroughTheInterviewOpensTheWorkspaceWithItsChatWaiting()
 }
 
 // An earlier chat opens only to be read (AssistantMasterSession.md 7), the setup's included, so an interview left part way
-// cannot be taken up again; how it goes on in the one conversation is Todd's to decide (Issues/Untriaged.md).
+// cannot be taken up again; how it goes on in the one conversation is still to decide (Issues/Untriaged.md).
 test( 'a launch part way through the interview opens the Workspace, its chat waiting',
     { skip: 'an unfinished setup chat opens read-only in the one conversation: undecided' },
     aLaunchPartWayThroughTheInterviewOpensTheWorkspaceWithItsChatWaiting );
@@ -99,7 +98,7 @@ function toTheInterview()
 }
 
 // Reading the features while the model loads, then Continue: the features stay until the interview's chat opens, with
-// no Getting Mila Ready between (Todd's walk, 2026-11-30: "the last onboarding screen just flashes").
+// no Getting Mila Ready between (walk, 2026-11-30: the last setup screen flashed).
 function aPersonWhoFinishesAfterMilaIsReadyGoesStraightToTheChat()
 {
     const { clock, session, played } = play( 21 );
@@ -180,12 +179,12 @@ function onceTheNameIsAnsweredTheSetupEndsAndItsChatEnds()
 
     const last = state.transcript.filter( ( entry ) => entry.kind === 'assistant' ).pop();
     // Greetings is for the introductions alone, so its last reply asks nothing a chat that takes no more messages would
-    // have to answer (Todd's walk, 2026-12-06).
+    // have to answer (walk, 2026-12-06).
     assert.doesNotMatch( last.answer, /\?$/, 'the introductions end without a question' );
     assert.match( last.answer, /When you're ready, let's start a new chat: just ask me anything\.$/ );
 
     // The setup's chat has ended: it is kept under its own name, and the bar there starts a new chat. Every other chat
-    // can be resumed; this one hands off (Todd, 2026-12-07: "the transitioning from Greetings is now broken!", when a
+    // can be resumed; this one hands off (2026-12-07: leaving Greetings broke when a
     // message written there after the setup stayed in it).
     assert.equal( state.session.ended, true );
     assert.equal( barMode( { ...state, place: 'chat' } ), 'start' );

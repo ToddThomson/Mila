@@ -10,6 +10,24 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## Two model files are kept twice in Data, 20 GB in all, and each belongs in one place
+
+`Data/Models/Gemma/gemma4_12b_it_qat_q4_0.safetensors` and `Data/Hub/gemma-4-12b-it-q4_0/` (6.5 GB); `Data/Hub/gemma-4-26b-a4b-it-q4_0/` and `Data/TestUser/Mila/Store/blobs/sha256-f43c3945...` (13.4 GB) @ 0.21.0-dev+208
+
+Found 2026-12-20 clearing D: for Qwen 4: each pair is byte for byte the same (SHA-256). No hard links: each file is kept in one location. The Hub package needs its 12B copy and 19 files read the Models path, most of them tests; TestUser is the store of the VS launch of Mila Assistant (`LOCALAPPDATA`), so removing its 26B means installing it again later. `Data/Models/Qwen/qwen38_27b_fp4-cb3.safetensors` is already one file with its Hub copy, a hard link from before. Which location each keeps is still to decide.
+
+## WSL's and Docker's disk files on D: still hold about 150 GB that was freed inside them
+
+`D:\AppData\Wsl\Distros\Ubuntu-Dev\ext4.vhdx` (244 GB), `D:\AppData\Docker\DockerDesktopWSL\disk\docker_data.vhdx` (188 GB) @ 0.21.0-dev+208
+
+Found 2026-12-20: the old WSL trees and every Docker image were deleted (Ubuntu-Dev from 242 to 94 GB used), but neither file shrinks until compacted, which a restart did not do. Steps written for `sudo fstrim -av` in Ubuntu-Dev, quit Docker Desktop, `wsl --shutdown`, then `diskpart /s compact_vdisks.txt` as administrator; no room for a backup of either file first. Docker's build cache (75 GB) and volumes (10 GB) were left.
+
+## Qwen 4's layer-stream reference needs transformers 5.27.1, and no environment in the repository has it
+
+`Lib/Tools/Converters/Qwen4/hf_qwen4_layer_stream.py` @ 0.21.0-dev+208
+
+Found 2026-12-20 making the FP32 reference for the 35B-A3B parity: `transformers.models.qwen4_moe` first ships in 5.27.1, while `Lib/Tools/Converters/.venv` has 5.12.1 and `Lib/Tools/Evaluation/.venv` 5.19.0. Both references were made with a scratch install of 5.27.1 (`tf527`) on `PYTHONPATH` over the Evaluation venv's torch, which nobody else can repeat. Likely fix: the Converters venv's requirements raised to 5.27.1, once the Qwen 3.8 and Gemma tools are checked on it.
+
 ## After a network's resetKvCache, the next prefill throws "KV cache must be initialized before prefill()"
 
 `Lib/Src/Dnn/Components/Attention/GQA/GroupedQueryAttention.ixx` (`resetKvCache`, `prefill`), and so `resetKvCache` on `GemmaTransformer`, `QwenTransformer` and `Qwen4Transformer` @ 0.21.0-dev+207
@@ -26,31 +44,31 @@ Found 2026-12-20 in `x64-claude-verify`: `Fp4Load_FitsSection8AndMatchesHuggingF
 
 `Lib/Tests/Agents/ToolGrant.Programs.cpp` (`ATkinterProgramRunsBesideThroughPythonwAndWhatItPrintedIsReturned`, failing, with diagnostic prints), `Apps/Assistant/Session` (the environment a `.py` run is given) @ 0.21.0-dev+201
 
-Found 2026-12-19, measured the same day (`Specifications/Notebooks/MxcConformance.md` 7.10): Tcl lists every folder from the drive root down to its library, the container refuses those listings, and given a plain path Tcl takes the refusal for `init.tcl` missing. `enumeratePaths` helps only on the drive root, and being inherited it then lets the run list every folder on the drive. `TCL_LIBRARY` set to the library's `\\?\` path lets tkinter and ttk start with Mila's request unchanged; whether to take it is Todd's call. The Mac and Linux are not measured.
+Found 2026-12-19, measured the same day (`Specifications/Notebooks/MxcConformance.md` 7.10): Tcl lists every folder from the drive root down to its library, the container refuses those listings, and given a plain path Tcl takes the refusal for `init.tcl` missing. `enumeratePaths` helps only on the drive root, and being inherited it then lets the run list every folder on the drive. `TCL_LIBRARY` set to the library's `\\?\` path lets tkinter and ttk start with Mila's request unchanged; whether to take it is still to decide. The Mac and Linux are not measured.
 
 ## Mila rewrote a whole file five times around the same compile error, then ended the reply inside its thinking with no words, the build still failing
 
 `Apps/Assistant/Session` (a reply whose last round closes no reasoning and gives no answer), `Apps/Assistant/Prompts/general.json` (`write_file` against `edit_file` after a build error) @ 0.21.0-dev+201
 
-Found 2026-12-19 in Todd's first windowed-calculator run (`conversation-20261219180343-4b0f19`, Gemma 4 26B-A4B Q4_0): after fixing the first build's wide-string errors, `cl` reported C2664 "argument 9 from 'const int' to 'HWND'" on `CreateWindow("BUTTON", b.label, b.id, ...)` (one argument too many); Mila replaced the whole 6 KB `main.cpp` with `write_file` five times, each keeping the stray `b.id`, built four times, and once called a tool that does not exist (`cmake_build`). Round 22 thought for 57 s, wrote the program inside its reasoning, never closed it, and stopped: no answer, no call, so the reply ended empty over an unbuilt write. The page showed nothing to say it failed. Not looked at: what the window drew for the empty reply.
+Found 2026-12-19 in the first windowed-calculator run (`conversation-20261219180343-4b0f19`, Gemma 4 26B-A4B Q4_0): after fixing the first build's wide-string errors, `cl` reported C2664 "argument 9 from 'const int' to 'HWND'" on `CreateWindow("BUTTON", b.label, b.id, ...)` (one argument too many); Mila replaced the whole 6 KB `main.cpp` with `write_file` five times, each keeping the stray `b.id`, built four times, and once called a tool that does not exist (`cmake_build`). Round 22 thought for 57 s, wrote the program inside its reasoning, never closed it, and stopped: no answer, no call, so the reply ended empty over an unbuilt write. The page showed nothing to say it failed. Not looked at: what the window drew for the empty reply.
 
 ## A new chat in the Workspace is not added to the Chats list, nor named
 
 `Apps/Assistant/Session` (`beginChatIn`, `askForChatName`), `Apps/Assistant/Ui/views/workspace-explorer.js` @ 0.21.0-dev+199
 
-Todd, 2026-12-16, in the dev window: a new Workspace chat did not appear under Chats and was not named. Not looked into (the week's tokens ran out): whether the session stores and names it and the page does not list it, or it is never stored.
+2026-12-16, in the dev window: a new Workspace chat did not appear under Chats and was not named. Not looked into (the week's tokens ran out): whether the session stores and names it and the page does not list it, or it is never stored.
 
 ## Mila is never told that an app it made failed while shown, and what an app shows never reaches Mila
 
 `Apps/Assistant/Ui/views/project-app.js` (`record`, `app.failed`), `Apps/Assistant/Ui/state.js` (`appViews`, whose comment says it goes "to Mila with the next message"), `Apps/Assistant/Session` @ 0.21.0-dev+198
 
-Todd, 2026-12-16 ("Mila is the assistant and may need feedback from the harness or tool that something has not worked and that action is needed"): `write_app`'s check feeds problems back before a version is kept, but an app already kept that fails while shown (Ants' app, kept under the kit before +198's rule for pages no one can reach) is known only to the window, which shows "There was a problem opening ..." and an *Ask Mila to fix it* button. Found the same day: `AssistantProjectApps.md` 4.7's "what the app tells Mila the person sees" is kept in the page and never sent. Seen the same day: asked by the button, Mila got only the person's words, and `read_app` gives the document, not why it failed, so it guessed, and its new version kept the fault. Claude's proposal, not decided: the window tells the session with the kit's reason; Mila says in words what happened and fixes it, the button going; 4.7 wired in the same change. Todd's to decide: Mila starting a reply of its own at once, or raising it with the person's next message (Claude's lean: at once when nothing else runs). Also open: a waiting note (from a chat that read outside content) is no longer shown to the person at +198, so nothing accepts it and new chats never get it; what replaces the person's check (`AssistantInterface.md` 5.6) is undecided.
+2026-12-16: Mila, as the assistant, needs to hear from the harness or a tool when something has not worked and action is needed. `write_app`'s check feeds problems back before a version is kept, but an app already kept that fails while shown (Ants' app, kept under the kit before +198's rule for pages no one can reach) is known only to the window, which shows "There was a problem opening ..." and an *Ask Mila to fix it* button. Found the same day: `AssistantProjectApps.md` 4.7's "what the app tells Mila the person sees" is kept in the page and never sent. Seen the same day: asked by the button, Mila got only the person's words, and `read_app` gives the document, not why it failed, so it guessed, and its new version kept the fault. Proposed, not decided: the window tells the session with the kit's reason; Mila says in words what happened and fixes it, the button going; 4.7 wired in the same change. still to decide: Mila starting a reply of its own at once, or raising it with the person's next message (leaning to at once when nothing else runs). Also open: a waiting note (from a chat that read outside content) is no longer shown to the person at +198, so nothing accepts it and new chats never get it; what replaces the person's check (`AssistantInterface.md` 5.6) is undecided.
 
 ## A project made inside another gets its folder beside the parent's, not inside it
 
 `Apps/Assistant/Session` (where a made project's folder goes); `Specifications/Apps/AssistantWorkspaceNodes.md` 5 ("The tree is a record, not the folders") @ 0.21.0-dev+197
 
-Todd, 2026-12-16: Ants, within Creatures, has `Documents\Mila\Ants`, not `Documents\Mila\Creatures\Ants`, so the person's file manager does not match the tree. Section 5's rule is Claude's, with no decision of Todd's behind it. Claude's lean, not decided: a folder Mila makes for a new project inside another goes inside the parent's when that folder is one Mila made too; moving a project in the tree never moves files, so the two can still part after a move. Flagged by Todd for now.
+2026-12-16: Ants, within Creatures, has `Documents\Mila\Ants`, not `Documents\Mila\Creatures\Ants`, so the person's file manager does not match the tree. Section 5's rule was proposed, never decided. Leaning, not decided: a folder Mila makes for a new project inside another goes inside the parent's when that folder is one Mila made too; moving a project in the tree never moves files, so the two can still part after a move. Flagged for now.
 
 ## An unfinished setup interview cannot be taken up again once Mila Assistant has one conversation
 
@@ -80,19 +98,19 @@ Found 2026-12-14 measuring `AssistantMasterSession.md` 8.4: Llama 3.2 3B BF16's 
 
 `Apps/Assistant/Session` (`unreadableCall`), `Lib/Src/Dnn/Models/Gemma` (`describeUnreadableToolCall`) @ 0.21.0-dev+192
 
-Found 2026-12-13 in Todd's successful household spending run (conversation-20261213164820-4615e7): round 1 ended with one call made (`name_chat`) and one unreadable; the reply went on to keep an app. What the unreadable call was, and what the person saw of it, has not been looked at.
+Found 2026-12-13 in the successful household spending run (conversation-20261213164820-4615e7): round 1 ended with one call made (`name_chat`) and one unreadable; the reply went on to keep an app. What the unreadable call was, and what the person saw of it, has not been looked at.
 
 ## Gemma 4 26B-A4B writes the same two JavaScript mistakes in most project apps, and the check's refusal names neither fix
 
 `Apps/Assistant/Ui/app-checks.js` (the problems told back), `Apps/Assistant/Prompts/general.json` @ 0.21.0-dev+192
 
-Found 2026-12-12 on Claude's first-run drives: `.map( [ a, b ] => ... )`, a destructured parameter without its parentheses, in runs 5, 7 and 9 (the parser's "Malformed arrow function parameter list"), and in run 9 a `context.format.currency` the kit does not have. Run 9 spent its three versions on them and made no app; runs 6 to 8 made one. A refusal for a known parser message could carry the fix in words.
+Found 2026-12-12 on the first-run drives: `.map( [ a, b ] => ... )`, a destructured parameter without its parentheses, in runs 5, 7 and 9 (the parser's "Malformed arrow function parameter list"), and in run 9 a `context.format.currency` the kit does not have. Run 9 spent its three versions on them and made no app; runs 6 to 8 made one. A refusal for a known parser message could carry the fix in words.
 
 ## What a chat, a session and an "active" chat are, and when a chat is active, is not settled
 
 `Specifications/Apps/AssistantInterface.md` 4.7, `Apps/Assistant/Ui` (the `active-chat` mark) @ 0.21.0-dev+191
 
-Todd, 2026-12-12, removing the green mark for now: "We need to discuss chats and chat sessions and when active state is applied". In the first project-app runs a stopped chat, a chat whose reply had ended and the one in use all read alike in a project's Sessions, each "New session", one with the dot.
+2026-12-12, removing the green mark for now: chats, chat sessions and when a chat is active are still to be discussed. In the first project-app runs a stopped chat, a chat whose reply had ended and the one in use all read alike in a project's Sessions, each "New session", one with the dot.
 
 ## A change to Mila Assistant's prompts alone never reaches the session built beside them
 
@@ -110,49 +128,49 @@ Found 2026-12-12 running `npm run test:frame` and scenario 23 on the Mac over ss
 
 `Apps/Assistant/Ui` (the project page's *Summary* and *Next*) and the session's plan record @ 0.21.0-dev+183
 
-Found 2026-12-08 in Todd's screenshot of Hello World App: the plan reads 3 of 5 done, stopped at "Build the project using Ninja"; *What Mila understands* says the application "was successfully built with Ninja and verified"; *Next* says "No further steps required for this task" and offers *Answer and continue*; the header says *Waiting on you*. Likely, not checked: Mila did the work and never marked steps 4 and 5 done, so the plan counts as stopped.
+Found 2026-12-08 in the screenshot of Hello World App: the plan reads 3 of 5 done, stopped at "Build the project using Ninja"; *What Mila understands* says the application "was successfully built with Ninja and verified"; *Next* says "No further steps required for this task" and offers *Answer and continue*; the header says *Waiting on you*. Likely, not checked: Mila did the work and never marked steps 4 and 5 done, so the plan counts as stopped.
 
 ## Mila ran the same failing build again with nothing changed, and never looked up why it failed
 
 `Apps/Assistant/Prompts/general.json` and `Apps/Assistant/Session` (`run_command`'s result) @ 0.21.0-dev+181
 
-Found 2026-12-07 reading Todd's Hello World App session (`conversation-20261207200440-14caa6`, Gemma 4 26B-A4B Q4_0): asked to use `import std;` with CMake and Ninja, Mila changed only `cmake_minimum_required` and `CMAKE_CXX_EXTENSIONS`, and `cl` said `C2230: could not find module 'std'`. CMake 4.4.4's own help says `import std` needs the experimental `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` gate, whose value is built into `cmake.exe` and in none of the installed documentation, and `CXX_MODULE_STD` on the target; the way without the gate is the toolset's `modules/std.ixx` built as a module library, as `cmake/StdModule.cmake` does. Mila reverted to headers, rebuilt, then ran the identical failing build again (its `edit_file` of `CMakeLists.txt` refused as unchanged), ran `cl` alone, used neither `web_search` nor CMake's help, and asked Todd. Discussed, not decided: a command's result saying, as a fact, that the same command failed before with nothing changed since; and a general word in the prompt to look a failure up before trying again.
+Found 2026-12-07 reading the Hello World App session (`conversation-20261207200440-14caa6`, Gemma 4 26B-A4B Q4_0): asked to use `import std;` with CMake and Ninja, Mila changed only `cmake_minimum_required` and `CMAKE_CXX_EXTENSIONS`, and `cl` said `C2230: could not find module 'std'`. CMake 4.4.4's own help says `import std` needs the experimental `CMAKE_EXPERIMENTAL_CXX_IMPORT_STD` gate, whose value is built into `cmake.exe` and in none of the installed documentation, and `CXX_MODULE_STD` on the target; the way without the gate is the toolset's `modules/std.ixx` built as a module library, as `cmake/StdModule.cmake` does. Mila reverted to headers, rebuilt, then ran the identical failing build again (its `edit_file` of `CMakeLists.txt` refused as unchanged), ran `cl` alone, used neither `web_search` nor CMake's help, and asked the person. Discussed, not decided: a command's result saying, as a fact, that the same command failed before with nothing changed since; and a general word in the prompt to look a failure up before trying again.
 
 ## A chat shows every call Mila made, and the person cannot choose to see less
 
 `Apps/Assistant/Ui/views/transcript.js` (every call a line) and Settings @ 0.21.0-dev+181
 
-Todd, 2026-12-07: "Show everything. Later, we will introduce chat settings to allow a user to see only what they want." Every call is one quiet line today, a grant's card the only card (`MilaAssistant.md` 3.1's transcript). Not designed: which settings, chat by chat or for all.
+2026-12-07: everything is shown; chat settings come later, to let a person see only what they want. Every call is one quiet line today, a grant's card the only card (`MilaAssistant.md` 3.1's transcript). Not designed: which settings, chat by chat or for all.
 
 ## While a reply waits on a card, a new chat, a project made from the window or a setting changed waits behind it
 
 `Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (the reader queues every request but a few for the worker) @ 0.21.0-dev+181
 
-Found 2026-12-06 in Todd's walk, where opening Greetings showed the frogs chat; opening a chat is answered at once since 2026-12-07 (`AssistantInterface.md` 4.7). From the code, not reproduced: `conversation.new`, `project.new`, `settings.set` and the rest still go to the worker's queue, which is blocked inside the turn until the card is answered.
+Found 2026-12-06 in the walk, where opening Greetings showed the frogs chat; opening a chat is answered at once since 2026-12-07 (`AssistantInterface.md` 4.7). From the code, not reproduced: `conversation.new`, `project.new`, `settings.set` and the rest still go to the worker's queue, which is blocked inside the turn until the card is answered.
 
 ## After a project is made mid-reply, Gemma 4 26B can think in circles over the project's rules until stopped
 
 `Apps/Assistant/Prompts/general.json` (the project passages a chat gains when it moves into a project mid-turn) and `Lib/Src/Agents` (the repetition guard, which did not end it) @ 0.21.0-dev+180 plus the project-card change
 
-Found 2026-12-06 in replay `g7-learn-10` (`D:\Claude\greet`, the 5060 Ti): the frogs request, the card allowed at 39 s, then round 2 thought 159,711 characters (2,518 lines, 649 distinct) going through the prompt's rules one by one ("One more thing: ... (Not applicable). Ready.") and whether to call `note_understanding`, until the script's turn limit cancelled it at 388 s. Its lines vary, so the line-repetition guard did not fire. Once in 15 runs of that batch; none of the 28 runs before it took over 62 s. Not known: whether the prompt changing under the turn (the chat's move adds the project passages from the next round) sets it off.
+Found 2026-12-06 in replay `g7-learn-10` (`greet`, the 5060 Ti): the frogs request, the card allowed at 39 s, then round 2 thought 159,711 characters (2,518 lines, 649 distinct) going through the prompt's rules one by one ("One more thing: ... (Not applicable). Ready.") and whether to call `note_understanding`, until the script's turn limit cancelled it at 388 s. Its lines vary, so the line-repetition guard did not fire. Once in 15 runs of that batch; none of the 28 runs before it took over 62 s. Not known: whether the prompt changing under the turn (the chat's move adds the project passages from the next round) sets it off.
 
 ## Claude Code stops at its first request to MIS, which refuses the effort it sends, in words Claude Code does not read as "no effort here"
 
 `Apps/Server/src/mila_llm_server` (the Anthropic protocol's refusal of `output_config.effort`) @ 0.21.0-dev+179
 
-Found 2026-12-05 running Claude Code 2.1.337 in WSL against MIS serving Gemma 4 26B-A4B (`D:\Claude\wsl\batch.sh`, run `a0-1`): for a model it does not recognise Claude Code sends `output_config.effort`, and MIS answers 400 "output_config.effort is not a setting this model's template has", so the run ends with no round. Its documentation (code.claude.com, *LLM gateway protocol*) says it retries without effort, for the rest of the session, when the 400 says "Extra inputs are not permitted" naming `output_config.effort`, says the model does not support the effort parameter, or begins "Unexpected value(s)" naming `effort-2025-11-24`; MIS's wording matches none. The batch ran with `CLAUDE_CODE_EFFORT_LEVEL=unset`, its documented switch. The refusal itself is by design (reasoning modes are the template's); only its words are in question. In the 50 runs after it MIS also refused 104 requests, about two a run, for `thinking.display 'updates' is not supported`; every run's main turn went through, and which of Claude Code's requests these were was not checked (`D:\Claude\hermes\mis.log`).
+Found 2026-12-05 running Claude Code 2.1.337 in WSL against MIS serving Gemma 4 26B-A4B (`wsl\batch.sh`, run `a0-1`): for a model it does not recognise Claude Code sends `output_config.effort`, and MIS answers 400 "output_config.effort is not a setting this model's template has", so the run ends with no round. Its documentation (code.claude.com, *LLM gateway protocol*) says it retries without effort, for the rest of the session, when the 400 says "Extra inputs are not permitted" naming `output_config.effort`, says the model does not support the effort parameter, or begins "Unexpected value(s)" naming `effort-2025-11-24`; MIS's wording matches none. The batch ran with `CLAUDE_CODE_EFFORT_LEVEL=unset`, its documented switch. The refusal itself is by design (reasoning modes are the template's); only its words are in question. In the 50 runs after it MIS also refused 104 requests, about two a run, for `thinking.display 'updates' is not supported`; every run's main turn went through, and which of Claude Code's requests these were was not checked (`hermes\mis.log`).
 
 ## A malformed tool call from Gemma reaches an OpenAI client as text with the template's raw call markup
 
 `Apps/Server/src/mila_llm_server` (OpenAI protocol, a reply whose call does not parse) @ 0.21.0-dev+179
 
-Found 2026-12-05 in Hermes run `h1-28` (`D:\Claude\hermes\runs\h1-28`, Gemma 4 26B-A4B through MIS): the model closed a string argument with a backtick instead of `<|"|>`, and Hermes received the whole call -- `<|tool_call>call:patch{...}<tool_call|>` -- as the reply's text, so its turn ended there. Once in 50 Hermes runs. Whether MIS or the library's reply reader decides a call that does not parse is text was not checked.
+Found 2026-12-05 in Hermes run `h1-28` (`hermes\runs\h1-28`, Gemma 4 26B-A4B through MIS): the model closed a string argument with a backtick instead of `<|"|>`, and Hermes received the whole call -- `<|tool_call>call:patch{...}<tool_call|>` -- as the reply's text, so its turn ended there. Once in 50 Hermes runs. Whether MIS or the library's reply reader decides a call that does not parse is text was not checked.
 
 ## Opening another chat and coming back reads each conversation again from its start
 
 `Lib/Src/Dnn/Models/Gemma/GemmaModel.ixx` (`kv_token_history_`, one per loaded model) @ 0.21.0-dev+179
 
-Found 2026-12-03 from the code, not measured: a loaded model keeps the cache of the last prompt it read, so a second chat shares nothing with it but the system prompt and tools, and returning to the first reads it whole again. On the Mac at about 105-155 tokens a second (`Specifications/Notebooks/MetalRates.md` 7) a conversation of 6,000 tokens is about a minute each way, by arithmetic. Todd: a prefill in normal use is not affordable. Likely: a cache kept for each recent conversation, in host memory or on disk.
+Found 2026-12-03 from the code, not measured: a loaded model keeps the cache of the last prompt it read, so a second chat shares nothing with it but the system prompt and tools, and returning to the first reads it whole again. On the Mac at about 105-155 tokens a second (`Specifications/Notebooks/MetalRates.md` 7) a conversation of 6,000 tokens is about a minute each way, by arithmetic. a prefill in normal use is not affordable. Likely: a cache kept for each recent conversation, in host memory or on disk.
 
 ## Qwen saves its state at the end of every round's prompt, so a turn of several rounds may leave the next turn nothing to resume from
 
@@ -164,97 +182,97 @@ Found 2026-12-03 from the code: the save lands after earlier rounds' thinking an
 
 `Apps/Assistant/Prompts/general.json` (the project and planning clauses) @ 0.21.0-dev+178
 
-Found 2026-12-01 in fifty replays of Todd's message "I'd like to start with a simple HelloWorld software project using C++ 23 modules" (`D:\Claude\replay\results.jsonl`, label `rate`, Gemma 4 26B-A4B Q4_0): 16 asked "Shall I make this a project?", though the prompt says a person who calls the work a project has asked for one. 4 made the project and then asked whether they would like a plan, though `+178`'s chat clause says not to ask when a project was made for the work in this reply. Of the 27 that planned and worked, 13 marked every step done; the other 14 left steps pending, some rightly (the first commit, waiting for the person's answer), some while saying the work was complete (1 of 8 marked in run 15, 1 of 7 in run 50). Not read run by run.
+Found 2026-12-01 in fifty replays of the message "I'd like to start with a simple HelloWorld software project using C++ 23 modules" (`replay\results.jsonl`, label `rate`, Gemma 4 26B-A4B Q4_0): 16 asked "Shall I make this a project?", though the prompt says a person who calls the work a project has asked for one. 4 made the project and then asked whether they would like a plan, though `+178`'s chat clause says not to ask when a project was made for the work in this reply. Of the 27 that planned and worked, 13 marked every step done; the other 14 left steps pending, some rightly (the first commit, waiting for the person's answer), some while saying the work was complete (1 of 8 marked in run 15, 1 of 7 in run 50). Not read run by run.
 
 ## The 26B-A4B's BF16 test weights are a 32 KB stub, and the HuggingFace shard reader cannot map Google's 50 GB shard
 
 `Data/models/gemma/gemma4_26b_a4b_it_qat_bf16.bin` and `Lib/Tools/Converters/common.py` (`ShardedCheckpoint`) @ 0.21.0-dev+178
 
-Found 2026-12-01 running the loop probe: the `.bin` that `GemmaInstructionRetentionCudaTests`' 26B tests read is 32,734 bytes (dated 2026-10-19), so those tests cannot run; D: is 96% full. `ShardedCheckpoint` opened Google's `model-00001-of-00002.safetensors` (49.9 GB) with `safe_open` and failed with os error 1455 (paging file too small) with 11 GB of commit free, then with an access violation reading a row slice with 14 GB free; reading each tensor at its offset with plain file reads worked (`D:\Claude\loopprobe\hf_probe.py`, `FileCheckpoint`).
+Found 2026-12-01 running the loop probe: the `.bin` that `GemmaInstructionRetentionCudaTests`' 26B tests read is 32,734 bytes (dated 2026-10-19), so those tests cannot run; D: is 96% full. `ShardedCheckpoint` opened Google's `model-00001-of-00002.safetensors` (49.9 GB) with `safe_open` and failed with os error 1455 (paging file too small) with 11 GB of commit free, then with an access violation reading a row slice with 14 GB free; reading each tensor at its offset with plain file reads worked (`loopprobe\hf_probe.py`, `FileCheckpoint`).
 
 ## Loading a model in Mila Assistant starts a new conversation, though the conversation is meant to outlive the model
 
 `Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (`switchModel` calls `startNewConversation`) @ 0.21.0-dev+177
 
-Found 2026-12-01 fixing Todd's walk (a launch part way through the Greetings chat): the chat opened before the model loaded was cleared by the load, so the onboarding path now opens it again after `switchModel`, and the page clears its transcript whenever the state names a new model (`state.js` `reduceSessionState`). `Direction.md` 4.3 has the session's conversation outlive the model, and `Mila::Agents::Session` keeps it apart; the app's clear ("Model switched. Conversation history cleared.") predates that and is Chat's behaviour carried over. Not decided: whether switching models in an open chat should keep it.
+Found 2026-12-01 fixing the walk (a launch part way through the Greetings chat): the chat opened before the model loaded was cleared by the load, so the onboarding path now opens it again after `switchModel`, and the page clears its transcript whenever the state names a new model (`state.js` `reduceSessionState`). `Direction.md` 4.3 has the session's conversation outlive the model, and `Mila::Agents::Session` keeps it apart; the app's clear ("Model switched. Conversation history cleared.") predates that and is Chat's behaviour carried over. Not decided: whether switching models in an open chat should keep it.
 
 ## A command that tries several things in turn stops at the first that fails, and the message does not say how to go on
 
 `Apps/Assistant/Session/Src/Tools/Assistant.CommandTool.ixx` (`script`) @ 0.21.0-dev+175
 
-Found 2026-12-01 reading Qwen fp4-cb3's run 4 (`D:\Claude\qwen-rerun4`, turns 41-61): diagnosing a compiler, Qwen wrote one command that compiled a test file several ways, and every run stopped at the first `cl` that failed ("Stopped: ... exited with code 2, so nothing after it ran"). It guessed the cause was `$ErrorActionPreference`, set it, wrapped `cl` in a function, and was stopped each time, since any statement that leaves a non-zero `$LASTEXITCODE` ends the run. About seven rounds went on this. Stopping is right for a build joined to a run; for a probe, the message names no way on (one command each, or a step that is let fail).
+Found 2026-12-01 reading Qwen fp4-cb3's run 4 (`qwen-rerun4`, turns 41-61): diagnosing a compiler, Qwen wrote one command that compiled a test file several ways, and every run stopped at the first `cl` that failed ("Stopped: ... exited with code 2, so nothing after it ran"). It guessed the cause was `$ErrorActionPreference`, set it, wrapped `cl` in a function, and was stopped each time, since any statement that leaves a non-zero `$LASTEXITCODE` ends the run. About seven rounds went on this. Stopping is right for a build joined to a run; for a probe, the message names no way on (one command each, or a step that is let fail).
 
 ## The installed Mila Assistant reads HuggingFace, not the local hub, and its setup chooses Qwen 3.8 27B at 18,432 tokens
 
 `Apps/Assistant/Window` packaging (no `MILA_HUB_DIRECTORY` in the installed app) @ 0.21.0-dev+175
 
-**Cause, found 2026-11-30:** the installed app sets no `MILA_HUB_DIRECTORY`, so it reads `mila-llm` on HuggingFace (the 0.20 set: Gemma 4 12B fp4, both Llama fp4s, GPT-2, Qwen3.8-27B-fp4, no manifest carrying capabilities, Qwen the only one this version runs). VS launches and Claude's walks read `Data/Hub`, where `gemma-4-26b-a4b-it-q4_0` is marked agentic and is chosen. `Data/Hub` is the publisher until 0.21 launches (`CLAUDE.md`), so the fix is the installed app reading it; the ranking below is not the defect. What follows is the record as first written.
+**Cause, found 2026-11-30:** the installed app sets no `MILA_HUB_DIRECTORY`, so it reads `mila-llm` on HuggingFace (the 0.20 set: Gemma 4 12B fp4, both Llama fp4s, GPT-2, Qwen3.8-27B-fp4, no manifest carrying capabilities, Qwen the only one this version runs). VS launches and the development walks read `Data/Hub`, where `gemma-4-26b-a4b-it-q4_0` is marked agentic and is chosen. `Data/Hub` is the publisher until 0.21 launches (`CLAUDE.md`), so the fix is the installed app reading it; the ranking below is not the defect. What follows is the record as first written.
 
-**Rerun at `+175`, 2026-11-30** (Claude's build, Todd's settings and Greetings chat, the same message; `D:\Claude\qwen-rerun`): 18,432 tokens again on the 5060 Ti, 23 rounds in 692 s, and again `finish: context`. It got further: past the NMake generator (to Ninja), past `MODULES` (to `CXX_MODULES`), `greeting.cpp` compiling as a module, `main.cpp` failing on redefinitions. Compaction ran once; the last build log was cut from 7,833 to 7,719 tokens, leaving the reply the 4,608 a summary has; Qwen reasoned for about 5,000 tokens (19,123 characters), wrote a paragraph diagnosing the error, and the window ended as it began to call `read_file`. The room is now the summary's, and one round of this model's thinking needs more at this context.
+**Rerun at `+175`, 2026-11-30** (the development build, the settings and Greetings chat, the same message; `qwen-rerun`): 18,432 tokens again on the 5060 Ti, 23 rounds in 692 s, and again `finish: context`. It got further: past the NMake generator (to Ninja), past `MODULES` (to `CXX_MODULES`), `greeting.cpp` compiling as a module, `main.cpp` failing on redefinitions. Compaction ran once; the last build log was cut from 7,833 to 7,719 tokens, leaving the reply the 4,608 a summary has; Qwen reasoned for about 5,000 tokens (19,123 characters), wrote a paragraph diagnosing the error, and the window ended as it began to call `read_file`. The room is now the summary's, and one round of this model's thinking needs more at this context.
 
-**`fp4-cb3`, 2026-11-30** (installed from `Data/Hub`; `D:\Claude\qwen-rerun2` to `-rerun4`). Runs 2 and 3 planned 32,768 (planner rule 3 put FP8's best below 65,536, so the harness kept the uncompressed cache) and ended in 4 rounds with no file written: round 2's prompt offered `write_file` and `run_command`, but Qwen went on from its round-1 note that it had none, said it had written the files, and asked Todd to run the build. Two session fixes followed: the 64K floor when pricing a model (`Deployment.md` 12.10), and the result of the call that gives a chat its folder naming the tools it brings (`AssistantInterface.md` 5.5). Run 4 loaded at 79,872, and in 44 rounds over 2,318 s wrote `CMakeLists.txt`, `hello.cppm` and `main.cpp`, configured, and ended by its own choice at 66,977 tokens with a wrong diagnosis: CMake's default NMake generator, the module listed as a plain source with no `FILE_SET CXX_MODULES`, and `cl` tests of `export module` in a `.cpp` with no `/interface`, from which it concluded no compiler here supports modules ("stripped-down toolchains") and offered three ways on. Run 1 on plain FP4 had found Ninja and `CXX_MODULES` itself. Open: whether this is the weight format (no trained 4-bit build for Qwen; Gemma 26B-A4B runs its QAT Q4_0 and did this task), the template's xhigh effort, or variation across runs.
+**`fp4-cb3`, 2026-11-30** (installed from `Data/Hub`; `qwen-rerun2` to `-rerun4`). Runs 2 and 3 planned 32,768 (planner rule 3 put FP8's best below 65,536, so the harness kept the uncompressed cache) and ended in 4 rounds with no file written: round 2's prompt offered `write_file` and `run_command`, but Qwen went on from its round-1 note that it had none, said it had written the files, and asked the person to run the build. Two session fixes followed: the 64K floor when pricing a model (`Deployment.md` 12.10), and the result of the call that gives a chat its folder naming the tools it brings (`AssistantInterface.md` 5.5). Run 4 loaded at 79,872, and in 44 rounds over 2,318 s wrote `CMakeLists.txt`, `hello.cppm` and `main.cpp`, configured, and ended by its own choice at 66,977 tokens with a wrong diagnosis: CMake's default NMake generator, the module listed as a plain source with no `FILE_SET CXX_MODULES`, and `cl` tests of `export module` in a `.cpp` with no `/interface`, from which it concluded no compiler here supports modules ("stripped-down toolchains") and offered three ways on. Run 1 on plain FP4 had found Ninja and `CXX_MODULES` itself. Open: whether this is the weight format (no trained 4-bit build for Qwen; Gemma 26B-A4B runs its QAT Q4_0 and did this task), the template's xhigh effort, or variation across runs.
 
-Found 2026-11-30 in Todd's fresh install: *Getting Mila Ready* chose Qwen3.8-27B-fp4 (16.2 GB), which ran with 18,432 tokens, far below the agentic bar (64K, plus behaviour). Measured while it ran: RTX 5060 Ti 15,286 of 16,311 MiB used, RTX 4070 1,630 of 12,282 MiB. The session allows every GPU, and the planner gives the model the card where it gets the longest context, each card planned alone (`LayerSplit.md` 12, decision 3, "decided again once a split has run through Phase 5's exit"). Todd: "NOT suitable for agentic work. This is a defect in the harness I feel." The setup ranks "agentic here first, then the larger download" (`AssistantOnboarding.md` round 13); Qwen carries no `agentic` mark (`ModelEval.md` Phase 8 not run), so with no listed model agentic here it falls to the largest download, which on 16 GB is the one with least context. The FP8-cache rule from Gemma's round 12 cannot rescue it: `Qwen3.8.md` has FP4 planning about 16K on the 16 GB card and chose `fp4-cb3` for agentic work there (65,536 with the FP8 cache). Not yet read: which models the published hub lists now, and whether the 18,432 was with the FP8 cache.
+Found 2026-11-30 in the fresh install: *Getting Mila Ready* chose Qwen3.8-27B-fp4 (16.2 GB), which ran with 18,432 tokens, far below the agentic bar (64K, plus behaviour). Measured while it ran: RTX 5060 Ti 15,286 of 16,311 MiB used, RTX 4070 1,630 of 12,282 MiB. The session allows every GPU, and the planner gives the model the card where it gets the longest context, each card planned alone (`LayerSplit.md` 12, decision 3, "decided again once a split has run through Phase 5's exit"). Not suitable for agentic work, and a defect in the harness. The setup ranks "agentic here first, then the larger download" (`AssistantOnboarding.md` round 13); Qwen carries no `agentic` mark (`ModelEval.md` Phase 8 not run), so with no listed model agentic here it falls to the largest download, which on 16 GB is the one with least context. The FP8-cache rule from Gemma's round 12 cannot rescue it: `Qwen3.8.md` has FP4 planning about 16K on the 16 GB card and chose `fp4-cb3` for agentic work there (65,536 with the FP8 cache). Not yet read: which models the published hub lists now, and whether the 18,432 was with the FP8 cache.
 
 ## Compaction runs again and again when each pass frees only a few thousand tokens
 
 `Lib/Src/Agents` (compaction) and the session @ 0.21.0-dev+174
 
-Found 2026-11-30 in the same run: at 18,432 tokens, Qwen building the Hello World plan compacted repeatedly, each pass recovering a few thousand tokens (Todd: "running compaction over and over again ... This may be an overall issue?"). Nothing stops a compaction that cannot make enough room, or tells the person. Todd let it try once more; the run is in his data (`%LOCALAPPDATA%\Mila\Assistant`) for the chain of events.
+Found 2026-11-30 in the same run: at 18,432 tokens, Qwen building the Hello World plan compacted repeatedly, each pass recovering a few thousand tokens, which may be a general issue. Nothing stops a compaction that cannot make enough room, or tells the person. It was let try once more; the run is in that Mila folder (`%LOCALAPPDATA%\Mila\Assistant`) for the chain of events.
 
 ## The Store package's taskbar icon sits on a grey square
 
 `Apps/Assistant/Window/icons/appx` and electron-builder's appx target @ 0.21.0-dev+174
 
-Found 2026-11-30 by Todd pinning the developer-signed MSIX installed 2026-11-28 ("a grey background rather than transparent like all the other icons"). Windows plates a packaged app's `Square44x44Logo` on the taskbar and Start unless the package carries `Square44x44Logo.targetsize-<n>_altform-unplated.png` variants (resolved through `resources.pri`); ours carries the four plain assets only. Not yet read: whether electron-builder copies qualified asset names and makes the `resources.pri` they need. The NSIS install's `Mila.exe` icon is transparent at every size (checked: corners alpha 0 at 16 to 256 px).
+Found 2026-11-30 pinning the developer-signed MSIX installed 2026-11-28: a grey background where every other icon is transparent. Windows plates a packaged app's `Square44x44Logo` on the taskbar and Start unless the package carries `Square44x44Logo.targetsize-<n>_altform-unplated.png` variants (resolved through `resources.pri`); ours carries the four plain assets only. Not yet read: whether electron-builder copies qualified asset names and makes the `resources.pri` they need. The NSIS install's `Mila.exe` icon is transparent at every size (checked: corners alpha 0 at 16 to 256 px).
 
 ## A project's code file opens as plain text, and nothing in the app edits a file
 
 `Apps/Assistant/Ui/views/made.js` (`contentsOf`) and the explorer's open @ 0.21.0-dev+174
 
-Raised 2026-11-30 by Todd ("My bent is coding and I'd like to be able to open a project code file, or md file, or other to see it ( and perhaps edit it? )"); set aside to finish the Navigator. Today a file from the explorer opens read-only in the Made drawer, Markdown rendered and code as unhighlighted text. Candidates named from recall, documentation not yet read: Monaco (VS Code's editor; heavy, uses workers the page's CSP would have to allow) and CodeMirror 6 (modular, light). Claude's lean, not decided: CodeMirror 6, the file in the main view as the Navigator implies, viewing first and editing after, since editing meets the project's history (phase 2) and Mila writing the same file. Either adds a shipped dependency (NOTICE.md).
+Raised 2026-11-30; set aside to finish the Navigator. Today a file from the explorer opens read-only in the Made drawer, Markdown rendered and code as unhighlighted text. Candidates named from recall, documentation not yet read: Monaco (VS Code's editor; heavy, uses workers the page's CSP would have to allow) and CodeMirror 6 (modular, light). Leaning, not decided: CodeMirror 6, the file in the main view as the Navigator implies, viewing first and editing after, since editing meets the project's history (phase 2) and Mila writing the same file. Either adds a shipped dependency (NOTICE.md).
 
 ## Listing an empty folder marks a chat as having read from outside
 
 `Apps/Assistant/Session` and `Lib/Src/Agents` (`FileTools`' `list_folder`, whose every result exposes) @ 0.21.0-dev+169
 
-Found 2026-11-28 in Todd's twelfth walk: Mila's first call in the new project's empty folder was `list_folder`, which returned "(empty)" and exposed the chat, so every command after it was asked each time. Nothing came in; a result that names no file carries nothing that could direct Mila.
+Found 2026-11-28 in the twelfth walk: Mila's first call in the new project's empty folder was `list_folder`, which returned "(empty)" and exposed the chat, so every command after it was asked each time. Nothing came in; a result that names no file carries nothing that could direct Mila.
 
 ## A project in the sidebar is a row, not a container, and nothing marks the project of the open chat
 
 `Specifications/Apps/AssistantInterface.md` 4.1 and `Apps/Assistant/Ui/views/sidebar.js` @ 0.21.0-dev+170
 
-Found 2026-11-28 in Todd's eleventh walk: no tree of what a project holds, as an IDE's explorer shows; *Projects* and *Recent chats* cannot be shown and hidden; and a project is marked only on its own page, not while one of its chats is open. Claude's proposal, not decided: each project expands to its recent chats (five, then *All N chats*), the open chat's project expanded and marked; each heading with an up and down button, kept as the fold is; *Show all* ending each list; *Recent chats* listing only chats in no project.
+Found 2026-11-28 in the eleventh walk: no tree of what a project holds, as an IDE's explorer shows; *Projects* and *Recent chats* cannot be shown and hidden; and a project is marked only on its own page, not while one of its chats is open. Proposed, not decided: each project expands to its recent chats (five, then *All N chats*), the open chat's project expanded and marked; each heading with an up and down button, kept as the fold is; *Show all* ending each list; *Recent chats* listing only chats in no project.
 
 ## Mila names a project "Hello World Project", and its chat the same as the project
 
 `Apps/Assistant/Prompts/general.json` (the `make_project` and `name_chat` passages) @ 0.21.0-dev+170
 
-Found 2026-11-28 in Todd's eleventh walk ("a project that is called "XXX project" is a bit redundant"), after he called the work a project; the setup's chat was named "Hello World Project" too, as its first message after the setup names it (`AssistantOnboarding.md` 4.4). Also in the replays: Mila closes the project question with a second "Would you like it?", and missed `name_chat` in 2 of 9 chats. Walk 16 (2026-11-29, `+171`): the setup's chat is no longer renamed (it ends with the setup), but Mila still names the project and its first chat the same, "Hello World C++ 23" for both, calling `name_chat` and `make_project` in one round (Todd: "niggling issue").
+Found 2026-11-28 in the eleventh walk: a project called "XXX project" is redundant, named so after the person called the work a project; the setup's chat was named "Hello World Project" too, as its first message after the setup names it (`AssistantOnboarding.md` 4.4). Also in the replays: Mila closes the project question with a second "Would you like it?", and missed `name_chat` in 2 of 9 chats. Walk 16 (2026-11-29, `+171`): the setup's chat is no longer renamed (it ends with the setup), but Mila still names the project and its first chat the same, "Hello World C++ 23" for both, calling `name_chat` and `make_project` in one round.
 
 ## A reply whose thinking repeats the same lines runs until it is stopped
 
 `Lib/Src/Agents` (the round's generation, which has no guard on a loop) @ 0.21.0-dev+169
 
-Found 2026-11-28 in Todd's tenth walk (Gemma 4 26B-A4B Q4_0, `Data\TestUser`'s `conversation-20261128210432-cc6727`): after building, running and committing steps 6 to 8 of an approved plan without marking them, the 33rd round's thinking repeated "I'll mark 6 as done. Then 7 as done. Then 8 as done." for about 16,000 tokens (31,067 in the reply, 71,397 characters of thought) until Todd pressed Esc. Nothing ends a round that only repeats itself. What set this one off is gone in the same change (`update_step` is one call a step, `AssistantInterface.md` 7); the missing guard is not. Nor is one on calls: a replay the same day, with a plan left two steps in progress by a defect fixed in the same change, made 863 calls in 873 rounds (the same `write_file` of `.git/COMMIT_EDITMSG` and `git commit --amend` over and over, then `write_file` with a path of two backticks) until compaction at 67,625 tokens (`D:\Claude\helloworld\walk11.log`).
+Found 2026-11-28 in the tenth walk (Gemma 4 26B-A4B Q4_0, `Data\TestUser`'s `conversation-20261128210432-cc6727`): after building, running and committing steps 6 to 8 of an approved plan without marking them, the 33rd round's thinking repeated "I'll mark 6 as done. Then 7 as done. Then 8 as done." for about 16,000 tokens (31,067 in the reply, 71,397 characters of thought) until Esc was pressed. Nothing ends a round that only repeats itself. What set this one off is gone in the same change (`update_step` is one call a step, `AssistantInterface.md` 7); the missing guard is not. Nor is one on calls: a replay the same day, with a plan left two steps in progress by a defect fixed in the same change, made 863 calls in 873 rounds (the same `write_file` of `.git/COMMIT_EDITMSG` and `git commit --amend` over and over, then `write_file` with a path of two backticks) until compaction at 67,625 tokens (`helloworld\walk11.log`).
 
-**Again at `+178`, 2026-12-01, and measured.** Todd's run "I'd like to start with a simple HelloWorld software project using C++ 23 modules" (`conversation-20261202001228-6fe3d2`) thought round 2 into "Wait, I'll use `write_file` for `hello.cppm`. ..." until stopped at 16,843 tokens. Fifty replays of the same message through the real session (`D:\Claude\replay\rate.sh`, `results.jsonl`, the 5060 Ti) stuck 3 times: one thinking loop (run 11, round 2), and two call loops (runs 28 and 31: the same `write_file` of `hello.cppm` 377 and 547 times with the same arguments after a failed build, about 13 to 52 tokens a round with no thinking, ending in a path of two backticks; stopped at 6 minutes, 789 and 606 rounds). Arithmetic: 3 in 50 is 6%, Wilson 95% about 2% to 16%.
+**Again at `+178`, 2026-12-01, and measured.** the run "I'd like to start with a simple HelloWorld software project using C++ 23 modules" (`conversation-20261202001228-6fe3d2`) thought round 2 into "Wait, I'll use `write_file` for `hello.cppm`. ..." until stopped at 16,843 tokens. Fifty replays of the same message through the real session (`replay\rate.sh`, `results.jsonl`, the 5060 Ti) stuck 3 times: one thinking loop (run 11, round 2), and two call loops (runs 28 and 31: the same `write_file` of `hello.cppm` 377 and 547 times with the same arguments after a failed build, about 13 to 52 tokens a round with no thinking, ending in a path of two backticks; stopped at 6 minutes, 789 and 606 rounds). Arithmetic: 3 in 50 is 6%, Wilson 95% about 2% to 16%.
 
-**Not Mila's numerics** (`D:\Claude\loopprobe`): the stopped run's exact tokens (Mila's recorded round-2 prompt with the run's own round 1, then 5,715 thought tokens) scored by Mila Q4_0 with the FP8 and BF16 caches, and by HuggingFace on Google's unquantized QAT checkpoint (layer-streamed, chunked eager attention, bitwise equal to eager on a check). KL against HuggingFace 0.021, 0.010, 0.013 and 0.0045 nats over thought tokens 0-1000, 1000-2000, to the loop and in it, top-1 96-99%; FP8 against BF16 cache 0.0002-0.0008. Both give closing the thought 74-86% at thought token 945 ("I'll write the files now.") and under 3.4% everywhere after token ~1,040: the run drew the other branch and the model offers no exit after.
+**Not Mila's numerics** (`loopprobe`): the stopped run's exact tokens (Mila's recorded round-2 prompt with the run's own round 1, then 5,715 thought tokens) scored by Mila Q4_0 with the FP8 and BF16 caches, and by HuggingFace on Google's unquantized QAT checkpoint (layer-streamed, chunked eager attention, bitwise equal to eager on a check). KL against HuggingFace 0.021, 0.010, 0.013 and 0.0045 nats over thought tokens 0-1000, 1000-2000, to the loop and in it, top-1 96-99%; FP8 against BF16 cache 0.0002-0.0008. Both give closing the thought 74-86% at thought token 945 ("I'll write the files now.") and under 3.4% everywhere after token ~1,040: the run drew the other branch and the model offers no exit after.
 
-**Closing the thought works, if early:** with `<channel|>` put in by Mila and the card's sampling, 20 of 20 samples called `write_file` at once, well formed, at each of token 945, the loop line's first appearance and its fourth; deep in the loop (about 2,000 repeated tokens) 9 called at once, 10 wrote text first ("I've written the following files...") and then called, 1 made no call in 700 tokens. Discussed with Todd: detect repeated lines and a tool named over and over in the thinking without a call, close the thought; a thinking budget as the backstop; a call loop (the same call, arguments and result repeated) wants its own answer, untested.
+**Closing the thought works, if early:** with `<channel|>` put in by Mila and the card's sampling, 20 of 20 samples called `write_file` at once, well formed, at each of token 945, the loop line's first appearance and its fourth; deep in the loop (about 2,000 repeated tokens) 9 called at once, 10 wrote text first ("I've written the following files...") and then called, 1 made no call in 700 tokens. Discussed with detect repeated lines and a tool named over and over in the thinking without a call, close the thought; a thinking budget as the backstop; a call loop (the same call, arguments and result repeated) wants its own answer, untested.
 
 ## Mila's file tools write inside a folder's .git
 
 `Lib/Src/Agents` (`FileTools`, which refuses nothing under `.git`) @ 0.21.0-dev+169
 
-Found 2026-11-28 in a replay of Todd's eleventh walk (`D:\Claude\helloworld\walk11.log`): Gemma 4 26B-A4B wrote `.git/COMMIT_EDITMSG` with `write_file`, then ran `git commit --amend`, again and again. A repository's own files are git's to change; a write there can break the repository or rewrite its history unseen.
+Found 2026-11-28 in a replay of the eleventh walk (`helloworld\walk11.log`): Gemma 4 26B-A4B wrote `.git/COMMIT_EDITMSG` with `write_file`, then ran `git commit --amend`, again and again. A repository's own files are git's to change; a write there can break the repository or rewrite its history unseen.
 
 ## A C++ modules project fails to configure, and Mila marks the failed step done and skips the rest
 
 `Apps/Assistant/Prompts/general.json` (the commands passage) and `Apps/Assistant/Session` (`ProgramSetup`, the tools a command finds) @ 0.21.0-dev+169
 
-Found 2026-11-28 replaying Todd's eighth walk on Gemma 4 26B-A4B Q4_0 (`D:\Claude\helloworld\walk8.log`): asked for "a simple c++23 module based project", Mila wrote a `CMakeLists.txt` with `FILE_SET CXX_MODULES` and ran `cmake -S . -B build`, which chose NMake Makefiles and failed: "modules are not supported by this generator ... supported only by Ninja" (exit code 1). Mila then marked the configure step **done**, though the prompt says never to mark a failed step done, skipped build, run and commit, and asked whether Ninja is installed. Nothing tells it which generators the computer has (VS 2026 ships Ninja) or to try another before giving up. Its `hello_module.cppm` would not have compiled either (`public:` at namespace scope, `import <iostream>;` in the global module fragment).
+Found 2026-11-28 replaying the eighth walk on Gemma 4 26B-A4B Q4_0 (`helloworld\walk8.log`): asked for "a simple c++23 module based project", Mila wrote a `CMakeLists.txt` with `FILE_SET CXX_MODULES` and ran `cmake -S . -B build`, which chose NMake Makefiles and failed: "modules are not supported by this generator ... supported only by Ninja" (exit code 1). Mila then marked the configure step **done**, though the prompt says never to mark a failed step done, skipped build, run and commit, and asked whether Ninja is installed. Nothing tells it which generators the computer has (VS 2026 ships Ninja) or to try another before giving up. Its `hello_module.cppm` would not have compiled either (`public:` at namespace scope, `import <iostream>;` in the global module fragment).
 
 ## Mila Assistant's package can carry a session older than its page, and nothing says so
 
@@ -266,19 +284,19 @@ Found 2026-11-27 installing the first Store package: it showed the model chooser
 
 `Apps/Assistant/Ui` (the chat's menu) and `Apps/Assistant/Session` (the stored conversation) @ 0.21.0-dev+166
 
-Todd, 2026-11-27, during his HelloWorld walks: the chat should have a share feature, so others can see a chat properly. Discussed the same day: a self-contained HTML file (the transcript as the window draws it, thinking and tool calls folded with `<details>`, no script, opens offline in any browser) as the main form; Markdown to paste into an issue or a message; PDF through Electron's own print to PDF. Made on this computer and sent by the person, never uploaded by Mila (AssistantInterface.md rule 7); what goes in (thinking, tool results, folder paths, file contents) shown and chosen before the file is made.
+2026-11-27, during the HelloWorld walks: the chat should have a share feature, so others can see a chat properly. Discussed the same day: a self-contained HTML file (the transcript as the window draws it, thinking and tool calls folded with `<details>`, no script, opens offline in any browser) as the main form; Markdown to paste into an issue or a message; PDF through Electron's own print to PDF. Made on this computer and sent by the person, never uploaded by Mila (AssistantInterface.md rule 7); what goes in (thinking, tool results, folder paths, file contents) shown and chosen before the file is made.
 
 ## A script the model writes and runs hides a failed step from the command's exit code
 
 `Apps/Assistant/Session/Src/Tools/Assistant.CommandTool.ixx` (`script`) @ 0.21.0-dev+166
 
-Found 2026-11-27 in Todd's second HelloWorld walk (Gemma 4 26B-A4B, `conversation-20261127171128-ecad1e`, turn 29): the model wrote `build.ps1` (cmake, cmake --build, `./build/Debug/HelloWorld.exe`) and ran `.\build.ps1`. The last line failed (NMake has no `Debug` folder) and the result read `Exit code: 0`, the error only under standard error: the wrapper runs the command's statements one at a time, and the script is one statement, whose cmdlet errors do not fail it. A program failing inside the script is not stopped at either. The prompt now asks for steps as commands of their own; the wrapper still lets a script through.
+Found 2026-11-27 in the second HelloWorld walk (Gemma 4 26B-A4B, `conversation-20261127171128-ecad1e`, turn 29): the model wrote `build.ps1` (cmake, cmake --build, `./build/Debug/HelloWorld.exe`) and ran `.\build.ps1`. The last line failed (NMake has no `Debug` folder) and the result read `Exit code: 0`, the error only under standard error: the wrapper runs the command's statements one at a time, and the script is one statement, whose cmdlet errors do not fail it. A program failing inside the script is not stopped at either. The prompt now asks for steps as commands of their own; the wrapper still lets a script through.
 
 ## A new piece of software was planned with CMake but no git, though the prompt asks for both
 
 `Apps/Assistant/Prompts/general.json` (the `run_command` passage) @ 0.21.0-dev+166
 
-Found 2026-11-27 replaying Todd's HelloWorld walk on Gemma 4 26B-A4B after the prompt gained "plan it with the build system and source control its developers normally use ... git for any project": the plan made `src`, `main.cpp` and `CMakeLists.txt`, configured and built into `build`, and never ran `git init` nor wrote a `.gitignore`. One run.
+Found 2026-11-27 replaying the HelloWorld walk on Gemma 4 26B-A4B after the prompt gained "plan it with the build system and source control its developers normally use ... git for any project": the plan made `src`, `main.cpp` and `CMakeLists.txt`, configured and built into `build`, and never ran `git init` nor wrote a `.gitignore`. One run.
 
 ## Every CMake build in a command warns that `/Zi` is overridden by `/Z7`
 
@@ -290,43 +308,43 @@ Found 2026-11-27 in the same replay: `cmake --build build` on a default Debug pr
 
 `Apps/Assistant/Prompts/general.json` (the `note_understanding` passage, "end the turn by calling") @ 0.21.0-dev+166
 
-Found 2026-11-27 reading Todd's HelloWorld walk on Gemma 4 26B-A4B: turn 16 is the reply and the `note_understanding` call together, and turn 18, after the tool's result, is the same reply word for word. The page showed it once. A call always gets a round after it, so "end the turn by calling" cannot be done as written, and the result ("Noted for the project ...") does not say the reply was already given. Prompt and result changed the same day (call it before the reply; the result says to write the reply once); not yet seen working, since the 26B replay of the walk never called `note_understanding` at all.
+Found 2026-11-27 reading the HelloWorld walk on Gemma 4 26B-A4B: turn 16 is the reply and the `note_understanding` call together, and turn 18, after the tool's result, is the same reply word for word. The page showed it once. A call always gets a round after it, so "end the turn by calling" cannot be done as written, and the result ("Noted for the project ...") does not say the reply was already given. Prompt and result changed the same day (call it before the reply; the result says to write the reply once); not yet seen working, since the 26B replay of the walk never called `note_understanding` at all.
 
 ## A command's output names a different folder from the one the person gave Mila
 
 `Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (the folder mapped into the container) @ 0.21.0-dev+166
 
-Found 2026-11-27 reading Todd's HelloWorld walk on Gemma 4 26B-A4B. He gave `C:\Users\ToddT\Src\Mila\HelloWorld`, and `request_folder`'s result said so, but `New-Item`'s output inside the container read `Directory: D:\Mila\HelloWorld`. The model let it pass this time; a model that writes an absolute path, or a person reading the tool card, meets two names for one folder.
+Found 2026-11-27 reading the HelloWorld walk on Gemma 4 26B-A4B. The folder given was `C:\Users\...\Src\Mila\HelloWorld`, and `request_folder`'s result said so, but `New-Item`'s output inside the container read `Directory: D:\Mila\HelloWorld`. The model let it pass this time; a model that writes an absolute path, or a person reading the tool card, meets two names for one folder.
 
 ## A project made from a chat keeps none of that chat's folder, and its note is never brought up to date
 
 `Data/TestUser/Mila/Assistant/Projects/project-20261127151632-dd1c55` (`project.json`, `understanding.json`) @ 0.21.0-dev+166
 
-Found 2026-11-27 in the same walk: the folder was given after the chat moved into the HelloWorld project, yet the project's `folders` is empty, so a new chat in it starts with no folder. Its understanding note, written once when the project was made, still says the next step is "Ask Todd how he would like to begin", after the files were written, built and run; the model called `note_understanding` once and not after the plan or the build. In the replay the same day it was never called, so the project has no note.
+Found 2026-11-27 in the same walk: the folder was given after the chat moved into the HelloWorld project, yet the project's `folders` is empty, so a new chat in it starts with no folder. Its understanding note, written once when the project was made, still says the next step is to ask the person how to begin, after the files were written, built and run; the model called `note_understanding` once and not after the plan or the build. In the replay the same day it was never called, so the project has no note.
 
 ## After suggesting a project, Gemma 4 26B wrote "thought" line after line as its reply, then calls and an answer it made up
 
 `Data/TestUser/Mila/Assistant/Conversations/conversation-20261127163614-482543.json` (turn 12; the window over x64-claude-verify) @ 0.21.0-dev+166
 
-Found 2026-11-27 at the start of Todd's clean walk, on the 5060 Ti. After `propose_project`'s result ("... in a sentence, say what you suggested"), the round thought twice (1,480 characters, shown as two "Thought for 350 tokens" blocks) about whether it should say anything before the person answered ("I shouldn't say anything more until they answer"), then wrote 18,058 characters of reply: "thought" on each line, ending in plain-text `propose_project(...)`, `offer_answered()` and "I've created the project HelloWorld for you", none of which happened. Whether the model wrote the word or a channel marker the reader hid (`<channel|>` is hidden, `<|channel>` opens reasoning) is not known: the tokens were not kept. The engine opens the thought channel itself after a tool result when thinking is on (`Gemma.ChatProtocol.ixx` `continueWithToolResults`). The same step ran clean in Todd's walk that morning and in the replay. Third unbounded round in two days (see the next entry); nothing ended it but the model.
+Found 2026-11-27 at the start of the clean walk, on the 5060 Ti. After `propose_project`'s result ("... in a sentence, say what you suggested"), the round thought twice (1,480 characters, shown as two "Thought for 350 tokens" blocks) about whether it should say anything before the person answered ("I shouldn't say anything more until they answer"), then wrote 18,058 characters of reply: "thought" on each line, ending in plain-text `propose_project(...)`, `offer_answered()` and "I've created the project HelloWorld for you", none of which happened. Whether the model wrote the word or a channel marker the reader hid (`<channel|>` is hidden, `<|channel>` opens reasoning) is not known: the tokens were not kept. The engine opens the thought channel itself after a tool result when thinking is on (`Gemma.ChatProtocol.ixx` `continueWithToolResults`). The same step ran clean in the walk that morning and in the replay. Third unbounded round in two days (see the next entry); nothing ended it but the model.
 
 ## A round can think in a loop until the context is full, and the reply comes out empty
 
-`D:\Claude\helloworld\g26.log` and `D:\Claudeound13ound-off.log` (the real session) @ 0.21.0-dev+166
+`helloworld\g26.log` and `round13\round-off.log` (the real session) @ 0.21.0-dev+166
 
-Found 2026-11-26 testing commands for Todd: on Gemma 4 12B Q4_0, after `update_step` marked the last of five steps done at 44.8 s, the session sent nothing more until the script's 600 s limit stopped it. Not reproduced then. Reproduced 2026-11-27 on Gemma 4 26B-A4B (the 5060 Ti, Todd's HelloWorld walk replayed): the model had called `update_step` in_progress for each step beside its work, in the same round, and never done; after the last step's done, one round thought for 642 s, 185,930 characters ending in "Actually, I'll call `update_step` for all 4." over and over, and ended at the context (70,099 tokens) with no reply. Mila Assistant sets no `AgentLimits` (`SessionProcess.cpp`, `withLimits( AgentLimits{} )`), by ToolCalling.md 4's decision that the library sets none and an application sets its own, so only the context ends such a round. The second turn's plan had steps 1 and 2 left in_progress the same way, though both were done.
+Found 2026-11-26 testing commands for on Gemma 4 12B Q4_0, after `update_step` marked the last of five steps done at 44.8 s, the session sent nothing more until the script's 600 s limit stopped it. Not reproduced then. Reproduced 2026-11-27 on Gemma 4 26B-A4B (the 5060 Ti, the HelloWorld walk replayed): the model had called `update_step` in_progress for each step beside its work, in the same round, and never done; after the last step's done, one round thought for 642 s, 185,930 characters ending in "Actually, I'll call `update_step` for all 4." over and over, and ended at the context (70,099 tokens) with no reply. Mila Assistant sets no `AgentLimits` (`SessionProcess.cpp`, `withLimits( AgentLimits{} )`), by ToolCalling.md 4's decision that the library sets none and an application sets its own, so only the context ends such a round. The second turn's plan had steps 1 and 2 left in_progress the same way, though both were done.
 
 ## After setup downloads a model, the first chat on it does not know it is that model, and asks whether the person means a machine learning model
 
 `Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (the system prompt); `Apps/Assistant/Prompts/interview.json` (`assess_needs`, "do not name any model") @ 0.21.0-dev+165
 
-Found 2026-11-26 reading Todd's walk of the interview. His first chat on Gemma 4 26B-A4B after setup downloaded it opened "Are you ready with the new model?"; the model searched his chats for "new model", found nothing (the interview offered "a download" and never said "model"), and asked whether he meant a model for a project or a machine learning model. The system prompt says nothing of which model is running, that it was just downloaded, or what setup did.
+Found 2026-11-26 reading the walk of the interview. The first chat on Gemma 4 26B-A4B after setup downloaded it opened "Are you ready with the new model?"; the model searched the person's chats for "new model", found nothing (the interview offered "a download" and never said "model"), and asked whether they meant a model for a project or a machine learning model. The system prompt says nothing of which model is running, that it was just downloaded, or what setup did.
 
 ## A change to Mila Assistant's prompts alone does not reach the build, so the session runs the old prompt
 
 `Apps/Assistant/Session/CMakeLists.txt` (the `POST_BUILD` copy of `Prompts`) @ 0.21.0-dev+164
 
-Found 2026-11-25 changing `Prompts/interview.json` during Todd's walk of the interview. The prompts are copied beside `mila-session.exe` by a `POST_BUILD` command, which runs only when the executable links; a build after editing a prompt alone links nothing, reports success, and the session goes on reading the old copy. Seen in `x64-claude-verify`; a VS build of `x64-profile` works the same way. Copied by hand with `cmake -E copy_directory` that day.
+Found 2026-11-25 changing `Prompts/interview.json` during the walk of the interview. The prompts are copied beside `mila-session.exe` by a `POST_BUILD` command, which runs only when the executable links; a build after editing a prompt alone links nothing, reports success, and the session goes on reading the old copy. Seen in `x64-claude-verify`; a VS build of `x64-profile` works the same way. Copied by hand with `cmake -E copy_directory` that day.
 
 ## Mila Assistant does not tell the model today's date or the time, so on Gemma and Qwen it does not know what day it is
 
@@ -338,7 +356,7 @@ Found 2026-11-25 scoping the interview's goals. The session's system prompt carr
 
 `Lib/Src/Distribution/Store/ModelStore.ixx` (`resolveStoreRoot`); `Apps/Chat/Src/Settings/Chat.SettingsResolution.ixx` (`resolveConfigRoot`); `Specifications/ModelDistribution.md` @ 0.21.0-dev+163
 
-Found 2026-11-21 moving each program into its own area of the Mila folder. The store moved from `%LOCALAPPDATA%\Mila` (and `~/.cache/mila`) to the folder's `Store`, and Chat's `chat.json` from the top of `%APPDATA%\Mila` (and `~/.config/mila`) to its `Chat`; a v0.20 install's models and settings stay where they were. Todd, 2026-11-21: "Move by hand for now" -- no code moves them yet. The proposal on the table was the library moving an old store into `Store` on first use, and Chat the same for `chat.json`.
+Found 2026-11-21 moving each program into its own area of the Mila folder. The store moved from `%LOCALAPPDATA%\Mila` (and `~/.cache/mila`) to the folder's `Store`, and Chat's `chat.json` from the top of `%APPDATA%\Mila` (and `~/.config/mila`) to its `Chat`; a v0.20 install's models and settings stay where they were. 2026-11-21: "Move by hand for now" -- no code moves them yet. The proposal on the table was the library moving an old store into `Store` on first use, and Chat the same for `chat.json`.
 
 ## Gemma 4 12B FP4 often sends a file tool's path as `="."`, and some of its calls are not understood at all
 
@@ -399,19 +417,19 @@ tests fail instead of skip until 0.21.0-dev+156, whose tests no longer open an e
 
 `Apps/Assistant/Session/Src/main.cpp`; `Apps/Assistant/Window/src/main.js` (starts the session); `Specifications/Apps/MilaAssistant.md` section 9 item 4 (*Decided 2026-11-14*, App Sandbox) @ 0.21.0-dev+151
 
-Found 2026-11-17 reviewing MXC v1.1.0 with Todd ("Mila has no other way to sandbox tool calls"). Every tool runs in
+Found 2026-11-17 reviewing MXC v1.1.0. Every tool runs in
 `mila-session` as the person, held only by the grant and the question before each call; MXC holds only the programs
-`run_command` starts. A second layer would confine the session itself, on both platforms by one design (Todd's parity
+`run_command` starts. A second layer would confine the session itself, on both platforms by one design (the parity
 rule, `CLAUDE.md`): an AppContainer on Windows; on macOS the App Sandbox, or a Seatbelt profile the window applies when it
-starts the session. Todd decided 2026-11-14 that the App Sandbox belongs with a decision to sell through the Mac App
+starts the session. Decided 2026-11-14 that the App Sandbox belongs with a decision to sell through the Mac App
 Store, since it moves the model store into the app's container and needs a security-scoped grant per folder, so that
-road needs his word again. Not known: whether Metal and CUDA work inside either confinement, where the model store
+road needs a decision again. Not known: whether Metal and CUDA work inside either confinement, where the model store
 and conversations would live, and how a folder the person chooses reaches a confined session on each platform.
-Claude's call (Todd, 2026-11-17, to review later): captured here, not v0.21.0 work.
+Not decided (to review later): captured here, not v0.21.0 work.
 
 ## A reply that falls into repeating itself runs for hours in Mila Assistant, with nothing but the person to stop it
 
-`Apps/Assistant/Session/Src/Assistant.SessionProcess.ixx` (`useActivity`, `AgentLimits{}`); `Specifications/Apps/MilaAssistant.md` 3.6 and the *Activities* decision ("a reply runs to the context", Todd, 2026-11-13) @ 0.21.0-dev+149
+`Apps/Assistant/Session/Src/Assistant.SessionProcess.ixx` (`useActivity`, `AgentLimits{}`); `Specifications/Apps/MilaAssistant.md` 3.6 and the *Activities* decision ("a reply runs to the context") @ 0.21.0-dev+149
 
 Found 2026-11-17 measuring AssistantInterface.md 5.5 on the Mac (Gemma 4 12B Q4_0, thinking on, the publisher's
 sampling, context 262,144 automatic): with Get Things Done's prompt and tools, "Make me a packing list for a weekend
@@ -425,22 +443,22 @@ two declines lead to it, and whether llama.cpp's sampling of the same model loop
 Again the same day on the PC's RTX 4070 (the session's default card, unpinned), Gemma 4 12B **FP4** (not the format it
 was trained in) at automatic context with the one general prompt of AssistantInterface.md 5.5: after `request_folder` was answered, the reply was "IsNullOrThought", one a line, until the
 driving script's ten-minute limit; the conversation stored only the question. The same question on Q4_0, twice, was
-answered correctly. Not known whether FP4 loops more often. Script `D:\Claude\phase3\realfolder\drive.mjs`.
+answered correctly. Not known whether FP4 loops more often. Script `phase3\realfolder\drive.mjs`.
 
 A third time on 2026-11-21 checking AssistantInterface.md phase 6 on the PC (Gemma 4 12B FP4, `0.21.0-dev+160` plus
 phase 6): the round after a `find_records` result ran over seven minutes at 100% GPU and was stopped by hand; the
 script printed only answer text, so what the round wrote is not known, and the chat stored only the question. The same
-turn run again straight after ended in four rounds. Script `D:\Claude\phase6\real.mjs` (now prints progress and stops a
+turn run again straight after ended in four rounds. Script `phase6\real.mjs` (now prints progress and stops a
 round past 4,000 tokens).
 
 ## A model's licence on Mila Assistant's first-run card is a name, with no way to read its text
 
 `Apps/Assistant/Ui/views/transcript.js` (`renderSuggestion`, *Licence:*), `Apps/Assistant/Session/Src/Assistant.Models.ixx` (`publishedModels`, `license`) @ 0.21.0-dev+146
 
-Found 2026-11-15 building the first-run setup (AssistantOnboarding.md 4.1, question 16, which Todd took): the card's
+Found 2026-11-15 building the first-run setup (AssistantOnboarding.md 4.1, question 16, since taken): the card's
 licence name was to become a link that opens the text, but `models.list` carries the manifest's licence name only,
 not where its text is published, so the page has nothing to open. Whether *Install* then says the person accepts it
-is counsel's and Todd's.
+is counsel's and the maintainer's.
 
 ## Mila Assistant's web search has no test, and nothing lets one give it a scripted server
 
@@ -472,25 +490,25 @@ outside it would not open. Not tried.
 
 `Lib/Src/Distribution/Hub/LocalDirectoryHub.ixx` (`MILA_HUB_DIRECTORY`) @ 0.21.0-dev+142
 
-A workaround Todd chose, 2026-11-13: until evaluations exist and the published models are republished after 0.21 development (the two entries below), the first run is shown with `MILA_HUB_DIRECTORY` naming a folder that holds one locally packaged model, `gemma-4-12b-it-q4_0` with its new card (`Lib/Tools/ExportArtifact/ModelCards/gemma-4-12b-it-q4_0/`), so it is the only model the planner can place ("we do not need to load from HF for this pass"). The suggestion's ranking is unchanged; nothing is faked in it. Comes out when the publisher carries a model the Mac can run. Folder on the Mac: `~/mila-work/hub`. Widened 2026-11-24 (Todd: "A local 'test' store would be much better"): the onboarding of rounds 8 and 9 is developed on the PC against `Data/Hub` and a test person's Mila folder, `Data/TestUser`, both gitignored, its package carrying the `onboarding` mark; `gemma-4-12b-it-q4_0` is to be published before 0.21 (`ModelDistribution.md`, *A model replaced by another*).
+A workaround chosen, 2026-11-13: until evaluations exist and the published models are republished after 0.21 development (the two entries below), the first run is shown with `MILA_HUB_DIRECTORY` naming a folder that holds one locally packaged model, `gemma-4-12b-it-q4_0` with its new card (`Lib/Tools/ExportArtifact/ModelCards/gemma-4-12b-it-q4_0/`), so it is the only model the planner can place; nothing loads from HuggingFace for this pass. The suggestion's ranking is unchanged; nothing is faked in it. Comes out when the publisher carries a model the Mac can run. Folder on the Mac: `~/mila-work/hub`. Widened 2026-11-24 to a local test store: the onboarding of rounds 8 and 9 is developed on the PC against `Data/Hub` and a test person's Mila folder, `Data/TestUser`, both gitignored, its package carrying the `onboarding` mark; `gemma-4-12b-it-q4_0` is to be published before 0.21 (`ModelDistribution.md`, *A model replaced by another*).
 
 ## The published Gemma 4 12B fp4 cannot be loaded by this version of Mila
 
 `Lib/Src/Dnn/Models/Gemma/GemmaModel.ixx` (`requireStoredTableMatches`) @ 0.21.0-dev+142
 
-Found 2026-11-13 planning the published list on the Mac (`AssistantOnboarding.md`). `mila-llm/gemma-4-12b-it-fp4`'s weights header (digest d49c6c16...) stores `temb.wte` as F8_E4M3; since 0.21.0-dev+31 a quantized Gemma body is read only with the table as INT6 per 32, and the FP8 table is refused. The break was decided: `+31`'s commit is BREAKING for "quantized Gemma packages exported before 0.21.0-dev+31", with re-export or "the republished package" as the remedy, so the model was to be republished before 0.21.0 ships. `ModelDistribution.md` *Compatibility* (decided 2026-10-03, the same day) asks that a format a published minor wrote be read by the next minor; whether `+31` is the exception to it is not written down. Header kept in `~/mila-work/sweep/onboarding142/store/headers` on the Mac. Nothing is republished until 0.21 development is finished and the release backlog run down (Todd, 2026-11-13). Decided 2026-11-24 (Todd): the hub keeps one Gemma 4 12B; the FP4 is made private at 0.21's publish, and the Q4_0 replaces it (`ModelDistribution.md`, *A model replaced by another*). Still open there: whether 0.21 reads a 0.20 FP4 on a person's disk or refuses it with the Q4_0's install named.
+Found 2026-11-13 planning the published list on the Mac (`AssistantOnboarding.md`). `mila-llm/gemma-4-12b-it-fp4`'s weights header (digest d49c6c16...) stores `temb.wte` as F8_E4M3; since 0.21.0-dev+31 a quantized Gemma body is read only with the table as INT6 per 32, and the FP8 table is refused. The break was decided: `+31`'s commit is BREAKING for "quantized Gemma packages exported before 0.21.0-dev+31", with re-export or "the republished package" as the remedy, so the model was to be republished before 0.21.0 ships. `ModelDistribution.md` *Compatibility* (decided 2026-10-03, the same day) asks that a format a published minor wrote be read by the next minor; whether `+31` is the exception to it is not written down. Header kept in `~/mila-work/sweep/onboarding142/store/headers` on the Mac. Nothing is republished until 0.21 development is finished and the release backlog run down. Decided 2026-11-24: the hub keeps one Gemma 4 12B; the FP4 is made private at 0.21's publish, and the Q4_0 replaces it (`ModelDistribution.md`, *A model replaced by another*). Still open there: whether 0.21 reads a 0.20 FP4 on a person's disk or refuses it with the Q4_0's install named.
 
 ## The published Llama manifests do not record which Llama they are, and this version of Mila refuses them
 
 `Lib/Src/Deployment/Implementation/ModelHandle.cpp` (`check`, `ChatTemplateNotRecorded`) @ 0.21.0-dev+142
 
-Found 2026-11-13, same run. `mila-llm/Llama-3.1-8B-Instruct-fp4` and `Llama-3.2-3B-Instruct-fp4` publish manifests with no `architecture_version`, which a Llama needs to choose its chat template; an install copies the empty value into the record, so the installed model is refused too, and the refusal's advice (remove it and install it again) cannot help. Same *Compatibility* rule as the entry above: the fix is republishing the manifests, or a reading of the 0.20 manifests that does not guess the version from the name. Nothing is republished until 0.21 development is finished and the release backlog run down (Todd, 2026-11-13).
+Found 2026-11-13, same run. `mila-llm/Llama-3.1-8B-Instruct-fp4` and `Llama-3.2-3B-Instruct-fp4` publish manifests with no `architecture_version`, which a Llama needs to choose its chat template; an install copies the empty value into the record, so the installed model is refused too, and the refusal's advice (remove it and install it again) cannot help. Same *Compatibility* rule as the entry above: the fix is republishing the manifests, or a reading of the 0.20 manifests that does not guess the version from the name. Nothing is republished until 0.21 development is finished and the release backlog run down.
 
 ## The turn after a long thinking reply waits while the reply's answer is read again
 
 `Lib/Src/Dnn/Models/Gemma/GemmaModel.ixx` (prompt prefix reuse) @ 0.21.0-dev+138
 
-Found 2026-11-13 in Mila Assistant on the Mac, Gemma 4 12B Q4_0, thinking on: the turn after a 2,048-token reply took 11.3 s to its first token, every other turn 1.17 to 1.36 s (the conversation's stored stats, timed from the round's start). Gemma 4's template leaves a reply's thinking out of the history, so the cached prompt stops matching where that reply began and its answer, about 1,400 tokens, is read again. Not checked: Qwen 3.8's template, which also drops past thinking, and what llama.cpp does with the same conversation. Logs `D:\Claude\mac\desktop138`.
+Found 2026-11-13 in Mila Assistant on the Mac, Gemma 4 12B Q4_0, thinking on: the turn after a 2,048-token reply took 11.3 s to its first token, every other turn 1.17 to 1.36 s (the conversation's stored stats, timed from the round's start). Gemma 4's template leaves a reply's thinking out of the history, so the cached prompt stops matching where that reply began and its answer, about 1,400 tokens, is read again. Not checked: Qwen 3.8's template, which also drops past thinking, and what llama.cpp does with the same conversation. Logs `mac\desktop138`.
 
 ## Three Gemma 4 26B tests fail on the PC because their BF16 weights file is 32 KB
 
@@ -502,13 +520,13 @@ Found 2026-11-13 running the full suite in `x64-claude-verify`: `GemmaMixtureOfE
 
 `Lib/Src/Dnn/Compute/Devices/Metal/MetalExecutionContext.ixx` @ 0.21.0-dev+137
 
-Found 2026-11-12 measuring residency (`Metal/MetalBackend.md` 5, W3a). Gemma 4 12B Q4_0 at 32K, Safari and Xcode open: a prompt at once after the first took 637 to 669 ms, and after 30 s of idle 885 to 1012 ms, with the weights and cache held wired by a renewed residency set or not. Not known: where the time goes (host encoding, GPU clocks, a lazily rebuilt object, the console path). LM Studio's time to first token stayed at 261 to 284 ms on the same schedule, but through its server with a different request, template and reply cap, against mila-chat driven through pipes: not a comparison. Like for like is MIS against LM Studio's server, the same request, one streaming client. Logs `D:\Claude\metal\sweep\switch` and `lmstudio`.
+Found 2026-11-12 measuring residency (`Metal/MetalBackend.md` 5, W3a). Gemma 4 12B Q4_0 at 32K, Safari and Xcode open: a prompt at once after the first took 637 to 669 ms, and after 30 s of idle 885 to 1012 ms, with the weights and cache held wired by a renewed residency set or not. Not known: where the time goes (host encoding, GPU clocks, a lazily rebuilt object, the console path). LM Studio's time to first token stayed at 261 to 284 ms on the same schedule, but through its server with a different request, template and reply cap, against mila-chat driven through pipes: not a comparison. Like for like is MIS against LM Studio's server, the same request, one streaming client. Logs `metal\sweep\switch` and `lmstudio`.
 
 ## On a 16 GB Mac, Gemma 4 12B's first prompt at automatic context waits 1 to 8 seconds for macOS to free memory
 
 `Lib/Src/Dnn/Compute/Devices/Metal/MetalDevice.ixx` (`getMemoryInfo`) @ 0.21.0-dev+135
 
-Found 2026-11-11 timing mila-chat's first reply. Automatic context takes 262,144, the model then holds 12.8 GB, and `getMemoryInfo` offers the planner the whole of `recommendedMaxWorkingSetSize` (12.71 GB) as though nothing else on the Mac needed memory. Metal stops holding idle buffers in place about 2 s after their last use, so between the load and the first prompt the weights become ordinary memory; the first prompt then pins 12.8 GB with almost nothing free, and macOS compresses 2 to 9 GB (part of it the weights) and swaps up to 0.9 GB before it can. First prefill of "Hello": 948 to 8423 ms at 262,144, 652 to 1154 ms at 8192. Since `0.21.0-dev+137` the load leaves no copy of the weights in the file cache (11 s to 1.7 s), and a trial of that read at +135 left this unchanged. Not measured: a prompt after the model has sat idle, and what context the Mac's real free memory would allow. Scripts and logs `D:\Claude\metal\first-prompt`. Measured since, 2026-11-12: idle, other applications, a renewed residency set and coming back after another app (`Metal/MetalBackend.md` 5, W3a and W3b; `D:\Claude\metal\sweep`). At `0.21.0-dev+138`, 2026-11-13, in the packaged Mila Assistant (its settings at `auto`): the plan came to 12,250,639,620 bytes, and the lock while Mila is in front held 11.4 to 11.5 GB of it before macOS refused the rest at the system's lock limit, leaving 0.06 GiB free. Each time Safari was in front macOS compressed 3 to 4 GiB of the let-go model, so each return re-read it. Logs `D:\Claude\mac\desktop138`.
+Found 2026-11-11 timing mila-chat's first reply. Automatic context takes 262,144, the model then holds 12.8 GB, and `getMemoryInfo` offers the planner the whole of `recommendedMaxWorkingSetSize` (12.71 GB) as though nothing else on the Mac needed memory. Metal stops holding idle buffers in place about 2 s after their last use, so between the load and the first prompt the weights become ordinary memory; the first prompt then pins 12.8 GB with almost nothing free, and macOS compresses 2 to 9 GB (part of it the weights) and swaps up to 0.9 GB before it can. First prefill of "Hello": 948 to 8423 ms at 262,144, 652 to 1154 ms at 8192. Since `0.21.0-dev+137` the load leaves no copy of the weights in the file cache (11 s to 1.7 s), and a trial of that read at +135 left this unchanged. Not measured: a prompt after the model has sat idle, and what context the Mac's real free memory would allow. Scripts and logs `metal\first-prompt`. Measured since, 2026-11-12: idle, other applications, a renewed residency set and coming back after another app (`Metal/MetalBackend.md` 5, W3a and W3b; `metal\sweep`). At `0.21.0-dev+138`, 2026-11-13, in the packaged Mila Assistant (its settings at `auto`): the plan came to 12,250,639,620 bytes, and the lock while Mila is in front held 11.4 to 11.5 GB of it before macOS refused the rest at the system's lock limit, leaving 0.06 GiB free. Each time Safari was in front macOS compressed 3 to 4 GiB of the let-go model, so each return re-read it. Logs `mac\desktop138`.
 
 ## Nobody has measured what the first load of a model on a Mac pays to prepare its kernels
 
@@ -586,7 +604,7 @@ Found 2026-11-11 (`Specifications/Notebooks/MetalRates.md` 7.4): each already gi
 
 `Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Linear/Kernels/Int4/CudaInt4Gemm.cu`, `Kernels/DecodeRows/CudaDecodeRows.cu` @ 0.21.0-dev+127
 
-Raised by Todd, 2026-11-07, after Metal's Q4_0 lanes were found limited by arithmetic. CUDA's path is a different design: it quantizes the activations to INT8 and multiplies on integer MMA. What an Nsight Compute profile of Gemma 4 12B's decode products on the 5060 Ti would say, memory- or compute-bound and at what share of the card's bandwidth, has not been looked at.
+Raised by 2026-11-07, after Metal's Q4_0 lanes were found limited by arithmetic. CUDA's path is a different design: it quantizes the activations to INT8 and multiplies on integer MMA. What an Nsight Compute profile of Gemma 4 12B's decode products on the 5060 Ti would say, memory- or compute-bound and at what share of the card's bandwidth, has not been looked at.
 
 ## A top-p test on 4099 FP16 logits disagreed with the reference on two draws, under two different Metal kernels
 
@@ -610,13 +628,13 @@ Found running the packaged session on the Mac, 2026-11-07: it found its prompts 
 
 `Lib/Src/Dnn/Compute/Registry/DeviceRegistryHelpers.ixx`, `Devices/Device.ixx`; `Lib/Tests` (`import Mila;`) @ 0.21.0-dev+125
 
-Found running change 1's forced failures (`Specifications/Notebooks/DeviceAssumptions.md`): each mutant of a device module rebuilt about 530 `MilaTests` targets, so eleven mutants were estimated at 40 to 50 minutes, and the run was cut to the two that mattered most. Two causes, not yet split by measurement: a module's bodies live in its interface unit, so a body edit changes what every importer sees; and most test files `import Mila;`, so every test depends on every module. `ninja -t query` on the build would show how much is each. Todd, 2026-11-07: noted, moved on. **Direction agreed the same day (Todd):** a module that is not a template, not on a per-token path, and has real bodies or includes a backend header gets an implementation unit in an `Implementation/` folder beside it; value types, accessor classes and templates stay in one `.ixx`; existing code moves when a change touches it substantially. First case: `Agent` and `ModelHandle` in the device-blind handle change, with one body edit's rebuild timed before and after; the convention goes into CLAUDE.md with that number, or is dropped if the saving is not there. **Measured at +127:** an edit to `Agent::baseModelRefusal` rebuilt 263 steps in 268 s in the interface and 19 in 20 s in `Implementation/Agent.cpp`; the convention is in CLAUDE.md. What remains here is the other cause. Separately, tests importing only what they use: white-box tests yes, contract tests and apps stay on `import Mila;`, to be measured after the file-name pass.
+Found running change 1's forced failures (`Specifications/Notebooks/DeviceAssumptions.md`): each mutant of a device module rebuilt about 530 `MilaTests` targets, so eleven mutants were estimated at 40 to 50 minutes, and the run was cut to the two that mattered most. Two causes, not yet split by measurement: a module's bodies live in its interface unit, so a body edit changes what every importer sees; and most test files `import Mila;`, so every test depends on every module. `ninja -t query` on the build would show how much is each. 2026-11-07: noted, moved on. **Direction agreed the same day:** a module that is not a template, not on a per-token path, and has real bodies or includes a backend header gets an implementation unit in an `Implementation/` folder beside it; value types, accessor classes and templates stay in one `.ixx`; existing code moves when a change touches it substantially. First case: `Agent` and `ModelHandle` in the device-blind handle change, with one body edit's rebuild timed before and after; the convention goes into CLAUDE.md with that number, or is dropped if the saving is not there. **Measured at +127:** an edit to `Agent::baseModelRefusal` rebuilt 263 steps in 268 s in the interface and 19 in 20 s in `Implementation/Agent.cpp`; the convention is in CLAUDE.md. What remains here is the other cause. Separately, tests importing only what they use: white-box tests yes, contract tests and apps stay on `import Mila;`, to be measured after the file-name pass.
 
 ## `TPrecision` is named for no one thing, and documented six ways where it is documented at all
 
 `Lib/Src` (about 109 files declare `TensorDataType TPrecision`, about 38 carry a `@tparam` for it); `Specifications/OperationDispatch.md` line 40 @ 0.21.0-dev+125
 
-The decision is `OperationDispatch.md`'s: the activations' element type and the compute precision, the operation owning anything it widens internally, and through `TWeight`'s default the element type of unquantized weights. The `@tparam` lines say "compute and activation precision", "logits precision", "tensor data precision for this component", "abstract tensor precision", "tensor element type and cuBLASLt compute type" and, in `CudaMoeOp`, "activation and weight precision". `Linear` calls the same parameter `TComputePrecision`. No rule asks for `@tparam` lines; CLAUDE.md's Doxygen rule is the file comment's. Todd, 2026-11-07: document it to that meaning and rename it for its context, after the device decisions.
+The decision is `OperationDispatch.md`'s: the activations' element type and the compute precision, the operation owning anything it widens internally, and through `TWeight`'s default the element type of unquantized weights. The `@tparam` lines say "compute and activation precision", "logits precision", "tensor data precision for this component", "abstract tensor precision", "tensor element type and cuBLASLt compute type" and, in `CudaMoeOp`, "activation and weight precision". `Linear` calls the same parameter `TComputePrecision`. No rule asks for `@tparam` lines; CLAUDE.md's Doxygen rule is the file comment's. 2026-11-07: document it to that meaning and rename it for its context, after the device decisions.
 
 ## The ROCm device folder is a Vulkan placeholder, and a ROCm build cannot compile
 
@@ -628,7 +646,7 @@ The decision is `OperationDispatch.md`'s: the activations' element type and the 
 
 `Lib/Tests/Dnn/Models/LlaMa/LlamaModel.HuggingFaceReference.Metal.cpp` (`Fp8`, `Fp8QuantizedAtLoad`, `Fp8Cache`, fail); `Specifications/Notebooks/MetalQuantizedWeights.md` 2.3 @ 0.21.0-dev+123
 
-The gate holds Metal to "no further from HuggingFace FP32 than CUDA's run of the same weights". Both carry the format's same rounding, so it compares two draws of each engine's small difference: FP8 and the FP8 cache miss on one number each by 1% to 15%, with every argmax and greedy token HuggingFace's, and FP4 passes. Holding Metal to CUDA's run directly fails on FP4, where CUDA's prefill rounds activations to FP8 (`kUseFp8ActivationPrefill`, inferred cause of Metal scoring the sequence 0.012 better). Decided (Todd, 2026-11-06): HuggingFace FP32 on each format's weights decoded to full precision is the reference, with Phase 4's bars (`Metal/MetalBackend.md` section 10). Gemma 4 12B is gated that way first (`Notebooks/MetalGemma.md` 1.1); Llama's FP8 and FP4 tests are not yet moved to it, so they still fail as above. The 8B's FP32 run needs the layer-streamed driver Gemma's capture uses.
+The gate holds Metal to "no further from HuggingFace FP32 than CUDA's run of the same weights". Both carry the format's same rounding, so it compares two draws of each engine's small difference: FP8 and the FP8 cache miss on one number each by 1% to 15%, with every argmax and greedy token HuggingFace's, and FP4 passes. Holding Metal to CUDA's run directly fails on FP4, where CUDA's prefill rounds activations to FP8 (`kUseFp8ActivationPrefill`, inferred cause of Metal scoring the sequence 0.012 better). Decided: HuggingFace FP32 on each format's weights decoded to full precision is the reference, with Phase 4's bars (`Metal/MetalBackend.md` section 10). Gemma 4 12B is gated that way first (`Notebooks/MetalGemma.md` 1.1); Llama's FP8 and FP4 tests are not yet moved to it, so they still fail as above. The 8B's FP32 run needs the layer-streamed driver Gemma's capture uses.
 
 The `Fp8Cache` likelihood difference against the bar of 0.0009, Llama 3.2 3B on the M1 Pro: 0.0010 in FP16 at `+126`; at `+128` unfused 0.0019 FP16 and 0.0025 BF16 (with BF16's logits at 0.0558 against 0.0530); with the fused prefill as tuned and committed (2026-11-08, `Metal/MetalBackend.md` 4.5) 0.0028 FP16 and 0.0015 BF16, BF16's logits 0.0563. Every argmax unchanged. The FP8 weight tests moved under 1% with the fused prefill. The BF16 `SequenceLogLikelihoodAndRanges` miss of `+128` passes with it.
 
@@ -654,7 +672,7 @@ Each streams its weights through `CudaPinnedMemoryResource` under `#ifdef MILA_H
 
 `Lib/Src/Agents/Programs/ProgramContainer.ixx`; `Lib/Src/Agents/Grants/ToolGrant.ixx` (`runProgram`); `Specifications/ContainedPrograms.md` 4 @ 0.21.0-dev+119
 
-Todd, 2026-11-05: the case that matters is long-lived, an agent running a process across its tool calls. `ProgramContainer::run` starts a program and waits for it, and nothing it starts outlives the run, so a dev server cannot stay up while later tool calls test against it, except inside one command. The model sees output only when the run ends, and nothing can be typed into a running program. `run_command` caps a run at 600 seconds. Under the wait, `MxcProgramContainer` already uses `mxc_spawn_json`, reads each output stream on its own thread and polls `mxc_sandbox_try_wait` (`ContainedPrograms.md` 4.8), so MXC gives what a handle would stand on. Not designed: a handle that lasts across calls, how long it may live, when the person is asked, and how a model reads its output and stops it. Windows only, as all of the container is.
+2026-11-05: the case that matters is long-lived, an agent running a process across its tool calls. `ProgramContainer::run` starts a program and waits for it, and nothing it starts outlives the run, so a dev server cannot stay up while later tool calls test against it, except inside one command. The model sees output only when the run ends, and nothing can be typed into a running program. `run_command` caps a run at 600 seconds. Under the wait, `MxcProgramContainer` already uses `mxc_spawn_json`, reads each output stream on its own thread and polls `mxc_sandbox_try_wait` (`ContainedPrograms.md` 4.8), so MXC gives what a handle would stand on. Not designed: a handle that lasts across calls, how long it may live, when the person is asked, and how a model reads its output and stops it. Windows only, as all of the container is.
 
 ## Rope's angle loses accuracy far into a context, on both backends
 
@@ -677,7 +695,7 @@ goes to the model to summarize. Hermes first replaces long old outputs with a st
 (`agent/context_compressor.py`, read in part). A step here would sit after clearing reasoning and before the summary: if it
 brings the prompt below the trigger, no summary is written, which on Qwen 3.8 could replace minutes of generation. Against it:
 it changes the prompt from the first result cut, so what follows is read again, from zero on Qwen; and whether a model reads a
-file again after losing it is unmeasured. Measured on the captured sessions first, as its own change (Todd, 2026-11-03: file it).
+file again after losing it is unmeasured. Measured on the captured sessions first, as its own change (2026-11-03: file it).
 Beside it: Codex keeps recent user messages word for word along with its summary (`codex-rs/core/src/compact.rs`), where here
 only the message being answered and the policy's `kept` list are sure to survive.
 
@@ -690,7 +708,7 @@ sends `<total_tokens>N tokens left</total_tokens>` after every tool result. The 
 no tool, which would cost a round and be asked only when the model already suspects a problem; no new turn; and only the end of the
 prompt changes, so the cached prefix holds. The number should be the reliable depth, not the context limit. It informs and never
 enforces: the runtime keeps every limit. Unmeasured whether a model uses it or rushes because of it, every round or only at
-thresholds; no evidence found beyond blogs. Measured on the captured sessions, with the pruning entry above (Todd, 2026-11-03: file it).
+thresholds; no evidence found beyond blogs. Measured on the captured sessions, with the pruning entry above (2026-11-03: file it).
 Master and worker streams would need this and more (`.internal/Ideas/AgentStreams.md`).
 
 ## The inference server's streamed chat reply arrives whole, after the model has finished
@@ -698,7 +716,7 @@ Master and worker streams would need this and more (`.internal/Ideas/AgentStream
 `Apps/Server/src/mila_llm_server/routes/factory.py` `_stream_chat` · `Specifications/InferenceServerWire.md` 3.5, Phase 4 @ 0.21.0-dev+116
 
 Every chat API, asked to stream, sends an opening chunk and keepalives while the model works, then the reply in one piece
-once the turn ends (found by reading it; Todd, 2026-11-03: "It should" stream). So a client shows nothing until the end,
+once the turn ends (found by reading it; 2026-11-03: "It should" stream). So a client shows nothing until the end,
 however long the reply, and cannot time a prefill from its first token. Dated `+68`. The spec plans the fix as Phase 4 and
 recommends it for v0.22.0, and nothing in `BACKLOG.md` or `Issues/` carried it. The reason it gives, that the parse runs
 after the model finishes, no longer holds in the library: `Conversation::ReplyReader` has routed reasoning, answer and calls
@@ -739,36 +757,36 @@ installing a development certificate; where it lands is not measured.
 
 `Specifications/ContainedPrograms.md` decision 11; an absence -- no allow list by host name @ 7cf45bdd
 
-Todd, 2026-10-31: after phase 3 (network per call), a list of hosts allowed per project in Mila Assistant, and a
+2026-10-31: after phase 3 (network per call), a list of hosts allowed per project in Mila Assistant, and a
 question for each new host. MXC's egress rules match address, protocol and port only; names are out of its scope
 (`docs/backends/process-container/networking.md`). Its proxy mode (`runtimeConfig.networkProxy`, "Model 2") sends
 WinHTTP traffic and `HTTP_PROXY`/`HTTPS_PROXY` to a loopback proxy the host runs, and asks for `egress.default: deny`
 with `ingress.default: allow`. Unmeasured: what that ingress opens, and which tools (npm, git, pip, curl, dotnet)
 go through the proxy inside the container. The proxy would decide the grant's network, so it is `Lib/Src`.
 
-Seen again 2026-11-18 (`Specifications/Notebooks/MilaVisionDiscussion.md` 8, G6): the question for such a command shows the
+Seen again 2026-11-18 (`Specifications/Notebooks/MilaVisionEvidence.md` 4, G6): the question for such a command shows the
 command and cannot show what its program will send, so it cannot meet the vision's "approve that specific thing".
 
 ## Microsoft has not been told of three accesses MXC's policy accepts that no grant gives
 
-`D:\Claude\mxc-cpp` (`policy-conformance-2.ps1`, `-3.ps1`); an absence -- no report made to Microsoft @ 7b5248a2
+`mxc-cpp` (`policy-conformance-2.ps1`, `-3.ps1`); an absence -- no report made to Microsoft @ 7b5248a2
 
 Measured 2026-10-27 on MXC v1.0.1, Windows 11 build 26300.9711: with the UI on, a contained process reads the
 person's screen in every `processContainer.ui.isolation` mode, and no policy field refuses it; and a file with one
 name inside a read-write folder and another outside it, or in a denied folder, is accepted for read and write through
 its inside name (bubblewrap on Linux the same). MXC's `SECURITY.md` sends security reports to MSRC, never to public
 GitHub issues, and Codex ships with the UI on (`codex-rs/mxc-sandbox/src/policy.rs`), so a public issue would tell
-everyone first. Todd, 2026-10-27: report after the design spec; Todd files, under his account.
+everyone first. 2026-10-27: report after the design spec; filed under the maintainer's account.
 
 Also measured 2026-10-27 (`ContainedPrograms.md` phase 1): with no folder granted, a contained process reads much of
-`HKCU` -- `Environment`, `Software`, `Software\Classes` -- and the policy has no registry field. Todd, 2026-10-31
+`HKCU` -- `Environment`, `Software`, `Software\Classes` -- and the policy has no registry field. 2026-10-31
 (`ContainedPrograms.md` decision 8): a known gap for Mila Assistant, and told to Microsoft with the other two.
 
 ## On NTFS a contained run walks its folders whole before every run
 
 `Lib/Src/Agents/Programs/SecondNameWatch.ixx` (`watcher_reports_every_name_`) @ 7b5248a2
 
-Todd, 2026-10-31 (`ContainedPrograms.md` decision 7, narrowed): `ReadDirectoryChangesW` on NTFS reports no name made
+2026-10-31 (`ContainedPrograms.md` decision 7, narrowed): `ReadDirectoryChangesW` on NTFS reports no name made
 outside for a file inside, so off ReFS every run walks the granted folders whole -- about 115 ms for 7,500 files,
 5.5 s for 358,000 (`Notebooks/MxcConformance.md` section 7). NTFS's change journal records a link added
 (`USN_REASON_HARD_LINK_CHANGE`); whether it can be read without an administrator is unmeasured.
@@ -777,14 +795,14 @@ outside for a file inside, so off ReFS every run walks the granted folders whole
 
 `Lib/Src/Agents/Grants/ToolGrant.ixx` (`requireOneName`) @ 7b5248a2
 
-Todd, 2026-10-27 (`ContainedPrograms.md` decision 5): kept for v0.21.0. `FindFirstFileNameW` and
+2026-10-27 (`ContainedPrograms.md` decision 5): kept for v0.21.0. `FindFirstFileNameW` and
 `FindNextFileNameW` list a file's names, so the grant could accept a file whose names all lie within granted
 folders giving at least the access asked, as the container's walk does (`ContainedPrograms.md` 4.3). A project
 whose files are linked between two of its own folders is refused today.
 
 ## Two installed models that think are recorded as not thinking, so neither app offers their switch
 
-`mila-store show gemma-4-12b-it-fp4` and `mila-store show Qwen3.8-27B-fp4` in Todd's store @ e9c9430f
+`mila-store show gemma-4-12b-it-fp4` and `mila-store show Qwen3.8-27B-fp4` in the store @ e9c9430f
 
 Seen 2026-10-27: both list their capabilities as `instruct` alone, while the store's `gemma-4-26B-A4B-it-q4_0` and
 the scratch store's `gemma-4-12b-it-q4_0` list `thinking` too. `ModelCapabilities::thinking` is read from the
@@ -794,7 +812,7 @@ what the hub publishes now.
 
 ## In Get Things Done, Gemma 4 12B looks at the folder before it proposes a plan about half the time
 
-`D:\Claude\filetools\drive_tasks.py` (the session drive's "the first call proposes a plan" check); `Apps/Assistant/Prompts/tasks.json` (`Apps/Chat/Prompts/tasks.json` until +105) @ cc07f776
+`filetools\drive_tasks.py` (the session drive's "the first call proposes a plan" check); `Apps/Assistant/Prompts/tasks.json` (`Apps/Chat/Prompts/tasks.json` until +105) @ cc07f776
 
 Measured 2026-10-27 on Gemma 4 12B Q4_0 at the publisher's sampling: the first call was `list_folder` in 2 of 3 runs
 on `+103`'s session and 3 of 3 on the session change after it, `propose_plan` otherwise; the plan, its steps and the
@@ -838,7 +856,7 @@ default, it called once every time and then used the result once in six: "This i
 not reflect the actual weather", "The function `get_weather` is not defined in the given code snippet". With them in
 the system message, two of six; with that and Chat's when-to-call system prompt, one of six, three runs making no
 call. Its manifest says `agentic: false`, so the agent's gate does not ask it to. 3.2 3B in the same runs: zero of
-twenty-four. Data `D:\Claude\agent\llama_sweep.txt`, `llama_sweep2.txt`.
+twenty-four. Data `agent\llama_sweep.txt`, `llama_sweep2.txt`.
 
 ## Llama 3.2 3B offered a tool in the system message says it will call it and does not
 
@@ -850,7 +868,7 @@ alike answered all ten directly and called `get_weather` for none of the six: "I
 for Berlin." and stop, or a sentence and then the call, which the Llama grammar reads as text. With the tools in
 the first user message, the template's default, it called for all sixteen. Meta's documented 3.2 prompt, with
 pythonic calls (llama-models `text_prompt_format.md`), plus the same sentence: ten of ten, three of six. Data
-`D:\Claude\llama-tools\` (`mila-3b-*`, `meta-3b-fp4.jsonl`, `chat-live-Llama-3.2-3B-Instruct-fp4.jsonl`).
+`llama-tools\` (`mila-3b-*`, `meta-3b-fp4.jsonl`, `chat-live-Llama-3.2-3B-Instruct-fp4.jsonl`).
 
 ## Llama 3.1 8B FP4 writes some tool calls in a shape its template does not define
 
@@ -863,7 +881,7 @@ questions, three became calls, two were written `{"type": "function", "function"
 {...}}`, and one was a sentence and then the call. The server answered those three as text, as it does any call
 that does not parse. The same questions on Q4_0 weights, Mila's and llama.cpp's alike, gave six well-formed calls,
 and on FP8 weights quantized on load six as well. In Chat, which now renders that way, two of six (the answers
-used the result) and two answered empty. Data `D:\Claude\llama-tools\mis-8b-fp4-guidance.jsonl`,
+used the result) and two answered empty. Data `llama-tools\mis-8b-fp4-guidance.jsonl`,
 `mila-8b-fp8-guidance.jsonl`, `chat-live-Llama-3.1-8B-Instruct-fp4.jsonl`.
 
 ## Chat's tool definitions are documented as written into the system prompt by Chat
@@ -878,19 +896,19 @@ one-type rule, and it holds five types.
 
 an absence -- no file in the repository or in `.internal/` names them @ a8f5360a
 
-Todd, 2026-10-20, while choosing the toolkit for Chat's desktop window (`Specifications/Apps/MilaAssistant.md`
-section 9): "We do have a future for .NET bindings." Like the Python binding: a projection of the C++ API
+2026-10-20, while choosing the toolkit for Chat's desktop window (`Specifications/Apps/MilaAssistant.md`
+section 9): .NET bindings have a future. Like the Python binding: a projection of the C++ API
 (`Lib/Bindings/`).
 
 Specified 2026-10-21 in `Specifications/DotNetBinding.md`: P/Invoke over a C ABI, experimental until
-v0.22.0 or later (Todd).
+v0.22.0 or later.
 
 ## Mila Assistant's download is unsigned, has no updates and does not say it needs an NVIDIA GPU
 
 `Specifications/Apps/MilaAssistant.md` section 9.4; an absence -- no signing, no update channel, no stated
 requirement @ c8f71f60
 
-Todd, 2026-10-24: Mila Assistant is the end-user showcase. Since +101 its installer carries the session, the
+2026-10-24: Mila Assistant is the end-user showcase. Since +101 its installer carries the session, the
 CUDA libraries it loads and the Visual C++ runtime, so no toolkit is needed. Still missing: the NVIDIA GPU
 requirement stated before the download, code signing (SmartScreen warns on an unsigned one), and updates.
 
@@ -898,13 +916,13 @@ requirement stated before the download, code signing (SmartScreen warns on an un
 
 `%LOCALAPPDATA%\Mila\models\qwen3.8-27b-fp4.json` capabilities; an absence -- no `thinking`, no `tools` @ c8f71f60
 
-Found 2026-10-24 driving Mila Assistant's session process: Todd's installed record declares `instruct` and `agentic`
+Found 2026-10-24 driving Mila Assistant's session process: the installed record declares `instruct` and `agentic`
 only, so Chat and Mila Assistant run Qwen 3.8 27B FP4 with no reasoning switch and no effort levels, and the
 console's status line has no Thinking clause (the phase 2 baseline shows the same). The fp4-cb3 package built
 with `--thinking --tools` declares both. Not checked: whether the published package's `mila.json` or only this
 install lacks them.
 
-Also Gemma 4 12B FP4 (2026-10-24, Mila Assistant's window): Todd's `gemma-4-12b-it-fp4.json`, installed 2026-10-03,
+Also Gemma 4 12B FP4 (2026-10-24, Mila Assistant's window): the `gemma-4-12b-it-fp4.json`, installed 2026-10-03,
 has no `capabilities` block at all, so the session reports `thinking_capable: false` for a model that thinks.
 
 ## A tool call ran in Mila Assistant's window without the person being asked, once
@@ -947,14 +965,14 @@ quantization "none"; and the installed base model keeps a Load button that can o
 
 `Specifications/ToolCalling.md` sections 3.4 and 6; an absence -- no sandbox under the containment interface @ 571b5063
 
-Todd, 2026-10-26: interested in Microsoft's execution containers (MXC) and NVIDIA OpenShell for the agent. OpenShell
+2026-10-26: interested in Microsoft's execution containers (MXC) and NVIDIA OpenShell for the agent. OpenShell
 sandboxes a whole agent; its Windows design (NVIDIA/OpenShell#2050, RFC 0013, tracked by #4450) runs MXC through
 `wxc-exec.exe` -- AppContainer and a low-integrity token, unelevated, Windows 11 build 26100 or later. Per that design:
 read-write and read-only paths are set at creation, denied paths "limited / unsupported"; network filtering by host, IP
 or CIDR only, `allowedHosts`/`blockedHosts` "not yet enforced on Windows", so OpenShell's host proxy is the real network
 enforcer; mapping five policies onto MXC gave 64 access-broadening errors. #2050 closed stale, "not planned",
 2026-10-13; #4450 showed 6 of 9 sub-issues done. Fits Mila per tool, not per agent: the loop runs in the model's
-process (section 1). Section 6 records MXC kept out for now (Todd, 2026-10-25). Measured 2026-10-26, a standalone
+process (section 1). Section 6 records MXC kept out for now. Measured 2026-10-26, a standalone
 C++23 program calling `mxc_ffi.dll` v1.0.1 (outside the repository): a process container launches in 40-70 ms; reads
 and writes outside the one read-write folder and all network were refused, beside the same accesses inside it
 allowed; the process runs as the person's own account; with the UI disabled `whoami.exe` fails to start
@@ -962,7 +980,7 @@ allowed; the process runs as the person's own account; with the UI disabled `who
 checks describe.
 
 Measured 2026-10-27 (`Specifications/Notebooks/MxcConformance.md`) and designed (`Specifications/ContainedPrograms.md`,
-draft): Todd decided the same day that MXC goes into v0.21.0 as an experiment, off by default.
+draft): It was decided the same day that MXC goes into v0.21.0 as an experiment, off by default.
 
 ## No CI job builds Mila Assistant's installer
 
@@ -986,4 +1004,34 @@ page cannot tell a cut from a reply that short; the summary could end a cut one 
 
 `Lib/Src/Agents/Implementation/Agent.cpp` (`nextRound`, a changed framing); `Apps/Assistant/Session/Src/Implementation/SessionProcess.cpp` (`systemPrompt`, `refreshTools`) @ 0.21.0-dev+178
 
-Measured 2026-12-02 with round recording on (Mac M1 Pro, Gemma 4 12B Q4_0, `D:\Claude\mac\mxc\measure.mjs`, log kept on the Mac as `~/mila-work/mxc-checks/measure-app.log`): the round after `make_project` waited 39.6 s for its first token. The project brings its tools and changes the system prompt, both at the prompt's start, so everything after them is read again. The round before it, the person's "yes", waited 24.7 s: the chat had been named, which takes the naming passage out of the prompt, and the reply before it was long with thinking (`BACKLOG.md`, *A Gemma reply longer than about 1,024 tokens*); which of the two made it was not separated. A new chat's first message waits 26 s for about 3,750 tokens of prompt and tools. Likely: the parts that change kept after the parts that do not, the tools a project brings declared from the start, and the prompt's start kept ready for a new chat.
+Measured 2026-12-02 with round recording on (Mac M1 Pro, Gemma 4 12B Q4_0, `mac\mxc\measure.mjs`, log kept on the Mac as `~/mila-work/mxc-checks/measure-app.log`): the round after `make_project` waited 39.6 s for its first token. The project brings its tools and changes the system prompt, both at the prompt's start, so everything after them is read again. The round before it, the person's "yes", waited 24.7 s: the chat had been named, which takes the naming passage out of the prompt, and the reply before it was long with thinking (`BACKLOG.md`, *A Gemma reply longer than about 1,024 tokens*); which of the two made it was not separated. A new chat's first message waits 26 s for about 3,750 tokens of prompt and tools. Likely: the parts that change kept after the parts that do not, the tools a project brings declared from the start, and the prompt's start kept ready for a new chat.
+
+## A saved-state test loads Qwen 3.8 27B on a card too small for it and fails instead of skipping
+
+`Lib/Tests/Dnn/Models/SavedState.Cuda.cpp` (`PausedReplyModelCudaTests.Qwen38_27B_Fp4`) @ 0.21.0-dev+208
+
+Found 2026-12-20 running the Qwen tests on the 4070 alone: the load is refused, WeightsExceedDevice, 14.6 GB at context 8192 against 11.6 GB free, and the test fails on the exception. It loads on `Device::Cuda( 0 )` whatever that card is, so it passes only where CUDA 0 is the 16 GB card.
+
+## Qwen 4's split-plan test expects the 16 GB card's refusal, and fails where CUDA 0 is the 12 GB card
+
+`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_PlanPinsNoMoreThanTheSystemWould`) @ 0.21.0-dev+208
+
+Found 2026-12-21 running the whole suite with both GPUs visible, where CUDA 0 is the RTX 4070: the fixed context of 262,144 is refused because the device does not fit (12.1 GB against 11.6 GB free), where the test expects the host-memory refusal the 5060 Ti gives. It passes with the 5060 Ti alone. Same cause as the saved-state test above: it plans on `Device::Cuda( 0 )` whatever that card is.
+
+## A deployment plan made before Mila is initialized says the card is not present
+
+`Lib/Src/Deployment/Planning/DeploymentPlanner.ixx` (`AllowedDeviceAbsent`) @ 0.21.0-dev+208
+
+Found 2026-12-20 writing `Lib/Tools/ExpertRouting`: a tool that called `Qwen4Model::planDeployment` without `Mila::initialize()` was refused with `AllowedDeviceAbsent: not present: CUDA:0` on a machine with the card free. Calling `initialize` first fixed it. The refusal reads as a hardware fault and names nothing about the missing call.
+
+## Qwen 4 35B-A3B's BF16 layer stream drifts at layer 11 on the RTX 4070 and not on the 5060 Ti
+
+`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`LayerStream_MatchesHuggingFaceReference`) @ 0.21.0-dev+208
+
+Found 2026-12-20, the first time the test ran on the 4070 (earlier 4070 runs excluded the parity tests). Same build: on the 5060 Ti the worst layer is 1.06x HuggingFace's BF16 error against FP32; on the 4070 layer 11 (attention, MoE) jumps to 7.99e-2 against HuggingFace's 3.75e-2, 2.13x, and the test's 1.25x bound fails. Layers 0 to 10 match on both; from layer 14 the two errors are alike again, and the top token is FP32's on both. Deterministic across runs. Not yet known whether it is a router choice flipping on a near tie or a kernel path that differs by architecture (sm_89 against sm_120).
+
+## An Assistant file-watch test fails about one run in three
+
+`Apps/Assistant/Session/Tests/ProjectExplorer.cpp` (`AChangeInAnOpenFolderIsSaidWhileTheRootIsWatched`) @ 0.21.0-dev+208
+
+Found 2026-12-21 running `AssistantSessionTests` on the PC: run alone three times it passed twice (about 2.2 s) and failed once (2.0 s), in a build whose changes touched no file watching. Looks like a timing bound on the watcher's notice; not looked into. Later the same day it failed twice running right after `MilaTests`, then passed six of six alone.

@@ -18,6 +18,7 @@ import Deployment.DeploymentRequest;
 import Deployment.DeploymentPlans;
 import Deployment.DeploymentRefusal;
 import Dnn.Models.Architectures;
+import Serialization.PackageFiles;
 
 namespace Mila::Deployment
 {
@@ -66,8 +67,20 @@ namespace Mila::Deployment
             {
                 using Architecture = typename decltype( named )::type;
 
-                planned = Architecture::template Model<TDeviceType, TPrecision>::planDeployment(
-                    model.weightsPath(), request );
+                if constexpr ( !runsOnDevice<Architecture, TDeviceType>() )
+                {
+                    planned = std::unexpected( DeploymentRefusal( DeploymentRefusal::Reason::NoDeviceToPlanOn, {}, {} ) );
+                }
+                else
+                {
+                    using Model = typename Architecture::template Model<TDeviceType, TPrecision>;
+
+                    // A model that reads files of its package besides the weights is given the store's paths to them.
+                    if constexpr ( requires { Model::planDeployment( model.weightsPath(), model.packageFiles(), request ); } )
+                        planned = Model::planDeployment( model.weightsPath(), model.packageFiles(), request );
+                    else
+                        planned = Model::planDeployment( model.weightsPath(), request );
+                }
             } );
 
         return std::move( *planned );

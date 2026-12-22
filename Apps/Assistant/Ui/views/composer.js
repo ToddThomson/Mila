@@ -260,8 +260,7 @@ export function createComposerView( root, dropZone, actions )
             actions.dispatch( { type: 'conversation.raise' } );
     }
 
-    // A click into the input raises the conversation over the place, which the Navigator's Chat did before it went (Todd,
-    // 2026-12-15); Escape or a click into the place folds it again. A click, not focus, so a fold that leaves the caret
+    // A click into the input raises the conversation over the place, which the Navigator's Chat did before it went; Escape or a click into the place folds it again. A click, not focus, so a fold that leaves the caret
     // here stays folded. Only this place's chat rises: one kept elsewhere is not this place's, and what is written here
     // begins a chat of its own.
     function onInputPointerDown()
@@ -384,12 +383,12 @@ export function createComposerView( root, dropZone, actions )
 
         const project = state.projects.find( ( candidate ) => candidate.id === barProject( state ) ) ?? null;
 
-        // The workspace shows while the remembered model loads (Todd, 2026-11-30: "Load a model to start a conversation"
-        // then "is wrong"), so a model on its way is said as one, not asked for. So is the setup's model, which a launch
-        // part way through the interview reads the hub for before it loads (Todd's walk, 2026-12-01).
+        // The workspace shows while the remembered model loads (2026-11-30: *Load a model to start a conversation*
+        // was wrong then), so a model on its way is said as one, not asked for. So is the setup's model, which a launch
+        // part way through the interview reads the hub for before it loads (walk, 2026-12-01).
         const waiting = session !== null && ( Boolean( session.loading ) || onboardingRunning( state ) );
 
-        // Going on with the conversation shown, it is a reply, wherever the person is (Todd's review, 2026-12-10).
+        // Going on with the conversation shown, it is a reply, wherever the person is (review, 2026-12-10).
         const replying = state.place !== 'chat' && conversationShowsExchange( state );
 
         input.placeholder = !loaded ? ( waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation' )
@@ -400,7 +399,7 @@ export function createComposerView( root, dropZone, actions )
         hint.hidden = elsewhere;
 
         // Drawn only when it changes: a reply renders every frame, and an icon replaced between a press and its release
-        // leaves Chromium no element to click, so Stop did nothing while a reply streamed (Todd's walk 10, 2026-11-28).
+        // leaves Chromium no element to click, so Stop did nothing while a reply streamed (walk 10, 2026-11-28).
         if ( busy !== shownBusy )
         {
             shownBusy = busy;
@@ -422,7 +421,7 @@ export function createComposerView( root, dropZone, actions )
         const chip = named !== null && named !== setAside;
         const focus = messageFocus( state, input.value, setAside );
         const project = state.projects.find( ( candidate ) => candidate.id === focus ) ?? null;
-        // In the Workspace the input says nothing: it is open to anything (Todd, 2026-12-15).
+        // In the Workspace the input says nothing: it is open to anything.
         const name = project === null ? '' : project.name;
         const loaded = state.session !== null && state.session.model !== null;
         const key = [ name, chip, loaded ].join( '\n' );

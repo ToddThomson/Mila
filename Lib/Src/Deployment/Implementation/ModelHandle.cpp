@@ -22,6 +22,9 @@ import Compute.DeviceTypeTraits.Metal;
 // from a program that imports Mila: MSVC does not complete one that is only reachable (TensorOps.ixx).
 import Compute.OperationTraits;
 import Dnn.TensorOps;
+// Qwen 4's network is constrained by this module's expertBankImplements, a variable template MSVC cannot evaluate when
+// it is only reachable through the model.
+import Dnn.Components.MixtureOfExperts;
 import Dnn.TensorTypes;
 import Dnn.TensorDataType;
 import Dnn.ILanguageModel;
@@ -48,6 +51,7 @@ import Dnn.WeightQuantization;
 import Deployment.OpenRefusal;
 import Deployment.OpenRefusedError;
 import Serialization.WeightsReader;
+import Serialization.PackageFiles;
 
 namespace Mila::Deployment
 {
@@ -104,12 +108,29 @@ namespace Mila::Deployment
                 {
                     using Architecture = typename decltype( named )::type;
 
-                    auto typed = Architecture::template Model<TDeviceType, kPrecision>::load(
-                        installed.weightsPath(), request );
+                    if constexpr ( !runsOnDevice<Architecture, TDeviceType>() )
+                    {
+                        throw std::invalid_argument( std::format( "ModelHandle: '{}' has architecture '{}', which this "
+                            "build of Mila does not run on {}", installed.name(), installed.architecture(),
+                            deviceTypeToString( TDeviceType ) ) );
+                    }
+                    else
+                    {
+                        using Model = typename Architecture::template Model<TDeviceType, kPrecision>;
 
-                    loaded.plan.emplace( typed->getDeploymentPlan() );
-                    loaded.prefix_reuse = typed->promptPrefixReuse();
-                    loaded.model = std::move( typed );
+                        // A model that reads files of its package besides the weights is given the store's paths to them.
+                        auto typed = [&]
+                        {
+                            if constexpr ( requires { Model::load( installed.weightsPath(), installed.packageFiles(), request ); } )
+                                return Model::load( installed.weightsPath(), installed.packageFiles(), request );
+                            else
+                                return Model::load( installed.weightsPath(), request );
+                        }();
+
+                        loaded.plan.emplace( typed->getDeploymentPlan() );
+                        loaded.prefix_reuse = typed->promptPrefixReuse();
+                        loaded.model = std::move( typed );
+                    }
                 } );
 
             return loaded;
@@ -117,8 +138,8 @@ namespace Mila::Deployment
 
         /// The family's planner over weights at a path, reached through the architecture's name.
         template<DeviceType TDeviceType>
-        std::expected<DeploymentPlans, DeploymentRefusal> planWeightsAt(
-            std::string_view architecture, const std::filesystem::path& weights, const DeploymentRequest& request )
+        std::expected<DeploymentPlans, DeploymentRefusal> planWeightsAt( std::string_view architecture,
+            const std::filesystem::path& weights, const Dnn::Serialization::PackageFiles& files, const DeploymentRequest& request )
         {
             constexpr TensorDataType kPrecision = DeviceTypeTraits<TDeviceType>::language_model_precision;
 
@@ -128,7 +149,14 @@ namespace Mila::Deployment
                 {
                     using Architecture = typename decltype( named )::type;
 
-                    planned = Architecture::template Model<TDeviceType, kPrecision>::planDeployment( weights, request );
+                    using Model = typename Architecture::template Model<TDeviceType, kPrecision>;
+
+                    if constexpr ( !runsOnDevice<Architecture, TDeviceType>() )
+                        planned = std::unexpected( DeploymentRefusal( DeploymentRefusal::Reason::NoDeviceToPlanOn, {}, {} ) );
+                    else if constexpr ( requires { Model::planDeployment( weights, files, request ); } )
+                        planned = Model::planDeployment( weights, files, request );
+                    else
+                        planned = Model::planDeployment( weights, request );
                 } );
 
             return std::move( *planned );
@@ -399,9 +427,17 @@ namespace Mila::Deployment
 
         const std::filesystem::path header = published.weightsHeader( hub, store );
 
+        // The package's other files are not downloaded to plan it; their names are what the plan reads.
+        std::vector<std::string> declared;
+
+        for ( const auto& file : published.manifest()->files )
+            declared.push_back( file.path );
+
+        const auto files = Dnn::Serialization::PackageFiles::declared( declared );
+
         return onDeviceType<std::expected<DeploymentPlans, DeploymentRefusal>>( *device_type, [&]<DeviceType TDeviceType>()
             {
-                return planWeightsAt<TDeviceType>( published.manifest()->architecture, header, request );
+                return planWeightsAt<TDeviceType>( published.manifest()->architecture, header, files, request );
             } );
     }
 

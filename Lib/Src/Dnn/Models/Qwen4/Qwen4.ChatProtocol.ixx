@@ -1,0 +1,356 @@
+/**
+ * @file Qwen4.ChatProtocol.ixx
+ * @brief Qwen 4's chat template behind the Protocol interface, rendered exactly as the checkpoint ships it.
+ *
+ * Ported from Qwen/Qwen4-35B-A3B's chat_template.jinja and held to it byte for byte by goldens that
+ * Tools/ChatTemplates/record_template_goldens.py records through transformers.
+ */
+
+export module Dnn.Models.Qwen4ChatProtocol;
+
+import std;
+import Dnn.Models.Conversation;
+import Dnn.Models.Conversation.TemplateJson;
+import Dnn.Models.QwenProtocol;
+
+import nlohmann.json;
+
+namespace Mila::Dnn::Qwen4
+{
+    namespace detail
+    {
+        inline constexpr std::string_view kWhitespace = " \t\n\r\v\f";
+
+        /// Jinja's `trim`, which is Python's str.strip().
+        inline std::string_view trim( std::string_view text )
+        {
+            const auto first = text.find_first_not_of( kWhitespace );
+
+            if ( first == std::string_view::npos )
+            {
+                return {};
+            }
+
+            return text.substr( first, text.find_last_not_of( kWhitespace ) - first + 1 );
+        }
+
+        inline constexpr std::string_view kToolsHeader =
+            "# Tools\n\nYou may call one or more functions to assist with the user query.\n\n"
+            "You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n";
+
+        inline constexpr std::string_view kToolsFooter =
+            "</tools>\n\nIf you choose to call a function, use exactly this format:\n"
+            "<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n"
+            "</function>\n</tool_call>";
+
+        inline std::optional<Conversation::ToolCall> readToolCall( std::string_view span )
+        {
+            try
+            {
+                return Qwen::parseToolCall( std::string( span ) );
+            }
+            catch ( const std::exception& )
+            {
+                return std::nullopt;
+            }
+        }
+
+        /// A result the model writes is the engine's, so it is not part of the reply.
+        inline Conversation::ReplyGrammar replyGrammar()
+        {
+            Conversation::ReplyGrammar grammar;
+
+            grammar.reasoning_open = Qwen::kThinkOpen;
+            grammar.reasoning_close = Qwen::kThinkClose;
+            grammar.tool_call_open = Qwen::kToolCallOpen;
+            grammar.tool_call_close = Qwen::kToolCallClose;
+            grammar.tool_response_open = Qwen::kToolResponseOpen;
+            grammar.tool_response_close = Qwen::kToolResponseClose;
+            grammar.read_tool_call = &readToolCall;
+
+            return grammar;
+        }
+    }
+
+    /**
+     * @brief The grammar of Qwen 4's chat template.
+     *
+     * Its variables are the template's own: enable_thinking (true), reasoning_effort (xhigh, high, low; read only
+     * while thinking is on) and preserve_thinking (true). Thinking off is the template's effort "off". A result keeps
+     * the place it is given: the template orders a run of results by call ids, which a Turn does not carry.
+     */
+    export class Qwen4ChatProtocol final : public Conversation::Protocol
+    {
+    public:
+
+        Qwen4ChatProtocol()
+            : variables_{
+                { "enable_thinking", { "true", "false" }, "true" },
+                { "reasoning_effort", { "xhigh", "high", "low" }, "high" },
+                { "preserve_thinking", { "true", "false" }, "true" } },
+            markers_{
+                std::string( Qwen::kThinkOpen ), std::string( Qwen::kThinkClose ),
+                std::string( Qwen::kToolCallOpen ), std::string( Qwen::kToolCallClose ),
+                std::string( Qwen::kToolResponseOpen ), { std::string( Qwen::kToolResponseOpen ) } },
+            grammar_( detail::replyGrammar() )
+        {
+        }
+
+        /**
+         * @throws std::invalid_argument for a template variable the template does not accept, a tool that is not a
+         *         JSON object, or call arguments that are not a JSON object -- each a history the template itself
+         *         refuses.
+         */
+        Conversation::Prompt formatPrompt(
+            std::span<const Conversation::Turn> history, const Conversation::PromptOptions& options ) const override
+        {
+            Conversation::validateTemplateVariables( variables_, options.template_variables );
+
+            const bool thinking = variable( options, "enable_thinking" ) == "true";
+            const bool preserve_thinking = variable( options, "preserve_thinking" ) == "true";
+
+            std::string prompt = "<|im_start|>system\nReasoning effort is set to ";
+            prompt += thinking ? variable( options, "reasoning_effort" ) : std::string_view( "off" );
+            prompt += ".";
+
+            const nlohmann::ordered_json tools = parseTools( options.tools_json );
+
+            if ( !tools.empty() )
+            {
+                prompt += "\n\n";
+                prompt += detail::kToolsHeader;
+
+                for ( const auto& tool : tools )
+                {
+                    prompt += Conversation::templateJson( asFunction( tool ) );
+                    prompt += "\n";
+                }
+
+                prompt += detail::kToolsFooter;
+            }
+
+            prompt += "<|im_end|>\n";
+
+            // With preserve_thinking off, reasoning survives only on and after the last user turn.
+            const std::optional<std::size_t> last_user = lastUserIndex( history );
+
+            for ( std::size_t index = 0; index < history.size(); ++index )
+            {
+                const auto& turn = history[ index ];
+
+                switch ( turn.role )
+                {
+                    case Conversation::Role::System:
+                        appendTurn( prompt, "system", turn.content );
+                        break;
+
+                    case Conversation::Role::User:
+                        appendTurn( prompt, "user", turn.content );
+                        break;
+
+                    case Conversation::Role::Assistant:
+                    {
+                        const bool keeps_reasoning = preserve_thinking || !last_user || index >= *last_user;
+                        appendAssistant( prompt, turn, keeps_reasoning ? detail::trim( turn.reasoning ) : std::string_view{} );
+                        break;
+                    }
+
+                    case Conversation::Role::Tool:
+                        appendToolResult( prompt, turn.content );
+                        break;
+                }
+            }
+
+            appendPrimer( prompt, thinking );
+
+            return { std::move( prompt ), thinking };
+        }
+
+        const Conversation::ReplyGrammar& replyGrammar() const noexcept override
+        {
+            return grammar_;
+        }
+
+        /// The result as written: the tool turn around it is the whole of the template's framing.
+        std::string formatToolResult( std::string_view, std::string_view result ) const override
+        {
+            return std::string( result );
+        }
+
+        /**
+         * The end of the assistant turn, a tool turn for each result, and the primer of the next assistant turn.
+         *
+         * @throws std::invalid_argument for no results, or one that is not a Tool turn.
+         */
+        Conversation::Prompt continueWithToolResults(
+            std::span<const Conversation::Turn> results, const Conversation::PromptOptions& options ) const override
+        {
+            Conversation::validateTemplateVariables( variables_, options.template_variables );
+
+            if ( results.empty() )
+            {
+                throw std::invalid_argument( "Qwen 4 chat template: a reply that made calls continues with their results" );
+            }
+
+            std::string text = "<|im_end|>\n";
+
+            for ( const auto& result : results )
+            {
+                if ( result.role != Conversation::Role::Tool )
+                {
+                    throw std::invalid_argument( "Qwen 4 chat template: only tool results continue a reply that made calls" );
+                }
+
+                appendToolResult( text, result.content );
+            }
+
+            const bool thinking = variable( options, "enable_thinking" ) == "true";
+            appendPrimer( text, thinking );
+
+            return { std::move( text ), thinking };
+        }
+
+        const Conversation::ProtocolMarkers& markers() const noexcept override
+        {
+            return markers_;
+        }
+
+        std::span<const Conversation::TemplateVariable> templateVariables() const noexcept override
+        {
+            return variables_;
+        }
+
+        // The template renders a system turn wherever it stands, after its own.
+        bool rendersLaterSystemTurns() const noexcept override
+        {
+            return true;
+        }
+
+    private:
+
+        std::vector<Conversation::TemplateVariable> variables_;
+        Conversation::ProtocolMarkers markers_;
+        Conversation::ReplyGrammar grammar_;
+
+        std::string_view variable( const Conversation::PromptOptions& options, std::string_view name ) const
+        {
+            return Conversation::resolveTemplateVariable( variables_, options.template_variables, name );
+        }
+
+        /// Tools in the order given, with each one's keys in the order given: the template writes them through tojson.
+        static nlohmann::ordered_json parseTools( const std::string& tools_json )
+        {
+            if ( detail::trim( tools_json ).empty() )
+            {
+                return nlohmann::ordered_json::array();
+            }
+
+            nlohmann::ordered_json tools = nlohmann::ordered_json::parse( tools_json, nullptr, false );
+
+            if ( tools.is_discarded() || !tools.is_array() )
+            {
+                throw std::invalid_argument( "Qwen 4 chat template: tools must be a JSON array" );
+            }
+
+            return tools;
+        }
+
+        /// The template's three spellings of a tool, written as one: a function schema under "function".
+        static nlohmann::ordered_json asFunction( const nlohmann::ordered_json& tool )
+        {
+            if ( !tool.is_object() )
+            {
+                throw std::invalid_argument( "Qwen 4 chat template: a tool must be a function schema object" );
+            }
+
+            if ( tool.contains( "function" ) && tool.value( "type", nlohmann::ordered_json() ) == "function" )
+            {
+                return tool;
+            }
+
+            nlohmann::ordered_json function;
+            function[ "type" ] = "function";
+            function[ "function" ] = tool.contains( "function" ) ? tool[ "function" ] : tool;
+
+            return function;
+        }
+
+        static std::optional<std::size_t> lastUserIndex( std::span<const Conversation::Turn> history )
+        {
+            for ( std::size_t index = history.size(); index-- > 0; )
+            {
+                if ( history[ index ].role == Conversation::Role::User )
+                {
+                    return index;
+                }
+            }
+
+            return std::nullopt;
+        }
+
+        static void appendTurn( std::string& prompt, std::string_view role, std::string_view content )
+        {
+            prompt += "<|im_start|>";
+            prompt += role;
+            prompt += "\n";
+            prompt += content;
+            prompt += "<|im_end|>\n";
+        }
+
+        static void appendToolResult( std::string& prompt, std::string_view content )
+        {
+            prompt += "<|im_start|>tool\n";
+            prompt += content;
+            prompt += "\n<|im_end|>\n";
+        }
+
+        static void appendPrimer( std::string& prompt, bool thinking )
+        {
+            prompt += "<|im_start|>assistant\n";
+            prompt += Qwen::kThinkOpen;
+
+            if ( !thinking )
+            {
+                prompt += Qwen::kThinkClose;
+            }
+        }
+
+        static void appendAssistant( std::string& prompt, const Conversation::Turn& turn, std::string_view reasoning )
+        {
+            prompt += "<|im_start|>assistant\n";
+            prompt += Qwen::kThinkOpen;
+            prompt += reasoning;
+            prompt += Qwen::kThinkClose;
+            prompt += detail::trim( turn.content );
+
+            for ( const auto& call : turn.tool_calls )
+            {
+                prompt += std::format( "{}\n<function={}>\n", Qwen::kToolCallOpen, call.name );
+
+                if ( !detail::trim( call.arguments ).empty() )
+                {
+                    const nlohmann::ordered_json arguments = nlohmann::ordered_json::parse( call.arguments, nullptr, false );
+
+                    if ( arguments.is_discarded() || !arguments.is_object() )
+                    {
+                        throw std::invalid_argument( std::format(
+                            "Qwen 4 chat template: the arguments of call '{}' are not a JSON object", call.name ) );
+                    }
+
+                    for ( auto entry = arguments.begin(); entry != arguments.end(); ++entry )
+                    {
+                        prompt += std::format( "<parameter={}>\n", entry.key() );
+                        prompt += entry.value().is_string()
+                            ? entry.value().get<std::string>() : Conversation::templateJson( entry.value() );
+                        prompt += "\n</parameter>\n";
+                    }
+                }
+
+                prompt += "</function>\n";
+                prompt += Qwen::kToolCallClose;
+            }
+
+            prompt += "<|im_end|>\n";
+        }
+    };
+}

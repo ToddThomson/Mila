@@ -12,7 +12,7 @@ const openKey = 'mila.workspace.open';
 
 /**
  * The panel is the one of what the Navigator marks: the Workspace Explorer while the Workspace is marked -- its places,
- * a project previewed and a chat read there -- never in a project (Todd, 2026-12-15: the Navigator has no Chat).
+ * a project previewed and a chat read there -- never in a project (2026-12-15: the Navigator has no Chat).
  */
 export function workspaceExplorerShown( state )
 {
@@ -92,8 +92,7 @@ export function workspaceTreeRows( state, open )
 
     const projectsOpen = open.has( 'projects' );
 
-    // No counts on Projects or Chats (Todd's review, 2026-12-10: "The numbers for projects and chats in the Workspace
-    // Explorer need to go").
+    // No counts on Projects or Chats (review, 2026-12-10).
     rows.push( { key: 'projects', kind: 'projects', id: null, label: 'Projects', depth: 1, count: null,
         expandable: state.projects.length > 0, expanded: projectsOpen, current: state.place === 'projects', state: null, active: false } );
 

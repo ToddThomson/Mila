@@ -105,7 +105,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_FALSE( store.rename( store.newIdentifier(), "Nothing", "person" ) );
     }
 
-    // The session reads a conversation on its request reader while the reply's thread saves it (Todd, 2026-12-01: a file
+    // The session reads a conversation on its request reader while the reply's thread saves it (2026-12-01: a file
     // Mila made showed "Reading..." until the reply ended). A save replaces the file, which on Windows fails while it is
     // open to read, so the two take turns.
     TEST_F( ConversationStoreTest, AConversationReadWhileItIsSavedIsWholeAndTheSaveHolds )

@@ -88,7 +88,7 @@ test( 'a version that draws, calling only the tools it names, passes with no pro
 
 test( 'every tab is drawn before a version passes: one that cannot be drawn refuses it, an item\'s page is not tried', async () =>
 {
-    // As Mila wrote one on Claude's first-run drive (2026-12-12): the first tab drew, Transactions could not.
+    // As Mila wrote one on the first-run drive (2026-12-12): the first tab drew, Transactions could not.
     const pages = ( transactions ) => `kit.start( { name: 'Spending', version: 1 }, ( root ) => kit.pages( root, [
         { id: 'overview', name: 'Overview', draw: ( page ) => page.append( kit.note( 'total' ) ) },
         { id: 'transactions', name: 'Transactions', draw: ( page ) => page.append( ${ transactions } ) },
@@ -177,7 +177,7 @@ test( 'a version that never calls kit.start, or never finishes its first page, i
     assert.match( slow.outcome.problems[ 0 ], /did not finish drawing its first page/ );
 } );
 
-// Todd's first run, 2026-12-12: the model read a record's content from list_records, round after round.
+// the first run, 2026-12-12: the model read a record's content from list_records, round after round.
 test( 'a refused version is told what its data calls gave, so the model sees what its code read', async () =>
 {
     const listed = { result: { project: 'Household spending', records: [ { id: 'r1', kind: 'table', summary: { rows: 74, columns: [ { name: 'Date' } ] } } ], more: 0 } };

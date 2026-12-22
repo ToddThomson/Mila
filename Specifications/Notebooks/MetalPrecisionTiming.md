@@ -1,6 +1,6 @@
 # Metal precision timing on the M1 Pro
 
-Evidence for `Metal/MetalBackend.md` sections 2 and 3, 2026-11-04. It answers one question Todd put: is FP32 math on
+Evidence for `Metal/MetalBackend.md` sections 2 and 3, 2026-11-04. It answers one question: is FP32 math on
 the M1 about 3 times slower than FP16? It also records what the same run showed about BF16 and TensorOps.
 
 True as of its date, on one chip. Not a model run: uniform random values in [-1, 1], so no subnormals, and no FP4 or
@@ -9,7 +9,7 @@ FP8 weights.
 **Machine:** MacBook Pro 2021, Apple M1 Pro, 14-core GPU, 16 GB, macOS 27.2, on AC, Metal Shading Language 4.1, default
 math mode.
 
-The program, the gate and the raw log are outside the tree, in `D:\Claude\metal\precision-speed\` (`precision.m`,
+The program, the gate and the raw log are outside the tree, in `metal\precision-speed\` (`precision.m`,
 `gate.md`, `analyze.py`, `all.log`). `MetalBackend.md` Phase 2 replaced it in the tree with `Lib/Tools/MetalMatrixTiming`, on Linear's shapes.
 
 ---
@@ -126,7 +126,7 @@ where it costs nothing, and at decode in an own kernel Phase 2 found (`MetalMatr
    `gemm-copy` FP16/FP32, whose accumulation is FP32. Inferred; Apple does not document it.
 3. **BF16 in own kernels accumulates with less error than FP16, despite 3 fewer significand bits** (D: 3.31e-3 against
    1.32e-2; `register-matrix` exact against 8.45%). So its SIMD-group matrix does not appear to round to BF16 at every
-   step. That supports Todd's premise that BF16 is emulated on the M1, and does not prove it.
+   step. That supports the premise that BF16 is emulated on the M1, and does not prove it.
 4. **FP16 by hand loses accuracy with K:** 1.32e-2 at K = 8192, about 60 times TensorOps at the same shape.
 5. **Scalar BF16 costs 2.42 times FP16**, and 1.68 times FP32. Elementwise BF16 costs no more than FP16.
 6. **Explained since, in `MetalMatrixPath.md` section 4:** TensorOps BF16 at D takes 0.48 of FP16, though it takes 1.9 times
@@ -139,6 +139,6 @@ where it costs nothing, and at decode in an own kernel Phase 2 found (`MetalMatr
 - **TensorOps wrote nothing, and looked 10 to 190 times faster.** Binding each tensor with `setBytes` at its own index
   gave all-zero output and no error. The reference check caught it (error exactly 1). Passing the resource
   ids in one argument struct fixed it, and that is the form used here.
-- **The first full attempt is discarded.** Todd accidentally pulled the MagSafe cable at about 17:31, the Mac went to
+- **The first full attempt is discarded.** The MagSafe cable was pulled by accident at about 17:31, the Mac went to
   battery, where its idle sleep is 1 minute, and it slept mid-run. The clean runs went from 17:41 to 17:44 under
   `caffeinate -dimsu`, on AC at the start and end of each, with no sleep event in the window.

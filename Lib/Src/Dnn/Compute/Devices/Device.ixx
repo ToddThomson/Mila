@@ -96,6 +96,20 @@ namespace Mila::Dnn::Compute
         }
 
         /**
+         * @brief How many bytes of host memory this device could map now, up to @p wanted, read by pinning them and
+         *        letting them go.
+         *
+         * A system pins well below its free memory and reports no such limit, so the reading is a trial. Zero for a
+         * device that maps no host memory, which is the default.
+         *
+         * @param wanted The most worth reading: what a plan would pin.
+         */
+        virtual std::size_t readPinnableHostBytes( [[maybe_unused]] std::size_t wanted ) const
+        {
+            return 0;
+        }
+
+        /**
          * @brief The multiple the driver rounds a device allocation larger than 1 MiB up to.
          *
          * Zero for a device whose allocations are not rounded. See Specifications/MemoryFootprint.md 11.8.

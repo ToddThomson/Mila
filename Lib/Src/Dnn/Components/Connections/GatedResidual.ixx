@@ -150,6 +150,56 @@ namespace Mila::Dnn
             return *output_view_;
         }
 
+        /**
+         * @brief Install shared slots for every tensor the residual writes (pooling); before build().
+         *
+         * onBuilding() then allocates none of them, after checking each covers the build shape. The slots are owned and
+         * counted by the installer, who declares the same intent to getRequiredMemory() through
+         * BuildContext::withInstalledOutput(). A read-only residual takes no @p raw_weights, @p weights or @p output.
+         *
+         * @param normed      [..., n * H], the stream norm's output.
+         * @param down        [..., rank], fc_down's output.
+         * @param activated   [..., rank], the activated down projection.
+         * @param up          [..., n * H], fc_up's output.
+         * @param mixed       [..., H], read()'s output.
+         * @param raw_weights [..., n], fc_inject's output.
+         * @param weights     [..., n], the write gates.
+         * @param output      [..., n * H], inject()'s output.
+         */
+        void installSharedOutputs( std::shared_ptr<TensorType> normed, std::shared_ptr<TensorType> down,
+            std::shared_ptr<TensorType> activated, std::shared_ptr<TensorType> up, std::shared_ptr<TensorType> mixed,
+            std::shared_ptr<TensorType> raw_weights, std::shared_ptr<TensorType> weights, std::shared_ptr<TensorType> output )
+        {
+            if ( this->isBuilt() )
+            {
+                throw std::logic_error( std::format(
+                    "GatedResidual '{}': installSharedOutputs must be called before build()", this->getName() ) );
+            }
+
+            if ( !config_.hasInjection() && ( raw_weights || weights || output ) )
+            {
+                throw std::invalid_argument( std::format(
+                    "GatedResidual '{}': injection slots for a read-only residual", this->getName() ) );
+            }
+
+            const std::string n = this->getName();
+
+            this->template getComponentAs<RmsNormType>( n + ".norm" )->installSharedOutput( std::move( normed ) );
+            this->template getComponentAs<LinearType>( n + ".fc_down" )->installSharedOutput( std::move( down ) );
+            this->template getComponentAs<LinearType>( n + ".fc_up" )->installSharedOutput( std::move( up ) );
+
+            if ( config_.hasInjection() )
+            {
+                this->template getComponentAs<LinearType>( n + ".fc_inject" )->installSharedOutput( std::move( raw_weights ) );
+            }
+
+            activated_ = std::move( activated );
+            mixed_ = std::move( mixed );
+            weights_ = std::move( weights );
+            output_ = std::move( output );
+            outputs_installed_ = true;
+        }
+
         /// The write gates of the last read(), [..., n].
         const TensorType& injectionWeights() const
         {
@@ -183,6 +233,12 @@ namespace Mila::Dnn
                 stats += child->getMemoryStats();
             }
 
+            // Installed slots are counted once, by their installer.
+            if ( outputs_installed_ )
+            {
+                return stats;
+            }
+
             for ( const ITensor* tensor : { static_cast<const ITensor*>( activated_.get() ), static_cast<const ITensor*>( mixed_.get() ),
                                             static_cast<const ITensor*>( weights_.get() ), static_cast<const ITensor*>( output_.get() ) } )
             {
@@ -195,7 +251,8 @@ namespace Mila::Dnn
             return stats;
         }
 
-        /// What onBuilding() would allocate for this context, without allocating: the children and four owned buffers.
+        /// What onBuilding() would allocate for this context, without allocating: the children and four owned buffers,
+        /// which an installer of shared slots owns instead.
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {
             const auto& stream_shape = context.inputShape();
@@ -214,6 +271,11 @@ namespace Mila::Dnn
             if ( config_.hasInjection() )
             {
                 stats += this->template getComponentAs<LinearType>( n + ".fc_inject" )->getRequiredMemory( context );
+            }
+
+            if ( outputs_installed_ || context.hasInstalledOutput() )
+            {
+                return stats;
             }
 
             const std::size_t granularity = context.getAllocationGranularity();
@@ -272,13 +334,27 @@ namespace Mila::Dnn
 
             operation_->build( context );
 
-            activated_ = std::make_shared<TensorType>( device, widthShape( stream_shape, config_.getRank() ), n + ".activated" );
-            mixed_ = std::make_shared<TensorType>( device, widthShape( stream_shape, config_.getModelDim() ), n + ".mixed" );
-
-            if ( config_.hasInjection() )
+            if ( outputs_installed_ )
             {
-                weights_ = std::make_shared<TensorType>( device, widthShape( stream_shape, config_.getStreams() ), n + ".weights" );
-                output_ = std::make_shared<TensorType>( device, stream_shape, n + ".output" );
+                requireCovers( activated_, widthShape( stream_shape, config_.getRank() ), "activated" );
+                requireCovers( mixed_, widthShape( stream_shape, config_.getModelDim() ), "mixed" );
+
+                if ( config_.hasInjection() )
+                {
+                    requireCovers( weights_, widthShape( stream_shape, config_.getStreams() ), "weights" );
+                    requireCovers( output_, stream_shape, "output" );
+                }
+            }
+            else
+            {
+                activated_ = std::make_shared<TensorType>( device, widthShape( stream_shape, config_.getRank() ), n + ".activated" );
+                mixed_ = std::make_shared<TensorType>( device, widthShape( stream_shape, config_.getModelDim() ), n + ".mixed" );
+
+                if ( config_.hasInjection() )
+                {
+                    weights_ = std::make_shared<TensorType>( device, widthShape( stream_shape, config_.getStreams() ), n + ".weights" );
+                    output_ = std::make_shared<TensorType>( device, stream_shape, n + ".output" );
+                }
             }
 
             built_stream_shape_ = stream_shape;
@@ -318,6 +394,18 @@ namespace Mila::Dnn
 
         shape_t built_stream_shape_{};
         shape_t mixed_stream_shape_{};
+
+        // The four owned buffers are slots an installer owns (installSharedOutputs).
+        bool outputs_installed_{ false };
+
+        void requireCovers( const std::shared_ptr<TensorType>& slot, const shape_t& shape, const char* role ) const
+        {
+            if ( !slot || slot->size() < elementCount( shape ) )
+            {
+                throw std::invalid_argument( std::format(
+                    "GatedResidual '{}': the installed {} slot is smaller than the build shape requires", this->getName(), role ) );
+            }
+        }
 
         void createGraph()
         {

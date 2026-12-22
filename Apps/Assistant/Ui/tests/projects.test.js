@@ -92,7 +92,7 @@ function theOverviewWithProjectsListsTheChatsInNone()
     assert.equal( overview.projects.length, 2 );
     assert.deepEqual( overview.chats.map( ( item ) => item.id ).sort(), [ 'c-cut', 'c-loose' ] );
 
-    // Todd, 2026-12-01: "There isn't 2. There is a chat and a session in a project."
+    // 2026-12-01: not two things -- a chat, and a session in a project.
     assert.equal( overview.chatCount, 2, 'a project\'s sessions are not chats' );
     assert.equal( overview.newest.project ?? null, null, 'the newest chat, not the newest session' );
     assert.deepEqual( overview.waitingProjects.map( ( summary ) => summary.project.id ), [ 'p-calc' ] );
@@ -277,7 +277,7 @@ function aChatBegunInAProjectHoldsItsRootAtItsAccess()
 
 test( 'a message written in a project gives the conversation its folder at its access, narrowed with the project', aChatBegunInAProjectHoldsItsRootAtItsAccess );
 
-// AssistantProjects.md 7.1 (Todd, 2026-12-01): a conversation in a project is a session, and until Mila or the person
+// AssistantProjects.md 7.1: a conversation in a project is a session, and until Mila or the person
 // names it the head says so, with the start of the person's first message beside it.
 function anUnnamedSessionSaysSoWithTheStartOfThePersonsFirstMessage()
 {
@@ -358,7 +358,7 @@ function theFocusMovesAndTheConversationStays()
     assert.equal( back.project, null );
     assert.equal( back.folder, null, 'the project\'s folder goes with it' );
 
-    // A chat has one context: written in the Workspace, a new chat begins there, the project's kept in it (Todd, 2026-12-15).
+    // A chat has one context: written in the Workspace, a new chat begins there, the project's kept in it.
     const chats = latest( events, 'conversations.list' ).items;
 
     assert.notEqual( back.streams[ 0 ].conversation_id, there.streams[ 0 ].conversation_id, 'a new chat' );
@@ -566,7 +566,7 @@ function theMockReadsProjectSessionsFromCalls()
     assert.deepEqual( summarizeConversation( conversation ).sessions.map( ( session ) => [ session.project, session.summary ] ),
         [ [ 'p-read', null ], [ 'p-frogs', 'Wrote the notes.' ] ] );
 
-    // A message written with a project in focus joins it before any call there (Todd, 2026-12-15).
+    // A message written with a project in focus joins it before any call there.
     const asked = { messages: [ { role: 'user', content: 'What do whales eat?', tool_calls: null, focus: 'p-whales' } ] };
 
     assert.deepEqual( summarizeConversation( asked ).sessions.map( ( session ) => session.project ), [ 'p-whales' ] );

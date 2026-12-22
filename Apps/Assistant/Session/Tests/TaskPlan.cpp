@@ -28,8 +28,8 @@ namespace Mila::Tests::Apps::Assistant
         }
     }
 
-    // Todd, 2026-12-07: "Why does a plan even a grant?" -- no card; and 2026-12-12: "If the user asks for something then the
-    // model should do it" -- no waiting either. The first step starts as the plan is shown: the model told to start it
+    // 2026-12-07: a plan needs no grant -- no card; and 2026-12-12: what the person asks for, the model does -- no
+    // waiting either. The first step starts as the plan is shown: the model told to start it
     // itself had marked it done before any work.
     TEST( TaskPlan, APlanMadeStartsItsFirstStep )
     {
@@ -42,7 +42,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( result.find( "whether to start" ), std::string::npos ) << result;
     }
 
-    // Todd's household spending run, 2026-12-13: a plan of one step showed the work twice and was never marked.
+    // the household spending run, 2026-12-13: a plan of one step showed the work twice and was never marked.
     TEST( TaskPlan, APlanOfOneStepIsRefused )
     {
         TaskPlan plan;
@@ -87,7 +87,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( result, "Step 1 is done; step 2 is now in progress; 1 of 3 steps are finished." );
     }
 
-    // Todd's tenth walk (2026-11-28): steps 6 to 8 worked through unmarked, then 16,000 tokens of "I'll mark 6 as done.
+    // the tenth walk (2026-11-28): steps 6 to 8 worked through unmarked, then 16,000 tokens of "I'll mark 6 as done.
     // Then 7 as done." One call for the last step closes them.
     TEST( TaskPlan, MarkingALaterStepClosesTheOnesBeforeIt )
     {
@@ -100,7 +100,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( plan.finished() );
     }
 
-    // A replay of Todd's walk 11 (2026-11-28): step 3 marked done twice started step 5 beside step 4, and the model
+    // A replay of walk 11 (2026-11-28): step 3 marked done twice started step 5 beside step 4, and the model
     // marked step 4 done for 873 rounds. One step is in progress at a time.
     TEST( TaskPlan, AStepMarkedDoneAgainStartsNothingWhileTheNextIsUnderWay )
     {

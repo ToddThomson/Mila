@@ -1,4 +1,4 @@
-// A development run reloads the page when one of its files is saved (Todd, 2026-12-10: "We need to speed up UI work"),
+// A development run reloads the page when one of its files is saved (2026-12-10),
 // once a save's several writes have settled, and not for the page's tests or the mock session.
 
 import { test } from 'node:test';

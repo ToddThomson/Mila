@@ -17,7 +17,7 @@ namespace Mila::Assistant
      *
      * The window says when Mila becomes the application in use and when it stops being it, which includes the screen
      * locking and the Mac going to sleep; a turn holds the memory too, and its end starts the backstop, the release for
-     * a window left in front and unused (Specifications/Deployment.md 12.10, Todd, 2026-11-13). A reply under way when
+     * a window left in front and unused (Specifications/Deployment.md 12.10). A reply under way when
      * the person switches away completes: letting go of a lock takes nothing the GPU is using. On a device whose memory
      * is never paged every hold is the same, and this does nothing visible.
      *

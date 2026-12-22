@@ -44,6 +44,10 @@ namespace Mila::Deployment
         /// Recorded with each plan and ranked by nothing yet (Deployment.md 12.9).
         DevicePerformance performance{};
 
+        /// Host memory the device could map, read only for a plan that keeps weights there, and only up to what that
+        /// plan pins (withPinnableHostMemory); zero when not read.
+        std::size_t pinnable_host_bytes{ 0 };
+
         /// True when the device reported its memory, so a plan can be priced against it.
         [[nodiscard]] bool reportsMemory() const noexcept
         {
@@ -79,6 +83,32 @@ namespace Mila::Deployment
             {
                 reading.free_bytes = 0;
                 reading.total_bytes = 0;
+            }
+
+            return reading;
+        }
+
+        /**
+         * @brief This reading with the host memory its device could map, read now up to @p wanted bytes.
+         *
+         * A trial: the bytes are pinned and let go, about 2 s for 14 GB, so it is read only for a plan that keeps
+         * weights in host memory.
+         *
+         * @param wanted What the plan would pin.
+         */
+        [[nodiscard]] DeviceReading withPinnableHostMemory( std::size_t wanted ) const noexcept
+        {
+            DeviceReading reading = *this;
+            reading.pinnable_host_bytes = 0;
+
+            try
+            {
+                const std::shared_ptr<Device> instance = DeviceRegistry::instance().getDevice( device );
+
+                if ( instance )
+                    reading.pinnable_host_bytes = instance->readPinnableHostBytes( wanted );
+            } catch ( const std::exception& )
+            {
             }
 
             return reading;

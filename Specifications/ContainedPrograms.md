@@ -3,14 +3,13 @@
 How a tool runs a program held to its grant, through Microsoft eXecution Container (MXC), on Windows and on macOS,
 and the first tool that does: Mila Assistant's `run_command`.
 
-**Status:** agreed 2026-10-27 (Todd, decisions 1 to 6 of section 9); phase 1 measured the same day; decisions 7
+**Status:** agreed 2026-10-27 (decisions 1 to 6 of section 9); phase 1 measured the same day; decisions 7
 to 11 agreed 2026-10-31, and phases 2 and 3, the library and the tool, built that day on Windows; phase 4 not begun.
-**The macOS half is built** (2026-12-02, section 11; decision 12). Decided before it (Todd, 2026-10-27): MXC goes into
+**The macOS half is built** (2026-12-02, section 11; decision 12). Decided before it: MXC goes into
 tool calling for v0.21.0 as an experiment, behind a switch that is off by default, as long as the grant
 (`ToolCalling.md` 3.4) remains v0.21.0's safe tool calling; the design works around the two accesses MXC's policy
 accepts that no grant gives; a file that gains a second name from outside while a run is going is accepted as a
-known gap. Evidence: `Notebooks/MxcConformance.md`. Decisions in section 9. **No longer an experiment** (Todd,
-2026-11-26, decision 16): v0.21.0 is fully agentic, so running commands is on by default and is a feature of Windows,
+known gap. Evidence: `Notebooks/MxcConformance.md`. Decisions in section 9. **No longer an experiment** (decision 16): v0.21.0 is fully agentic, so running commands is on by default and is a feature of Windows,
 macOS and Linux alike.
 
 ---
@@ -122,7 +121,7 @@ whose walk passes a bound is refused, saying why (decision 7).
 - **Its load, measured 2026-10-31:** with a 64 KB buffer nothing was lost writing 20,000 files in under a second,
   installing Mila Assistant's npm packages, or rebuilding every Mila target with the whole repository watched
   (18,123 events in 350 s); a 4 KB buffer overflowed 19 times in that build. So a walk after the first is rare.
-- **The bound** (Todd, 2026-10-31): no count of files. A walk, the first or one after an overflow,
+- **The bound**: no count of files. A walk, the first or one after an overflow,
   is part of the run and counts against the call's own time; a walk that does not finish within it refuses the run,
   saying the folder is too large to check in the time given.
 - **macOS and Linux** have no call that lists a file's names; macOS keeps the same rule by counting them in the walk
@@ -176,7 +175,7 @@ and system variables -- whatever a person keeps there, a token included. The lis
   tools' settings and caches stay out of the person's profile and out of the person's folders. A run given no home is
   refused. Until 2026-11-29 the home was the first folder granted to write's `.mila`; it moved so that a project's
   `.mila` can be closed to every command, which is what lets it hold the project's history (`Apps/AssistantProjects.md`
-  3.5, Todd: "let's move commands out of .mila"), and so a project under a sync client does not carry the tools'
+  3.5), and so a project under a sync client does not carry the tools'
   caches. The home is watched for second names as a granted folder is (4.3), since a package manager's store there
   links its files into the project.
 - `SystemDrive`, `ProgramFiles`, `ProgramFiles(x86)`, `CommonProgramFiles`, `ProgramData`, `ALLUSERSPROFILE`:
@@ -213,7 +212,7 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   (MIT, about 8 MB at v1.1.0) beside `mila-session`. **Moved to v1.1.0 on 2026-11-17:** the eleven functions Mila
   calls and the error detail it mirrors are unchanged from v1.0.1 (the FFI crate's source at both tags compared);
   v1.1.0 adds `mxc_spawn_extended_json`, `mxc_register_runtime_directory` and two state-aware calls, none used.
-  **Moved to v1.2.0 on 2026-12-07** (Todd: "Let's move to this right away"): the interface crate's source at both tags
+  **Moved to v1.2.0 on 2026-12-07:** the interface crate's source at both tags
   compared (`error_detail.rs`, `lib.rs`, `streaming.rs`), and nothing Mila calls or mirrors changed -- v1.2.0 only
   adds `MXC_SPAWN_STDIO_MERGED_PIPES`, `mxc_prepare_policy_json` (experimental) and `mxc_sandbox_try_wait_with_error`
   and `mxc_sandbox_wait_with_error`, while `try_wait` and `wait` return the same values as before. Both telemetry
@@ -221,7 +220,7 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   (which R2's window programs on the Mac meet, `Apps/AssistantProjects.md` 4.6.1), hardens bubblewrap (every
   capability dropped, no user namespaces, no host environment) for Linux's container, and refuses a ProcessContainer
   path that is not fully qualified.
-  **Moved to v1.3.0 on 2026-12-19** (Todd: "Go ahead with the MXC 1.3.0 update and remeasure"): `error_detail.rs`
+  **Moved to v1.3.0 on 2026-12-19,** and measured again: `error_detail.rs`
   and `lib.rs` are identical at both tags and `streaming.rs` differs only in doc comments, so nothing Mila calls or
   mirrors changed. The `1.1.0-alpha` schema only gains Windows service enumeration (`processContainer.services`) and
   an optional W365 pool, neither sent; the stable `1.0.0` schema and the telemetry code and documents are unchanged.
@@ -232,8 +231,8 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   yet built on it.
 - **The version is pinned.** MXC publishes no C header (microsoft/mxc#1449), so Mila mirrors the `repr(C)` layouts of
   one version, checks `mxc_version()` on load, and refuses any other.
-- **One request contract on every platform, the latest: `1.1.0-alpha`** (Todd, 2026-12-07: "MXC is a parity item -
-  everything should be on the latest 1.1"). Until then every request said `1.0.0`, MXC's one stable contract; the Mac's
+- **One request contract on every platform, the latest: `1.1.0-alpha`** (2026-12-07: MXC is a parity item, so every
+  platform is on the latest contract). Until then every request said `1.0.0`, MXC's one stable contract; the Mac's
   refusal record exists only in `1.1.0-alpha` (`Notebooks/MxcConformance.md` 7.6), which is how the gap showed. It is
   MXC's development contract, closed but not frozen: neither v1.1.0 nor v1.2.0 (2026-12-05) makes 1.1 stable, so a
   move to a new MXC version checks Mila's requests against its contract again, as the pinned version already makes a
@@ -255,7 +254,7 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   administrative policy do not stop them, and Windows' own diagnostic-data setting does not govern them. They are
   routed only by a build that carries the signed metadata of `mxc_telemetry.dll`; a release built from source with
   `MXC_TELEMETRY_COMPONENT_PATH` empty is unrouted, its events local ETW that nothing sends (unmeasured). macOS has no
-  MXC telemetry. **Decided (Todd, 2026-11-17, decision 13, narrowed to Windows 2026-11-28):** development may run
+  MXC telemetry. **Decided (decision 13, narrowed to Windows 2026-11-28):** development may run
   Microsoft's v1.1.0 binary; on Windows what Mila ships is an unrouted build of its own, built from MXC's source for
   each Mila release and confirmed unrouted by a local trace before it ships. On macOS and Linux Mila carries
   Microsoft's published library. *Built 2026-11-28 for v1.1.0* (`Lib/Deps/mxc`): the build removes Microsoft's
@@ -273,8 +272,7 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
 
 ### 4.11 The switch
 
-- **The build:** every build carries the container (Todd, 2026-11-28: "The MXC dependency must now be turned on for
-  ALL environments"), and the CMake option that turned it off is gone. The platform selects `MxcProgramContainer`'s
+- **The build:** every build carries the container, in every environment (2026-11-28), and the CMake option that turned it off is gone. The platform selects `MxcProgramContainer`'s
   module where its half is built and a module whose container is always absent elsewhere -- two candidate files for
   one module, as the grant's file system has (no `#ifdef` in a module). MXC's library for each platform is in
   `Lib/Deps/mxc`, written for each Mila release by `Lib/Tools/Mxc/Update-MxcDependency.ps1` (4.10), and
@@ -297,18 +295,18 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   model's text changes the command line and errors come back as text, with execution policy bypassed for that
   process alone so `npm.ps1` runs. `cmd`'s `dir` is refused in a granted folder (phase 1), so the prompt names
   PowerShell's own commands.
-- **A failed program stops the command** (2026-11-27, after Todd's HelloWorld walk, where `New-Item; cl ...;
+- **A failed program stops the command** (2026-11-27, after a HelloWorld walk, where `New-Item; cl ...;
   .\build\hello.exe` would have read 0 had the compile failed, and run a stale program). The script parses the
   command and runs its top-level statements one at a time, dot-sourced so what one defines the next can use; a
   statement in which a program exits with a code other than 0 ends the command with that code. The script adds
-  nothing to what the run writes (2026-12-06, Todd): it ended standard error with a line naming the statement that
+  nothing to what the run writes (2026-12-06): it ended standard error with a line naming the statement that
   stopped it, and with that line last in a failed build's result Gemma 4 26B wrote the build where its next call's
   tool name goes, a call that does not parse, in 75 of 140 samples against 3 of 140 without it
   (`Notebooks/AgentLoops.md` 12). A cmdlet's error does not stop it, since `-ErrorAction SilentlyContinue` reads as
   failed too and is how a model lets a step fail; the last statement failing still makes the exit code 1. Standard
   error reaches the model labelled as such, not "Errors", since a compiler writes its banner there on a clean build.
 - **What Mila Assistant gives a command** (`Assistant.ProgramSetup`, found once when the setting is turned on): the
-  folders of Git, CMake, Ninja, Node and .NET on the person's `PATH`; Python's (Todd, 2026-12-19): the first
+  folders of Git, CMake, Ninja, Node and .NET on the person's `PATH`; Python's: the first
   `python.exe` on the `PATH` that is not the Store's alias in `WindowsApps`, else the `py` launcher's newest Python 3,
   with its install's own folder (`sys.base_prefix`, where a virtual environment's library lies) and `Scripts`, and
   `PYTHONUTF8=1` so what it prints reaches Mila whatever the code page; Visual Studio's x64 setup, run once on the host,
@@ -319,8 +317,7 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   (`DOTNET_CLI_HOME`), its first-run work and telemetry off, and its Git query off
   (`EnableSourceControlManagerQueries=false`), since that query reads the person's own `.gitconfig` and is refused.
   None of it is the model's to know: each was measured (`MxcConformance.md` 7.1) and is set by variable.
-- **A commit's name and email are Mila Assistant's to give, never the model's to ask for** (Todd, 2026-12-05,
-  replacing `+179`'s instruction to the model). Git records a name and an email on every commit and refuses one
+- **A commit's name and email are Mila Assistant's to give, never the model's to ask for** (replacing `+179`'s instruction to the model). Git records a name and an email on every commit and refuses one
   without them. They are a setting of the person's (`MilaAssistant.md` 3.7), and the run's home is given exactly that
   as `.gitconfig` (`Home\.gitconfig`, `Home/.gitconfig` on macOS and Linux) and nothing else of their Git settings,
   rewritten whenever the setting changes. The model is told nothing about it. When the setting is empty and git
@@ -334,17 +331,17 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   project, so its chats share their tools' caches, and one per chat in no project. It is removed with its project or
   chat.
 - The result the model reads: the exit code, the output as cut, and any files withheld (4.3).
-- **What the model is told** (2026-11-26, after Todd's walk, where a plan wrote a `Makefile` for `g++` and said it
+- **What the model is told** (2026-11-26, after a walk, where a plan wrote a `Makefile` for `g++` and said it
   could not build): while `run_command` is offered, which build tools a command can use here -- those of the program
   folders above, by name -- and none other; that Windows PowerShell 5.1 has no `&&`, and that a failed program stops a
-  command. Since the HelloWorld walk (Todd, 2026-11-27): a folder that already has a build system or a repository
+  command. Since the HelloWorld walk: a folder that already has a build system or a repository
   keeps its own and never gets a second, said whenever commands are on, before the folder as well as with it; `cl` run
   directly is given `/EHsc` and `/Fo`/`/Fe` into the build folder; and after a build the model checks that nothing it
   made is outside it. Build, test and run steps are commands of their own, never a script the model writes: a step
-  failing inside `build.ps1` neither stops the command nor always shows in its exit code (Todd's second walk read
+  failing inside `build.ps1` neither stops the command nor always shows in its exit code (a second walk read
   `Exit code: 0` for a script whose last line failed). A command's output shown to the person goes in a code block.
-  **What a plan holds is the model's and the person's to decide, never the prompt's** (Todd, 2026-12-06: "the
-  intelligence is in the model(s), the user and the autonomous agents"). From 2026-11-27 the prompt set out the steps of
+  **What a plan holds is the model's and the person's to decide, never the prompt's** (2026-12-06: the
+  intelligence is in the models, the person and the autonomous agents). From 2026-11-27 the prompt set out the steps of
   new software -- CMake configured into `build`, `git init`, build, run and last the first commit -- and when a plan
   finished in a repository with no commit, the last `update_step` result told the model to offer one. Both are gone:
   git is a step the model proposes or the person asks for, as any other. The recipe's `cmake --build build` was also
@@ -413,7 +410,7 @@ One type each, under `Lib/Src/Agents/` unless named:
 
 ## 9. Decisions
 
-All six decided 2026-10-27 (Todd, "Agreed to 1..6"), each as recommended:
+All six decided 2026-10-27, each as recommended:
 
 1. **v0.21.0's scope.** `ROADMAP.md` *The Desktop Agent* carries the criterion: *with the experimental setting on,
    on Windows 11 26H2, Mila Assistant runs a command in the chosen folder, asked first, and every phase 2 check
@@ -426,16 +423,16 @@ All six decided 2026-10-27 (Todd, "Agreed to 1..6"), each as recommended:
 4. **The shell is Windows PowerShell 5.1:** on every Windows 11, and it starts on Mila's desktop (measured).
 5. **The grant keeps its own hard-link rule for v0.21.0** (`ToolCalling.md` 3.4); accepting a file whose names all
    lie inside is filed in `Untriaged.md`.
-6. **Microsoft is told after this design**, Todd filing (`Untriaged.md`).
+6. **Microsoft is told after this design** (`Untriaged.md`).
 
-Decided 2026-10-31 (Todd, "7c and 8a", then "Agreed" to the bound and to 9 and 10), after phase 1:
+Decided 2026-10-31 (options 7c and 8a, the bound, 9 and 10), after phase 1:
 
 7. **The walk is paid once and the folders are watched** (4.3): a full walk costs 5.5 s on a 358,000-file project,
    so the granted folders are walked before the first run and watched (`ReadDirectoryChangesW`) after it, each run
    re-reading only the files the watcher named. A watcher that overflows has its folder walked again, and a walk
    past a bound refuses the run. The bound, agreed 2026-10-31 after timing (4.3), is the call's own time, never a
    count of files. Not chosen: walking only between runs, which leaves a name made from outside between runs unseen;
-   a bound alone, which leaves large projects without the shell. **Narrowed the same day** (Todd, "A"), when phase 2's tests found NTFS reports no name made
+   a bound alone, which leaves large projects without the shell. **Narrowed the same day** (option A), when phase 2's tests found NTFS reports no name made
    outside for a file inside: the watcher is relied on only on ReFS, where it was measured to report one; on any
    other file system the folders are walked whole before every run. Not chosen: reading NTFS's change journal
    between runs, whose unprivileged read is unmeasured (a later speed-up); a known gap on NTFS.
@@ -444,12 +441,12 @@ Decided 2026-10-31 (Todd, "7c and 8a", then "Agreed" to the bound and to 9 and 1
    cannot be written, and the run's own environment is Mila's (4.7). Not chosen: keeping the shell out until MXC
    can refuse it.
 9. **The program folders reach only the program** (4.6): `runProgram` gives them to the run, and no file tool
-   reads them. (Todd, 2026-10-31.)
+   reads them. (2026-10-31.)
 10. **A program folder the person can write to is walked and watched as a granted folder is** (4.3); one only an
     administrator can write to, such as under `Program Files`, is not, since no second name can be made inside it
-    without that. (Todd, 2026-10-31.)
+    without that. (2026-10-31.)
 
-Decided 2026-10-31 (Todd, "off by default", then "Yes to your 2 step plan"):
+Decided 2026-10-31 (off by default, in two steps):
 
 11. **A command has no network unless it asks and the person allows it** (section 5). Codex starts commands with
     the network off and asks before a command that needs it; Claude Code's sandbox starts with no domain allowed and
@@ -459,23 +456,21 @@ Decided 2026-10-31 (Todd, "off by default", then "Yes to your 2 step plan"):
     first (`Untriaged.md`). Not chosen: the network on for every command, which lets any allowed command send what
     it reads.
 
-Decided 2026-11-17 (Todd):
+Decided 2026-11-17:
 
-12. **Running a program is a feature of Windows and macOS alike** ("win and Mac have the same features. It should be
-    that way by design"). The design names each platform's mechanism, and where one lacks a primitive the shared
+12. **Running a program is a feature of Windows and macOS alike:** the platforms have the same features, by design. The design names each platform's mechanism, and where one lacks a primitive the shared
     design changes rather than one side going without (section 11). Phases 2 and 3 are done only when both halves
     are.
 13. **Telemetry: development may use Microsoft's v1.1.0 binary; Mila ships an unrouted build of its own** (4.10).
-    *Narrowed 2026-11-28 (Todd: "Agreed, narrow decision 13 to Windows. Let's build the dll ourselves per release"):*
+    *Narrowed 2026-11-28 to Windows, the library built by Mila for each release:*
     only Windows has MXC telemetry, so only the Windows library is Mila's own, built unrouted from MXC's source for each
     Mila release; on macOS and Linux Mila carries Microsoft's published library. Re-read the same day from MXC's
     `docs/telemetry.md` and its architecture page: Windows' own diagnostic-data settings do not gate these events
     either, and MXC asks products that ship its routed build to disclose them.
 
-Decided 2026-11-17 by Claude, Todd having left them to its call and to review later ("7,8,9 your call - I'll review
-later"):
+Decided 2026-11-17, to be reviewed later:
 
-14. *(Windows' half replaced by 11.4, Todd, 2026-12-02.)* **A command's network goes through a proxy of Mila's own on both
+14. *(Windows' half replaced by 11.4, 2026-12-02.)* **A command's network goes through a proxy of Mila's own on both
     platforms** (11.4), deciding by `PublicAddress`;
     Windows keeps the deny list of 4.5 beneath it. Not chosen: no network for commands on the Mac, which leaves the
     Mac short; the deny list alone on Windows and the proxy on the Mac, two rules for one feature.
@@ -484,7 +479,7 @@ later"):
     the grant's file checks refuse one. Not chosen: Windows' rule of 4.3 beside a stricter Mac rule, two behaviours
     for one feature, and one that no grant gives in the first place.
 
-Decided 2026-11-26 (Todd: "No, commands are no longer experimental. 0.21 will be fully agentic", then "Agreed to all"):
+Decided 2026-11-26 (commands are no longer experimental; 0.21 is fully agentic):
 
 16. **Running commands is not an experiment: on by default, on Windows, macOS and Linux.** The setting is on unless
     the person turns it off, and is not labelled experimental; the known gaps of 4.3 and 4.9 are stated where it is as
@@ -492,8 +487,7 @@ Decided 2026-11-26 (Todd: "No, commands are no longer experimental. 0.21 will be
     from `Issues/Vnext.md` into v0.21.0. What Mila ships carries an unrouted MXC build of its own (decision 13), and
     the release build carries the container (4.11), as every build has since 2026-11-28.
     The item's date is the release's and it does not drain (decision 1's drain no longer holds): its macOS part sits
-    in *The Desktop Agent* beside Linux's, the Mac version having full parity with Windows in v0.21.0 (Todd,
-    2026-11-27).
+    in *The Desktop Agent* beside Linux's, the Mac version having full parity with Windows in v0.21.0.
 
 ## 10. Relationship to other specs
 
@@ -561,8 +555,8 @@ pnpm's store in the run's home and `git clone` from a granted folder so work as 
 The granted folders, the run's home and any program folder the person can write to are walked before every run, as on
 NTFS, with no watcher: Homebrew's 62,675 files take 0.28 s with `find` (M1 Pro). The walk counts against the run's time.
 
-**This replaces decision 15** (a file with more than one name denied whatever its other names), which was Claude's to make
-and which nothing needs now: Todd's to review.
+**This replaces decision 15** (a file with more than one name denied whatever its other names), which nothing needs
+now; to be reviewed.
 
 ### 11.4 The network
 
@@ -586,8 +580,8 @@ proxy of Mila's own** (decision 14), `Networking.PublicProxy`: one for each run 
   run's home and names the file in `SSL_CERT_FILE`, `CURL_CA_BUNDLE` and `GIT_SSL_CAINFO`. A certificate that is not
   trusted is still refused. Roots a person or their employer added are not in it, and Python's own downloader still refuses.
 
-**Windows keeps 4.5 as it is, with no proxy in front** (Todd, 2026-12-02: "windows already has commands!", replacing the
-Windows half of decision 14). Both platforms give a command the same network, public addresses only and only when asked, by
+**Windows keeps 4.5 as it is, with no proxy in front** (2026-12-02, since Windows already has commands, replacing
+the Windows half of decision 14). Both platforms give a command the same network, public addresses only and only when asked, by
 different mechanisms. MXC's documentation for v1.1.0 (`docs/networking.md`, read 2026-12-02, not measured) has a proxy with
 no package identity, which Mila's would be, need `ingress.default: allow` and `hostLoopback: allow`, and calls it "intended
 primarily for development and debugging".

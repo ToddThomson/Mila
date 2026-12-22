@@ -108,10 +108,24 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         // from memory once and from L2 for the other (Gemma4Mtp.md 4.7). Only which block is which changes.
         template<typename TFunctor, bool kTokenFirst>
         __global__ void __launch_bounds__( 32 * kWarpsPerBlock, 2 ) moe_gated_gather_int4_kernel(
-            const __nv_bfloat16* __restrict__ input, const uint8_t* __restrict__ gate_up,
-            const __half* __restrict__ gate_up_scales, const int32_t* __restrict__ indices, float* __restrict__ gated,
-            int tokens, int hidden, int intermediate, int experts, int top_k, TFunctor functor )
+            const __nv_bfloat16* __restrict__ input, const Int4ExpertRows* __restrict__ gate_up,
+            const int32_t* __restrict__ indices, float* __restrict__ gated,
+            int tokens, int hidden, int intermediate, int experts, int top_k, TFunctor functor, int32_t* uses )
         {
+            // One block counts every choice of the call.
+            if ( uses != nullptr && blockIdx.x == 0 && blockIdx.y == 0 && blockIdx.z == 0 && threadIdx.y == 0 )
+            {
+                for ( int choice = threadIdx.x; choice < tokens * top_k; choice += 32 )
+                {
+                    const int32_t chosen = indices[ choice ];
+
+                    if ( chosen >= 0 && chosen < experts )
+                    {
+                        atomicAdd( uses + chosen, 1 );
+                    }
+                }
+            }
+
             int chunk;
             int slot;
             int64_t token;
@@ -154,6 +168,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
             const int groups = hidden / kGroup;
             const __nv_bfloat16* x = input + token * hidden;
+            const Int4ExpertRows rows = gate_up[ expert ];
 
             // A unit past the end reads the last one's rows and is not written.
             const int4* gate_codes[ kUnitsPerWarp ];
@@ -164,14 +179,13 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 #pragma unroll
             for ( int u = 0; u < kUnitsPerWarp; ++u )
             {
-                const int unit = min( first_unit + u, intermediate - 1 );
-                const int64_t gate_row = static_cast<int64_t>( expert ) * 2 * intermediate + unit;
+                const int64_t gate_row = min( first_unit + u, intermediate - 1 );
                 const int64_t up_row = gate_row + intermediate;
 
-                gate_codes[ u ] = reinterpret_cast<const int4*>( gate_up + gate_row * ( hidden / 2 ) );
-                up_codes[ u ] = reinterpret_cast<const int4*>( gate_up + up_row * ( hidden / 2 ) );
-                gate_scales[ u ] = gate_up_scales + gate_row * groups;
-                up_scales[ u ] = gate_up_scales + up_row * groups;
+                gate_codes[ u ] = reinterpret_cast<const int4*>( rows.codes + gate_row * ( hidden / 2 ) );
+                up_codes[ u ] = reinterpret_cast<const int4*>( rows.codes + up_row * ( hidden / 2 ) );
+                gate_scales[ u ] = rows.scales + gate_row * groups;
+                up_scales[ u ] = rows.scales + up_row * groups;
             }
 
             float gate[ kUnitsPerWarp ] = {};
@@ -217,7 +231,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
         template<bool kTokenFirst>
         __global__ void __launch_bounds__( 32 * kWarpsPerBlock, 2 ) moe_combine_gather_int4_kernel(
-            const float* __restrict__ gated, const uint8_t* __restrict__ down, const __half* __restrict__ down_scales,
+            const float* __restrict__ gated, const Int4ExpertRows* __restrict__ down,
             const __nv_bfloat16* __restrict__ weights, const int32_t* __restrict__ indices,
             __nv_bfloat16* __restrict__ output, int tokens, int hidden, int intermediate, int experts, int top_k )
         {
@@ -269,16 +283,17 @@ namespace Mila::Dnn::Compute::Cuda::Moe
                 }
 
                 // A column past the end reads the last one's row and is not written.
+                const Int4ExpertRows rows = down[ expert ];
                 int4 codes[ kColumnsPerWarp ];
                 float scale[ kColumnsPerWarp ];
 
 #pragma unroll
                 for ( int c = 0; c < kColumnsPerWarp; ++c )
                 {
-                    const int64_t row = static_cast<int64_t>( expert ) * hidden + min( first_column + c, hidden - 1 );
+                    const int64_t row = min( first_column + c, hidden - 1 );
 
-                    codes[ c ] = reinterpret_cast<const int4*>( down + row * ( intermediate / 2 ) )[ within ];
-                    scale[ c ] = __half2float( down_scales[ row * groups_per_row + within ] );
+                    codes[ c ] = reinterpret_cast<const int4*>( rows.codes + row * ( intermediate / 2 ) )[ within ];
+                    scale[ c ] = __half2float( rows.scales[ row * groups_per_row + within ] );
                 }
 
                 const float combine = __bfloat162float( weights[ token * top_k + slot ] );
@@ -305,9 +320,9 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
     template<typename TFunctor>
     void launch_moe_gated_gather_int4(
-        const __nv_bfloat16* input, const uint8_t* gate_up, const __half* gate_up_scales, const int32_t* indices,
+        const __nv_bfloat16* input, const Int4ExpertRows* gate_up, const int32_t* indices,
         float* gated, int tokens, int hidden, int intermediate, int experts, int top_k,
-        TFunctor functor, cudaStream_t stream )
+        TFunctor functor, cudaStream_t stream, int32_t* uses )
     {
         if ( tokens == 0 )
         {
@@ -321,19 +336,19 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         if ( tokens == 1 )
         {
             moe_gated_gather_int4_kernel<TFunctor, false><<<dim3( chunks, top_k, 1 ), block, 0, stream>>>(
-                input, gate_up, gate_up_scales, indices, gated, tokens, hidden, intermediate, experts, top_k, functor );
+                input, gate_up, indices, gated, tokens, hidden, intermediate, experts, top_k, functor, uses );
         }
         else
         {
             moe_gated_gather_int4_kernel<TFunctor, true><<<dim3( chunks * top_k * tokens ), block, 0, stream>>>(
-                input, gate_up, gate_up_scales, indices, gated, tokens, hidden, intermediate, experts, top_k, functor );
+                input, gate_up, indices, gated, tokens, hidden, intermediate, experts, top_k, functor, uses );
         }
 
         cudaCheck( cudaGetLastError() );
     }
 
     void launch_moe_combine_gather_int4(
-        const float* gated, const uint8_t* down, const __half* down_scales, const __nv_bfloat16* weights,
+        const float* gated, const Int4ExpertRows* down, const __nv_bfloat16* weights,
         const int32_t* indices, __nv_bfloat16* output,
         int tokens, int hidden, int intermediate, int experts, int top_k,
         cudaStream_t stream )
@@ -359,15 +374,15 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         const dim3 grid = tokens == 1 ? dim3( chunks, 1 ) : dim3( chunks * tokens );
 
         kernel<<<grid, block, shared_bytes, stream>>>(
-            gated, down, down_scales, weights, indices, output, tokens, hidden, intermediate, experts, top_k );
+            gated, down, weights, indices, output, tokens, hidden, intermediate, experts, top_k );
 
         cudaCheck( cudaGetLastError() );
     }
 
     template void launch_moe_gated_gather_int4<Mila::Dnn::Activations::GeluTanh>(
-        const __nv_bfloat16*, const uint8_t*, const __half*, const int32_t*, float*, int, int, int, int, int,
-        Mila::Dnn::Activations::GeluTanh, cudaStream_t );
+        const __nv_bfloat16*, const Int4ExpertRows*, const int32_t*, float*, int, int, int, int, int,
+        Mila::Dnn::Activations::GeluTanh, cudaStream_t, int32_t* );
     template void launch_moe_gated_gather_int4<Mila::Dnn::Activations::Silu>(
-        const __nv_bfloat16*, const uint8_t*, const __half*, const int32_t*, float*, int, int, int, int, int,
-        Mila::Dnn::Activations::Silu, cudaStream_t );
+        const __nv_bfloat16*, const Int4ExpertRows*, const int32_t*, float*, int, int, int, int, int,
+        Mila::Dnn::Activations::Silu, cudaStream_t, int32_t* );
 }

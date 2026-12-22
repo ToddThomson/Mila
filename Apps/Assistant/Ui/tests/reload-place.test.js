@@ -1,4 +1,4 @@
-// A reload of the page returns the person to the place they were on (Todd's review, 2026-12-10), and only while what
+// A reload of the page returns the person to the place they were on (review, 2026-12-10), and only while what
 // that place names is still stored.
 
 import { test } from 'node:test';

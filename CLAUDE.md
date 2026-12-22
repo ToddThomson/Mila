@@ -8,7 +8,7 @@ Mila is a C++23 module-based library for open LLMs on CUDA — inference and tra
 
 ### Where Mila is going
 
-**Everything we do builds towards [`Specifications/Direction/MilaVision.md`](Specifications/Direction/MilaVision.md)** (Todd, 2026-11-18). Mila Assistant, a safe, secure, private and local personal assistant for navigating a person's digital life, is the top-level product. The Mila library beneath it is equally important: the technology is built and understood from bottom to top, then put to use through a general purpose meta app. We get there by small engineering steps, each discussed and specified. The vision marks each of its statements decided, current thinking, proposed or open, so a proposal in it is not a decision.
+**Everything we do builds towards [`Specifications/Direction/MilaVision.md`](Specifications/Direction/MilaVision.md)** Mila Assistant, a safe, secure, private and local personal assistant for navigating a person's digital life, is the top-level product. The Mila library beneath it is equally important: the technology is built and understood from bottom to top, then put to use through a general purpose meta app. We get there by small engineering steps, each discussed and specified. The vision marks each of its statements decided, current thinking, proposed or open, so a proposal in it is not a decision.
 
 ### There is no feature freeze right now
 
@@ -39,11 +39,10 @@ Browse the tree for what is where. What the tree does not tell you:
 - **`Lib/Src/`** is the library. `Dnn/` holds the models API's core: `Components/`, `Compute/`, `Models/`, `Quantization/`, `Tensors/`, `Serialization/`; beside it are `Agents/`, `Deployment/`, `Distribution/` and `Networking/`. Paths below that start at `Components/`, `Compute/` or `Models/` are under `Lib/Src/Dnn/`. `Models/` and `Components/Transformers/` are split per family (`Gemma`, `Gpt`, `LlaMa`, `Qwen`) — a family owns its model, config and chat protocol together.
 - **Mila is one library with one install.** `Lib/` holds it, and `Mila` the repository and the brand. A program reaches
   the models API as `Mila::Dnn` and `Mila::Deployment`, and the agents API as `Mila::Agents`; "models API" and "agents
-  API" are words for the docs, not namespaces (`Direction.md` decision 2, Todd, 2026-11-02).
+  API" are words for the docs, not namespaces (`Direction.md` decision 2).
 - **`Lib/Src/Agents/`** is `Mila::Agents`, the agents API applications are built on (`Direction.md` 3.2): a folder of
   the Mila target like the others, brought by `import Mila;`, and imported by no other folder (`Publishing/hooks/check_layers.py`). Tool calling is its
-  structure, and it provides the tools both apps offer, for files and web pages; an application chooses which to offer, and every other tool is its own (`ToolCalling.md` 5,
-  Todd, 2026-11-01). `Lib/Src/Agents/` holds the agent, `Mila::Agents::Agent` (`Direction.md` 4), the `Session` it holds -- what
+  structure, and it provides the tools both apps offer, for files and web pages; an application chooses which to offer, and every other tool is its own (`ToolCalling.md` 5). `Lib/Src/Agents/` holds the agent, `Mila::Agents::Agent` (`Direction.md` 4), the `Session` it holds -- what
   the program gave it and the conversation, which outlives the model (4.3) -- and `ToolGate`, the one path a model's
   call takes to a tool: the arguments checked, the person's rules and question, the call's limits. The model handle
   (`ModelHandle.md`) stays in Mila, in `Lib/Src/Deployment/`: opening a model by name is the model level's.
@@ -78,7 +77,7 @@ using OpType = typename Compute::OperationTraits<
     TDeviceType, TComputePrecision, TWeightQuantization>::type;
 ```
 
-The `OperationTraits` primary template is in `Compute/Operations/OperationTraits.Template.ixx`. Specializations live in `Devices/Cuda/Operations/OperationTraits.Cuda.ixx` (`:Cuda` partition) and `Devices/Metal/Operations/OperationTraits.Metal.ixx` (`:Metal`), both under `Compute/`. **Metal has every weight and cache format CUDA's components use** (`MetalBackend.md` 1, with its short list of exceptions), and in v0.21.0 the Mac has full parity with Windows, not labelled experimental (Todd, 2026-11-27): Llama and Gemma 4 12B (with its drafter) run whole today; Qwen 3.8 whole, the Gemma 26B-A4B and decode replay on Metal are `BACKLOG.md` work, the first two needing a Mac with more than 16 GB to test. `MetalBackend.md`'s status line is the current word. A missing specialization is a **hard compile error**, not a runtime miss. The old `OperationRegistry` string-keyed runtime dispatch is retired (`Mila.ixx`); a few components' doc comments still describe it, and are wrong.
+The `OperationTraits` primary template is in `Compute/Operations/OperationTraits.Template.ixx`. Specializations live in `Devices/Cuda/Operations/OperationTraits.Cuda.ixx` (`:Cuda` partition) and `Devices/Metal/Operations/OperationTraits.Metal.ixx` (`:Metal`), both under `Compute/`. **Metal has every weight and cache format CUDA's components use** (`MetalBackend.md` 1, with its short list of exceptions), and in v0.21.0 the Mac has full parity with Windows, not labelled experimental: Llama and Gemma 4 12B (with its drafter) run whole today; Qwen 3.8 whole, the Gemma 26B-A4B and decode replay on Metal are `BACKLOG.md` work, the first two needing a Mac with more than 16 GB to test. `MetalBackend.md`'s status line is the current word. A missing specialization is a **hard compile error**, not a runtime miss. The old `OperationRegistry` string-keyed runtime dispatch is retired (`Mila.ixx`); a few components' doc comments still describe it, and are wrong.
 
 `Linear` is the canonical reference implementation of the full dispatch pattern.
 
@@ -111,7 +110,7 @@ Quantize-on-load is a **supported user path** for FP8 and FP4 (decided 2026-09-1
 Chat is a first-class app (peer of MIS and Mila Assistant), not a throwaway sample — a
 maintained surface that gains tests and rigor over time.
 
-**API Boundary:** the source of the library and of every app needs Todd's direction before it changes: `Lib/Src/` and `Apps/` (Todd, 2026-10-31).
+**API Boundary:** the source of the library and of every app needs Todd's direction before it changes: `Lib/Src/` and `Apps/`.
 
 Key files:
 - `Chat.Session.ixx` — `ChatSession`: the model as one `Mila::Agents::Agent`, which runs every turn and its tool calls; model hot-switching, the round measurements; never draws or reads input, and reports through `SessionEvents`
@@ -139,7 +138,7 @@ Module partition files (such as `:Cuda`) are used to separate backend specializa
 
 **One module per file, one type per module.** A type other modules must name is exported from its own module file: exactly one class, struct, enum, union or concept per file. A type only its own file uses is not exported. A nested type is part of its owner only when it is never used apart from it — nesting is not a way to keep two separately used types in one file. Internal detail that needs its own impl-only module is a partition (such as `Gemma.Block.Workspace.ixx`), and it follows the same rule. Free functions and constants beside their type do not count, nor does an `export using` alias of a type another module defines. Two types are two `.ixx` files in the same directory, two `FILE_SET` entries, and two `export import` lines in `Mila.ixx`; never a combined file to keep the diff small. Files that predate the rule are tracked in `Issues/Vnext.md`, and **any module a change touches is brought under the rule in that same change**; every new file follows it.
 
-**A plain class with real bodies keeps them in an implementation unit** (Todd, 2026-11-07): a module that is not a template, not on a per-token path, and has real bodies or includes a backend header puts its member definitions in `Implementation/<Type>.cpp` beside the `.ixx`, as a module implementation unit (`module Agents.Agent;`) listed in a plain `target_sources( Mila PRIVATE ... )`. Value types, accessor-only classes and templates stay in one `.ixx`; existing code moves when a change touches it substantially. Measured on `Agent` at `0.21.0-dev+127`: one body edit rebuilt 263 build steps in 268 s with the bodies in the interface, and 19 in 20 s with them in `Implementation/Agent.cpp`. An implementation unit that instantiates a family's model imports `Compute.OperationTraits` and `Dnn.TensorOps` itself, because MSVC does not complete a backend's specialization that is only reachable (`Dnn/Tensors/Operations/TensorOps.ixx`).
+**A plain class with real bodies keeps them in an implementation unit**: a module that is not a template, not on a per-token path, and has real bodies or includes a backend header puts its member definitions in `Implementation/<Type>.cpp` beside the `.ixx`, as a module implementation unit (`module Agents.Agent;`) listed in a plain `target_sources( Mila PRIVATE ... )`. Value types, accessor-only classes and templates stay in one `.ixx`; existing code moves when a change touches it substantially. Measured on `Agent` at `0.21.0-dev+127`: one body edit rebuilt 263 build steps in 268 s with the bodies in the interface, and 19 in 20 s with them in `Implementation/Agent.cpp`. An implementation unit that instantiates a family's model imports `Compute.OperationTraits` and `Dnn.TensorOps` itself, because MSVC does not complete a backend's specialization that is only reachable (`Dnn/Tensors/Operations/TensorOps.ixx`).
 
 ---
 
@@ -191,7 +190,7 @@ each; where the two disagree, this file decides and the memory is corrected.
 ### Stop and fix before working around
 
 **The workflow's one recurring weakness is working around a prior decision or older code instead of stopping to fix
-it** (Todd, 2026-10-18). When what is in the way is a limit, a default, a refusal, an earlier decision, or code that
+it**. When what is in the way is a limit, a default, a refusal, an earlier decision, or code that
 predates the current direction:
 
 1. **Find where it came from** -- `git blame` and `git log`, the spec that decided it -- and whether its reason still
@@ -206,8 +205,8 @@ bound a new input fails; a default written for an older model; a harness setting
 
 ### Windows, macOS and Linux have the same features, by design
 
-For the 0.21.0 release work, every feature of the library and the apps exists on Windows, on macOS and on Linux
-(Todd, 2026-11-15 for macOS, restated 2026-11-17; Linux added 2026-11-17). A design names each platform's mechanism
+For the 0.21.0 release work, every feature of the library and the apps exists on Windows, on macOS and on Linux.
+A design names each platform's mechanism
 in the same section; where one platform lacks a primitive, the shared design changes and no platform is left short.
 A feature is not done while any platform's part is missing -- say so in the recap, the spec's phase entry and the
 commit -- and is never described as one platform's normal state. The tells, worth a grep of any draft: *Windows only*,
@@ -220,8 +219,7 @@ it applies, never assumed to work.
 
 ### Mila Assistant's UI and UX
 
-Mila Assistant is a consumer application. Check every change to its window against these before Todd sees it; each
-is his, restated more than once (Todd, 2026-12-12: "what we are doing right now is a bit painful").
+Mila Assistant is a consumer application. Check every change to its window against these before Todd sees it.
 
 - **KISS.** One plain line; detail one click deeper, never up front. Say a thing once, at the moment it matters.
 - **No UI explaining the UI.** No notes, legends or parentheticals; an explanation that is truly needed sits behind a
@@ -234,11 +232,11 @@ is his, restated more than once (Todd, 2026-12-12: "what we are doing right now 
 - **Honest state.** A failure shows as a failure; nothing says done that is not.
 - **The person's words, not ours.** No engine or Mila-internal terms on screen (*Reading*, *prefill*, *records*).
 - **A control names its object.** *Delete project*, never *Delete it*: a label reads alone, to a scanning eye, a
-  screen reader and a translator (Todd, 2026-12-16).
+  screen reader and a translator.
 - **The mark's colours only**, blue and teal-green.
 - **The platform's gestures** (double click, context menu) before an invented control.
 
-How UI work runs: **build first, no spec** -- the code and its comments are the record, a decision of Todd's quoted
+How UI work runs: **build first, no spec** -- the code and its comments are the record, each decision stated as a technical fact
 where it lands and in the commit message. **Claude runs a flow end to end itself before handing it over** (in the
 window through computer use, or a scripted drive), so Todd judges the experience, not the plumbing. **The loop is
 short:** Todd's observations; one numbered line per fix, plus what is his to decide; his go; the fixes in one batch;
@@ -271,7 +269,7 @@ reload.
   idea where it lands: title and arXiv id.
 - **Verify external behaviour** -- an API, a harness, a library -- from its documentation or source before
   recommending on it.
-- **No design comes from an engine Mila is measured against** (Todd, 2026-09-28, restated 2026-11-07). llama.cpp is
+- **No design comes from an engine Mila is measured against**. llama.cpp is
   the rate reference, as HuggingFace is the accuracy reference: its rates are measured, and its source is not read for a
   kernel, an algorithm or a layout, nor its implementation described in a spec. A source published for others to build
   on -- a paper, MLX -- may be taken and cited where it lands. Ask before reading a comparator's source
@@ -279,8 +277,7 @@ reload.
 
 ### Models are published to the local hub until 0.21 launches
 
-`Data/Hub` is the publisher for the 0.21 cycle, reached through `MILA_HUB_DIRECTORY` (Todd, 2026-11-30, after
-several reminders). Nothing goes to HuggingFace until Todd says it is ready, and what `mila-llm` there holds is the 0.20
+`Data/Hub` is the publisher for the 0.21 cycle, reached through `MILA_HUB_DIRECTORY`. Nothing goes to HuggingFace until Todd says it is ready, and what `mila-llm` there holds is the 0.20
 set, not something to fix, rank or test against. When an installed build and a development build choose different
 models, check which hub each reads first; the fix is the local hub, never a publish.
 
@@ -295,6 +292,9 @@ models, check which hub each reads first; the fix is the local hub, never a publ
 
 ### Talking
 
+- **Our conversations are private.** Nothing said between Todd and Claude is quoted, paraphrased as speech or
+  attributed anywhere in the repository: specs, code, comments, tests, `Issues/`, tracking docs and commit messages.
+  Only the technical decision and its reason are written down.
 - **Short and plain**, and the answer to the question asked first. Todd often reads on an iPad with no access to
   files, so a message stands on its own.
 - **No dialog questions or answer buttons**; ask in prose.
@@ -345,10 +345,9 @@ bucket and no Release body; a fix is not a goal, and its commit is its own recor
     *is* the claim that the item blocks the release, so an unearned item makes the claim worthless
     for every other item too. **Exception: an internal fix the user admits** (a correctness or
     hygiene defect in the library, with no user-visible criterion behind it) needs no ROADMAP
-    criterion -- the user's decision is its admission (Todd, 2026-10-05). It goes in the
+    criterion -- the user's decision is its admission. It goes in the
     `### Internal fixes` bucket at the end of the release, outside the theme join -- or, when it is a
-    model's own defect or a gap between the families, in `### Model fixes and parity` just before it
-    (Todd, 2026-10-17).
+    model's own defect or a gap between the families, in `### Model fixes and parity` just before it.
   - **An item is a `####` heading that reads cold**, then a metadata line, then a body ending in an
     anchor. The heading states the problem in no term that exists only inside Mila; the body carries
     whatever detail the work needs, and says so plainly when the finding is an absence rather than a

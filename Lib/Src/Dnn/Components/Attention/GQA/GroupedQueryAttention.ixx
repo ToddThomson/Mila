@@ -256,6 +256,48 @@ namespace Mila::Dnn
             return *output_view_;
         }
 
+        /**
+         * @brief A prefill chunk in which each query attends only the cache positions an indexer selected for it
+         *        (Qwen4.md 3.3).
+         *
+         * As prefill(), except that query t reads only the positions row t of `selected` names: [B, T,
+         * GqaConfig::getSelectedKeys()] INT32, ascending, then -1, as QsaIndexer writes it.
+         *
+         * @throws std::logic_error When this backend has no selected prefill, or the config declared no selected keys.
+         */
+        TensorType& prefill( const TensorType& q, const TensorType& k, const TensorType& v, dim_t position_offset,
+            const ITensor& selected )
+        {
+            if ( !this->isBuilt() )
+                throw std::runtime_error(
+                    "GroupedQueryAttention must be built before calling prefill()." );
+
+            if constexpr ( requires { operation_->prefillSelected( q, k, v, *output_view_, position_offset, selected ); } )
+            {
+                if ( !cache_initialized_ )
+                    throw std::runtime_error(
+                        "GroupedQueryAttention: KV cache must be initialized before prefill()." );
+
+                const shape_t output_shape = { q.shape()[ 0 ], q.shape()[ 1 ], config_.getModelDim() };
+
+                if ( output_view_->shape() != output_shape )
+                {
+                    output_view_.emplace( output_->view( output_shape ) );
+                }
+
+                operation_->prefillSelected( q, k, v, *output_view_, position_offset, selected );
+
+                this->publish( ComputePass::Prefill, "output", *output_view_ );
+
+                return *output_view_;
+            }
+            else
+            {
+                throw std::logic_error( std::format(
+                    "GroupedQueryAttention '{}': this backend has no selected prefill", this->getName() ) );
+            }
+        }
+
                 /**
          * @brief Inference-only single-token decode pass.
          *
@@ -320,8 +362,50 @@ namespace Mila::Dnn
             //}
 
             //operation_->forward( input, *output_view_ );
-            
+
             return *output_view_;
+        }
+
+        /**
+         * @brief One decode token that attends only the cache positions an indexer selected (Qwen4.md 3.3).
+         *
+         * As decode() for one token, except that attention reads only the positions `selected` names: [B, 1,
+         * GqaConfig::getSelectedKeys()] INT32, ascending, then -1, as QsaIndexer writes it.
+         *
+         * @throws std::logic_error When this backend has no selected decode, or the config declared no selected keys.
+         */
+        TensorType& decode( const TensorType& q, const TensorType& k, const TensorType& v, dim_t position_offset,
+            const ITensor& selected )
+        {
+            if ( !this->isBuilt() )
+                throw std::runtime_error(
+                    "GroupedQueryAttention must be built before calling decode()." );
+
+            if constexpr ( requires { operation_->decodeSelected( q, k, v, *decode_output_, position_offset, selected ); } )
+            {
+                if ( q.shape()[ 1 ] != 1 )
+                {
+                    throw std::invalid_argument( std::format(
+                        "GroupedQueryAttention '{}': a selected decode takes one token, and q holds {}",
+                        this->getName(), q.shape()[ 1 ] ) );
+                }
+
+                TensorType& output = decode_output_->shape()[ 1 ] == 1
+                    ? *decode_output_
+                    : stableView( decode_output_view_, *decode_output_, shape_t{ q.shape()[ 0 ], 1, config_.getModelDim() } );
+
+                operation_->decodeSelected( q, k, v, output, position_offset, selected );
+                decode_active_ = true;
+
+                this->publish( ComputePass::Decode, "output", output );
+
+                return output;
+            }
+            else
+            {
+                throw std::logic_error( std::format(
+                    "GroupedQueryAttention '{}': this backend has no selected decode", this->getName() ) );
+            }
         }
 
         /**

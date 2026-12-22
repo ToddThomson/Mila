@@ -6,10 +6,8 @@
  * The gate (Specifications/Models/Qwen4-MoE.md phase C, step 5) reads the tiny reference produced by
  * Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py --variant moe: each layer's stream in and out at both prefill
  * chunks and every decode step, with the weights the converter wrote from the same checkpoint. The capture ran Qwen's
- * sparse attention; these blocks attend densely, which equals it on the rows whose query selected every key it sees.
- * Layers 0 to 2 are DeltaNet and hold no attention, so every one of their rows is gated, and so is layer 3's input. On
- * layer 3 the dense rows are gated against the capture and the rest against one prefill of the whole sequence. Each
- * test skips when its input is absent.
+ * sparse attention, and so does the attention block: every row of every layer is gated, layer 3's included, the rows
+ * whose query kept only part of what it sees among them. Each test skips when its input is absent.
  */
 
 #include <gtest/gtest.h>
@@ -182,8 +180,8 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             return tensor;
         }
 
-        /// Every tensor the converter wrote under the block's name except the indexer's (phase D's) and the per-layer
-        /// embedding's, which the network runs before the block.
+        /// Every tensor the converter wrote under the block's name except the per-layer embedding's, which the network
+        /// runs before the block.
         template<typename TBlock>
         void loadWeights( TBlock& block )
         {
@@ -192,8 +190,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
 
             auto consume = [&]( const std::string& full_name, const Serialization::ITensorBlob& blob )
             {
-                if ( !full_name.starts_with( prefix ) || full_name.starts_with( prefix + "indexer." )
-                    || full_name.starts_with( prefix + "ple." ) )
+                if ( !full_name.starts_with( prefix ) || full_name.starts_with( prefix + "ple." ) )
                     return;
 
                 const auto dot = full_name.rfind( '.' );
@@ -352,7 +349,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         }
 
         for ( const char* child : { "fc_qkv_proj", "q_norm", "k_norm", "fc_o_proj", "attn_residual", "mlp_residual", "ffn",
-                                    "ffn.experts" } )
+                                    "ffn.experts", "indexer", "indexer.fc_qk_proj", "indexer.q_norm", "indexer.k_norm" } )
         {
             EXPECT_NE( attention.findComponent( std::string( "tf_layer_3." ) + child ), nullptr ) << child;
         }
@@ -407,8 +404,9 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         EXPECT_LE( worst, 1.0 ) << worst_at;
     }
 
-    // The rows where Qwen's indexer kept every key, at every step; the attention block is dense.
-    TYPED_TEST( Qwen4BlockCudaTests, AttentionLayer_DenseRowsMatchTheCapture )
+    // Every row of every step, those where Qwen's indexer kept only part of what the query sees among them: the
+    // selected prefill on the second chunk and the selected decode on every decode step.
+    TYPED_TEST( Qwen4BlockCudaTests, AttentionLayer_EveryRowMatchesTheCapture )
     {
         auto block = this->attentionBlock();
         const auto outputs = this->runCaptureSteps( *block, kAttentionLayer );
@@ -416,7 +414,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
 
         double worst = 0.0;
         std::string worst_at;
-        dim_t rows_gated = 0;
+        dim_t sparse_rows = 0;
 
         for ( std::size_t i = 0; i < steps.size(); ++i )
         {
@@ -425,9 +423,8 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             for ( dim_t row = 0; row < steps[ i ].length; ++row )
             {
                 if ( !this->selectsEveryKey( steps[ i ], row ) )
-                    continue;
+                    ++sparse_rows;
 
-                ++rows_gated;
                 const double error = this->rowToleranceMultiple( outputs[ i ], row, expected, row, TypeParam::attention );
 
                 if ( error > worst )
@@ -438,10 +435,11 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             }
         }
 
-        std::cout << std::format( "[ {} attention ] {} dense rows, worst error {:.3f} x tolerance at {}\n",
-            TypeParam::name, rows_gated, worst, worst_at );
+        std::cout << std::format( "[ {} attention ] {} rows kept part of what they see, worst error {:.3f} x tolerance at {}\n",
+            TypeParam::name, sparse_rows, worst, worst_at );
 
-        EXPECT_GE( rows_gated, 11 );
+        // Positions 11 to 31 see three blocks or more, and the budget keeps two.
+        EXPECT_EQ( sparse_rows, 21 );
         EXPECT_LE( worst, 1.0 ) << worst_at;
     }
 
@@ -515,6 +513,68 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         const auto again = this->toFloat( block->prefill( second, steps[ 1 ].first ) );
 
         EXPECT_EQ( std::memcmp( once.data(), again.data(), static_cast<std::size_t>( once.size() ) * sizeof( float ) ), 0 );
+    }
+
+    // The attention block's state after the first chunk, copied into a fresh block, carries it through the rest of the
+    // capture bit for bit like the block it came from: the cache rows, and the indexer's compressed keys and open block.
+    // The chunk ends at 13 tokens, inside a block, so the block completing in the second chunk needs the open row moved.
+    TYPED_TEST( Qwen4BlockCudaTests, AttentionState_CopiedIntoAFreshBlockCarriesTheRest )
+    {
+        auto source = this->attentionBlock();
+        auto target = this->attentionBlock();
+        const auto steps = captureSteps();
+
+        std::vector<HostFp32> expected;
+        std::vector<std::byte> state;
+
+        for ( std::size_t i = 0; i < steps.size(); ++i )
+        {
+            if ( i == 1 )
+            {
+                source->synchronize();
+
+                state.resize( source->stateBytes( steps[ 1 ].first ) );
+                source->copyStateOut( steps[ 1 ].first, state );
+                source->synchronize();
+            }
+
+            const auto input = this->toDevice( this->blockInput( kAttentionLayer, steps[ i ] ), steps[ i ].length );
+            expected.push_back( this->runStep( *source, source->getExecutionContext(), input, steps[ i ] ) );
+        }
+
+        // More than the cache's rows: the indexer's state rides with them.
+        EXPECT_GT( state.size(), source->stateBytes( 0 ) );
+
+        target->copyStateIn( steps[ 1 ].first, state );
+        target->synchronize();
+
+        // Every byte arrived: a piece the copy dropped may move no selection on this capture.
+        std::vector<std::byte> round_trip( state.size() );
+        target->copyStateOut( steps[ 1 ].first, round_trip );
+        target->synchronize();
+
+        EXPECT_EQ( std::memcmp( round_trip.data(), state.data(), state.size() ), 0 );
+
+        for ( std::size_t i = 1; i < steps.size(); ++i )
+        {
+            const auto input = this->toDevice( this->blockInput( kAttentionLayer, steps[ i ] ), steps[ i ].length );
+            const auto actual = this->runStep( *target, target->getExecutionContext(), input, steps[ i ] );
+
+            EXPECT_EQ( std::memcmp( actual.data(), expected[ i ].data(), static_cast<std::size_t>( actual.size() ) * sizeof( float ) ), 0 )
+                << steps[ i ].name;
+        }
+    }
+
+    // The indexer keeps raw keys for the open block only: a rewind lands on a block's start or inside the block open.
+    TYPED_TEST( Qwen4BlockCudaTests, AttentionRewind_RefusesAPositionInsideAClosedBlock )
+    {
+        auto block = this->attentionBlock();
+
+        ( void )this->runCaptureSteps( *block, kAttentionLayer );
+
+        EXPECT_TRUE( block->rewindKvCache( 28, 32 ) );
+        EXPECT_FALSE( block->rewindKvCache( 26, 31 ) );
+        EXPECT_TRUE( block->rewindKvCache( 29, 30 ) );
     }
 
     // ====================================================================

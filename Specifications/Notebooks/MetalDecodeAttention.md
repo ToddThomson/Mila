@@ -57,7 +57,7 @@ Underutilization in FlashAttention-3 Low-Head-Count Decoding*, arXiv 2604.00028,
 
 ## 3. Evidence
 
-`D:\Claude\metal\attention\decode_probe.cpp`, metal-cpp outside the library, on the M1 Pro, 2026-11-05, on AC. FP16. Every
+`metal\attention\decode_probe.cpp`, metal-cpp outside the library, on the M1 Pro, 2026-11-05, on AC. FP16. Every
 layer its own cache of 32768 positions filled with values in [-1, 1). GPU time from the command buffer, all layers of a
 step in one, median of 7. Each result checked against a double-precision reference for layer 0, every head; the same
 comparison against the next head's reference must miss, and missed every time at 0.8 to 1.05. Floor: K and V read once at
@@ -105,7 +105,7 @@ depth 0's gap, about 10 ms a token, which is not attention's.
 
 ## 6. Choices
 
-Todd, 2026-11-05: continue with the attention work on MLX's path. Within it:
+Decided 2026-11-05: continue with the attention work on MLX's path. Within it:
 
 1. The two decode kernels are replaced by the two passes, both precisions, every head size, as section 2.
 2. 32 blocks, fixed, until a measurement on a model shows a count per shape pays. **Tried on Gemma 4 12B, 2026-11-09, and not kept:** MLX's count by keys held moved its global layers' decode by under 5%; what held them was each lane's value-at-a-time loads (`MetalRates.md` 7.2, `Metal/MetalBackend.md` 4.4).
@@ -136,7 +136,7 @@ threadgroup holds a SIMD-group per query head of a KV head, and the compiled ker
 would have failed. On the M1 Pro, with the block tests, 46 of 46 pass in both precisions. The full suite: Metal 65,
 `MilaTests` 1482 pass, 1 skip and 1 fail, BF16's log-likelihood as filed; Agents 10, Chat 33, Desktop 14.
 
-**Forced failures**, `D:\Claude\metal\attention\mutate_attention.py` and `mutate_guard.py`: 12 of 12 caught, each failing 2
+**Forced failures**, `metal\attention\mutate_attention.py` and `mutate_guard.py`: 12 of 12 caught, each failing 2
 to 49 tests.
 
 | Change | Failed |

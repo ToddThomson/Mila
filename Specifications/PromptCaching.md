@@ -45,7 +45,7 @@ that into a different token (section 5).
 The original draft threaded a `cacheable_prefix_len` hint through the generate surface.
 As shipped, there is **no hint** (decided 2026-07-03): the model keeps a private token
 history and does the matching itself. The one switch is `GenerateParams::reuse_kv_prefix`
-(default on, decided 2026-10-18, Todd): off, the whole prompt prefills, for a reply that
+(default on, decided 2026-10-18): off, the whole prompt prefills, for a reply that
 must not depend on what the model ran before. The 07-03 decision for no API change at all
 rested on reuse never changing outputs, which is false (section 5).
 

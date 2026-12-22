@@ -156,8 +156,8 @@ namespace Mila::Assistant
 
         nlohmann::json gathered = nlohmann::json::array();
 
-        // A project made to hold other work leaves the chat asking where it is (Todd, 2026-12-10: "create a "Health"
-        // project and move the "Running" project into it").
+        // A project made to hold other work leaves the chat asking where it is (2026-12-10: a *Health*
+        // project made to hold the *Running* project).
         if ( gathers_asking )
         {
             const nlohmann::json* asking = chatNamed( chats, open_chat );
@@ -176,7 +176,7 @@ namespace Mila::Assistant
         }
         std::vector<std::string> problems;
 
-        // A list of titles, as the schema asks and Gemma 4 26B-A4B wrote it (Todd's walk, 2026-11-27), or one a line.
+        // A list of titles, as the schema asks and Gemma 4 26B-A4B wrote it (walk, 2026-11-27), or one a line.
         std::vector<std::string> named;
         const nlohmann::json listed = parsed.is_object() ? parsed.value( "chats", nlohmann::json( nullptr ) ) : nlohmann::json( nullptr );
 

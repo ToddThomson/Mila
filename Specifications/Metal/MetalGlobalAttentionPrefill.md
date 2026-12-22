@@ -13,11 +13,11 @@ arm's are in fact 13's session and section 2).
 ## 1. The task, and only this task
 
 **Scope: Gemma 4 12B only. The global (full-attention) layers only. Prefill at depth.** Not Llama, not the sliding layers,
-not decode, not the Q4_0 expansion pass. Todd has corrected drift away from this scope several times; stay inside it.
+not decode, not the Q4_0 expansion pass. Work has drifted from this scope before; stay inside it.
 
 **Required output before any code: one design, argued from the facts in section 3, with its arithmetic and the risks that
-could sink it** (Todd, 2026-11-10, after a session of arms tried one after another without a design: "throwing money at
-non-returning attempts"). No build is proposed until the design has survived its own premises. Any `Lib/Src` change needs Todd's agreement first
+could sink it** (after a session of arms tried one after another without a design, each costing time
+and returning nothing). No build is proposed until the design has survived its own premises. Any `Lib/Src` change needs agreement first
 (CLAUDE.md). Anything over about 10 minutes of machine time: state the estimate and ask.
 
 ## 2. The problem
@@ -132,31 +132,31 @@ global layer after 16K, for a 33.5 MB cache).
 - **Spill reduction** via `[[max_total_threads_per_threadgroup(256)]]` on today's kernel (verify what the attribute does
   in Apple's documentation first).
 - **What MLX does at head 512** for prefill: fact 9. It blocks by query rows, not by keys, so it needs no online
-  merge and its memory is bounded by the rows a block takes. MLX v0.32.4 source is at `D:\Claude\mlx-src` (MIT; may be
+  merge and its memory is bounded by the rows a block takes. MLX v0.32.4 source is at `mlx-src` (MIT; may be
   read and cited). llama.cpp's source must NOT be read (CLAUDE.md *Sources*).
 
 ## 5. Tools and recipes (all work)
 
-- **Mac:** `ssh -i D:\Claude\mac\mila_mac -o UserKnownHostsFile=D:\Claude\mac\known_hosts toddt@mac-dev.local`; tree
-  `~/mila-work/Mila`, build `out/build/macos-clang-release`. Sync PC to Mac: `python D:\Claude\mac\sync_all.py`.
+- **Mac:** `ssh -i mac\mila_mac -o UserKnownHostsFile=mac\known_hosts toddt@mac-dev.local`; tree
+  `~/mila-work/Mila`, build `out/build/macos-clang-release`. Sync PC to Mac: `python mac\sync_all.py`.
   Full Xcode 27.2 is installed; Developer Mode is on.
 - **Profile by kernel:** `mila-metal-model-timing --family gemma --weights Data/Models/Gemma/gemma4_12b_it_qat_q4_0.safetensors
   --precision fp16 --no-planner --context 20480 --prefill-depths 0,4096,16384 --rounds 1 --runs 1 --profile-dispatches`
-  (~7.5 min a run). Template with alternation: `D:\Claude\metal\prefill2\unsplit.sh`. Baseline binary of HEAD:
+  (~7.5 min a run). Template with alternation: `metal\prefill2\unsplit.sh`. Baseline binary of HEAD:
   `~/mila-work/rows4/TA`.
-- **Thread-limit probe (headless, ~20 s, no build):** `D:\Claude\metal\prefill2\limits.mm`, built at
+- **Thread-limit probe (headless, ~20 s, no build):** `metal\prefill2\limits.mm`, built at
   `~/mila-work/capture/limits <tree> <kernel>...`; compiles Mila's kernel source at run time, as `MetalKernelLibrary` did until `+134`. Scratch
   tree `~/mila-work/probe-tree`; probe kernels `probe_kernels.metal`, extra instantiations `inst*.metal`.
-- **Registers and spills:** capture with `D:\Claude\metal\prefill2\capture.mm` + `capture.sh <name>` (dylib injected into
-  `MilaTests --gtest_filter=GqaMetalFused/Fp16.GemmasGlobalLayers`), then Todd opens the `.gputrace` in Xcode (Replay,
+- **Registers and spills:** capture with `metal\prefill2\capture.mm` + `capture.sh <name>` (dylib injected into
+  `MilaTests --gtest_filter=GqaMetalFused/Fp16.GemmasGlobalLayers`), then the `.gputrace` is opened in Xcode by hand (Replay,
   "Profile after replay", Performance > Shaders) and screenshots with Cmd+Shift+3; fetch the newest `~/Desktop/*.png`
   with `cat` over SSH. `gpudebug` works headless but cannot profile on M1 ("requires M3 / A17 Pro or later").
 - **GPU counters:** `xctrace record --template "Metal System Trace" --instrument "Metal GPU Counters"` over the WHOLE run
-  (a `--window` keeps only ~0.25 s of counters), export tables, join with `D:\Claude\metal\attention2\join2.py`.
+  (a `--window` keeps only ~0.25 s of counters), export tables, join with `metal\attention2\join2.py`.
   Exporting a 4096-depth run took ~2 h; prefer depth 0 or a short run.
 - **Tests on the Mac:** `MilaTests --gtest_filter='GqaMetal*'` (128 tests, ~1 min).
 - Today's arm code (staged kernels, split kernel, shared softmax helper) is saved at
-  `D:\Claude\metal\prefill2\arm_staged\` for reference; the tree is back at HEAD for both files.
+  `metal\prefill2\arm_staged\` for reference; the tree is back at HEAD for both files.
 
 ## 6. Starting point
 
@@ -168,7 +168,7 @@ filed in `Issues/Untriaged.md`: Metal widens the FP8 cache in a separate pass wh
 `MetalGqaOp.ixx` and `GroupedQueryAttention.Flash.metal` still held the last arm. Both were copied from the PC, all 674
 files of `Lib/Src` and the timing tool then matched, and the Mac's timing binary was rebuilt from them.
 
-## 7. The design (agreed, Todd, 2026-11-10; nothing built)
+## 7. The design (agreed 2026-11-10; nothing built)
 
 **The global layers' prefill at a head of 512 runs the unfused pipeline, a block of query rows at a time.** The pipeline
 is Phase 3's, which the fused kernel's tests already use as their reference, and the shape is MLX's on chips without
@@ -191,9 +191,9 @@ neural accelerators (fact 9).
 
 **What it bends.** `MetalBackend.md` 4.5, agreed on backend parity, says one fused kernel a layer at heads 128, 256 and
 512. The same section says that where the fused kernel is slower than Phase 3's pipeline at a head size on the M1, the
-numbers go to Todd before anything else is decided. Fact 10 is those numbers.
+numbers are put forward before anything else is decided. Fact 10 is those numbers.
 
-**Agreed (Todd, 2026-11-10):** the direction and the block-size arm first, then, with fact 13 in hand, the three points
+**Agreed:** the direction and the block-size arm first, then, with fact 13 in hand, the three points
 that follow from it: the block from the memory the plan has left, the fused kernel under 32 positions a block, and the
 full context on a 16 GB Mac staying fused for now. What `Lib/Src` changes to carry it is section 8, agreed the same day.
 
@@ -214,7 +214,7 @@ full context on a 16 GB Mac staying fused for now. What `Lib/Src` changes to car
 **Not in it:** the sliding layers, whose attention grows 0.30 s by 4096 held and is flat after, and the value product's
 tile shape.
 
-## 8. What `Lib/Src` changes (agreed, Todd, 2026-11-10; nothing built)
+## 8. What `Lib/Src` changes (agreed 2026-11-10; nothing built)
 
 The planner already chooses one thing against memory after the context: the prefill chunk, from a family's rungs, each
 rung priced by the network's own `getRequiredMemory` (`Deployment/Planning/PrefillChunkRule.ixx`). The score block is

@@ -75,7 +75,7 @@ test( 'each item shows the key that already does it', () =>
     assert.equal( itemOf( menus, 'new-project' ).key, null, 'no key is made up for one that has none' );
 } );
 
-// Todd, 2026-12-01: "Chats and projects need to be separated. The numbers from Files is poor".
+// 2026-12-01: chats and projects listed apart, and no numbers from File.
 test( 'File lists the recent projects, then the recent chats, each under its heading, each name as written', () =>
 {
     const file = menuDefinition( workspace )[ 0 ].items;

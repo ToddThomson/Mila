@@ -4,7 +4,7 @@ One local service that executes the tool calls of every agent on a machine -- Mi
 people's -- under one set of rules, each tool in a process of its own, limited by the service's checks and, once
 section 6.3's sandbox arrives, by the operating system.
 
-**Status: replaced as the design of record by `ToolCalling.md` (2026-10-25, Todd).** Tool calling is `Mila::AI`'s
+**Status: replaced as the design of record by `ToolCalling.md` (2026-10-25).** Tool calling is `Mila::AI`'s
 structure in the Mila library, every tool comes from the application, and MCP comes later; a broker is at most an
 application built on those pieces (`ToolCalling.md` section 7). This document records the broker as designed and
 built on 2026-10-24, and the code below is refit to `ToolCalling.md`. Its approval round trip (section 5) and its
@@ -14,7 +14,7 @@ tools do not.
 **Was:** draft, 2026-10-24. The process, pipe and message layer is built and phase 3 is measured (sections 8,
 9); so are MCP's tool methods, rules held in memory, the approvals of section 5, and Mila.AI's client. The checks
 of section 6.2, where the rules are kept, the audit trace and the executable are not. The evidence behind it, and the reasoning for each decision, is
-`Notebooks/LocalToolService.md`. **Ships in v0.21.0 on Windows** (Todd, 2026-10-24), behind the desktop app's tool
+`Notebooks/LocalToolService.md`. **Ships in v0.21.0 on Windows**, behind the desktop app's tool
 calling (`MilaAssistant.md`): the ROADMAP theme *The Desktop Agent*. Open decisions are in section 10.
 
 ---
@@ -31,23 +31,22 @@ the limits of section 6 and the result comes back.
 
 **Not in scope:**
 
-- **The inference server.** MIS serves the client's own harness, which runs its tools; it takes no part in this
-  (Todd, 2026-10-24).
+- **The inference server.** MIS serves the client's own harness, which runs its tools; it takes no part in this.
 - **People other than the machine's user.** The broker serves agents acting for the account they run as. An
   agent acting for a remote person would make it a network-facing, multi-tenant authorization service.
 - **The library.** `Lib/Src` knows nothing of tools (`Direction.md` 3.1).
 
 ## 2. Principals
 
-Every rule and every line of the audit trace is keyed on the pair **(user, agent)** (Todd, 2026-10-23).
+Every rule and every line of the audit trace is keyed on the pair **(user, agent)**.
 
 - **The user** is the account of the process at the other end of the pipe, read from its token by the broker.
   The operating system authenticates it; no application states it.
 - **The agent** is a configuration the user registers with the broker once: the application, the model and the
   policy it runs under. The broker identifies the agent's process by the **signed program** at the other end of
-  the pipe (Todd, 2026-10-24); the application declares which of its registered agents a call belongs to, since
+  the pipe; the application declares which of its registered agents a call belongs to, since
   one process may run several.
-- **The application starts its agent** (Todd, 2026-10-24), as Chat's window starts its session process
+- **The application starts its agent**, as Chat's window starts its session process
   (`MilaAssistant.md`). On a normal desktop a program running as the user can take over another unsandboxed one,
   so the broker starting it would add little.
 - **The model is asserted, not proven.** The broker cannot see which weights an application loaded. A rule that
@@ -128,7 +127,7 @@ Chat's window carries this in its own schema (`MilaAssistant.md` section 4); the
 
 ## 6. Workers and their limits
 
-**The first broker runs no tool in an operating-system sandbox** (Todd, 2026-10-24). Its tools are Mila's own code
+**The first broker runs no tool in an operating-system sandbox**. Its tools are Mila's own code
 (section 6.1), so what has to be held back is a model steered into misusing tools that behave correctly, and the
 broker's own checks hold that. A sandbox exists to hold back code Mila does not control; that code waits for it
 (section 6.3). This replaces the decision of the same day that no tool runs unsandboxed, which put an AppContainer
@@ -137,7 +136,7 @@ under every worker before the first tool could run (`Notebooks/LocalToolService.
 ### 6.1 The first tools
 
 Two workers, so the tool that reads the web never sees the user's files and the file tools make no network
-connection (decided 2026-10-24, Todd).
+connection (decided 2026-10-24).
 
 | Worker | Reaches | Tools | Default rule |
 |---|---|---|---|
@@ -145,7 +144,7 @@ connection (decided 2026-10-24, Todd).
 | | | `write_file` (create or replace), `edit_file` (replace one exact passage, which must occur once) | ask |
 | `web` | Public addresses, by http and https; no files | `fetch_url` (a page as readable text, size-capped) | ask |
 
-**The project area and `.mila`** (Todd, 2026-10-24). The desktop app works in a project area: the folder the
+**The project area and `.mila`**. The desktop app works in a project area: the folder the
 person chose. Inside it, `.mila` is the model's own space, where it creates and keeps files for its own use --
 notes, plans, scratch work. Nothing the broker relies on lives there: the policy, the pinned tool definitions and
 the audit trace stay where section 4 puts them, because a tool can write anything in `.mila`.
@@ -186,8 +185,7 @@ is built and its conformance checks pass, the broker registers none of them ther
 ### 6.3 The sandbox, next
 
 *Designed 2026-10-27 under `ToolCalling.md` instead, as a program run through the grant: `ContainedPrograms.md`,
-measured in `Notebooks/MxcConformance.md`.* Filed in `Issues/Vnext.md`. **Microsoft eXecution Container (MXC)** is the first candidate (Todd,
-2026-10-24): one containment policy -- read-write, read-only and denied paths, outbound network, UI -- launched on
+measured in `Notebooks/MxcConformance.md`.* Filed in `Issues/Vnext.md`. **Microsoft eXecution Container (MXC)** is the first candidate: one containment policy -- read-write, read-only and denied paths, outbound network, UI -- launched on
 Windows through Microsoft's process container, on macOS through Seatbelt and on Linux through bubblewrap, so it
 answers section 10.2 as well. What adopting it requires:
 
@@ -203,7 +201,7 @@ answers section 10.2 as well. What adopting it requires:
 
 ## 7. Secrets
 
-**The first broker holds none** (Todd, 2026-10-24). A broker running as the user cannot keep a secret from other
+**The first broker holds none**. A broker running as the user cannot keep a secret from other
 programs running as the user: they can read its memory and decrypt what it stores for that account.
 
 - **The gate for secrets is the broker's move to an account of its own** (a service), which also puts the policy
@@ -216,18 +214,18 @@ programs running as the user: they can read its memory and decrypt what it store
 
 - **The broker:** an application under `Apps/`, shipped, with a `mila-` command name
   (`Notebooks/MilaCommandLineReview.md`). Working folder `Apps/Tools/Broker`, in C++23 like Chat and
-  `mila-store` (Todd, 2026-10-24), until section 10.3 names it. Built so far, as the library `MilaToolBroker` with
+  `mila-store`, until section 10.3 names it. Built so far, as the library `MilaToolBroker` with
   its tests in `ToolBrokerTests`: the line channel that frames MCP messages on every hop (MCP's stdio framing,
   which its transports page asks a custom transport to reuse); `launchWorker`, the one place a worker is started,
   taking a `WorkerLimits` a sandbox can later enforce whole; the named pipe, its access list naming the current
   user alone, refusing remote clients and refusing to start if its name is taken; and `relayOne`, which checks a
   client's message against MCP's base protocol (`parseClientMessage`), forwards it, and answers for a worker that
   sends a request, the wrong id, something other than JSON-RPC, or nothing. JSON is the vendored header Mila
-  itself wraps (Todd, 2026-10-24). Then `Broker` (2026-10-24): `tools/list` over every worker added to it, each
+  itself wraps. Then `Broker` (2026-10-24): `tools/list` over every worker added to it, each
   server's list read once when it is added; `tools/call` routed to its server under the tool's own name; the
   rules of section 4 as a `Policy` held in memory; and section 5's approvals.
 - **The client:** in Mila.AI (`Mila/AI/`), beside where the agent core will be (`Direction.md` 3.2). **Mila.AI
-  starts in v0.21.0 with the client as its only content** (Todd, 2026-10-24), so it is written once, where v0.22.0
+  starts in v0.21.0 with the client as its only content**, so it is written once, where v0.22.0
   needs it, and no application holds a client of its own (`Direction.md` 3.3). It needs nothing from `Lib/Src`: a
   pipe, JSON and MCP. Built 2026-10-24 as the target `MilaAI` (`Mila::AI`), module `Mila.AI`, namespace
   `Mila::AI`: `BrokerClient` lists the broker's tools and calls one, turning an input-required result into an

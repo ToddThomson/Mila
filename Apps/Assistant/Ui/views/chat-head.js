@@ -34,8 +34,8 @@ export function createChatHeadView( root, actions )
         }
     } );
 
-    // A double click on the title names the chat, as the platform names a file (Todd, 2026-12-13: "We still cannot name a
-    // chat!").
+    // A double click on the title names the chat, as the platform names a file (2026-12-13: a chat could not be
+    // named).
     root.addEventListener( 'dblclick', ( event ) =>
     {
         const heading = event.target.closest( '.chat-title' );
@@ -139,8 +139,8 @@ export function createChatHeadView( root, actions )
     }
 
     /**
-     * The title, and who named it when Mila did, with Rename beside it (Todd's walk 15, 2026-11-29: "it is not clear
-     * who/what proposed the chat name"). Only Mila or the person names a chat (AssistantInterface.md 4.7).
+     * The title, and who named it when Mila did, with Rename beside it (walk 15, 2026-11-29: who named
+     * the chat was not clear). Only Mila or the person names a chat (AssistantInterface.md 4.7).
      */
     function titleOf( chat, title, namedBy, hint )
     {

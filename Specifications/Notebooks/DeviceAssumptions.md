@@ -151,7 +151,7 @@ the build has.
 - The host-memory trait, section 3: no defect on Metal, one on any card with memory of its own.
 - The Python binding's CUDA gate and a macOS wheel's packaging, Phase 8.
 
-**Open, Todd's:**
+**Open:**
 
 1. **Where device and precision are chosen.** Amend `ModelHandle.md` 4 and `Direction.md` 4.1 so they are
    chosen at load, in the handle, with the precision the device's (`MetalBackend.md` 3.3), or keep them a
@@ -160,27 +160,27 @@ the build has.
    nvidia-smi's; a UUID does not move. A Mac has one device.
 3. **`"device": 1` in settings already on disk.** Read as before, or refused with the new form named.
 
-**Question 1 decided the same day (Todd):** chosen at load, with no device or precision parameter above the
+**Question 1 decided the same day:** chosen at load, with no device or precision parameter above the
 network, and `Agent` and the handle plain classes (`ModelHandle.md` 10.7). Neither parameter is in a public
-member of `LanguageModel` or `Model`; Todd's question was whether the agent needs a precision at all.
+member of `LanguageModel` or `Model`; the question was whether the agent needs a precision at all.
 
-**Question 2 decided the same day (Todd):** a device is named by its index or by a stable identity, and a
+**Question 2 decided the same day:** a device is named by its index or by a stable identity, and a
 stored setting by the identity (`Deployment.md` 12.8). CUDA's is the UUID in `cudaDeviceProp`, present in the
 13.1 to 13.5 headers on the development PC; `CudaDeviceProps` keeps the name and PCI address today, not it.
 
-**Question 3 decided the same day (Todd):** a bare number is refused, naming the new form -- Chat's
+**Question 3 decided the same day:** a bare number is refused, naming the new form -- Chat's
 `"device"` and `--device`, and the server's `MILA_DEVICE_INDEX`; the binding's `device_index=` becomes
 `devices=` (`LayerSplit.md` 8, `ChatConfiguration.md`).
 
-**Fixes agreed the same day (Todd), to build:**
+**Fixes agreed the same day, to build:**
 
 1. `DeviceId` loses its default constructor, so every id names its device type and the build finds each site
    that relied on CUDA 0.
 2. `getBestDevice`, `getBestDeviceId` and `findCudaDevice` are deleted with their test: a second place that
    chooses a device. What they read is kept -- each `Device` reports its performance facts raw (on CUDA the
    multiprocessors, clock, memory and bus width, and bandwidth where reported), the planner's `DeviceReading`
-   carries them, and the objective does not use them until a measured rule does (`Deployment.md` 12.9). Todd:
-   the planner should know the fastest device, without using it yet.
+   carries them, and the objective does not use them until a measured rule does (`Deployment.md` 12.9): the
+   planner knows the fastest device, without using it yet.
 3. `Device` gains the hardware's name, a stable identity and the performance facts, one change: CUDA adds the
    UUID `CudaDeviceProps` does not keep; Metal names its GPU from what `MetalDevice` reads and is identified as
    the one GPU; the CPU is `cpu` with no name or facts yet. `getDeviceName()` stays the coordinate.
@@ -211,7 +211,7 @@ MSVC 18.6 compiled it. Windows `x64-claude-verify`: every target, no warnings; `
 the four filed ones (the partial 26B weights, three; the 12B drafter near-tie); the three other binaries pass. Forced
 failures: two of eleven run, both caught (the UUID's grouping, its case); the run was stopped for its cost (each mutant
 rebuilt about 530 targets, `Issues/Untriaged.md`), the four on the lookup's rules not run, and the five on one-line
-pass-throughs judged not worth a rebuild each (Todd). The Mac (M1 Pro, Clang, `macos-clang-release`): builds;
+pass-throughs judged not worth a rebuild each. The Mac (M1 Pro, Clang, `macos-clang-release`): builds;
 `MilaTests` 1752 pass, 3 skip (two CUDA-only identity tests, a CUDA buffer test), 7 fail, all filed before this change
 (six Llama FP8 HuggingFace-reference runs, `Issues/Untriaged.md`; the BF16 log-likelihood miss,
 `Notebooks/MetalFirstModel.md` 2); Metal's device reports "metal" and its chip's name; the three other binaries pass.
@@ -229,7 +229,7 @@ tests pass, two fail, the filed 26B pair. The Mac: builds; `MilaTests` 1752 pass
 change 1; the three other binaries pass. The first Mac run reported a passing build and tested the previous binary: its
 script read the exit status of a filter, and now reads the build log.
 
-**Deferred (Todd, 2026-11-07): the Python binding's CUDA-only build** (`Lib/Bindings/Python/CMakeLists.txt:8`).
+**Deferred: the Python binding's CUDA-only build** (`Lib/Bindings/Python/CMakeLists.txt:8`).
 Recommended when it is taken up: build with whatever backends the build has, `mila.Agent` on the handle as the Mac
 path, the per-family sessions left CUDA-only as they retire. It holds up `ROADMAP.md` *Mila on Apple Silicon*'s
 criterion that `pip install mila-llm` on the Mac opens a session and generates, and whether that session means

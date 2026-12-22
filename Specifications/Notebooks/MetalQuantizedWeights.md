@@ -3,7 +3,7 @@
 Phase 5 of `Metal/MetalBackend.md`. **Question:** does every format in the design's section 1 run correctly, and can
 TensorOps' formats carry Mila's?
 
-**Scope (Todd, 2026-11-05).** Model runs here are Llama's: 3.2 3B in FP8 and FP4, 3.1 8B in FP4. The formats only Gemma and
+**Scope.** Model runs here are Llama's: 3.2 3B in FP8 and FP4, 3.1 8B in FP4. The formats only Gemma and
 Qwen use get their Metal operation and its own test against a reference here, and their model runs in Phase 6 with those
 models. The FP8 KV cache is reached through `OperationSupported`, as weight formats were in Phase 4.
 
@@ -167,13 +167,13 @@ in bold**; FP4 passes. Step by step, Metal FP16 on FP8 is further from HuggingFa
 step is step 10 in both, and the two differ there by 3%. Both runs carry the format's same rounding, which is most of the
 distance; what separates them is each engine's own, which falls on either side. So "no further than CUDA" compares two
 draws of that small difference, and is close to a coin flip at the worst step. Holding Metal to CUDA's run of the same
-weights instead fails on FP4 for CUDA's FP8 activations, above. Put to Todd, 2026-11-05: keep the bar and record the
+weights instead fails on FP4 for CUDA's FP8 activations, above. Raised 2026-11-05: keep the bar and record the
 misses; or capture HuggingFace FP32 on each format's weights decoded to full precision, the exact model a format defines,
-and hold every engine to Phase 4's bars against it. Todd: the second "is likely the best choice"; noted for a later session.
+and hold every engine to Phase 4's bars against it. The second is likely the best choice; noted for a later session.
 
 ## 3. Forced failures
 
-2026-11-05, `D:\Claude\metal\phase5\mutate.py`: each change made alone in the Mac's copy, built, and the tests of section
+2026-11-05, `metal\phase5\mutate.py`: each change made alone in the Mac's copy, built, and the tests of section
 1.1 run. **27 of 29 caught.**
 
 | Caught | Changes |
@@ -191,7 +191,7 @@ row is zero; the guard stays, because 1 / 0 would make 0 times infinity.
 
 ## 4. The crossings
 
-2026-11-05 and 2026-11-06, on AC, FP16, `D:\Claude\metal\phase5\crossings.py`: each path forced for every row count by
+2026-11-05 and 2026-11-06, on AC, FP16, `metal\phase5\crossings.py`: each path forced for every row count by
 building `mila-metal-quantized-timing` against changed constants in `MetalLinearOp`, on Llama 3.2 3B's four shapes and 3.1
 8B's two, at 8 to 16, 32 to 128 and 256 to 2048 rows. Logs `phase5-crossings.log` and `phase5-crossings2.log` beside it.
 

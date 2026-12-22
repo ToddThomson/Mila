@@ -3,17 +3,16 @@
 How Mila Assistant keeps the files that hold what it remembers -- of the person, their chats and their work -- unreadable
 to anyone but the person on their own account, on Windows, macOS and Linux alike.
 
-**Status:** admitted to v0.21.0 by Todd, 2026-12-06 ("The question on internal model 'persistent memory' being
-encrypted is important. ... Yes, spec the encryption for 0.21"). Everything below is *proposed* except section 0;
-section 9 lists what Todd decides before it is built. Where the files are is `AssistantProjects.md` 10.1 (decided the
-same day). **Not to be built yet** (Todd, the same evening: "I don't want to build this yet").
+**Status:** admitted to v0.21.0 2026-12-06: encrypting Mila's persistent memory is important, and its design is
+in v0.21.0. Everything below is *proposed* except section 0;
+section 9 lists what is decided before it is built. Where the files are is `AssistantProjects.md` 10.1 (decided the
+same day). **Not to be built yet** (the same evening).
 
-## 0. Decided (Todd, 2026-12-06)
+## 0. Decided
 
-- **The same on every platform:** "I want encryption to work the same way on all os platforms: win, macOS, linux."
-  The format, what is sealed, what the person is asked and sees, and what happens when a key is lost are one design;
+- **The same on every platform:** encryption works the same way on Windows, macOS and Linux. The format, what is sealed, what the person is asked and sees, and what happens when a key is lost are one design;
   no platform has less or works differently in a way the person would notice.
-- **The person's choice:** "I want encryption to be a choice of the user." Sealing is a setting the person turns on or
+- **The person's choice:** encryption is the person's to choose. Sealing is a setting the person turns on or
   off, and Mila says plainly what each means -- off, the memory files are readable by anything that reads the folder;
   on, they are readable only with the key, and lost with it. Turning it on seals what is there; turning it off opens it
   again.
@@ -118,16 +117,16 @@ desktop keyring), Mila Assistant cannot keep its key and says so at launch; what
 All three platforms in each phase; Linux's window part is built and its tests run, and the window itself on Linux is
 unverified (WSL has no desktop).
 
-## 9. For Todd
+## 9. To decide
 
 0. **Where the key comes from, the same on all three** (section 0): a passphrase the person sets when they turn
    sealing on, made into the key with Argon2id and optionally remembered by the platform's credential store so it is
-   not typed at each launch; or a random key kept in each platform's store, asked for by nothing. Claude's lean: the
+   not typed at each launch; or a random key kept in each platform's store, asked for by nothing. Recommended: the
    passphrase, since it behaves identically everywhere, works where no keyring runs, and makes "lost key, lost memory"
    something the person can understand. Checked against the libraries' documentation 2026-12-06: Monocypher's
    `crypto_argon2` offers Argon2id, and libsodium's `crypto_pwhash` defaults to it.
 
-1. **The library.** *Claude's lean, after reading both projects' documentation (2026-12-06): Monocypher* -- one C file
+1. **The library.** *Recommended, after reading both projects' documentation (2026-12-06): Monocypher* -- one C file
    and header, CC0 or 2-clause BSD, XChaCha20-Poly1305 (`crypto_aead_lock`) and Argon2id, audited by Cure53 in June 2020
    with nothing high or critical; libsodium (ISC) has the same and streamed sealing, but ships no CMake build (Autotools
    on Unix, Visual Studio solutions or vcpkg on Windows). Streamed sealing is wanted only if a conversation's KV cache

@@ -1,5 +1,5 @@
 // Mila's own window is hidden from screen capture while a program with a window runs beside it, since such a program
-// can read the screen and the chat is what it would most want to read (Apps/AssistantWindowPrograms.md 6, Todd's
+// can read the screen and the chat is what it would most want to read (Apps/AssistantWindowPrograms.md 6, the
 // default, 2026-12-16). Hidden only meanwhile, because the person's own screenshots and screen shares show the window
 // blank while it is.
 

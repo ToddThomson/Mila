@@ -16,7 +16,9 @@ import Dnn.Components.GatedResidualConfig;
 import Dnn.Components.RouterConfig;
 import Dnn.Components.MixtureOfExpertsConfig;
 import Dnn.Components.SharedExpertGateConfig;
+import Dnn.Components.QsaIndexerConfig;
 import Serialization.Metadata;
+import nlohmann.json;
 
 namespace Mila::Dnn
 {
@@ -43,6 +45,151 @@ namespace Mila::Dnn
             {
                 throw std::invalid_argument( "Qwen4Config: embedding_dim and num_layers must be > 0" );
             }
+        }
+
+        /**
+         * @brief The geometry a Qwen 4 weights file declares, read from its model settings (WeightsReader::getModelSettings).
+         *
+         * Reads the converter's keys (Tools/Converters/Qwen4/convert_weights.py, qwen4_mila_metadata), the per-layer
+         * embeddings' hash constants and table rows included. The log-likelihood window is a run capacity, not
+         * geometry, and keeps its default.
+         *
+         * @throws std::runtime_error when the architecture is not qwen4, a key is missing or of the wrong kind, or the
+         *         file declares what this network does not build: a dense feed-forward, or a DeltaNet gate other than
+         *         sigmoid.
+         */
+        static Qwen4Config fromModelSettings( const nlohmann::json& settings )
+        {
+            auto value = [&]( const std::string& key ) -> const nlohmann::json&
+            {
+                const auto found = settings.find( key );
+
+                if ( found == settings.end() )
+                {
+                    throw std::runtime_error( std::format( "Qwen4Config: the weights' settings have no '{}'", key ) );
+                }
+
+                return *found;
+            };
+
+            auto integer = [&]( const std::string& key ) -> std::int64_t
+            {
+                const auto& entry = value( key );
+
+                if ( !entry.is_number_integer() )
+                {
+                    throw std::runtime_error( std::format( "Qwen4Config: '{}' is not an integer", key ) );
+                }
+
+                return entry.get<std::int64_t>();
+            };
+
+            auto dimension = [&]( const std::string& key ) -> dim_t
+            {
+                return static_cast<dim_t>( integer( key ) );
+            };
+
+            auto number = [&]( const std::string& key ) -> float
+            {
+                const auto& entry = value( key );
+
+                if ( !entry.is_number() )
+                {
+                    throw std::runtime_error( std::format( "Qwen4Config: '{}' is not a number", key ) );
+                }
+
+                return static_cast<float>( entry.get<double>() );
+            };
+
+            auto boolean = [&]( const std::string& key ) -> bool
+            {
+                const auto& entry = value( key );
+
+                if ( !entry.is_boolean() )
+                {
+                    throw std::runtime_error( std::format( "Qwen4Config: '{}' is not true or false", key ) );
+                }
+
+                return entry.get<bool>();
+            };
+
+            auto text = [&]( const std::string& key ) -> std::string
+            {
+                const auto& entry = value( key );
+
+                if ( !entry.is_string() )
+                {
+                    throw std::runtime_error( std::format( "Qwen4Config: '{}' is not a string", key ) );
+                }
+
+                return entry.get<std::string>();
+            };
+
+            // "a,b,c", the converter's encoding of a list; an empty string is an empty list.
+            auto integers = [&]( const std::string& key )
+            {
+                return NgramEmbeddingConfig::splitIntegers( text( key ) );
+            };
+
+            if ( const std::string architecture = text( "architecture" ); architecture != "qwen4" )
+            {
+                throw std::runtime_error( std::format( "Qwen4Config: the weights are '{}', not qwen4", architecture ) );
+            }
+
+            if ( !boolean( "mixture_of_experts" ) )
+            {
+                throw std::runtime_error( "Qwen4Config: the weights have a dense feed-forward, which this network does not build" );
+            }
+
+            if ( const std::string gate = text( "linear_output_gate" ); gate != "sigmoid" )
+            {
+                throw std::runtime_error( std::format(
+                    "Qwen4Config: the DeltaNet's output gate is '{}'; this network builds sigmoid", gate ) );
+            }
+
+            std::vector<dim_t> full_attention_layers;
+
+            for ( const std::int64_t layer : integers( "full_attention_layers" ) )
+            {
+                full_attention_layers.push_back( static_cast<dim_t>( layer ) );
+            }
+
+            const std::int64_t eos_token_id = integer( "eos_token_id" );
+
+            Qwen4Config config( dimension( "embedding_dim" ), dimension( "num_layers" ) );
+
+            config.withVocabularyLength( dimension( "vocab_size" ) )
+                .withMaxSequenceLength( dimension( "max_seq_length" ) )
+                .withRMSNormEpsilon( number( "norm_epsilon" ) )
+                .withTieWordEmbeddings( boolean( "tie_word_embeddings" ) )
+                .withEosTokenId( eos_token_id )
+                .withAttention( dimension( "num_heads" ), dimension( "num_kv_heads" ), dimension( "head_dim" ) )
+                .withAttentionOutputGate( boolean( "attention_output_gate" ) )
+                .withRoPE( number( "rope_theta" ), number( "partial_rotary_factor" ) )
+                .withFullAttentionLayers( std::move( full_attention_layers ) )
+                .withIndexer( dimension( "indexer_num_heads" ), dimension( "indexer_head_dim" ), dimension( "indexer_budget" ),
+                    dimension( "indexer_compress_ratio" ) )
+                .withDeltaNet( dimension( "linear_num_key_heads" ), dimension( "linear_num_value_heads" ),
+                    dimension( "linear_head_dim" ), dimension( "linear_conv_kernel_dim" ) )
+                .withStreams( dimension( "hc_count" ), dimension( "hc_lowrank" ) )
+                .withMixtureOfExperts( dimension( "num_experts" ), dimension( "top_k_experts" ), dimension( "expert_hidden_dim" ),
+                    dimension( "shared_expert_hidden_dim" ), boolean( "normalize_top_k" ) );
+
+            for ( const std::int64_t layer : integers( "ple_layers" ) )
+            {
+                const std::string prefix = std::format( "ple_layer_{}_", layer );
+
+                auto ngram = NgramEmbeddingConfig( dimension( "ngram_size" ), dimension( "ngram_heads_per_order" ),
+                    dimension( "ple_embed_dim" ), eos_token_id )
+                    .withHashConstants( integers( prefix + "multipliers" ), integers( prefix + "head_vocab_sizes" ),
+                        integers( prefix + "head_offsets" ), dimension( prefix + "table_rows" ) );
+
+                config.withPerLayerEmbedding( static_cast<dim_t>( layer ), std::move( ngram ), dimension( "ple_conv_kernel_size" ) );
+            }
+
+            config.validate();
+
+            return config;
         }
 
         // ---- The vocabulary, the sequence and the norms ---------------------------------------------------------------
@@ -136,7 +283,8 @@ namespace Mila::Dnn
             return std::forward<Self>( self );
         }
 
-        /// The sparse-attention indexer (phase D reads it): heads, head width, tokens kept, and the compression.
+        /// The sparse-attention indexer: heads, head width, tokens kept, and the compression. A budget of 0 leaves the
+        /// full-attention layers dense.
         template<typename Self>
         decltype(auto) withIndexer( this Self&& self, dim_t num_heads, dim_t head_dim, dim_t budget, dim_t compress_ratio )
         {
@@ -239,6 +387,25 @@ namespace Mila::Dnn
         dim_t getIndexerHeadDim() const noexcept { return indexer_head_dim_; }
         dim_t getIndexerBudget() const noexcept { return indexer_budget_; }
         dim_t getIndexerCompressRatio() const noexcept { return indexer_compress_ratio_; }
+
+        /// Whether the full-attention layers select their keys (Qwen4.md 3.3); every converted Qwen 4 does.
+        bool hasIndexer() const noexcept { return indexer_budget_ > 0; }
+
+        /// The most keys one query attends with the indexer: the budget plus the open block's tail, 0 without it.
+        dim_t getSelectedKeys() const noexcept
+        {
+            return hasIndexer() ? indexer_budget_ + indexer_compress_ratio_ - 1 : 0;
+        }
+
+        /// The indexer's own geometry. Its queries and compressed keys rotate the attention's leading channels at its
+        /// theta: the reference hands the indexer the attention's cos/sin, confirmed against the tiny capture.
+        QsaIndexerConfig getIndexerConfig() const
+        {
+            return QsaIndexerConfig( embedding_dim_, indexer_num_heads_, indexer_head_dim_, indexer_budget_,
+                    indexer_compress_ratio_, max_seq_len_ )
+                .withRotation( getRotaryDim(), rope_theta_ )
+                .withEpsilon( rms_norm_eps_ );
+        }
 
         dim_t getLinearNumKeyHeads() const noexcept { return linear_num_key_heads_; }
         dim_t getLinearNumValueHeads() const noexcept { return linear_num_value_heads_; }
@@ -383,6 +550,11 @@ namespace Mila::Dnn
             require( linear_conv_kernel_dim_ > 0, "linear_conv_kernel_dim must be > 0" );
 
             require( streams_ > 0 && stream_rank_ > 0, "hc_count and hc_lowrank must be > 0" );
+
+            if ( hasIndexer() )
+            {
+                getIndexerConfig().validate();
+            }
 
             for ( const auto& [ layer, entry ] : per_layer_embeddings_ )
             {

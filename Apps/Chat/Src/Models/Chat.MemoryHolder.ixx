@@ -16,7 +16,7 @@ namespace Mila::ChatApp
      * @brief Locks the device's memory for a turn and lets it go once Chat has been idle for the backstop.
      *
      * A program in a terminal is never told whether its window is the one in use, so the time since the last turn is
-     * Chat's only release (Specifications/Deployment.md 12.10, Todd, 2026-11-13). The release runs on its own thread and
+     * Chat's only release (Specifications/Deployment.md 12.10). The release runs on its own thread and
      * touches only the device, whose hold covers whatever model is open on it, so a model switched meanwhile is no
      * concern of it. On a device whose memory is never paged every hold is the same, and this does nothing visible.
      */

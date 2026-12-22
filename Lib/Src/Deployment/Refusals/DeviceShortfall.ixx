@@ -40,7 +40,11 @@ namespace Mila::Deployment
             NothingAboveTheFloorFits,
 
             /// The device reported no memory, so an automatic context length has nothing to be chosen against.
-            DeviceDoesNotReportMemory
+            DeviceDoesNotReportMemory,
+
+            /// What the deployment keeps in host memory, with what its load pins beside it, is more than the system
+            /// would pin, at the fixed context or the floor: pinnedBytes() against the reading's pinnable_host_bytes.
+            HostMemoryDoesNotFit
         };
 
         DeviceShortfall(
@@ -49,6 +53,30 @@ namespace Mila::Deployment
             : reason_( reason ), reading_( reading ), headroom_bytes_( headroom_bytes ),
               context_length_( context_length ), footprint_( footprint )
         {
+        }
+
+        /**
+         * @brief A shortfall of host memory: the deployment would pin @p pinned_bytes at its peak.
+         *
+         * @param reading        Its pinnable_host_bytes is what the system would pin.
+         * @param headroom_bytes The request's device headroom.
+         * @param context_length The context priced: the fixed one, or the floor.
+         * @param footprint      What that context would allocate.
+         * @param pinned_bytes   The footprint's host memory and what the load pins beside it.
+         */
+        static DeviceShortfall hostMemoryDoesNotFit( const DeviceReading& reading, std::size_t headroom_bytes,
+            dim_t context_length, const MemoryStats& footprint, std::size_t pinned_bytes )
+        {
+            DeviceShortfall shortfall( Reason::HostMemoryDoesNotFit, reading, headroom_bytes, context_length, footprint );
+            shortfall.pinned_bytes_ = pinned_bytes;
+
+            return shortfall;
+        }
+
+        /// Host memory the deployment would pin at its peak, the load included; zero unless HostMemoryDoesNotFit.
+        [[nodiscard]] std::size_t pinnedBytes() const noexcept
+        {
+            return pinned_bytes_;
         }
 
         [[nodiscard]] Reason reason() const noexcept
@@ -87,6 +115,7 @@ namespace Mila::Deployment
                 case Reason::FixedContextDoesNotFit: return "FixedContextDoesNotFit";
                 case Reason::NothingAboveTheFloorFits: return "NothingAboveTheFloorFits";
                 case Reason::DeviceDoesNotReportMemory: return "DeviceDoesNotReportMemory";
+                case Reason::HostMemoryDoesNotFit: return "HostMemoryDoesNotFit";
             }
 
             return "Unknown";
@@ -98,6 +127,13 @@ namespace Mila::Deployment
             {
                 return std::format( "{}: {} reports no memory to plan an automatic context length against",
                     nameOf( reason_ ), reading_.device.toString() );
+            }
+
+            if ( reason_ == Reason::HostMemoryDoesNotFit )
+            {
+                return std::format( "{}: at context {} the deployment would pin {} bytes of host memory, and the system "
+                    "would pin {} for {}", nameOf( reason_ ), context_length_, pinned_bytes_,
+                    reading_.pinnable_host_bytes, reading_.device.toString() );
             }
 
             return std::format(
@@ -114,5 +150,6 @@ namespace Mila::Deployment
         std::size_t headroom_bytes_;
         dim_t context_length_;
         MemoryStats footprint_;
+        std::size_t pinned_bytes_{ 0 };
     };
 }

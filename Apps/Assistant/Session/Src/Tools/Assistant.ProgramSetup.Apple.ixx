@@ -103,7 +103,7 @@ namespace Mila::Assistant
                 };
 
             // Python as python3, which the Mac's /usr/bin offers only through the developer tools found below, so
-            // there it is skipped as git is (Todd, 2026-12-19: "Do both steps, Python and run_program scripts").
+            // there it is skipped as git is (2026-12-19: Python programs, and run_program's scripts).
             for ( const std::string_view tool : { "git", "cmake", "ninja", "node", "dotnet", "python3" } )
             {
                 for ( const std::filesystem::path& folder : searched() )

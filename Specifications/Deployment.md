@@ -6,7 +6,7 @@ length, and what prefill chunk. The decision is a value, the **plan**, that a lo
 without deciding anything again.
 
 Written 2026-09-16. Phases 1 to 4 were committed to v0.21.0 (2026-09-23, `Direction.md` 5.2); on 2026-10-10
-what remains of them moved to v0.22.0 with the rest of section 5 (Todd). Phase 5 comes after it. Open decisions 1 and 3 were settled on their recommendations the same day.
+what remains of them moved to v0.22.0 with the rest of section 5. Phase 5 comes after it. Open decisions 1 and 3 were settled on their recommendations the same day.
 
 ---
 
@@ -63,7 +63,7 @@ measurement knob on every family's public request is a diagnostic in the user's 
 
 ### 2.1 Features, selected per deployment
 
-*Direction, decided 2026-10-04 (Todd); not built. `ModelHandle.md` 3.8 holds the handle's half.* The table
+*Direction, decided 2026-10-04; not built. `ModelHandle.md` 3.8 holds the handle's half.* The table
 above is incomplete: a package can carry features a deployment may or may not want -- an image path, an
 audio path, a vision tower, a draft model -- and on a 16 GB card they compete with context for the same
 bytes. The 26B-A4B's vision tower is about 410 MB at FP8, about 39K tokens of its cache.
@@ -73,7 +73,7 @@ bytes. The 26B-A4B's vision tower is about 410 MB at FP8, about 39K tokens of it
 | Modalities (text always; image, audio where the package carries them) | per request | caller, or the planner within a stated floor of text context |
 | Draft model | per request, where the package carries one | caller, or the planner: on at the measured K where its speedup is measured and the planned context fits with it |
 
-*The draft model's default, decided 2026-10-06 (Todd).* Every Gemma 4 package carries its drafter. Left to the
+*The draft model's default, decided 2026-10-06.* Every Gemma 4 package carries its drafter. Left to the
 planner, the drafter is selected wherever its speedup on that model is measured (`Gemma4Mtp.md` section 5) and the
 context the planner would choose without it still fits with it loaded; the plan says which it chose. An adaptor
 takes the default from the plan and never holds its own -- Chat offers a setting to turn it off.
@@ -297,8 +297,8 @@ The budget on each device is its free memory at the reading, less the requested 
 wants a different trade fixes that knob. Where a device's memory is the machine's, as on a Mac, this objective and
 this budget are in question: 12.10, a direction, not decided.
 
-**Memory a plan has left may buy prefill speed, and never costs context or chunk** (decided 2026-11-10,
-Todd; built at `0.21.0-dev+133`). Once rules 1 to 4 have fixed the context and the chunk, a second rule of
+**Memory a plan has left may buy prefill speed, and never costs context or chunk** (decided 2026-11-10;
+built at `0.21.0-dev+133`). Once rules 1 to 4 have fixed the context and the chunk, a second rule of
 the chunk's kind picks the prefill score rows (`choosePrefillScoreRows`,
 `Deployment/Planning/PrefillScoreRowsRule.ixx`): the largest rung of 1024 down to 32, no larger than the
 chunk, that the same budget holds with as much again left over, or none: a block that took the last of a
@@ -326,6 +326,7 @@ never phrases it.
 | | `TrainedMaximum` | the model's trained maximum, or the request's ceiling |
 | | `FullPrefillChunk` | a longer context would reduce the chunk (section 5, rule 3) |
 | | `DeviceMemory` | a longer context fits at no chunk (rule 4) |
+| | `HostMemory` | a longer context leaves more in host memory than the system would pin (`Models/Qwen4-MoE.md` 6) |
 | `PrefillChunkLimit` (`plan.prefillChunkLimitedBy()`) | `LargestTheContextPermits` | memory did not reduce it |
 | | `DeviceMemory` | a larger rung does not fit |
 | `DeploymentRefusal::Reason` | `NoAllowedDeviceFits` | every allowed device was planned and none holds the request |
@@ -335,6 +336,7 @@ never phrases it.
 | | `FixedContextDoesNotFit` | the context the request fixed fits at no chunk |
 | | `NothingAboveTheFloorFits` | no automatic context at or above the request's floor fits |
 | | `DeviceDoesNotReportMemory` | an automatic context has no memory reading to be chosen against |
+| | `HostMemoryDoesNotFit` | what the deployment and its load would pin exceeds what the system pins, read by trial (`pinnedBytes()` against the reading's `pinnable_host_bytes`) |
 
 A plan never carries "even the smallest chunk does not fit", which Phase 2's `fits_available_memory == false`
 expresses: under section 12.2 that deployment is a refusal. Phase 5 adds limits for devices and placement
@@ -394,7 +396,7 @@ continues, deciding again at execution. Recorded in `Issues/Vnext.md`.
 
 ### 8.1 Installed models
 
-**Decided 2026-10-12 (Todd): an installed model is looked up, planned and loaded by its store name through one
+**Decided 2026-10-12: an installed model is looked up, planned and loaded by its store name through one
 library path, in `Mila::Deployment`.** Every app must give its user model access, so what a name means is the
 library's answer, not each app's. Before this, Chat, the binding and MIS each mapped a record's `architecture` to a
 family and its `variant` to a weight format, and the three copies disagreed about which variants load.
@@ -587,7 +589,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
    phases** — the caller fixes it; a format that fits nowhere is a refusal. For a BF16 package, FP8 against
    FP4 is a quality trade, not only a memory one.
 
-   **Direction beyond these phases (Todd, 2026-09-16):** a caller names only the base model — "Gemma 4
+   **Direction beyond these phases:** a caller names only the base model — "Gemma 4
    12B" — and Mila chooses among that model's published pre-quantized packages in the store, then plans the
    deployment on the user's hardware. That makes the package itself a plannable knob, chosen by the same
    objective with the variants' footprints as candidates, and it needs a statement of how a quality
@@ -602,7 +604,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
    package's own, headroom zero. Apps may pin any of it — Chat's device default is `LayerSplit.md` 12.3.
    The package's own weight format was not built until `0.21.0-dev+61` (section 8.1): until then the request
    defaulted to reference weights, so every caller restated the stored format.
-7. **Names and the result shape. DECIDED 2026-09-23** (Todd), as the shape to start from and expected to
+7. **Names and the result shape. DECIDED 2026-09-23**, as the shape to start from and expected to
    move once real callers use it: `planDeployment` returns `std::expected<DeploymentPlans, DeploymentRefusal>`
    (section 3.3). Replaced: an always-returned plan marked `feasible` (it let `load` be handed a plan it
    cannot run, and "feasible" overpromises on a display card), `alternatives` on the plan (a loaded model
@@ -613,16 +615,16 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
 3. **Headroom defaults. DECIDED 2026-09-23: zero in the library; the adaptors choose.** The
    alternative was Chat, MIS and the binding sharing one non-zero default. Chat removed its own stacked margins in `MemoryFootprint.md` Phase 6 step 4 because the
    prediction already counts what Mila allocates.
-4. **A family-neutral `planDeployment`. DECIDED 2026-09-23 (Todd): one per family, for now.** Chat's
+4. **A family-neutral `planDeployment`. DECIDED 2026-09-23: one per family, for now.** Chat's
    catalog already dispatches on family, and so does the binding. A family-neutral entry point reading the
    family from the package can be added later beside the per-family ones without changing them.
-   **Added 2026-10-12 (Todd), section 8.1:** every app loading by store name re-derived the family switch, and
+   **Added 2026-10-12, section 8.1:** every app loading by store name re-derived the family switch, and
    the copies drifted.
 5. **Planning for hardware that is not present.** Section 4 makes it possible. Whether the request can
    carry described devices instead of readings is a later decision. **Partly decided 2026-10-12 (section 8.1):**
    a request may plan against a present device's whole memory instead of its free memory, which is what a model
    listing needs. Hardware that is not present stays open, and so does `DeviceReading`'s name.
-8. **The planner chooses within what the user allows. DECIDED 2026-11-07 (Todd).** The request carries the
+8. **The planner chooses within what the user allows. DECIDED 2026-11-07.** The request carries the
    devices the planner may use -- one device (`cuda:0`), every device of a type (`cuda`), or several --
    as a set with no order, and every device the build sees when it names none. The planner chooses devices,
    order and placement within it; a caller who wants a particular placement fixes it (`LayerSplit.md` 6.1
@@ -642,27 +644,27 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
    handle.
 
    **A device is named two ways, and a stored setting by the one that does not move. *Decided 2026-11-07
-   (Todd).*** `DeviceId` stays a type and an index, a position in the running process. Each `Device` also
+  .*** `DeviceId` stays a type and an index, a position in the running process. Each `Device` also
    carries a **stable identity** -- CUDA's 16-byte UUID (`cudaDeviceProp::uuid`), ROCm's equivalent when it
    exists, and on Metal the one GPU -- and the hardware's **name**. The allowed devices take either form: `cuda:0`,
    meaning index 0 in this run, or the stable identity. A CUDA index moves with `CUDA_VISIBLE_DEVICES`, differs
    from nvidia-smi's order, and cannot tell two cards of one model apart, so an application saving a choice made
    in its own interface saves the stable identity, and one a person typed keeps what they typed. A stored identity
    that is not present is refused, naming it and the devices that are; it never falls back to another card.
-9. **The planner knows each device's speed, and does not rank by it yet. *Decided 2026-11-07 (Todd).*** Each
+9. **The planner knows each device's speed, and does not rank by it yet. *Decided 2026-11-07.*** Each
    `Device` reports its performance facts raw -- on CUDA its multiprocessors, clock, memory and bus width, and
    memory bandwidth where the runtime reports it; on Metal what Metal reports -- and `DeviceReading` carries them
    beside free memory, so a plan records them. Section 5's objective is unchanged. A rule that orders devices by
    speed is measured before it is written (`LayerSplit.md` 12.2, `Direction.md` 6.6); the score
    `getBestDeviceId` computed was never measured, and it is deleted with `getBestDevice` and `findCudaDevice`.
-10. **How the machine's memory is shared. *Direction 2026-11-12 (Todd); not decided, not built.*** Section 5's
+10. **How the machine's memory is shared. *Direction 2026-11-12; not decided, not built.*** Section 5's
     objective was written for a card that is the model's, where memory a plan leaves unused is wasted. On a Mac the
     GPU's memory is the machine's (`Metal/MetalBackend.md` 5, W1 to W5): what a plan holds is wired whenever it is
     used, taken from the user's other work, and the figure the planner reads, `recommendedMaxWorkingSetSize` less
     what Mila holds, is a limit and not what is free. Gemma 4 12B at an automatic context on a 16 GB Mac plans 262,144
     and 12.8 GB, and its first prompt waits 1 to 8 s while macOS compresses and swaps (`Issues/Untriaged.md`).
 
-    - **The planner makes the decision** (Todd). An application states how the machine is used, as an input of the
+    - **The planner makes the decision**. An application states how the machine is used, as an input of the
       request, and holds no budget of its own: **desktop**, the machine is the user's and shared with their work
       (Chat, Mila Assistant), or **dedicated**, the machine is the model's (MIS by default). The names are not decided.
       The input is every backend's: a CUDA card that drives the display is shared in the same sense.
@@ -676,7 +678,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
       When the floor does not fit, trades in an order still to be set (proposed: the drafter off, then a smaller chunk,
       then a refusal that names the memory); the weight format stays the caller's (decision 1). Between turns the
       memory is held as *Holding memory* below decides, only once the budget is one the machine can give.
-    - **The headroom is a policy**, a default chosen by Todd that measurement informs and cannot settle. A
+    - **The headroom is a policy**, a default chosen by decision that measurement informs and cannot settle. A
       desktop budget in the library reopens decision 3 (headroom zero in the library, the adaptors choose).
     - **Dedicated, proposed.** The recommended working set less what Mila holds, section 5's objective unchanged, its
       memory locked and requested while the model is loaded (*Holding memory* below). Mila changes no system setting;
@@ -685,14 +687,14 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
       through 120 s of idle and through another process filling 5 GiB, at 0.02 to 0.04 ms a renewal; unrenewed, the same
       pressure cost the next use 2.2 to 3.0 s (`Metal/MetalBackend.md` 5, W3a). It also answers probe C for this size:
       the collector does not unwire a renewed set under pressure.
-    - **Holding memory, decided (Todd, 2026-11-12 and 2026-11-13).** Desktop cooperates, dedicated is greedy, and the
+    - **Holding memory, decided (2026-11-12 and 2026-11-13).** Desktop cooperates, dedicated is greedy, and the
       evidence is `Metal/MetalBackend.md` 5, W3a to W3d.
       - **Desktop, active:** Mila locks its memory (`mlock`) and makes no residency request. Another application's GPU
         work still runs beside it, Mila's pages cannot be compressed or paged out, and a prompt after idle pays about
         0.1 s for the GPU's own setup (W3d). A prompt under way when the user switches away completes.
       - **Desktop, background:** Mila holds nothing; the lock is released. Coming back, Mila restores its memory by
         the fastest path measured (W3b: eight threads read every page, about 1 s for 7.5 GiB when compressed), within
-        the second or few Todd allows.
+        the second or few allowed.
       - **What releases the lock:** the application leaving the foreground, the screens sleeping, the user's session
         going inactive, the Mac going to sleep, and a backstop after the last use: **30 minutes in Mila Assistant, 5
         minutes in Chat.** macOS tells the application (AppKit `NSApplicationDidBecomeActiveNotification`,

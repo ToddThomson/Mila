@@ -64,7 +64,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( makeProjectFolder( parent_, "Kyoto in November" ).filename(), "Kyoto in November" );
     }
 
-    // Todd, 2026-12-01: the project "Hello World" in the folder "Hello World 2" read as two things.
+    // 2026-12-01: the project "Hello World" in the folder "Hello World 2" read as two things.
     TEST_F( ProjectsFolderTest, AProjectWhoseFolderNeededANumberTakesItToo )
     {
         std::filesystem::create_directories( parent_ / "Hello World" );

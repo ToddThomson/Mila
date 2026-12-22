@@ -245,7 +245,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_FALSE( file( "app.html" ).has_value() );
     }
 
-    // Todd's first run, 2026-12-12: the model wrote an app over a stylesheet from the web, and no kit.
+    // the first run, 2026-12-12: the model wrote an app over a stylesheet from the web, and no kit.
     TEST_F( AppChangesTest, AnAppThatLoadsFromTheWebOrNeverStartsTheKitIsRefusedBeforeTheWindowIsAsked )
     {
         kitIsKnown();
@@ -267,7 +267,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_NE( refusal( kitApp( "<script src=\"https://cdn.tailwindcss.com\"></script>" ) ).find( "loads https://cdn.tailwindcss.com" ), std::string::npos );
         EXPECT_NE( refusal( kitApp( "<link rel='stylesheet' href='//fonts.example.com/a.css'>" ) ).find( "//fonts.example.com/a.css" ), std::string::npos );
         EXPECT_NE( refusal( "<p>a table drawn by hand</p>" ).find( "does not call kit.start" ), std::string::npos );
-        // As Gemma 4 ended one on Claude's first-run drive (2026-12-12): its script never closed.
+        // As Gemma 4 ended one on the first-run drive (2026-12-12): its script never closed.
         EXPECT_NE( refusal( "<body><script>kit.start( { name: 'A', version: 1 }, () => {} );\n</code>" ).find( "never closed with </script>" ),
             std::string::npos );
         EXPECT_TRUE( checks_.empty() ) << "the window is asked nothing";

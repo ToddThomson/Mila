@@ -91,7 +91,7 @@ namespace Mila::Assistant
         }
 
         /// Whether a command's work failed: it exited with an error or ran out of its time. One the person stopped did
-        /// not fail; the stop is theirs (Todd, 2026-12-19: "The work failed Claude. The user has no indication").
+        /// not fail; the stop is theirs (2026-12-19: failed work gave the person no sign of it).
         [[nodiscard]] static bool workFailed( const ProgramResult& result ) noexcept
         {
             return !result.stopped && ( result.timed_out || result.exit_code != 0 );

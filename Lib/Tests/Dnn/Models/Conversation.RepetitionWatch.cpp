@@ -51,7 +51,7 @@ namespace Mila::Tests::Dnn::Models
             return first;
         }
 
-        // The block Todd's run of 2026-12-01 repeated in its thinking until he stopped it.
+        // The block the run of 2026-12-01 repeated in its thinking until it was stopped.
         constexpr std::string_view kLoopBlock =
             "Wait, I'll use `write_file` for `hello.cppm`.\n"
             "`write_file` for `main.cpp`.\n"

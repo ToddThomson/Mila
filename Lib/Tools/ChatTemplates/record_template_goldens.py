@@ -1,30 +1,36 @@
 """
 Render the conversations the protocol parity tests use through each checkpoint's own chat template.
 
-The goldens in Lib/Tests/Dnn/Models/{Qwen,Gemma,LlaMa}/*.ChatProtocol.cpp are this script's output. The template is
+The goldens in Lib/Tests/Dnn/Models/{Qwen,Qwen4,Gemma,LlaMa}/*.ChatProtocol.cpp are this script's output. The template is
 the oracle (ModelHandle.md 3.4): it ships with the weights, and transformers' render_jinja_template is the
 renderer apply_chat_template calls, so a golden is exactly the prompt the checkpoint was published with.
 
 Usage:
-    python record_template_goldens.py qwen|gemma|llama31|llama32 [--case NAME]
+    python record_template_goldens.py qwen|qwen4|gemma|llama31|llama32 [--case NAME]
 
-Needs `transformers` and `jinja2` only (no PyTorch), and the checkpoint's template in the HuggingFace cache:
-Qwen/Qwen3.8-27B, google/gemma-4-12b-it, meta-llama/Llama-3.1-8B-Instruct, meta-llama/Llama-3.2-3B-Instruct.
+Needs `transformers` and `jinja2` only (no PyTorch), and the checkpoint's template in the HuggingFace cache
+(HF_HUB_CACHE, else ~/.cache/huggingface/hub): Qwen/Qwen3.8-27B, Qwen/Qwen4-35B-A3B-FP8 (its tokenizer-compat
+folder), google/gemma-4-12b-it, meta-llama/Llama-3.1-8B-Instruct, meta-llama/Llama-3.2-3B-Instruct.
 A case the template refuses prints as a comment saying so; its test is a refusal, not a golden.
 
 Each case prints as a C++ raw string literal, ready to paste. Change a case here and its test in the same change.
 """
 import argparse
 import json
+import os
 import pathlib
 import sys
 
 from transformers.utils.chat_template_utils import render_jinja_template
 
-HUB = pathlib.Path.home() / ".cache" / "huggingface" / "hub"
+HUB = pathlib.Path(os.environ.get("HF_HUB_CACHE", pathlib.Path.home() / ".cache" / "huggingface" / "hub"))
+
+# Where in a snapshot the template is, when not at its top.
+SUBFOLDERS = {"qwen4": "tokenizer-compat"}
 
 TEMPLATES = {
     "qwen": ("models--Qwen--Qwen3.8-27B", {}),
+    "qwen4": ("models--Qwen--Qwen4-35B-A3B-FP8", {}),
     "gemma": ("models--google--gemma-4-12b-it", {"bos_token": "<bos>"}),
     "llama31": ("models--meta-llama--Llama-3.1-8B-Instruct", {"bos_token": "<|begin_of_text|>"}),
     # 3.2 defaults its date to today; the goldens fix it so they do not change at midnight.
@@ -107,6 +113,13 @@ VARIABLES = {
         "closed_cycle_preserve_off": ("closed_cycle", {"preserve_thinking": False}),
         "one_call_resume_thinking_off": ("one_call_resume", {"enable_thinking": False}),
     },
+    "qwen4": {
+        "thinking_off": ("system", {"enable_thinking": False}),
+        "effort_low": ("system", {"reasoning_effort": "low"}),
+        "effort_xhigh": ("system", {"reasoning_effort": "xhigh"}),
+        "closed_cycle_preserve_off": ("closed_cycle", {"preserve_thinking": False}),
+        "one_call_resume_thinking_off": ("one_call_resume", {"enable_thinking": False}),
+    },
     "llama31": {
         "tools_in_system": ("tools", {"tools_in_user_message": False}),
         "dated": ("system", {"date_string": "14 Oct 2026"}),
@@ -128,7 +141,7 @@ VARIABLES = {
 def load_template(family):
     directory, special = TEMPLATES[family]
     snapshots = sorted((HUB / directory / "snapshots").iterdir(), key=lambda path: path.stat().st_mtime)
-    template = snapshots[-1] / "chat_template.jinja"
+    template = snapshots[-1] / SUBFOLDERS.get(family, "") / "chat_template.jinja"
 
     if template.exists():
         return template.read_text(encoding="utf-8"), special
@@ -157,6 +170,14 @@ def main():
     for name, (base, variables) in VARIABLES[arguments.family].items():
         messages, tools, _ = CASES[base]
         cases[name] = (messages, tools, variables)
+
+    # Qwen 4's template orders a run of results by their call ids; a Mila turn carries none, so its results keep the
+    # order they are given, as the template keeps them without ids.
+    if arguments.family == "qwen4":
+        messages, tools, variables = cases["two_calls_out_of_order"]
+        cases["two_calls_out_of_order"] = (
+            [{key: value for key, value in message.items() if key != "tool_call_id"} for message in messages],
+            tools, variables)
 
     for name, (messages, tools, variables) in cases.items():
         if arguments.case and name != arguments.case:

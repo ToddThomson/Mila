@@ -73,7 +73,7 @@ One object per opened model, holding:
 - its **plan**, the `DeploymentPlan` it was loaded with;
 - its **record**: name, architecture, variant, lineage.
 
-The family, the device and the precision are erased, each chosen once at load (10.7, Todd, 2026-11-07). The
+The family, the device and the precision are erased, each chosen once at load (10.7). The
 family comes from the store's record, the device from the devices the request allows (`Deployment.md` 12.8),
 and the precision from the device (`Metal/MetalBackend.md` 3.3). Beneath the network everything stays
 compile-time, as it is everywhere in Mila. The handle is a plain class, `ModelHandle` (10.1).
@@ -100,7 +100,7 @@ lacks is what the handle has to supply: the plan, the grammar, the tokenizer and
 
 Two members every family has and the base lacks -- `getDeploymentPlan()` and `promptPrefixReuse()`
 (`AnyPosition` for Gemma and Llama, `SavedPosition` for Qwen, which resumes only from the end of the previous
-prompt, `PromptCaching.md`) -- **stay on the families** (decided 2026-10-25, Todd). This section first moved them
+prompt, `PromptCaching.md`) -- **stay on the families** (decided 2026-10-25). This section first moved them
 onto the base so that a caller holding the base could reach them; the caller holds the handle instead, and the
 factory reads both at the one point where the concrete type is known (3.6). The base is unchanged, and GPT-2,
 which has no plan, owes it nothing.
@@ -142,7 +142,7 @@ The one place an architecture name becomes a type is a compile-time list:
 
 ```cpp
 // Dnn/Models/Architectures.ixx
-using Architectures = ArchitectureList<GemmaArchitecture, LlamaArchitecture, QwenArchitecture>;
+using Architectures = ArchitectureList<GemmaArchitecture, LlamaArchitecture, QwenArchitecture, Qwen4Architecture>;
 ```
 
 Each family contributes one descriptor, in its own directory beside its model and protocol
@@ -175,6 +175,18 @@ Every place in `Lib/Src` that turned an architecture into a type goes through it
 mean**: Gemma and Qwen take an empty `architecture_version` as their one template; Llama, with two, refuses
 it.
 
+**The devices it runs on.** The list is instantiated for every device type the build has, so a family whose
+operations a backend lacks would stop that backend's build. A descriptor may list `device_types`; every place that
+instantiates the model type asks `runsOnDevice<A, D>()` first, and on any other device the planner refuses with
+`NoDeviceToPlanOn` and a load throws, naming the architecture and the device. Qwen 4 lists CUDA alone until its
+Metal operations are built (`Models/Qwen4-MoE.md` 8, step 7); a descriptor without the member runs on every device.
+
+**Files besides the weights.** A model that reads other files of its package by name -- Qwen 4's n-gram tables and
+expert ranking -- takes a `Serialization::PackageFiles` beside the weights' path: the package's directory for an
+unpacked package, the store's blob paths keyed by each file's path in the package for an installed one
+(`InstalledModel::packageFiles`), and the names alone, from the hub's manifest, for a plan made before the download.
+The handle and the planner pass it where the model type takes it, and the weights' path alone elsewhere.
+
 **Adding an architecture** is the family directory, which is written anyway, plus one entry in the list.
 That is the ROADMAP's "added in one place" read honestly: one place outside the family's own code. One
 shared file still names every family: `Dnn.ModelType`'s enum, which `LanguageModelConfig` and the
@@ -194,7 +206,7 @@ the families it names, and reads the architecture string the manifest reader pro
 A virtual interface in `Dnn.Models.Conversation`'s namespace, implemented once per **template** -- the chat
 template ships with the weights, and the tool grammar is part of it, so it is not stable within a family
 (Gemma 3 had no tool tokens, Qwen 2.5 wrote JSON inside `<tool_call>`, Llama 3.1 and 3.2 differ). Today each
-family has one, and the architecture picks it (decided 2026-10-14, Todd); a package naming its own handler
+family has one, and the architecture picks it (decided 2026-10-14); a package naming its own handler
 waits for a family that ships a second template.
 
 ```cpp
@@ -284,7 +296,7 @@ and Anthropic's content blocks are lists, so every call after the first was lost
 also takes over the answer extraction each consumer did for itself (`Gemma::extractAnswer`, the server's
 `answer_text`).
 
-**A malformed call is never silent** (decided 2026-10-14, Todd). Today Qwen throws and Gemma returns nothing
+**A malformed call is never silent** (decided 2026-10-14). Today Qwen throws and Gemma returns nothing
 and leaves the text, so the same failure is an exception from one family and invisible from the other.
 `parseReply` does neither: it does not throw, and each call span the grammar cannot read -- an unclosed one
 included -- is returned in `malformed_tool_calls` as the model wrote it, beside whatever calls did parse, and
@@ -311,7 +323,7 @@ would need a variant again. The call is once per turn, never per token.
 library's and consumer-blind. The interface holds no conversation and dispatches no tool; those are the agent
 core's.
 
-**Reasoning is the checkpoint's, exactly** (decided 2026-10-14, Todd). Thinking, reasoning and effort are
+**Reasoning is the checkpoint's, exactly** (decided 2026-10-14). Thinking, reasoning and effort are
 model-specific, and what a template offers is not a list of modes but its own **variables** -- what HF's
 `apply_chat_template(**kwargs)` takes. Qwen 3.8's has `enable_thinking` (default true), `reasoning_effort`
 (`xhigh` by default, `medium`, `low`; read only while thinking is on, and anything else raises) and
@@ -381,8 +393,7 @@ public:
 - **The handle is small and holds no conversation.** It is what a model *is*; `Mila::Agents` is what a program
   does with one.
 
-**The handle is the model level's; `Mila::Agents` is the level above it** (`Direction.md` decision 2, Todd,
-2026-11-02): the handle and its refusals are in `Lib/Src/Deployment/`, since opening a model by name is the model
+**The handle is the model level's; `Mila::Agents` is the level above it** (`Direction.md` decision 2): the handle and its refusals are in `Lib/Src/Deployment/`, since opening a model by name is the model
 level's, and a program that wants a model and no agent links none of the agents API. The model level never imports it. The `MilaAI` target that held the broker's
 client, built to the design `ToolCalling.md` replaced, was deleted with the broker at `+100`.
 
@@ -426,7 +437,7 @@ what `plan()` returns for a model the planner did not load is open (10.4), and `
 
 ### 3.8 A model deployed for a use case
 
-*Direction, decided 2026-10-04 (Todd); not built.* "`Mila::Agents` can deploy a model for a specific use case; we
+*Direction, decided 2026-10-04; not built.* "`Mila::Agents` can deploy a model for a specific use case; we
 should have full control of the model features loaded." A handle is a model **and the features its use case
 selected**, with nothing else resident. The capabilities in 3.2 are what a package offers; a deployment request
 selects from them (`Deployment.md` 2.1) -- modalities, the draft model, context and cache format -- and the
@@ -449,7 +460,7 @@ measured), overridable before creation, and never a second path: a preset produc
 **A variant of every family, as Chat has.** Every new family edits every `std::visit`, and the variant grows
 by one per family and precision. The base class already erases the family.
 
-**Keep device and precision a program's compile-time choice.** *Rejected 2026-11-07 (Todd), reversing this
+**Keep device and precision a program's compile-time choice.** *Rejected 2026-11-07, reversing this
 entry's earlier judgement, which rejected erasing them as making precision a run-time value against Mila's
 first design rule.* The rule holds where it was written for: beneath the network, where every tensor and kernel
 is typed. Above it neither parameter is in any public member, and keeping them there put the choice of device in
@@ -571,7 +582,7 @@ there.
 
 ## 10. Open Decisions
 
-1. **The class name.** *Decided 2026-10-25 (Todd): `ModelHandle`.* `Mila::Agents::Model` reads better in a program
+1. **The class name.** *Decided 2026-10-25: `ModelHandle`.* `Mila::Agents::Model` reads better in a program
    and collides in reading, not in code, with `Mila::Dnn::Model`; revisit when `Mila::Agents`'s own object shows how
    often a program types it.
 2. **Chat's FP32 Llama.** *Settled by events: retired.* Chat's variant holds three BF16 types and no FP32 one.
@@ -586,16 +597,16 @@ there.
    network handed to `adopt` is already built, so a plan made then is priced against a device that already holds
    it. Options: the handle's plan is optional, null for an adopted model; `adopt` takes the network unbuilt, with a
    request and the facts the planner reads, and builds what it plans; or `adopt` takes the plan the developer
-   made. `adopt` and H6 wait on this, and both moved to `Vnext.md` (Todd, 2026-10-25): v0.21.0 finishes the
+   made. `adopt` and H6 wait on this, and both moved to `Vnext.md`: v0.21.0 finishes the
    Mila Assistant, which opens only installed models.
 5. **The Python projection of descent.** `mila.Agent` projects the contract; how far `model()` reaches from
    Python -- the `LanguageModel` surface, or also observation -- is `PythonBinding.md`'s to decide with
    `Mila::Agents`'s spec.
-6. **Gemma's effort scale.** *Decided 2026-10-14 (Todd): deleted.* "Mila chat should not impose a made up
-   setting", and the same for the inference server. Chat's five-step scale and its Gemma sentences go, and
+6. **Gemma's effort scale.** *Decided 2026-10-14: deleted.* Chat imposes no made-up setting, and nor
+   does the inference server. Chat's five-step scale and its Gemma sentences go, and
    its reasoning setting becomes the loaded model's own template variables (3.4). What replaces the server's fixed
    thinking-off is `InferenceServerWire.md` 3.6's to settle.
-7. **Device and precision. *Decided 2026-11-07 (Todd): chosen at load, with no parameter above the network.***
+7. **Device and precision. *Decided 2026-11-07: chosen at load, with no parameter above the network.***
    An untemplated language-model base carries the public members `LanguageModel` and `Model` have today, and
    `LanguageModel<D, P>` derives from it. The handle reads the device type from the devices the request allows,
    the precision from the device, and builds the compiled type, as it does the family; `model()` returns the
@@ -603,7 +614,7 @@ there.
    `Mila::Agents::Agent` become plain classes and `BasicAgent` goes. A device type the build lacks is refused before
    any type is chosen, naming the devices it has. Evidence: `Notebooks/DeviceAssumptions.md`.
 
-   **Built at `0.21.0-dev+127` (Todd agreed the design, 2026-11-07).** The base is `ILanguageModel`
+   **Built at `0.21.0-dev+127` (the design agreed 2026-11-07).** The base is `ILanguageModel`
    (`Dnn/Core/Models/ILanguageModel.ixx`). A device type's precision is `DeviceTypeTraits::language_model_precision`:
    BF16 on CUDA, FP16 on Metal; the chip's table on Metal is still open. `ModelHandle::deviceTypeFor` takes the type of
    the present devices the request allows -- with none named, the one GPU type the build sees, never the host -- and

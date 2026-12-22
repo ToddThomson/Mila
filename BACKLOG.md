@@ -61,7 +61,7 @@ Gemma's two flash prefill kernels take per-row key bounds, and every other prefi
 Work left, in section 7's order: the image embedder (about 50M parameters), soft-token placement, a prompt that
 carries media, prefill chunks that never split an image's run, and prefix reuse keyed on the media rather than
 its token ids; the resize, matched to torchvision's; audio, a 40 ms framing and one projection; Chat accepting an
-image or a clip (`/image`, `/audio`, Todd 2026-10-04), the inference server's content blocks in both protocols,
+image or a clip (`/image`, `/audio`, 2026-10-04), the inference server's content blocks in both protocols,
 the binding; converter, manifest and footprint. In this release the applications pass media to the model
 directly; reaching it through `Mila::Agents`, and selecting a modality in a deployment request, are v0.22.0's.
 
@@ -121,21 +121,20 @@ the ring's, a memory optimization. Work: what Qwen does for its recurrent state 
 the sliding layers' last window, and a rewind to the saved position puts it back -- bounded by the window,
 not the context. Size by arithmetic from the packages' config, the ring being 2 bytes a value whatever the global
 cache's format: 320 KB a position on the 12B (40 sliding layers x 8 heads x 256 x K and V), 335 MB a window; 200 KB and
-210 MB on the 26B-A4B. Design as discussed with Todd (2026-12-03), not yet a spec: the copy is in pinned host memory on
-CUDA (Todd), counted by the planner on the Mac; it is taken only when a write is about to overwrite the oldest row the
+210 MB on the 26B-A4B. Design as discussed (2026-12-03), not yet a spec: the copy is in pinned host memory on
+CUDA, counted by the planner on the Mac; it is taken only when a write is about to overwrite the oldest row the
 return needs, so a turn that stays within the ring's spare rows costs nothing; it holds the window plus a margin, since
 with thinking off the next prompt parts a few tokens before the saved point (the empty thought the history drops); a
 restore writes the rows back to their ring slots, the global layers needing nothing. The position to protect is where
 the turn's rendered history ends (`RoundPrompt::rendered_tokens`), which the agent knows and the model cannot always
-tell (a framing changed mid-turn); a hint in `GenerateParams` reopens `PromptCaching.md` 3's "no hint", Todd's to
-decide. The Mac's reading rate is the hardware's, not Mila's: 0.99 of llama.cpp's on the 12B from empty and 0.91 after
+tell (a framing changed mid-turn); a hint in `GenerateParams` reopens `PromptCaching.md` 3's "no hint", still to decide. The Mac's reading rate is the hardware's, not Mila's: 0.99 of llama.cpp's on the 12B from empty and 0.91 after
 4,096 (`Notebooks/MetalRates.md` 7), so not reading again is the only lever there. Built as the first use of a
 session's saved state (*The Desktop Agent*, "A model reads a conversation again whenever it turns from one
 conversation to another"; `Apps/AssistantMasterSession.md` 8.2), which copies the ring whole. Built: `savePosition`
 copies every ring whole at each prompt's end, and a rewind to that point, or as far before it as a ring rewinds,
 puts them back; `GemmaModel` returns to the previous prompt's end when the rewind its history allows is refused. Left:
 a turn of several rounds saves at its last round's prompt, so a next prompt that parts from the history earlier in
-the turn still reads again -- the rendered-history hint above, Todd's to decide; and the gate's measurement.
+the turn still reads again -- the rendered-history hint above, still to decide; and the gate's measurement.
 
 Measured in Mila Assistant on the Mac (2026-12-02, 12B Q4_0, chunk 1024, the Hello World project): the first message after
 a turn that wrote about 1,300 tokens in 21 rounds waited 60 s for its first token, its whole prompt of about 6,300 read
@@ -156,7 +155,7 @@ expert banks and a streaming converter, gated against HuggingFace at BF16, FP4 a
 capability row, no CLAUDE.md target and no release note, because no published package uses it, so no end user
 can install it.
 
-Held out of v0.20.0 (Todd, 2026-09-21). A package alone would have published it below every other model Mila
+Held out of v0.20.0. A package alone would have published it below every other model Mila
 ships; its kernels now run at llama.cpp's rates or above (`ModelFamilyParity.md` §8.2, G5b), and it waits on the
 rest of `Gemma.md` §10.7's bar: quality
 across the planner's range, by the method `ModelFamilyParity.md` §9 item 18 settles; decode replay gated
@@ -226,7 +225,7 @@ acceptance within 0.02 of BF16's and makes a draft step a third cheaper, so it i
 (`Gemma4Mtp.md` decision 2), about 0.53 GB rather than 0.85. Greedy output parts from plain greedy only at
 near-ties; the RTX 4070 parts earlier than that, under Model fixes and parity.
 
-What is not done: decided 2026-10-06 (Todd), every Gemma 4 package carries its own drafter, so one install gets
+What is not done: decided 2026-10-06, every Gemma 4 package carries its own drafter, so one install gets
 both. A load gets it with the measured K wherever its speedup is measured and the planned context still fits with
 it loaded -- on the 16 GB card the 26B-A4B's drafter is context it gives up -- so the planner prices it and
 `PlanEqualsBuild` holds with it built. Chat takes that default, as it takes the model's sampling, with a setting to
@@ -244,12 +243,12 @@ token-for-token as without it, at the measured speedup, wherever the planned con
 
 `open` · `distribution` · `quantization` · `qwen`
 
-`fp4-cb3` is the Qwen 3.8 this release publishes (Todd, 2026-10-20): FP4 with two measured cuts to three bits,
+`fp4-cb3` is the Qwen 3.8 this release publishes: FP4 with two measured cuts to three bits,
 FFN down and DeltaNet query/key (`Qwen3.8.md` section 5). With the FP8 KV cache and the weight arena it plans 65,792 on
 the RTX 5060 Ti, loses 2.3% of the closing brackets BF16 gets right (FP4 2.1%, the 2.82-bit build 10.9%), and
 passes the tool-name probes, recall to 64K and the Hermes, Codex and Claude Code sessions. The package is built and lives only on this machine. No card exists:
 the cards under `Tools/ExportArtifact/ModelCards/` are FP4's and the 2.82-bit build's. The 2.82-bit build is not
-published (Todd, 2026-10-20; `Future.md`).
+published (`Future.md`).
 
 Work: its card, its repository under the model naming rule, the upload, and its manifest. Not decided: whether it
 supersedes the v0.20 FP4 model (`ModelDistribution.md`, *A model replaced by another*). The benchmark and context
@@ -299,19 +298,19 @@ midnight; Phase 1 takes about 2.7 hours an arm, and the template takes a `date_s
 The quality evidence Mila has is perplexity by context band (`ModelFamilyParity.md` 3.4, 8.2 G2) and
 two single-family instruction-retention tests (`Llama.InstructionRetention.Cuda.cpp`,
 `Gemma.InstructionRetention.Cuda.cpp`). None of it says where an agent fails, and no family is measured
-across the contexts its planner can choose. Admitted 2026-10-03 for every family in the parity matrix
-(Todd); the design is `ContextProfile.md`, a tool under `Lib/Tools/ContextProfile`.
+across the contexts its planner can choose. Admitted 2026-10-03 for every family in the parity matrix;
+the design is `ContextProfile.md`, a tool under `Lib/Tools/ContextProfile`.
 
 In scope: Phase 1 (fit, loss by band, recall at depth) and Phase 2 (instruction retention, tool-call
 fidelity), for every model the release publishes -- Llama 3.2 3B and 3.1 8B, Gemma 4 12B and 26B-A4B
 in Q4_0, Qwen 3.8 27B as `fp4-cb3` -- at every band each fits on the 16 GB card, against section 9's decisions and
-thresholds, from 16K (Todd, 2026-10-03; section 3). Added 2026-10-04 (Todd): thinking as a configuration
+thresholds, from 16K (section 3). Added 2026-10-04: thinking as a configuration
 axis, profiled off and on (section 4.3), and a recovery arm beside Phase 2's -- whether an agent with the
 tool declared ends up right -- since recall alone measures one unaided lookup.
 
 Every question is asked from the end of one conversation, which the pricing shows is the difference
 between about 3 hours for all six models and about 73 (`ContextProfile.md` section 9). Three library
-changes make that possible, agreed with Todd the same day, all three in `+33`: Llama's transformer
+changes make that possible, agreed the same day, all three in `+33`: Llama's transformer
 rewinds and continues a prefill as Gemma's does, and `LlamaModel` reuses a matching prefix; Qwen returns
 to a saved position (`savePosition`), and `QwenModel` resumes each turn from the end of the previous
 prompt; and `sequenceLogLikelihoodFrom` scores after a cached prefix on all three families. Building them
@@ -366,7 +365,7 @@ each and opens it. What is not known is which crates `mxc_ffi.dll` compiles in (
 `serde_ignored` and what they pull in on Windows x64), since MXC's release carries no notice for them, so their texts
 are not carried. Answered by `cargo tree` on the build of Mila's own that `ContainedPrograms.md` 4.10 ships: neither
 the PC nor WSL has a Rust toolchain, and a lock file read by hand lists every target's crates. Before any build reaches
-a tester, since handing one out is distributing it. No success criterion names it; admitted by Todd, 2026-11-17.
+a tester, since handing one out is distributing it. No success criterion names it; admitted 2026-11-17.
 
 `NOTICE.md` · `Apps/Assistant/Session/CMakeLists.txt` (`mila_session_licence`) · `Specifications/ContainedPrograms.md` 4.10
 
@@ -380,7 +379,7 @@ reasoning model of another family read as having no channel. `instruct` is alrea
 record and proves the pattern, and the manifest tolerates unknown fields, so adding fields is
 additive.
 
-Decided 2026-10-12 (Todd), `ModelDistribution.md` *Capabilities and modalities*: the manifest declares
+Decided 2026-10-12, `ModelDistribution.md` *Capabilities and modalities*: the manifest declares
 capabilities (`instruct`, `thinking`, `tools` from the checkpoint, and `agentic`, Mila's measured verdict) and
 modalities (text, image, video,
 audio -- only those Mila supports); MTP is reported where the package carries a drafter Mila supports; each can be
@@ -403,7 +402,7 @@ reports the wrong answer. `Apps/Server/src/mila_llm_server/protocols/openai/mode
 
 Someone who wants a local model behind Claude Code, Codex or Hermes Agent, or a chat in their terminal, finds
 nothing written for them: the server appears only in two blog posts, which go stale, and Chat only as one line of the
-build instructions. Admitted 2026-10-18 (Todd); the shape proposed the same day:
+build instructions. Admitted 2026-10-18; the shape proposed the same day:
 
 - An Applications section in the site's navigation, with a page per application: Chat (built from source or run from
   the image), the inference server (`pip install`), and `mila-store` (installing a model is step one for both).
@@ -497,7 +496,7 @@ narrowed the Models criterion and `README.md`'s Llama section; the theme's crite
 
 `open` · `apps`
 
-Admitted by Todd on 2026-11-28 ("History ... is a must"). A project holds a list of folders, and a file Mila writes or
+Admitted on 2026-11-28. A project holds a list of folders, and a file Mila writes or
 a command changes is recorded only as the call that wrote it, with no way back to what was there before. The design
 makes a project one root folder and records every change in it as a version that is restored whole or file by file,
 from the project's page or by asking Mila, kept in Mila's store and never in the root or its `.git`. How the history
@@ -509,7 +508,7 @@ is stored is chosen first, after pricing bundled git, libgit2 and a store of Mil
 
 `in progress` · `apps`
 
-Admitted by Todd on 2026-11-28 ("the folder view of a project with dock sites is a must"). The sidebar lists only the
+Admitted on 2026-11-28. The sidebar lists only the
 files Mila wrote, and the window has one fixed sidebar. The design gives the window two dock sites, left and right,
 that the sidebar and a Project Explorer move between, the explorer showing the root's whole tree under ignore rules,
 watched while shown by each platform's own mechanism, and the person's own changes in it recorded in the history.
@@ -520,7 +519,7 @@ watched while shown by each platform's own mechanism, and the person's own chang
 
 `open` · `apps` · `distribution`
 
-Tentative, admitted by Todd on 2026-11-26, and the first of this theme to drain. Settings shows each device, each model
+Tentative, admitted on 2026-11-26, and the first of this theme to drain. Settings shows each device, each model
 that runs there and what it is measured to do, and what the network offers, read from the planner and the model
 metadata, never from a device's or a model's name. The session knows one model today; the planner already prices
 what fits on each device. Windows, macOS and Linux, the Mac's memory as one pool.
@@ -531,7 +530,7 @@ what fits on each device. Windows, macOS and Linux, the Mac's memory as one pool
 
 `open` · `apps` · `perf`
 
-Tentative, admitted by Todd on 2026-11-26, and the first of this theme to drain. Where the machine has room -- a
+Tentative, admitted on 2026-11-26, and the first of this theme to drain. Where the machine has room -- a
 second card, or a larger memory budget on a Mac -- a second model stays resident beside the agent and does Mila
 Assistant's background work: titles, summaries, compaction and project notes, today done by the agent's own model.
 Measured for what it does and for what it costs the agent beside it; the 16 GB card alone never depends on it.
@@ -542,7 +541,7 @@ Measured for what it does and for what it costs the agent beside it; the 16 GB c
 
 `open` · `apps` · `agents`
 
-Tentative, admitted by Todd on 2026-11-26, and the first of this theme to drain. A tool the harness offers, off by
+Tentative, admitted on 2026-11-26, and the first of this theme to drain. A tool the harness offers, off by
 default: the local model writes the question, and the person sees exactly what would be sent and approves each send;
 the key is in the credential store, the spend is shown, and the reply is content from outside. Proposed by the person,
 or by the app when the local model is stuck, never on the model's own judgement.
@@ -553,7 +552,7 @@ or by the app when the local model is stuck, never on the model's own judgement.
 
 `in progress` · `apps`
 
-Admitted by Todd on 2026-12-11 ("Everything goes into 0.21"). Mila writes each project an app from a kit of its own
+Admitted on 2026-12-11. Mila writes each project an app from a kit of its own
 parts, shown in a frame that reaches nothing but the window, checked before it replaces the one shown, each version
 in the journal and the project's history; the project's data read through data tools that compute, never the model.
 Windows first with Gemma 4 26B-A4B, Gemma 4 12B measured for computers under 16 GB; then macOS and Linux.
@@ -564,7 +563,7 @@ Windows first with Gemma 4 26B-A4B, Gemma 4 12B measured for computers under 16 
 
 `open` · `apps`
 
-Admitted by Todd on 2026-12-11. The conversation beside the app is its input: Mila answers from what the person is
+Admitted on 2026-12-11. The conversation beside the app is its input: Mila answers from what the person is
 looking at, drives what the app shows through one fixed tool so opening a project costs no prefill, and rewrites the
 app only when it must; a few fixed controls where a touch is quicker, the ones that act through the gate.
 
@@ -574,7 +573,7 @@ app only when it must; a few fixed controls where a touch is quicker, the ones t
 
 `open` · `agents` · `apps` · `mila-src`
 
-Admitted by Todd on 2026-12-11 ("They could be MCP based"). There is no MCP client: `ToolCalling.md` section 6 left
+Admitted on 2026-12-11. There is no MCP client: `ToolCalling.md` section 6 left
 it for later. The client goes in `Mila::Agents`, a server's tools joining the gate with everything it says untrusted,
 and a connector Mila did not write runs in the command's container, on each platform that has one.
 
@@ -584,7 +583,7 @@ and a connector Mila did not write runs in the command's container, on each plat
 
 `open` · `apps`
 
-Admitted by Todd on 2026-12-11, with running as the example. How the watch appears (a disk or an MTP device) and
+Admitted on 2026-12-11, with running as the example. How the watch appears (a disk or an MTP device) and
 each platform's notice of a device arriving are measured first, on Windows, macOS and Linux; then a connector reads
 its activities into the project that reads them, while Mila is open.
 
@@ -594,7 +593,7 @@ its activities into the project that reads them, while Mila is open.
 
 `in progress` · `agents` · `models` · `mila-src` · `apps`
 
-Admitted by Todd on 2026-12-14 ("everything goes into 0.21"). A model holds one cache, and an agent one session, so a
+Admitted on 2026-12-14. A model holds one cache, and an agent one session, so a
 program running two conversations over one model -- Mila Assistant's chat and a worker -- reads each again from where
 the two part, the system prompt; on the Mac that is a minute after a long reply. Work: each family saves a session's
 whole state -- every layer's cache rows, Gemma's sliding ring, Qwen's recurrent state, a drafter's -- and restores it by
@@ -610,7 +609,7 @@ its first use.
 
 `in progress` · `apps`
 
-Admitted by Todd on 2026-12-14: Mila Assistant becomes one master chat, the person's single point of communication,
+Admitted on 2026-12-14: Mila Assistant becomes one master chat, the person's single point of communication,
 with full autonomy. What it is looking at -- the Workspace or one project -- is told to it, its conversation never
 switching; a project named in the input is a chip the input recognises. Its stretches are the person's chats, each with
 one context, a project or the Workspace, and listed under that context's *Chats*, each named by Mila on the first
@@ -625,7 +624,7 @@ Today's chats are not kept. Replaces the held chat, `chat_on_hold` and a chat's 
 
 `open` · `apps` · `agents`
 
-Admitted by Todd on 2026-12-14. Mila decides when a worker takes a piece of work in one project: a task
+Admitted on 2026-12-14. Mila decides when a worker takes a piece of work in one project: a task
 (`AgentTasks.md`) with a brief, waited on in the turn or left running, its changes in that project's session, its calls
 that need the person asked in the chat, parked while its chat is open, and told to the person when it finishes -- by
 the chat, or the digest of the next one. The person's message comes first: a worker yields at its next step.
@@ -641,8 +640,8 @@ Quitting with a worker running warns, with *Quit anyway*. On Windows, macOS and 
 its call asks and the person allows it (`ContainedPrograms.md` section 11). What is left: Python's downloader refuses some sites' certificates (`MxcConformance.md` 7.3); the
 grant's own tests of what it hands its container run on Windows only (`ToolGrant.Programs.cpp`); and the screen, the
 clipboard and AppleScript are not measured. Stands on the grant's file checks, tested on the Mac (*Mila on Apple
-Silicon*). Admitted by Todd, 2026-11-17 (`ContainedPrograms.md` decision 12); moved here from *Mila on Apple Silicon*
-by Todd's decision that the Mac version has full parity with Windows in this release (2026-11-27).
+Silicon*). Admitted 2026-11-17 (`ContainedPrograms.md` decision 12); moved here from *Mila on Apple Silicon*
+by the decision that the Mac version has full parity with Windows in this release (2026-11-27).
 
 `Specifications/ContainedPrograms.md` section 11
 
@@ -654,7 +653,7 @@ The grant's file checks are Windows and macOS only, so on Linux a tool working i
 to none and none is offered, and `run_command` has no container there. Work: the grant's file checks on Linux, with
 the same refused-beside-allowed tests; the Linux candidate of `Agents.MxcProgramContainer` over MXC's bubblewrap
 backend, whose accepts and refusals match Windows' (`Notebooks/MxcConformance.md`); and the environment, shell and
-program folders for Linux. Tested in WSL; the window there is unverified. Moved from `Issues/Vnext.md` by Todd's
+program folders for Linux. Tested in WSL; the window there is unverified. Moved from `Issues/Vnext.md` by the
 decision that running commands is a feature of all three platforms (`ContainedPrograms.md` decision 16, 2026-11-26).
 
 `Specifications/ContainedPrograms.md` section 8, phase 4; decision 16
@@ -663,13 +662,13 @@ decision that running commands is a feature of all three platforms (`ContainedPr
 
 `open` · `apps` · `distribution`
 
-Admitted by Todd, 2026-11-27, reversing his decision of 2026-11-05 that a Store submission is not this release's; moved
+Admitted 2026-11-27, reversing the decision of 2026-11-05 that a Store submission is not this release's; moved
 from `Issues/Future.md`, a deliberate growth of scope. Partner Center registration is made, publisher "Todd J. Thomson",
 and the product reserved as Store ID 9NFZ80TLMS5W. **Windows:** an MSIX package, which the Store signs and updates:
 electron-builder 26.15.3's `appx` target (`build:windows:store`), the package identity Partner Center gave in
 `package.json`. A packaged app's new folders under `AppData` are redirected to a private per-package location, and
 the Mila folder, `%LOCALAPPDATA%\Mila` (`Distribution.MilaFolder`), is shared with `mila-store` and `mila-chat`, so
-the package turns redirection off (Todd, 2026-11-27): `icons/AppxManifest.xml`, electron-builder's template with
+the package turns redirection off: `icons/AppxManifest.xml`, electron-builder's template with
 `desktop6:FileSystemWriteVirtualization` disabled, and the restricted capability `unvirtualizedResources`, whose use
 the Store submission must justify. Built 2026-11-27 (about 650 MB) with the installed Windows SDK's `makeappx`
 (`packaging/build-store.mjs`), since the one in electron-builder's downloaded kit does not start, by the
@@ -690,7 +689,7 @@ stated, and the generative-AI rules of each Store read before submitting.
 
 `in progress` · `agents` · `apps` · `mila-src`
 
-Admitted by Todd, 2026-12-05, a deliberate growth of scope: Gemma 4 26B-A4B stuck in 3 of 50 replays of a simple
+Admitted 2026-12-05, a deliberate growth of scope: Gemma 4 26B-A4B stuck in 3 of 50 replays of a simple
 project request, once thinking the same lines and twice writing the same file hundreds of times, so the criterion that
 Mila Assistant runs every model that calls tools through a task fails a share of the time. Work, on Windows, macOS and
 Linux: phase 0, both detectors as scripts over the recorded conversations with a length rule, compaction and the
@@ -705,11 +704,11 @@ server's guard (phase 3) follows the release.
 
 `open` · `apps`
 
-Admitted by Todd, 2026-12-06 ("The question on internal model 'persistent memory' being encrypted is important"): the
+Admitted 2026-12-06, since whether the model's persistent memory is encrypted matters: the
 person record, chats, round records and project notes are plain JSON in the workspace, readable from any copy of it.
 Sealed at rest with a key in each platform's credential store, through the one layer that owns the workspace's files,
 on Windows, macOS and Linux. Built in one change with the move of that memory into the Workspace's and each project's
-`.mila` (Todd, 2026-12-06: "A project is a container"), since both rewrite every memory file once.
+`.mila` (2026-12-06: a project is a container), since both rewrite every memory file once.
 
 `Specifications/Apps/AssistantStoreProtection.md`, `Specifications/Apps/AssistantProjects.md` 10.1
 
@@ -745,7 +744,7 @@ free memory" and advises passing a number, on both cards; with `initialize` firs
 Found by `Tools/ContextProfile` (2026-10-03) and through the binding (`Mila_py.Wrappers.cpp:447`).
 
 Discovery is a ceremony because of an import cycle: `CudaDevice` imports `DeviceRegistry` to register into it, so
-the registry cannot import the registrar. The shape discussed with Todd: the registry runs discovery once, on first
+the registry cannot import the registrar. The shape discussed: the registry runs discovery once, on first
 request, through a function the registrar module installs, leaving `initialize` as configuration only. Stale Doxygen
 still names the retired operation registry as part of it (`Gelu.ixx:58`, `Residual.ixx:8`).
 
@@ -820,17 +819,16 @@ until the tag: the link to `Lib/Samples/QuickStart/Cpp` in `Web/layouts/index.ht
 
 `open` · `docs`
 
-Raised 2026-10-19 (Todd): "This message needs to be published to the Mila website in the next 2 releases ... It is
-the whole Mila positioning message written for the end user. We've refined what Mila is over the last number of
-months and I feel it now consistent and achievable by 0.22. The website, README and other marketing messages need to
-catch up." The message as refined: a C++ library for compiling modern transformer architecture recipes; only a few
+Raised 2026-10-19: the message is published to the Mila website within the next two releases. It is the whole
+positioning message, written for the end user, now consistent and achievable by 0.22, and the website, README and
+other marketing need to catch up. The message as refined: a C++ library for compiling modern transformer architecture recipes; only a few
 models represent the best of local AI -- Gemma 4 and Qwen 3.8, then Qwen 4 -- and Mila serves those few deeply rather
 than many thinly; each published model carries a small set of measured builds; agentic use is quality-first on a 16
 GB card with 64K context as the floor, pushed up along a measured quality curve; developers building on Mila can
 choose their own build; the 0.22 harness serves a model, a card and a workload with the best build the measurements
 support. Copy claims only what the release it ships in can do, follows the end-user prose rules and the site's
-marketing voice. Todd, same day: "Each model card should have our quality measurements and the reasoning for our
-final model recipe" -- the measurements answer "is it any good", the recipe and what it holds on 16 GB "will it run",
+marketing voice. The same day: each model card carries the quality measurements and the reasoning for the
+final model recipe -- the measurements answer "is it any good", the recipe and what it holds on 16 GB "will it run",
 the reasoning under its own heading below the first screen; `.internal/Marketing/Positioning.md` is revised first,
 the other marketing docs from it.
 
@@ -880,8 +878,7 @@ Q4_0 build is a new model, and marking the FP4 package superseded leaves its min
 Nothing in a manifest, the store or Chat can say a model has been replaced. The Gemma 4 12B in Q4_0 of
 Google's quantization-aware weights is a different model from the FP4 package v0.20 published, and the
 better one by a wide margin at length (`ModelFamilyParity.md` §9, item 14), so it is published as its own
-repository and the FP4 one is superseded (`ModelDistribution.md`, *A model replaced by another*; Todd,
-2026-10-20). Work: a `superseded_by` hub coordinate on the manifest and the store record, read and written
+repository and the FP4 one is superseded (`ModelDistribution.md`, *A model replaced by another*). Work: a `superseded_by` hub coordinate on the manifest and the store record, read and written
 like `base_model`; `mila-store list`, `describe` and a `pull` of the model name the successor, and so does
 Chat where it shows the model; `publish_model.py` commits the field alone to the replaced repository, and its
 card's first line names the successor. A superseded model still installs and loads.
@@ -907,7 +904,7 @@ before this release's kernels. The measurements that replace it come from the co
 Llama 3.2 3B row needs its Q4_0 GGUF and the Qwen 3.8 rows a GGUF of their own (llama.cpp knows the
 architecture).
 
-For Qwen 3.8 (agreed 2026-10-19, Todd): `fp4-cb3` and FP4 against Unsloth's UD-IQ4_XS, about the same size on the
+For Qwen 3.8 (agreed 2026-10-19): `fp4-cb3` and FP4 against Unsloth's UD-IQ4_XS, about the same size on the
 card, with the 8-bit cache on both sides; both GGUFs are in the HF cache and llama.cpp b11216 loads them. Missing: an
 `fp4-cb3` row, Qwen GGUF paths, and a KV column -- the script always runs llama.cpp with an FP16 cache, so an
 FP8-cache cell cannot be matched with `-ctk q8_0 -ctv q8_0`; `ProfileModel` has no `fp4-cb3` quantization, and its
@@ -931,7 +928,7 @@ Each cell is averaged over at least three runs on the 16 GB reference card (RTX 
 in the same format (Gemma 4 12B and Llama 3.1 8B in Q4_0) the cell is a head-to-head; otherwise each engine runs
 the format a user would pick for that model on that card, named in the table. Whether llama.cpp runs Qwen 3.8's
 architecture is checked before its row is promised. Every cell is shown as measured, ahead or behind; a cell where
-Mila is behind is never dropped from the page, and closing it is not a condition of the release (Todd,
+Mila is behind is never dropped from the page, and closing it is not a condition of the release (
 2026-09-29: faster is the aim, not the criterion). The page is what the landing page's performance claim links to,
 with the card, the method and the command that reruns it; its public copy is written in the website's voice once
 the numbers exist, says only what the cells show, and is measured once on the CUDA toolkit the tag ships.
@@ -969,7 +966,7 @@ mixture of experts' router and bank have Metal operations, each checked against 
 (`Notebooks/MetalGemma.md`), and Gemma 4 12B in Q4_0 passes its HuggingFace gate in FP16 and BF16 with every greedy token
 HuggingFace's (2.2 there). Gemma 4 12B decodes with Google's drafter on Metal, its greedy output that of decoding
 without it (`Metal/MetalBackend.md` section 4.6). Qwen 3.8, the Gemma 26B-A4B and decode replay on a Mac are the
-items below (Todd, 2026-11-27). What remains here: Llama's FP8 and FP4 tests on the decided gate, which still fail on the old one
+items below. What remains here: Llama's FP8 and FP4 tests on the decided gate, which still fail on the old one
 (`Issues/Untriaged.md`), and the drafter against HuggingFace and sampled. The planner chooses a context at 99% of a
 Mac's working set, where the model runs and macOS swaps the rest of the Mac out (`MetalFirstModel.md` section 5).
 `Specifications/Metal/MetalBackend.md` section 9.
@@ -983,7 +980,7 @@ Qwen 3.8's operations are on Metal, and its four-layer packed build passes its H
 fits the development M1 Pro's 16 GB working set; `cb2-3` fits at a short context. Work: the whole model on Metal in its
 published formats, its gate against HuggingFace FP32 on its decoded weights, and its rates beside llama.cpp's, on a Mac
 with the memory to hold the agentic build. The planner refuses it on a Mac too small, as on a card. Moved from
-`Issues/Vnext.md` by Todd's decision that the Mac version has full parity with Windows in this release (2026-11-27).
+`Issues/Vnext.md` by the decision that the Mac version has full parity with Windows in this release (2026-11-27).
 No Mac with more than 16 GB is available to the project today.
 
 `Specifications/Metal/MetalBackend.md` section 9, Phase 6
@@ -997,8 +994,8 @@ Metal has the mixture of experts' router and Q4_0 bank operations, each checked 
 FP8 global cache, its gate against HuggingFace FP32, and its rates beside llama.cpp's; the bank's grouped prefill, as
 CUDA's `CudaMoeOp` has (backend parity, `MetalBackend.md` decisions); and the FP8 cache widened inside attention's
 tile, as CUDA does, where Metal widens it in a separate pass (`Issues/Untriaged.md`). Arithmetic, not measured: its
-Q4_0 weights are 13.5 GiB against the M1 Pro's 11.84 GiB working set, so it is tested on a Mac of 24 to 32 GB or more
-(Todd, 2026-11-10). Moved from `Issues/Vnext.md` by Todd's decision of 2026-11-27, with the grouped prefill. No such
+Q4_0 weights are 13.5 GiB against the M1 Pro's 11.84 GiB working set, so it is tested on a Mac of 24 to 32 GB or more.
+Moved from `Issues/Vnext.md` by the decision of 2026-11-27, with the grouped prefill. No such
 Mac is available to the project today.
 
 `Specifications/Notebooks/Gemma4MoE.md`; `Specifications/Metal/MetalBackend.md` section 9, Phase 6
@@ -1014,7 +1011,7 @@ decode of every Metal load warns "replay of the decode step is off for this netw
 words that mean a real failure on CUDA. Work: a recording on Metal, with indirect command buffers (Apple3 and later)
 the candidate, its output that of running the step whole, and the self-check on the third decode step as on CUDA;
 whether a device says it records, or the network tells a null recording from a failed one, is decided with it. Moved
-from `Issues/Vnext.md` by Todd's decision of 2026-11-27.
+from `Issues/Vnext.md` by the decision of 2026-11-27.
 
 `Specifications/DecodeGraph.md`; `Specifications/Metal/MetalBackend.md` section 4.4
 
@@ -1024,12 +1021,12 @@ from `Issues/Vnext.md` by Todd's decision of 2026-11-27.
 
 Chat and Mila Assistant build and run on a Mac, and the window packages for one (`Apps/Assistant/Window/package.json`,
 `build:mac`, an arm64 app signed ad hoc, which Gatekeeper refuses once it has been downloaded). A Mac app a person downloads is
-signed and notarized under Todd's Apple developer account, as a Developer ID disk image (`build:mac:signed`,
+signed and notarized under the project's Apple developer account, as a Developer ID disk image (`build:mac:signed`,
 `Specifications/Apps/MilaAssistant.md` section 9, item 4); the build is written and has not yet run with the certificate. The staged session stands alone:
 it carries LLVM's C++ runtime inside itself and reaches the network through macOS's own transports, with no libcurl
 (`Specifications/HttpClient.md` section 9; `otool -L`, 2026-11-14). It reads web pages through the grant's network,
-and the files of a folder the person gives it through the grant's file checks, both tested on the Mac. Not labelled experimental where it is offered
-(Todd, 2026-11-27). Not looked at: whether GitHub's macOS
+and the files of a folder the person gives it through the grant's file checks, both tested on the Mac. Not labelled experimental where it is offered.
+Not looked at: whether GitHub's macOS
 runners reach Metal for CI.
 
 #### Mila for Python does not build on a Mac
@@ -1038,7 +1035,7 @@ runners reach Metal for CI.
 
 `Lib/Bindings/Python/CMakeLists.txt` stops a configure without CUDA, and the binding names the CUDA device in three
 files (`Mila_py.Runtime.cpp`, `Mila_py.Deployment.cpp`, `Wrappers/Mila_py.Wrappers.cpp`). No wheel is built for
-Apple silicon, and none is published. Not labelled experimental on PyPI's page or in the README (Todd, 2026-11-27).
+Apple silicon, and none is published. Not labelled experimental on PyPI's page or in the README.
 
 #### Nobody can see how Mila performs on a Mac next to llama.cpp
 
@@ -1091,7 +1088,7 @@ with context is the model's or FP4's.
 
 `open` · `qwen` · `quantization` · `measured`
 
-Found 2026-10-03 by the first ContextProfile run of `qwen-3.8-27b-fp4` (RTX 5060 Ti, files `D:\Claude\context_profile\
+Found 2026-10-03 by the first ContextProfile run of `qwen-3.8-27b-fp4` (RTX 5060 Ti, files `context_profile\
 provisional`, `qwen_loss`). Five PG-19 books at 16384, window 64: gate 1 fails in 9 of 10 book-bands, pooled 2.835 /
 2.739 at 0-8K and 3.013 / 2.685 at 8K-16K (whole book / 1024 tokens of it); book 10356 reads 3.61 / 2.49 at 8K-16K.
 The 2.82-bit build on the same books passes but for 0.015 on one band -- 3.341 / 3.459 on book 10321 at 8K-16K, where
@@ -1134,7 +1131,7 @@ The FP32 reference has to exist wherever the test runs.
 `open` · `gemma` · `perf` · `measured`
 
 Claude Code 2.1.300's first request renders to about 20,400 tokens, and the 26B-A4B loads on the RTX 5060 Ti at
-27,648 -- under half of the 64K Todd set as the minimum context for an agentic workflow (`Qwen3.8.md` section 5), on
+27,648 -- under half of the 64K set as the minimum context for an agentic workflow (`Qwen3.8.md` section 5), on
 one of the two models Mila calls agentic. Not measured: the 12B's room, or whether the 26B-A4B's context is held back
 for a full prefill chunk as Qwen's was.
 
@@ -1239,7 +1236,7 @@ exact logits (`ModelFamilyParity.md` 8.2, G1 result), the staged path's extra er
 reproduced to four digits by a model of it. Every per-channel FP8 Linear at more than one row takes the path: since
 `0.21.0-dev+31` Gemma's head no longer does, and the Linears of Llama's FP8 packages still do.
 
-Decided 2026-09-26 (Todd): scale after the dot product, as its own change. Gate: a Linear-level test against exact
+Decided 2026-09-26: scale after the dot product, as its own change. Gate: a Linear-level test against exact
 FP64, and `Gemma.LogLikelihood.Cuda.cpp`'s window bound set back from 2e-3 to 1e-3.
 
 `Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Linear/Kernels/Fp8Prefill/CudaFp8Prefill.cu:79`
@@ -1264,13 +1261,13 @@ Gate: a model installed under a store path with characters outside the code page
 
 `in progress` · `build` · `ci` · `distribution`
 
-*Decided 2026-11-17 (Todd):* v0.21.0 moves to CUDA 13.5 before it releases. Which 13.5 patch, and when, is not decided;
+*Decided 2026-11-17:* v0.21.0 moves to CUDA 13.5 before it releases. Which 13.5 patch, and when, is not decided;
 the sites below then move from 13.4 to it as one move, and the gate's 13.4.3 reads as that patch. Until then:
 
 The declared toolkit is 13.4.3 in the tree; what remains is building and verifying on it. Docker Hub has
 carried `nvidia/cuda:13.4.3-{base,runtime,devel}-ubuntu{22,24,26}.04` since 2026-10-17 (read on Docker Hub
 2026-10-20), and the local toolkit is 13.4.3 (nvcc 13.4.92). The move was decided for 13.4.1 on 2026-09-24
-(Todd) -- the minor is where behaviour and the driver floor move, so it should surface early in the cycle --
+-- the minor is where behaviour and the driver floor move, so it should surface early in the cycle --
 and each later patch replaced the one before it rather than adding a second move.
 
 The sites (RELEASING.md, toolkit paragraph): the base images in `Docker/Dockerfile.wheel`,
@@ -1292,7 +1289,7 @@ toolkit needs under minor version compatibility is 580 or later on every patch. 
 findings in the specs are 13.3 measurements; re-measure them once, just before the release, on the
 13.4.3 that ships. CI's first run starts with a cold ccache.
 
-Admitted 2026-10-10 (Todd): the Docker Hub images move to 13.4 for v0.21.0, and with them every site above, as one move.
+Admitted 2026-10-10: the Docker Hub images move to 13.4 for v0.21.0, and with them every site above, as one move.
 
 Gate: every image `publish-image.sh` pushes is built `FROM` `nvidia/cuda:13.4.3-*` and passes `verify-image.sh`; the
 wheels are built on 13.4.3 and pass the clean room; no document declares a toolkit other than 13.4 except
@@ -1317,10 +1314,10 @@ What it does not do is everything a publish is (`RELEASING.md`, steps 1 and 8 to
 - The release still validates a `.devN` snapshot at step 1 and ships a different build at step 8; staging the
   exact files, verifying them, then promoting them closes that.
 
-`ReleaseAutomation.md` is still marked Draft, with its section 8 decisions open. Admitted 2026-10-10 (Todd), to
+`ReleaseAutomation.md` is still marked Draft, with its section 8 decisions open. Admitted 2026-10-10, to
 be finished in this release.
 
-Gate: v0.21.0 is released by the script, from one command, with Todd's approvals the only manual steps.
+Gate: v0.21.0 is released by the script, from one command, with the maintainer's approvals the only manual steps.
 
 `Publishing/release/release.py` · `Specifications/ReleaseAutomation.md` · `RELEASING.md`
 
@@ -1352,7 +1349,7 @@ of Chat's own beside the planner, which it has been seen to disagree with. Root 
 request's weight format defaults to the package's own) was decided and never built, so every caller must restate
 what the weights already are; and 12.4 left the family switch to every caller.
 
-Decided 2026-10-12 (Todd): settled now, in `Mila::Deployment` -- an installed model is looked up and planned by
+Decided 2026-10-12: settled now, in `Mila::Deployment` -- an installed model is looked up and planned by
 name through the library (`Deployment.md` 8.1), each app loading it through its family's own type, and an FP32
 package is refused, since FP32 is GPT-2's precision and no instruct model has one. Absorbs `Vnext.md`'s "the model list prices against total memory" (12.5).
 
@@ -1393,17 +1390,17 @@ added moves the next importer closer, so no image, and no Linux build of the app
 
 The fix is `import std;` in the library: measured on a 60-module probe with CUDA headers in a quarter of them,
 the space one importer loads falls from 609 MB to 113 MB, and the remainder is mostly CUDA headers, about 6 MB
-per module that includes them (`D:\Claude\import-std-probe`, 2026-10-12). It also clears GitHub #30's two
+per module that includes them (`import-std-probe`, 2026-10-12). It also clears GitHub #30's two
 failures on MSVC, which Microsoft has fixed in a release not yet out. Settled by the probe: modules that keep
 CUDA headers in their global module fragment still work, though on MSVC an importer keeps its `#include`s before
 `import Mila;`; and CMake's `import std` support is still experimental through 4.4.4, so a library using it forces
-every FetchContent consumer to set the gate itself. Decided 2026-10-12 (Todd): Mila builds its own `std` and
+every FetchContent consumer to set the gate itself. Decided 2026-10-12: Mila builds its own `std` and
 `std.compat` modules from the source the toolchain ships, found through the manifest each one publishes, until
 CMake's support is no longer experimental; a consumer that sets no gate built and ran on MSVC with CMake 4.0.1 and
 4.3.1 and on Clang with 4.2.3, and gets `import std;` through Mila. Clang's floor becomes a standard library that ships a `std`
 module (libstdc++ 15, libc++ 17).
 
-Clang's floor also becomes 22 (decided 2026-10-12, Todd). Clang 21 rejects libstdc++'s `shared_ptr` friends with
+Clang's floor also becomes 22 (decided 2026-10-12). Clang 21 rejects libstdc++'s `shared_ptr` friends with
 "cannot befriend target of using declaration" in a module that instantiates one while a textual libstdc++ header and
 the `std` module are both reachable (LLVM #156604, #138558), which every module holding a `Tensor` member meets; the
 fix landed after 21 branched, and 22.1.2 builds `mila-chat`. Measured on Clang 22 with every module
@@ -1418,9 +1415,9 @@ and runs on both compilers: each target compiles against its own `std`. GitHub #
 the NgramEmbedding test are deleted. Both images build on Clang 22 and generate on a model this tree reads; their
 scripted checks fail only on the published packages, which this tree refuses ("A model installed under v0.20 stops
 loading when Mila is upgraded"), and pass once that lands. The Linux wheel stays on Ubuntu 24.04 with gcc-15's
-libstdc++ from the Ubuntu toolchain PPA (decided 2026-10-13, Todd), measures `manylinux_2_38` as before, and gains a
+libstdc++ from the Ubuntu toolchain PPA (decided 2026-10-13), measures `manylinux_2_38` as before, and gains a
 cp314 wheel for Ubuntu 26.04's Python, which runs end to end there. Mila uses `import std;` alone, with the
-standard library's C names qualified (Todd, 2026-10-13).
+standard library's C names qualified.
 
 Work, each step leaving the tree building on MSVC and Clang:
 
@@ -1475,7 +1472,7 @@ This is the bounded part of `Vnext.md`'s "Public Doxygen still describes a world
 
 `open` · `mila-src` · `build`
 
-Retired code is deleted and git history is the archive (Todd, 2026-10-11). Wholly retired files, out of the build:
+Retired code is deleted and git history is the archive. Wholly retired files, out of the build:
 `Gqa.Decode.Bf16.cu`, `Gqa.Flash.Wmma.cu`, `Gqa.Flash.Bf16.cu`, `CudaRopeOp.Cache.ixx`, `MLP.Dispatch.ixx`,
 Chat's `Chat.GemmaToolCallParser.ixx` and `Chat.QwenProtocol.ixx`, and the tests `CudaRopeOp.Calculated.Cuda.cpp` and `Gemma.DelegatedFeedForward.Cuda.cpp`, with
 their commented-out entries in `Lib/CMakeLists.txt:276` and `Lib/Tests/CMakeLists.txt:253`. Retired functions
@@ -1514,10 +1511,10 @@ image already carries it (`Docker/Dockerfile`).
 Found 2026-10-20 in the full suite: `Fp4Load_...`, `Q4_0Load_...` and `GemmaMixtureOfExpertsParityCudaTests.
 LayerStream_MatchesHuggingFaceReference` fail in milliseconds with "Failed to read rank of 'tf_layer_24...'".
 `Data/Models/Gemma/gemma4_26b_a4b_it_qat_bf16.bin` is 32,734 bytes, written 2026-10-19 22:44 by a 26B conversion
-that crashed (0xC0000005 in 5 s, empty log, `D:\Claude\gemma26b-gates\convert-26b.log`) while the Gemma BF16
+that crashed (0xC0000005 in 5 s, empty log, `gemma26b-gates\convert-26b.log`) while the Gemma BF16
 checkpoints were being restored; the 12B's re-conversion succeeded. The tests decide to run on the file existing,
 so a partial file turns a skip into a failure. Not known: why the converter crashed (the HF cache holds the 49 GB
-QAT checkpoint). Admitted 2026-10-20 (Todd), out of `Untriaged.md`.
+QAT checkpoint). Admitted 2026-10-20, out of `Untriaged.md`.
 
 Work: the 26B's BF16 weights reconverted; the three tests skip, naming the reason, when the file is not a complete
 weights file; the Gemma converter writes beside its destination and renames on success, so a converter that dies
@@ -1536,7 +1533,7 @@ Found 2026-10-19 in the Codex session against Qwen 3.8 `fp4-cb3`: between two re
 Exception in callback _ProactorBasePipeTransport._call_connection_lost()` with a `ConnectionResetError` [WinError
 10054] traceback, and the next request was served normally; Codex's five turns all completed. It is the Windows
 proactor loop reporting a peer that reset an idle keep-alive connection. Not checked: whether uvicorn's own loop
-setting or a handler for that one exception removes it, and whether it appears on Linux. Admitted 2026-10-20 (Todd),
+setting or a handler for that one exception removes it, and whether it appears on Linux. Admitted 2026-10-20,
 out of `Untriaged.md`.
 
 Gate: a client that resets an idle keep-alive connection leaves no error and no traceback in the server's log, and

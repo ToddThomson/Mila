@@ -1,31 +1,31 @@
-# Qwen 4 35B-A3B: the Supervisor Model and Expert Caching
+# Qwen 4 35B-A3B: a General-Purpose MoE and Expert Caching
 
-**Status:** design, draft, 2026-12-19. Phases A and B done; phase C in progress (section 8). Written the day Todd chose
-the model and its two storage
-decisions; each statement is marked **decided** (Todd's words), **proposed** (Claude's, not taken up) or **open**.
+**Status:** design, draft, 2026-12-19. Phases A and B done; phase C in progress (section 8). Each statement is
+marked **decided**, **proposed** (not yet taken up) or **open**.
 Every figure is *measured* (with its source), *published* (another party's number, with its page) or *arithmetic*
 (with its inputs). The model's facts were read from Hugging Face on 2026-12-19.
 
-This document owns the 35B-A3B as Mila's supervisor: what the model is, how it fits Todd's machine, where its experts
+This document owns the 35B-A3B: what the model is, how it fits the development machine, where its experts
 and its n-gram table live, how the expert cache works, and the plan to build it. It does not redesign what other specs
 own (section 3): the Qwen 4 architecture is `../Qwen4.md`'s, the router and stacked bank are `../MixtureOfExperts.md`'s,
-and the supervisor's place among Mila's agents is `../Direction/DynamicDeployment.md`'s. A decision made here that
+and the roles models take among Mila's agents are `../Direction/DynamicDeployment.md`'s. A decision made here that
 belongs to one of them is carried to it in the same change.
 
 ---
 
 ## 1. What it is for
 
-- **Two roles** (*decided*, Todd, 2026-12-19): "Master is: best snappy model for interactive use. Supervisor: smarter,
-  bigger, slower but non interactive; scheduled".
-- **The supervisor is Qwen 4 35B-A3B** (*decided*): "the MoE changes are for coming for supervisor models that can run
-  non-interactively. This will be qwen 4 35b a3b." It can be used as an agent too.
-- **The master stays whole on its card** (*decided*): "The Gemma 4 26B A4b runs within the 16GB VRAM without any
-  offloading or expert caching. The master must stay this way as it interacts with the user and must be 'snappy'".
-  Expert caching is the supervisor's alone.
-- **Rate is measured, not assumed away** (*decided*): "The supervisor runs non-interactively so the latency issue and
-  decode rate should not be an issue (of course we will measure to see and then make the call)".
-- **No Qwen 4 27B is assumed.** None is published; Todd, 2026-12-19: "The 35B MoE model will likely be the only one."
+- **A general-purpose model** (*decided*). Qwen 4 35B-A3B is built as every family is: conversation, agentic work and
+  tool calls, through Chat, MIS and Mila Assistant. It is not built for one role.
+- **Its role is measured** (*open*). The master is the most responsive model for interactive use; the supervisor is
+  larger and slower and runs on a schedule (`../Direction/DynamicDeployment.md` 13). Qwen 4 is the first candidate for
+  the supervisor on the development machine, and a candidate for the master: with its Q4_0 experts split between the
+  card and pinned host memory it decodes about 32 tokens/s on the 5060 Ti (*measured* 2026-12-20, section 8 phase F).
+- **Gemma 4 26B-A4B stays whole on its card** (*decided*). It runs within 16 GB of VRAM with no offloading or expert
+  caching. Expert caching is for a model too large for the card, Qwen 4 the first.
+- **Rate is measured, not assumed away** (*decided*). Latency and decode rate are measured, in each role considered,
+  before either is relied on.
+- **No Qwen 4 27B is assumed.** None is published, and the 35B MoE is expected to be the only Qwen 4 model.
 
 ---
 
@@ -64,7 +64,7 @@ Not on the card: a tool-calling format, and the `transformers` version it requir
 |---|---|---|
 | `../Qwen4.md` | The architecture and its formulas (3.1-3.6); phases 0 and 1 built; `GatedResidual` and `NgramEmbedding` built on CUDA | Its plan targets a 27B that does not exist. This model is the Qwen 4 Mila ports; its section 2 gains this model's column and section 10's questions 1-4 are closed from section 2 above |
 | `../MixtureOfExperts.md` | `Router` and `RouterOp` (softmax over all, select, renormalize), the stacked bank, the grouped kernels; limits: top_k at most 16, the Q4_0 grouped prefill at most 256 experts | Section 8 calls expert residency an open axis; section 6 below is its first design, and the family-neutral part is carried back to section 8 |
-| `../Direction/DynamicDeployment.md` 14 | The supervisor as a role, borrowing the master's card while the person is away, a disk tier | 9.7 (which model) is closed by section 1 |
+| `../Direction/DynamicDeployment.md` 13 | The supervisor as a role, borrowing the master's card while the person is away, a disk tier | 9.7 (which model) has Qwen 4 as a candidate (section 1), not a decision |
 | `../LayerSplit.md` 2 | The dev machine's links: 5060 Ti PCIe Gen5 x8, ~24 GB/s from host; 4070 Gen4 x4 through the chipset, ~6.5 GB/s (*measured*) | -- |
 | `../Apps/AssistantMasterSession.md` 8.2 | Parked state in pinned host memory; disk waits for its 8.4 measurements | Unchanged |
 
@@ -93,7 +93,7 @@ So, on this machine:
   table off the cards. This is the first configuration (8, phase C).
 - **In host memory**: the bank at 4.5 bits (18.1 GB) and the table at FP8 (20.5 GB) together exceed 32 GB, which is why
   the table lives on the SSD (5.1).
-- **The supervisor on one card with a cache**: on the 4070, ~4-6 GB of expert slots after the rest, the cache and
+- **The model on one card with a cache**: on the 4070, ~4-6 GB of expert slots after the rest, the cache and
   workspace, about 2,300-3,400 of the 10,240 experts (22-33 %); borrowing the 5060 Ti, ~8-10 GB, 4,500-5,600 (44-55 %).
 - **The cost of a miss**: a token whose experts all miss moves 0.57 GB: ~24 ms over the 5060 Ti's link, ~87 ms over the
   4070's. A prefill chunk touches nearly every expert, so streaming the bank once per chunk costs ~0.75 s or ~2.8 s,
@@ -105,8 +105,7 @@ So, on this machine:
 
 ### 5.1 The n-gram table runs from the SSD
 
-**Decided** (Todd, 2026-12-19): the table runs from the SSD; "I would start with FP8 and then measure FP4 to see if the
-quality holds."
+**Decided:** the table runs from the SSD, stored at FP8 first; FP4 follows if its quality holds when measured.
 
 - **FP8 first, then FP4 measured.** Qwen's own FP8 build stores the table at FP8 with one scale for the whole
   table (2), so the FP8 starting point is Qwen's table as published. The quality of each is measured against the
@@ -131,8 +130,22 @@ quality holds."
   the rows in; the recorded step hashes again, advancing the history and writing the same ids, and dequantizes. The
   preparation is idempotent, which the replay self-check needs, since it runs the pass twice. Phase C passes it to the
   network's `prepare` hook, which runs before every run of a replayed pass.
-- **The host read is serial for now.** A prefill chunk's 32,768 row copies run on one thread; whether that bounds a
-  2,048-token chunk is measured in phase C.
+- **A chunk's rows are asked for together** (built 2026-12-21). `prefetchMappedRanges`
+  (`Serialization/MappedFilePrefetch.ixx`) hands the drive every row's page at once, `PrefetchVirtualMemory` on Windows
+  and `madvise( MADV_WILLNEED )` a row on Linux and the Mac; one thread then copies the rows. It is advice: where the
+  system declines it, the copy faults as before. A decode step's 16 rows go the same way. Touching the rows instead
+  waits for the drive once a row, and on Windows each fault reads 64 KB for a 128-byte row. Measured on the 20.5 GB
+  table with its file cache emptied (SN850X, 16,384 random rows, a 1,024-token chunk's):
+
+  | | Time | Read from the drive |
+  |---|---|---|
+  | Faults, one thread (as first built) | 2,336 ms | 991 MB |
+  | Faults, 64 threads | 164 ms | 965 MB |
+  | `PrefetchVirtualMemory`, one call | 102 ms | 69 MB |
+  | `ReadFile`, 32 threads | 79 ms | 69 MB |
+
+  The threads' last 23 ms would need a pool of them, and are not taken. On Linux (WSL, ext4, 4,096 rows of a 512 MB
+  file) faults took 375 ms and `MADV_WILLNEED` 29 ms; not measured on a Mac.
 - **The page cache does the caching.** The OS keeps hot pages; Mila does not build a cache over the table until a
   measurement shows the page cache falls short.
 - **On the Mac and Linux** the same file is memory-mapped the same way (`mmap`); on Windows, a file mapping. On the Mac
@@ -140,13 +153,23 @@ quality holds."
 
 ### 5.2 The experts live in pinned host memory, with a possible SSD tier
 
-**Decided** (Todd, 2026-12-19): "most definitely pinned memory for the most part. There may be a SSD caching level. We
-would need to measure and see the mem sizes".
+**Decided:** the experts live in pinned host memory. An SSD tier is possible, and the memory sizes measured decide it.
 
 - **Pinned host memory holds the whole bank** at the chosen format (18.1 GB at 4.5 bits); the device holds a resident
   subset (section 6). Pinned memory is wired: the OS does not page it out.
 - **An SSD tier only if host memory cannot hold the bank** beside Windows, the app and parked states. Measured first:
   the free host memory with Mila Assistant and the master running, and the bank's size at each format.
+- **Measured: Windows will not pin the whole bank** (2026-12-20, the PC, 31.8 GB of RAM with 24.5 GB free, neither
+  Mila Assistant nor the master running; raw `cudaHostAlloc` from CUDA 12's runtime).
+  One allocation of 6 GiB succeeds and of 8 GiB fails; held at once, 14 GiB in 1 GiB pieces and 12 GiB in 2 GiB
+  pieces. The routed experts are 32.2B weights, 18.1 GB (16.9 GiB) at Q4_0's 4.5 bits, so the whole bank does not fit
+  pinned memory on this machine, before the app and the master take their share. The rest of the model is about
+  5.7 GB at BF16. Under unified addressing a kernel reads `cudaMallocHost` memory at its host pointer, so reading an
+  expert from pinned memory needs no change to the bank's kernels (CUDA Runtime API, *Unified Addressing*).
+- **Decided: the bank is split between the card and pinned memory, each expert in one place.** The card holds the
+  rest of the model and as many experts as fit; pinned memory holds the others, under the limit measured above. This
+  is section 6's slots from the start, on one card, built first on Windows for the 16 GB 5060 Ti. The expert cache is
+  the goal; a split across several cards is used only if one card cannot do the work. Phase F, step 1 is the design.
 - **What others publish** (*published*, 2026-12-19): SGLang's experimental 16 GB recipe keeps "32 of 256 routed experts
   per layer on the GPU" with a "24 GiB host RAM budget" for the rest, at 98-99 tokens a second decode, measured on a
   96 GB card standing in for a 16 GB one; "Validation on a physical 16 GB GPU is pending". No model card read gives
@@ -157,7 +180,15 @@ would need to measure and see the mem sizes".
 
 ---
 
-## 6. The expert cache (*proposed*, Claude's, not taken up)
+## 6. The expert cache (*proposed*)
+
+**Measured against the best.** The comparators for MoE expert caching are llama.cpp, Strata and Basalt. Their rates on
+this model and card are the bar, measured like for like; no design here comes from their source (CLAUDE.md, *Sources*).
+
+**The goal:** most decode steps find every expert they need in the card's cache, with no read from pinned memory.
+*Open:* the measure. A decode step reads 320 experts (8 in each of 40 layers),
+so a step with no read from pinned memory at all needs a hit rate near 1: at 99.8% a read, half the steps (arithmetic,
+0.998^320). Misses a step, against the time a miss costs, may be the measure that decides speed.
 
 The constraint that shapes it: **a decode step must be a pure function of device memory** (CLAUDE.md, *Quantization
 Pipeline*; `../DecodeGraph.md`). A cache that reads the routing back to the host and then copies the missing experts
@@ -169,14 +200,25 @@ breaks replay, and the self-check turns replay off. So no host decision happens 
 - **Decode reads where the expert is.** The grouped kernel reads a resident expert from its slot and a missing one
   straight from mapped pinned memory over the link. Nothing on the host runs per token, the weights never change, so
   the step replays. The cost of a miss is the link's rate (4).
-- **The resident set changes outside the step.** Proposed first: a fixed set per layer, chosen from routing traces
-  (section 7) and loaded at start, the `pinned-train` policy of the trace report. Then, if traces show drift over a
-  task, a promotion pass between tasks or between turns. A promotion inside decode would be device work: a kernel that
-  copies a hot expert into a slot and updates the table, which replay allows because it reads only device memory and
-  constant host weights.
-- **Prefill streams.** A chunk touches nearly every expert, so prefill copies each layer's bank to the device by the
-  copy engine, double-buffered, as `../TieredKvCache.md` streams its host tier. Prefill is not replayed. Whether a
-  prefill leaves the resident set alone (`--prefill bypass` in the report) is measured.
+- **The resident set changes outside the step** (built 2026-12-21). It starts from a ranking made from routing
+  traces (section 7), and is refreshed between decode steps:
+  - The decode gather kernel counts each expert it is routed to in device memory, so the step stays a pure function
+    of device memory and replays.
+  - Every 32 decode steps (`Qwen4Transformer::kExpertRefreshInterval`), each bank reads its counts, decays the earlier
+    ones by 0.8 and adds the new. It then exchanges a host expert with a device expert while the first's count leads by
+    more than 2, at most 8 a layer.
+  - An exchange swaps the two experts' bytes between a device row and a host row, through the prefill staging slots,
+    which are idle between prefills (`CudaExpertStaging::reclaim`). It rewrites the expert table in place, so a
+    recorded step reads the new placement.
+  - The placement carries from one reply to the next, and a prefill neither counts nor refreshes.
+  - The three numbers were chosen by replaying the traces through this rule, not by timing.
+- **Prefill streams.** A long chunk touches nearly every expert, so it copies each layer's host experts to the device
+  by the copy engine, double-buffered, as `../TieredKvCache.md` streams its host tier. A chunk under 512 tokens, a
+  conversation's turn, copies into the same slot only the host experts it is routed to, by a kernel reading pinned
+  memory (`launch_moe_stage_routed_int4`); with the most used experts on the device, that is 17 of 132 a layer at
+  16 tokens. Prefill is not replayed. Built and
+  measured in phase F, step 2 (8). Whether a prefill leaves the resident set alone (`--prefill bypass` in the report)
+  is measured.
 - **Where the format matters.** The bank's grouped kernels today run Q4_0 and FP4 (`../MixtureOfExperts.md` 7.6); a
   mixed resident-and-mapped read is a change to those kernels, the main new kernel work here.
 - **Metal.** No link and no copy: the bank is in unified memory and the grouped kernel reads it in place. The design
@@ -187,16 +229,36 @@ breaks replay, and the self-check turns replay off. So no host decision happens 
 
 ## 7. Measuring routing
 
-The slots are sized from traces of the supervisor's own work, not guessed. Branch `moe/expert-routing-trace` (not
+The slots are sized from traces of the model's own work, not guessed. Branch `moe/expert-routing-trace` (not
 merged) records each router's choice and replays traces through simulated caches; the report's policies (`lru`,
 `lfu`, `pinned-train`, `pinned-lru`, `optimal` and others) and its link model apply here with this model's expert size.
 
-- **Proposed: slimmed to Todd's rule on library API** (no public API exists for a diagnostic, 2026-09-15): the library
-  gains only `Router` publishing `indices` beside `weights`; the recorder and the report move to `Lib/Tools`.
-- **What to record:** supervisor-shaped tasks (long reads, tool output, scheduled summaries), thinking at the default
+- **Decided: no library API for a diagnostic.** The library gains only `Router` publishing `indices` beside `weights`. The recorder is
+  `Lib/Tools/ExpertRouting` (`mila-expert-routing`, reading the ids through the model's observer, replay off while it
+  records), with the branch's report and its tests beside it, and `make_prompts.py`, which formats the prompts with
+  the checkpoint's own chat template.
+- **Measured** (2026-12-20, 5060 Ti, the Q4_0 split of phase F step 1). Eight tasks of 400 to 1,084 prompt tokens, the
+  replies at the thinking sampling to the 2,048-token context: 9,061 decode steps in 5.5 minutes. Fixed sets trained
+  on four tasks (long reads, tool output) and scored on the other four (summary, code, planning), 148 experts a layer:
+
+  | Experts on the card | Hit rate | Misses a step (of 320) |
+  |---|---|---|
+  | Lowest-numbered (today) | 58.5% | 133 |
+  | Most used in prefill and decode | 90.2% | 31 |
+  | Most used in decode | 92.3% | 25 |
+  | Moving: LRU per layer | 97.7% | 7 |
+  | Moving: half fixed, half LRU | 98.6% | 4.5 |
+  | The offline optimum | 99.3% | 2.2 |
+
+  The moving policies are the report's, scored on the second half of the replay. Decode routes unlike prefill, so a
+  fixed set is chosen from decode. No set at 148 gives a decode step with no miss; at 192 a layer, a fixed set
+  trained on decode gives 2.7% such steps and 31% with at most 4 misses. Half of the experts take 94% of uses, and
+  37% of a token's experts repeat from the previous token. Limits: eight tasks written for the purpose, one seed,
+  and replies cut at 2,048 tokens until phase D.
+- **What to record:** agentic tasks (long reads, tool output, summaries), thinking at the default
   effort, the default sampling; prefill and decode labelled.
-- **What the report ranks by:** time per task, prefill included, before decode tokens a second, since nobody waits on
-  the supervisor (*proposed*).
+- **What the report ranks by:** time per task, prefill included, for scheduled work nobody waits on, and decode tokens a
+  second for a conversation (*proposed*).
 
 ---
 
@@ -214,8 +276,8 @@ listed; the phase 0 and 2 gates re-run against the new reference.
 
 **Progress (2026-12-19).** Read at `transformers` 5.27.1, the first release that ships `qwen4_moe`:
 
-- **Which FP8 checkpoint is used for what.** *Decided* (Todd): "I think we should use the 8bit hf model for the
-  size". *Proposed* (Claude, not taken up): the FP8 build is the conversion source and the reference for the
+- **Which FP8 checkpoint is used for what.** *Decided:* Qwen's FP8 Hugging Face build is used, for its size.
+  *Proposed:* the FP8 build is the conversion source and the reference for the
   chassis check of phase C, where both engines run the same weights; BF16 stays the yardstick for the quality
   measurements, since FP8 carries its own error. One sample of Qwen's FP8 against BF16 would show whether FP8 can
   stand in for BF16 with that gap stated.
@@ -254,7 +316,7 @@ listed; the phase 0 and 2 gates re-run against the new reference.
   layers of a 41-token prompt in 121 s, one layer resident. The prompt is one user turn through the model's own
   template, which adds the system line "Reasoning effort is set to high" and opens a think block; the reference's
   first token is "The" at logit 29.0, the next 18.1. The reference is kept at
-  `D:\Claude\qwen4moe\qwen4_35b_a3b_fp8_ref.bin` for phase C's per-layer check.
+  `Data/Models/Qwen4/qwen4_35b_a3b/qwen4_35b_a3b_fp8_ref.bin` for phase C's per-layer check.
 - **The tokenizer is not at the top of the FP8 build.** Its `tokenizer.json`, vocabulary, merges and chat template
   are in a `tokenizer-compat/` folder; the top level has a `tokenizer_config.json` and processor configs only. Phase G's
   packaging reads it from there.
@@ -296,7 +358,7 @@ the BF16 reference at contexts of at most 2,051 tokens; KL divergence of the nex
 the table at BF16, FP8 and FP4, everything else fixed. The reference, 113.6 GB at BF16 and 60.2 GB at FP8, more than this
 machine holds, runs layer by layer (`hf_qwen4_layer_stream.py`, phase A progress).
 
-**Build order** (2026-12-20, Todd: "Yes, start phase C"), each step tested before the next:
+**Build order**, each step tested before the next:
 
 1. **`Router` with Qwen's chain.** `Router` composes Gemma's chain (an unscaled norm, a learned `scale`, a
    `per_expert_scale` on each weight); Qwen's is the bare projection, softmax over all experts, top-k, renormalized
@@ -316,10 +378,17 @@ machine holds, runs layer by layer (`hf_qwen4_layer_stream.py`, phase A progress
    blocks, the read-only final mixer and `lm_head`. *Gate:* the tiny reference's `dense.logits` at a whole prefill,
    at the capture's two chunks and at each decode step (8.3 of `../Qwen4.md`), FP32 and BF16; decode under replay.
 7. **`Qwen4Model`**, `planDeployment` and `load`, and the per-layer parity on the real checkpoint, one layer
-   resident at a time as the reference runs.
+   resident at a time as the reference runs. Two changes to shared code come with it:
+   - **`WeightsReader` keeps the parsed model settings** and gives them out whole, so `Qwen4Config` reads its own keys
+     (`full_attention_layers`, `ple_layers`, `ple_layer_<i>_*`, ...). `WeightsMetadata` is not grown for Qwen 4, and
+     the families that read it are unchanged.
+   - **`LanguageModelNetwork` gains `onPrepareDecode( input )`**, empty by default, which `decode()` passes to the
+     replay as its prepare step, the one the draft pass already uses. It runs outside the recorded step and before
+     every run of it, the self-check's two included. Qwen 4 calls each per-layer embedding's `prepareDecode` there,
+     which hashes without advancing the history, so running it twice is safe. No other family changes.
 
-*Progress* (2026-12-20). Steps 1, 2, 4, 5 and 6 are built and tested in FP32 and BF16, Windows only so far: steps 1
-and 2 on the 5060 Ti, steps 4 to 6 on both cards.
+*Progress* (2026-12-20). Steps 1 to 6 are built and tested in FP32 and BF16, and step 7 but for opening the model
+by name, Windows only so far: steps 1 and 2 on the 5060 Ti, steps 4 to 7 on both cards.
 - **Step 1.** The bare router holds `.proj` alone and binds a buffer of ones where the selection reads
   `per_expert_scale`, so `RouterOp` is unchanged. It refuses `scale` and `per_expert_scale`, and saves the projection
   alone. Its weights are the renormalized softmax of `x . W` to float rounding. Gemma's router reference at layer 5 is
@@ -329,13 +398,8 @@ and 2 on the 5060 Ti, steps 4 to 6 on both cards.
 - **Step 3, the geometry.** `Qwen4Config` (`Components/Transformers/Qwen4/`) holds the geometry with no published
   defaults, so an unset field is refused. It holds each per-layer embedding's n-gram config whole, and gives the
   residual, final-mixer, router, bank and gate configs. Tested on the tiny model's geometry.
-- **Not yet done: reading the geometry from the weights.** `WeightsReader` parses metadata into the fixed
-  `WeightsMetadata` struct by string search. That cannot carry Qwen 4's per-layer keys
-  (`ple_layer_<i>_multipliers`, ...) or its lists (`full_attention_layers`, `ple_layers`). Two ways:
-  - grow the struct again, with a map for the per-layer keys;
-  - have the reader keep the parsed metadata object, so a family's config reads its own keys.
-
-  Todd's call (*open*). Until then a test builds the config by hand.
+- **Reading the geometry from the weights** is step 7's (below): `WeightsReader`'s fixed `WeightsMetadata` cannot
+  carry Qwen 4's per-layer keys or its lists, so the reader keeps the parsed settings whole.
 - **Step 4.** `Qwen4FeedForward` (`Components/Transformers/Qwen4/`) is the component `ffn` with the converter's children
   `router`, `experts`, `shared` and `shared_gate`; the router reads the gated residual's output with no norm between.
   `TExpertQuantization` is the bank's alone: the shared expert, the router and the gate stay at the activation
@@ -401,21 +465,62 @@ and 2 on the 5060 Ti, steps 4 to 6 on both cards.
   The converter now names the n-gram table `tf_layer_<i>.ple.ngram.weight`, the component's own name, which `../Qwen4.md`
   deferred to the network; the tiny model was converted again.
 - **Not yet done in step 6.**
-  - The n-gram table in its file. A decode step then needs host work before it, outside the recorded step
-    (`prepareDecode`), and `LanguageModelNetwork::decode` gives a family no hook there. That is a change to the
-    network base, step 7's to propose.
   - Rewind, a saved position and the log-likelihood path, which `../Qwen4.md` phase 5 extends to the per-layer
     embedding's state.
   - A network's `resetKvCache` leaves the attention refusing the next prefill, in every family. Filed in
     `Issues/Untriaged.md`; the test builds a network per prompt.
-- **Not yet done: the platforms.** The shared expert's gate and `repeat` have no Metal operation; Metal and Linux are
-  phase C's to finish before it is done.
+- **Step 7, up to the real checkpoint.**
+  - *The geometry from the weights.* `WeightsReader::getModelSettings()` gives the settings the file stores, every
+    key, and `Qwen4Config::fromModelSettings` reads the converter's keys from it. It refuses a file that is not
+    `qwen4`, a dense feed-forward, a DeltaNet gate other than sigmoid, and a missing or mistyped key. The converter
+    now also writes each table's padded row count, `ple_layer_<i>_table_rows`, which a package whose table is in a
+    file of its own cannot read from the weights; the tiny model was converted again, every tensor unchanged. Read
+    from the tiny model's file, the geometry is the one the tests built by hand, and the network tests now read it
+    so.
+  - *The table in its file, in the network.* `Qwen4Transformer` and its blocks take the table's residency as a
+    template parameter. With the tables in files, `mapNgramTables( directory )` maps each layer's
+    `ngram_table.tf_layer_<i>.safetensors`, and `onPrepareDecode` reads each step's rows before the step. Against
+    a network holding the file's values dequantized on the device, the capture's prefill and every decode step are
+    equal bit for bit at FP32 and BF16, called and replayed, and replay stays on. Mutation-checked: with
+    `onPrepareDecode` doing nothing, every decode step (positions 24 to 31) differs at both precisions and the
+    prefill does not.
+  - *`Qwen4Model`* (`Models/Qwen4/`): `planDeployment`, `load` from a plan, a request or a fixed context length,
+    and the generation loop. Where the tables are held is read from the package, not requested: on the device when
+    the weights carry every table, in their files when they carry none and every file is beside them; anything
+    else is refused. The routed experts load at the activation precision only (9.1 is open) and the KV cache
+    uncompressed; any other request is refused by name. Every generation prefills its prompt whole from position
+    0, so a generation does not pause between chunks (phase 5). Its stop tokens are the 35B-A3B's
+    `generation_config`, `<|im_end|>` and `<|endoftext|>`, Qwen 3.8's ids. Tested on the tiny model's two
+    packages at FP32: the plan has the requested context; the load's first token is the reference's top token
+    after the prompt; each package's greedy reply, decode replayed, equals a network built and loaded by hand; a
+    second generation repeats the first. These are wiring tests: with `onPrepareDecode` doing nothing they still
+    pass, since the hand-built network has the same fault, and the network's gate above is what catches it.
+  - *The real checkpoint, layer by layer* (2026-12-20, 5060 Ti). Qwen's FP8 build converted to BF16 in 336 s:
+    971 tensors, 65.3 GiB, with the table at FP8 in its own file (written again, byte for byte the same), in
+    `Data/Models/Qwen4/qwen4_35b_a3b/`. `Qwen4Model.Parity.Cuda.cpp` builds, loads and runs one layer at a time
+    over the 41-token prompt of phase A, its four streams crossing the host, in 51 s. A second reference from the
+    same FP8 values at FP32 (`hf_qwen4_layer_stream.py --dtype float32`, `transformers` 5.27.1) is the yardstick.
+    Against it, Mila's BF16 error at every layer is within 1.06 times HuggingFace's own BF16 run's; both reach
+    about 0.19 by layer 39 and 0.20 at the final mixer, so that drift is BF16's on this model, not Mila's. The
+    top token is FP32's (760). The gate bounds the ratio at 1.25. Mutation-checked: without the per-layer
+    embedding the ratio is 36.6 and the test fails, while the top token is still 760, so the token alone
+    catches nothing. The budget of 2,048 keys covers the prompt, so dense attention is Qwen's here.
+- **Not yet done in step 7.**
+  - *Opening it by name* (built 2026-12-21; no package installed yet, so not yet run from the store). The model
+    states `PromptPrefixReuse::SavedPosition`, since 30 of its 40 layers are linear attention. Its chat protocol is built (`Qwen4ChatProtocol`, 2026-12-21: the template's 17 recorded
+    renderings byte for byte). The `qwen4` entry in the architecture list lists CUDA alone (`ModelHandle.md` 3.3)
+    until the Metal operations below are built, and the store gives the load its tables and ranking by name
+    (`PackageFiles`). The model is finished on CUDA first; the Mac's Mila Assistant runs it once they follow.
+- **Not yet done: the platforms.** The n-gram embedding, the per-layer embedding, the indexer (`QsaIndexerOp`), the
+  shared expert's gate and `repeat` have no Metal operation, and multi-head attention at Qwen 4's shapes is not
+  checked there; Metal and Linux are phase C's to finish before it is done.
 
 **What the whole model on the cards needs.** The bank at 4.5 bits does not fit one card (4), and the split across
 both cards (`../LayerSplit.md`) is designed but not built: no stage, placement or boundary exists in `Lib/Src`. The
 per-layer parity needs neither, since it holds one layer at a time. The KL measurements against BF16 need the
 whole model's logits; they can also run one layer at a time, or wait for the split or the expert cache (phase F).
-Which is Todd's call (*open*).
+**Decided:** the expert cache on one card, the 5060 Ti; the split across cards only if it is
+absolutely needed (5.2).
 
 **Phase D -- sparse attention in the network.** The indexer and sparse decode, then sparse prefill (`../Qwen4.md` 9,
 phase 5).
@@ -426,27 +531,296 @@ network.
 master running, and the bank's size at each format.
 *Gate:* none; the report and the sizes decide phase F's slots and whether an SSD tier is needed.
 
-**Phase F -- the cache.** The supervisor on one card, the bank in pinned host memory, slots sized from phase E.
+**Phase F, step 1 -- the split, before the traces** (decided, 5.2). Run ahead of phases D and E, so the whole model
+runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2,048 (step 7).
+
+- **Q4_0 experts.** `Qwen4Model` loads `PerGroupInt4<32>` experts, quantized on load from the BF16 weights, the rest of
+  the model at BF16 (9.2's first plan). Q4_0 is the format the bank's kernels already run; 9.1's comparison is unchanged.
+- **The kernels read an expert through a table.** Each projection's Q4_0 kernels (the two gather passes of decode and
+  the grouped prefill) take a device table of one entry per expert, its codes' and scales' addresses, where today they
+  take the stack's base and add the expert times its stride. A bank wholly on the device fills the table with exactly
+  those addresses, so its arithmetic is unchanged; one code path serves both. The table is device memory written
+  before the first step, so decode stays a pure function of device memory and replays.
+- **The bank holds two stacks.** `MixtureOfExperts` is told, before build, which experts live on the device. Those are
+  a stack in device memory; the rest a stack in pinned host memory (`host_staging_memory_resource`, so on Metal the
+  same unified memory). An expert's place is its slot in one stack. A load quantizes or copies each run of experts into
+  its stack. The memory statistics count the device stack as device parameters and the host stack as host parameters.
+  A split bank saves the file the bank on the device would (2026-12-21): each expert's rows are read from whichever
+  stack holds them and written in expert order, so the 35B exports on the 16 GB card. A checkpoint archive of a split
+  bank is still refused.
+- **The plan decides how many.** `Qwen4Model::planDeployment` prices the network with every expert in host memory,
+  decides the context as for any model, then gives the device memory left to experts: the same number in every layer,
+  whole experts, at most all of them. The plan carries the number (`expertsOnDevice`) and its footprint includes them;
+  a load places them before the build. *Open:* an automatic context is decided before the experts, so on this
+  card it takes memory the experts could use; a request that fixes the context avoids it.
+- **Which experts.** The lowest-numbered in each layer until phase E's traces choose; the choice changes no result.
+- **The plan checks the host's pinned limit** (2026-12-21). A system pins well below its free memory and reports no
+  limit, so the plan reads it by trial: the device pins blocks up to what the plan would pin and lets them go
+  (`Device::readPinnableHostBytes`, `DeviceReading::withPinnableHostMemory`). What a plan pins is its footprint's host
+  memory and the two staging buffers the load streams the weights through (`WeightsReader::getStreamStagingBytes`).
+  An automatic context is bisected on the context grid down to the longest that pins (`ContextLimit::HostMemory`); a
+  fixed one beyond it is refused, `DeviceShortfall::Reason::HostMemoryDoesNotFit`, and each adaptor says so in its own
+  words. The trial is read once a plan, only when experts are split. A pinned allocation that still fails names
+  itself: pinned host memory, the CUDA error and the bytes asked for.
+- **Gate, written before the run.** A split bank equals the same bank wholly on the device bit for bit: the grouped
+  prefill, a one-token decode and a several-token decode, with the device stack empty, partial and full. The tiny
+  model's greedy reply with Q4_0 experts is the same split and unsplit. The bank's existing Q4_0 tests pass through the
+  table. On the 5060 Ti the 35B with Q4_0 experts loads split from a plan, and its top token on step 7's prompt is the
+  FP32 reference's; its logit error against FP32 is reported, not gated, since Q4_0 is not BF16. Each mutant named.
+- **Measured** (2026-12-20, 0.21.0-dev+208, CUDA only). The split bank equals the bank on the device bit for bit in
+  every case of the gate, from BF16 and from stored Q4_0, and predicts its footprint exactly; the tiny network's logits
+  at every prefill and decode step are bit identical with 0, 3 and 8 experts a layer on the device; 120 tests on both
+  cards. Mutants: a host expert read from the next row failed the bank's split tests; the plan placing half the experts
+  that fit failed its plan test. The first plan of the 35B did not load: Qwen 4's 40 blocks each held their own
+  activations, 9.1 GB at the plan's 1,024-row prefill chunk, so only 18 experts a layer fit and the other 16.6 GiB
+  exceeded what Windows pins.
+- **Shared activations.** As in Llama, Gemma and Qwen 3.8, the
+  network owns one workspace (`Qwen4.Block.Workspace.ixx`) that every block takes its activations from, one block
+  being live at a time; the per-layer embeddings keep their own. Both residuals of a block share its slots but their
+  outputs. Measured (2026-12-20, 5060 Ti): the plan's activations are 0.52 GiB at the 1,024-row chunk, 148 experts a
+  layer fit (14.66 GiB device, 8.07 GiB pinned), the load takes 54 s and leaves 0.13 GiB free, and the top token on
+  step 7's prompt is FP32's, 760; logit error against FP32 3.4e-1, HuggingFace's BF16 1.9e-1. The tiny network's
+  logits are unchanged at every step; 318 Qwen, MoE and residual tests pass on the 5060 Ti and all but one on the
+  4070, a Qwen 3.8 27B test that does not fit a 12 GB card (`Issues/Untriaged.md`). Mutants: the workspace left out
+  of the network's price failed its footprint test; one projection writing another's slot failed every logit test;
+  the attention blocks not given the workspace failed the test that every block writes the same memory. Linux is not
+  yet built; Metal's bank has no host stack yet.
+- **Generating** (2026-12-20, 5060 Ti, the same plan). A greedy reply of 64 tokens to step 7's prompt reads as the
+  model's own thinking ("The user wants a two-sentence summary of Rayleigh scattering ..."), decoded with the
+  checkpoint's tokenizer. Replay survives its self-check and the called reply is the same token for token. Decode at
+  32.0 tokens/s replayed and 36.0 called over 63 steps, first token after 1.29 s; the replayed run includes recording
+  and the self-check, and which way replay goes over a longer reply is not yet measured.
+- **Prefill, profiled** (2026-12-21, 5060 Ti, the plan at a 3,072 context: 130 experts a layer on the device, 126 in
+  pinned host memory, 1,024-row chunks). `ProfileModel --model qwen4 --quantization q4_0 --phase prefill --seq-len
+  2134`: 9.71 s at best of three, 220 tokens a second. Under Nsight Systems the grouped Q4_0 expert GEMM is 9.17 s of
+  the 9.73 s of kernels, 94%; the DeltaNet's chunked rule 0.14 s, the sparse prefill attention 0.03 s, every other
+  kernel 0.28 s together. The GEMM reads the host stack in place, as decode does, and it reads it more than once a
+  chunk: the combine pass runs in four launches of 256 tokens, the tokens the dead gated buffer holds, each reading
+  every expert's down rows again, and an expert routed more than 64 rows is read once per 64-row tile. A gated pass
+  over a full chunk takes 54 ms a layer, about 3 GB/s of the host stack; over the last chunk's 86 tokens, 16 ms, about
+  10 GB/s (*arithmetic*: 126 experts of 1.31 MB of gate and up rows). Section 6's *Prefill streams*, not yet built
+  then, is what removes it (step 2 below): each layer's host experts copied once a chunk at the link's ~24 GB/s is 9.9 GB, 0.41 s a
+  chunk, so this prompt's three chunks would take about 1.2 s of copies beside 0.45 s of other kernels (*arithmetic*,
+  the link rate from `../LayerSplit.md` 2), against 9.2 s today.
+- **At the agentic context, beside the master** (2026-12-21, 5060 Ti, ProfileModel's decode phase: 65,408 random tokens,
+  then 128 decoded at that depth, one run each, no warm-up). Both fit 65,536 with 1,024-row chunks.
+
+  | | Gemma 4 26B-A4B Q4_0, FP8 global cache | Qwen 4 35B-A3B, Q4_0 experts split |
+  |---|---|---|
+  | Load | 6.4 s | 55 s |
+  | Device after load | 96 MiB free | 160 MiB free; 112 experts a layer on the card, 144 in pinned memory |
+  | Prefill to 64K | 20.8 s, 3,150 tokens/s | 469 s, 139 tokens/s |
+  | Decode at 64K | 102 tokens/s | 32.1 tokens/s, the same as at 2K |
+
+  Qwen 4's run was a process's first prefill, the n-gram table's rows read cold from the SSD, about 147 s of it
+  (step 2 below). Qwen 4's prefill rate falls from 220 tokens/s at 2K to 139 here. Neither cause is profiled at this length: more
+  experts in host memory (144 a layer against 126), and the sparse prefill attention, which past 2,051 tokens reads
+  2,051 keys for every query. Streamed prefill bounds the copies at about 0.45 s a chunk, about 29 s for 64 chunks
+  (*arithmetic*: 144 experts x 40 layers x ~1.8 MB at ~24 GB/s); what the attention then costs is measured once it is
+  built. No quality is compared here: Gemma's recall at 64K is `../ContextProfile.md`'s, and Qwen 4's is *Recall at depth*
+  below.
+
+**Phase F, step 2 -- prefill streams** (built 2026-12-21; section 6). `CudaExpertStaging` holds two device slots, each
+the size of one layer's host experts, and a copy stream. Before each layer's grouped GEMM the bank waits for its copy;
+after it, the slot is freed and the copy of the layer two on starts in it, so a layer's copy runs while the layer
+before it computes. The bank has a second address table pointing its host experts at the slot, so the kernels and
+their arithmetic are the in-place read's, bit for bit. A slot that already holds a bank is not copied again. Decode,
+the multi-token decode an MTP verify would be among it, reads host experts in place and never waits on the copy stream,
+so replay is untouched.
+
+- **Gate.** The staged bank is bit-identical to the bank held whole on the device, three banks through two slots, in
+  and out of order (`Q4_0_StagedSplitBanks_BitIdenticalToTheBankOnTheDevice`); every Qwen 4 test passes with every
+  prefill streamed, the 35B's split parity and its save and return among them.
+- **Measured** (2026-12-21, 5060 Ti, ProfileModel). The slots take the room of 6 to 8 experts a layer.
+
+  | Prompt, context | In place | Streamed |
+  |---|---|---|
+  | 16 tokens, 3,072 | 744 ms (130 experts a layer on the card) | 454 ms (124) |
+  | 64 tokens, 3,072 | 1,080 ms | 462 ms |
+  | 256 tokens, 3,072 | 1,767 ms | 461 ms |
+  | 2,134 tokens, 3,072 | 9.71 s, 220 tokens/s | 1.26 s, 1,700 tokens/s |
+  | 65,408 tokens, 65,536, cold | 469 s, 139 tokens/s (112 on the card) | 193 s, 339 tokens/s (104) |
+  | 65,408 tokens, 65,536, after a warm-up | | 46.3 s, 1,413 tokens/s (104); with the merged selected prefill, 30.9 s, 2,115 tokens/s |
+  | Decode at 64K | 32.1 tokens/s | 31.5 tokens/s |
+
+  A short prompt cost one copy of every host expert, about 0.46 s, whatever its length. A chunk under 512 tokens now
+  copies only the experts it is routed to (section 6). Same weights, ranking and card, 3,072-token context, five runs
+  after a warm-up, the fastest (2026-12-21):
+
+  | Prompt | Every host expert | Routed experts | llama.cpp |
+  |---|---|---|---|
+  | 16 random tokens | 454 ms | 193 ms | 111 ms |
+  | 64 random tokens | 462 ms | 247 ms | 364 ms |
+  | 256 random tokens | 461 ms | 350 ms | 428 ms |
+  | 16 tokens of text | | 174 ms | |
+  | 256 tokens of text | | 389 ms | |
+  | 1,024 tokens of text | 469 ms | | |
+
+  The 512-token line is from the traces' routing (*arithmetic*: a 1,024-token chunk reaches 99 of 132 host experts a
+  layer, a 256-token one 70), not from a timing at 512. The routed copy reads host memory through the
+  multiprocessors, slower than the copy engine and not overlapped with the layer before, so it wins only while it moves
+  much less. At 16 tokens the copy is about 50 ms (*arithmetic*: 17 experts x 40 layers x 1.8 MB at 24 GB/s); the other
+  130 ms are not yet profiled.
+- **Gate for the routed copy.** Short and long prefills interleaved over three banks with weights of their own and two
+  slots, each equal bit for bit to the bank held whole (`Q4_0_StagedSplitBanks_ShortAndLongPrefillsInterleaved`), and
+  every Qwen 4 test, the 35B's split parity among them; with the copy disabled, that test and three Qwen 4 tests fail.
+- **Past 64K** (2026-12-21, 5060 Ti, random tokens). At a 131,072-token context the plan holds 84 experts a layer on
+  the card (124 at 3K, 104 at 64K), and a 130,048-token prompt takes 87.4 s the first time and 76.7 s after,
+  1,696 tokens/s. A 262,144-token context failed at load with a bare `bad allocation`: the plan did not read the pinned
+  limit, and the load pins two 256 MiB staging buffers beside the experts. With the limit read (section 6): 262,144
+  would pin 15.29 GiB and the system pins 14.75 GiB, so it is refused; an automatic context up to it plans 229,376
+  tokens, 56 experts a layer on the card and 14.63 GiB pinned, and loads (a 1,024-token prompt in 667 ms). An 8-bit
+  KV cache is what would buy the rest.
+- **Cold and warm at 64K.** The 64K rows marked cold are a process's first prefill: about 147 s of the 193 s is the
+  n-gram table's rows read from the SSD the first time (5.1), which the OS file cache then holds. Profiled warm
+  (nsys, 2026-12-21): 47 s, the GPU busy 44 s of it, every kernel at its 16K and 32K speed, the expert copies at
+  24 GB/s throughout. The largest cost is the sparse attention's selected prefill, 20.3 s: 32.7 ms a layer and chunk
+  whatever the position, about 34 GFLOP each (*arithmetic*: 1,024 queries x 2,051 keys x 16 heads x 256 x 4), so about
+  1 TFLOP/s. The indexer's scoring is 5.9 s, linear in position as it should be; the expert GEMMs 5.2 s, the dense GEMMs
+  4.8 s and DeltaNet 4.6 s.
+- **The selected prefill, merged** (2026-12-21; the design is in `../Qwen4.md` 9, phase 5). Neighbouring queries choose
+  much the same keys, so eight share one merged list and the packed flash kernel. Warm 64K: 46.3 s to 30.9 s, the
+  attention 20.3 s to 2.7 s; 16,384 tokens in 6.6 s (2,471 tokens/s); 2,134 tokens unchanged, since only the last 86
+  see past the selection's width. The same random prompt before and after.
+- **The link is now the limit.** Profiled again at 64K: the expert copies take 28.5 s of the 31.1 s (689 GB, 24 GB/s)
+  and the kernels 26.7 s beside them, so the card waits about 4.5 s. A faster kernel no longer shortens a long prefill
+  much; fewer copied bytes a token does, by a longer chunk or more experts on the card.
+- **Cold, with the rows prefetched** (2026-12-21; 5.1). The table's file cache emptied, 64K in one process: 37.1 s the
+  first time (1,765 tokens/s), 30.9 s the second. The 6.2 s between them is about 0.1 s a chunk, the drive's time for
+  its rows. Before both changes the first took 193 s.
+- **The chunk is the other lever.** The copies cost the same per chunk, so a longer chunk spreads them over more
+  tokens: about 0.4 ms a token at 1,024 rows, 0.05 ms at 8,192 (*arithmetic*). A longer chunk takes device memory the
+  experts would otherwise hold, and the planner chooses between them. Reported, not verified (no card or format given):
+  a Strata field report on this model moved from a 5,120-token to an 8,192-token chunk path and its median prefill from
+  about 1,900 to about 2,600 tokens/s over 16K to 128K prompts.
+- **The chunk length, by arithmetic** (2026-12-21). A further 1,024 rows of activations take 530 MiB, 8 experts a
+  layer. At 2,048 rows and 96 experts a warm 64K prefill's copies fall from 28.5 s to about 15 s, below the kernels'
+  26.7 s, which then set the time; 4,096 rows would take 24 experts a layer and gain nothing more. So 2,048 is the one
+  worth measuring, for a few seconds at 64K.
+- **Which experts stay, from the traces** (2026-12-21, section 7's eight tasks, their decode steps replayed; a
+  simulation, nothing built). Misses a token, of 320, the mean over the tasks and the worst task. A ranking is the mean
+  decode use of the other seven tasks, never the task it is scored on. *Refreshed* starts there, counts the experts
+  the reply uses, and every 64 tokens exchanges the least used on the card for the most used off it, 3 to 4 experts a
+  token on average.
+
+  | Experts a layer | 104 (64K context) | 124 (3K context) |
+  |---|---|---|
+  | Lowest-numbered (today) | 188, worst 191 | 164, worst 165 |
+  | The prompt's own routing, fixed | 82, worst 99 | 65, worst 81 |
+  | A ranking, fixed | 50, worst 121 | 34, worst 90 |
+  | A ranking, refreshed every 64 tokens | 26, worst 40 | 17, worst 27 |
+  | The prompt's own routing, refreshed every 64 | 30, worst 41 | 20, worst 29 |
+
+  A fixed ranking serves a task unlike those it was made from badly; refreshing corrects that, and nearly removes the
+  need for a ranking after the first 64 tokens. One ranking over all layers in place of the same count in each gains 1
+  to 2 misses, so the count stays even.
+- **Ranked placement, built** (2026-12-21). `make_expert_ranking.py` (`Lib/Tools/ExpertRouting`) writes
+  `expert_ranking.safetensors`, one INT32 tensor `[layers, experts]`, each layer's experts by their mean share of decode
+  use over the traces, each trace counting equally. Beside the weights, `Qwen4Model::load` reads it and holds the first
+  of each row on the card; without it the lowest-numbered, as before. Which experts are held changes no logit (tested
+  on the tiny model and the 35B), and the load time is unchanged. Measured on the 5060 Ti with a ranking from six of
+  section 7's tasks and timed on the other two (code_report, tool_listing), real text, 1,084 prompt tokens, 256 greedy
+  tokens, second of two runs:
+
+  | Decode, tokens/s | Lowest-numbered | Ranked |
+  |---|---|---|
+  | 3K context, 124 experts a layer | 36.1, 36.1 | 54.5, 47.2 |
+  | 64K context, 104 experts a layer | 34.0, 34.0 | 51.4, 43.7 |
+
+  The 64K rows have 64K of memory reserved but a short reply's depth; decode at 64K depth was 31.5 tokens/s before.
+  The package's own ranking is made from all eight traces. llama.cpp decodes at 57 to 61 at 3K.
+- **Refreshed between decode steps** (2026-12-21; section 6, *The resident set*). The same held-out ranking and
+  tasks, 3K context, 124 experts a layer, one 1,024-token reply each:
+
+  | Decode, tokens/s | code_report | tool_listing |
+  |---|---|---|
+  | Ranking, fixed | 52.1 | 43.0 |
+  | Ranking, refreshed every 32 tokens | 51.5 | 50.7 |
+
+  The refresh helps the task least like the traces and costs the other about 1%. Its exchanges cost time before they
+  pay off: in a 256-token reply it gained nothing over the ranking. A second reply to the same prompt, starting from
+  the placement the first left, decodes at 55 to 57 tokens/s at 3K and 53 to 55 at 64K. Without a ranking the first
+  256 tokens decode at 39, against 36 with the lowest-numbered experts fixed. Replay is kept on the 35B. Metal reads
+  every expert from unified memory, so it has nothing to refresh.
+- **What a decode step costs** (2026-12-21, 5060 Ti, 124 experts a layer, 128 tokens after 2,134): 29.6 ms, 33.7
+  tokens/s. Profiled over 48 tokens: the expert gathers 12.7 ms, which agrees with 164 misses at the link's 0.073 ms
+  each; the dense layers' BF16 products 11.9 ms; everything else about 2.7 ms. *Arithmetic* from those: the fixed
+  ranking gives about 50 tokens/s at 3K and 46 at 64K, the refreshed set about 52 and 50. Then the BF16 products are
+  the largest cost. Held at FP8, as llama.cpp's Q8_0 holds them, they would read half the bytes and free more than
+  2 GB for experts; that is open decision 2, and quality decides it.
+- **MTP** is decode only, and whether it pays here is measured with it on and off at the same settings: its verify
+  reads up to 8k experts a layer for k drafted tokens, many from host memory, and its own layer is one more bank.
+- **Against llama.cpp** (2026-12-21, 5060 Ti, b13579, ggml-org's `Qwen4-35B-A3B-GGUF` Q4_K_M; llama-bench fitted to
+  the card for the context, `-fitt 256`, flash attention, micro-batch 2,048, its fastest of 512 and 2,048 at 2K; F16 KV
+  cache against Mila's BF16, the same bytes). Its routed experts are Q4_K, 4.5 bits as Q4_0 is, so an expert crosses
+  the link in the same bytes; the rest is Q8_0 against Mila's BF16, which leaves Mila fewer experts on the card.
+
+  | | Mila, streamed | llama.cpp |
+  |---|---|---|
+  | 16-token prompt | 454 ms; 193 ms with the routed copy | 111 ms |
+  | 64-token prompt | 462 ms; 247 ms | 364 ms |
+  | 256-token prompt | 461 ms; 350 ms | 428 ms |
+  | 2,134 tokens, 3K context | 1,700 tokens/s | 1,658 tokens/s |
+  | 65,408 tokens, 64K context, warm | 2,115 tokens/s, 30.9 s | 1,875 tokens/s, 35 s |
+  | Decode, 3K context | 32 tokens/s | 57 to 61 tokens/s |
+  | Decode at 64K | 31.5 tokens/s | 54.6 tokens/s |
+
+  Where they differ. llama.cpp computes the experts it holds in host memory on the CPU, its decode graph crossing
+  between the CPU and the card 82 times a token, where Mila's card reads them over the link; a long prompt it moves to
+  the card, as Mila's streamed prefill does, and at 2K the two are level. llama-bench warms up before it measures, so
+  its rows compare with Mila's warm ones. A short prompt it
+  computes on the CPU in about 0.1 s, where Mila copied every host expert once, 0.46 s, and now copies the ones it is
+  routed to, 0.19 s at 16 tokens.
+- **vLLM's published recipe** (`recipes.vllm.ai/Qwen/Qwen4-35B-A3B`, read 2026-12-21) gives settings, no rates, and
+  nothing for a 16 GB card: one H100-class GPU or larger, 39.7 GB of FP8 weights resident, the 20.5 GB FP8 n-gram table
+  in host memory. Its defaults, which a comparison states beside ours: an NVFP4 KV cache with FP8 indexer keys; MTP
+  with 3 drafted tokens (so the MTP measurement here uses k = 3); a `qwen4` tool-call and reasoning parser, so the
+  model has a tool-call format the card does not describe, read from Qwen's chat template. Its sampling and effort
+  levels are section 2's. On AMD, prefill recorded in graphs of up to 8,192 tokens cut the first token of a
+  1,500-token prompt by 65%.
+- **Recall at depth** (2026-12-21, 5060 Ti, `ContextProfile run qwen-4-35b-a3b-q4_0 --arms fit,recall`, the
+  protocol of `../ContextProfile.md`: greedy, 12 conversations a band, 96 trials a cell; Q4_0 experts, BF16 rest and
+  BF16 cache, prefill chunk 1,024 at every band). Every band fits, up to the planned 229,376 with 56 experts a layer on
+  the card. Exact recall, percent, by where the record sat:
+
+  | Band | 0% | 25% | 50% | 75% | end | never planted |
+  |---|---|---|---|---|---|---|
+  | 16,384 | 100 | 100 | 98 | 100 | 100 | 0 |
+  | 32,768 | 100 | 100 | 100 | 100 | 100 | 0 |
+  | 65,536 | 100 | 100 | 100 | 99 | 99 | 0 |
+  | 131,072 | 100 | 98 | 99 | 95 | 96 | 0 |
+  | 229,376 | 100 | 98 | 97 | 96 | 90 | 0 |
+
+  Gemma 4 26B-A4B's weakest cells at 64K are 94 and 92 of 96, and past its card at 128K 78 and 79
+  (`../ContextProfile.md`). The weakest depth here is the most recent record at the longest band; the answer's
+  log-likelihood rises with depth, from 0.001 nats a token at 16K to 0.048 at the end of 229K. A key never planted
+  is never answered with a value; in the 16K probe, 7 of 8 such replies were a call to a `get_record` tool the
+  conversation never declared, which the tool-call arm will have to count. Reliable depth on recall alone is
+  131,072; instruction retention and tool-call fidelity are not yet measured.
+
+**Phase F -- the cache.** The model on one card, the bank in pinned host memory, slots sized from phase E.
 *Gate:* logits equal phase C's with every expert resident, then with the cache on (the cache changes where weights are
-read from, not what is computed); decode replays. Then time per task on supervisor tasks, on the 4070 and borrowing the
-5060 Ti. Todd makes the call.
+read from, not what is computed); decode replays. Then time per task on agentic tasks and the decode rate of a
+conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which roles, follows those measurements.
 
 **Phase G -- the product.** The precision plan and export through `Tools/ExportArtifact`; the footprint in
 `MemoryStats` and `planDeployment` (the bank's host bytes, the slots, the table's file); `reasoning_effort` and
-`preserve_thinking` in the protocol; the supervisor's place in Mila Assistant (`../Direction/DynamicDeployment.md`).
+`preserve_thinking` in the protocol; Chat, MIS and Mila Assistant running it by its store name, and its roles there
+(`../Direction/DynamicDeployment.md`).
 
 ---
 
 ## 9. Open decisions
 
 1. **Experts' format.** At most ~4.5 bits fits host memory (4). Three arms, each measured by KL divergence against
-   BF16 (phase C's gate): Q4_0, Mila's FP4, and NVIDIA's NVFP4 experts (*decided*, Todd, 2026-12-20: "add NVFP4 to
-   the spec"). Phase C runs on the formats Mila already has; the comparison follows it.
+   BF16 (phase C's gate): Q4_0, Mila's FP4, and NVIDIA's NVFP4 experts (*decided*). Phase C runs on the formats Mila already has; the comparison follows it.
    - **NVIDIA's build** (`nvidia/Qwen4-35B-A3B-NVFP4`, posted 2026-12-14, Apache 2.0, post-training quantization with
      Model Optimizer): the routed experts at NVFP4, W4A4 (E2M1 in blocks of 16, an E4M3 scale per block, an FP32
      scale per tensor, a static input scale); the n-gram table at FP8 with one scale, Qwen's layout, alone in its
-     first shard (20.48 GB); everything else BF16; 46.88 GB in all. At `reasoning_effort` `xhigh` and the thinking
-     sampling, its six benchmarks match BF16 (GPQA Diamond 86.70 against 86.53, Terminal-Bench 2.1 85.67 against
+     first shard (20.48 GB); everything else BF16; 46.88 GB in all. The KV cache is not quantized
+     (`kv_cache_quant_algo` null), and its scores were run with a BF16 KV cache and no MTP (*published*, its
+     `hf_quant_config.json` and card, read 2026-12-21), like for like with Mila's runs so far. At `reasoning_effort`
+     `xhigh` and the thinking sampling, its six benchmarks match BF16 (GPQA Diamond 86.70 against 86.53, Terminal-Bench 2.1 85.67 against
      83.71) (*published*, its card, read 2026-12-20). No KL divergence is published.
    - **Why it is an arm.** Its experts were calibrated from BF16, where a Q4_0 or FP4 bank converted from Qwen's FP8
      build is quantized twice. At 4.5 bits a weight (arithmetic: 4 + 8 / 16) it is the bank size section 4 assumes.
@@ -466,7 +840,8 @@ read from, not what is computed); decode replays. Then time per task on supervis
    experts and the n-gram table, everything else BF16; with the bank in host memory (4) that costs ~5.6 GB of device
    memory (arithmetic, section 4), so it is the first plan measured. Mila's roles are `../Qwen4.md` 10's question 6.
 3. **The n-gram gather and replay** (5.1): built between replayed steps in phase B; the network's wiring is phase C's.
-4. **The resident set**: fixed from traces, or promoted between tasks (6).
+4. **The resident set**: a ranking from traces at load, then refreshed between decode steps from the reply's own
+   routing (both built; section 6 and phase F step 2).
 5. **An SSD tier for experts** (5.2), after phase E.
 6. **The reference on a 32 GB machine**: layer by layer (phase A progress); open is only whether the FP8 build
    stands in for BF16 in the quality measurements.

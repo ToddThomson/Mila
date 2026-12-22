@@ -133,9 +133,9 @@ export const icons = {
 const stepIcons = { pending: 'stepPending', in_progress: 'stepCurrent', done: 'stepDone', skipped: 'stepSkipped', failed: 'stepFailed' };
 
 /**
- * A plan step's mark, one wherever a step is drawn (Todd, 2026-12-08): dashed not begun, a bold ring in progress,
- * filled once done, struck through when skipped, and crossed in the error colour when it failed (Todd, 2026-12-12: "Do
- * we not have a failure ring visual?"), so the marks read in order; Mila's spinner takes the bold ring's place while it
+ * A plan step's mark, one wherever a step is drawn: dashed not begun, a bold ring in progress,
+ * filled once done, struck through when skipped, and crossed in the error colour when it failed (2026-12-12: a
+ * failure had no mark of its own), so the marks read in order; Mila's spinner takes the bold ring's place while it
  * works in the step.
  */
 export function stepMark( status, working )

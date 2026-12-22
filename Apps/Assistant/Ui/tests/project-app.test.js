@@ -314,7 +314,7 @@ function inProject( id )
     return state;
 }
 
-// Todd, 2026-12-16: an app that couldn't open waits on the person, said once wherever the project is, until a new
+// 2026-12-16: an app that couldn't open waits on the person, said once wherever the project is, until a new
 // version loads.
 test( 'an app that could not be drawn waits on the person until a new version of it loads', () =>
 {

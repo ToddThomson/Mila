@@ -124,6 +124,23 @@ namespace Dnn::Compute::Tests
 		EXPECT_GE( device_count, 1 );
 	}
 
+	// The reading pins what it is asked for, a block at a time and the last block short, and lets it go: asked twice,
+	// it reads the same.
+	TEST_F( CudaDeviceTest, ReadPinnableHostBytes_PinsWhatItIsAskedFor )
+	{
+		int device_count = 0;
+
+		if ( cudaGetDeviceCount( &device_count ) != cudaSuccess || device_count == 0 )
+			GTEST_SKIP() << "No CUDA devices available";
+
+		TestCudaDevice dev{ 0 };
+		constexpr std::size_t kWanted = ( std::size_t{ 600 } << 20 ) + 3;
+
+		EXPECT_EQ( dev.readPinnableHostBytes( 0 ), 0u );
+		EXPECT_EQ( dev.readPinnableHostBytes( kWanted ), kWanted );
+		EXPECT_EQ( dev.readPinnableHostBytes( kWanted ), kWanted );
+	}
+
 	TEST_F( CudaDeviceTest, PropertiesAndCapabilityChecks )
 	{
 		int device_count = 0;

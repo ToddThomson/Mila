@@ -71,6 +71,9 @@ namespace
             "                                 Mila's verdict, measured like --agentic.\n"
             "      --modality <name>         An input besides text this Mila runs for it.\n"
             "      --drafter <path>           The draft model to carry for speculative decoding.\n"
+            "      --file <role>=<path>       Another file the model reads by its name in the\n"
+            "                                 package, under that role: Qwen 4's n-gram tables\n"
+            "                                 (ngram_table) and expert ranking (expert_ranking).\n"
             "      --sampling <path>          The base model's publisher's sampling settings, as\n"
             "                                 the card's sampling.json transcribes them. Without\n"
             "                                 it the model samples at its family's settings.\n"
@@ -206,6 +209,21 @@ namespace
             else if ( argument == "--drafter" && index + 1 < argc )
             {
                 request.drafter = argv[ ++index ];
+            }
+            else if ( argument == "--file" && index + 1 < argc )
+            {
+                const std::string_view value = argv[ ++index ];
+                const std::size_t equals = value.find( '=' );
+
+                if ( equals == std::string_view::npos || equals == 0 || equals + 1 == value.size() )
+                {
+                    std::cerr << "--file takes <role>=<path>, got " << value << "\n";
+
+                    return 2;
+                }
+
+                request.other_files.emplace_back( std::string( value.substr( 0, equals ) ),
+                    std::filesystem::path( value.substr( equals + 1 ) ) );
             }
             else if ( argument == "--sampling" && index + 1 < argc )
             {

@@ -237,6 +237,17 @@ namespace Mila::Dnn::Serialization
         }
 
         /**
+         * @brief Every key of the model configuration the weights file carries, as it stores them.
+         *
+         * For a family whose settings getWeightsMetadata() cannot carry -- per-layer keys, lists -- which reads its own
+         * keys here (Qwen 4: Specifications/Models/Qwen4-MoE.md 8, step 7). An empty object when the file carries none.
+         */
+        const nlohmann::json& getModelSettings() const noexcept
+        {
+            return model_settings_;
+        }
+
+        /**
          * @brief Weight quantization the artifact was written with, empty if unquantized.
          *
          * Only a pre-quantized artifact carries this. A MILA .bin and a BF16 safetensors
@@ -332,6 +343,13 @@ namespace Mila::Dnn::Serialization
             return max_bytes;
         }
 
+        /// Pinned host bytes streamTensorBlobs holds while it runs: two staging buffers, each the largest tensor up to
+        /// the cap. A load pins them beside whatever its model keeps in host memory.
+        std::size_t getStreamStagingBytes() const
+        {
+            return 2 * std::min<std::size_t>( STAGING_BUFFER_CAPACITY_BYTES, getMaxTensorSizeBytes() );
+        }
+
         /**
          * @brief Read raw tensor bytes by name into a memory-resource-typed blob.
          *
@@ -377,7 +395,8 @@ namespace Mila::Dnn::Serialization
          * Valid while the reader lives. Reading a byte faults its page in from the file, and the operating system's
          * page cache keeps the pages in use, so a tensor larger than host memory can be read by row (Qwen 4's n-gram
          * table, Specifications/Models/Qwen4-MoE.md 5.1). On Linux and the Mac the range is advised as randomly
-         * accessed, which turns off read-ahead for it; Windows reads ahead only on sequential faults.
+         * accessed, which turns off read-ahead for it. Windows has no such advice and reads 64 KB on each fault, so a
+         * reader of scattered rows asks for them first with prefetchMappedRanges().
          */
         std::span<const std::byte> mappedTensorBytes( const std::string& name ) const
         {
@@ -485,6 +504,9 @@ namespace Mila::Dnn::Serialization
         std::string filename_;
 
         WeightsMetadata metadata_;
+
+        // The model settings as the file stores them, every key; an empty object when it carries none.
+        nlohmann::json model_settings_ = nlohmann::json::object();
 
         // Empty unless the artifact declares a pre-quantized weight policy.
         std::string weight_quantization_;
@@ -1252,6 +1274,15 @@ namespace Mila::Dnn::Serialization
 
         void parseMetadataJSON( const std::string& json )
         {
+            // Kept whole for a family whose settings the fields below cannot carry. Not refused when it does not parse:
+            // the fields below never needed it to, and a family reading its own keys refuses the ones it misses.
+            model_settings_ = nlohmann::json::parse( json, nullptr, false );
+
+            if ( model_settings_.is_discarded() || !model_settings_.is_object() )
+            {
+                model_settings_ = nlohmann::json::object();
+            }
+
             auto extract_string = [&]( const std::string& key ) -> std::string
             {
                 auto pos = json.find( "\"" + key + "\"" );

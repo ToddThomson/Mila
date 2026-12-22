@@ -3,16 +3,16 @@
 The Qwen 4 architecture (`qwen4_exp`): what it adds to the Qwen 3.8 hybrid, which of Mila's Qwen 3.8 pieces
 carry over, and what a Qwen 4 27B port has to build.
 
-**2026-12-19: the Qwen 4 Mila ports is `Qwen/Qwen4-35B-A3B`**, an MoE (`model_type` `qwen4_moe`), as the supervisor
-model; no 27B is published. Its facts, its fit and its plan are `Models/Qwen4-MoE.md`, which closes this document's
+**2026-12-19: the Qwen 4 Mila ports is `Qwen/Qwen4-35B-A3B`**, an MoE (`model_type` `qwen4_moe`), built as a
+general-purpose model; no 27B is published. Its facts, its fit and its plan are `Models/Qwen4-MoE.md`, which closes this document's
 section 10 questions 1-4 for that model. Its phase A diff (2026-12-19, `transformers` 5.27.1) found no formula
 change: `qwen4_moe` runs `qwen4_exp`'s modeling code, so the architecture and formulas below stand.
 
 *Status: draft, 2026-10-08; Phase 0 built and its gate passed (`Tools/Converters/Qwen4/`); Phase 1 built and its
 CPU gate passed; Phase 2's `GatedResidual` and `NgramEmbedding` built on CPU and CUDA (FP32 and BF16) and their gates
 passed. The CPU operations were retired 2026-10-11 (`Notebooks/CpuOperationsRetirement.md`); every gate now runs
-on CUDA. Written ahead of the Qwen 4 27B release, expected around November 2026
-(Todd, 2026-10-08). No Qwen 4 27B checkpoint exists yet. Everything here is read from the architecture's one
+on CUDA. Written ahead of the Qwen 4 27B release, expected around November 2026.
+No Qwen 4 27B checkpoint exists yet. Everything here is read from the architecture's one
 open-weights release, `Qwen/Qwen3.8-Flash-Next`, which its model card calls "this experimental preview of the
 architecture that will underpin Qwen4", and from the reference implementation in `transformers` 5.16.0
 (`models/qwen4_exp/modeling_qwen4_exp.py`). Section 9 is the implementation plan; its phases 0 to 2 need no
@@ -260,7 +260,9 @@ Under decode replay (`DecodeGraph.md`), three of the new pieces need attention:
   kernel, as the embedding gather already does.
 
 Prefix reuse keeps the 3.8 shape: `savePosition` snapshots every non-rewinding state, and the new rows of
-the table above join that snapshot.
+the table above join that snapshot. The compressed keys are positional and need no copy; the indexer's open block
+does, since its slots are reused once the sequence passes them, so a return to a saved position inside a block puts
+back the raw keys it held.
 
 ---
 
@@ -417,7 +419,7 @@ Each is small, family-neutral and guarded by the tests that already pass.
 **As built (2026-10-08).** The CPU half of the gate passed in a Clang 19 CPU-only build, with the whole CPU suite
 green (1,291 passed, 37 skipped for absent data or device). The CUDA half is written -- the kernels take a weight-group
 count and a dilation that are 1 everywhere today -- but is not yet built, and Qwen 3.8's tests and parity run are
-the user's to run on a CUDA machine. What the build found or decided beyond the gate's lines:
+still to run on a CUDA machine. What the build found or decided beyond the gate's lines:
 
 - **`CausalConv1d` had no CPU operation.** `CpuCausalConv1dOp` is new, registered in `OperationTraits:Cpu`, and is
   the reference the dilated CUDA kernels are tested against. The state bound is now 16 retained rows, where it was
@@ -492,7 +494,53 @@ CPU operations were retired 2026-10-11.)
 - Component 2 gains a third residency, its table read from an FP8 file (`Models/Qwen4-MoE.md` 5.1), and with it
   `prepareDecode()`, the host work a replayed decode step needs done before it runs.
 
-Open: `QsaIndexer` and the sparse decode attention.
+**Progress (2026-12-20).** Component 4 is built with a CUDA operation, FP32 and BF16, and passes its gate:
+
+- `QsaIndexer` (`Components/Attention/QSA/`) is a composite: `.fc_qk_proj`, `.q_norm`, `.k_norm`, the converter's names.
+  Its operation rotates the queries, appends the compressed key of each block as it completes, scores and selects.
+  The key norm's weight is read by the operation; the norm itself never runs.
+- **What it returns** is each query's token positions, ascending, -1 in the slots left over, in a row of budget + 3:
+  the form the sparse attention gathers from. A query that sees no more blocks than the budget keeps every token it
+  sees, with no scores read.
+- **State** is the compressed keys `[B, max_sequence / 4, head_dim]` and the raw keys of the open block, four slots by
+  position mod 4. A slot of the open block is overwritten once the sequence passes it, so a rewind lands on a block's
+  start or inside the open block (Phase 5's progress).
+- **The selection** is a radix select over each query's scores, then the kept blocks in block order. Of equal scores at
+  the cut, the lower blocks are kept.
+- **Gate.** Every query of both prefill chunks and all eight decode steps selects exactly the capture's tokens at both
+  precisions: 21 of them past the budget, none differing, so no tie was met. The partial rotation of Section 3.3, the
+  first 32 of 64 channels, is confirmed by the capture. Decode under replay equals a called decode, the position
+  read on the device.
+- Mutation-checked: the open block never stored, the compressed keys rotated at position 0, the relu removed, each
+  fails the gate; the device position ignored fails only the replay test.
+- Not yet exercised: a prefill whose queries see more blocks than one pass of the 32 MiB score scratch holds (past
+  about 16K tokens at a 2K chunk), which is scored a run of queries at a time. No Metal operation, and not built in
+  Linux.
+
+Progress (2026-12-20), component 5, the sparse decode attention:
+
+- **Where.** On `CudaGqaOp`, the op that owns the cache: `decodeSelected( q, k, v, output, position, selected )`, and
+  `GroupedQueryAttention::decode( q, k, v, position, selected )` over it. `GqaConfig::withSelectedKeys` gives the
+  selection width (budget + ratio - 1, 2051 for the 35B), so the buffers are priced and allocated at build.
+- **How.** The token's K/V are written as decode writes them; a copy kernel then gathers the selected rows into a
+  compact [B, NKV, width, HS] buffer, zero-filling rows past the selection's end, and writes the last valid row's
+  index on the device. The existing decode attention runs over that buffer as its whole cache, with that index as its
+  position: the fused kernel where decode would use it, the cuBLASLt pipeline otherwise. No new attention kernel.
+  A cache no longer than the width is attended whole, since every selection then names all of it.
+- **Gate.** Batch 2, eight query heads over two KV heads of 128, width 11, at FP32, BF16 through cuBLASLt and BF16
+  through the fused kernel: after a 40-token prefill, six decode steps whose selections differ per batch row, full or
+  ending at 6 rows, equal a host attention over exactly the selected rows (FP32 within 1e-7, BF16 within 2e-3). A
+  selection of every position equals the ordinary decode. A recorded step replayed with new positions and selections
+  equals the step called, bit for bit.
+- Mutation-checked: the end index one too far, unused rows filled with NaN (which found that the test's own
+  comparison dropped NaN, now fixed), the selection ignored, every batch row reading row 0's selection; each fails
+  the gate. The fused branch pointed at the raw cache fails only the fused cases, so that path is the one tested.
+- Not covered: the FP8 KV cache and the sliding-window ring, which a selection refuses at build (Qwen 4's full
+  layers use neither); a decode of several tokens in a row. The gather buffer is each layer's own, about 4 MB per
+  full-attention layer of the 35B, until Phase 5 moves it into the shared workspace. No Metal operation, and not
+  built in Linux.
+
+Phase 5 carries on from here; its progress is under it.
 
 ### Phase 3 -- Release day
 
@@ -541,6 +589,74 @@ Starts when `Qwen/Qwen4-27B`, or whatever the 27B is named, appears on the Hub.
 - Decode at long context reads at most budget + 3 KV rows per full-attention layer, confirmed by a counter,
   not inferred from timing.
 
+**Progress (2026-12-20).** Steps 1, 2 and 3 are built; the tiny gate passes.
+
+- **Step 1.** `Qwen4AttentionBlock` holds `.indexer` whenever the config has an indexer budget, which every converted
+  Qwen 4 has (`Qwen4Config::hasIndexer`, `getIndexerConfig`, `getSelectedKeys`). The indexer reads the attention's
+  input, the attention residual's read, and rotates its queries and compressed keys over the attention's leading
+  rotary channels at its theta. Decode calls the selected decode of Phase 2.5. The network and the parity harness now
+  load the indexer's weights instead of reading past them.
+- **Step 2, the gather.** `CudaGqaOp::prefillSelected` and `GroupedQueryAttention::prefill( ..., selected )`: the
+  chunk's K/V written as prefill writes them, then a kernel with one warp per query head reads each query's selected
+  rows straight from the cache, an online softmax in FP32, stopping at the first -1 (`Gqa.Selected.cu`). A chunk whose
+  queries all see no more than the selection width is the ordinary prefill, since every selection then names every
+  key. It serves head sizes to 512 and up to 32 query heads per KV head, refused at build otherwise. FP32 and the head
+  sizes the packed kernel does not serve still run this way; BF16 at 128, 256 and 512 runs merged, next.
+- **Step 2, merged** (2026-12-21). Neighbouring queries choose much the same keys: over a 32,753-token prompt of this
+  repository's text, 2 queries need 1.3 to 1.5 times the 2,051 keys of one, 4 need 1.5 to 2.0, 8 need 1.9 to 3.1 and
+  64 need 3 to 7, the sharing falling with position (all ten layers). So a block of queries, eight at Qwen 4's shape,
+  shares one list. `merge_selections_kernel` (`Gqa.Selected.cu`) sets each query's bit in a byte a position and writes
+  the positions with any bit, in order, as `position << 8 | queries`; a cache past 32,768 positions takes more passes.
+  The packed flash kernel (`Gqa.Flash.Packed.cu`, `kSelected`) loads its key tiles by that list and scores a key -inf
+  for a query that did not choose it. The dense path compiles as before. The lists live in the context's shared
+  scratch, 8.4 MB at a 1,024-token chunk, priced in the plan. On layers 15 and 39's real selections, a chunk's
+  attention took 1.4 ms at position 2,048 and 3.2 ms at 31,000, against 32.7 ms; relative error against the FP32 walk
+  0.22%, BF16's own rounding (5060 Ti).
+- **Gate, merged.** `CudaGqaSelectedPrefillTests`: the last chunk of a prefill against a host attention over exactly the
+  selected rows, FP32 and BF16, at Qwen 4's heads, head sizes 64, 128 and 512, a group that does not fill a block, an
+  empty selection, and a cache of 67,633 positions. Mutation-checked: a mask that ignores which query chose a key, and
+  a merge that stops after one pass, each fail.
+- **Step 3, the block.** The attention block's saved state is the cache rows, then the indexer's compressed keys of
+  every complete block and the open block's filled rows (`QsaIndexer::stateBytes`, `copyStateOut`, `copyStateIn`). A
+  rewind is refused unless the position starts a block or lies in the block still open, the only raw keys kept.
+- **Step 3, the network.** `Qwen4Transformer::prefillFrom` continues a prefill from a nonzero position, and `prefill`
+  is its offset-0 case. `savePosition` copies to the host each DeltaNet layer's state, each per-layer embedding's id
+  history and window, and each indexer's open block (`QsaIndexer::snapshotOpenBlock`, 1 KB a layer on the 35B). A
+  rewind accepts only the saved position, as on Qwen 3.8, and is all or nothing: the attention caches are asked first,
+  then cut back, and every copy put back (`Qwen4AttentionBlock::rewindToSnapshot`), so a saved position inside a block
+  is reachable after a later write closed it. A prefill or decode inside the saved prefix discards it. `saveState` gives
+  each layer one buffer, its cache rows or recurrent state followed by its per-layer embedding's
+  (`PerLayerEmbedding::stateBytes`, `copyStateOut`, `copyStateIn`), and moves the saved position's copies into the
+  state: three a DeltaNet layer, one an indexer, two an embedding. `Qwen4Model` reuses a prompt prefix as `QwenModel`
+  does, gives way between prefill chunks and decode steps, and keeps its reuse records in a saved state.
+- **Gate, the network.** On the tiny reference, FP32 and BF16, the prompt to position 14 (inside a block) saved,
+  another reply decoded to 20 (closing that block and the next), the return to 14 and the prefill on to 24, then each
+  decode step: every position matches `full.logits` as the plain run does, FP32 within 1.5e-6, called and replayed. A
+  rewind to 13 or 16 is refused and the return to 14 still matches; a prefill from 0 discards the saved position. A
+  state saved at 24, another conversation prefilled in its place, then restored, decodes the rest as the reference; and
+  a saved position carried through a state returns as the reference. Mutation-checked: without the open block put back,
+  the three rewind tests fail at 0.14.
+- **Gate, the 35B.** Q4_0 experts split as planned on the 5060 Ti, through `Qwen4Model::generate`: a 2134-token prefix
+  (past the indexer's budget, ending inside a block), a reply decoded past it, the conversation saved, another
+  prefilled in its place and the first restored, then a prompt extending the prefix but not the reply: the return to
+  the saved position, carried in the state. Then the conversation saved after that reply and restored after another,
+  and a prompt extending every token it held. Each 24-token greedy reply equals a reference taking the same prefill
+  chunks without the detour, token for token, with replay kept. The first token came after 1.1 s and 1.0 s, against
+  10.2 s to prefill the prefix whole (measured 2026-12-21).
+- **Gate.** The tiny network's logits match `full.logits`, the capture with selection active, at every position,
+  through a whole prefill, the capture's two chunks and each decode step: FP32 within 2.0e-6, BF16 within 0.037, its
+  error before selection. Decode replayed equals decode called, bit for bit. Every row of layer 3 matches the capture,
+  the 21 that kept only part of what they see among them. The block's state, copied into a fresh block after the
+  first chunk (13 tokens, inside a block), carries the rest of the capture bit for bit, and copies back out unchanged.
+  The network's memory prediction equals its allocation; the indexer's outputs are its own, not workspace slots.
+- Mutation-checked: the prefill kernel reading the first rows instead of the selected ones, every chunk taking the
+  dense prefill, the open block not restored, and every rewind accepted; each fails a gate. The open block mutant
+  first passed, since one block's compressed key moved no selection on this capture, so the state test now also
+  compares the bytes round trip.
+- Not yet: the indexer and gather buffers moved into the shared workspace (each full layer owns about 4 MB of gather
+  and its indexer buffers), the real checkpoint past 2051 tokens against HuggingFace, and the KV-row counter. No Metal
+  operation and not built in Linux, as for components 4 and 5.
+
 ### Phase 6 -- The product
 
 1. **The n-gram table's residency** as decided in Phase 3: pinned host memory, FP8 storage, or a
@@ -568,8 +684,8 @@ Questions 1 to 4 are answered by the 27B's own files on release day; the rest ar
    memory-mapped file. If it scales like Flash-Next's it outweighs the rest of the model.
 3. **`hc_count`, `hc_lowrank`, the QSA budget, `ple_layer_ids`**: the same values as Flash-Next or not.
 4. **`output_gate_type`**: still sigmoid.
-5. **QSA kernel**: gather into a dense workspace and reuse the decode attention, or a block-sparse flash
-   kernel. Decode can start with the first; prefill probably needs the second.
+5. **QSA kernel** (*settled*): decode gathers the selected rows and reuses the decode attention; prefill merges
+   neighbouring queries' selections and runs the packed flash kernel over them (Section 9, phase 5).
 6. **Precision roles**: the gated-residual weights, the indexer, the router and the n-gram table, each held
    out or quantized. Proposed defaults are in Sections 3.1 and 3.4.
 7. **Target hardware**: the 12 GiB and 16 GiB cards Qwen 3.8 27B ships for, or larger.

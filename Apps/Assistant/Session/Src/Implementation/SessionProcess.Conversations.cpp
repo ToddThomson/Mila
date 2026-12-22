@@ -87,7 +87,7 @@ namespace Mila::Assistant
             { "model", model_.name() },
             { "folder", conversationFolder() },
             { "folder_from_project", conversation_folder_ && conversation_folder_from_project_ },
-            // The chat's context: the project it is kept in, or none for the Workspace (Todd, 2026-12-15).
+            // The chat's context: the project it is kept in, or none for the Workspace.
             { "project", conversation_context_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_context_ ) },
             { "plan", plan_.toJson() },
             { "setup", setup_steps_ },
@@ -762,7 +762,7 @@ namespace Mila::Assistant
 
         title = title.substr( first, last - first + 1 );
 
-        // No two chats share a name (Todd, 2026-12-16); the person's is refused rather than changed.
+        // No two chats share a name; the person's is refused rather than changed.
         if ( store_.titleTaken( title, id ) )
         {
             sendError( std::format( "Another chat is called {}. Give this one a name of its own.", title ), nullptr );

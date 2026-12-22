@@ -45,10 +45,10 @@ On `macos-clang-release`, macOS 27.2, at `0.21.0-dev+117` plus this change.
 | 7 | Order | Pass. A blit run ahead of the open work fails. So do a read back and a host fill that do not wait |
 | 8 | A kernel error surfaces | Pass, by name |
 | 9 | Report | Runs: Apple M1 Pro, `applegpu_g13s`, 14 cores, Apple7, 11.84 GiB working set, 8.88 GiB largest buffer, 9 kernels |
-| 10 | Windows | `x64-claude-verify`, all targets, 0 warnings. The suite at 2475 pass, 12 skip and the same 4 filed failures as before this change; the separate test binaries pass. Todd's `x64-profile` was not run |
+| 10 | Windows | `x64-claude-verify`, all targets, 0 warnings. The suite at 2475 pass, 12 skip and the same 4 filed failures as before this change; the separate test binaries pass. `x64-profile` was not run |
 
 The Mac's suite: `MilaTests` 1291 pass and 1 skip, of which 54 are Metal's; Agents 10, Chat 33, Desktop 14. 12 of 12 forced
-failures were caught (`D:\Claude\metal\phase1\mutate.py`, run on the Mac's copy, restored after each).
+failures were caught (`metal\phase1\mutate.py`, run on the Mac's copy, restored after each).
 
 **What the tests found:** the first zero of a view wrote its whole buffer's size from the view's offset, because
 `Tensor::getStorageSize` is the buffer's. Metal counts a tensor's own elements. CUDA's zero has the same line and is filed in
@@ -56,7 +56,7 @@ failures were caught (`D:\Claude\metal\phase1\mutate.py`, run on the Mac's copy,
 
 ## 4. Measurements
 
-From `D:\Claude\metal\phase1\measure.cpp`, raw metal-cpp so that each arm is the Metal calls alone, except the map arm, which
+From `metal\phase1\measure.cpp`, raw metal-cpp so that each arm is the Metal calls alone, except the map arm, which
 uses `MetalAllocationMap`'s lookup. 300 allocations, each dispatch binding its own three buffers, 1024 FP16 elements each,
 values checked after every arm. Three process runs of 3 rotations of 400 steps, on AC under `caffeinate -dimsu`, no sleep in
 the window. Medians, which agree between runs within 1%.
@@ -129,7 +129,7 @@ The ceiling is not close in either arm. Each interface that carries metal-cpp ad
 (arithmetic: 41.5 MB over three), so the count of such modules is what would matter: 68, as CUDA has for its runtime
 header, would be about 950 MB. The operations need none, since they go through `MetalExecutionContext::dispatch`.
 
-**Folded** (Todd, 2026-11-04), with the bodies in the class, as the library writes them, which is not quite the form measured
+**Folded**, with the bodies in the class, as the library writes them, which is not quite the form measured
 above. The split's one gain was the rebuild after editing these three files. The Phase 1 results in section 3 are from
 before the fold, and were run again after it.
 

@@ -277,6 +277,109 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
                 decode_optimized( q, k, v, output, narrowToKernelIndex( position ) );
         }
 
+        /**
+         * @brief One decode token that attends only the cache positions `selected` names (Qwen4.md 3.3).
+         *
+         * The token's K/V are written to the cache as decode() writes them; the selected rows are then copied into a
+         * compact buffer of GqaConfig::getSelectedKeys() rows and attended there, by the fused kernel where decode()
+         * would use it and by the cuBLASLt pipeline otherwise. `selected` is [B, 1, selected_keys] INT32, ascending
+         * cache positions then -1, as QsaIndexer writes it, and must name the token's own position. When the cache
+         * holds no more positions than a selection, every selection names them all and this is decode().
+         *
+         * @throws std::logic_error When the config declared no selected keys.
+         * @throws std::invalid_argument When `selected` is not [B, 1, selected_keys] INT32, or q holds several tokens.
+         */
+        void decodeSelected(
+            const ITensor& q, const ITensor& k, const ITensor& v,
+            ITensor& output,
+            dim_t position,
+            const ITensor& selected )
+        {
+            ensureKvCacheEnabled();
+
+            if ( selected_keys_ == 0 )
+            {
+                throw std::logic_error(
+                    "CudaGqaOp::decodeSelected: this op was built without selected keys (GqaConfig::withSelectedKeys)" );
+            }
+
+            const shape_t expected{ B_, 1, selected_keys_ };
+
+            if ( selected.getDataType() != TensorDataType::INT32 || selected.shape() != expected )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaGqaOp::decodeSelected: the selection must be INT32 [{}, 1, {}]", B_, selected_keys_ ) );
+            }
+
+            if ( q.shape()[ 1 ] != 1 )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaGqaOp::decodeSelected: one token per selected decode, and q holds {}", q.shape()[ 1 ] ) );
+            }
+
+            if constexpr ( !kBounded && !kFp8Cache )
+            {
+                if ( k_selected_opt_ == nullptr )
+                {
+                    decode_optimized( q, k, v, output, narrowToKernelIndex( position ) );
+
+                    return;
+                }
+
+                decodeSelectedRows( q, k, v, output, narrowToKernelIndex( position ),
+                    static_cast<const int*>( selected.rawData() ) );
+            }
+        }
+
+        /**
+         * @brief A prefill chunk in which each query attends only the cache positions its row of `selected` names.
+         *
+         * The chunk's K/V are written to the cache as prefill() writes them. While every query of the chunk sees no
+         * more positions than a selection holds, every selection names them all and this is prefill(). Past that, each
+         * query attends its own selected rows straight from the cache. `selected` is [B, T, selected_keys] INT32,
+         * ascending positions then -1, as QsaIndexer writes it.
+         *
+         * @throws std::logic_error When the config declared no selected keys, or the prefill carries key bounds.
+         * @throws std::invalid_argument When `selected` is not [B, T, selected_keys] INT32.
+         */
+        void prefillSelected(
+            const ITensor& q, const ITensor& k, const ITensor& v,
+            ITensor& output,
+            dim_t position_offset,
+            const ITensor& selected )
+        {
+            ensureKvCacheEnabled();
+
+            if ( selected_keys_ == 0 )
+            {
+                throw std::logic_error(
+                    "CudaGqaOp::prefillSelected: this op was built without selected keys (GqaConfig::withSelectedKeys)" );
+            }
+
+            const shape_t expected{ B_, q.shape()[ 1 ], selected_keys_ };
+
+            if ( selected.getDataType() != TensorDataType::INT32 || selected.shape() != expected )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaGqaOp::prefillSelected: the selection must be INT32 [{}, {}, {}]", B_, q.shape()[ 1 ], selected_keys_ ) );
+            }
+
+            if constexpr ( !kBounded && !kFp8Cache )
+            {
+                const int position = narrowToKernelIndex( position_offset );
+                const int chunk_len = static_cast<int>( q.shape()[ 1 ] );
+
+                if ( position + chunk_len <= selected_keys_ )
+                {
+                    prefill_optimized( q, k, v, output, position );
+
+                    return;
+                }
+
+                prefillSelectedRows( q, k, v, output, position, static_cast<const int*>( selected.rawData() ) );
+            }
+        }
+
         // ====================================================================
         // build / forward / backward
         // ====================================================================
@@ -317,6 +420,25 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
             if constexpr ( kFp8Cache )
             {
                 requireFp8CacheServed( HS_, GS_ );
+            }
+
+            selected_keys_ = static_cast<int>( config_.getSelectedKeys() );
+
+            if constexpr ( kBounded || kFp8Cache )
+            {
+                if ( selected_keys_ > 0 )
+                {
+                    throw std::invalid_argument(
+                        "CudaGqaOp: a selected decode reads a global BF16 or FP32 cache, and this op holds a sliding "
+                        "window's ring or FP8 codes" );
+                }
+            }
+
+            if ( selected_keys_ > 0 && !cuda_gqa_selected_prefill_supported( HS_, GS_ ) )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaGqaOp: the selected prefill does not serve head size {} with {} query heads per KV head",
+                    HS_, GS_ ) );
             }
 
             initializeState_optimized( context );
@@ -444,14 +566,26 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
             }
             else
             {
+                const dim_t selected_keys = config_.getSelectedKeys();
+                std::size_t selected_bytes = 0;
+
+                // The compact copy a selected decode attends, built only when a selection can be shorter than the cache.
+                if ( selected_keys > 0 && selected_keys < capacity )
+                {
+                    selected_bytes = 2 * occupiedDeviceBytes( storageBytes<TPrecision>( batch * kv_heads * selected_keys * head_dim ),
+                            context.getAllocationGranularity() )
+                        + occupiedDeviceBytes( storageBytes<TensorDataType::INT32>( 1 ), context.getAllocationGranularity() );
+                }
+
                 return 2 * occupiedDeviceBytes( storageBytes<TPrecision>( batch * kv_heads * capacity * head_dim ),
-                    context.getAllocationGranularity() );
+                    context.getAllocationGranularity() ) + selected_bytes;
             }
         }
 
         std::size_t getScratchBytes() const override
         {
-            return fusedDecodeScratchBytes( kFp8Cache || use_flash_decode_, B_, NH_, NKV_, HS_, decode_tokens_ );
+            return std::max( fusedDecodeScratchBytes( kFp8Cache || use_flash_decode_, B_, NH_, NKV_, HS_, decode_tokens_ ),
+                selectedPrefillScratchBytes( B_, prefill_chunk_size_, NH_, NKV_, HS_, cache_capacity_, selected_keys_ ) );
         }
 
         std::size_t getRequiredScratchBytes( const BuildContext& context ) const override
@@ -460,11 +594,19 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
 
             validateInputShape( input_shape );
 
+            const int batch = static_cast<int>( input_shape[ 0 ] );
+            const int heads = static_cast<int>( config_.getNumHeads() );
+            const int kv_heads = static_cast<int>( config_.getNumKvHeads() );
+            const int head_size = static_cast<int>( config_.getHeadDim() );
+            const std::int64_t prefill_size = context.getPrefillSize();
+
             // The FP8 cache always decodes through the fused kernel.
-            return fusedDecodeScratchBytes( kFp8Cache || use_flash_decode_ || context.usesFusedDecode(),
-                static_cast<int>( input_shape[ 0 ] ), static_cast<int>( config_.getNumHeads() ),
-                static_cast<int>( config_.getNumKvHeads() ), static_cast<int>( config_.getHeadDim() ),
-                static_cast<int>( context.getDecodeTokens() ) );
+            return std::max(
+                fusedDecodeScratchBytes( kFp8Cache || use_flash_decode_ || context.usesFusedDecode(),
+                    batch, heads, kv_heads, head_size, static_cast<int>( context.getDecodeTokens() ) ),
+                selectedPrefillScratchBytes( batch, static_cast<int>( prefill_size > 0 ? prefill_size : input_shape[ 1 ] ),
+                    heads, kv_heads, head_size, resolveCacheCapacity( context ),
+                    static_cast<int>( config_.getSelectedKeys() ) ) );
         }
 
         /**
@@ -576,6 +718,23 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
             return 0;
         }
 
+        /// The merged selections a selected prefill of up to @p chunk tokens takes from the context scratch: BF16 only.
+        static std::size_t selectedPrefillScratchBytes(
+            [[maybe_unused]] int batch, [[maybe_unused]] int chunk, [[maybe_unused]] int heads, [[maybe_unused]] int kv_heads,
+            [[maybe_unused]] int head_size, [[maybe_unused]] int cache_capacity, [[maybe_unused]] int selected_keys )
+        {
+            if constexpr ( std::is_same_v<NativeType, nv_bfloat16> )
+            {
+                if ( selected_keys > 0 && kv_heads > 0 )
+                {
+                    return cuda_gqa_selected_prefill_scratch_bytes(
+                        batch, chunk, heads / kv_heads, head_size, cache_capacity, selected_keys );
+                }
+            }
+
+            return 0;
+        }
+
         // A/B selector for the FlashAttention prefill path. When true, the BF16 prefill
         // routes through the fused flash kernel -- cuda_gqa_flash_prefill_bf16 (unbounded/
         // global) or cuda_gqa_flash_prefill_ring_bf16 (bounded sliding-window ring) --
@@ -614,6 +773,7 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         float attention_scale_{ 0.0f }; ///< QK softmax scale (config-derived; 1/sqrt(HS) for Llama, 1.0 for Gemma)
 
         int prefill_chunk_size_{ 0 };
+        int selected_keys_{ 0 };    ///< Rows a selected decode attends (GqaConfig::getSelectedKeys); 0 = none
         int cache_capacity_{ 0 };   ///< KV cache row count: T_ unbounded, min(T_, window+chunk-1) bounded
         int active_max_seq_len_{ 0 };
         bool kv_cache_enabled_{ false };
@@ -628,6 +788,10 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         Detail::CublasLtMatMulPlan<NativeType> att_value_prefill_plan_optimized_;
         Detail::CublasLtMatMulPlan<NativeType> qk_decode_plan_optimized_;
         Detail::CublasLtMatMulPlan<NativeType> att_value_decode_plan_optimized_;
+
+        // A selected decode's plans, over the selected_keys_ rows of the compact copy.
+        Detail::CublasLtMatMulPlan<NativeType> qk_selected_decode_plan_;
+        Detail::CublasLtMatMulPlan<NativeType> att_value_selected_decode_plan_;
 
         // Keyed on makePlanKey(chunk_len, attended_len). Holds the unbounded causal-
         // triangular prefill plans (attended_len < capacity) and the bounded partial-chunk
@@ -646,6 +810,11 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         std::shared_ptr<ScaleTensorType> k_scale_tensor_;   // [B, NKV, T]
         std::shared_ptr<ScaleTensorType> v_scale_tensor_;   // [B, NKV, T]
 
+        // A selected decode's compact copy of the rows it attends, and the last valid row's index.
+        std::shared_ptr<TensorType> k_selected_tensor_;     // [B, NKV, selected_keys, HS]
+        std::shared_ptr<TensorType> v_selected_tensor_;     // [B, NKV, selected_keys, HS]
+        std::shared_ptr<Tensor<TensorDataType::INT32, MR>> selected_end_tensor_;   // [1]
+
         // ====================================================================
         // Raw device pointers -- KV cache plus shared transient scratch (via setState)
         // ====================================================================
@@ -661,6 +830,9 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         NativeType* preatt_decode_opt_{ nullptr };
         NativeType* att_decode_opt_{ nullptr };
         NativeType* v_out_decode_opt_{ nullptr };
+        NativeType* k_selected_opt_{ nullptr };
+        NativeType* v_selected_opt_{ nullptr };
+        int* selected_end_opt_{ nullptr };
 
         std::size_t state_memory_size_{ 0 };
 
@@ -818,6 +990,24 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
 
                 v_scale_tensor_ = make.template operator()<ScaleTensorType>( scale_shape, "gqa.v_scale" );
                 v_scale_opt_ = static_cast<float*>( v_scale_tensor_->rawData() );
+            }
+            else
+            {
+                // A cache no longer than a selection is attended whole: every selection names all of it.
+                if ( selected_keys_ > 0 && selected_keys_ < cache_capacity_ )
+                {
+                    const shape_t selected_shape = { B_, NKV_, selected_keys_, HS_ };
+
+                    k_selected_tensor_ = make.template operator()<TensorType>( selected_shape, "gqa.k_selected" );
+                    k_selected_opt_ = static_cast<NativeType*>( k_selected_tensor_->rawData() );
+
+                    v_selected_tensor_ = make.template operator()<TensorType>( selected_shape, "gqa.v_selected" );
+                    v_selected_opt_ = static_cast<NativeType*>( v_selected_tensor_->rawData() );
+
+                    selected_end_tensor_ = make.template operator()<Tensor<TensorDataType::INT32, MR>>(
+                        shape_t{ 1 }, "gqa.selected_end" );
+                    selected_end_opt_ = static_cast<int*>( selected_end_tensor_->rawData() );
+                }
             }
         }
 
@@ -995,6 +1185,21 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
                 B_, NKV_, GS_,
                 cache_capacity_, HS_,
                 cuda_dt, compute_type, scale_type );
+
+            if ( k_selected_opt_ != nullptr )
+            {
+                qk_selected_decode_plan_ = Detail::build_qk_decode_plan_optimized<NativeType>(
+                    cublaslt_handle_,
+                    B_, NKV_, GS_,
+                    selected_keys_, HS_,
+                    cuda_dt, compute_type, scale_type );
+
+                att_value_selected_decode_plan_ = Detail::build_att_value_decode_plan_optimized<NativeType>(
+                    cublaslt_handle_,
+                    B_, NKV_, GS_,
+                    selected_keys_, HS_,
+                    cuda_dt, compute_type, scale_type );
+            }
         }
 
         // ====================================================================
@@ -1236,6 +1441,130 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
 
             Detail::cuda_gqa_kernels<NativeType>::unpermute_output(
                 v_out_decode_opt_, Y, B_, 1, NH_, HS_, stream );
+        }
+
+        /**
+         * One token over the selected rows: write its K/V, copy the rows `selected` names into the compact buffer, and
+         * attend that buffer as a cache of selected_keys_ rows whose last valid row the copy wrote on the device. The
+         * rows hold no absolute positions any more; RoPE is already in the keys and there is no window to apply.
+         */
+        void decodeSelectedRows(
+            const ITensor& q, const ITensor& k, const ITensor& v,
+            ITensor& output,
+            int position,
+            const int* selected )
+        {
+            const int rows = decodeTokenCount( q, position );
+            const int* device_position = context_->getDecodePosition();
+
+            const NativeType* Xq = static_cast<const NativeType*>( q.rawData() );
+            NativeType* Y = static_cast<NativeType*>( output.rawData() );
+            cudaStream_t stream = context_->getStream();
+
+            Detail::cuda_gqa_kernels<NativeType>::kvcache_write_kv(
+                k_opt_, v_opt_, static_cast<const NativeType*>( k.rawData() ), static_cast<const NativeType*>( v.rawData() ),
+                B_, rows, NKV_, HS_, 0, device_position, cache_capacity_, stream );
+
+            cuda_gqa_gather_selected_kv(
+                k_selected_opt_, v_selected_opt_, selected_end_opt_, k_opt_, v_opt_, selected,
+                B_, NKV_, HS_ * static_cast<int>( sizeof( NativeType ) ), cache_capacity_, selected_keys_, stream );
+
+            if constexpr ( std::is_same_v<NativeType, nv_bfloat16> )
+            {
+                if ( fusedDecodeRuns() )
+                {
+                    // Fetched on every call: the shared scratch may be reallocated on grow.
+                    float* split_scratch = static_cast<float*>( context_->getDeviceScratchBuffer(
+                        Detail::cuda_gqa_kernels<NativeType>::decode_attention_scratch_bytes( B_, NH_, HS_, rows ) ) );
+
+                    Detail::cuda_gqa_kernels<NativeType>::decode_attention(
+                        Xq, k_selected_opt_, v_selected_opt_, Y, split_scratch,
+                        B_, NH_, NKV_, HS_, selected_keys_, selected_end_opt_, rows, selected_keys_, 0,
+                        attention_scale_, stream );
+
+                    return;
+                }
+            }
+
+            const float alpha = 1.0f;
+            const float beta = 0.0f;
+            const float scale = attention_scale_;
+
+            Detail::cuda_gqa_kernels<NativeType>::permute_q_compact(
+                q_permute_opt_, Xq, B_, 1, NH_, HS_, stream );
+
+            execute_plan<NativeType>(
+                cublaslt_handle_, qk_selected_decode_plan_,
+                &scale, q_permute_opt_, k_selected_opt_, &beta, preatt_decode_opt_,
+                nullptr, stream,
+                context_->getCublasLtWorkspace(),
+                context_->getCublasLtWorkspaceSize() );
+
+            // Zero weight past the selection's end, over rows the copy zero-filled.
+            Detail::cuda_gqa_kernels<NativeType>::softmax_decode_forward(
+                att_decode_opt_, 1.0f, preatt_decode_opt_,
+                B_, NH_, selected_keys_, selected_end_opt_, 0, stream );
+
+            execute_plan<NativeType>(
+                cublaslt_handle_, att_value_selected_decode_plan_,
+                &alpha, att_decode_opt_, v_selected_opt_, &beta, v_out_decode_opt_,
+                nullptr, stream,
+                context_->getCublasLtWorkspace(),
+                context_->getCublasLtWorkspaceSize() );
+
+            Detail::cuda_gqa_kernels<NativeType>::unpermute_output(
+                v_out_decode_opt_, Y, B_, 1, NH_, HS_, stream );
+        }
+
+        /// A chunk past the selection width: write its K/V, then each query over its own selected rows of the cache.
+        void prefillSelectedRows(
+            const ITensor& q, const ITensor& k, const ITensor& v,
+            ITensor& output,
+            int position_offset,
+            const int* selected )
+        {
+            const int chunk_len = static_cast<int>( q.shape()[ 1 ] );
+
+            if ( position_offset < 0 || position_offset + chunk_len > active_max_seq_len_ )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaGqaOp::prefillSelected: position_offset {} + chunk_len {} exceeds max_seq_len {}",
+                    position_offset, chunk_len, active_max_seq_len_ ) );
+            }
+
+            if ( context_->getPrefillKeyBounds( position_offset, chunk_len ) != nullptr )
+            {
+                throw std::logic_error(
+                    "CudaGqaOp::prefillSelected: a selection is its own key bound, and this prefill carries others" );
+            }
+
+            cudaStream_t stream = context_->getStream();
+
+            Detail::cuda_gqa_kernels<NativeType>::kvcache_write_kv(
+                k_opt_, v_opt_, static_cast<const NativeType*>( k.rawData() ), static_cast<const NativeType*>( v.rawData() ),
+                B_, chunk_len, NKV_, HS_, position_offset, nullptr, cache_capacity_, stream );
+
+            const NativeType* queries = static_cast<const NativeType*>( q.rawData() );
+            NativeType* attended = static_cast<NativeType*>( output.rawData() );
+
+            if constexpr ( std::is_same_v<NativeType, nv_bfloat16> )
+            {
+                const std::size_t scratch_bytes = selectedPrefillScratchBytes(
+                    B_, chunk_len, NH_, NKV_, HS_, cache_capacity_, selected_keys_ );
+
+                // Fetched on every call: the shared scratch may be reallocated on grow.
+                void* scratch = scratch_bytes > 0 ? context_->getDeviceScratchBuffer( scratch_bytes ) : nullptr;
+
+                cuda_gqa_selected_prefill(
+                    queries, k_opt_, v_opt_, attended, selected, scratch,
+                    B_, chunk_len, NH_, NKV_, HS_, cache_capacity_, selected_keys_, attention_scale_, stream );
+            }
+            else
+            {
+                cuda_gqa_selected_prefill(
+                    queries, k_opt_, v_opt_, attended, selected,
+                    B_, chunk_len, NH_, NKV_, HS_, cache_capacity_, selected_keys_, attention_scale_, stream );
+            }
         }
         // ====================================================================
         // Partial-chunk plan cache helpers (compact NKV layout)

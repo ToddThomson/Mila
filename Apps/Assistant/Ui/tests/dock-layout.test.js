@@ -1,4 +1,4 @@
-// The window's dock sites (AssistantProjects.md 5), since the Navigator (Todd's walk 22, 2026-11-30): the explorer is
+// The window's dock sites (AssistantProjects.md 5), since the Navigator (walk 22, 2026-11-30): the explorer is
 // the one view, starting on the left beside the strip; a site's width stays within its bounds, and the layout is kept in
 // the window's own storage, the defaults when it cannot be read.
 
@@ -22,7 +22,7 @@ const refusing = {
     setItem: () => { throw new Error( 'refused' ); }
 };
 
-// The conversation is never in a side panel (Todd, 2026-12-12: "No side panels except for properties, etc. Not the chat").
+// The conversation is never in a side panel (2026-12-12: side panels hold properties and the like, never the chat).
 test( 'the explorer starts on the left, beside the Navigator, Properties on the right, and the conversation in neither', () =>
 {
     const layout = defaultDockLayout();
@@ -47,7 +47,7 @@ test( 'a layout kept while the conversation was a side view is read without it',
     assert.equal( read.sites.right.width, 420, 'within Properties\' bounds, so kept' );
 } );
 
-// Todd's walk, 2026-12-07: "The Properties view should be collapsible ( the defaulted state ) for the file viewer".
+// Walk, 2026-12-07: the file viewer's Properties folds, and starts folded.
 test( 'Properties starts folded, in a layout kept before that too, and the person\'s choice is kept after', () =>
 {
     assert.equal( defaultDockLayout().sites.right.folded, true );

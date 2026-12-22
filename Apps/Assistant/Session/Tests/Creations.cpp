@@ -202,7 +202,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( ( *creation )[ "exposed" ], false );
     }
 
-    // Keep was taken out (Todd's walk, 2026-12-01): a reply marked kept by an earlier version is read as any other.
+    // Keep was taken out (walk, 2026-12-01): a reply marked kept by an earlier version is read as any other.
     TEST_F( CreationsTest, AReplyMarkedKeptByAnEarlierVersionIsNoLongerListed )
     {
         nlohmann::json marked = reply( nullptr, "The answer." );

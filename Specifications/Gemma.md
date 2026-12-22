@@ -314,8 +314,7 @@ v0.20's `rc.1`, gated against HuggingFace at BF16 and FP4.
 
 **Committed to v0.21.0** under `ROADMAP.md`'s *Gemma 4 Complete*, and **held to
 parity**: the 26B-A4B is finished when it matches Gemma 4 12B, Llama 3.1 and 3.2
-and Qwen 3.8 in every respect `ModelFamilyParity.md` §3 records (Todd,
-2026-09-29). It publishes in Q4_0, the format Google trained it for (10.4).
+and Qwen 3.8 in every respect `ModelFamilyParity.md` §3 records. It publishes in Q4_0, the format Google trained it for (10.4).
 
 This section is the model's design of record. The MoE path it runs on is
 `MixtureOfExperts.md`; how it was built and gated is the notebook

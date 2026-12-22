@@ -1,9 +1,9 @@
 # RoPE In Attention
 
-**Status:** Draft, 2026-10-01; design proposed in section 6, 2026-11-09, awaiting Todd. No code. Both facts that decide it (section 5) were measured the same day and both
-pass; Todd, the same day, takes it forward for what it does to latency: the stored-once cache buys the 26B-A4B its
+**Status:** Draft, 2026-10-01; design proposed in section 6, 2026-11-09, awaiting agreement. No code. Both facts that decide it (section 5) were measured the same day and both
+pass; it was taken forward the same day for what it does to latency: the stored-once cache buys the 26B-A4B its
 largest prefill chunk at 64K on a 16 GB card (section 3). What remains before it is a design is section 4.3's quality
-gate and the kernels' shape. Admitted to v0.21 on 2026-10-04 (Todd), after the 26B-A4B's context profile measured it
+gate and the kernels' shape. Admitted to v0.21 on 2026-10-04, after the 26B-A4B's context profile measured it
 reliable to 96K on recall and losing the middle of a conversation at 128K (`ContextProfile.md` section 8): the stored-once
 cache is for reaching 96K, or a vision tower at a useful context, not 128K -- and for the 12B's global layers too.
 
@@ -18,7 +18,7 @@ separate operation is `CudaRopeOp`; its angles are calculated, not stored (`Memo
 once per (token, pair) through one device function (`Rope.Angle.cuh`) and rotates every Q and K head of the token
 with it, in one launch (`Rope.Rotation.cuh`). The op holds no state. The KV cache stores keys already rotated.
 
-The proposal, Todd's: RoPE as a **compile-time policy** -- table (retired 2026-10-01), calculated (today), fused into
+The proposal: RoPE as a **compile-time policy** -- table (retired 2026-10-01), calculated (today), fused into
 attention -- so the separate op stays the readable reference and a fused form is a gated, performant alternative
 chosen by type, as `TKvCachePolicy` and `TWeightQuantization` already are.
 
@@ -159,7 +159,7 @@ long-context quality gate again -- stands, as does 4.4's cost in kernels. One mo
 could be stored FP16 rather than BF16 -- the same bytes, three more significand bits, bounded by the weightless
 `v_norm` -- which removes the per-tile narrowing the FP16 PV path pays over a BF16 cache (`GqaFlashAttention.md` 5.8).
 
-## 6. Design, for CUDA first (proposed 2026-11-09, awaiting Todd)
+## 6. Design, for CUDA first (proposed 2026-11-09, awaiting agreement)
 
 **What changes in one sentence.** A Gemma 4 global layer caches V alone, and every kernel that reads that cache builds
 each key from its value row as it reads it: K = RoPE( V * w_k ), with w_k the layer's `k_norm` weight.
@@ -208,7 +208,7 @@ weights are) and the layer's RoPE angle parameters when built. Llama, Qwen and G
   cache's, BACKLOG's gate, for the 26B-A4B's FP8 global cache and the 12B's BF16 one; the 26B-A4B planning 96K on the
   16 GB card; decode and prefill at 32K and 64K no slower than today. The book scoring is hours an arm (section 4.3).
 
-### 6.5 Open, for Todd
+### 6.5 Open
 
 1. **The policies' names**, and that a policy rather than a flag on `GqaConfig` carries it.
 2. **V's stored type:** BF16 as today, or FP16, which the weightless `v_norm` bounds (section 5's last paragraph).

@@ -30,7 +30,7 @@ namespace Mila::Assistant
         using Send = std::function<void( std::string_view type, nlohmann::ordered_json fields )>;
 
         static constexpr std::string_view kReadName = "read_app";
-        /// Named change_app until 2026-12-12: it makes the first version as well (Todd: "it is creating").
+        /// Named change_app until 2026-12-12: it makes the first version as well.
         static constexpr std::string_view kChangeName = "write_app";
 
         /// How long a change waits for the window's check.
@@ -72,7 +72,7 @@ namespace Mila::Assistant
          *        `App/app.html`, or nothing for any other call.
          *
          * The app is a file in the project, so the file tools reach it, and a version written by them was neither checked
-         * nor shown (Todd's Ants app, 2026-12-16): such a write is made as `write_app` makes it (Todd, the same day).
+         * nor shown (the Ants app, 2026-12-16): such a write is made as `write_app` makes it (the same day).
          */
         [[nodiscard]] static std::optional<nlohmann::json> fromFileTool( std::string_view tool, const nlohmann::json& arguments,
             const std::filesystem::path& root );

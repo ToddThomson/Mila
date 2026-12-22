@@ -5,8 +5,7 @@ model can do upstream. The matrix is the definition of a finished family: every 
 as not applicable with the architectural reason.
 
 Written 2026-09-25 at `0.21.0-dev+7`, from a survey of the code at that commit. The rules in section 1
-are Todd's (2026-09-25). **This is a pass over the existing families, not a ROADMAP theme** (Todd,
-2026-09-25). It runs family by family, Gemma 4 first. Starting a family turns its gaps into
+were decided 2026-09-25. **This is a pass over the existing families, not a ROADMAP theme**. It runs family by family, Gemma 4 first. Starting a family turns its gaps into
 `BACKLOG.md` entries under that family's existing theme -- after checking `Vnext.md`, `Future.md` and
 `Untriaged.md` for entries that already cover them -- and the family is finished when those entries are
 gone. A cell here changes in the commit that closes it.
@@ -32,7 +31,7 @@ for: **a capability the base model has upstream is in scope unless it cannot fit
 precision**, and "it did not fit 12 GB" no longer justifies leaving it out. 12 GB remains a supported card
 for the models that fit it -- it is a tier, not the ceiling.
 
-**Capabilities are shared; depth of optimization follows the card** (Todd, 2026-10-04). Every family keeps
+**Capabilities are shared; depth of optimization follows the card**. Every family keeps
 the capabilities above, but how far each model is tuned -- its kernels' efficiency, its long-context
 investigations, its further profiles -- follows the card class it is for. On the 16 GB card that is Gemma 4,
 whose models fit with room to spend on context, a vision tower and a draft model; a 27B fits there with
@@ -104,7 +103,7 @@ Survey of `0.21.0-dev+7`. **Y** has it, **--** missing, **n/a** ruled out by the
 | Tokenizer ids equal HuggingFace's on agentic text (indentation, runs of spaces, tool-call delimiters), in the suite | partial | Y | partial | `BpeTokenizer.Gemma.cpp`, `BpeTokenizer.Llama32.cpp`, `BpeTokenizer.Qwen.cpp`, each with every added token matched whole; Llama and Qwen are held on ASCII text only, since their non-ASCII text differs from HuggingFace (`Vnext.md`, "Llama, Qwen and GPT-2 tokenize non-ASCII text differently from HuggingFace") |
 | Throughput harness | -- | Y | Y | `GemmaModel.Rates.Cuda.cpp`; Qwen's `DISABLED_PrefillRate` / `DISABLED_DecodeRate*` |
 | Quality measured across the planner's range | -- | -- | partial | Qwen to 16K (`Qwen3.8.md` §8) while the planner chooses up to 64512 for cb2-3 on 16 GB; Gemma unmeasured above 131072 against a header of 262144; Llama as the RoPE row above |
-| Agentic quality profiled across the planner's range: recall at depth, instruction retention, tool-call fidelity, reliable depth | -- | -- | -- | `ContextProfile.md`, not built; row added 2026-10-03 when the measurement was admitted to v0.21 for every model in section 2 that the release publishes, the 26B-A4B included (Todd). Llama's tool-call cell also needs its grammar in `Lib/Src` (3.3) |
+| Agentic quality profiled across the planner's range: recall at depth, instruction retention, tool-call fidelity, reliable depth | -- | -- | -- | `ContextProfile.md`, not built; row added 2026-10-03 when the measurement was admitted to v0.21 for every model in section 2 that the release publishes, the 26B-A4B included. Llama's tool-call cell also needs its grammar in `Lib/Src` (3.3) |
 
 ### 3.5 Applications
 
@@ -117,8 +116,7 @@ Not a model property -- streaming is the display's (`ModelHandle.md` 3.2) -- but
 ### 3.6 Gemma 4 26B-A4B Against The 12B
 
 The two share `GemmaTransformer` and `GemmaModel`, so every row above that the transformer decides holds for
-both, and scoring (3.2) lands in both at once. The 26B-A4B is held to the 12B in every respect (Todd,
-2026-09-29); the cells where it differs:
+both, and scoring (3.2) lands in both at once. The 26B-A4B is held to the 12B in every respect; the cells where it differs:
 
 | Capability | 12B | 26B-A4B | Anchor |
 |---|---|---|---|
@@ -145,7 +143,7 @@ each row is in scope unless it cannot fit 16 GB; the last column says whether th
 | Gemma 4 12B | Multi-token prediction: a dedicated draft model for speculative decoding | -- | not priced; about 0.85 GB at BF16 (derived), no cache of its own | BACKLOG, Gemma 4 Complete (the measurement, then the loop where it pays); `Gemma4Mtp.md` |
 | Gemma 4 12B | 262144-token context | planner allows it; Chat caps 131072; quality unmeasured above 131072 | yes, at FP4 | `ModelHandle.md` 10.3 |
 | Gemma 4 12B | Quantization-aware 4-bit checkpoint (int4, group 32) | Y, `PerGroupInt4<32>` since `0.21.0-dev+12`; ships as its own package, `gemma-4-12b-it-q4_0` (G6) | yes | `Quantization.md`, Q4_0 |
-| Gemma 4 26B-A4B | Multi-token prediction: its own draft model | -- | not priced | BACKLOG, Gemma 4 Complete (the same measurement as the 12B's, Todd 2026-10-04); `Gemma4Mtp.md` |
+| Gemma 4 26B-A4B | Multi-token prediction: its own draft model | -- | not priced | BACKLOG, Gemma 4 Complete (the same measurement as the 12B's, 2026-10-04); `Gemma4Mtp.md` |
 | Gemma 4 26B-A4B | Mixture of experts | Y, in `Lib/Src`, unpublished | yes, at 8192 and the 12B's chunk, since the routed buffers were pooled (3.6) | BACKLOG, "Announce the Gemma 4 26B-A4B mixture of experts" |
 | Gemma 4 26B-A4B | Quantization-aware 4-bit checkpoint (Q4_0, instruct only) | Y, `PerGroupInt4<32>` in the bank since `0.21.0-dev+24`; unpublished | yes, the same bytes as `PerGroupFp4<64>` | `Gemma4MoE.md` Phase 9; 8.2, G5 |
 | Qwen 3.8 27B | Vision tower (27 layers, width 1152) and multimodal positions (mrope) | -- out of scope for the first chassis (`Qwen3.8.md` §1) | not priced; tight beside the FP4 build (13.2 GB of weights on device) | nowhere |
@@ -677,7 +675,7 @@ harness for the card's quality line.
   and Chat's display; the model run through Chat, the inference server and the Python binding, tool calls
   included; then the package, its card and the capability row.
 - The 26B-A4B is a first publish, so it is not held for the 12B. Neither is the 12B's Q4_0 build, since
-  2026-10-20 (Todd): it changes the variant and the base model, so it is a new model, `gemma-4-12b-it-q4_0`, and
+  2026-10-20: it changes the variant and the base model, so it is a new model, `gemma-4-12b-it-q4_0`, and
   the FP4 package is superseded rather than republished (`ModelDistribution.md`, *A model replaced by
   another*). It ships when its own gates pass; G7's image and audio embedders, if they stay in the release,
   come later as a revision of its repository.
@@ -761,7 +759,7 @@ llama.cpp's `--reasoning auto` thinks for such a request already. One run per ar
 
 ### 8.3 Qwen 3.8
 
-Started 2026-10-03 (Todd), as Gemma's was: measure first, against llama.cpp, then reconcile. Several of Qwen's
+Started 2026-10-03, as Gemma's was: measure first, against llama.cpp, then reconcile. Several of Qwen's
 gaps already have entries under Qwen 3.8 Complete (KV-cache compression, quality beyond 16K, streaming in Chat,
 the smaller dense members); the stages below add what the measurements found. G1's shared reduction already
 landed, gated by Qwen's scores staying bit-identical.
@@ -773,7 +771,7 @@ quality-preserving allocations do not fit 16 GB: Qwen's FP8 build (E4M3, one sca
 BF16) is about 30 GB, and NVIDIA's `nvidia/Qwen3.8-27B-NVFP4` -- NVFP4 feed-forward and head, every attention and
 DeltaNet projection FP8 per tensor -- about 17.6 GB on the card. The 3.8 family has no mixture of experts at this size
 (its others are Flash-Next, about 360 GB at BF16, and 2.4T-A95B). So the FP4 package fits 16 GB only short of 32K, and
-**Mila's 2.82-bit build is the 12-16 GB model** (Todd, 2026-10-03): on 16 GB it holds 32K and more and generates
+**Mila's 2.82-bit build is the 12-16 GB model**: on 16 GB it holds 32K and more and generates
 faster than FP4. All three producers' builds and Mila's keep DeltaNet's `in_proj_a` and `in_proj_b` at BF16.
 
 **Q1 -- Mila's rates on the reference card.** *Measured 2026-10-03, `+31`, RTX 5060 Ti, three runs, within 0.5%.*
@@ -815,7 +813,7 @@ Different formats, named in every cell: Mila's FP4 holds more bytes than the mix
 **Q3 -- Head to head on identical Q4_0 weights.** Q4_0 for Qwen in `Lib/Src` (`QwenModel.ixx:578` refuses it; the
 INT8 prefill's width rules hold at 5120 and 17408) and a `qwen_q4_0_gguf.py` writer modelled on Llama's, the GGUF
 proven equal by scores and greedy tokens before any rate is read -- the gate the other two families passed. Scope
-open (Todd).
+open.
 
 **Q4 -- FP4's footprint at 32K.** Mila refuses 32K at 16.67 GB where llama.cpp holds it with about 13.7 GB of weights
 and a 2 GB FP16 cache. Split Mila's footprint into weights, state and scratch at 32K, name each difference from
@@ -927,7 +925,7 @@ a fifth of their bytes, a format fact rather than a kernel one.
 
 Levers 3 to 5 together are about 3.1 ms a token: 33.8 to about 37.7 tokens a second at depth 0.
 
-Levers 1 and 3 to 5 admitted to v0.21 on 2026-10-03 (Todd), and moved to `Vnext.md` on 2026-10-04 with the rest of
+Levers 1 and 3 to 5 admitted to v0.21 on 2026-10-03, and moved to `Vnext.md` on 2026-10-04 with the rest of
 Qwen's tuning, which waits for a 24 or 32 GB card (section 1); lever 2 and lever 6 were never admitted.
 
 **Q10 -- Records that exist nowhere.** The vision tower (27 layers, width 1152) priced against 16 GB, and the
@@ -997,7 +995,7 @@ scaling off missing past it; and its greedy tokens.
 L2. G2's protocol and its three tests on the same PG-19 books, inside a Llama user turn, on the 3.1 8B at
 FP4 to the largest context the planner chooses on the reference card after L4.
 
-- *Protocol, decided 2026-09-28 (Todd).* One network built at 69632, the planner's choice for the 3.1 8B on
+- *Protocol, decided 2026-09-28.* One network built at 69632, the planner's choice for the 3.1 8B on
   the RTX 5060 Ti at chunk 1024 (L4), window 64. Bands 0-8K, 8K-16K, 16K-32K, 32K-64K and 64K-69632, the last
   the top of the range and the question. Five books: G2's two (30312 and 3608), so the families compare on the
   same text, then the next three in the test split's order that fill 69632 tokens. The turn is
@@ -1035,13 +1033,13 @@ FP4 to the largest context the planner chooses on the reference card after L4.
   3.7 GiB against about 4.0. On Gemma the two separate: Q4_0 on the original weights cost +0.30 to +0.65, FP8
   attention +0.04 to +0.11. The same sweep on the text before its line endings were fixed read Q4_0 ahead of FP8
   attention in every band -- an artifact of that text, and the first statement of this decision rested on it.
-- *Decided 2026-09-28 (Todd), on that result.* Test 2's bound is 0.05 nats per token, Gemma's; today's FP4 package
+- *Decided 2026-09-28, on that result.* Test 2's bound is 0.05 nats per token, Gemma's; today's FP4 package
   fails it (+0.067 over book 30312's first 8K), so **the Llama package leaves FP4** at L7's republish. Section 9
   item 14's fallback is corrected to depend on the family. **Q4_0 or FP4 with attention at FP8 is decided after
   the Q4_0 GEMM queued for Gemma lands**, on prefill rate measured beside this table: the two are the same quality
   within 0.004, Q4_0 is about 0.4 GiB smaller, one format across the two families, and a policy Llama already has,
   where the mixed build needs a new one; Q4_0's prefill stages its weights to BF16 until that GEMM exists. First
-  proposed as Q4_0 outright, on the sweep over the damaged text. *How, decided 2026-09-28 (Todd):* when the GEMM
+  proposed as Q4_0 outright, on the sweep over the damaged text. *How, decided 2026-09-28:* when the GEMM
   lands, Q4_0's prefill is measured and each projection is timed in the existing FP8 and FP4 builds (nsys); the
   faster format per role bounds any mixed build from above, since a projection runs the same kernel at the same
   shape in either. If Q4_0 meets that bound, Q4_0 is the package and nothing is built. Otherwise the mixed build
@@ -1289,7 +1287,7 @@ streaming in Chat.
 
 ## 9. Open Decisions
 
-1. ~~**Where the work is committed.**~~ **Decided 2026-09-25 (Todd): not a ROADMAP theme.** A parity pass
+1. ~~**Where the work is committed.**~~ **Decided 2026-09-25: not a ROADMAP theme.** A parity pass
    over the existing families, Gemma 4 first. Each family's gaps become `BACKLOG.md` entries under its
    existing theme, whose success criteria gain the parity clause that admits them.
 
@@ -1315,12 +1313,12 @@ streaming in Chat.
    that way: each measurement carries a stop condition that can decline the work, so admitting the
    implementation first would commit to something the number may reject. **QAT resolved 2026-09-27:** its
    measurement answered in QAT's favour and the implementation is admitted (item 14). **Drafter decided
-   2026-09-27 (Todd): measurement only in 0.21**, on the QAT drafter against the Q4_0 12B.
+   2026-09-27: measurement only in 0.21**, on the QAT drafter against the Q4_0 12B.
 6. ~~**Admit G4, G5 and G5b (8.2).**~~ **Done 2026-09-29:** Gemma 4 Complete's criterion was rewritten to the
    parity bar (item 9) first, then all three were admitted under it with no removal, recorded in `BACKLOG.md` as
    scope growth held to the release date. The 26B entry's "not more implementation" was corrected in the same
    edit and now carries G6.
-7. ~~**G4's four design choices.**~~ **Decided 2026-09-29 (Todd):** (a) an enum, `GemmaFeedForward { Dense,
+7. ~~**G4's four design choices.**~~ **Decided 2026-09-29:** (a) an enum, `GemmaFeedForward { Dense,
    Routed }`, mapped by traits to the sublayer type, not a template template parameter; (b) the sublayer's
    child name is `ffn`, and becomes part of every feed-forward tensor name; (c) the tiny routed checkpoint and
    its HuggingFace capture are regenerated under the new names, and the converter writes one naming only;
@@ -1330,7 +1328,7 @@ streaming in Chat.
    the footprint routes through `dispatchChassis`, a routed FP8 build is refused before instantiation, the
    workspace slots come from one table), gated bit-identical with nothing reconverted; the second adds the
    two sublayer composites under `ffn`, deletes the inline FFN and renames once. Both land before any Gemma
-   publish. **Names inside `ffn` (Todd, 2026-09-29): the prefix goes and the norms are named by role** --
+   publish. **Names inside `ffn`: the prefix goes and the norms are named by role** --
    `ffn.pre_norm`, `ffn.mlp.fc_gate_up`, `ffn.mlp.fc_down`, `ffn.post_norm`, and on a routed layer
    `ffn.dense_post_norm`, `ffn.router.*`, `ffn.experts_pre_norm`, `ffn.experts.*`, `ffn.experts_post_norm`
    (HuggingFace's `post_feedforward_layernorm_1`, `pre_feedforward_layernorm_2` and
@@ -1339,28 +1337,28 @@ streaming in Chat.
    republish once together. That pairing predates the one-republish-per-family rule (8.1), under which each
    family's rename rides its own pass.
 9. ~~**Whether the 26B's decode kernels are admitted** -- decided on G5's measured rate against the expert
-   floor, the way the drafter and QAT questions are decided on theirs.~~ **Decided 2026-09-29 (Todd):** the
+   floor, the way the drafter and QAT questions are decided on theirs.~~ **Decided 2026-09-29:** the
    26B-A4B is production ready when it is equivalent to Llama 3.1 and 3.2, Gemma 4 12B and Qwen 3.8 in every
    respect -- parity with the 12B and every other Mila model. Its prefill and generation rates are parity cells,
    so the grouped prefill and the decode kernels are admitted (G5b); the measurement locates the work rather
    than deciding whether it happens.
 10. ~~**The long-document corpus for G2**: which one, and its licence verified at the source.~~ **Decided
-    2026-09-26 (Todd): the PG-19 test split** (DeepMind, `github.com/google-deepmind/pg19`): 100 Project
+    2026-09-26: the PG-19 test split** (DeepMind, `github.com/google-deepmind/pg19`): 100 Project
     Gutenberg books published before 1919, the dataset Apache 2.0 and the texts public domain, read at the
     source 2026-09-26. Kept in `Data/Datasets/PG19/raw/`, gitignored, never redistributed. The test split's
     books run to 4.5 million characters, so single books fill a 262144 window. The books are almost certainly
     in Gemma's training data, which matters little for a measurement that compares one build with itself
     across lengths, and would matter for a comparison against published numbers. The same decision replaces
     wikitext perplexity with KL divergence from BF16 as the QAT measurement's metric (8.2, G2).
-11. ~~**G1's names and tolerance.**~~ **Decided 2026-09-26 (Todd):** `sequenceLogLikelihood` and
+11. ~~**G1's names and tolerance.**~~ **Decided 2026-09-26:** `sequenceLogLikelihood` and
     `withLogLikelihoodWindow`, and window 1 against window 64 within a relative perplexity difference of
     1e-3. `Qwen3.8.md` measured 7.513 against 7.515 and set no bound, so this is the first recorded one.
 12. ~~**Does the impl-only exception let `Gemma.Block.Workspace.ixx` keep two types?**~~ **Decided
-    2026-09-26 (Todd): no.** A type other modules must name gets its own file; a type only its own file
+    2026-09-26: no.** A type other modules must name gets its own file; a type only its own file
     uses is not exported (CLAUDE.md). Resolved in G4: the widths stop being exported once the workspace
     prices itself from the one table of slots it allocates from.
 13. ~~**G1's two 12B gates, both failed as written, both now diagnosed (8.2, G1 result).**~~ **Decided 2026-09-26
-    (Todd):** the window bound is 2e-3 for G1, with the cause named in the test; the FP8 staged path's scale moves
+   :** the window bound is 2e-3 for G1, with the cause named in the test; the FP8 staged path's scale moves
     after the dot product as its own change, gated at Linear level against exact FP64, and that change sets the
     bound back to 1e-3. The 12B argmax check reports its agreement count; the tiny FP32 model asserts it.
     The analysis as it stood:
@@ -1372,33 +1370,32 @@ streaming in Chat.
     (b) *The argmax gate.* Exact agreement between prefill and decode is not a property BF16 inference of this
     model has, in Mila or in HuggingFace; it holds on the tiny FP32 model, where it passes. The 12B check
     reports its agreement count instead of asserting it.
-14. ~~**The Gemma 4 12B package** (8.2, G2 result).~~ **Decided 2026-09-27 (Todd):** where the producer
+14. ~~**The Gemma 4 12B package** (8.2, G2 result).~~ **Decided 2026-09-27:** where the producer
     publishes quantization-aware weights, Mila runs those weights in the format they were trained for; where it
     does not, FP4 with all of attention at FP8. For Gemma 4 12B that is Google's QAT weights at Q4_0, which needs
     a `PerGroupInt4<32>`-class policy (`Vnext.md`'s QAT entry, its blocking measurement answered). Measured on one
     book, cost over BF16 at 24K-32K: today's FP4 +0.69; FP4 with query and key at FP8 +0.26 (+0.53 GiB); FP4 with
     all attention at FP8 +0.11 (+1.05 GiB); QAT at Q4_0 +0.03 (about +0.3 GiB; confirmed in llama.cpp). The
-    fallback is all of attention, not query and key alone. **The Q4_0 policy is admitted to 0.21 (Todd,
-    2026-09-27)** -- deliberate scope growth against the 2026-12-15 date, since Gemma 4 is committed and must
+    fallback is all of attention, not query and key alone. **The Q4_0 policy is admitted to 0.21** -- deliberate scope growth against the 2026-12-15 date, since Gemma 4 is committed and must
     hold up at agentic context lengths; `BACKLOG.md` carries it. **Source and delivery decided 2026-09-27
-    (Todd):** built from Google's BF16 QAT checkpoint by the reference Q4_0 rule (bit-identical to Google's GGUF,
+   :** built from Google's BF16 QAT checkpoint by the reference Q4_0 rule (bit-identical to Google's GGUF,
     8.2 G2 result), and delivered as a Mila package. Google's only complete source is 22 GiB (the 26B-A4B's far
     more); its GGUF is small but has no image or audio weights and a Q6_K embedding. This refines item 16: a
     recipe where the producer's trained format is usable as shipped, a package where its only complete source
-    is full precision. **The fallback corrected 2026-09-28 (Todd):** "FP4 with all of attention at FP8" was
+    is full precision. **The fallback corrected 2026-09-28:** "FP4 with all of attention at FP8" was
     Gemma's measurement, not a rule. Llama 3.1 8B, with no quantization-aware checkpoint, loses no long context at
     4 bits, and Q4_0 matches FP8 attention there within 0.004 nats per token in fewer bytes (8.4, L3). Without quantization-aware
     weights, the format is chosen per family by the long-context measurement. The 12B's Q4_0 build ships as
     its own package (G6, since 2026-10-20), and before it: a second book, and G2 re-run in Mila on the Q4_0
     build, with its prefill's activation precision gated by the curve.
-15. ~~**G2's gate.**~~ **Decided 2026-09-27 (Todd):** three tests replace "the top band within 1.05 of the band
+15. ~~**G2's gate.**~~ **Decided 2026-09-27:** three tests replace "the top band within 1.05 of the band
     below", which failed on book 30312 (1.67) because the loss rises from 16K, not past 131072 (8.2, G2). A
     gate against BF16 at every length, as first proposed here, cannot run: BF16 has no reference past 32K on
     this machine. So the length test is the model against itself -- the whole book predicts no worse than the
     1024-token sliding window alone -- with the cost over BF16 bounded at 0.05 nats per token to 32K, and Mila
     checked against llama.cpp on Google's GGUF to 262144. Chat's 131072 cap (`ModelHandle.md` 10.3) is decided
     on that run.
-16. **Recipes rather than packages, and what Mila is at the edge.** Agreed in discussion 2026-09-27 (Todd):
+16. **Recipes rather than packages, and what Mila is at the edge.** Agreed in discussion 2026-09-27:
     where a producer publishes its trained quantized format, Mila installs it rather than republishing weights;
     and Mila's place beside llama.cpp is a library you build with and measure through, not breadth. Where each is
     written (`ModelDistribution.md`, `Direction.md`) is open, with the format principle, in `Untriaged.md`.

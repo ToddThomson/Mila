@@ -55,7 +55,7 @@ application keeps for itself; **Delete** has a library answer already, or no use
   `QuantizationMode` is a weight format and knows no family. The family-specific code is `FamilyTraits`, the Qwen
   effort mapping, and two `family == Gemma || Llama || Qwen` checks in `ModelCatalog` (`:446`, `:672`) that repeat
   what `requirePlannable` and the instruct capability already decide.
-- **Round measurements stay in the applications.** On 2026-10-27 they were put to Todd as a likely `Mila::AI` gap;
+- **Round measurements stay in the applications.** On 2026-10-27 they were raised as a likely `Mila::AI` gap;
   the standing rule, and the comment on `RoundTimer`, put them in the consumer.
 
 ## 4. Proposed for `Mila::AI`
@@ -75,7 +75,7 @@ Each a `Lib/Src` change, to be proposed in full before it is built.
 
 ## 5. Decisions
 
-All five agreed 2026-10-27 (Todd), as proposed.
+All five agreed 2026-10-27, as proposed.
 
 1. **Gemma's automatic context ceiling.** `FamilyTraits` caps Gemma and Llama at 131072 and Qwen at 262144; with it
    deleted, the automatic context can reach the model's trained maximum where the card holds it. Gemma's quality

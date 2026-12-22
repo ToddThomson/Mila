@@ -1,6 +1,6 @@
 # A KV cache that grows with the conversation
 
-**Role: Design. Status: parked, 2026-11-12 (Todd); nothing built.** Growth commits a plan's memory later; it does not make
+**Role: Design. Status: parked, 2026-11-12; nothing built.** Growth commits a plan's memory later; it does not make
 the plan fit the machine, and on a Mac that is what makes the first prompt wait: the planner budgets from a limit, not
 from what is free, takes the most context that limit holds, and a load held the weights twice (`Metal/MetalBackend.md`
 5). The load is fixed first (`0.21.0-dev+137`), then the planner's budget where memory is shared (`Deployment.md`
@@ -11,7 +11,7 @@ corrected where a fact was wrong.
 How a layer's KV cache holds memory on any compute backend:
 its address range reserved at the plan's full context, memory committed as the conversation fills it, and no kernel
 reading a row nobody wrote. The contract and the device's part are backend-neutral (sections 2 and 3); each backend
-provides them its own way (sections 4 to 6). **Metal is built first** (Todd, 2026-11-11), because on a Mac the memory a
+provides them its own way (sections 4 to 6). **Metal is built first**, because on a Mac the memory a
 cache reserves is taken from everything else on the machine. CUDA builds it when a need of its own asks for memory that
 grows, such as card memory caching MoE layers (section 5). Decisions are asked in section 12. Everything below is
 measured unless marked *arithmetic* or *inference*.
@@ -79,9 +79,9 @@ that works in whole tiles bounds the last one by the rows held.
   error naming the layer. On Metal a write to unmapped memory is lost with no error (fact M8), so this check is the only
   guard; its test breaks the commit on purpose and expects the throw.
 
-### 2.4 Reset keeps; release gives back (agreed, Todd, 2026-11-11)
+### 2.4 Reset keeps; release gives back (agreed)
 
-**Release is dropped (Todd, 2026-11-12).** The planner makes deployment decisions, and with a context sized to the
+**Release is dropped.** The planner makes deployment decisions, and with a context sized to the
 machine there is nothing worth giving back when a conversation ends. The section stays as the record of what was weighed;
 that `resetKvCache` keeps its memory still holds.
 
@@ -96,7 +96,7 @@ that `resetKvCache` keeps its memory still holds.
   `n` is never below one step, so the next short prompt maps nothing.
 - **The agent's session calls it**, since only the session knows a conversation has ended: through the model handle
   (`ModelHandle.md`) to the network, which calls it on every layer. The path is `Mila::Agents` and `Mila::Deployment`
-  source, so it needs Todd's direction when built (CLAUDE.md, *API Boundary*).
+  source, so it needs agreement when built (CLAUDE.md, *API Boundary*).
 - **When it is called:** when a conversation is cleared or its session ends, down to one step; and, proposed and not yet
   agreed, after compaction (`Agents/Compaction.md`), down to the rows the conversation holds once compacted (section 12).
 - **A server's policy between requests** (keep memory warm, or give it back after a quiet spell) is a separate decision,
@@ -138,7 +138,7 @@ M1. **First prompt, by context** (2026-11-11, `vm_stat` at 5 Hz beside each run)
     through the compressor in the fastest reading (948 ms), and about 10 GB were decompressed and 0.95 GB swapped in in
     the slowest (4105 ms). At 8192 the pinned memory goes to 8.8 GB, with 2.7 GB decompressed (unchanged binary) and
     0.4 GB (the load arm).
-M2. **macOS unpins idle GPU memory** (standalone probe, `D:\Claude\metal\first-prompt\loadprobe.mm`): 7.6 GB of buffers
+M2. **macOS unpins idle GPU memory** (standalone probe, `metal\first-prompt\loadprobe.mm`): 7.6 GB of buffers
     pinned by a GPU read were unpinned between 1 and 2 s of GPU idle, with or without a residency set holding a standing
     residency request. *Corrected 2026-11-12:* it is macOS's wired collector, not Metal, and MLX's maintainers call it a
     macOS bug (`Metal/MetalBackend.md` 5, W3). Pinning them again took 0.11 s for 7.6 GB and 0.24 s for 12.6 GB when nothing had been compressed.
@@ -263,7 +263,7 @@ keeps regardless. The host device has no compute operations (`CpuDeviceTypeTrait
 ## 8. Phases
 
 1. **Metal: the probe of section 4.4.** Its answers go into section 4.1 before anything is built; an answer that breaks
-   the design comes back to Todd.
+   the design reopens it.
 2. **Metal: no read of an unwritten row** (section 4.2). Lands on its own.
 3. **The contract and Metal's growth**: `IKvCacheLifecycle`'s new call with its default, the networks' calls before
    prefill and decode, the device capability of section 3, Metal's implementation of it (4.3), `MetalGqaOp`'s rows and
@@ -305,8 +305,8 @@ keeps regardless. The host device has no compute operations (`CpuDeviceTypeTrait
 2. **A heap's size on Metal**: one figure for every cache, or sized to the model, after unknown 5.
 3. **The sliding rings**: left as they are, or grown up to the window, as mlx-lm's are.
 4. **Release after compaction**: whether compaction calls release down to the rows the compacted conversation holds
-   (section 2.4). Decided: reset keeps, release gives back when a conversation ends (Todd, 2026-11-11). *Moot:* release is
-   dropped (Todd, 2026-11-12).
+   (section 2.4). Decided: reset keeps, release gives back when a conversation ends. *Moot:* release is
+   dropped.
 5. **What Chat shows**: the plan's footprint, as now, or the plan's ceiling and what is committed.
 6. **Where the device capability lives**: an interface of its own in `Compute`, beside `IKvCacheLifecycle`, or members of
    the device classes that provide it.

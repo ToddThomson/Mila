@@ -186,8 +186,7 @@ export function statsLine( summary )
 
 /**
  * What a reply that did not finish on its own says about it, in the reply itself. A reply that ended with no words
- * asked nothing and said nothing done, so it says it stopped (Todd, 2026-12-19: "The work failed Claude. The user has
- * no indication").
+ * asked nothing and said nothing done, so it says it stopped (2026-12-19: failed work gave the person no sign of it).
  *
  * @param silent Whether the reply ended with no words.
  */
@@ -260,9 +259,9 @@ export function readableJson( text )
 }
 
 /**
- * *Mila named this chat "…"* once name_chat has named it, so the name reads as Mila's (Todd's walk 15, 2026-11-29); null
+ * *Mila named this chat "…"* once name_chat has named it, so the name reads as Mila's (walk 15, 2026-11-29); null
  * for any other call, or one that named nothing. The name is the one the chat got, from the result: a name another chat
- * has is given a number (Todd, 2026-12-16: the line said "Ant Explorer Fix" of the chat named "Ant Explorer Fix 2").
+ * has is given a number (2026-12-16: the line said "Ant Explorer Fix" of the chat named "Ant Explorer Fix 2").
  */
 export function namedLine( block )
 {
@@ -278,7 +277,7 @@ export function namedLine( block )
 
 /**
  * A call's arguments as the person reads them: each by its name, a text as written, its lines below the name, and
- * any other value as JSON (Todd's walk, 2026-11-29: a plan's steps showed "\n2", "\n3"). Arguments that are not an
+ * any other value as JSON (walk, 2026-11-29: a plan's steps showed "\n2", "\n3"). Arguments that are not an
  * object read as JSON does.
  */
 export function readableArguments( text, omitted = [] )
@@ -297,7 +296,7 @@ export function readableArguments( text, omitted = [] )
     if ( parsed === null || typeof parsed !== 'object' || Array.isArray( parsed ) )
         return readableJson( text );
 
-    // A file written is opened from its line, drawn as it reads, rather than shown here as written (Todd's walk,
+    // A file written is opened from its line, drawn as it reads, rather than shown here as written (walk,
     // 2026-12-07); a write waiting on the person still shows all of it, since that is what they allow.
     const shown = omitted.length === 0 ? Object.entries( parsed ) : Object.entries( parsed ).filter( ( [ name ] ) => !omitted.includes( name ) );
 
@@ -311,10 +310,10 @@ export function readableArguments( text, omitted = [] )
 }
 
 /**
- * A session's details in the project explorer, from its record in the list (Todd, 2026-12-01: "Can we see 'plans',
- * etc"): its plan, folded under a heading that says how far it came, and its note when that waits for the person. Not
+ * A session's details in the project explorer, from its record in the list (2026-12-01: its plan and the
+ * rest): its plan, folded under a heading that says how far it came, and its note when that waits for the person. Not
  * its files, which the tree above already lists, nor the commands it ran, whose failures are how a build goes rather
- * than something for the person to do (Todd, the same day). Each row is `{key, depth, text, className}`, its depth
+ * than something for the person to do (the same day). Each row is `{key, depth, text, className}`, its depth
  * counted from the session's row; the heading has `toggle` and `open`, a step `step`, its index, `status`, for its
  * mark, and `opens` once the step has begun, and the note `note`.
  */
@@ -380,7 +379,7 @@ export function compactionDetail( block )
     return lines.length > 0 ? lines.join( '\n' ) : 'Under way.';
 }
 
-/** A conversation's title until Mila or the person names it, in a project or none (Todd, 2026-12-13: "A chat is a chat is a chat"). */
+/** A conversation's title until Mila or the person names it, in a project or none (2026-12-13: a chat is a chat, wherever it is). */
 export function unnamedTitle()
 {
     return 'New chat';
@@ -489,7 +488,7 @@ export function attentionLine( row )
         return 'Still to do: ' + listed;
     }
 
-    // Work that failed says where and at what (Todd, 2026-12-19: "the context is completely unknown").
+    // Work that failed says where and at what (2026-12-19: where it failed was not said).
     if ( row.kind === 'failed' )
     {
         const steps = Array.isArray( row.item.plan ) ? row.item.plan : [];
@@ -561,7 +560,7 @@ export function appPhrase( name )
     return /\bapp$/i.test( name.trim() ) ? 'the ' + name.trim() : 'the ' + name.trim() + ' app';
 }
 
-/** The line in place of an app that could not open (Todd, 2026-12-16). */
+/** The line in place of an app that could not open. */
 export function appProblemLine( name )
 {
     return 'There was a problem opening ' + appPhrase( name ) + '.';

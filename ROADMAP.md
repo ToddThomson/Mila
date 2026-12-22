@@ -14,7 +14,7 @@ The roadmap shows the **release in flight**, plus a **Future** tail. A release i
 
 ## v0.21.0 — The Model Families, Finished and Measured
 
-**Release Date:** _To be set_ (2026-12-04 was withdrawn on 2026-11-02, Todd, when the rest of the agents API came into
+**Release Date:** _To be set_ (2026-12-04 was withdrawn on 2026-11-02, when the rest of the agents API came into
 this release; the date follows a sizing of that work)
 
 **The release makes one claim: every model Mila publishes is finished, and you can see how good it
@@ -34,15 +34,14 @@ still finds a fact, obeys its instructions and calls a tool (`ContextProfile.md`
 reported beside the original and never alone. Evaluation is part of each family's own work below, not
 a theme of its own: a family is not finished until it is measured.
 
-**On the 16 GB card the main effort is Gemma 4** (Todd, 2026-10-04), the family that can spend that
+**On the 16 GB card the main effort is Gemma 4**, the family that can spend that
 card's budget on context, modality and a draft model at once. Qwen 3.8 finishes what every family
 shares, and its own tuning waits for a 24 or 32 GB card (`SPONSORING.md`).
 
 **This release also makes the claim `Direction.md` section 5 was written for: a local model at work inside your
 program in ten lines of C++, and one call from there to the kernel.** Section 5 was split out as v0.22.0 on
 2026-10-10, so that finished models need not wait for the API, and *The Desktop Agent* then brought the model handle
-and the agent with its tool loop back. Much of v0.22.0 was therefore already here, so this release ships it (Todd,
-2026-11-02): *A Developer Can Start*, below, adds what the claim still lacks. Mila is one library with one install,
+and the agent with its tool loop back. Much of v0.22.0 was therefore already here, so this release ships it: *A Developer Can Start*, below, adds what the claim still lacks. Mila is one library with one install,
 whose models API and agents API a program reaches as `Mila::Dnn` and `Mila::Agents`. Chat and Mila Assistant are built
 on the agents API. The inference server stays as it is in this release, on the binding's sessions; what it gains here
 is what survives its rebuild -- a published server, correct replies, and defaults read from the model. Choosing a
@@ -51,10 +50,10 @@ deployment's features, use cases and that rebuild are v0.22.0's (**Future**, bel
 **Once it is set, the date is fixed and the scope drains, except for *The Desktop Agent*.** What has not landed by then
 returns to [`Vnext.md`](Issues/Vnext.md) and the release ships with what it has, its claim stated as
 narrowed. **The 26B-A4B's vision tower is tentative and drains first**, with *The Desktop Agent*'s use of more than
-one intelligence, tentative too (Todd, 2026-11-26); the 12B's image and audio are committed. Apart from that part,
+one intelligence, tentative too; the 12B's image and audio are committed. Apart from that part,
 *The Desktop Agent* neither drains nor narrows: its code is not compromised to hold the date, and if it is not done the
-date moves (Todd, 2026-10-25). **Nor does *Mila on Apple Silicon*:** the Mac version of Mila has full parity with the
-Windows version in this release (Todd, 2026-11-27).
+date moves. **Nor does *Mila on Apple Silicon*:** the Mac version of Mila has full parity with the
+Windows version in this release.
 
 Pre-1.0 still holds: breaking changes to the API are acceptable. **A model a user installed is not one
 of them.** From this release on, upgrading Mila by one minor never stops an installed model loading,
@@ -237,8 +236,8 @@ the inference server, and Mila's own Chat runs one stub tool. Mila Assistant's w
 a mock; this theme puts it on a real model and makes it an agent harness: the model reads and edits files in a
 folder the person chooses and reads web pages, and every call is allowed, asked or refused by the person's rules.
 
-**The library provides everything an application like this needs** (`ToolCalling.md`, decided 2026-10-25 with
-Todd, replacing the per-user tool broker of 2026-10-24). So the agent is built in `Mila::Agents`, the library's agents
+**The library provides everything an application like this needs** (`ToolCalling.md`, decided 2026-10-25,
+replacing the per-user tool broker of 2026-10-24). So the agent is built in `Mila::Agents`, the library's agents
 API, which nothing else in Mila imports, and the app adds only its window, its rules' storage and its tools. That brings forward
 from v0.22.0 what tool calling stands on: the model's tool grammar on the model handle, the handle and factory that
 let one loop drive every family, and `Mila::Agents` itself, whose tool loop appends each result's tokens to the live
@@ -248,24 +247,21 @@ connections, which holds it to the folder and to public addresses. The models AP
 provides the file and web tools both apps offer, written through grants, and Chat offers them as Mila Assistant does: a person names a folder or
 allows the web, and is asked before each call and shown what it can reach. And an agent holds a session -- what the program
 gave it and the conversation -- apart from its model, so a program changes model or context without losing either;
-Mila Assistant and Chat each build on the library alone for that, with no family-specific code of their own (`Direction.md` 4.3, Todd, 2026-10-27). One program-running tool comes in,
-on by default, since this release is fully agentic (Todd, 2026-11-26): the grant runs a program in Microsoft's
+Mila Assistant and Chat each build on the library alone for that, with no family-specific code of their own (`Direction.md` 4.3). One program-running tool comes in,
+on by default, since this release is fully agentic: the grant runs a program in Microsoft's
 execution container, held to the folder, the network as granted and a desktop of its own, and Mila Assistant's chats
 gain builds, tests and git through it, on Windows, macOS and Linux (`ContainedPrograms.md` decision 16). MCP and other people's tool servers come later, through the same
-container. **Tentatively (Todd, 2026-11-26), Mila begins to harness more than one intelligence** (`MilaVision.md`
+container. **Tentatively, Mila begins to harness more than one intelligence** (`MilaVision.md`
 9.1): it shows what it has to work with on the computer, puts a second model to work in the background where the
 machine has room, and asks a frontier model over the network only when the person asks it to, each send shown and
-approved. The grant's checks hold on Windows and on a Mac, each tested on both (*Mila on Apple Silicon*, Todd,
-2026-11-15); on Linux a tool runs only once its checks are tested there. **A project becomes one folder with its
-history** (Todd, 2026-11-28, `AssistantProjects.md`): everything its work makes lives under the project's root, every
+approved. The grant's checks hold on Windows and on a Mac, each tested on both (*Mila on Apple Silicon*); on Linux a tool runs only once its checks are tested there. **A project becomes one folder with its
+history** (`AssistantProjects.md`): everything its work makes lives under the project's root, every
 change there is recorded and can be restored, whoever made it, and the person sees the root's tree in a view docked
-at the window's left or right, arranging it with Mila. **And a project gets an app of its own** (Todd, 2026-12-11,
-`AssistantProjectApps.md`: "your local, private, secure app tailored to you. Brought to you by Mila"): Mila writes it
+at the window's left or right, arranging it with Mila. **And a project gets an app of its own** (`AssistantProjectApps.md`: "your local, private, secure app tailored to you. Brought to you by Mila"): Mila writes it
 for the person from a kit of its own parts, shows it in a frame that reaches nothing but the window, changes it as the
 person talks with it, and fills it from the project's data, brought in by the person's files and by connectors -- tool
 servers speaking MCP, and a device plugged in. What a computer that runs only a smaller model is offered of it is
-decided by measurement. **And Mila Assistant becomes one conversation** (Todd, 2026-12-14,
-`AssistantMasterSession.md`): the person talks only to Mila, which works with full autonomy across the workspace and
+decided by measurement. **And Mila Assistant becomes one conversation** (`AssistantMasterSession.md`): the person talks only to Mila, which works with full autonomy across the workspace and
 hands a piece of a project's work to a worker when it decides to, its work in each project kept as that project's
 session; moving from one project to another is never a switch, and a model takes turns between the chat and its
 workers by saving and restoring each one's state, so nothing is read again.
@@ -289,27 +285,27 @@ turn; and on Windows 11 26H2, on macOS 15 or later and on Linux, with commands o
 command in the chosen folder, asked first, and a test per kind of access the container refuses -- a file outside, a
 name inside for a file outside, a file also in a denied folder, a write to a read-only folder, the network with none
 granted, a private address with it granted, the person's screen -- shows it refused beside the same access inside
-allowed, on both (`ContainedPrograms.md` decision 12, Todd, 2026-11-17); and on Windows, macOS and Linux, a Mila
+allowed, on both (`ContainedPrograms.md` decision 12); and on Windows, macOS and Linux, a Mila
 Assistant project has one root folder, every change Mila or the person makes in it is recorded, and any one of them
 is restored from the project's history or by asking Mila, with nothing of Mila's written into the root and a `.git`
 there untouched, and the root's whole tree is shown in a Project Explorer that the person docks at the window's left
-or right beside the sidebar (`AssistantProjects.md`, Todd, 2026-11-28); and on Windows, macOS and Linux, Mila writes a
+or right beside the sidebar (`AssistantProjects.md`); and on Windows, macOS and Linux, Mila writes a
 project an app from its data in one session and changes it in later ones, each version restored from the project's
 history, its frame refusing the network, the window and another project's storage by a test per kind, and a change
 of what it shows asked in words reaching the app with no change to the model's tools, measured on Gemma 4 26B-A4B and
 Gemma 4 12B; a connector run as an MCP server brings data into a project, contained; and a watch plugged in brings its
-activities into the project that reads them (`AssistantProjectApps.md`, Todd, 2026-12-11); and on Windows, macOS and
+activities into the project that reads them (`AssistantProjectApps.md`); and on Windows, macOS and
 Linux, the person talks to Mila Assistant in one conversation, moving between the Workspace and its projects with no
 switch; Mila's work in a project, its own or a worker's, is that project's session, restored in one step from its
 history; and Mila's chat and a worker take turns on one model with no prefill of what each held, its tokens equal
 to a fresh prefill's, on every family and both backends, the save and restore times measured
-(`AssistantMasterSession.md`, Todd, 2026-12-14); and, tentatively (`MilaVision.md` 9.1),
+(`AssistantMasterSession.md`); and, tentatively (`MilaVision.md` 9.1),
 on Windows, macOS and Linux, Settings shows each device, each model that runs there and what it is measured to do; a
 second model resident beside the agent does Mila Assistant's background work where the machine has room, with what it
 costs the agent measured; and a frontier model is asked only on the person's explicit request, off by default, each
 send shown and approved, and its reply treated as content from outside; and Mila Assistant is submitted to the
 Microsoft Store, and installed from it runs a model, its tools held to the grant, and installs a model into the store
-`mila-store` and Chat read (Todd, 2026-11-27; a Mac gets the signed download, not the Mac App Store, 2026-12-02).
+`mila-store` and Chat read (a Mac gets the signed download, not the Mac App Store, 2026-12-02).
 
 ### A Developer Can Start
 
@@ -389,9 +385,8 @@ vendor as a new partition of operations, with the components unchanged. On the M
 HuggingFace in FP16, the M1's precision, and decodes at 0.83 of llama.cpp after 4096 tokens. This theme carries that to
 every model this release publishes and to the things a person installs: Mila Assistant as a Mac app, signed and
 notarized, Mila for Python as a wheel for Apple silicon, and Chat and the model store built from source as on every
-other platform (Todd, 2026-11-05). Published packages do not change; Metal reads the ones CUDA reads. **The Mac version
-of Mila has full parity with the Windows version, and none of it is labelled experimental** (Todd, 2026-11-27,
-replacing "experimental" of 2026-11-05 and the narrower scope of 2026-11-09): Mila Assistant on a Mac reads web pages,
+other platform. Published packages do not change; Metal reads the ones CUDA reads. **The Mac version
+of Mila has full parity with the Windows version, and none of it is labelled experimental** (replacing "experimental" of 2026-11-05 and the narrower scope of 2026-11-09): Mila Assistant on a Mac reads web pages,
 works in the folder a person names and runs commands there, the grant's and the container's checks tested there as on
 Windows; Qwen 3.8 and the Gemma 4 26B-A4B run whole on Metal; and a decode step is replayed, as on CUDA. A 16 GB Mac
 holds less than a 16 GB card, since the GPU shares that memory with the Mac, so not every published model fits one, and
@@ -399,7 +394,7 @@ the planner refuses one that does not, as on a card too small. The development M
 Qwen 3.8's agentic build nor the 26B-A4B (arithmetic in `Issues/Vnext.md`'s former entry, now `BACKLOG.md`), so those
 two are tested on a Mac with more memory.
 
-**At full parity with Windows, and not drained** (Todd, 2026-11-27): like *The Desktop Agent*, what is not done by
+**At full parity with Windows, and not drained**: like *The Desktop Agent*, what is not done by
 the date moves the date. This replaces "the first to drain" of 2026-11-05.
 
 **Success criteria:** on macOS 27, every Llama, Gemma and Qwen model this release publishes passes its family's
@@ -550,7 +545,7 @@ OpenAI and Anthropic wire shapes -- still pass unchanged.
   table, a backend should be a new partition of specializations rather than conditional compilation
   threaded through the components — that is the design claim, and a port is the first honest test of
   whether it holds across a second GPU vendor. Metal is now in v0.21.0, at parity with CUDA (*Mila on Apple
-  Silicon*, above, Todd, 2026-11-27); ROCm stays gated on hardware access (see SPONSORING.md).
+  Silicon*, above); ROCm stays gated on hardware access (see SPONSORING.md).
   Success bar: an existing validated model path reproduces its token-for-token reference result on the
   new backend, with the component sources unchanged.
 - **Platform portability** — `aarch64` as a build and correctness target (Mila is x86-64 Windows and

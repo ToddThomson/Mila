@@ -39,6 +39,7 @@ namespace Mila::Dnn
         MultiHeadAttention,
         GroupedQueryAttention,
         AttentionOutputGate,
+        QsaIndexer,
         CausalConv1d,
         GatedDeltaRule,
         Residual,
@@ -102,6 +103,8 @@ namespace Mila::Dnn
                 return "MultiHeadAttention";
             case ComponentType::AttentionOutputGate:
                 return "AttentionOutputGate";
+            case ComponentType::QsaIndexer:
+                return "QsaIndexer";
             case ComponentType::CausalConv1d:
                 return "CausalConv1d";
             case ComponentType::GatedDeltaRule:
@@ -176,6 +179,8 @@ namespace Mila::Dnn
             return ComponentType::MultiHeadAttention;
         if ( low == "attentionoutputgate" )
             return ComponentType::AttentionOutputGate;
+        if ( low == "qsaindexer" )
+            return ComponentType::QsaIndexer;
         if ( low == "causalconv1d" )
             return ComponentType::CausalConv1d;
         if ( low == "gateddeltarule" )
@@ -248,6 +253,8 @@ namespace Mila::Dnn
                 return "gqa";
             case ComponentType::AttentionOutputGate:
                 return "agate";
+            case ComponentType::QsaIndexer:
+                return "qsai";
             case ComponentType::CausalConv1d:
                 return "cconv";
             case ComponentType::GatedDeltaRule:
@@ -320,6 +327,8 @@ namespace Mila::Dnn
             return ComponentType::GroupedQueryAttention;
         if ( s == "agate" )
             return ComponentType::AttentionOutputGate;
+        if ( s == "qsai" )
+            return ComponentType::QsaIndexer;
         if ( s == "cconv" )
             return ComponentType::CausalConv1d;
         if ( s == "gdr" )

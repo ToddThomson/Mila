@@ -1,7 +1,7 @@
 /**
  * @file WorkspaceChanges.cpp
- * @brief The project or chat Mila's workspace tools name, found as open_place finds a place (Todd, 2026-12-10: "Mila
- *        must be able to do whatever manual project can be done in the UI").
+ * @brief The project or chat Mila's workspace tools name, found as open_place finds a place (2026-12-10: Mila
+ *        can do whatever the person can do to a project in the window).
  */
 
 #include <gtest/gtest.h>

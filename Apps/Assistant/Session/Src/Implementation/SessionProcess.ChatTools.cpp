@@ -96,7 +96,7 @@ namespace Mila::Assistant
         session().withLimits( Mila::Agents::AgentLimits{} );
 
         // A plan is never a card: it reaches nothing, and each file it changes and command it runs is asked about as any
-        // is (AssistantInterface.md 7, Todd, 2026-12-07).
+        // is (AssistantInterface.md 7).
         Mila::Agents::ToolRules rules;
         rules.add( { std::string( TaskPlan::kMakeName ), Mila::Agents::ToolPermission::Allow, {} } );
         rules.add( { std::string( TaskPlan::kUpdateName ), Mila::Agents::ToolPermission::Allow, {} } );
@@ -170,8 +170,8 @@ namespace Mila::Assistant
         }
 
         // One of the project's folders is held at the project's access. The first folder a project's chat is given
-        // becomes the project's, read and change from the start (Todd, 2026-11-28: "I also wanted the project dir to
-        // have RW access to start"); any other is this chat's alone, read first.
+        // becomes the project's, read and change from the start (2026-11-28: the project's folder is
+        // read and write from the start); any other is this chat's alone, read first.
         const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
         const std::optional<Mila::Agents::FolderAccess> held = project.has_value() ? projectAccess( *project, *chosen ) : std::nullopt;
         const bool joins = !held.has_value() && project.has_value() && !startingFolder( *project ).has_value();
@@ -196,7 +196,7 @@ namespace Mila::Assistant
             throw std::runtime_error( std::format( "the folder {} cannot be used: {}", *chosen, refused.what() ) );
         }
 
-        // The first folder a project's chat is given is the project's (Todd, 2026-11-27).
+        // The first folder a project's chat is given is the project's.
         std::string joined;
 
         if ( joins && adoptFolder( conversation_project_, *chosen, conversation_id_, false, Mila::Agents::FolderAccess::ReadWrite ) )
@@ -408,7 +408,7 @@ namespace Mila::Assistant
             [this, name = tool.name, run = tool.run, writes]( const std::string& arguments, const Mila::Agents::ToolGrant& grant, std::stop_token stop )
             {
                 // The project's app written as a file is written as write_app writes it: checked, kept only if it loads,
-                // and shown (Todd, 2026-12-16).
+                // and shown.
                 if ( writes && conversation_folder_ && conversation_folder_from_project_ )
                 {
                     const std::optional<nlohmann::json> as_app = AppChanges::fromFileTool( name,
@@ -492,7 +492,7 @@ namespace Mila::Assistant
             listed += listed.empty() ? each : ", " + each;
         }
 
-        // Said as what the write did, not what to do about it (Todd's walk, 2026-12-07: Mila's .gitignore left out src/).
+        // Said as what the write did, not what to do about it (walk, 2026-12-07: Mila's .gitignore left out src/).
         return ignored.size() == 1
             ? std::format( " With this .gitignore, a file you wrote is now ignored, so git and the project's history will not "
                 "keep it: {}.", listed )

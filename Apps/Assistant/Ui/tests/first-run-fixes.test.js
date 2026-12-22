@@ -1,4 +1,4 @@
-// What Todd's first project-app runs asked for (AssistantProjectApps.md 12.2, 2026-12-12): tries at the same thing folded
+// What the first project-app runs asked for (AssistantProjectApps.md 12.2, 2026-12-12): tries at the same thing folded
 // into one line, a failure told to the person without what was written for the model, a plan that starts its first step
 // and can fail, and values by name drawn as bars.
 

@@ -1,6 +1,6 @@
 # Tiered KV Cache
 
-**Status:** Preliminary, 2026-10-18. No code, nothing measured for it yet. Todd's proposal: a KV cache that is one
+**Status:** Preliminary, 2026-10-18. No code, nothing measured for it yet. The proposal: a KV cache that is one
 pool over two surfaces -- device memory first, pinned host memory for what the device cannot hold -- so a model
 whose weights fill a 16 GB card still reaches the 64K minimum agentic context. Never the whole cache in host memory.
 Section 7 lists what must be measured before this becomes a design.
@@ -12,7 +12,7 @@ Section 7 lists what must be measured before this becomes a design.
 
 ## 1. The gap
 
-The minimum context for agentic work is 64K (Todd, 2026-10-15; `Qwen3.8.md`, *Agentic deployment on the 16 GB
+The minimum context for agentic work is 64K (`Qwen3.8.md`, *Agentic deployment on the 16 GB
 card*). On the RTX 5060 Ti 16 GB no model of 26B parameters or more at FP4 or better reaches it today.
 
 Qwen 3.8 27B FP4, from the measurements of 2026-10-15:
@@ -122,7 +122,7 @@ Read from abstracts and a survey, not the full papers; their hardware and number
 2. **The device levers, measured on both models.** The arena on Qwen FP4 and Gemma 26B-A4B, then the 64K plan priced
    with it, so the host tier's size is a measurement and not section 2's arithmetic.
 3. **Gemma 4 26B-A4B priced** at 64K: global layers only, with and without keys stored once.
-4. **The decode target** (Todd): the lowest rate at 64K on the 16 GB card that is acceptable, which bounds H.
+4. **The decode target**: the lowest rate at 64K on the 16 GB card that is acceptable, which bounds H.
 5. **Which families.** Qwen and Gemma cache only some layers; Llama caches every layer, so its host tier costs the
    most per position.
 6. **Whether a host tier is opt-in** for a caller, or the planner's to choose.

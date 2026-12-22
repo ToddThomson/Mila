@@ -64,8 +64,8 @@ namespace Mila::Assistant
 
     void SessionProcess::startUnnamed()
     {
-        // Only Mila or the person names a chat; until one does it is a new chat (Todd, 2026-11-29: "it certainly should
-        // not have been the harness/app").
+        // Only Mila or the person names a chat; until one does it is a new chat (2026-11-29: never the harness
+        // or the app).
         conversation_title_ = unnamedTitle( conversation_project_ );
         conversation_named_ = false;
 
@@ -91,7 +91,7 @@ namespace Mila::Assistant
             return "The chat was not named: give it a name of two to five words.";
         }
 
-        // No two chats share a name (Todd, 2026-12-16): one Mila gives that another has takes the first number free.
+        // No two chats share a name: one Mila gives that another has takes the first number free.
         std::string name = given;
 
         for ( int number = 2; store_.titleTaken( name, conversation_id_ ); ++number )
@@ -185,7 +185,7 @@ namespace Mila::Assistant
         // the next round, as a focus the person gives does (useFocus).
         useFocus( made );
 
-        // A Workspace chat the project was made from goes with it, whole (Todd, 2026-12-15: Learning about whales is a
+        // A Workspace chat the project was made from goes with it, whole (2026-12-15: Learning about whales is a
         // Whale Studies chat). A chat already in a project stays there; the next message, in the new one, begins a chat.
         if ( conversation_context_.empty() )
         {
@@ -213,7 +213,7 @@ namespace Mila::Assistant
         keepOffer( std::move( offer ) );
 
         // The window brings it into focus as well, so the person sees where Mila works and their next message goes on
-        // there, as when they make a project themselves (Todd, 2026-12-15, the Frogs run: the focus moved and the window
+        // there, as when they make a project themselves (the Frogs run: the focus moved and the window
         // did not).
         sendProjects();
         send( "project.made", { { "id", made } } );

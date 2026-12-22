@@ -78,8 +78,8 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( summary[ "progress" ][ "finished" ], 2 );
         EXPECT_EQ( summary[ "progress" ][ "current" ], "Add a case" );
 
-        // The steps themselves, for the session's details in the project explorer (Todd, 2026-12-01: "Can we see
-        // 'plans', etc").
+        // The steps themselves, for the session's details in the project explorer (2026-12-01: its plan and
+        // the rest).
         ASSERT_EQ( summary[ "plan" ].size(), 4u );
         EXPECT_EQ( summary[ "plan" ][ 1 ][ "text" ], "Fix the parser" );
         EXPECT_EQ( summary[ "plan" ][ 1 ][ "status" ], "skipped" );
@@ -104,7 +104,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( summary[ "wrote" ].empty() );
     }
 
-    // Todd's walk, 2026-12-07: Greetings opened while the frogs session waited on a card showed the frogs session.
+    // Walk, 2026-12-07: Greetings opened while the frogs session waited on a card showed the frogs session.
     TEST( ConversationSummaryTest, AChatViewedIsSentAsStoredAndMarkedViewed )
     {
         const nlohmann::json greetings = { { "id", "conversation-1" }, { "title", "Greetings" }, { "model", "gemma" },
@@ -206,7 +206,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( summarizeConversation( conversation )[ "wrote" ].empty() );
     }
 
-    // A chat joins every project it talked in, from its first message there, reading included (Todd, 2026-12-15). Each
+    // A chat joins every project it talked in, from its first message there, reading included. Each
     // project's part is read from its calls, only its summary being Mila's from the chat's end.
     TEST( ConversationSummaryTest, EachProjectAChatTalkedInHasItAndOnlyACallThatRanCounts )
     {

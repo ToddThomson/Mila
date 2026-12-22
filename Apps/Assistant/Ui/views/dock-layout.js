@@ -7,8 +7,8 @@ export const siteFoldedWidth = 56;
 
 /**
  * The views a site can hold, in the order they stack. The sidebar became the Navigator, a strip outside the sites. The
- * conversation with Mila is never one: it is in the main area (Todd, 2026-12-12: "No side panels except for properties,
- * etc. Not the chat"), and a layout kept while it was is read without it.
+ * conversation with Mila is never one: it is in the main area (2026-12-12: side panels hold properties
+ * and the like, never the chat), and a layout kept while it was is read without it.
  */
 export const viewNames = [ 'explorer', 'properties' ];
 
@@ -21,8 +21,8 @@ const viewUsual = { explorer: 280, properties: 300 };
 // Kept under a new name with the Navigator, whose explorer starts beside it on the left.
 const layoutKey = 'mila.navigator.dock';
 
-// The layout's version: at 2 the Properties' site starts folded (Todd's walk, 2026-12-07: "The Properties view should be
-// collapsible ( the defaulted state ) for the file viewer"), so a layout kept before it is read with that site folded.
+// The layout's version: at 2 the Properties' site starts folded (walk, 2026-12-07: the file viewer's Properties
+// folds, and starts folded), so a layout kept before it is read with that site folded.
 const layoutVersion = 2;
 
 export function defaultDockLayout()

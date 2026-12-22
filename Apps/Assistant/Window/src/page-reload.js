@@ -1,5 +1,5 @@
 // A development run reloads the page when one of its files changes, so a change to the page shows in a second or two
-// without a restart (Todd, 2026-12-10: "We need to speed up UI work"). A packaged window never watches. The page's
+// without a restart (2026-12-10: faster page work). A packaged window never watches. The page's
 // tests and the mock session are not the page: the mock is a process of its own, started once.
 
 import fs from 'node:fs';

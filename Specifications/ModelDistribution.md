@@ -169,13 +169,13 @@ the bytes actually are, so a name that lies is visible rather than load-bearing.
 redistributes under requires attribution to travel with the weights.
 
 `architecture` is the **family** -- `gemma`, `llama`, `qwen` -- and `architecture_version` says which of the
-family's architectures the weights are: `"3.1"` for Llama 3.1 (decided 2026-10-14, Todd). It also names the chat
+family's architectures the weights are: `"3.1"` for Llama 3.1 (decided 2026-10-14). It also names the chat
 template the model runs with, which ships with the checkpoint and differs within a family -- Llama 3.1's and 3.2's
 do. Additive, written only when known: a manifest from before it reads as the family's only template for Gemma
 and Qwen, and a Llama manifest without it is refused for conversation rather than given a guessed template. It
 is declared, never read out of `base_model`. `ExportArtifact --package --architecture-version 3.1` writes it.
 
-`display_name` is the model's name **as a person reads it**: `"Gemma 4 12B"` (decided 2026-11-14, Todd). It is the
+`display_name` is the model's name **as a person reads it**: `"Gemma 4 12B"` (decided 2026-11-14). It is the
 upstream publisher's own name for the model, as their card writes it, never one Mila invents, which keeps it
 checkable the way [the name](#the-name) is. It names the model, not the package, so two formats of one model carry
 the same one. Additive, written beside `name` only when known: a manifest from before it reads it empty, and a
@@ -187,7 +187,7 @@ only one that is prose.
 
 ### Capabilities and modalities
 
-*Decided 2026-10-12 (Todd).* What a model can do is declared by the manifest, never inferred from its family:
+*Decided 2026-10-12.* What a model can do is declared by the manifest, never inferred from its family:
 
 ```json
 "capabilities": { "instruct": true, "thinking": true, "tools": true, "agentic": true },
@@ -216,7 +216,7 @@ only one that is prose.
 
 ### Sampling
 
-*Decided 2026-10-05, widened 2026-10-17 (Todd).* The sampling the base model's publisher recommends, each setting
+*Decided 2026-10-05, widened 2026-10-17.* The sampling the base model's publisher recommends, each setting
 with the configuration it applies to (`ChatConfiguration.md` section 5):
 
 ```json
@@ -302,7 +302,7 @@ Root resolution, first match wins:
    `~/Library/Application Support/Mila/Store` on macOS, `$XDG_DATA_HOME/mila/store`, else
    `~/.local/share/mila/store`, on Linux
 
-Each Mila program keeps its own area of that folder (Todd, 2026-11-21, `Apps/AssistantInterface.md` 8). Until then the
+Each Mila program keeps its own area of that folder (`Apps/AssistantInterface.md` 8). Until then the
 store was the Mila folder itself on Windows and `$XDG_CACHE_HOME/mila`, else `~/.cache/mila`, elsewhere, macOS
 included; installed models are not a cache a person may clear.
 
@@ -358,7 +358,7 @@ left by a crashed process, and on request `tmp/` partials from transfers abandon
 It is a library operation today; a `mila store clean` verb is the user surface it waits for.
 
 **A cancelled install is the one deletion of blobs no record names, and only of its own files**
-(2026-11-23, Todd: Cancel in Mila Assistant deletes what arrived). `discardTransfers(files)` deletes
+(2026-11-23: Cancel in Mila Assistant deletes what arrived). `discardTransfers(files)` deletes
 each listed file's partial, unless a live transfer holds its lock, and each listed file's blob that no
 record names; `ModelResolver::discardUnfinished()` calls it with the files of the manifest its last
 pull read, asking the hub nothing. It is not the sweep above: it never reaches a blob outside that
@@ -384,7 +384,7 @@ assume a peer.
   macOS and Linux it is `flock`ed, and its holder unlinks it before closing, checking after the lock
   that the file it locked is still the one at the path. A process killed or crashed mid-transfer
   therefore frees it. Until then it was a file created exclusively, and a session ended mid-download
-  left one that refused every later install of that blob, telling the person to delete it (Todd, on
+  left one that refused every later install of that blob, telling the person to delete it (seen on
   Mila Assistant's first run); `clean` waited 24 hours for it. A file no process holds is now taken
   over, and `clean` removes it at once.
 - **Removal can lose to a reader.** A loaded model is memory-mapped. Windows refuses to delete a
@@ -593,7 +593,7 @@ upgrade.
 
 ### A model replaced by another
 
-Decided 2026-10-20 (Todd). **A build that changes the variant or the base model is a new model, not a
+Decided 2026-10-20. **A build that changes the variant or the base model is a new model, not a
 republish.** The naming rule puts the quantization in the repository's name and the base model behind it, so
 a different format or a different source checkpoint cannot live in the old repository without the name lying.
 It is published in a repository of its own. The first case is the Gemma 4 12B, from FP4 of
@@ -612,13 +612,11 @@ The model it replaces is **superseded**, and stays published as it is:
 - It gets no further builds. Its weights keep loading under the one-minor rule above; when that reader goes,
   the refusal names the successor's install.
 
-**The Gemma 4 12B, decided 2026-11-24 (Todd), reversing "stays published" for it.** The hub is not to hold two
-Gemma 4 12B builds: "We do not need 2 Gemma 4 12B FP4 variants", the concern being the number and the size of the
-models on the hub. Its repository is `gemma-4-12b-it-q4_0`, lowercase like the FP4 it replaces (Todd, the same
-day). It is to be published before 0.21 is, as a new model and so not a republish under the 2026-11-13 hold; for
+**The Gemma 4 12B, decided 2026-11-24, reversing "stays published" for it.** The hub is not to hold two
+Gemma 4 12B builds, the concern being the number and the size of the models on the hub. Its repository is
+`gemma-4-12b-it-q4_0`, lowercase like the FP4 it replaces (the same day). It is to be published before 0.21 is, as a new model and so not a republish under the 2026-11-13 hold; for
 the development of round 8 (`Apps/AssistantOnboarding.md` 4.4) it is not published at all, and Mila is tested from a
-local model hub instead (`MILA_HUB_DIRECTORY`, `LocalDirectoryHub`): "A local 'test' store would be much better"
-(Todd, the same day). `gemma-4-12b-it-fp4` stays published until 0.21 is, so 0.20, which
+local model hub instead (`MILA_HUB_DIRECTORY`, `LocalDirectoryHub`), a local test store (the same day). `gemma-4-12b-it-fp4` stays published until 0.21 is, so 0.20, which
 cannot read the Q4_0, keeps a Gemma to install; at 0.21's publish it is made private, not deleted, so it can be
 restored. Open: whether this becomes the rule for every superseded model (one build of each model on the hub), and
 whether 0.21 still builds the two Gemma readers above or refuses a 0.20 FP4 on disk with the Q4_0's install named.

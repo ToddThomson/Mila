@@ -410,7 +410,7 @@ export function createPlacesView( scroller, root, actions )
     {
         const notice = element( 'div', 'notice-card suggestion-card' );
         const actionsRow = element( 'div', 'notice-actions' );
-        // Its name brings it into focus; nothing opens a project (Todd, 2026-12-15).
+        // Its name brings it into focus; nothing opens a project.
         const title = button( 'link notice-title', row.project.name, 'focus-project' );
         const undo = button( 'button quiet', 'Undo', 'undo-project' );
         const root = row.project.root ?? null;
@@ -504,9 +504,9 @@ export function createPlacesView( scroller, root, actions )
             return glance;
         }
 
-        // Projects and chats waiting, each once however many cards it has in *Needs you* (Todd, 2026-12-16: "The 1 is
-        // "Projects" waiting on you. I think that is right"), the unit and what each needs said so a skim takes it in
-        // (Todd, the same day: "don't make the user think or guess").
+        // Projects and chats waiting, each once however many cards it has in *Needs you* (2026-12-16: the
+        // figure counts projects waiting), the unit and what each needs said so a skim takes it in
+        // (the same day: nothing for the person to work out).
         const state = actions.getState();
         const projectsWaiting = overview.waitingProjects.map( ( summary ) => summary.project );
         const looseWaiting = waiting.filter( ( row ) => projectOfChat( state, row.item ) === null ).length;
@@ -530,15 +530,15 @@ export function createPlacesView( scroller, root, actions )
     {
         const overview = workspaceOverview( state );
         const waiting = overview.waiting;
-        // Only what the person can understand and act on (Todd, 2026-12-16): a note waiting for its check is not shown.
+        // Only what the person can understand and act on: a note waiting for its check is not shown.
         const needed = waiting.length + overview.brokenApps.length;
 
         const atGlance = section( 'At a glance', null, null );
         atGlance.append( glanceOf( overview ) );
         root.append( head( longDate( now ), 'Workspace' ) );
 
-        // Every project's app, at any depth, as a home screen's: a click brings its project into focus on it (Todd,
-        // 2026-12-16: a launcher, not an app of the Workspace's own).
+        // Every project's app, at any depth, as a home screen's: a click brings its project into focus on it
+        // (2026-12-16: a launcher, not an app of the Workspace's own).
         const withApps = state.projects.filter( ( project ) => typeof project.app === 'string' && project.app.length > 0 )
             .sort( ( left, right ) => left.app.localeCompare( right.app ) );
 
@@ -580,7 +580,7 @@ export function createPlacesView( scroller, root, actions )
 
         if ( overview.recentProjects.length > 0 )
         {
-            // The count is the figure's above; with one, "All 1 project" read wrong (Todd's walk, 2026-12-01).
+            // The count is the figure's above; with one, "All 1 project" read wrong (walk, 2026-12-01).
             const allProjects = button( 'link', 'All projects', 'open-place' );
             const cards = element( 'div', 'project-cards' );
 
@@ -597,7 +597,7 @@ export function createPlacesView( scroller, root, actions )
         all.dataset.place = 'chats';
 
         // A chat is a session in no project; a project's sessions are listed with it.
-        // Named as Recent projects is, since it holds only the newest (Todd's review, 2026-12-10).
+        // Named as Recent projects is, since it holds only the newest (review, 2026-12-10).
         const chats = section( 'Recent chats', 'chats', overview.chatCount > 0 ? all : null );
         const rows = element( 'div', 'rows' );
 
@@ -660,8 +660,8 @@ export function createPlacesView( scroller, root, actions )
 
     function renderChats( state, now )
     {
-        // Every chat is in no project, so none is told apart by where it is (Todd, 2026-12-01: "The lister view does not
-        // need the filter buttons as all chats are just un-homed").
+        // Every chat is in no project, so none is told apart by where it is (2026-12-01: the list needs no
+        // filter buttons).
         const shown = listedChats( state, local.query );
         const tools = element( 'div', 'tools' );
 

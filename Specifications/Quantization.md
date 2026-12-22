@@ -667,7 +667,7 @@ applied to those same states, so only the head differs.
 | Q4_0 | 4.5 | 396 | 1.8e-3 | 98.07% | +0.0049 | 1.8e-3 | 98.24% |
 
 Both six-bit layouts beat FP8 per row on every measure with 18% fewer bytes: E4M3 keeps three significand bits
-whatever the scale, where a signed integer code under a scale per 32 weights spends all six. **Decided (Todd): the
+whatever the scale, where a signed integer code under a scale per 32 weights spends all six. **Decided: the
 tied table moves to INT6 per 32** -- per 32 elements of a row, `d` = the signed extreme / -32 stored FP16, codes in
 [-32, 31], Q4_0's rule widened -- about 0.33 ms a token off the 26B-A4B's decode, 4%, and 2.8x closer to BF16 by KL.
 The Q6_K arm lacked llama.cpp's search over candidate scales, so Q6_K itself may sit nearer INT6; INT6 per 32 is the
@@ -744,7 +744,7 @@ time before attention score computation.
 **Dequantization strategy:** At read time, immediately before use in attention score
 and weighted-sum computation. Dequantized values are transient — never written back.
 
-### Decisions, 2026-09-28 (Todd)
+### Decisions, 2026-09-28
 
 These supersede the sections below where they differ; the code follows them, and the sections are rewritten
 when it lands.

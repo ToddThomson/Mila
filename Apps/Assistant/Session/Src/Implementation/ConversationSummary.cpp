@@ -160,7 +160,7 @@ namespace Mila::Assistant
         }
 
         /// What the last reply failed at (ConversationSummary's `failure`), so a person sees why work stopped without
-        /// opening the chat (Todd, 2026-12-19: "The work failed Claude. The user has no indication").
+        /// opening the chat (2026-12-19: failed work gave the person no sign of it).
         nlohmann::json lastFailure( const nlohmann::json& messages )
         {
             for ( auto message = messages.rbegin(); message != messages.rend(); ++message )
@@ -278,7 +278,7 @@ namespace Mila::Assistant
         }
 
         /// The chats of each project the chat talked in: one Mila, one conversation, routed to the project in focus, so a
-        /// chat joins a project from its first message there, reading included (Todd, 2026-12-15: "Chats" is correct now).
+        /// chat joins a project from its first message there, reading included (2026-12-15: the list is named *Chats*).
         nlohmann::json projectSessions( const nlohmann::json& conversation, const nlohmann::json& messages )
         {
             struct ProjectWork

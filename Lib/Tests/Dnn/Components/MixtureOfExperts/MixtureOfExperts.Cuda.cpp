@@ -21,8 +21,10 @@
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <map>
 #include <memory>
 #include <random>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -1202,6 +1204,427 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
             "experts", MixtureOfExpertsConfig( kPackedHidden, 48, kPackedExperts, kPackedTopK ), Device::Cuda( 0 ) );
 
         EXPECT_THROW( experts.build( BuildContext( shape_t{ 4, kPackedHidden }, RuntimeMode::Inference, false ) ), std::invalid_argument );
+    }
+
+    // ====================================================================
+    // A Q4_0 bank split between device and pinned host memory (Models/Qwen4-MoE.md 8, phase F step 1, written before
+    // the first run): where an expert is read from changes nothing the bank computes.
+    // ====================================================================
+
+    namespace
+    {
+        // Host memory holds none, the scattered rest (runs of one and several in both stacks), and all of them.
+        const std::vector<std::vector<int64_t>> kPlacements = {
+            { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 },
+            { 15, 0, 3, 4, 5, 10 },
+            {} };
+
+        // Packed gate_up 128x64 and its FP16 scales 128x4x2, packed down 128x32 and its scales 128x2x2.
+        constexpr std::size_t kQ4ExpertBytes = 8192 + 1024 + 4096 + 512;
+    }
+
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBank_BitIdenticalToTheBankOnTheDevice )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+
+        for ( const PackedCase& routed : { q4Case(), sharingExperts( q4Case() ) } )
+        {
+            auto whole = makePackedCaseBank<Bank>( routed );
+            const std::vector<float> prefill = runPackedCase( *whole, routed );
+            const std::vector<float> decoded = runPackedCaseOneTokenAtATime( *whole, routed );
+            const std::vector<float> four_tokens = run( *whole, routed.input.data(), routed.combine.data(),
+                routed.selections.data(), shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true );
+
+            for ( const auto& on_device : kPlacements )
+            {
+                auto split = std::make_unique<Bank>( "experts",
+                    MixtureOfExpertsConfig( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK ), Device::Cuda( 0 ) );
+                split->placeOnDevice( on_device );
+                split->build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+
+                loadValues( *split, "gate_up_proj", TensorDataType::BF16, routed.gate_up.data(), routed.gate_up.size(),
+                    shape_t{ kPackedExperts, 2 * kPackedIntermediate, kPackedHidden } );
+                loadValues( *split, "down_proj", TensorDataType::BF16, routed.down.data(), routed.down.size(),
+                    shape_t{ kPackedExperts, kPackedHidden, kPackedIntermediate } );
+
+                const std::string placed = std::format( "{} experts on the device", on_device.size() );
+
+                EXPECT_EQ( split->expertsOnDevice(), static_cast<int64_t>( on_device.size() ) );
+                EXPECT_EQ( split->getMemoryStats().host_parameter_bytes,
+                    ( static_cast<std::size_t>( kPackedExperts ) - on_device.size() ) * kQ4ExpertBytes ) << placed;
+
+                EXPECT_EQ( countBitMismatches( runPackedCase( *split, routed ), prefill ), 0 ) << placed << ", grouped prefill";
+                EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( *split, routed ), decoded ), 0 ) << placed << ", one-token decode";
+                EXPECT_EQ( countBitMismatches( run( *split, routed.input.data(), routed.combine.data(), routed.selections.data(),
+                    shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true ), four_tokens ), 0 ) << placed << ", four-token decode";
+            }
+        }
+    }
+
+    // A streamed prefill (Models/Qwen4-MoE.md 6, *Prefill streams*) reads each bank's host experts from a copy in a
+    // staging slot. Three banks share two slots, so the third reuses the first's; run in order twice, then out of order,
+    // each must equal the bank held whole on the device, and so must a prefill below the staging's minimum, which copies
+    // only its routed experts.
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_StagedSplitBanks_BitIdenticalToTheBankOnTheDevice )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+        using Staging = typename Bank::ExpertStagingType;
+
+        const MixtureOfExpertsConfig config( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK );
+        const std::vector<PackedCase> cases{ q4Case(), sharingExperts( q4Case() ), q4Case() };
+
+        std::vector<std::vector<float>> expected;
+
+        for ( const PackedCase& routed : cases )
+        {
+            auto whole = makePackedCaseBank<Bank>( routed );
+            expected.push_back( runPackedCase( *whole, routed ) );
+        }
+
+        // Every bank holds the same placement, so every bank needs the same slot.
+        std::vector<std::unique_ptr<Bank>> banks;
+
+        for ( std::size_t index = 0; index < cases.size(); ++index )
+        {
+            banks.push_back( std::make_unique<Bank>( "experts", config, Device::Cuda( 0 ) ) );
+            banks.back()->placeOnDevice( kPlacements[ 1 ] );
+        }
+
+        const std::size_t slot_bytes = banks.front()->stagingSlotBytes();
+
+        ASSERT_GE( slot_bytes, ( static_cast<std::size_t>( kPackedExperts ) - kPlacements[ 1 ].size() ) * kQ4ExpertBytes );
+
+        for ( const auto minimum_tokens : { dim_t{ 2 }, dim_t{ kPackedTokens + 1 } } )
+        {
+            auto staging = std::make_shared<Staging>( Device::Cuda( 0 ), slot_bytes, minimum_tokens );
+
+            for ( std::size_t index = 0; index < cases.size(); ++index )
+            {
+                auto bank = std::make_unique<Bank>( "experts", config, Device::Cuda( 0 ) );
+                bank->placeOnDevice( kPlacements[ 1 ] );
+                bank->installExpertStaging( staging, index );
+                bank->build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+
+                loadValues( *bank, "gate_up_proj", TensorDataType::BF16, cases[ index ].gate_up.data(), cases[ index ].gate_up.size(),
+                    shape_t{ kPackedExperts, 2 * kPackedIntermediate, kPackedHidden } );
+                loadValues( *bank, "down_proj", TensorDataType::BF16, cases[ index ].down.data(), cases[ index ].down.size(),
+                    shape_t{ kPackedExperts, kPackedHidden, kPackedIntermediate } );
+
+                banks[ index ] = std::move( bank );
+            }
+
+            const std::string streamed = minimum_tokens <= kPackedTokens ? "streamed" : "routed";
+
+            for ( const std::size_t index : { 0, 1, 2, 0, 1, 2, 2, 0, 1 } )
+            {
+                if ( index == 0 )
+                    staging->begin();
+
+                EXPECT_EQ( countBitMismatches( runPackedCase( *banks[ index ], cases[ index ] ), expected[ index ] ), 0 )
+                    << streamed << ", bank " << index;
+            }
+        }
+
+        EXPECT_THROW( Staging( Device::Cuda( 0 ), slot_bytes, 2 ).addBank( 0,
+            std::vector<Staging::Region>{ { nullptr, slot_bytes + 1 } } ), std::invalid_argument ) << "a bank past the slot";
+    }
+
+    // Short prefills, which copy their routed experts into a slot, and long ones, which stream every host expert through
+    // the copy engine, interleaved over three banks and two slots: each slot's copy is the one its reader expects.
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_StagedSplitBanks_ShortAndLongPrefillsInterleaved )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+        using Staging = typename Bank::ExpertStagingType;
+
+        const MixtureOfExpertsConfig config( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK );
+        // Each bank's own weights, so a slot left holding another bank's experts gives another bank's output.
+        std::vector<PackedCase> cases{ q4Case(), sharingExperts( q4Case() ), q4Case() };
+        cases[ 1 ].gate_up = q4ExactWeights( kPackedExperts * 2 * kPackedIntermediate, kPackedHidden, 31 );
+        cases[ 2 ].down = q4ExactWeights( kPackedExperts * kPackedHidden, kPackedIntermediate, 32 );
+        constexpr int64_t kShort = 5;
+
+        const auto runShort = [&]( Bank& bank, const PackedCase& routed )
+        {
+            return run( bank, routed.input.data(), routed.combine.data(), routed.selections.data(),
+                shape_t{ kShort, kPackedHidden }, shape_t{ kShort, kPackedTopK } );
+        };
+
+        std::vector<std::vector<float>> expected_long;
+        std::vector<std::vector<float>> expected_short;
+
+        for ( const PackedCase& routed : cases )
+        {
+            auto whole = makePackedCaseBank<Bank>( routed );
+            expected_long.push_back( runPackedCase( *whole, routed ) );
+            expected_short.push_back( runShort( *whole, routed ) );
+        }
+
+        Bank sizing( "experts", config, Device::Cuda( 0 ) );
+        sizing.placeOnDevice( kPlacements[ 1 ] );
+
+        auto staging = std::make_shared<Staging>( Device::Cuda( 0 ), sizing.stagingSlotBytes(), kShort + 1 );
+        std::vector<std::unique_ptr<Bank>> banks;
+
+        for ( std::size_t index = 0; index < cases.size(); ++index )
+        {
+            auto bank = std::make_unique<Bank>( "experts", config, Device::Cuda( 0 ) );
+            bank->placeOnDevice( kPlacements[ 1 ] );
+            bank->installExpertStaging( staging, index );
+            bank->build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+
+            loadValues( *bank, "gate_up_proj", TensorDataType::BF16, cases[ index ].gate_up.data(), cases[ index ].gate_up.size(),
+                shape_t{ kPackedExperts, 2 * kPackedIntermediate, kPackedHidden } );
+            loadValues( *bank, "down_proj", TensorDataType::BF16, cases[ index ].down.data(), cases[ index ].down.size(),
+                shape_t{ kPackedExperts, kPackedHidden, kPackedIntermediate } );
+
+            banks.push_back( std::move( bank ) );
+        }
+
+        // Short passes before any long one and after, the slots holding banks 1 and 2 when a short pass writes over them.
+        for ( const bool long_pass : { false, true, false, false, true, false } )
+        {
+            if ( long_pass )
+                staging->begin();
+
+            for ( std::size_t index = 0; index < cases.size(); ++index )
+            {
+                const std::vector<float> actual = long_pass ? runPackedCase( *banks[ index ], cases[ index ] )
+                    : runShort( *banks[ index ], cases[ index ] );
+
+                EXPECT_EQ( countBitMismatches( actual, long_pass ? expected_long[ index ] : expected_short[ index ] ), 0 )
+                    << ( long_pass ? "long" : "short" ) << " prefill, bank " << index;
+            }
+        }
+    }
+
+    // A refresh moves the host experts decode used most onto the device, in exchange for device experts it did not use,
+    // and the bank still computes what the bank held whole computes. A prefill is not counted; a refresh with nothing new
+    // to count moves nothing.
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBank_RefreshMovesTheMostUsedExpertsOntoTheDevice )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+
+        // Decode chooses among experts 0 to 5 alone; the device holds 0, 3, 4 and 5 of them, and 10 and 15, never chosen.
+        const PackedCase routed = sharingExperts( q4Case() );
+        const PackedCase everywhere = q4Case();
+
+        auto whole = makePackedCaseBank<Bank>( routed );
+        const std::vector<float> prefill = runPackedCase( *whole, routed );
+        const std::vector<float> decoded = runPackedCaseOneTokenAtATime( *whole, routed );
+        const std::vector<float> decoded_everywhere = runPackedCaseOneTokenAtATime( *whole, everywhere );
+        const std::vector<float> four_tokens = run( *whole, routed.input.data(), routed.combine.data(),
+            routed.selections.data(), shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true );
+
+        Bank split( "experts", MixtureOfExpertsConfig( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK ), Device::Cuda( 0 ) );
+        split.placeOnDevice( kPlacements[ 1 ] );
+        split.build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+
+        loadValues( split, "gate_up_proj", TensorDataType::BF16, routed.gate_up.data(), routed.gate_up.size(),
+            shape_t{ kPackedExperts, 2 * kPackedIntermediate, kPackedHidden } );
+        loadValues( split, "down_proj", TensorDataType::BF16, routed.down.data(), routed.down.size(),
+            shape_t{ kPackedExperts, kPackedHidden, kPackedIntermediate } );
+
+        ASSERT_EQ( split.exchangeBytes(), kQ4ExpertBytes );
+
+        Tensor<TensorDataType::UINT8, CudaDeviceMemoryResource> exchange( Device::Cuda( 0 ), shape_t{ static_cast<int64_t>( kQ4ExpertBytes ) } );
+        const std::span<std::byte> exchange_bytes( static_cast<std::byte*>( exchange.rawData() ), kQ4ExpertBytes );
+
+        EXPECT_THROW( split.refreshPlacement( exchange_bytes.first( kQ4ExpertBytes - 1 ) ), std::invalid_argument )
+            << "less than an expert to exchange through";
+
+        // A prefill that chooses every expert counts none of them.
+        runPackedCase( split, everywhere );
+        EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 0 ) << "after a prefill";
+
+        EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "before the refresh";
+        EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 2 );
+
+        for ( int64_t expert = 0; expert < kPackedExperts; ++expert )
+        {
+            const bool used = expert < 6;
+            const bool held_before = std::ranges::find( kPlacements[ 1 ], expert ) != kPlacements[ 1 ].end();
+            const bool expected = used || ( held_before && expert != 10 && expert != 15 );
+
+            EXPECT_EQ( split.isExpertOnDevice( expert ), expected ) << "expert " << expert;
+        }
+
+        EXPECT_EQ( split.expertsOnDevice(), static_cast<int64_t>( kPlacements[ 1 ].size() ) );
+        EXPECT_EQ( split.getMemoryStats().host_parameter_bytes,
+            ( static_cast<std::size_t>( kPackedExperts ) - kPlacements[ 1 ].size() ) * kQ4ExpertBytes );
+
+        EXPECT_EQ( countBitMismatches( runPackedCase( split, routed ), prefill ), 0 ) << "grouped prefill";
+        EXPECT_EQ( countBitMismatches( run( split, routed.input.data(), routed.combine.data(), routed.selections.data(),
+            shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true ), four_tokens ), 0 ) << "four-token decode";
+        EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 0 ) << "a four-token decode of used experts alone";
+        EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "one-token decode";
+
+        // The experts moved to host memory are read there as they were on the device.
+        EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, everywhere ), decoded_everywhere ), 0 )
+            << "one-token decode of every expert";
+    }
+
+    // A split bank reads the bank's own stored format as it reads BF16: each run of experts copied into its stack.
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBank_LoadsAStoredBank )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+
+        const PackedCase weights_case = q4Case();
+        const fs::path saved = fs::temp_directory_path() / "mila_moe_q4_0_split_load.safetensors";
+
+        std::vector<float> original;
+        {
+            auto bank = makePackedCaseBank<Bank>( weights_case );
+            original = runPackedCase( *bank, weights_case );
+
+            Serialization::SafeTensorsWriter writer( saved );
+            bank->saveFlatTensors( writer, "experts", Serialization::TensorSavePass::Declare );
+            writer.beginData();
+            bank->saveFlatTensors( writer, "experts", Serialization::TensorSavePass::Write );
+            writer.close();
+        }
+
+        Bank split( "experts", MixtureOfExpertsConfig( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK ), Device::Cuda( 0 ) );
+        split.placeOnDevice( kPlacements[ 1 ] );
+        split.build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+
+        {
+            Serialization::WeightsReader reader( saved );
+
+            for ( const auto& name : reader.getTensorNames() )
+            {
+                auto blob = reader.readTensorBlob<CpuMemoryResource>( name );
+
+                split.loadParameter( name.substr( name.rfind( '.' ) + 1 ), blob );
+                split.synchronize();
+            }
+        }
+
+        std::error_code ignored;
+        fs::remove( saved, ignored );
+
+        EXPECT_EQ( countBitMismatches( runPackedCase( split, weights_case ), original ), 0 );
+    }
+
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBank_GetRequiredMemory_MatchesBuiltFootprint )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+
+        const BuildContext context = BuildContext( shape_t{ 3, kPackedHidden }, RuntimeMode::Inference, false )
+            .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) );
+        const MixtureOfExpertsConfig config( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK );
+
+        for ( const auto& on_device : kPlacements )
+        {
+            Bank predictor( "experts", config, Device::Cuda( 0 ) );
+            predictor.placeOnDevice( on_device );
+            const MemoryStats predicted = predictor.getRequiredMemory( context );
+
+            Bank built( "experts", config, Device::Cuda( 0 ) );
+            built.placeOnDevice( on_device );
+            built.build( context );
+            const MemoryStats actual = built.getMemoryStats();
+
+            const std::string placed = std::format( "{} experts on the device", on_device.size() );
+
+            EXPECT_EQ( predicted.device_parameter_bytes, actual.device_parameter_bytes ) << placed;
+            EXPECT_EQ( predicted.host_parameter_bytes, actual.host_parameter_bytes ) << placed;
+            EXPECT_EQ( predicted.device_state_bytes, actual.device_state_bytes ) << placed;
+            EXPECT_EQ( predicted.device_inactive_parameter_bytes, actual.device_inactive_parameter_bytes ) << placed;
+            EXPECT_EQ( actual.host_parameter_bytes,
+                ( static_cast<std::size_t>( kPackedExperts ) - on_device.size() ) * kQ4ExpertBytes ) << placed;
+        }
+    }
+
+    // A split bank saves the file the bank on the device saves, byte for byte, at every placement: an export of a model
+    // too large for one card writes what the same model written from a larger one would.
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBank_SavesWhatTheBankOnTheDeviceSaves )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+
+        const PackedCase weights_case = q4Case();
+        const fs::path whole = fs::temp_directory_path() / "mila_moe_q4_0_whole_save.safetensors";
+        const fs::path saved = fs::temp_directory_path() / "mila_moe_q4_0_split_save.safetensors";
+
+        const auto save = []( const Bank& bank, const fs::path& path )
+        {
+            Serialization::SafeTensorsWriter writer( path );
+            bank.saveFlatTensors( writer, "experts", Serialization::TensorSavePass::Declare );
+            writer.beginData();
+            bank.saveFlatTensors( writer, "experts", Serialization::TensorSavePass::Write );
+            writer.close();
+        };
+
+        const auto bytesOf = []( const fs::path& path )
+        {
+            Serialization::WeightsReader reader( path );
+            std::map<std::string, std::vector<std::uint8_t>> tensors;
+
+            for ( const auto& name : reader.getTensorNames() )
+            {
+                auto blob = reader.readTensorBlob<CpuMemoryResource>( name );
+                const auto* data = static_cast<const std::uint8_t*>( blob.data() );
+                tensors[ name ].assign( data, data + blob.sizeBytes() );
+            }
+
+            return tensors;
+        };
+
+        {
+            auto bank = makePackedCaseBank<Bank>( weights_case );
+            save( *bank, whole );
+        }
+
+        const auto expected = bytesOf( whole );
+        ASSERT_EQ( expected.size(), 4u );
+
+        for ( const auto& on_device : kPlacements )
+        {
+            Bank split( "experts", MixtureOfExpertsConfig( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK ), Device::Cuda( 0 ) );
+            split.placeOnDevice( on_device );
+            split.build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+
+            {
+                Serialization::WeightsReader reader( whole );
+
+                for ( const auto& name : reader.getTensorNames() )
+                {
+                    auto blob = reader.readTensorBlob<CpuMemoryResource>( name );
+                    split.loadParameter( name.substr( name.rfind( '.' ) + 1 ), blob );
+                    split.synchronize();
+                }
+            }
+
+            save( split, saved );
+
+            EXPECT_TRUE( bytesOf( saved ) == expected ) << on_device.size() << " experts on the device";
+        }
+
+        std::error_code ignored;
+        fs::remove( whole, ignored );
+        fs::remove( saved, ignored );
+    }
+
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBank_RefusesWhatItCannotDo )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+
+        const MixtureOfExpertsConfig config( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK );
+
+        Bank bank( "experts", config, Device::Cuda( 0 ) );
+        EXPECT_THROW( bank.placeOnDevice( { 1, 1 } ), std::invalid_argument ) << "a repeated expert";
+        EXPECT_THROW( bank.placeOnDevice( { 16 } ), std::invalid_argument ) << "an expert past the last";
+        EXPECT_THROW( bank.placeOnDevice( { -1 } ), std::invalid_argument ) << "a negative expert";
+
+        bank.placeOnDevice( kPlacements[ 1 ] );
+        bank.build( BuildContext( shape_t{ 4, kPackedHidden }, RuntimeMode::Inference, false ) );
+
+        EXPECT_THROW( bank.placeOnDevice( {} ), std::logic_error ) << "after build";
+
+        CudaExperts<TensorDataType::BF16> unquantized( "experts", config, Device::Cuda( 0 ) );
+        EXPECT_THROW( unquantized.placeOnDevice( {} ), std::invalid_argument ) << "a BF16 bank";
+
+        CudaExperts<TensorDataType::BF16, Fp4Group64> fp4( "experts", config, Device::Cuda( 0 ) );
+        EXPECT_THROW( fp4.placeOnDevice( {} ), std::invalid_argument ) << "an FP4 bank";
     }
 
     // ====================================================================

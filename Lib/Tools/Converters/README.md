@@ -333,10 +333,10 @@ python Qwen4/hf_qwen4_tiny_reference.py --variant a3b --output-dir <data-dir>/Mo
 # run the name map over those repositories' config and weight index (small downloads, no weights)
 python Qwen4/qwen4_phase0_gate.py --work-dir <data-dir>/Models/Qwen4/phase0_gate --flash-next --qwen4-moe-indexes
 
-# The tiny model with its n-gram table in an FP8 file; the table file beside the capture is what the file-table
-# tests of PerLayerEmbedding read
-python Qwen4/convert_weights.py --model <data-dir>/Models/Qwen4/qwen4_tiny_moe/hf_checkpoint --output <scratch-dir>/model_fp32.bin --dtype float32 --ngram-table-files
-copy <scratch-dir>/ngram_table.tf_layer_1.safetensors <data-dir>/Models/Qwen4/qwen4_tiny_moe/
+# The tiny model with its n-gram table in an FP8 file, at both precisions, for the file-table tests of
+# PerLayerEmbedding and Qwen4Transformer; the table file is the same from either. Run in qwen4_tiny_moe/
+python <converters>/Qwen4/convert_weights.py --model hf_checkpoint --output qwen4_tiny_moe_fp32_table_files.bin --dtype float32 --ngram-table-files
+python <converters>/Qwen4/convert_weights.py --model hf_checkpoint --output qwen4_tiny_moe_bf16_table_files.bin --dtype bfloat16 --ngram-table-files
 
 # The real model's reference, one decoder layer resident, from the BF16 or Qwen's FP8 files; prove it first
 python Qwen4/hf_qwen4_layer_stream.py --self-test --work-dir <scratch-dir>
@@ -365,7 +365,8 @@ example `prefill1.layer1.ple.ngram_ids` or `decode3.layer3.indexer.selected`.
    a silent permutation of the table. The converter refuses any other order.
 2. **The n-gram hash constants move into the metadata** as decimal strings, `ple_layer_<i>_multipliers`,
    `_head_vocab_sizes` and `_head_offsets`: a multiplier can exceed 2^53, which a JSON number does not
-   carry exactly.
+   carry exactly. `ple_layer_<i>_table_rows`, a number, is the table's padded row count, which a model whose
+   table is in a file of its own cannot read from the weights.
 3. **The expert bank is written stacked**, passing a stacked checkpoint through and stacking a per-expert
    one. A dense feed-forward is recognized from the tensor names.
 4. **Qwen's FP8 checkpoint is expanded as it is read**: each routed expert's FP8 weight times its 128 x 128

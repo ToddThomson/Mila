@@ -218,6 +218,76 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         cudaStream_t stream );
 
     /**
+     * @brief Copy the cache rows a selection names into a compact buffer a decode attends as its whole cache.
+     *
+     * `selected` is [B, width]: cache positions in ascending order, then -1 (QsaIndexer's output). Row j of each
+     * [B, NKV] plane of the destination is the source row selected[b, j], or zeros where the selection has ended,
+     * so an attention that reads every row multiplies finite values. key_end receives the last valid entry's index
+     * (count - 1) from batch row 0, every batch row naming the same count at one decode position: a decode kernel
+     * reading it as its position attends exactly the selected rows, and the step stays a pure function of device
+     * memory (DecodeGraph.md). Element-type blind; row_bytes must be a multiple of four.
+     */
+    void cuda_gqa_gather_selected_kv(
+        void* k_selected, void* v_selected, int* key_end,
+        const void* k_cache, const void* v_cache, const int* selected,
+        int B, int NKV, int row_bytes, int cache_capacity, int width,
+        cudaStream_t stream );
+
+    /// Whether cuda_gqa_selected_prefill serves a head size and a count of query heads per KV head.
+    bool cuda_gqa_selected_prefill_supported( int head_size, int group_size );
+
+    /// The most queries one entry of a MergedSelection names, a bit each; the position is the bits above them.
+    constexpr int kSelectedQueryBits = 8;
+
+    /**
+     * @brief The selections of a few neighbouring queries merged into one ascending list, a list a block of queries.
+     *
+     * Entry (position << kSelectedQueryBits) | mask, bit q of the mask set where the block's query q chose the position.
+     */
+    struct MergedSelection
+    {
+        const std::uint32_t* entries;   // [B * blocks_per_batch, stride]
+        const int* counts;              // [B * blocks_per_batch] entries in each list
+        int stride;
+        int blocks_per_batch;
+        int queries_per_block;
+    };
+
+    /// The queries one block of cuda_gqa_flash_selected_prefill_bf16 takes; 0 where the kernel does not serve the shape.
+    int cuda_gqa_flash_selected_queries_per_block( int head_size, int group_size );
+
+    /// The packed flash prefill (Gqa.Flash.Packed.cu) over merged selections; cuda_gqa_selected_prefill merges and calls it.
+    void cuda_gqa_flash_selected_prefill_bf16(
+        const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* Y,
+        const MergedSelection& merged, int B, int chunk_len, int NH, int NKV, int HS, int cache_capacity, float scale,
+        cudaStream_t stream );
+
+    /// Device scratch the BF16 cuda_gqa_selected_prefill needs for its merged selections; 0 where it needs none.
+    std::size_t cuda_gqa_selected_prefill_scratch_bytes(
+        int B, int chunk, int group_size, int head_size, int cache_capacity, int width );
+
+    /**
+     * @brief Prefill attention in which query t attends only the cache positions selected[b, t] names.
+     *
+     * Q is the chunk's queries [B, chunk, NH * HS] after RoPE; K and V the cache [B, NKV, cache_capacity, HS], already
+     * holding position 0 and the chunk's own keys; `selected` [B, chunk, width] ascending positions then -1
+     * (QsaIndexer's output); Y [B, chunk, NH * HS]. The softmax runs over exactly the named rows, so a query's result
+     * does not depend on how many other positions the cache holds.
+     *
+     * BF16 at head sizes 128, 256 and 512 merges the selections of neighbouring queries into `scratch`, of
+     * cuda_gqa_selected_prefill_scratch_bytes, and attends through the packed flash kernel. FP32 and the other head
+     * sizes walk each selection on its own, in FP32, and need no scratch.
+     */
+    void cuda_gqa_selected_prefill(
+        const float* Q, const float* K, const float* V, float* Y, const int* selected,
+        int B, int chunk, int NH, int NKV, int HS, int cache_capacity, int width, float scale, cudaStream_t stream );
+
+    void cuda_gqa_selected_prefill(
+        const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* Y, const int* selected,
+        void* scratch,
+        int B, int chunk, int NH, int NKV, int HS, int cache_capacity, int width, float scale, cudaStream_t stream );
+
+    /**
      * @brief cuda_gqa_decode_attention_bf16 over the FP8 cache (PerTokenKvFp8).
      *
      * K and V hold E4M3 codes and k_scales / v_scales one scale per row [B, NKV, cache_capacity]. The codes widen

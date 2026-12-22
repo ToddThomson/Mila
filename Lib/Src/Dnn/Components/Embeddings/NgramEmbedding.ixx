@@ -37,6 +37,7 @@ import Serialization.Metadata;
 import Serialization.Mode;
 import Serialization.Tensor;
 import Serialization.SafeTensors;
+import Serialization.MappedFilePrefetch;
 import Serialization.WeightsReader;
 
 namespace Mila::Dnn
@@ -440,6 +441,7 @@ namespace Mila::Dnn
                 rows_ = std::make_shared<RowTensorType>( device, shape_t{ entries * config_.getRowWidth() }, n + ".rows" );
                 host_ids_ = std::make_shared<HostIndexTensorType>( device, shape_t{ entries }, n + ".host_ids" );
                 host_rows_ = std::make_shared<HostRowTensorType>( device, shape_t{ entries * config_.getRowWidth() }, n + ".host_rows" );
+                mapped_rows_.reserve( static_cast<std::size_t>( entries ) );
             }
             else
             {
@@ -497,6 +499,9 @@ namespace Mila::Dnn
         std::shared_ptr<RowTensorType> rows_{ nullptr };
         std::shared_ptr<HostIndexTensorType> host_ids_{ nullptr };
         std::shared_ptr<HostRowTensorType> host_rows_{ nullptr };
+
+        // Where the last call's rows are in the mapped file.
+        std::vector<std::span<const std::byte>> mapped_rows_{};
 
         // The last ngram_size - 1 token ids, [B, ngram_size - 1]: the hash's whole memory.
         std::shared_ptr<IndexTensorType> history_{ nullptr };
@@ -558,7 +563,7 @@ namespace Mila::Dnn
             this->getExecutionContext()->synchronize();
 
             const std::int32_t* ids = host_ids.data();
-            std::byte* staged = reinterpret_cast<std::byte*>( host_rows_->data() );
+            mapped_rows_.clear();
 
             for ( dim_t entry = 0; entry < entries; ++entry )
             {
@@ -570,7 +575,19 @@ namespace Mila::Dnn
                         "NgramEmbedding '{}': the hash named row {} of a {}-row table", this->getName(), row, table_rows ) );
                 }
 
-                std::memcpy( staged + entry * row_width, table_bytes_.data() + row * row_width, static_cast<std::size_t>( row_width ) );
+                mapped_rows_.push_back( table_bytes_.subspan(
+                    static_cast<std::size_t>( row * row_width ), static_cast<std::size_t>( row_width ) ) );
+            }
+
+            // The rows are scattered over the whole table, so the drive is given all of them before the first is read.
+            prefetchMappedRanges( mapped_rows_ );
+
+            std::byte* staged = reinterpret_cast<std::byte*>( host_rows_->data() );
+
+            for ( const auto& row : mapped_rows_ )
+            {
+                std::memcpy( staged, row.data(), row.size() );
+                staged += row.size();
             }
 
             auto host_rows = host_rows_->view( shape_t{ entries * row_width } );

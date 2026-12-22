@@ -1,5 +1,4 @@
-// A chat has one context, a project or the Workspace (Todd, 2026-12-15: "The chat's context is either a project or the
-// workspace"): it is listed only there, opens there, and a message written elsewhere begins a new chat.
+// A chat has one context, a project or the Workspace (2026-12-15): it is listed only there, opens there, and a message written elsewhere begins a new chat.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

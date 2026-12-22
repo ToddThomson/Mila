@@ -1,7 +1,7 @@
 /**
  * @file Assistant.ProjectPrograms.ixx
  * @brief The programs a project's build made, which the Project Explorer lists under *Programs* for the person to run
- *        (AssistantProjects.md 4.6, Todd, 2026-12-07: "Let's just build it as a first try").
+ *        (AssistantProjects.md 4.6, 2026-12-07: built as a first try).
  */
 
 export module Assistant.ProjectPrograms;

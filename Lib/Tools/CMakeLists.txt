@@ -31,3 +31,8 @@ if(MILA_ENABLE_CUDA)
     add_subdirectory( Drafting )
 endif()
 
+# Which experts a model routes each token to, for sizing the expert cache (Specifications/Models/Qwen4-MoE.md 7).
+if(MILA_ENABLE_CUDA)
+    add_subdirectory( ExpertRouting )
+endif()
+

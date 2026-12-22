@@ -17,6 +17,7 @@ import nlohmann.json;
 
 #include "Measurement/LogLikelihoodHarness.h"
 #include "Measurement/Pg19Books.h"
+#include "Measurement/Qwen4MeasuredNetwork.h"
 
 namespace Mila::Tools::ContextProfile
 {
@@ -29,13 +30,17 @@ namespace Mila::Tools::ContextProfile
     namespace QwenProtocol = ::Mila::Dnn::Qwen;
     namespace Turns = ::Mila::Dnn::Conversation;
 
+    using ::Mila::Dnn::Qwen4::Qwen4ChatProtocol;
+
     using Json = nlohmann::ordered_json;
 
     // ====================================================================
     // Configurations
     // ====================================================================
 
-    enum class Family { Gemma, Llama, Qwen };
+    // Qwen 4 is a family of its own here: its template differs from Qwen 3.8's, and it renders through the Protocol
+    // interface rather than the free functions the older families' turns use.
+    enum class Family { Gemma, Llama, Qwen, Qwen4 };
 
     /// A model, its weight format and its KV-cache format; the card is whichever runs the tool.
     struct Configuration
@@ -68,6 +73,8 @@ namespace Mila::Tools::ContextProfile
             WeightQuantization::Plan, KvCacheCompression::None },
         { "qwen-3.8-27b-fp4-cb3-fp8-kv", Family::Qwen, "Qwen/qwen38_27b_fp4-cb3.safetensors", "FP4, three-bit codebooks",
             "FP8", WeightQuantization::Fp4Codebook3, KvCacheCompression::FP8 },
+        { "qwen-4-35b-a3b-q4_0", Family::Qwen4, "Qwen4/qwen4_35b_a3b/qwen4_35b_a3b_bf16.bin", "Q4_0 experts, BF16 rest",
+            "BF16", WeightQuantization::Q4_0, KvCacheCompression::None },
         { "llama-3.2-3b-fp4", Family::Llama, "LLaMa/llama32_3b_instruct_fp4.safetensors", "FP4", "BF16",
             WeightQuantization::FP4, KvCacheCompression::None },
         { "llama-3.1-8b-fp4", Family::Llama, "LLaMa/llama31_8b_instruct_fp4.safetensors", "FP4", "BF16",
@@ -77,6 +84,7 @@ namespace Mila::Tools::ContextProfile
     using GemmaCuda = GemmaModel<DeviceType::Cuda, TensorDataType::BF16>;
     using LlamaCuda = LlamaModel<DeviceType::Cuda, TensorDataType::BF16>;
     using QwenCuda = QwenModel<DeviceType::Cuda, TensorDataType::BF16>;
+    using Qwen4Cuda = Qwen4Model<DeviceType::Cuda, TensorDataType::BF16>;
 
     // What each model's own dispatch builds for the configuration above; PlanEqualsBuild holds the planner to the
     // same types.
@@ -97,6 +105,10 @@ namespace Mila::Tools::ContextProfile
         QwenFp4Codebook3PrecisionPlan, Quant::KvCache::PerTokenKvFp8<>>;
     using LlamaFp4Network = LlamaTransformer<DeviceType::Cuda, TensorDataType::BF16,
         Quant::Weight::PerGroupFp4<128>, Quant::KvCache::NoKvCompression>;
+
+    // The 35B-A3B package keeps its n-gram tables in files beside the weights.
+    using Qwen4Q4_0Network = Qwen4Transformer<DeviceType::Cuda, TensorDataType::BF16,
+        Quant::Weight::PerGroupInt4<32>, EmbeddingTableResidency::File>;
 
     /// Runs `action.template operator()<TNetwork, TModel>()` for the named configuration.
     template<typename TAction>
@@ -123,6 +135,9 @@ namespace Mila::Tools::ContextProfile
         if ( name == "qwen-3.8-27b-fp4-cb3-fp8-kv" )
             return action.template operator()<QwenFp4Codebook3Fp8CacheNetwork, QwenCuda>();
 
+        if ( name == "qwen-4-35b-a3b-q4_0" )
+            return action.template operator()<Qwen4Q4_0Network, Qwen4Cuda>();
+
         if ( name == "llama-3.2-3b-fp4" || name == "llama-3.1-8b-fp4" )
             return action.template operator()<LlamaFp4Network, LlamaCuda>();
 
@@ -147,6 +162,7 @@ namespace Mila::Tools::ContextProfile
             case Family::Gemma: return "gemma";
             case Family::Llama: return "llama";
             case Family::Qwen: return "qwen";
+            case Family::Qwen4: return "qwen4";
         }
 
         return "unknown";
@@ -325,7 +341,9 @@ namespace Mila::Tools::ContextProfile
         {
             case Family::Gemma: return Mila::Data::BpeTokenizer::loadGemma( models / "Gemma" / "gemma_tokenizer.bin" );
             case Family::Llama: return Mila::Data::BpeTokenizer::loadLlama32( models / "LLaMa" / "llama32_tokenizer.bin" );
-            case Family::Qwen: return Mila::Data::BpeTokenizer::loadQwen( models / "Qwen" / "qwen38_tokenizer.bin" );
+            // Qwen 4's tokenizer is Qwen 3.8's: the same vocabulary, merges, pre-tokenizer and added tokens.
+            case Family::Qwen:
+            case Family::Qwen4: return Mila::Data::BpeTokenizer::loadQwen( models / "Qwen" / "qwen38_tokenizer.bin" );
         }
 
         throw std::logic_error( "loadTokenizer: unknown family" );
@@ -338,7 +356,8 @@ namespace Mila::Tools::ContextProfile
         {
             case Family::Gemma: return { 1, 106 };
             case Family::Llama: return { 128001, 128009, 128008 };
-            case Family::Qwen: return { 248046, 248044 };
+            case Family::Qwen:
+            case Family::Qwen4: return { 248046, 248044 };
         }
 
         return {};
@@ -353,6 +372,12 @@ namespace Mila::Tools::ContextProfile
     constexpr std::string_view kLlamaBookTurn =
         "<|start_header_id|>user<|end_header_id|>\n\nContinue this book.<|eot_id|>"
         "<|start_header_id|>assistant<|end_header_id|>\n\n";
+
+    /// Qwen 4's template variables for a thinking setting, at the template's default effort otherwise.
+    Turns::PromptOptions qwen4Options( bool thinking )
+    {
+        return { { { "enable_thinking", thinking ? "true" : "false" } }, {} };
+    }
 
     /// The start of every book segment: the sequence start and a user turn asking for the book, thinking off.
     std::vector<std::int32_t> bookOpening( Family family, Mila::Data::BpeTokenizer& tokenizer )
@@ -377,6 +402,13 @@ namespace Mila::Tools::ContextProfile
                 // No sequence start: the checkpoint sets add_bos_token false.
                 const std::vector<Turns::Turn> history{ { Turns::Role::User, "Continue this book." } };
                 turn = QwenProtocol::formatPrompt( history, false );
+                break;
+            }
+
+            case Family::Qwen4:
+            {
+                const std::vector<Turns::Turn> history{ { Turns::Role::User, "Continue this book." } };
+                turn = Qwen4ChatProtocol{}.formatPrompt( history, qwen4Options( false ) ).text;
                 break;
             }
         }
@@ -408,7 +440,14 @@ namespace Mila::Tools::ContextProfile
     {
         Serialization::WeightsReader reader( weights );
 
-        auto config = TModel::configFromMetadata( reader.getWeightsMetadata() );
+        auto config = [&]
+        {
+            if constexpr ( std::same_as<TModel, Qwen4Cuda> )
+                return Qwen4Config::fromModelSettings( reader.getModelSettings() );
+            else
+                return TModel::configFromMetadata( reader.getWeightsMetadata() );
+        }();
+
         config.withLogLikelihoodWindow( log_likelihood_window );
 
         return config;
@@ -519,6 +558,42 @@ namespace Mila::Tools::ContextProfile
         return planned->best().contextLength();
     }
 
+    /**
+     * The network a user's load at `context_length` builds. Qwen 4's follows its plan's expert placement
+     * (Measurement/Qwen4MeasuredNetwork.h).
+     */
+    template<typename TNetwork, typename TModel, typename TConfig>
+    std::unique_ptr<TNetwork> buildProfiledNetwork( const Configuration& configuration, const fs::path& weights,
+        const TConfig& config, dim_t context_length, PrefillChunking* chosen, std::optional<dim_t> prefill_chunk = {} )
+    {
+        if constexpr ( std::same_as<TModel, Qwen4Cuda> )
+        {
+            DeploymentRequest request = requestFor( configuration );
+            request.withContextLength( context_length );
+
+            return Measurement::buildQwen4MeasuredNetwork<TNetwork, TModel>( weights, config, request, prefill_chunk, chosen );
+        }
+        else if ( prefill_chunk )
+        {
+            Serialization::WeightsReader reader( weights );
+
+            auto network = std::make_unique<TNetwork>( reader.getWeightsMetadata().model_name, config, kDevice );
+            network->build( BuildContext( shape_t{ 1, context_length }, RuntimeMode::Inference, false )
+                .withAllocationGranularity( allocationGranularity( kDevice ) )
+                .withPrefillSize( *prefill_chunk ) );
+            network->loadParameters( reader );
+
+            if ( chosen != nullptr )
+                chosen->chunk_rows = *prefill_chunk;
+
+            return network;
+        }
+        else
+        {
+            return Measurement::buildMeasuredNetwork<TNetwork>( weights, config, kDevice, context_length, chosen );
+        }
+    }
+
     // ====================================================================
     // Loss by band (section 4.2): G2's protocol unchanged
     // ====================================================================
@@ -565,25 +640,8 @@ namespace Mila::Tools::ContextProfile
             prefixes.push_back( context_length );
 
         PrefillChunking chunking;
-        std::unique_ptr<TNetwork> network;
-
-        if ( options.loss_chunk )
-        {
-            Serialization::WeightsReader reader( weights );
-
-            network = std::make_unique<TNetwork>( reader.getWeightsMetadata().model_name,
-                measuredConfig<TModel>( weights, kLossWindow ), kDevice );
-            network->build( BuildContext( shape_t{ 1, context_length }, RuntimeMode::Inference, false )
-                .withAllocationGranularity( allocationGranularity( kDevice ) )
-                .withPrefillSize( *options.loss_chunk ) );
-            network->loadParameters( reader );
-            chunking.chunk_rows = *options.loss_chunk;
-        }
-        else
-        {
-            network = Measurement::buildMeasuredNetwork<TNetwork>( weights,
-                measuredConfig<TModel>( weights, kLossWindow ), kDevice, context_length, &chunking );
-        }
+        std::unique_ptr<TNetwork> network = buildProfiledNetwork<TNetwork, TModel>( configuration, weights,
+            measuredConfig<TModel>( weights, kLossWindow ), context_length, &chunking, options.loss_chunk );
 
         std::cout << std::format( "[loss] context {}, window {}, prefill chunk {}{}\n", context_length, kLossWindow,
             chunking.chunk_rows, chunking.fits_available_memory ? "" : " (does not fit free memory)" ) << std::flush;
@@ -878,9 +936,40 @@ namespace Mila::Tools::ContextProfile
         return model_turn + std::string( kClosing );
     }
 
+    /// Qwen 4's history before the question: the task, each call an assistant turn and each result a tool turn.
+    std::vector<Turns::Turn> qwen4History( const std::vector<ToolExchange>& exchanges )
+    {
+        std::vector<Turns::Turn> history{ { Turns::Role::User, std::string( kTask ) } };
+
+        for ( const ToolExchange& exchange : exchanges )
+        {
+            history.push_back( { Turns::Role::Assistant, {}, { { exchange.tool, exchange.arguments } } } );
+            history.push_back( { Turns::Role::Tool, exchange.result } );
+        }
+
+        history.push_back( { Turns::Role::Assistant, std::string( kClosing ) } );
+
+        return history;
+    }
+
+    constexpr std::string_view kQwen4UserTurn = "<|im_start|>user\n";
+
     /// A conversation rendered in the family's grammar: everything before the questions, as text.
     std::string conversationText( Family family, const std::vector<ToolExchange>& exchanges, bool thinking )
     {
+        if ( family == Family::Qwen4 )
+        {
+            // The protocol renders whole prompts only: the conversation is one with a question, cut where the
+            // question's turn opens. The thinking setting is in the template's opening system turn.
+            std::vector<Turns::Turn> history = qwen4History( exchanges );
+            history.push_back( { Turns::Role::User, "?" } );
+
+            std::string text = Qwen4ChatProtocol{}.formatPrompt( history, qwen4Options( thinking ) ).text;
+            text.resize( text.rfind( kQwen4UserTurn ) );
+
+            return text;
+        }
+
         if ( family == Family::Gemma )
         {
             std::string text( GemmaProtocol::kBos );
@@ -940,6 +1029,13 @@ namespace Mila::Tools::ContextProfile
 
                 full.resize( full.size() - GemmaProtocol::kThoughtPrime.size() );
             }
+        }
+        else if ( family == Family::Qwen4 )
+        {
+            std::vector<Turns::Turn> history = qwen4History( exchanges );
+            history.push_back( { Turns::Role::User, questionFor( record ) } );
+
+            full = Qwen4ChatProtocol{}.formatPrompt( history, qwen4Options( thinking ) ).text;
         }
         else
         {
@@ -1183,7 +1279,7 @@ namespace Mila::Tools::ContextProfile
         const dim_t network_context = band + ( thinking ? kThinkingReplyTokens : 0 );
 
         const auto config = measuredConfig<TModel>( weights, 1 );
-        auto network = Measurement::buildMeasuredNetwork<TNetwork>( weights, config, kDevice, network_context, &chunking );
+        auto network = buildProfiledNetwork<TNetwork, TModel>( configuration, weights, config, network_context, &chunking );
         network->setDecodeReplay( true );
 
         // Decode returns logits before the cap a Gemma samples through; the other families have none.
@@ -1367,7 +1463,8 @@ namespace Mila::Tools::ContextProfile
                         reasoning = static_cast<std::size_t>( marker - reply.begin() ) + 1;
                         answered.assign( marker + 1, reply.end() );
                     }
-                    else if ( configuration.family == Family::Qwen || static_cast<int>( reply.size() ) >= reply_tokens )
+                    else if ( configuration.family == Family::Qwen || configuration.family == Family::Qwen4
+                        || static_cast<int>( reply.size() ) >= reply_tokens )
                     {
                         reasoning = reply.size();
                         closed = false;

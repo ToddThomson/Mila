@@ -118,6 +118,20 @@ namespace Mila::Dnn
             return std::forward<Self>( self );
         }
 
+        /**
+         * @brief Fluent setter for the most keys a decode query attends when it is given a selection.
+         *
+         * A selected decode attends only the cache positions an indexer chose (Qwen 4's QSA: its budget plus
+         * compress ratio minus one, Qwen4.md 3.3). 0 (the default) means decode always attends the whole band.
+         * Global layers only: a selection over a sliding window is refused.
+         */
+        template <typename Self>
+        decltype(auto) withSelectedKeys( this Self&& self, dim_t selected_keys )
+        {
+            self.selected_keys_ = selected_keys;
+            return std::forward<Self>( self );
+        }
+
         // ====================================================================
         // Accessors
         // ====================================================================
@@ -176,6 +190,14 @@ namespace Mila::Dnn
         dim_t getWindow() const noexcept
         {
             return window_;
+        }
+
+        /**
+         * @brief The most keys a selected decode attends (0 = no selected decode).
+         */
+        dim_t getSelectedKeys() const noexcept
+        {
+            return selected_keys_;
         }
 
         /**
@@ -263,6 +285,19 @@ namespace Mila::Dnn
                 throw std::invalid_argument(
                     "GroupedQueryAttentionConfig: attention_scale must be >= 0 (0 = derive 1/sqrt(head_dim))" );
             }
+
+            if ( selected_keys_ < 0 )
+            {
+                throw std::invalid_argument(
+                    "GroupedQueryAttentionConfig: selected_keys must be >= 0 (0 = no selected decode)" );
+            }
+
+            if ( selected_keys_ > 0 && window_ > 0 )
+            {
+                throw std::invalid_argument(
+                    "GroupedQueryAttentionConfig: a selected decode attends a global layer's cache, and this layer "
+                    "has a sliding window" );
+            }
         }
 
         // ====================================================================
@@ -283,7 +318,8 @@ namespace Mila::Dnn
                 .set( "num_heads", static_cast<std::int64_t>(num_heads_) )
                 .set( "num_kv_heads", static_cast<std::int64_t>(num_kv_heads_) )
                 .set( "window", static_cast<std::int64_t>(window_) )
-                .set( "attention_scale", attention_scale_ );
+                .set( "attention_scale", attention_scale_ )
+                .set( "selected_keys", static_cast<std::int64_t>(selected_keys_) );
 
             return meta;
         }
@@ -322,6 +358,11 @@ namespace Mila::Dnn
             {
                 attention_scale_ = *s;
             }
+
+            if ( auto selected = meta.tryGetInt( "selected_keys" ) )
+            {
+                selected_keys_ = static_cast<dim_t>(*selected);
+            }
         }
 
         // ====================================================================
@@ -341,6 +382,7 @@ namespace Mila::Dnn
             oss << "head_dim=" << getHeadDim() << ", ";
             oss << "group_size=" << getGroupSize() << ", ";
             oss << "window=" << window_ << ", ";
+            oss << "selected_keys=" << selected_keys_ << ", ";
             oss << "attention_scale=" << getAttentionScale() << " }";
 
             return oss.str();
@@ -352,5 +394,6 @@ namespace Mila::Dnn
         dim_t num_kv_heads_;
         dim_t window_{ 0 };           ///< 0 = unbounded/global causal; > 0 = sliding window
         float attention_scale_{ 0.0f }; ///< 0 = derive 1/sqrt(head_dim); > 0 = explicit (Gemma uses 1.0)
+        dim_t selected_keys_{ 0 };      ///< 0 = no selected decode; > 0 = the most keys a selection names
     };
 }

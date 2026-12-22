@@ -5,7 +5,7 @@ decode op must honour for a recording to stay correct, and the guardrails that k
 producing silent wrong output.
 
 Written 2026-09-29, before implementation, on the measurements in `ModelFamilyParity.md` 8.4 L5. Agreed
-with Todd the same day, including the split-count design (6.2, option C) and the guardrails (section 5).
+the same day, including the split-count design (6.2, option C) and the guardrails (section 5).
 
 ---
 

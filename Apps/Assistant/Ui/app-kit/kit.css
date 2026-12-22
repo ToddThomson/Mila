@@ -106,7 +106,7 @@ body {
 .kit-scale { stroke: var(--kit-muted); stroke-width: 2; stroke-linecap: square; }
 .kit-route-label { fill: var(--kit-muted); font-size: 12px; paint-order: stroke; stroke: var(--kit-surface); stroke-width: 4px; stroke-linejoin: round; }
 
-/* Pages: the app's tabs in a column at its right (Todd, 2026-12-12), a row along the top when the frame is narrow. */
+/* Pages: the app's tabs in a column at its right, a row along the top when the frame is narrow. */
 .kit-app:has(.kit-paged) { max-width: 1280px; }
 .kit-paged { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: 24px; align-items: start; }
 .kit-page-area { min-width: 0; }

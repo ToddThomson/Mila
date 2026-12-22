@@ -263,7 +263,7 @@ namespace Mila::Tests::Apps::Assistant
         };
     }
 
-    // Todd, 2026-12-07: "Running a Mila program is a harness grant. The user MUST be warned and a grant must be given."
+    // 2026-12-07: running a program Mila built is a harness grant; the person is warned, and the grant given.
     TEST_F( ProgramRunnerTest, ABuildNotGrantedIsAskedAboutAndNotRun )
     {
         runner();
@@ -331,7 +331,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( container_->runs.size(), 2u );
     }
 
-    // Todd, 2026-12-07: "Every built is a new app which retriggers the warnings and grants".
+    // 2026-12-07: every build is a new program, warned of and granted again.
     TEST_F( ProgramRunnerTest, ARebuildIsAskedAboutAgain )
     {
         runner();
@@ -417,7 +417,7 @@ namespace Mila::Tests::Apps::Assistant
     // Windows alone tells a program with a window from a console one; elsewhere none runs beside Mila yet
     // (Apps/AssistantWindowPrograms.md 8).
 
-    // Todd, 2026-12-16: the grant per build names what a window program can do that a console one cannot.
+    // 2026-12-16: the grant per build names what a window program can do that a console one cannot.
     TEST_F( ProgramRunnerTest, AWindowProgramsSheetSaysItRunsBesideWithTheProjectReadOnlyBesideAConsoleProgramsSheet )
     {
         makeWindowProgram( "the first build" );

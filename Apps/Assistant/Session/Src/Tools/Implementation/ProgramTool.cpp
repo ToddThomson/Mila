@@ -109,8 +109,8 @@ namespace Mila::Assistant
         named.chat = std::move( chat );
 
         // The run outlives this call, so it holds a grant of its own; the reply goes on while the program is open, and
-        // the conversation with it (Todd, 2026-12-19: "The conversation between the user and the master should be
-        // realtime"). How it ends reaches the model with program_result.
+        // the conversation with it (2026-12-19: the conversation with the master is
+        // realtime). How it ends reaches the model with program_result.
         windows.start( std::move( named ), [held = grant, path, runner = runner.value_or( std::filesystem::path{} )]( std::stop_token token )
             {
                 return held.runWindowProgram( path, token, runner );

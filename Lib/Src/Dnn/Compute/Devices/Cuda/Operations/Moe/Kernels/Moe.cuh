@@ -61,26 +61,44 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         cudaStream_t stream );
 
     /**
+     * @brief Where one expert's rows of one Q4_0 projection are: its packed codes [rows, columns / 2] and their
+     *        per-group scales [rows, columns / 32], in device memory or in pinned host memory the device reads in place
+     *        (Models/Qwen4-MoE.md 8, phase F step 1).
+     *
+     * A Q4_0 bank's kernels take a device array of one per expert, so a bank can hold its experts in two places.
+     */
+    struct Int4ExpertRows
+    {
+        const uint8_t* codes;
+        const __half* scales;
+    };
+
+    /**
      * @brief Pass 1 over a Q4_0 bank as a gather-matvec: one warp per (token, slot, i), each lane a whole 32-code
      *        group of the gate and up rows at a time. The decode path (MixtureOfExperts.md section 6).
      *
      * Each group sums x times ( code - 8 ) in FP32, then scales, so a weight is never formed. hidden must be a
      * multiple of 32. Every token's values are the ones a one-token launch gives it, bit for bit; several tokens'
      * blocks for the same rows run together, so an expert they share comes from memory once (Gemma4Mtp.md 4.7).
+     *
+     * @param gate_up Device array of experts entries, each expert's [2I, H] gate_up rows.
+     * @param uses    When not null, a device count per expert, each choice of the call added to its expert's count.
      */
     template<typename TFunctor>
     void launch_moe_gated_gather_int4(
-        const __nv_bfloat16* input, const uint8_t* gate_up, const __half* gate_up_scales, const int32_t* indices,
+        const __nv_bfloat16* input, const Int4ExpertRows* gate_up, const int32_t* indices,
         float* gated, int tokens, int hidden, int intermediate, int experts, int top_k,
-        TFunctor functor, cudaStream_t stream );
+        TFunctor functor, cudaStream_t stream, int32_t* uses = nullptr );
 
     /**
      * @brief Pass 2 over a Q4_0 bank as a gather-matvec: one warp per (token, j) over every slot's down row, the
      *        token's gated values staged in shared memory. intermediate must be a multiple of 32. Several tokens run
      *        as launch_moe_gated_gather_int4's do: each one's output is its one-token launch's.
+     *
+     * @param down Device array of experts entries, each expert's [H, I] down rows.
      */
     void launch_moe_combine_gather_int4(
-        const float* gated, const uint8_t* down, const __half* down_scales, const __nv_bfloat16* weights,
+        const float* gated, const Int4ExpertRows* down, const __nv_bfloat16* weights,
         const int32_t* indices, __nv_bfloat16* output,
         int tokens, int hidden, int intermediate, int experts, int top_k,
         cudaStream_t stream );
@@ -109,14 +127,46 @@ namespace Mila::Dnn::Compute::Cuda::Moe
      * in slot order, weighted, and stored in BF16. Every output depends on its own row alone, so the result is
      * the same however tokens are batched. An out-of-range expert index writes NaN for its token.
      *
+     * @param gate_up        Device array of experts entries, as launch_moe_gated_gather_int4 takes.
+     * @param down           Device array of experts entries, as launch_moe_combine_gather_int4 takes.
      * @param gated          FP32 scratch of gated_capacity elements, at least tokens x top_k x intermediate.
      * @param scratch        moe_grouped_scratch_bytes( ... ) bytes, 16-byte aligned.
      * @param hidden         A multiple of 64, as is intermediate.
      */
+    /// One projection's codes or scales: an expert's bytes, a multiple of 16, at row r of source and of destination.
+    struct ExpertCopyRegion
+    {
+        const uint8_t* source;
+        uint8_t* destination;
+        int64_t expert_bytes;
+    };
+
+    /// The four regions of a Q4_0 expert: gate_up codes and scales, down codes and scales.
+    constexpr int kExpertCopyRegions = 4;
+
+    struct ExpertCopyRegions
+    {
+        ExpertCopyRegion region[ kExpertCopyRegions ];
+    };
+
+    /**
+     * @brief Copy each expert the routing chose that has a host row, from that row of every source region to the same
+     *        row of its destination: a short prefill's staging of the host experts it reads (Models/Qwen4-MoE.md 6).
+     *
+     * The copy runs on the multiprocessors, reading pinned host memory, and only routed experts cross the link.
+     *
+     * @param indices   The routing, choices entries.
+     * @param host_rows One per expert: its row in the host stack, or negative for an expert on the device.
+     * @param regions   Each region's source must be readable by the device, and both 16-byte aligned.
+     */
+    void launch_moe_stage_routed_int4(
+        const int32_t* indices, int choices, const int32_t* host_rows, const ExpertCopyRegions& regions, int experts,
+        cudaStream_t stream );
+
     template<typename TFunctor>
     void launch_moe_grouped_prefill_int4(
-        const __nv_bfloat16* input, const uint8_t* gate_up, const __half* gate_up_scales,
-        const uint8_t* down, const __half* down_scales, const __nv_bfloat16* weights, const int32_t* indices,
+        const __nv_bfloat16* input, const Int4ExpertRows* gate_up,
+        const Int4ExpertRows* down, const __nv_bfloat16* weights, const int32_t* indices,
         float* gated, int64_t gated_capacity, __nv_bfloat16* output, void* scratch,
         int tokens, int hidden, int intermediate, int experts, int top_k,
         TFunctor functor, cudaStream_t stream );

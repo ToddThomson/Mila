@@ -1065,7 +1065,7 @@ namespace Mila::ChatApp
                             reportCompaction( event );
                             break;
 
-                        // A recovery is silent; an ending is said (RepetitionGuard.md 6, Todd, 2026-12-05).
+                        // A recovery is silent; an ending is said (RepetitionGuard.md 6).
                         case Kind::LoopInterrupted:
                             if ( event.ends_response )
                             {
@@ -1689,6 +1689,13 @@ namespace Mila::ChatApp
                 case DeviceShortfall::Reason::DeviceDoesNotReportMemory:
                     return "this GPU does not report its memory, so no context length can be measured for it. "
                            "Choose one yourself.";
+
+                case DeviceShortfall::Reason::HostMemoryDoesNotFit:
+                    return std::format(
+                        "context {} needs {} of pinned system memory, and this computer pins {}. "
+                        "An automatic context picks the longest that fits.",
+                        shortfall.contextLength(), formatBytes( shortfall.pinnedBytes() ),
+                        formatBytes( shortfall.reading().pinnable_host_bytes ) );
             }
 
             return refusal.toString();

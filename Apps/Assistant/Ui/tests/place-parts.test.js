@@ -1,4 +1,4 @@
-// Headings in title case (Todd's review, 2026-12-10: "I prefer Titles and Headings to Use proper capitalization rules").
+// Headings in title case (review, 2026-12-10).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

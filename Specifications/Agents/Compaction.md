@@ -3,7 +3,7 @@
 How an agent carries a conversation past the point where its context, or its model's reliable depth, would end it:
 what triggers it, what the model is asked, what the conversation holds afterwards, and what it costs on each family.
 
-**Status:** agreed 2026-11-03 and 04 (Todd, decisions in section 9). The mechanism is built in `Lib/Src/Agents/Agent.ixx`; the depths
+**Status:** agreed 2026-11-03 and 04 (decisions in section 9). The mechanism is built in `Lib/Src/Agents/Agent.ixx`; the depths
 that set its trigger are not yet measured (section 8). Carries `BACKLOG.md`, *A conversation that fills its context stops*,
 `ROADMAP.md`, *A long session continues*, and the seam of `AgentTasks.md` 7.
 
@@ -195,7 +195,7 @@ the tools stay for the first attempt and go for the second.
 An application times a compaction from `CompactionBegan` to `Compacted`, as it times a round; the measurements stay in the
 consumer. The trace (`AgentTasks.md` 6.1) keeps these events later.
 
-**How full the context is** (Todd, 2026-11-14), for a program that shows it: `RoundBegan` carries `prompt_tokens`, the
+**How full the context is**, for a program that shows it: `RoundBegan` carries `prompt_tokens`, the
 tokens the round's prompt holds, which the agent has already counted for the round's budget; `Agent::contextTokens()`
 counts the conversation as it stands, system prompt and tools included, with no new message, at the cost of a tokenizer
 pass over it; and `Agent::compactionThreshold()` is the prompt length at which the session's policy compacts here, empty
@@ -252,7 +252,7 @@ BACKLOG's prompt mismatch in that tool first); then profiles of the published mo
 
 ## 9. Decisions
 
-Decided 2026-11-03 (Todd, "Agreed", each as recommended). The first two change what was agreed earlier that day, once
+Decided 2026-11-03, each as recommended. The first two change what was agreed earlier that day, once
 the code was read.
 
 1. **The tools stay in the summary prompt, none is run, and a call fails the attempt.** Reverses "summarize with no
@@ -267,14 +267,14 @@ the code was read.
 6. **A truncated summary is a failure, and a failure ends the automatic attempts for that response.**
 
 7. **The policy may set template variables for the summary alone, and Chat and Mila Assistant turn thinking off with it, where
-   the template has the switch** (Todd, 2026-11-03, after the measurement). On Qwen it costs a read from zero (the switch is at the prompt's head), 25 s more
+   the template has the switch** (after the measurement). On Qwen it costs a read from zero (the switch is at the prompt's head), 25 s more
    at 32K, against minutes saved and summaries that finish. What it does to a summary's quality is unmeasured, here and
    elsewhere: the mechanism's test on carrying on from a summary answers that. The library's default stays the session's own.
-8. **Chat and Mila Assistant start with `summary_tokens` at 6,000** (Todd, 2026-11-03), above the longest thinking-off summary seen (4,581), from a small
+8. **Chat and Mila Assistant start with `summary_tokens` at 6,000**, above the longest thinking-off summary seen (4,581), from a small
    sample, and revisited with the mechanism's runs. It is an application's number, not the library's, so it hardens nothing.
 
-Decided 2026-11-04 from a replay of the Qwen session that dead-ended, on Todd's direction to measure each proposed fix or
-give a best guess (2026-11-03, `Notebooks/CompactionSummaries.md`):
+Decided 2026-11-04 from a replay of the Qwen session that dead-ended, measuring each proposed fix or
+giving a best guess (2026-11-03, `Notebooks/CompactionSummaries.md`):
 
 9. **A summary that calls a tool is written again with no tools.** Narrows decision 1, whose measurement it answers: 8 of 32
    called one on the replay, 0 of 7 with none offered, every one of those under 4,096 with the rule and date kept.

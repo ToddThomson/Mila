@@ -3,7 +3,7 @@
 How Mila runs on Apple M-series GPUs: which chips, how a capability is checked, which precision runs where, the kernels,
 memory, the build, and the phases that get there with their tests and measurements.
 
-**Status:** agreed 2026-11-04 (Todd, decisions in section 10). Phases 0 to 4 have passed; Phase 5's formats are built, with Llama's FP8 and FP4 tests not yet on the decided gate; Phase 6 has Gemma 4 12B with its drafter, and Qwen 3.8's operations and four layers (section 9). In v0.21.0 at full parity with CUDA and not labelled experimental, as `ROADMAP.md` *Mila on Apple Silicon* (Todd, 2026-11-27, replacing the experimental scope of 2026-11-05 and 2026-11-09): decode replay, Qwen 3.8 whole and the Gemma 26B-A4B with its grouped prefill are `BACKLOG.md` work, the last two tested on a Mac with more memory than the development M1 Pro. Phase 7 and the formats no model's load builds, or only the exporter uses, are in `Issues/Vnext.md`. Evidence:
+**Status:** agreed 2026-11-04 (decisions in section 10). Phases 0 to 4 have passed; Phase 5's formats are built, with Llama's FP8 and FP4 tests not yet on the decided gate; Phase 6 has Gemma 4 12B with its drafter, and Qwen 3.8's operations and four layers (section 9). In v0.21.0 at full parity with CUDA and not labelled experimental, as `ROADMAP.md` *Mila on Apple Silicon* (replacing the experimental scope of 2026-11-05 and 2026-11-09): decode replay, Qwen 3.8 whole and the Gemma 26B-A4B with its grouped prefill are `BACKLOG.md` work, the last two tested on a Mac with more memory than the development M1 Pro. Phase 7 and the formats no model's load builds, or only the exporter uses, are in `Issues/Vnext.md`. Evidence:
 `Notebooks/MetalPrecisionTiming.md`, `Notebooks/MetalDeviceAndMemory.md`, `Notebooks/MetalMatrixPath.md`, `Notebooks/MetalLlamaOperations.md`, `Notebooks/MetalFirstModel.md`, `Notebooks/MetalQuantizedWeights.md`, `Notebooks/MetalDecodeAttention.md`, `Notebooks/MetalGemma.md`, `Notebooks/MetalQwen.md`, `Notebooks/MetalRates.md`.
 
 ---
@@ -12,11 +12,11 @@ memory, the build, and the phases that get there with their tests and measuremen
 
 **In:** M-series chips, M1 onward, on macOS. Inference, for the families Mila runs on CUDA.
 
-**Every compute path Apple silicon offers is open to the backend** (Todd, 2026-11-09): the GPU and the CPU over the
+**Every compute path Apple silicon offers is open to the backend**: the GPU and the CPU over the
 same unified memory, and where an operation runs is chosen by measuring it, for the best path overall. The GPU is
 where the work began, not a limit.
 
-**Every format Mila's components use on CUDA runs on Metal** (Todd, 2026-11-05). FP16 weights cannot carry the models Mila is for: Gemma 4 12B
+**Every format Mila's components use on CUDA runs on Metal**. FP16 weights cannot carry the models Mila is for: Gemma 4 12B
 alone would take about 22 GiB, against this Mac's 11.84 GiB working set (arithmetic). The list is `OperationTraits.Cuda.ixx`:
 
 | Where | Formats |
@@ -29,11 +29,11 @@ alone would take about 22 GiB, against this Mac's 11.84 GiB working set (arithme
 
 These are storage: the precision a kernel computes in is section 3's. FP32 compute stays out (section 10), so CUDA's FP32 specializations are not on this list.
 
-**Not on Metal in v0.21.0** (Todd, 2026-11-09, `Issues/Vnext.md`): the FP8 token embedding and the FP8 sliding window, which no model's load builds on CUDA either; and quantizing to Q4_0 and six bits at load, which serves the exporter and the Gemma 26B-A4B's unquantized checkpoint. The mixture of experts' grouped prefill came back into v0.21.0 with the 26B-A4B (Todd, 2026-11-27).
+**Not on Metal in v0.21.0** (`Issues/Vnext.md`): the FP8 token embedding and the FP8 sliding window, which no model's load builds on CUDA either; and quantizing to Q4_0 and six bits at load, which serves the exporter and the Gemma 26B-A4B's unquantized checkpoint. The mixture of experts' grouped prefill came back into v0.21.0 with the 26B-A4B.
 
 **Out:**
 
-- **Intel Macs** (Todd, 2026-11-04).
+- **Intel Macs**.
 - **The Neural Engine and Core ML.** Mila's kernels are its own, and neither fits a stack you can read.
 - **MPSGraph.** It is a hidden execution engine, which Mila's design rules out.
 - **Training.** Its operations can follow; nothing here depends on it.
@@ -47,7 +47,7 @@ documents, and says which. M2 and later cannot be measured here (section 9, Phas
 |---|---|
 | **Apple** | Stated in the Metal Feature Set Tables (2026-10-23), the Metal Shading Language spec 4.1 (2026-06-04), the macOS 27.2 SDK headers, or an Apple talk |
 | **Measured** | Run on the M1 Pro, macOS 27.2: `Notebooks/MetalPrecisionTiming.md`, or compile and pipeline creation only where it says so |
-| **Todd** | Todd's statement, not found in Apple's documents |
+| **Unsourced** | Stated without a source, and not found in Apple's documents |
 | **Inferred** | Follows from the above, and has not been tested |
 
 ### 2.1 Three checks, all needed
@@ -110,7 +110,7 @@ simdgroup matrix multiply, tensors, residency sets (Apple6 or Apple7).
 
 ### 3.1 What holds it up
 
-- **Todd:** the M1's GPU does not support BF16 natively, and it runs through an emulation layer transparently.
+- **Unsourced:** the M1's GPU does not support BF16 natively, and it runs through an emulation layer transparently.
   Measured, in support and not as proof: BF16 accumulates with less error than FP16 despite 3 fewer significand bits.
 - **Apple:** `bfloat` exists from Apple6, so on every M chip, with add, subtract, multiply and divide correctly rounded.
 - **Measured:** at prefill size, the fastest kernel measured for each format takes 25 ms in FP16, 48 ms in BF16 and 85 ms in
@@ -138,7 +138,7 @@ dispatch reaches `LlamaModel<Metal, FP16>` or `LlamaModel<Metal, BF16>`. Both in
 
 | Family | Chips | Native BF16 | Selected |
 |---|---|---|---|
-| Apple7 | M1 | No (Todd) | FP16 |
+| Apple7 | M1 | No (unsourced) | FP16 |
 | Apple8 | M2 | Unknown | FP16 |
 | Apple9 | M3, M4 | Unknown | FP16 |
 | Apple10 | M5 | Unknown. Inferred candidate: Apple added `bfloat` to TensorOps in OS 26.1 and calls it critical; it does not say it is accelerated | FP16 |
@@ -147,7 +147,7 @@ dispatch reaches `LlamaModel<Metal, FP16>` or `LlamaModel<Metal, BF16>`. Both in
 A family above the table is treated as the highest row. If M3 and M4 ever differ, the family cannot express it and the
 table needs the device name; that is a defect to be faced then, not designed for now.
 
-**An outside AI answer put to Todd said M1 to M4 lack native BF16 and M5 has it.** It gave no source and none was found.
+**An outside AI answer said M1 to M4 lack native BF16 and M5 has it.** It gave no source and none was found.
 It is not in this table. If it is right, FP16 is the path most Macs in use today run, so FP16's correctness gate should be
 treated as a main path, not a fallback.
 
@@ -210,16 +210,16 @@ which is NVFP4's shape, and it has no six-bit or codebook weights. FP8 is the ex
 
 Expanding costs 1% to 5% at M = 2048, and a scratch buffer of 8 to 29 MB. Decode reads less memory than FP16 and is limited by arithmetic: 0.20 ms for FP4 and 0.24 ms for Q4_0 against 0.65 ms unquantized, at 1 x 4096 x 14336. These are weights in isolation, on normal values. In Gemma 4 12B's decode the Q4_0 lanes read their weights at about 117 GB/s, two thirds of a token's time (`Notebooks/MetalRates.md`).
 
-**One row of Q4_0 takes MLX's one-row shape** (Todd, 2026-11-09, on the bar of section 6; `linear_quantized_row` in `LinearQuantized.metal`). It is MLX's `qmv_fast_impl` (`mlx/backend/metal/kernels/quantized.h`, ml-explore/mlx v0.32.4, MIT) on Mila's layout: a threadgroup of two SIMD-groups, four outputs a SIMD-group, each lane sixteen consecutive inputs of every 512, the activations read once into registers for all four outputs. The codes are masked in place and never shifted, against activations prescaled by 1, 1/16, 1/256 and 1/4096, and a code's offset comes off once through the activations' sum. A row whose inputs are not a multiple of 512, as Gemma's 3840 is, ends in a pass the lanes past it leave. The pipeline is resolved when the op is built. FP4 was built in the same shape and was slower than the own lanes, with its codes decoded by arithmetic as MLX's `fp4.h` does or by a table, so it keeps the lanes, as do two to eight rows, FP8 and the codebooks. Results: `Notebooks/MetalMatrixPath.md` section 7.1.
+**One row of Q4_0 takes MLX's one-row shape** (on the bar of section 6; `linear_quantized_row` in `LinearQuantized.metal`). It is MLX's `qmv_fast_impl` (`mlx/backend/metal/kernels/quantized.h`, ml-explore/mlx v0.32.4, MIT) on Mila's layout: a threadgroup of two SIMD-groups, four outputs a SIMD-group, each lane sixteen consecutive inputs of every 512, the activations read once into registers for all four outputs. The codes are masked in place and never shifted, against activations prescaled by 1, 1/16, 1/256 and 1/4096, and a code's offset comes off once through the activations' sum. A row whose inputs are not a multiple of 512, as Gemma's 3840 is, ends in a pass the lanes past it leave. The pipeline is resolved when the op is built. FP4 was built in the same shape and was slower than the own lanes, with its codes decoded by arithmetic as MLX's `fp4.h` does or by a table, so it keeps the lanes, as do two to eight rows, FP8 and the codebooks. Results: `Notebooks/MetalMatrixPath.md` section 7.1.
 
-**One row of six bits takes the same kernel, both planes masked in place** (Todd, 2026-11-11). With its codes shifted it had lost to the lanes. A six-bit row is Q4_0's nibbles and then a plane of each code's high pair, eight pairs to a ushort, so the nibbles are masked as Q4_0's and the pairs against sixteen more activations, prescaled by 16 / 4^j for a pair at bit 2j; the offset of 32 comes off through the activations' sum. The kernel takes its group from the format, 32 for both, and finds each output's code and scale addresses once: its scale index had divided by the shape's group size every pass. Alone, Q4_0's product is within 2 to 7% of a kernel that only reads its bytes. Results: `Notebooks/MetalMatrixPath.md` section 7.2, `Notebooks/MetalRates.md` 7.4.
+**One row of six bits takes the same kernel, both planes masked in place**. With its codes shifted it had lost to the lanes. A six-bit row is Q4_0's nibbles and then a plane of each code's high pair, eight pairs to a ushort, so the nibbles are masked as Q4_0's and the pairs against sixteen more activations, prescaled by 16 / 4^j for a pair at bit 2j; the offset of 32 comes off through the activations' sum. The kernel takes its group from the format, 32 for both, and finds each output's code and scale addresses once: its scale index had divided by the shape's group size every pass. Alone, Q4_0's product is within 2 to 7% of a kernel that only reads its bytes. Results: `Notebooks/MetalMatrixPath.md` section 7.2, `Notebooks/MetalRates.md` 7.4.
 
 **Binding.** Measured: a tensor bound alone at a buffer index gave all-zero output with no error, and a struct of resource
 ids at one index worked. So every kernel test checks values, and a test that only checks completion is not a test here.
 
 ### 4.3 Compiling kernels
 
-Kernels are compiled when Mila is built, by Xcode's Metal compiler, as CUDA's are by nvcc (Todd, 2026-11-11). A build of Mila on a Mac
+Kernels are compiled when Mila is built, by Xcode's Metal compiler, as CUDA's are by nvcc. A build of Mila on a Mac
 needs Xcode and its Metal Toolchain, and the configure says so when it finds no compiler. Until `+134` the source was embedded and compiled on
 first use, chosen in Phase 1 because the development Mac had no full Xcode; that ended on 2026-11-05, and it left a kernel error to be
 found by a test and a compiler warning to be found by nobody.
@@ -234,7 +234,7 @@ prefix. The options are stated, not left to the compiler's defaults: language 4.
 the kernels are written for; a kernel that needs exact arithmetic or a precise function says so itself (`WeightQuantization.metal`,
 `Geglu.metal`).
 
-**Pipelines are resolved when an operation is constructed** (Todd, 2026-11-11). An operation asks the library for every kernel it may
+**Pipelines are resolved when an operation is constructed**. An operation asks the library for every kernel it may
 dispatch, by the format, precision and configuration it was built with, and holds the pipelines; a dispatch names none. A name Mila has no
 kernel for is then refused when a model loads, and no pipeline is created inside a timed prefill or decode. The names are still strings
 formatted from template arguments, so a missing instance is a refusal at load, not the compile error a missing `OperationTraits`
@@ -253,16 +253,16 @@ its pipelines were ever prepared cold in those readings is not known.
 
 `IExecutionContext::createDecodeRecording()` stays null, so a decode step is called every step. The rule in `CLAUDE.md`
 still binds, so that replay remains possible: read the position from the execution context, no per-token launch argument.
-Indirect command buffers (Apple3 and later) are the candidate for replay, which is v0.21.0 work (Todd, 2026-11-27, `BACKLOG.md`; out of it from 2026-11-09 until then).
+Indirect command buffers (Apple3 and later) are the candidate for replay, which is v0.21.0 work (`BACKLOG.md`; out of it from 2026-11-09 until then).
 
 `synchronize()` commits and waits, and an operation only encodes. Measured: a commit and wait is about 220 us and a further
 dispatch about 3 us, so a decode step commits once.
 
-**Attention's decode is own kernels, reading the position from memory, in two passes** (`Notebooks/MetalDecodeAttention.md`, Todd, 2026-11-05). Three dispatches of a fixed grid: the cache write; a partial pass that splits the keys over 32 blocks, a threadgroup holding the query heads of one KV head so that they read its rows together, each lane a contiguous run of a head's channels, the softmax online in 32 bits; and a merge that rescales each block to the largest score of all. The shape is MLX's two-pass decode (`ml-explore/mlx`, `sdpa_vector.h`) and the split and merge Flash-Decoding's (Dao, Haziza, Massa, Sizov, 2023). The partials are FP32 in the context's scratch. The heads the models use, 64, 128, 256 and 512, have their own kernels; any other size up to 512 runs a slower one. It replaced one SIMD-group per query head walking whole key rows, which Phase 4 measured at about 22 times llama.cpp's cost a key; on Llama 3.2 3B decode after 4096 went from 7.95 to 18.65 tokens/s in FP16, 0.83 of llama.cpp, and a key now costs about 24 ns in each layer against llama.cpp's 30. The decode position is written by the host once the context's open work has finished.
+**Attention's decode is own kernels, reading the position from memory, in two passes** (`Notebooks/MetalDecodeAttention.md`). Three dispatches of a fixed grid: the cache write; a partial pass that splits the keys over 32 blocks, a threadgroup holding the query heads of one KV head so that they read its rows together, each lane a contiguous run of a head's channels, the softmax online in 32 bits; and a merge that rescales each block to the largest score of all. The shape is MLX's two-pass decode (`ml-explore/mlx`, `sdpa_vector.h`) and the split and merge Flash-Decoding's (Dao, Haziza, Massa, Sizov, 2023). The partials are FP32 in the context's scratch. The heads the models use, 64, 128, 256 and 512, have their own kernels; any other size up to 512 runs a slower one. It replaced one SIMD-group per query head walking whole key rows, which Phase 4 measured at about 22 times llama.cpp's cost a key; on Llama 3.2 3B decode after 4096 went from 7.95 to 18.65 tokens/s in FP16, 0.83 of llama.cpp, and a key now costs about 24 ns in each layer against llama.cpp's 30. The decode position is written by the host once the context's open work has finished.
 
-**Each lane reads its run of channels in wide loads** (Todd, 2026-11-09; `Notebooks/MetalRates.md` 7.2). Gemma 4 12B's global layers, one KV head of 512 for 16 query heads, read their cache at about 11.5 GB/s, and the GPU counters showed why: the kernel's load unit busy 91% while memory was barely read, each lane loading its 16 channels one value at a time. A lane now reads its run 16 bytes a load where it allows, two loads at a head of 512 and one at 256, the sums in the order they were. MLX's block count by keys held, and four keys read ahead (`sdpa_vector_2pass` and `sdpa_vector_2pass_1`, ml-explore/mlx v0.32.4), were built first and did not move the limit: in alternated runs, 4.5% faster after 16,384 held tokens and about 1% slower below, so not kept (`MetalRates.md` 7.2). The build checks the thread limit of the kernel it dispatches, which it had not for an FP8 cache. Sharing each tile of rows across the query heads through threadgroup memory was built after it and was slower on both of Gemma's shapes, so it was not kept either (`MetalRates.md` 7.2).
+**Each lane reads its run of channels in wide loads** (`Notebooks/MetalRates.md` 7.2). Gemma 4 12B's global layers, one KV head of 512 for 16 query heads, read their cache at about 11.5 GB/s, and the GPU counters showed why: the kernel's load unit busy 91% while memory was barely read, each lane loading its 16 channels one value at a time. A lane now reads its run 16 bytes a load where it allows, two loads at a head of 512 and one at 256, the sums in the order they were. MLX's block count by keys held, and four keys read ahead (`sdpa_vector_2pass` and `sdpa_vector_2pass_1`, ml-explore/mlx v0.32.4), were built first and did not move the limit: in alternated runs, 4.5% faster after 16,384 held tokens and about 1% slower below, so not kept (`MetalRates.md` 7.2). The build checks the thread limit of the kernel it dispatches, which it had not for an FP8 cache. Sharing each tile of rows across the query heads through threadgroup memory was built after it and was slower on both of Gemma's shapes, so it was not kept either (`MetalRates.md` 7.2).
 
-**No per-token kernel gives a long row to one SIMD-group (Todd, 2026-11-07; `Notebooks/MetalRates.md`).** One SIMD-group
+**No per-token kernel gives a long row to one SIMD-group (`Notebooks/MetalRates.md`).** One SIMD-group
 alone waits on memory through every step of a row, and a decode step runs hundreds of these kernels. The sampler, which
 gave one SIMD-group 85 passes over Gemma's 262,144 logits and was the whole of Chat's 2 tokens a second, now runs in the
 stages of CUDA's multi-block pipeline, its row across many threadgroups. Where CUDA narrows each truncation over float
@@ -270,7 +270,7 @@ histogram rounds, Metal's cut is radix selection on the scaled logits' bits, thr
 value and the nucleus edge are exact. Greedy takes a 256-thread threadgroup a row. Every operation resolves its
 pipelines once, when constructed (section 4.3).
 
-**Nor one value a load where a thread makes several (Todd, 2026-11-11; `Notebooks/MetalRates.md` 7.4).** A thread's loads
+**Nor one value a load where a thread makes several (`Notebooks/MetalRates.md` 7.4).** A thread's loads
 run one after another, each waiting on memory, so a kernel's time is the loads its busiest thread makes. RMSNorm at 256
 threads and a value a load took 13.9 us on a row of 3840, 15 loads a thread in each of two passes, and ran 334 times a
 token. It reads four values a load, keeps a thread's first four in registers between its passes, and gives a slice wider
@@ -278,15 +278,15 @@ than 1024 a threadgroup of 1024 threads, so a row up to 4096 wide is read once: 
 where its width puts it, so the loads are packed ones. A device whose limit for the kernel is under 1024 threads keeps
 256 for every slice.
 
-**A decode step is timed kernel by kernel by the library (Todd, 2026-11-07).** `setDispatchProfiling` on the model encodes
+**A decode step is timed kernel by kernel by the library.** `setDispatchProfiling` on the model encodes
 each dispatch apart with a GPU timestamp at its start and end, at the encoder's boundary, and `dispatchProfile()` returns
 each kernel's GPU time; the command buffer's own GPU time converts ticks to seconds. Slower, values unchanged, for
 profiling only; a no-op on CUDA, whose kernels Nsight Systems times one by one. The library being the authority on its
-own statistics is Todd's leaning (`Issues/Vnext.md`); this is the first piece of it.
+own statistics is the leaning (`Issues/Vnext.md`); this is the first piece of it.
 
 ### 4.5 Fused prefill attention
 
-**Agreed (Todd, 2026-11-08), on backend parity (section 10).** Prefill attention on Metal is one fused kernel a layer, as
+**Agreed, on backend parity (section 10).** Prefill attention on Metal is one fused kernel a layer, as
 CUDA's flash prefill is (`GqaFlashAttention.md`), over every cache CUDA's covers: the whole cache, the sliding window's
 ring and the FP8 cache, at head sizes 128, 256 and 512, in FP16 and BF16. The unfused pipeline of Phase 3 -- Q x K^T
 through the Linear product, a causal softmax over the scores, attention x V -- stays built as the reference the fused
@@ -331,7 +331,7 @@ failure that removes it is caught by no test: the one equivalent mutant of 17.
 **Measured, first build (`Notebooks/MetalRates.md` 6).** The memory goal is met: a 16 GB Mac plans Gemma 4 12B at its
 trained maximum of 262,144 where it planned 57,344, and Llama 3.1 8B at 49,152 where it planned 24,576. The speed is not:
 on Llama 3.1 8B after 4,096 held tokens the fused kernel takes 1.7 times the unfused pipeline's attention time, 127 tokens
-a second against 158. Put to Todd, 2026-11-08: keep it on and tune it (Todd, "Go ahead with A").
+a second against 158. Decided 2026-11-08: keep it on and tune it (option A).
 
 **Tuned (`Notebooks/MetalRates.md` 6.1).** A SIMD-group takes 16 query rows (8 at head size 512) and 64 cache rows a tile,
 a threadgroup at most 8 SIMD-groups. A tile every row attends whole is not masked; the ring's mapping runs only once it
@@ -344,10 +344,10 @@ slower at 4,096 and 15% at 16,384, one run each.
 **What MLX measured that this may meet.** MLX v0.32.4 does not fuse every head size on a chip without its neural
 accelerators (`scaled_dot_product_attention.cpp`, `use_fallback`): head size 256 goes unfused after a held prompt, and
 512 runs blocked and unfused, scores in blocks of 256 rows. If the fused kernel is slower than Phase 3's pipeline at a
-head size on the M1, the numbers go to Todd before anything else is decided; the unfused pipeline is not kept on quietly.
+head size on the M1, the numbers are reviewed before anything else is decided; the unfused pipeline is not kept on quietly.
 
 **A head of 512 prefills unfused, a block of query rows at a time, where the plan has memory for a block of 32
-positions or more; under that the fused kernel runs** (decided 2026-11-10, Todd; built at `0.21.0-dev+133`, over an
+positions or more; under that the fused kernel runs** (decided 2026-11-10; built at `0.21.0-dev+133`, over an
 uncompressed cache: an FP8 cache was not measured unfused and stays fused). The softmax runs in place, so a block
 costs one score buffer. The numbers the paragraph above
 asked for, one session on the M1 Pro: Gemma 4 12B's global layers take 1190 ms a prompt of 512 fused after 16,384 held
@@ -367,9 +367,9 @@ layers; then prefill at the depths of `MetalRates.md` 5, and the context a 16 GB
 
 ### 4.6 Speculative decoding
 
-**Agreed (Todd, 2026-11-09); built the same day.** Gemma 4's drafter runs on Metal as on CUDA (`Gemma4Mtp.md`), on backend parity
+**Agreed; built the same day.** Gemma 4's drafter runs on Metal as on CUDA (`Gemma4Mtp.md`), on backend parity
 (section 10): the same loop, the same drafter component, the same rule for what is kept. No measurement is asked to earn
-it (Todd, 2026-11-09: "the math is not on our side yet, but we will get there"). It is designed for every M-series chip,
+it, though the arithmetic does not yet favour it. It is designed for every M-series chip,
 and only the M1 Pro can be run; a kernel choice the M1 measures is its row of a table per family, not a rule.
 
 **What already runs on Metal, unchanged.** The loop, `GemmaModel::generateWithDraft`: it calls `draftTokens`,
@@ -428,7 +428,7 @@ loads the drafter's own file as the CUDA tests do. The 26B-A4B compiles with it,
   whose first draft is kept within its standard error of the mean of p(d1) (`Gemma4Mtp.md` 4.4).
 - **Then measured, not judged:** decode tokens a second with and without the drafter on chat, code and prose, at K = 1
   to 4, Gemma's own sampling, one run each, on the M1 Pro. The result is recorded whichever way it falls. Every run in
-  this gate is under ten minutes or is put to Todd first.
+  this gate is under ten minutes or is agreed first.
 
 **As built.** The decode kernels of 4.4 take the token as part of the grid, and a field of the geometry says how many
 positions before its own a query's keys end: 0 for the layer that owns the cache, 1 for a reader of another's. So the
@@ -450,7 +450,7 @@ does; it accepted any before, safe only because nothing rewound that far.
   rewind; the drafter is priced as built and leaves the caches as they were.
 - **Gemma 4 12B Q4_0 with Google's drafter, FP16: greedy generation gives the same 128 tokens with the drafter as
   without it**, on CUDA's test prompt at K = 4.
-- **Forced failures, 10 of 10 caught** (`D:\Claude\metal\drafter\mutate.sh`): a token's band ending at the round's
+- **Forced failures, 10 of 10 caught**: a token's band ending at the round's
   position; every token on token 0's query head; the reader's band ending at its own position; the KV head taken from
   the whole grid row; the ring's eviction check removed; the cache write or the merge over one token's rows only; the
   ring's rewind check removed; the reader's band offset left at 0; a Linear decode of its first row only. Two needed a
@@ -470,7 +470,7 @@ writes this memory, inside Metal's tensor operations.
 device keeps the map from address range to buffer, since a `TensorBuffer` makes a memory resource of its own and a kernel
 binds buffers from many, and every operation binds through it. The device also makes the buffers, so making one and
 recording it are one call and none can be missing from the map; the memory resource and the execution context ask the
-device, where CUDA's resources allocate for themselves (Todd, 2026-11-13, kept after review). The map is then the whole of
+device, where CUDA's resources allocate for themselves (kept after review). The map is then the whole of
 Mila's GPU memory, which a hold over it needs (`Deployment.md` 12.10). Measured at 300 allocations: the map costs nothing visible,
 and one residency set with `gpuAddress` saves 4% of the overhead of 200 dispatches. So each buffer is bound on the encoder,
 which also lets Metal order dependent dispatches. Phase 4 can reopen this on a real decode step.
@@ -487,7 +487,7 @@ would be about 950 MB here (arithmetic).
 above it is refused by the planner with the number, not split. `dim_t` and `narrowToKernelIndex()` carry over.
 
 **Wired memory.** What holds a model's memory in place on a Mac, and what lets it go. Facts as of 2026-11-12, on the
-development Mac (M1 Pro, 16 GB, macOS 27.2.1); probes and logs in `D:\Claude\metal\first-prompt`.
+development Mac (M1 Pro, 16 GB, macOS 27.2.1).
 
 - **W1. Wired memory is never paged out.** Apple's memory guide: a wired region "cannot be paged out", and wired pages are
   on none of the lists the pager takes pages from (*About the Virtual Memory System*, Memory Usage Performance
@@ -509,8 +509,8 @@ development Mac (M1 Pro, 16 GB, macOS 27.2.1); probes and logs in `D:\Claude\met
   in a later update, and their interim fix renews the residency request on an interval,
   `MLX_METAL_RESIDENCY_REFRESH_INTERVAL_MS` (ml-explore/mlx#4633, 2026-10-06); on one 16 GB M4 with macOS 26.7,
   disabling the collector changed nothing (ml-explore/mlx#4609). A design must hold whether or not macOS changes this.
-- **W3a. Renewing the request keeps memory wired, through idle and through pressure** (probe B, 2026-11-12, standalone,
-  `D:\Claude\metal\sweep\probeb`): the weights of Gemma 4 12B Q4_0 read past the file cache into 256 MB shared buffers
+- **W3a. Renewing the request keeps memory wired, through idle and through pressure** (probe B, 2026-11-12,
+  standalone): the weights of Gemma 4 12B Q4_0 read past the file cache into 256 MB shared buffers
   plus a 1 GiB buffer of data the compressor cannot shrink, 7.5 GiB in one residency set, attached to the queue.
   - *Idle.* Never renewed, the system's wired memory fell from 8.7 to 1.3 GB within 5 s, and a use after 5, 30 or 120 s
     of idle took 125 to 131 ms to wire it again. Renewed every 1000 ms or every 250 ms it stayed at 8.7 GB through 120 s,
@@ -520,8 +520,8 @@ development Mac (M1 Pro, 16 GB, macOS 27.2.1); probes and logs in `D:\Claude\met
     2.2 to 3.0 s, with the hog gone or still held. Renewed every 1000 ms (two runs), the 8.7 GB stayed wired, the uses
     took 3 to 8 ms, and the hog's own fill compressed 1.9 to 5.1 GB and swapped up to 0.5 GB, filling in 1.2 to 1.3 s
     against 1.9 to 2.5 s unrenewed. Wired memory is never taken back under this pressure; the rest of the Mac pays.
-  - *In Mila* (a probe build outside the tree, `D:\Claude\metal\pin`: every allocation in one set, renewed every 1000
-    ms; Gemma 4 12B Q4_0, `resident.py`, one session per arm, `D:\Claude\metal\sweep\run6`): the system held 9.0 GB
+  - *In Mila* (a probe build outside the tree: every allocation in one set, renewed every 1000
+    ms; Gemma 4 12B Q4_0, `resident.py`, one session per arm): the system held 9.0 GB
     wired at 8K and 10.1 GB at 32K before every prompt. With 3 GiB held by another process during the prompt at 32K the
     prompt took 703 ms (idle Mac) and 785 ms (Safari and Xcode open) with the request renewed, against 3302 and 3752 ms
     without a request, which decompressed 5.3 and 6.3 GB. A short prompt after 5 to 120 s of idle took about 100 to 250
@@ -531,14 +531,14 @@ development Mac (M1 Pro, 16 GB, macOS 27.2.1); probes and logs in `D:\Claude\met
   - The request is asynchronous: the wired figure read straight after `requestResidency` sometimes had not moved yet.
   - In every arm here the GPU driver holds the wiring, at Mila's request, and releases it when it decides (W3c). Mila
     holding the wiring of its own pages was not tried.
-  - *In Mila, weights only against everything* (`D:\Claude\metal\sweep\switch`, `mila3.sh`, 32K, Safari and Xcode
+  - *In Mila, weights only against everything* (`mila3.sh`, 32K, Safari and Xcode
     relaunched before each session, two sessions per arm): the weights' set held 6.47 GiB, everything 8.90 GiB. With 3
     GiB held by another process during the prompt: everything 668 and 751 ms, weights only 837 and 882, nothing 3741 and
     3903. A prompt at once after the first took 637 to 669 ms in every arm, and 30 s of idle added about 250 ms in every
     arm, requested or not.
   - Not measured: a set the size of a 256K plan (12.8 GB) under pressure, and what the user's applications pay.
 - **W3b. Coming back after another application took the memory** (switch probe, 2026-11-12, standalone,
-  `D:\Claude\metal\sweep\switch`, one run per cell): weights as in W3a plus a 1.5 GiB buffer of incompressible data,
+  one run per cell): weights as in W3a plus a 1.5 GiB buffer of incompressible data,
   in two sets renewed every 1000 ms while "active". Away: renewal stops, or the weights' set is still renewed; 10 s
   later another process fills 5 GiB and quits or stays. Back: the time until both sets are wired again and a use runs.
 
@@ -556,7 +556,7 @@ development Mac (M1 Pro, 16 GB, macOS 27.2.1); probes and logs in `D:\Claude\met
   path. Keeping the weights wired also left the other process 7.6 GB less to take. The buffer here is the worst case for
   the compressor; a cache in use may compress better (not measured).
 - **W3c. Another app on the GPU** (LM Studio 0.4.28-2, its llama.cpp engine 2.73.0, the same Gemma 4 12B Q4_0 weights
-  at 32K, its other settings at their defaults, 2026-11-12, `D:\Claude\metal\sweep\lmstudio`; observed from outside
+  at 32K, its other settings at their defaults, 2026-11-12; observed from outside
   only). Loaded, it holds about 9 GB wired whether idle or not: 10.29 GB system wired through a minute of idle. Its
   time to first token stayed at 261 to 284 ms after 0 to 120 s of idle and with 3 GiB held by another process (two
   sessions, Safari and Xcode open). With it loaded, mila-chat failed every time with the GPU's out-of-memory error
@@ -570,8 +570,8 @@ development Mac (M1 Pro, 16 GB, macOS 27.2.1); probes and logs in `D:\Claude\met
   server. *Inference:* the GPU's wired memory has one limit across processes, about the recommended working set (the
   system's wired memory did not pass 12.9 GB that day, 1.2 GB of it the system's own); W3d narrows it to what the GPU
   driver holds, locked pages apart.
-  - *Loaded from its window* (2026-11-13, its defaults: context 8192, "Keep Model in Memory" on, "Try mmap()" on; Todd
-    at the Mac, wired memory read every 3 s): its engine process maps the model file (6.5 GiB present) and holds 1.5
+  - *Loaded from its window* (2026-11-13, its defaults: context 8192, "Keep Model in Memory" on, "Try mmap()" on;
+    wired memory read every 3 s): its engine process maps the model file (6.5 GiB present) and holds 1.5
     GiB of shared memory beside it. System wired rose from 1.37 to 9.6 GiB at the load. With Keep on, 1.85 GiB of it was
     released 3 min 50 s after the load and again 3 min 50 s after a reply, and came back at the next prompt; the 6.5 GiB
     of weights stayed wired throughout. With Keep off, all of it was released 3 min 49 s after the reply. So Keep, the
@@ -591,7 +591,7 @@ development Mac (M1 Pro, 16 GB, macOS 27.2.1); probes and logs in `D:\Claude\met
     Studio's release, Mila answered (prefill 2219 ms), and LM Studio's prompt after it answered too (3587 ms for 31
     tokens). So two applications that hold nothing between uses take turns, each paying 2 to 6 s to bring its memory
     back; an application that asks while the other holds its four minutes fails.
-- **W3d. The process holding its own wiring** (probe D, 2026-11-13, standalone, `D:\Claude\metal\sweep\lockd`,
+- **W3d. The process holding its own wiring** (probe D, 2026-11-13, standalone,
   `lockprobe.mm`, one run per arm, the lock arm twice): the weights of W3a plus a 1 GiB cache, 7.47 GiB in 256 MB shared
   buffers. Arms: `mlock` on the buffers' contents; that plus a residency set renewed every 1000 ms; nothing (the
   control). `RLIMIT_MEMLOCK` is unlimited, and `mlock` of all 7.47 GiB took 0.23 to 0.29 s, `munlock` 0.11 to 0.12 s.
@@ -618,7 +618,7 @@ development Mac (M1 Pro, 16 GB, macOS 27.2.1); probes and logs in `D:\Claude\met
     four seconds later, still locked (`ioreg_check.sh`, `ioreg_lock.sh`). It counts what the GPU driver holds, across
     processes, which is what the GPU's limit counts (*inference*, as above), and not locked pages.
 - **W3e. Mila beside another process, with the hold built** (`0.21.0-dev+138`, 2026-11-13, mila-chat at 8192 driven
-  through a pipe, run in a window on the Mac; `D:\Claude\mac\oom138`, logs `~/mila-work/sweep/oom138`; one run each).
+  through a pipe, run in a window on the Mac, logs `~/mila-work/sweep/oom138`; one run each).
   - *Mila locked, another process takes 5 GiB and uses it every second:* both ran. Mila answered with a 1060 ms
     prefill; the other made 44 uses and none failed, its first two taking 10.0 and 4.9 s while 2.4 GiB of other
     memory went to swap. System wired 13.66 GiB. One buffer Mila allocated during the prompt, 1 MiB, macOS refused to
@@ -631,7 +631,7 @@ development Mac (M1 Pro, 16 GB, macOS 27.2.1); probes and logs in `D:\Claude\met
     answered (prefill 8415 ms, its memory brought back from the compressor).
   - So the out-of-memory error comes from a requested hold on the other side; without one the driver makes the two
     wait for each other instead (*inference* from these runs).
-- **W3f. What macOS says about Mila's memory that it took** (2026-11-13, `D:\Claude\mac\compressprobe`, one run): 6 GiB
+- **W3f. What macOS says about Mila's memory that it took** (2026-11-13, one run): 6 GiB
   of shared `MTLBuffer`s and 1 GiB of malloc, filled compressibly, then a 9 GiB incompressible hog. The process's
   `task_info(TASK_VM_INFO).compressed` read 6.24 GiB: the buffers' 5.23 and the malloc's 1.00, so macOS counts a shared
   buffer as the process's own memory. `ledger_tag_graphics_footprint_compressed` read the buffers' 5.23 alone, and
@@ -679,7 +679,7 @@ GB/s in the probe, so the reads are not split. Two ways further were probed:
 
 - **Read straight into each buffer with the file cache off**: 0.85 to 1.05 s in the probe, with no staging buffer and no
   copy, but only for reads on the page grid, and a safetensors file's tensors do not start on it (none of the 12B's 771
-  do). **Page-aligned tensors in the export format are agreed as the change after this one** (Todd, 2026-11-12). The
+  do). **Page-aligned tensors in the export format are agreed as the change after this one**. The
   format allows no gaps in the data ("cannot contain holes", the safetensors README), so the padding is tensors of its
   own, which an older Mila refuses: a republish raises `minimum_mila_version` (`ModelDistribution.md` *Compatibility*).
   The staged read stays for every file not aligned: older packages, full-precision weights quantized at load. Its case is
@@ -691,14 +691,14 @@ GB/s in the probe, so the reads are not split. Two ways further were probed:
   It also needs tensors on the page grid.
 
 **No published Mila model stores FP16
-weights** (Todd, 2026-11-05), so an FP16 parameter always reads BF16 weights, converted once at load, and that conversion
+weights**, so an FP16 parameter always reads BF16 weights, converted once at load, and that conversion
 is part of Phase 3 rather than of the first model. Published packages do not change: `ModelDistribution.md`
 *Compatibility* holds.
 
 ## 6. Tests and measurement
 
-- **Green on Metal** is the macOS preset, on the M1 Pro, all targets and the full suite, on top of Todd's Windows
-  environment, which stays green. Neither stands in for the other.
+- **Green on Metal** is the macOS preset, on the M1 Pro, all targets and the full suite, on top of the Windows
+  `x64-profile` environment, which stays green. Neither stands in for the other.
 - **A Metal test compares values with a reference.** Per operation, a double-precision reference in the test. Per model, the
   HF reference and the token ids.
 - **Every phase's gate is written in its notebook before its run**, with a forced failure to show the check can fail.
@@ -706,11 +706,11 @@ is part of Phase 3 rather than of the first model. Published packages do not cha
 - **On the Mac:** on AC, under `caffeinate -dimsu`, power source recorded at both ends and the sleep log checked. Its
   battery profile sleeps after 1 minute, and a pulled cable has already cost a run. One large job at a time.
 - **llama.cpp is the rate reference, as on CUDA,** run on the same Mac, tuned, like for like. It has no other bearing.
-- **MLX is the bar a Metal path is built to, and a design source** (Todd, 2026-11-09): its rate on the same Mac, model
+- **MLX is the bar a Metal path is built to, and a design source**: its rate on the same Mac, model
   and shape is the target, and its published source may be taken and cited. It is not a dependency; its scheduler is
   an execution engine Mila does not hide behind. **The bar is 0.85 of MLX's rate**, at prefill and at decode. Work goes
   to the largest gap first and stops at the bar; a change that arithmetic does not show moving a model by about 5% is
-  not started without Todd. A measurement that points past MLX is followed.
+  not started without agreement. A measurement that points past MLX is followed.
 
 ## 7. Build and the scaffold
 
@@ -754,7 +754,7 @@ Setup only. **Question:** does the tree build and pass on macOS with CUDA off, f
 build 69 s, `MilaTests` 1237 pass and 1 skip (a CUDA buffer test, rightly), Agents 10, Chat 33, Desktop 14. On Windows,
 `x64-claude-verify`: all targets, and the suite at 2475 pass, 12 skip and the 4 failures already filed (one Gemma 12B drafter
 test, three on a partial Gemma 26B file). With CUDA off, `mila-store` builds and lists the store. metal-cpp in a module unit
-beside `import std;`: a kernel dispatched correctly, 0 of 1024 values wrong, and a tensor was created. **Not run:** Todd's
+beside `import std;`: a kernel dispatched correctly, 0 of 1024 values wrong, and a tensor was created. **Not run:**
 `x64-profile`.
 
 ### Phase 1 -- Device, memory, one kernel
@@ -790,7 +790,7 @@ report is `Lib/Tools/MetalReport`.
 M = 8 to 2048, where no tuned own kernel came within 1.6 times, or met the accuracy bar short of 3.2 times. FP16 inputs with FP32 output cost nothing and took the error from 2.1e-4 to about 1e-6.
 The anomaly is one slow FP16 tile on the earlier program's weight layout, which Linear's layout does not show; why that tile is slow is not known. Not a model run.
 
-**Extended 2026-11-05 to every weight format that a Linear reads** (Todd, section 1), 308 arms, three process runs each, none differing by more than 11%. The choice per format is in section 4.2. Not run: FP8's KV cache, TokenEmbedding, mixture of experts, M = 2 to 7, and M between 8 and 128.
+**Extended 2026-11-05 to every weight format that a Linear reads** (section 1), 308 arms, three process runs each, none differing by more than 11%. The choice per format is in section 4.2. Not run: FP8's KV cache, TokenEmbedding, mixture of experts, M = 2 to 7, and M between 8 and 128.
 
 ### Phase 3 -- Llama's operations
 
@@ -800,7 +800,7 @@ In order: Linear, TokenEmbedding, RmsNorm, Rope, Swiglu, Residual, grouped-query
 NextTokenLogProbability. BF16 weights first, quantized in Phase 5. BF16 kernels are tested here through the emulation layer:
 that shows correctness, and says nothing about the speed of native BF16.
 
-**Agreed for this phase (Todd, 2026-11-05).** Weights reach a test as a BF16 blob through `loadParameter`, in both precisions, since that is what a model hands them. Attention's decode is one own kernel, which reads the position from memory; its prefill is TensorOps, a softmax kernel, then TensorOps. Phase 4 measured prefill only at 512 tokens, so the measurement a fused prefill waited on never came; it is now decided on parity with CUDA (Todd, 2026-11-08, section 10). TensorOps writes FP16, not FP32. Rows and outputs off a multiple of the tile go through the own kernel, and M = 2 to 7 is timed against padding. Metal operations declare no `backward`. Left to later phases: `Llama.ixx`'s load synchronization (Phase 4) and `Linear::decode` over several rows (Phase 6). The scratch buffer, planned for Phase 5, came with padding after this phase (Todd, 2026-11-05).
+**Agreed for this phase.** Weights reach a test as a BF16 blob through `loadParameter`, in both precisions, since that is what a model hands them. Attention's decode is one own kernel, which reads the position from memory; its prefill is TensorOps, a softmax kernel, then TensorOps. Phase 4 measured prefill only at 512 tokens, so the measurement a fused prefill waited on never came; it is now decided on parity with CUDA (section 10). TensorOps writes FP16, not FP32. Rows and outputs off a multiple of the tile go through the own kernel, and M = 2 to 7 is timed against padding. Metal operations declare no `backward`. Left to later phases: `Llama.ixx`'s load synchronization (Phase 4) and `Linear::decode` over several rows (Phase 6). The scratch buffer, planned for Phase 5, came with padding after this phase.
 
 **Tests:** each against a double-precision reference in both precisions, with the decode rule (`CLAUDE.md`) held by a test that
 sets the position first. **Notebook:** `Notebooks/MetalLlamaOperations.md`.
@@ -811,7 +811,7 @@ sets the position first. **Notebook:** `Notebooks/MetalLlamaOperations.md`.
 
 ### Phase 4 -- First model, both ways
 
-**Question:** does FP16 hold up on a real model, and what does each way cost? (Todd: test both ways on the M1.)
+**Question:** does FP16 hold up on a real model, and what does each way cost? (Decided: test both ways on the M1.)
 
 Llama 3.2 3B on BF16 weights, at `LlamaModel<Metal, FP16>` and `LlamaModel<Metal, BF16>`, at its defaults. The gate is written
 first, and may overturn FP16.
@@ -833,9 +833,9 @@ no-copy weights; llama.cpp on the same Mac.
 
 Llama 3.2 3B FP8 and FP4, Llama 3.1 8B FP4, then the rest of the list on the model that uses each, with the paths of section 4.2. Per-token KV compression, and its sliding window.
 
-`dispatchWeightQuantization` builds a format wherever its Linear operation exists on the device at the precision, so each Metal specialization this phase adds is reached as it lands (Phase 4 made it so). `dispatchKvCacheCompression` now does the same for the FP8 cache, through `OperationSupported` on attention (Todd, 2026-11-05).
+`dispatchWeightQuantization` builds a format wherever its Linear operation exists on the device at the precision, so each Metal specialization this phase adds is reached as it lands (Phase 4 made it so). `dispatchKvCacheCompression` now does the same for the FP8 cache, through `OperationSupported` on attention.
 
-**Agreed for this phase (Todd, 2026-11-05).** Model runs are Llama's: 3.2 3B in FP8 and FP4, 3.1 8B in FP4. A format only Gemma or Qwen uses gets its operation and its own test here, and its model run in Phase 6 with that model. Quantize-on-load is a Metal kernel per format, held to CUDA's bytes. Notebook: `Notebooks/MetalQuantizedWeights.md`, gate written first.
+**Agreed for this phase.** Model runs are Llama's: 3.2 3B in FP8 and FP4, 3.1 8B in FP4. A format only Gemma or Qwen uses gets its operation and its own test here, and its model run in Phase 6 with that model. Quantize-on-load is a Metal kernel per format, held to CUDA's bytes. Notebook: `Notebooks/MetalQuantizedWeights.md`, gate written first.
 
 **Gate:** as Phase 4, per format, and a Metal specialization for every entry in section 1, with its own test against a reference.
 
@@ -850,10 +850,10 @@ table, Qwen's FP4 and its plans, and mixture of experts. Family parity holds: bu
 
 **Gate:** as Phase 4, per model, against HuggingFace FP32 on the model's weights decoded from its format.
 
-**Gemma 4 12B first, in Q4_0 (Todd, 2026-11-06),** with the operations only it needs: Q4_0 and six-bit Linear, the six-bit
+**Gemma 4 12B first, in Q4_0,** with the operations only it needs: Q4_0 and six-bit Linear, the six-bit
 table, GeGLU, the sliding-window ring cache. Notebook: `Notebooks/MetalGemma.md`, gate written first.
 
-**Qwen 3.8's operations next, ahead of Phase 8 (Todd, 2026-11-06):** opening a model by name builds every family's type,
+**Qwen 3.8's operations next, ahead of Phase 8:** opening a model by name builds every family's type,
 so an agent on Metal needs Qwen's operations to compile. The elementwise activation, the causal convolution, the gated
 delta rule in its recurrent form with the state FP32, two- and three-bit codebook Linear, and the tensor math; Qwen's
 weight dispatch builds a plan wherever `OperationSupported` says its Linears exist. Notebook: `Notebooks/MetalQwen.md`.
@@ -861,7 +861,7 @@ weight dispatch builds a plan wherever `OperationSupported` says its Linears exi
 **Passed, 2026-11-07, on the four-layer build:** every operation holds its bar in FP16 and BF16, 30 of 31 forced failures
 are caught, and the build passes the gate against HuggingFace FP32 on its weights as Mila runs them, FP16 about ten times
 closer than either BF16 run. No Qwen 3.8 agentic build fits this Mac's working set, and the whole model has not run here.
-Qwen 3.8 whole on a Mac is v0.21.0 work, on a Mac with the memory to hold it (Todd, 2026-11-27, `BACKLOG.md`; v0.22.0's from 2026-11-09 until then).
+Qwen 3.8 whole on a Mac is v0.21.0 work, on a Mac with the memory to hold it (`BACKLOG.md`; v0.22.0's from 2026-11-09 until then).
 
 ### Phase 7 -- Other chips
 
@@ -872,7 +872,7 @@ row of 3.3 changes on a measurement from that family and nothing else. Accelerat
 choice of Phase 2 may become per family.
 
 **Gate:** each row filled from that chip's own run, and a row with no run stays "Unknown". Not in v0.21.0, which is
-what the development Mac builds and tests (Todd, 2026-11-09).
+what the development Mac builds and tests.
 
 ### Phase 8 -- Apps and distribution
 
@@ -886,35 +886,35 @@ loading and Network.framework, TLS from the OS as on Windows (`HttpClient.md` se
 
 ## 10. Decisions
 
-| Decision | By |
+| Decision | Date |
 |---|---|
-| M-series only, no Intel | Todd, 2026-11-04 |
-| Kernels are compiled when Mila is built, by Xcode's Metal compiler, and embedded as one Metal library; a build on a Mac needs the Metal Toolchain, as a CUDA build needs nvcc. Every operation resolves its pipelines when it is constructed (section 4.3) | Todd, 2026-11-11 |
-| Decode attention reads each lane's channels in wide loads; MLX's block count and read-ahead, built and measured, are not kept (section 4.4) | Todd, 2026-11-09 |
-| MLX is the target and a design source, not a dependency: 0.85 of its rate on the same Mac, model and shape, largest gap first, nothing under about 5% started without Todd (section 6). Decode is first: at `+127` it was 0.58 to 0.79 of MLX, prefill 0.87 and above (`Notebooks/MetalRates.md` 2) | Todd, 2026-11-09 |
-| Not restricted to the GPU: every compute path Apple silicon offers, each operation placed by measurement for the best path overall. Replaces "GPU only, no CPU compute" (2026-11-04) and "Metal stays GPU only for now" | Todd, 2026-11-09 |
-| BF16 kernels where the user's hardware has BF16 natively, a fallback where it does not | Todd, 2026-11-04 |
-| The M1 has no native BF16, and runs it through an emulation layer | Todd, 2026-11-04 |
-| On the M1, test both ways and ultimately fall back to FP16 | Todd, 2026-11-04 |
-| No FP32 math: too slow, measured at 3.0 to 3.4 times FP16 at prefill size | Todd, 2026-11-04; `Notebooks/MetalPrecisionTiming.md` |
-| FP16's correctness gate can overturn it, per model | Todd, 2026-11-04 |
-| FP16 selected on every chip until a chip's own run says otherwise | Todd, 2026-11-04 |
-| An operation may widen inside itself where FP16's range needs it, with the measurement that earned it; nothing is stored in FP32 for it | Todd, 2026-11-04 |
-| Work from a spec with phases, tests and measurements; a new backend starts fresh, with no earlier findings carried | Todd, 2026-11-04 |
-| The minimum macOS is 27. It brings the FP4 formats and the current SDK, and the floor can drop later if Phase 5 does not use the 4.1 formats. Whether every M1 model runs macOS 27 has not been checked | Todd, 2026-11-04 |
-| "A model runs in the format it was trained for" is about weights. FP16 compute on BF16-trained weights does not break it, and FP16's gate stands for the rest | Todd, 2026-11-04 |
-| The first model is Llama 3.2 3B, smallest with the smallest op set. Gemma 4 12B is the first agentic model, in Phase 6 | Todd, 2026-11-04 |
-| Host code uses metal-cpp. Phase 0 showed it works beside `import std;` | Todd, 2026-11-04 |
-| Whether a kernel calls TensorOps is what Phase 2 measures, with own kernels kept where the result is close | Todd, 2026-11-04 |
-| Every format Mila's components use on CUDA runs on Metal (section 1) | Todd, 2026-11-05 |
-| A quantized model is held to HuggingFace FP32 on its format's weights decoded to full precision, with Phase 4's bars, not to CUDA's run of the same weights | Todd, 2026-11-06; `Notebooks/MetalGemma.md` 1.1 |
-| No published model stores FP16, so an FP16 parameter reads BF16 weights, from Phase 3 on (section 5) | Todd, 2026-11-05 |
-| Qwen 3.8's operations before Phase 8, and Qwen's weight dispatch builds a plan where `OperationSupported` says its Linears exist (section 9, Phase 6) | Todd, 2026-11-06; `Notebooks/MetalQwen.md` |
-| Pad 2 to 7 rows before Phase 4, with the scratch buffer here and not in Phase 5, and the rows that pad a tile zero. Attention pads only if its timing earns it (section 4.2) | Todd, 2026-11-05 |
-| Phase 4's library changes: `DeviceTypeTraits` says whether a device trains, every network's load synchronizes on every device, and the weight dispatch builds a format where `OperationSupported` says its Linear exists (`Notebooks/MetalFirstModel.md` section 3) | Todd, 2026-11-05 |
-| Attention's decode in two passes on MLX's path, 32 blocks fixed, the partials in the context's scratch (section 4.4, `Notebooks/MetalDecodeAttention.md`) | Todd, 2026-11-05 |
-| Gemma 4's drafter runs on Metal: the multi-token decode, the reader of another layer's cache, every M-series chip in view, no measurement asked to earn it (section 4.6) | Todd, 2026-11-09 |
-| Backend parity: what CUDA runs fused or replayed, Metal does too, with no measurement asked to earn it. First, prefill attention fused, over the whole cache, the sliding-window ring and the FP8 cache, as CUDA's flash prefill is (section 4.5); its rates before the change at 0, 4096 and 16384 held tokens are in `Notebooks/MetalRates.md` | Todd, 2026-11-08 |
-| Superseded 2026-11-27: Metal in v0.21.0 is what the development Mac, an M1 Pro with 16 GB, builds and tests: Llama and Gemma 4 12B. Decode replay, Qwen 3.8 whole, the Gemma 26B-A4B and the formats only it or no model uses (section 1), and Phase 7 move to `Issues/Vnext.md`. Signing the Mac app stays in v0.21.0 | Todd, 2026-11-09 |
-| The Mac version has full parity with Windows in v0.21.0 and is not labelled experimental: decode replay, Qwen 3.8 whole and the Gemma 26B-A4B with its grouped prefill come back into it, the last two tested on a Mac with more memory than the M1 Pro. Phase 7 and the formats no model's load builds stay in `Issues/Vnext.md` | Todd, 2026-11-27 |
-| Phase 5's model runs are Llama's (3.2 3B FP8 and FP4, 3.1 8B FP4); Gemma's and Qwen's formats are operations here and model runs in Phase 6. The FP8 cache dispatch asks `OperationSupported` (section 9, Phase 5) | Todd, 2026-11-05 |
+| M-series only, no Intel | 2026-11-04 |
+| Kernels are compiled when Mila is built, by Xcode's Metal compiler, and embedded as one Metal library; a build on a Mac needs the Metal Toolchain, as a CUDA build needs nvcc. Every operation resolves its pipelines when it is constructed (section 4.3) | 2026-11-11 |
+| Decode attention reads each lane's channels in wide loads; MLX's block count and read-ahead, built and measured, are not kept (section 4.4) | 2026-11-09 |
+| MLX is the target and a design source, not a dependency: 0.85 of its rate on the same Mac, model and shape, largest gap first, nothing under about 5% started without agreement (section 6). Decode is first: at `+127` it was 0.58 to 0.79 of MLX, prefill 0.87 and above (`Notebooks/MetalRates.md` 2) | 2026-11-09 |
+| Not restricted to the GPU: every compute path Apple silicon offers, each operation placed by measurement for the best path overall. Replaces "GPU only, no CPU compute" (2026-11-04) and "Metal stays GPU only for now" | 2026-11-09 |
+| BF16 kernels where the user's hardware has BF16 natively, a fallback where it does not | 2026-11-04 |
+| The M1 has no native BF16, and runs it through an emulation layer | 2026-11-04 |
+| On the M1, test both ways and ultimately fall back to FP16 | 2026-11-04 |
+| No FP32 math: too slow, measured at 3.0 to 3.4 times FP16 at prefill size | 2026-11-04; `Notebooks/MetalPrecisionTiming.md` |
+| FP16's correctness gate can overturn it, per model | 2026-11-04 |
+| FP16 selected on every chip until a chip's own run says otherwise | 2026-11-04 |
+| An operation may widen inside itself where FP16's range needs it, with the measurement that earned it; nothing is stored in FP32 for it | 2026-11-04 |
+| Work from a spec with phases, tests and measurements; a new backend starts fresh, with no earlier findings carried | 2026-11-04 |
+| The minimum macOS is 27. It brings the FP4 formats and the current SDK, and the floor can drop later if Phase 5 does not use the 4.1 formats. Whether every M1 model runs macOS 27 has not been checked | 2026-11-04 |
+| "A model runs in the format it was trained for" is about weights. FP16 compute on BF16-trained weights does not break it, and FP16's gate stands for the rest | 2026-11-04 |
+| The first model is Llama 3.2 3B, smallest with the smallest op set. Gemma 4 12B is the first agentic model, in Phase 6 | 2026-11-04 |
+| Host code uses metal-cpp. Phase 0 showed it works beside `import std;` | 2026-11-04 |
+| Whether a kernel calls TensorOps is what Phase 2 measures, with own kernels kept where the result is close | 2026-11-04 |
+| Every format Mila's components use on CUDA runs on Metal (section 1) | 2026-11-05 |
+| A quantized model is held to HuggingFace FP32 on its format's weights decoded to full precision, with Phase 4's bars, not to CUDA's run of the same weights | 2026-11-06; `Notebooks/MetalGemma.md` 1.1 |
+| No published model stores FP16, so an FP16 parameter reads BF16 weights, from Phase 3 on (section 5) | 2026-11-05 |
+| Qwen 3.8's operations before Phase 8, and Qwen's weight dispatch builds a plan where `OperationSupported` says its Linears exist (section 9, Phase 6) | 2026-11-06; `Notebooks/MetalQwen.md` |
+| Pad 2 to 7 rows before Phase 4, with the scratch buffer here and not in Phase 5, and the rows that pad a tile zero. Attention pads only if its timing earns it (section 4.2) | 2026-11-05 |
+| Phase 4's library changes: `DeviceTypeTraits` says whether a device trains, every network's load synchronizes on every device, and the weight dispatch builds a format where `OperationSupported` says its Linear exists (`Notebooks/MetalFirstModel.md` section 3) | 2026-11-05 |
+| Attention's decode in two passes on MLX's path, 32 blocks fixed, the partials in the context's scratch (section 4.4, `Notebooks/MetalDecodeAttention.md`) | 2026-11-05 |
+| Gemma 4's drafter runs on Metal: the multi-token decode, the reader of another layer's cache, every M-series chip in view, no measurement asked to earn it (section 4.6) | 2026-11-09 |
+| Backend parity: what CUDA runs fused or replayed, Metal does too, with no measurement asked to earn it. First, prefill attention fused, over the whole cache, the sliding-window ring and the FP8 cache, as CUDA's flash prefill is (section 4.5); its rates before the change at 0, 4096 and 16384 held tokens are in `Notebooks/MetalRates.md` | 2026-11-08 |
+| Superseded 2026-11-27: Metal in v0.21.0 is what the development Mac, an M1 Pro with 16 GB, builds and tests: Llama and Gemma 4 12B. Decode replay, Qwen 3.8 whole, the Gemma 26B-A4B and the formats only it or no model uses (section 1), and Phase 7 move to `Issues/Vnext.md`. Signing the Mac app stays in v0.21.0 | 2026-11-09 |
+| The Mac version has full parity with Windows in v0.21.0 and is not labelled experimental: decode replay, Qwen 3.8 whole and the Gemma 26B-A4B with its grouped prefill come back into it, the last two tested on a Mac with more memory than the M1 Pro. Phase 7 and the formats no model's load builds stay in `Issues/Vnext.md` | 2026-11-27 |
+| Phase 5's model runs are Llama's (3.2 3B FP8 and FP4, 3.1 8B FP4); Gemma's and Qwen's formats are operations here and model runs in Phase 6. The FP8 cache dispatch asks `OperationSupported` (section 9, Phase 5) | 2026-11-05 |

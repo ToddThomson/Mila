@@ -26,6 +26,10 @@ namespace Mila::Distribution
         /// Empty when the package carries no drafter.
         std::filesystem::path drafter_path;
 
+        /// Every declared file present in the store, keyed by its path in the package: how a model that reads a file
+        /// by its name (Qwen 4's n-gram tables) finds it among blobs named by their digest.
+        std::map<std::string, std::filesystem::path, std::less<>> file_paths;
+
         /// False when a declared file is missing from blobs/, which makes the model unloadable.
         bool complete{ false };
 

@@ -353,8 +353,8 @@ namespace Mila::Assistant
             item[ "understanding" ] = understanding.value( "current", nlohmann::json( nullptr ) );
             item[ "waiting" ] = understanding.value( "waiting", nlohmann::json( nullptr ) );
 
-            // The project's app by name, or null, so the Workspace can offer every app at a click (Todd, 2026-12-12:
-            // "the workspace should show project apps for fast access").
+            // The project's app by name, or null, so the Workspace can offer every app at a click (2026-12-12:
+            // the Workspace shows the projects' apps, to reach them fast).
             const nlohmann::json root = project.value( "root", nlohmann::json( nullptr ) );
 
             const bool rooted = root.is_object() && root.value( "path", nlohmann::json( nullptr ) ).is_string();
@@ -364,7 +364,7 @@ namespace Mila::Assistant
             items.push_back( std::move( item ) );
         }
 
-        // The explorer is a project's view, so its roots are the projects' folders alone (Todd's walk 17, 2026-11-29).
+        // The explorer is a project's view, so its roots are the projects' folders alone (walk 17, 2026-11-29).
         ProjectExplorer::Roots roots;
         DataTools::Projects data_projects;
 

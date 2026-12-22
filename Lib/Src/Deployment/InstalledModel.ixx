@@ -18,6 +18,7 @@ export import Data.BpeTokenizer;
 import Dnn.Models.Architectures;
 import Distribution.ModelRecord;
 import Distribution.ModelStore;
+import Serialization.PackageFiles;
 
 namespace Mila::Deployment
 {
@@ -157,6 +158,12 @@ namespace Mila::Deployment
         [[nodiscard]] const std::filesystem::path& weightsPath() const noexcept
         {
             return stored_.weights_path;
+        }
+
+        /// The package's files by the names they have in it, for a model that reads more than its weights.
+        [[nodiscard]] Dnn::Serialization::PackageFiles packageFiles() const
+        {
+            return Dnn::Serialization::PackageFiles::atPaths( stored_.file_paths );
         }
 
         [[nodiscard]] const std::filesystem::path& tokenizerPath() const noexcept

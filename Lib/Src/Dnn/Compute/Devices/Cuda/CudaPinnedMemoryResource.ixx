@@ -8,6 +8,7 @@ import Compute.MemoryResource;
 import Compute.MemoryResourceProperties;
 import Compute.DeviceType;
 import Cuda.Error;
+import Cuda.BadAlloc;
 
 namespace Mila::Dnn::Compute
 {
@@ -67,7 +68,8 @@ namespace Mila::Dnn::Compute
          * @param bytes Number of bytes to allocate
          * The alignment argument is ignored: CUDA allocations are already suitably aligned.
          * @return Pointer to allocated pinned memory
-         * @throws std::bad_alloc If allocation fails
+         * @throws CudaBadAlloc If allocation fails, naming pinned host memory and the bytes asked for: a system limits
+         *        how much it will pin well below its free memory.
          */
         void* do_allocate( std::size_t bytes, std::size_t /*alignment*/ = alignof(std::max_align_t) ) override
         {
@@ -95,7 +97,8 @@ namespace Mila::Dnn::Compute
             {
                 cudaDiscardLastError();
 
-                throw std::bad_alloc();
+                throw CudaBadAlloc( std::format( "CUDA pinned host memory allocation failed: {} (size: {} bytes) (device: {})",
+                    cudaGetErrorString( error ), bytes, device_id_ ) );
             }
 
             return ptr;

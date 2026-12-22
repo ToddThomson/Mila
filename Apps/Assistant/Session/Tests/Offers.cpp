@@ -106,7 +106,7 @@ namespace Mila::Tests::Apps::Assistant
 
     TEST( OffersTest, TheChatsToGatherMayBeAListOfTitles )
     {
-        // As the schema asks, and as Gemma 4 26B-A4B wrote them (Todd's walk, 2026-11-27); an empty list is this chat alone.
+        // As the schema asks, and as Gemma 4 26B-A4B wrote them (walk, 2026-11-27); an empty list is this chat alone.
         const std::string listed = nlohmann::json{ { "name", "Garden" }, { "purpose", "Growing vegetables" },
             { "chats", nlohmann::json::array( { "Raised beds for the garden", "soil" } ) } }.dump();
 
@@ -250,7 +250,7 @@ namespace Mila::Tests::Apps::Assistant
 
         EXPECT_FALSE( projectUndoable( made, moved_by_person, all ) );
 
-        // The folder the gathered chat held became the project's as it was made: still the making (Todd, 2026-11-27).
+        // The folder the gathered chat held became the project's as it was made: still the making.
         std::vector<nlohmann::json> with_folder = history;
         with_folder.push_back( { { "kind", "project.folder_added" }, { "suggested", "project" } } );
 

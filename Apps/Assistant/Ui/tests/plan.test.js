@@ -75,7 +75,7 @@ function aLaterPlanMarksTheLaterProposal()
 
 test( 'a later plan marks the later proposal, not the earlier one', aLaterPlanMarksTheLaterProposal );
 
-// Todd's walk, 2026-11-29: the call's arguments showed a plan's steps as "\n2", "\n3".
+// Walk, 2026-11-29: the call's arguments showed a plan's steps as "\n2", "\n3".
 function aCallsArgumentsReadAsWrittenBesideOnesThatAreNotText()
 {
     const steps = JSON.stringify( { steps: '1. Write main.cpp\n2. Build it\n3. Run it' } );
@@ -88,7 +88,7 @@ function aCallsArgumentsReadAsWrittenBesideOnesThatAreNotText()
 
 test( 'a call\'s arguments read as written, each by its name, beside values that are not text', aCallsArgumentsReadAsWrittenBesideOnesThatAreNotText );
 
-// Todd's walk 15, 2026-11-29: "it is not clear who/what proposed the chat name".
+// Walk 15, 2026-11-29: who named the chat was not clear.
 function aNameMilaGaveTheChatReadsAsMilas()
 {
     const named = { name: 'name_chat', arguments: JSON.stringify( { title: 'Hello World Software' } ), result: 'Named this chat Hello World Software. Now write your reply.', isError: false };

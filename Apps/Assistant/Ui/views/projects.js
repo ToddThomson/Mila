@@ -268,7 +268,7 @@ function noteEditor( note )
 /**
  * What Mila understands of the project, as plain lines under its purpose: the note's summary, its open questions and
  * its next step, where it came from, and *Edit* and *Clear* where @p editable. No heading and nothing at all without a
- * note (Todd's review, 2026-12-10: the heading's words were the fluff, not the note). Null when there is none.
+ * note (review, 2026-12-10: the heading's words were the fluff, not the note). Null when there is none.
  */
 function noteLines( state, local, project, now, editable )
 {
@@ -313,7 +313,7 @@ function noteLines( state, local, project, now, editable )
 
 /**
  * What the person acts on (4.5): their instructions. A note waiting for its check is not shown: only what the person can
- * understand and act on is (Todd, 2026-12-16).
+ * understand and act on is.
  */
 function summaryOf( state, local, project, now )
 {
@@ -354,7 +354,7 @@ function nextActionButton( state, project )
 function withinOf( state, project )
 {
     // *Parent*, the person's word for it -- not *Parent project*, since a top-level project's parent is the Workspace --
-    // and what it means behind the i, never in a line on the page (Todd's review, 2026-12-10).
+    // and what it means behind the i, never in a line on the page (review, 2026-12-10).
     const holder = section( 'Parent', 'project-within', null );
 
     holder.querySelector( '.section-title' )?.append( helpMark( 'The project or the Workspace that holds this project. '
@@ -399,8 +399,8 @@ function heldRow( state, project )
 /** A project (4.5): its head, its figures, its summary, its folders, its chats and its history. */
 export function renderProject( root, state, local, now, managedRow )
 {
-    // A single click in the Workspace Explorer shows the same page as the project in focus (Todd, 2026-12-16: "There is
-    // no reason for this" subset).
+    // A single click in the Workspace Explorer shows the same page as the project in focus (2026-12-16: the
+    // subset had no reason).
     const project = state.place === 'preview' ? previewedProject( state ) : currentProject( state );
 
     if ( project === null )
@@ -436,12 +436,12 @@ export function renderProject( root, state, local, now, managedRow )
     if ( act !== null )
         facts.append( act );
 
-    // Its app, from either click (AssistantProjectApps.md 4.1; Todd, 2026-12-16: no way to the app from the project's
+    // Its app, from either click (AssistantProjectApps.md 4.1; 2026-12-16: no way to the app from the project's
     // page); shown by a click, the project comes into focus on it.
     const app = state.apps?.[ project.id ];
 
-    // An app that couldn't open says so here, as the app and the Workspace do, with the one thing to do (Todd,
-    // 2026-12-16: the note and the error guide the person, and say the same).
+    // An app that couldn't open says so here, as the app and the Workspace do, with the one thing to do
+    // (2026-12-16: the note and the error guide the person, and say the same).
     let appProblem = null;
 
     if ( appFailed( state, project.id ) )
@@ -511,7 +511,7 @@ export function renderProject( root, state, local, now, managedRow )
         root.append( heldSection );
     }
 
-    // The chats that talked in the project: one Mila, one conversation, routed to the project in focus (Todd, 2026-12-15).
+    // The chats that talked in the project: one Mila, one conversation, routed to the project in focus.
     const chats = section( 'Chats', 'project-chats', null );
     const chatRows = element( 'div', 'rows' );
 

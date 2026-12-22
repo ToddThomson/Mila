@@ -25,7 +25,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_FALSE( steps.finished() );
     }
 
-    // The greeting asks only the name (Todd, 2026-12-06): what Mila knows of the person beyond it is learned in chats.
+    // The greeting asks only the name: what Mila knows of the person beyond it is learned in chats.
     TEST( SetupStepsTest, TheSetupIsFinishedOnceTheNameIsAnsweredOrSkipped )
     {
         SetupSteps answered = SetupSteps::fresh();

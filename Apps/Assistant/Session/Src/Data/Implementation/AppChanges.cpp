@@ -323,7 +323,7 @@ namespace Mila::Assistant
             throw std::invalid_argument( std::format( "app.html would be {} bytes, more than an app may be ({}); its data belongs in the project's records.",
                 html.size(), kLargestAppDocument ) );
 
-        // What the window's check would find, said at once and in words that point to the fix (Todd's first run,
+        // What the window's check would find, said at once and in words that point to the fix (the first run,
         // 2026-12-12: the model wrote an app over a stylesheet from the web, with no kit).
         if ( const std::optional<std::string> outside = loadedFromOutside( html ) )
             throw std::invalid_argument( std::format( "The app loads {} from the web, which its frame cannot reach: an app loads nothing, and draws with "
@@ -334,7 +334,7 @@ namespace Mila::Assistant
                 "puts into it. Write it with the kit's parts, as the kit's description says." );
 
         // A browser runs none of a script the document never closes, so the check could say only that the app never
-        // started (Claude's first-run drive, 2026-12-12: a version ending in "</code>" instead of "</script>").
+        // started (the first-run drive, 2026-12-12: a version ending in "</code>" instead of "</script>").
         if ( unclosedScript( html ) )
             throw std::invalid_argument( "A <script> in the app is never closed with </script>, so the browser would run none of it: end each script "
                 "with </script>, and the document with </body></html>." );

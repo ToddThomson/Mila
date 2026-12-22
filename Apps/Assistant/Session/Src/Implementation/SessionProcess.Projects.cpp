@@ -124,7 +124,7 @@ namespace Mila::Assistant
         {
             // Every project has its folder, named for it in the Workspace, since its memory is to live there; a project
             // of sessions alone keeps it from its sessions' file and command tools until one asks for a folder
-            // (AssistantProjects.md 10.1, Todd, 2026-12-06: "make sure that projects are made in Documents/Mila").
+            // (AssistantProjects.md 10.1, 2026-12-06: projects are made in Documents/Mila).
             const std::filesystem::path folder = makeProjectFolder( newProjectsFolder(), name );
 
             named = projectNameFor( name, folder );

@@ -1,27 +1,26 @@
 # Agent loops: how often Gemma 4 26B-A4B gets stuck, whether Mila causes it, and what gets it out
 
-Evidence for `Agents/RepetitionGuard.md`, measured on the evening of 2026-12-01 on `0.21.0-dev+178`. Scripts, ids and results are in
-`D:\Claude\replay` (`replay.mjs`, `rate.sh`, `results.jsonl`) and `D:\Claude\loopprobe` (`make_ids.py`, `hf_probe.py`,
-`compare.py`, `judge.py`, `make_call_loop.py`, `detector.py`, and `Gemma.LoopProbe.Cuda.cpp`, a measurement added to
-`Lib/Tests` for the runs and taken out after).
+Evidence for `Agents/RepetitionGuard.md`, measured on the evening of 2026-12-01 on `0.21.0-dev+178`. The scripts (`replay.mjs`, `rate.sh`, `make_ids.py`,
+`hf_probe.py`, `compare.py`, `judge.py`, `make_call_loop.py`, `detector.py`) and `Gemma.LoopProbe.Cuda.cpp`, a
+measurement added to `Lib/Tests` for the runs and taken out after, were kept outside the repository.
 
 ## Setup
 
 - RTX 5060 Ti, pinned by UUID. Gemma 4 26B-A4B Q4_0, the installed package (`gemma-4-26b-a4b-it-q4_0`, weights blob
   `sha256-f43c3945...`), thinking on, the card's sampling: temperature 1.0, top-k 64, top-p 0.95, no presence penalty.
 - Mila Assistant's session (`mila-session.exe`, `x64-claude-verify` at `+178`) driven over its own protocol, each run
-  in a fresh Mila folder holding Todd's settings and Greetings chat, his store read in place. Every question answered
-  as Todd answered: allowed in this conversation. Each replay loaded at an automatic context of 75,776 with the FP8
+  in a fresh Mila folder holding the original run's settings and Greetings chat, its store read in place. Every
+  question answered as in the original run: allowed in this conversation. Each replay loaded at an automatic context of 75,776 with the FP8
   global cache, as the harness chooses on this card.
-- The message, Todd's: "I'd like to start with a simple HelloWorld software project using C++ 23 modules".
+- The message, the original run's: "I'd like to start with a simple HelloWorld software project using C++ 23 modules".
 
 ## 1. The run that started it
 
-Todd's run (`%LOCALAPPDATA%\Mila\Assistant\Conversations\conversation-20261202001228-6fe3d2.json`): round 1 named the
-chat, made the project and proposed a plan, all three in one round, and Todd approved it. Round 2 thought, drafted
+The original run (`conversation-20261202001228-6fe3d2.json`): round 1 named the chat, made the project and proposed a
+plan, all three in one round, and the plan was approved. Round 2 thought, drafted
 `hello.cppm`, `main.cpp` and `CMakeLists.txt` three or four times, said "Let's go." each time, and from about thought
 token 3,750 repeated "Wait, I'll use `write_file` for `hello.cppm`. / `write_file` for `main.cpp`. / `write_file` for
-`CMakeLists.txt`. / `update_step` for 1." until Todd stopped it at 16,843 tokens (47,042 characters of thought). No call
+`CMakeLists.txt`. / `update_step` for 1." until it was stopped at 16,843 tokens (47,042 characters of thought). No call
 was made.
 
 ## 2. How often
@@ -36,7 +35,7 @@ stopped):
 | Made the project, planned and worked | 27 |
 | Asked "Shall I make this a project?" | 16 |
 | Made the project, then asked whether to plan | 4 |
-| Stuck: a thinking loop (run 11, round 2, as Todd's) | 1 |
+| Stuck: a thinking loop (run 11, round 2, as the original run's) | 1 |
 | Stuck: a call loop (runs 28 and 31) | 2 |
 
 3 in 50 is 6%; arithmetic, Wilson 95%: about 2% to 16%. In both call loops a build failed, and the model wrote
@@ -50,8 +49,8 @@ and the 26B, on CUDA and the Mac, in the thinking and in the answer.
 The stopped run's round 2, scored token by token by Mila and by HuggingFace on the same ids:
 
 - **The ids.** Mila's own round-2 prompt, from a replay recorded with `record_rounds` whose round 1 made the same three
-  calls, with Todd's run's round 1 (its thought, calls and results) in the model turn's place and the project named as
-  his: 6,608 tokens. Then his round-2 thought: 5,715 tokens, the last 1,959 the loop. The HuggingFace tokenizer gives
+  calls, with the original run's round 1 (its thought, calls and results) in the model turn's place and the project named
+  as there: 6,608 tokens. Then its round-2 thought: 5,715 tokens, the last 1,959 the loop. The HuggingFace tokenizer gives
   Mila's own counts on the recorded prompts (2,936 and 6,881). The round-1 reply is re-encoded from its text rather
   than taken as sampled.
 - **Mila:** the measurement harness's network (`Measurement/LogLikelihoodHarness.h`) on the package's Q4_0, the prompt
@@ -106,7 +105,7 @@ times, to its first call's close or the turn's end (`DISABLED_ForceClose`):
 Every call is well formed: `path` and the `hello.cppm` the model had drafted. Deep in the loop, half the samples first
 wrote "I've written the following files..." -- a claim before the work.
 
-**The detector** (`detector.py`): a block of 1 to 8 non-blank lines, the same three times in a row. On Todd's round 2
+**The detector** (`detector.py`): a block of 1 to 8 non-blank lines, the same three times in a row. On the original run's round 2
 it fires at thought token 4,935 on the four-line block. Over every assistant text of every replay recorded that day,
 952 in all, it fired once, on run 11's thinking loop.
 
@@ -138,11 +137,11 @@ reasons about the failed build, and most samples write the global module fragmen
 
 ## 7. Phase 0: the detectors over every recorded conversation
 
-`Agents/RepetitionGuard.md` phase 0, 2026-12-05: scripts only, in `D:\Claude\phase0` (`phase0.py`, `cycles.py`,
-`nucleus.py`, `results.json`), no library code.
+`Agents/RepetitionGuard.md` phase 0, 2026-12-05: scripts only (`phase0.py`, `cycles.py`, `nucleus.py`), no library
+code.
 
-**The corpus.** Every saved Mila Assistant conversation: the replays of 2026-12-01 (`D:\Claude\replay`), the walks
-(`D:\Claude\helloworld`), `Data\TestUser`, and Todd's own conversations folder, read in place and only for this. 152
+**The corpus.** Every saved Mila Assistant conversation: the replays of 2026-12-01, the walks,
+`Data\TestUser`, and a real user's conversations folder, read in place and only for this. 152
 files, 95 once copies are set aside; 1,515 assistant texts, 1,291 of thinking and 224 of answer, 40 of the answers
 holding code. **Every one is Gemma 4 26B-A4B on Windows**: the 12B's and Qwen 3.8's loops in the walks, and the Mac's
 of 2026-11-17, are not in saved conversations, so the corpus cannot speak for them. A saved conversation also does not
@@ -156,11 +155,11 @@ hold what compaction replaced: walk 11's 863 calls are only in its log (`walk11.
 | Replay 11 (stopped by the harness at 8,000) | 8,001 | 6,658 | 4 lines | "Next step: Create the `main.cpp` file." |
 | Walk of 2026-11-27 | 70,099 | 1,324 | 2 | "Actually, I'll call `update_step` for all 4." (3,974 times) |
 | Walk 10, 2026-11-28 | 27,100 | 1,694 | 8 | "I'll mark 6 as done." (751 times) |
-| Todd's run of 2026-12-01, round 2 | 14,622 | 4,935 | 4 | "`write_file` for `main.cpp`." |
+| The original run of 2026-12-01, round 2 | 14,622 | 4,935 | 4 | "`write_file` for `main.cpp`." |
 | The same conversation, a later round | 57,336 | 2,579 | 3 | "Actually, I'll do it." (1,037 times) |
 
-The last was not known before: a second thinking loop in Todd's HelloWorld conversation, 57,336 tokens, after the one
-he stopped. Every other text of thinking is at most 2,730 tokens.
+The last was not known before: a second thinking loop in the original HelloWorld conversation, 57,336 tokens, after the
+one that was stopped. Every other text of thinking is at most 2,730 tokens.
 
 **Repeated calls (4.2), as specified.** Fires on 3 responses: replays 28 and 31 (the known call loops) and replay 38,
 not counted stuck in section 2, which made the same failing `edit_file` 11 times in a row ("old_text and new_text are
@@ -175,7 +174,7 @@ walk 11 at its round 34 of 874.
 
 **A length rule** (De Negri et al.). Its threshold at no false alarm on this corpus is the longest thinking that was
 not a loop, 2,730 tokens, and every loop's thinking ran past 8,000. Set there, it fires before the line rule in 2 of the
-5 loops (replay 11; Todd's round 2, where it fires at token 2,731, during the redrafting before the exact repeats
+5 loops (replay 11; the original run's round 2, where it fires at token 2,731, during the redrafting before the exact repeats
 began) and after it in 3. So neither rule is earlier everywhere; the line rule reads what the model wrote and the
 length rule reads one task's habits -- all of the corpus is HelloWorld-sized work, and a model thinking hard on a
 harder task passes 2,730 rightly.
@@ -197,7 +196,7 @@ sampling cannot leave it. The line rule fires at token 4,935, where the lock beg
 the loop ended; one event gives no rate.
 
 **What a response uses when nothing goes wrong**, for the limits of `ToolCalling.md` 4: the 53 replays not stopped
-(`D:\Claude\replay\results.jsonl`; those that only asked a question included, which pulls the medians down):
+(the replays' results; those that only asked a question included, which pulls the medians down):
 
 | | Median | 90th percentile | Most |
 |---|---|---|---|
@@ -210,12 +209,12 @@ A nine-step HelloWorld plan takes 20 to 30 rounds; a file's contents are generat
 more of them without anything going wrong.
 
 **Not measured (phase 0):** 4.3's first signal, a tool named over and over in thinking without a call. The length rule covers
-the one span it was meant for (Todd's round 2 before the repeats).
+the one span it was meant for (the original run's round 2 before the repeats).
 
 ## 8. Phase 1: the line watch and the close, live
 
 `Agents/RepetitionGuard.md` phase 1, 2026-12-05, built in `x64-claude-verify` (every target, the commit checks on):
-Todd's message replayed through Mila Assistant's session as in section 2 (`replay.mjs`, label `p1`), the RTX 5060
+The same message replayed through Mila Assistant's session as in section 2 (`replay.mjs`, label `p1`), the RTX 5060
 Ti, Gemma 4 26B-A4B at its card's sampling. After each run `check.py` stopped the batch on a failure the design did not
 cover. The build differs from section 2's `+178` in more than the guard -- Mila Assistant's prompts and the commands
 of `+179` -- so the first two columns compare builds as well as the guard. Outcomes sorted by `summary.py`, which
@@ -234,7 +233,7 @@ The fall in asking is the build's, not the guard's: the guard acted in 3 runs. T
 
 **No false alarm.** Every one of the guard's 7 actions, read in the saved thinking, was on a loop.
 
-**A closed thought does not stay mended.** Runs 21 and 25 looped in round 2 or 3 as Todd's run did (4,789 and 3,396
+**A closed thought does not stay mended.** Runs 21 and 25 looped in round 2 or 3 as the original run did (4,789 and 3,396
 tokens), and closing the thought gave good calls at once -- three files written, a folder listed. But the next rounds
 looped again within 150 to 650 tokens, in the same words ("Actually, I'll do it. / Wait, I'll do it. / One more
 thing: I'll do it."), and the third loop ended the reply: two plan steps done in one, two files written in the other.
@@ -243,7 +242,7 @@ Those rounds read the looping text just before they think. This is what the cut 
 **A cycle of ten lines.** Run 48 looped 8,000 tokens in its round 4 alternating two wordings of one line ("Wait, I'll
 also `list_folder` to check." and "... in my response.") within a ten-line cycle, which a largest block of 8 cannot
 see; it had had a thought closed in round 3. With a largest block of 16 the watch fires at character 6,380 of 21,104,
-and over all 2,470 texts of the 143 saved conversations it fires nowhere else (`D:\Claude\phase0\blocks.py`). Built
+and over all 2,470 texts of the 143 saved conversations it fires nowhere else (`blocks.py`). Built
 at 16 for phase 2.
 
 **The tests.** The watch's tests, the reply reader's and the agent's pass (74 of 76, the two Llama tests skipping
@@ -286,7 +285,7 @@ delays the return, not that it prevents it.
 - `p2a` run 3: a counting loop in the thinking, `CMakeFiles/CMakeTargetFiles.dat.stubs540`, `...541`, ... -- 590
   lines, no two the same. Read with every run of digits as one, the lines repeat: over all 2,500 texts of the saved
   conversations such a rule fires beyond the exact watch on two counted plans at 3 repeats, one at 5, and at 8 only on
-  this loop, at character 912 of 23,768 (`D:\Claude\phase0\counting.py`).
+  this loop, at character 912 of 23,768 (`counting.py`).
 - `p2b` run 37: the same list degenerated inside a `write_file` call's arguments, one line
   (`CMakeFiles/CMakeVariableError-in-process.cmake`) written for 37,509 tokens until the six-minute limit, the call
   never closed. The watch never reads arguments. Across the 6,023 calls of the 243 saved conversations no argument
@@ -341,12 +340,11 @@ text and the results; the 12B at 64K; Qwen 3.8, the Mac and Linux.
 
 ## 11. Three other harnesses on the same model, through MIS
 
-2026-12-05, after section 10, Todd's message given to three agent harnesses at their latest versions, each driving
+2026-12-05, after section 10, the same message given to three agent harnesses at their latest versions, each driving
 MIS from the checkout (the `+179` binding) serving the same 26B on the same card, at 75,776 tokens with the FP8
 cache, as Mila Assistant loads it. Fifty runs each, one at a time, each with a fresh home of its own (no memory or
 settings carried over), an empty folder and the same six-minute limit. Thinking was on in every round of all three.
-Scripts are in `D:\Claude\hermes` and `D:\Claude\wsl`. The runs themselves are kept in `D:\Claude\hermes\runs` and in WSL at
-`~/harness/runs`.
+The scripts and runs were kept outside the repository.
 
 - **Hermes Agent** v0.23.6 on Windows, at its defaults, OpenAI protocol, the VS x64 tools on PATH (`h1`).
 - **Codex CLI** 0.174.0 in WSL (Ubuntu-Dev, Clang 21 and 22, GCC 15, CMake 4.2, Ninja), `codex exec` in its
@@ -391,7 +389,7 @@ not parse reaching an OpenAI client as text with the template's call markup (`h1
 2026-12-06, to test the path before the task: whether the prompt the agent builds round by round, continuing from
 what the model generated, differs from the one a server renders fresh from the messages a client sends back. Fifty
 more replays at `+179` with the round record on (`r4`), so each round's prompt is kept as the model read it. 8 of 38
-runs that made a project ended "saying nothing", as in `p3a` (8 of 36). Scripts are in `D:\Claude\pathcheck`.
+runs that made a project ended "saying nothing", as in `p3a` (8 of 36). The scripts were kept outside the repository.
 
 **The path is not it.** The final round's prompt, rebuilt from the record, against the same conversation rendered by
 Gemma 4's reference template (`Apps/Server/tests/reference`), with the reasoning of the response's rounds kept as the
@@ -441,12 +439,12 @@ without telling the model.
 
 ## 13. The line gone, the call answered, and no plan set out
 
-2026-12-06, Todd's three changes in one batch (`f1`), 50 replays with the round record on: the command scripts add
+2026-12-06, three changes in one batch (`f1`), 50 replays with the round record on: the command scripts add
 nothing to what a run writes (`ContainedPrograms.md` 5); the agent answers a call that does not parse
 (`ToolCalling.md` 4); and the prompt no longer sets out the steps of new software -- CMake, `git init`, build, run, the
-first commit -- nor does a finished plan's result ask for the first commit (`ContainedPrograms.md` 5, Todd: the
-intelligence is in the models, the person and the agents). One batch for the three, not one each, to save an hour
-(Todd at his desk); what that costs is below.
+first commit -- nor does a finished plan's result ask for the first commit (`ContainedPrograms.md` 5: the
+intelligence is in the models, the person and the agents). One batch for the three, not one each, to save an hour;
+what that costs is below.
 
 | Outcome | `p3a` | `r4` | `f1` |
 |---|---|---|---|
@@ -470,7 +468,7 @@ the 26B read "start a project" as "write its files". Which change did what canno
 answered calls would have added about 8 builds by section 12, and the prompt's missing steps took about as many away.
 
 **No plan named git** (0 of 35, against 35 of 35 in `r4`), and no run started a repository. The model does not choose
-git for HelloWorld unasked. Under Todd's decision that is the model's and the person's to choose; it is recorded here
+git for HelloWorld unasked. Under that decision it is the model's and the person's to choose; it is recorded here
 as what the model does, not as a failure.
 
 **The stuck run is the plan's bookkeeping.** `f1-46` proposed three steps, was approved, and thought for 8,000 tokens

@@ -46,7 +46,7 @@ Phase 3 of `Metal/MetalBackend.md`. **Question:** does each operation give corre
 
 **Every operation passes its bar in both precisions,** on the M1 Pro, macOS 27.2, on AC, 2026-11-05. Metal tests 194 of 194. `MilaTests` on the Mac 1431 pass, 1 skip (a CUDA buffer test, rightly), Agents 10, Chat 33, Desktop 14. Weights reached every test as a BF16 blob. Not a model run.
 
-**Windows, `x64-claude-verify`:** all targets with 0 warnings, and the suite at 2475 pass, 12 skip and the 4 failures already filed (one Gemma 12B drafter test, three on a partial Gemma 26B file). Commit checks pass. **Not run:** Todd's `x64-profile`.
+**Windows, `x64-claude-verify`:** all targets with 0 warnings, and the suite at 2475 pass, 12 skip and the 4 failures already filed (one Gemma 12B drafter test, three on a partial Gemma 26B file). Commit checks pass. **Not run:** `x64-profile`.
 
 **No component needed a `#if` for Metal,** which is the claim `MetalBackend.md` section 4.1 sets out to test. The one change outside the backend is by data type and not by device: `Component::loadParameterFromBlob` lets an FP16 parameter read BF16. `Llama.ixx`'s load synchronization and the `requires Cuda` members of `Linear` and `GroupedQueryAttention` were not reached by this phase's tests, and are Phases 4 and 6.
 
@@ -54,7 +54,7 @@ Phase 3 of `Metal/MetalBackend.md`. **Question:** does each operation give corre
 
 ### Forced failures
 
-111 in all, each a change on the Mac's copy, built and run against the Metal tests. Scripts `D:\Claude\metal\phase3\mutate1.py` to `mutate4.py`.
+111 in all, each a change on the Mac's copy, built and run against the Metal tests. Scripts `metal\phase3\mutate1.py` to `mutate4.py`.
 
 | Batch | Caught first | What the survivors were |
 |---|---|---|
@@ -89,7 +89,7 @@ Milliseconds, FP16, normal data, the middle of three process runs of 15 rounds e
 
 ### M = 2 to 7 through the real path, copies and all
 
-After Phase 3, Todd agreed that Linears pad, and that attention pads only if timing earns it. `Lib/Tools/MetalMatrixTiming/ProductTiming.cpp` times `encodeMatrixProduct` itself: 32 products to a command buffer, as a network chains its layers, each padded product with its copy in, zeroing, tile, and copies out. Milliseconds per product, FP16 middle of three process runs of 15 rounds, BF16 one run. Own over padded: more than 1 means padding wins. Scripts and full logs are `D:\Claude\metal\padding` (`timing.sh`, `timing2.sh`, `table.py`).
+After Phase 3, it was agreed that Linears pad, and that attention pads only if timing earns it. `Lib/Tools/MetalMatrixTiming/ProductTiming.cpp` times `encodeMatrixProduct` itself: 32 products to a command buffer, as a network chains its layers, each padded product with its copy in, zeroing, tile, and copies out. Milliseconds per product, FP16 middle of three process runs of 15 rounds, BF16 one run. Own over padded: more than 1 means padding wins. Scripts and full logs are `metal\padding` (`timing.sh`, `timing2.sh`, `table.py`).
 
 Linears, outputs x inputs:
 
@@ -125,7 +125,7 @@ Attention's shapes, N = 128. Q x K^T is outputs K x inputs 128. Attention x V is
 
 **Padded rows give the same bits as the tile they would have joined:** rows 2 to 7, 10, 15 and 127 alone equal the same rows of a 128-row product exactly, in both precisions. Scratch is 8 x (inputs + the outputs of whole tiles) elements, for example 295 KB at 8B's 4096 x 14336. A Linear built for one row, as a generating model's output layer is, reserves none.
 
-**35 forced failures on padding, all caught** (`D:\Claude\metal\padding\mutate.py`). 33 on the first run. The two survivors were gaps in the tests: a context's scratch not freed at its destruction, which the test could not see because its last buffer was too small for the device's count to show it; and the own kernel running the padded rows again after the tile, which small shapes cannot show since the two paths give the same bits there. Both tests were changed, and both failures are now caught. Nothing here has run on a model; a network's reservation is Phase 4's to exercise, and the footprint test holds a single Linear to it.
+**35 forced failures on padding, all caught** (`metal\padding\mutate.py`). 33 on the first run. The two survivors were gaps in the tests: a context's scratch not freed at its destruction, which the test could not see because its last buffer was too small for the device's count to show it; and the own kernel running the padded rows again after the tile, which small shapes cannot show since the two paths give the same bits there. Both tests were changed, and both failures are now caught. Nothing here has run on a model; a network's reservation is Phase 4's to exercise, and the footprint test holds a single Linear to it.
 
 ### First-load compile
 

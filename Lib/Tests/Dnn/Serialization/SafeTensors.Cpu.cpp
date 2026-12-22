@@ -22,6 +22,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -183,6 +184,48 @@ namespace Mila::Tests::Dnn::Serialization
         EXPECT_EQ( counts_blob.getMetadata().dtype, TensorDataType::INT32 );
         ASSERT_EQ( counts_blob.sizeBytes(), counts.size() * sizeof( int32_t ) );
         EXPECT_EQ( std::memcmp( counts_blob.data(), counts.data(), counts_blob.sizeBytes() ), 0 );
+    }
+
+    // Rows of a mapped tensor asked for all at once read as they were written: the first and the last, one that crosses
+    // a page, one asked for twice, out of order, and beside an empty range. An empty list asks for nothing.
+    TEST( SafeTensors, PrefetchedRowsOfAMappedTensorReadAsWritten )
+    {
+        ScratchFile scratch( "prefetch" );
+
+        constexpr std::size_t kRowBytes = 100;
+        constexpr std::size_t kRows = 5000;
+        std::vector<std::uint8_t> table( kRowBytes * kRows );
+
+        for ( std::size_t i = 0; i < table.size(); ++i )
+            table[ i ] = static_cast<std::uint8_t>( ( i * 131 + ( i >> 8 ) ) & 0xFF );
+
+        {
+            SafeTensorsWriter writer( scratch.path() );
+            writer.declareTensor( "table", TensorDataType::UINT8,
+                shape_t{ static_cast<dim_t>( kRows ), static_cast<dim_t>( kRowBytes ) } );
+            writer.beginData();
+            writer.writeTensorData( "table", table.data(), table.size() );
+            writer.close();
+        }
+
+        WeightsReader reader( scratch.path() );
+        const std::span<const std::byte> mapped = reader.mappedTensorBytes( "table" );
+        ASSERT_EQ( mapped.size(), table.size() );
+
+        const std::vector<std::size_t> rows{ kRows - 1, 0, 40, 163, 40, 2500 };
+        std::vector<std::span<const std::byte>> ranges{ mapped.subspan( 0, 0 ) };
+
+        for ( const std::size_t row : rows )
+            ranges.push_back( mapped.subspan( row * kRowBytes, kRowBytes ) );
+
+        prefetchMappedRanges( {} );
+        prefetchMappedRanges( ranges );
+
+        for ( std::size_t i = 0; i < rows.size(); ++i )
+        {
+            EXPECT_EQ( std::memcmp( ranges[ i + 1 ].data(), table.data() + rows[ i ] * kRowBytes, kRowBytes ), 0 )
+                << "row " << rows[ i ];
+        }
     }
 
     // Sizes chosen against 4 KiB and 16 KiB pages: tensors that share a page, one that crosses two boundaries, one

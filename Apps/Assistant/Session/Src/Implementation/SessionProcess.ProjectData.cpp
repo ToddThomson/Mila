@@ -88,7 +88,7 @@ namespace Mila::Assistant
         }
 
         // As plain text, the app's files and the kit's description as they are written: as JSON the description was one
-        // escaped string, which read as broken to the person and the model alike (Todd, 2026-12-12).
+        // escaped string, which read as broken to the person and the model alike.
         const nlohmann::ordered_json read = app_changes_.read( pathFromUtf8( *conversation_folder_ ) );
         std::string text;
 
@@ -140,14 +140,14 @@ namespace Mila::Assistant
 
         const std::filesystem::path root = pathFromUtf8( *conversation_folder_ );
 
-        // A wrong use throws, and a version not kept is thrown too, so the call fails as the model reads it: in Todd's
+        // A wrong use throws, and a version not kept is thrown too, so the call fails as the model reads it: in the
         // first run (2026-12-12) a result saying the app was unchanged read as done, and the reply said it was made. A
         // failure's words are the tool's origin, from outside, since the check's came from running the app over the
         // project's records.
-        // Three versions refused in one reply and it stops, to tell the person what went wrong: in Todd's first run
+        // Three versions refused in one reply and it stops, to tell the person what went wrong: in the first run
         // (2026-12-12) the model rewrote the same mistake round after round (AssistantProjectApps.md 4.6, the ladder's
         // first step being the errors back to the model, its next a reflection).
-        // Said as not checked: in Todd's household spending run (2026-12-13) the model read "refused" after the limit as
+        // Said as not checked: in the household spending run (2026-12-13) the model read "refused" after the limit as
         // its new version failing, and told him even a simple app was refused.
         if ( app_versions_refused_ >= kMostAppVersionsRefused )
         {
@@ -172,8 +172,8 @@ namespace Mila::Assistant
         {
             outcome = app_changes_.change( conversation_project_, root, given, stop );
         }
-        // Refused before it was loaded -- no kit.start, a script never closed -- it was never checked, so it costs no try
-        // (Todd, 2026-12-13): the same run's first version had no kit and left two tries for the app itself.
+        // Refused before it was loaded -- no kit.start, a script never closed -- it was never checked, so it costs no try:
+        // the same run's first version had no kit and left two tries for the app itself.
         catch ( const std::invalid_argument& wrong )
         {
             throw std::runtime_error( wrong.what() );
@@ -231,7 +231,7 @@ namespace Mila::Assistant
             placed.push_back( ToolCall{ std::string( kReadProjectNotesName ), "{}" } );
         }
 
-        // What the project's data is, known from the start rather than found: in Todd's household spending run
+        // What the project's data is, known from the start rather than found: in the household spending run
         // (2026-12-13) every chat began by looking for the one file the project was made from ("Mila should not need to
         // find the data source for this project").
         if ( offered( "list_records" ) && hasRecords() )
@@ -240,7 +240,7 @@ namespace Mila::Assistant
         }
 
         // The app as it is and the kit it is written with, before any version is written: the same run wrote its first
-        // version with no kit, read the kit only when refused, and spent a try on it (Todd: the details "seem late").
+        // version with no kit, read the kit only when refused, and spent a try on it (the details came too late).
         if ( offered( AppChanges::kReadName ) && offered( AppChanges::kChangeName ) )
         {
             placed.push_back( ToolCall{ std::string( AppChanges::kReadName ), "{}" } );
@@ -318,7 +318,7 @@ namespace Mila::Assistant
         }
 
         // A note replaces the project's whole, so a chat that never read the current one would drop what it holds: it
-        // reads it first (phase 7's decisions, Todd, 2026-11-21).
+        // reads it first (phase 7's decisions).
         const nlohmann::json current = projects_.understanding( conversation_project_ ).value( "current", nlohmann::json( nullptr ) );
 
         if ( current.is_object() && !noteGivenIn( conversation_messages_, turn_calls_, current.value( "id", std::string{} ) ) )

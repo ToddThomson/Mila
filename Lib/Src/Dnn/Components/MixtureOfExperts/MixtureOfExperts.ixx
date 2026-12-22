@@ -66,6 +66,20 @@ namespace Mila::Dnn
         }
     }();
 
+    // The staging a bank's operation reads a prefill's host experts through, void where it has none.
+    template<typename TOperation>
+    struct ExpertStagingOf
+    {
+        using type = void;
+    };
+
+    template<typename TOperation>
+        requires requires { typename TOperation::ExpertStagingType; }
+    struct ExpertStagingOf<TOperation>
+    {
+        using type = typename TOperation::ExpertStagingType;
+    };
+
     /**
      * @brief Stacked experts: gate_up_proj [E, 2I, H] and down_proj [E, H, I], checkpoint-named.
      *
@@ -97,11 +111,18 @@ namespace Mila::Dnn
         using ScaleTensorType = Tensor<TWeightQuantization::kScaleDtype, MR>;
         using ScratchTensorType = Tensor<TensorDataType::FP32, MR>;
 
+        // Experts placed in host memory live in memory the device reads in place: pinned on CUDA.
+        using HostMR = typename DeviceTypeTraits<TDeviceType>::host_staging_memory_resource;
+        using HostWeightTensorType = Tensor<kWeightDtype, HostMR>;
+        using HostScaleTensorType = Tensor<TWeightQuantization::kScaleDtype, HostMR>;
+
         explicit MixtureOfExperts( const std::string& name, const MixtureOfExpertsConfig& config,
             std::optional<DeviceId> device_id = std::nullopt )
             : ComponentBase( name ), config_( config )
         {
             config_.validate();
+
+            device_experts_ = config_.getNumExperts();
 
             if ( device_id.has_value() )
             {
@@ -194,18 +215,139 @@ namespace Mila::Dnn
             outputs_installed_ = true;
         }
 
+        /**
+         * @brief Hold only these experts in device memory and the rest in host memory the device reads in place
+         *        (Models/Qwen4-MoE.md 8, phase F step 1); before build(). Where an expert is read from changes
+         *        nothing it computes.
+         *
+         * The device holds its experts in ascending order, and so does host memory. A Q4_0 bank on CUDA only.
+         *
+         * @param experts Distinct expert indices in any order; empty holds every expert in host memory.
+         * @throws std::logic_error after build().
+         * @throws std::invalid_argument for an index out of range or repeated, or a bank that holds every expert on its
+         *         device.
+         */
+        void placeOnDevice( std::vector<dim_t> experts )
+        {
+            if ( this->isBuilt() )
+            {
+                throw std::logic_error( std::format(
+                    "MixtureOfExperts '{}': placeOnDevice must be called before build()", this->getName() ) );
+            }
+
+            if constexpr ( !kHoldsExpertsInHostMemory )
+            {
+                throw std::invalid_argument( std::format( "MixtureOfExperts '{}': a {} bank on {} holds every expert in "
+                    "device memory", this->getName(), tensorDataTypeToString( kWeightDtype ), deviceTypeToString( TDeviceType ) ) );
+            }
+            else
+            {
+                const dim_t count = config_.getNumExperts();
+
+                std::ranges::sort( experts );
+
+                if ( ( !experts.empty() && ( experts.front() < 0 || experts.back() >= count ) )
+                     || std::ranges::adjacent_find( experts ) != experts.end() )
+                {
+                    throw std::invalid_argument( std::format(
+                        "MixtureOfExperts '{}': the experts on the device must be distinct indices below {}", this->getName(), count ) );
+                }
+
+                device_experts_ = std::ssize( experts );
+                slots_.clear();
+
+                if ( device_experts_ == count )
+                {
+                    return;
+                }
+
+                // An expert's slot is its row in the device stack, or the device's count plus its row in host memory.
+                slots_.assign( static_cast<std::size_t>( count ), 0 );
+                dim_t device_row = 0;
+                dim_t host_row = device_experts_;
+
+                for ( dim_t expert = 0; expert < count; ++expert )
+                {
+                    const bool on_device = device_row < device_experts_ && experts[ static_cast<std::size_t>( device_row ) ] == expert;
+
+                    slots_[ static_cast<std::size_t>( expert ) ] = on_device ? device_row++ : host_row++;
+                }
+            }
+        }
+
+        /// Experts held in device memory; the rest are in host memory.
+        dim_t expertsOnDevice() const noexcept
+        {
+            return device_experts_;
+        }
+
+        /**
+         * @brief Move the experts decode has used most since the last call into device memory, in exchange for experts
+         *        used less (Models/Qwen4-MoE.md 6, *The resident set*); after build(), between decode steps. Where an
+         *        expert is read from changes nothing the bank computes.
+         *
+         * @param exchange Device memory of at least exchangeBytes(), free for the call.
+         * @return The experts moved; 0 for a bank all in one place, or one that holds none in host memory.
+         */
+        dim_t refreshPlacement( std::span<std::byte> exchange )
+        {
+            if constexpr ( kHoldsExpertsInHostMemory )
+            {
+                if ( !this->isBuilt() || slots_.empty() )
+                {
+                    return 0;
+                }
+
+                const dim_t moved = operation_->refreshPlacement( exchange );
+                slots_ = operation_->expertSlots();
+
+                return moved;
+            }
+            else
+            {
+                return 0;
+            }
+        }
+
+        /// The device bytes refreshPlacement() exchanges one expert through; 0 for a bank that cannot hold one in host memory.
+        std::size_t exchangeBytes() const
+        {
+            if constexpr ( kHoldsExpertsInHostMemory )
+            {
+                const dim_t hidden = config_.getHiddenSize();
+                const dim_t intermediate = config_.getExpertIntermediateSize();
+
+                return storageBytes<kWeightDtype>( 2 * intermediate * storedColumns( hidden ) )
+                    + storageBytes<TWeightQuantization::kScaleDtype>( 2 * intermediate * groupsPerRow( hidden ) )
+                    + storageBytes<kWeightDtype>( hidden * storedColumns( intermediate ) )
+                    + storageBytes<TWeightQuantization::kScaleDtype>( hidden * groupsPerRow( intermediate ) );
+            }
+            else
+            {
+                return 0;
+            }
+        }
+
+        /// Whether the device holds @p expert, an index below the bank's count.
+        bool isExpertOnDevice( dim_t expert ) const noexcept
+        {
+            return slots_.empty() || slots_[ static_cast<std::size_t>( expert ) ] < device_experts_;
+        }
+
         std::vector<std::string> getParameterNames() const override
         {
             return { "gate_up_proj", "down_proj" };
         }
 
-        /// The stored tensors, scales included, so storage accounting sees every byte.
+        /// The stored tensors, scales and host memory included, so storage accounting sees every byte.
         std::vector<ITensor*> getParameters() const override
         {
             std::vector<ITensor*> parameters;
 
             for ( ITensor* tensor : { static_cast<ITensor*>( gate_up_proj_.get() ), static_cast<ITensor*>( gate_up_scale_.get() ),
-                                      static_cast<ITensor*>( down_proj_.get() ), static_cast<ITensor*>( down_scale_.get() ) } )
+                                      static_cast<ITensor*>( down_proj_.get() ), static_cast<ITensor*>( down_scale_.get() ),
+                                      static_cast<ITensor*>( host_gate_up_proj_.get() ), static_cast<ITensor*>( host_gate_up_scale_.get() ),
+                                      static_cast<ITensor*>( host_down_proj_.get() ), static_cast<ITensor*>( host_down_scale_.get() ) } )
             {
                 if ( tensor )
                 {
@@ -224,7 +366,7 @@ namespace Mila::Dnn
         /// Logical expert weights, whatever their storage.
         dim_t parameterCount() const override
         {
-            return gate_up_proj_
+            return stacks_allocated_
                 ? config_.getNumExperts() * 3 * config_.getExpertIntermediateSize() * config_.getHiddenSize()
                 : 0;
         }
@@ -233,6 +375,22 @@ namespace Mila::Dnn
         {
             const dim_t hidden = config_.getHiddenSize();
             const dim_t intermediate = config_.getExpertIntermediateSize();
+
+            if constexpr ( kHoldsExpertsInHostMemory )
+            {
+                if ( !slots_.empty() )
+                {
+                    if ( name != "gate_up_proj" && name != "down_proj" && name != "gate_up_proj_scale" && name != "down_proj_scale" )
+                    {
+                        throw std::invalid_argument( std::format(
+                            "MixtureOfExperts '{}': no parameter named '{}'", this->getName(), name ) );
+                    }
+
+                    loadSplit( name, blob, name.starts_with( "gate_up" ), name.ends_with( "_scale" ) );
+
+                    return;
+                }
+            }
 
             if ( name == "gate_up_proj" )
             {
@@ -266,6 +424,19 @@ namespace Mila::Dnn
             const std::string& prefix,
             Serialization::TensorSavePass pass ) const override
         {
+            if constexpr ( kHoldsExpertsInHostMemory )
+            {
+                if ( !slots_.empty() )
+                {
+                    saveSplit( writer, prefix + ".gate_up_proj", gate_up_proj_.get(), host_gate_up_proj_.get(), pass );
+                    saveSplit( writer, prefix + ".gate_up_proj_scale", gate_up_scale_.get(), host_gate_up_scale_.get(), pass );
+                    saveSplit( writer, prefix + ".down_proj", down_proj_.get(), host_down_proj_.get(), pass );
+                    saveSplit( writer, prefix + ".down_proj_scale", down_scale_.get(), host_down_scale_.get(), pass );
+
+                    return;
+                }
+            }
+
             this->saveParameterToWriter( writer, prefix + ".gate_up_proj", *gate_up_proj_, pass );
 
             if ( gate_up_scale_ )
@@ -283,6 +454,8 @@ namespace Mila::Dnn
 
         void save_( ModelArchive& archive, SerializationMode /*mode*/ ) const override
         {
+            requireNotSplit( "save" );
+
             SerializationMetadata meta = config_.toMetadata();
             meta.set( "type", "MixtureOfExperts" )
                 .set( "version", std::int64_t( 1 ) )
@@ -324,9 +497,22 @@ namespace Mila::Dnn
         {
             MemoryStats stats;
 
-            for ( const ITensor* parameter : getParameters() )
+            for ( const ITensor* parameter : { static_cast<const ITensor*>( gate_up_proj_.get() ), static_cast<const ITensor*>( gate_up_scale_.get() ),
+                                               static_cast<const ITensor*>( down_proj_.get() ), static_cast<const ITensor*>( down_scale_.get() ) } )
             {
-                stats.device_parameter_bytes += occupiedTensorBytes( *parameter );
+                if ( parameter )
+                {
+                    stats.device_parameter_bytes += occupiedTensorBytes( *parameter );
+                }
+            }
+
+            for ( const ITensor* parameter : { static_cast<const ITensor*>( host_gate_up_proj_.get() ), static_cast<const ITensor*>( host_gate_up_scale_.get() ),
+                                               static_cast<const ITensor*>( host_down_proj_.get() ), static_cast<const ITensor*>( host_down_scale_.get() ) } )
+            {
+                if ( parameter )
+                {
+                    stats.host_parameter_bytes += hostTensorBytes( *parameter );
+                }
             }
 
             stats.device_inactive_parameter_bytes = inactiveBytes( stats.device_parameter_bytes );
@@ -363,14 +549,17 @@ namespace Mila::Dnn
 
             const std::size_t granularity = context.getAllocationGranularity();
 
-            if ( !gate_up_proj_ )
+            if ( !stacks_allocated_ )
             {
                 const dim_t hidden = config_.getHiddenSize();
                 const dim_t intermediate = config_.getExpertIntermediateSize();
+                const dim_t in_host = config_.getNumExperts() - device_experts_;
 
-                stats.device_parameter_bytes += projectionBytes( 2 * intermediate, hidden, context )
-                    + projectionBytes( hidden, intermediate, context );
+                stats.device_parameter_bytes += projectionBytes( 2 * intermediate, hidden, device_experts_, context )
+                    + projectionBytes( hidden, intermediate, device_experts_, context );
                 stats.device_inactive_parameter_bytes = inactiveBytes( stats.device_parameter_bytes );
+                stats.host_parameter_bytes += hostProjectionBytes( 2 * intermediate, hidden, in_host )
+                    + hostProjectionBytes( hidden, intermediate, in_host );
             }
 
             // Installed slots are owned and counted by the installer.
@@ -419,20 +608,43 @@ namespace Mila::Dnn
             const dim_t intermediate = config_.getExpertIntermediateSize();
             auto device = this->getExecutionContext()->getDeviceId();
 
-            if ( !gate_up_proj_ )
+            if ( !stacks_allocated_ )
             {
-                gate_up_proj_ = this->template makeParameter<WeightTensorType>(
-                    context, shape_t{ experts, 2 * intermediate, storedColumns( hidden ) }, this->getName() + ".gate_up_proj" );
-                down_proj_ = this->template makeParameter<WeightTensorType>(
-                    context, shape_t{ experts, hidden, storedColumns( intermediate ) }, this->getName() + ".down_proj" );
+                const dim_t in_host = experts - device_experts_;
 
-                if constexpr ( kIsPacked )
+                // A stack holding no expert is not allocated.
+                if ( device_experts_ > 0 )
                 {
-                    gate_up_scale_ = this->template makeParameter<ScaleTensorType>(
-                        context, shape_t{ experts, 2 * intermediate, groupsPerRow( hidden ) }, this->getName() + ".gate_up_proj_scale" );
-                    down_scale_ = this->template makeParameter<ScaleTensorType>(
-                        context, shape_t{ experts, hidden, groupsPerRow( intermediate ) }, this->getName() + ".down_proj_scale" );
+                    gate_up_proj_ = this->template makeParameter<WeightTensorType>(
+                        context, shape_t{ device_experts_, 2 * intermediate, storedColumns( hidden ) }, this->getName() + ".gate_up_proj" );
+                    down_proj_ = this->template makeParameter<WeightTensorType>(
+                        context, shape_t{ device_experts_, hidden, storedColumns( intermediate ) }, this->getName() + ".down_proj" );
+
+                    if constexpr ( kIsPacked )
+                    {
+                        gate_up_scale_ = this->template makeParameter<ScaleTensorType>(
+                            context, shape_t{ device_experts_, 2 * intermediate, groupsPerRow( hidden ) }, this->getName() + ".gate_up_proj_scale" );
+                        down_scale_ = this->template makeParameter<ScaleTensorType>(
+                            context, shape_t{ device_experts_, hidden, groupsPerRow( intermediate ) }, this->getName() + ".down_proj_scale" );
+                    }
                 }
+
+                if constexpr ( kHoldsExpertsInHostMemory )
+                {
+                    if ( in_host > 0 )
+                    {
+                        host_gate_up_proj_ = std::make_shared<HostWeightTensorType>(
+                            device, shape_t{ in_host, 2 * intermediate, storedColumns( hidden ) }, this->getName() + ".gate_up_proj.host" );
+                        host_down_proj_ = std::make_shared<HostWeightTensorType>(
+                            device, shape_t{ in_host, hidden, storedColumns( intermediate ) }, this->getName() + ".down_proj.host" );
+                        host_gate_up_scale_ = std::make_shared<HostScaleTensorType>(
+                            device, shape_t{ in_host, 2 * intermediate, groupsPerRow( hidden ) }, this->getName() + ".gate_up_proj_scale.host" );
+                        host_down_scale_ = std::make_shared<HostScaleTensorType>(
+                            device, shape_t{ in_host, hidden, groupsPerRow( intermediate ) }, this->getName() + ".down_proj_scale.host" );
+                    }
+                }
+
+                stacks_allocated_ = true;
             }
 
             // Packed storage has no meaningful initial value: a quantized bank is filled only by a load.
@@ -450,6 +662,23 @@ namespace Mila::Dnn
             if constexpr ( kIsPacked )
             {
                 operation_->setWeightScales( gate_up_scale_.get(), down_scale_.get() );
+            }
+
+            if constexpr ( kHoldsExpertsInHostMemory )
+            {
+                if ( !slots_.empty() )
+                {
+                    operation_->setHostExperts( host_gate_up_proj_.get(), host_down_proj_.get(),
+                        host_gate_up_scale_.get(), host_down_scale_.get(), slots_ );
+                }
+            }
+
+            if constexpr ( kStagesExperts )
+            {
+                if ( staging_ )
+                {
+                    operation_->setExpertStaging( staging_, staging_bank_ );
+                }
             }
 
             operation_->build( context );
@@ -480,7 +709,24 @@ namespace Mila::Dnn
     private:
         using OpType = typename OperationTraits<OperationType::MoeOp, TDeviceType, TPrecision>::template op_for<functor_of_t<TGate>, TWeightQuantization>;
 
+        // A bank whose operation reads experts from a second stack in host memory: Q4_0 on CUDA.
+        static constexpr bool kHoldsExpertsInHostMemory = requires( OpType& op, ITensor* tensor )
+        {
+            op.setHostExperts( tensor, tensor, tensor, tensor, std::vector<dim_t>{} );
+        };
+
         MixtureOfExpertsConfig config_;
+
+        // Experts in the device stack; the rest are in the host stack. Each expert's slot, empty when every expert is on
+        // the device in order (placeOnDevice).
+        dim_t device_experts_{ 0 };
+        std::vector<dim_t> slots_;
+        bool stacks_allocated_{ false };
+
+        std::shared_ptr<HostWeightTensorType> host_gate_up_proj_{ nullptr };
+        std::shared_ptr<HostWeightTensorType> host_down_proj_{ nullptr };
+        std::shared_ptr<HostScaleTensorType> host_gate_up_scale_{ nullptr };
+        std::shared_ptr<HostScaleTensorType> host_down_scale_{ nullptr };
 
         std::unique_ptr<IExecutionContext> owned_exec_context_{ nullptr };
         std::shared_ptr<OpType> operation_{ nullptr };
@@ -547,14 +793,167 @@ namespace Mila::Dnn
             }
         }
 
-        // The stacked weight and its scales are two parameter tensors.
-        std::size_t projectionBytes( dim_t rows, dim_t columns, const BuildContext& context ) const
+        // The stacked weight and its scales are two parameter tensors, of the experts the device holds.
+        std::size_t projectionBytes( dim_t rows, dim_t columns, dim_t experts, const BuildContext& context ) const
         {
-            const dim_t experts = config_.getNumExperts();
+            if ( experts == 0 )
+            {
+                return 0;
+            }
 
             return context.occupiedParameterBytes( storageBytes<kWeightDtype>( experts * rows * storedColumns( columns ) ) )
                 + context.occupiedParameterBytes(
                     storageBytes<TWeightQuantization::kScaleDtype>( experts * rows * groupsPerRow( columns ) ) );
+        }
+
+        // The host stack's weight and scales, as hostTensorBytes counts them.
+        static std::size_t hostProjectionBytes( dim_t rows, dim_t columns, dim_t experts )
+        {
+            if ( experts == 0 )
+            {
+                return 0;
+            }
+
+            return storageBytes<kWeightDtype>( experts * rows * storedColumns( columns ) )
+                + storageBytes<TWeightQuantization::kScaleDtype>( experts * rows * groupsPerRow( columns ) );
+        }
+
+        static std::size_t hostTensorBytes( const ITensor& tensor )
+        {
+            return tensor.getStorageSize();
+        }
+
+        void requireNotSplit( std::string_view caller ) const
+        {
+            if ( !slots_.empty() )
+            {
+                throw std::logic_error( std::format( "MixtureOfExperts '{}': {} writes a bank held in one place; this one "
+                    "holds {} of its {} experts in host memory", this->getName(), caller,
+                    config_.getNumExperts() - device_experts_, config_.getNumExperts() ) );
+            }
+        }
+
+        /**
+         * A split bank's projection or its scales, written as the one tensor of every expert in order that a bank held
+         * in one place writes: each expert's rows read from whichever stack holds them, so the file does not depend on
+         * where the experts were placed when it was saved. A stack that holds no expert is not allocated, and is null.
+         */
+        template<TensorDataType TStored>
+        void saveSplit( Serialization::SafeTensorsWriter& writer, const std::string& flat_name,
+            const Tensor<TStored, MR>* device_stack, const Tensor<TStored, HostMR>* host_stack,
+            Serialization::TensorSavePass pass ) const
+            requires kHoldsExpertsInHostMemory
+        {
+            const dim_t experts = config_.getNumExperts();
+            const ITensor& one_stack = device_experts_ < experts
+                ? static_cast<const ITensor&>( *host_stack ) : static_cast<const ITensor&>( *device_stack );
+
+            shape_t shape = one_stack.shape();
+            const std::size_t row_bytes = one_stack.getStorageSize() / static_cast<std::size_t>( shape[ 0 ] );
+            shape[ 0 ] = experts;
+
+            if ( pass == Serialization::TensorSavePass::Declare )
+            {
+                writer.declareTensor( flat_name, TStored, shape );
+
+                return;
+            }
+
+            std::optional<Tensor<TStored, HostMR>> device_rows;
+
+            if ( device_experts_ > 0 )
+            {
+                device_rows.emplace( device_stack->getDeviceId(), device_stack->shape() );
+
+                // copy() synchronizes the device-to-host path itself, so the rows are present before they are read.
+                copy( *device_stack, *device_rows );
+            }
+
+            std::vector<std::byte> bank( row_bytes * static_cast<std::size_t>( experts ) );
+
+            for ( dim_t expert = 0; expert < experts; ++expert )
+            {
+                const dim_t slot = slots_[ static_cast<std::size_t>( expert ) ];
+                const bool on_device = slot < device_experts_;
+                const auto* stack = static_cast<const std::byte*>( on_device ? device_rows->rawData() : host_stack->rawData() );
+                const dim_t row = on_device ? slot : slot - device_experts_;
+
+                std::memcpy( bank.data() + static_cast<std::size_t>( expert ) * row_bytes,
+                    stack + static_cast<std::size_t>( row ) * row_bytes, row_bytes );
+            }
+
+            writer.writeTensorData( flat_name, bank.data(), bank.size() );
+        }
+
+        /**
+         * A split bank's projection or its scales, each run of experts whose slots follow one another in one stack
+         * quantized or copied as one. A BF16 projection is quantized; the bank's own format is copied.
+         */
+        void loadSplit( const std::string& name, const ITensorBlob& blob, bool gate_up, bool scales )
+            requires kHoldsExpertsInHostMemory
+        {
+            const dim_t experts = config_.getNumExperts();
+            const dim_t rows = gate_up ? 2 * config_.getExpertIntermediateSize() : config_.getHiddenSize();
+            const dim_t columns = gate_up ? config_.getHiddenSize() : config_.getExpertIntermediateSize();
+            const auto& metadata = blob.getMetadata();
+
+            const bool quantizes = !scales && metadata.dtype == TensorDataType::BF16;
+            const TensorDataType stored = scales ? TWeightQuantization::kScaleDtype : kWeightDtype;
+            const shape_t expected{ experts, rows, quantizes ? columns : scales ? groupsPerRow( columns ) : storedColumns( columns ) };
+
+            if ( ( !quantizes && metadata.dtype != stored ) || metadata.shape != expected )
+            {
+                throw std::invalid_argument( std::format( "MixtureOfExperts '{}': '{}' must be {} {}, got {} {}",
+                    this->getName(), name, quantizes ? "BF16" : tensorDataTypeToString( stored ), shapeToString( expected ),
+                    tensorDataTypeToString( metadata.dtype ), shapeToString( metadata.shape ) ) );
+            }
+
+            const std::size_t code_bytes = storageBytes<kWeightDtype>( rows * storedColumns( columns ) );
+            const std::size_t scale_bytes = storageBytes<TWeightQuantization::kScaleDtype>( rows * groupsPerRow( columns ) );
+            const std::size_t source_bytes = quantizes ? storageBytes<TensorDataType::BF16>( rows * columns )
+                : scales ? scale_bytes : code_bytes;
+            const auto* source = static_cast<const std::byte*>( blob.data() );
+
+            const auto stackRow = [&]( dim_t expert, bool of_scales ) -> std::byte*
+            {
+                const dim_t slot = slots_[ static_cast<std::size_t>( expert ) ];
+                const bool on_device = slot < device_experts_;
+                const dim_t row = on_device ? slot : slot - device_experts_;
+
+                ITensor* stack = on_device
+                    ? ( of_scales ? static_cast<ITensor*>( gate_up ? gate_up_scale_.get() : down_scale_.get() )
+                                  : static_cast<ITensor*>( gate_up ? gate_up_proj_.get() : down_proj_.get() ) )
+                    : ( of_scales ? static_cast<ITensor*>( gate_up ? host_gate_up_scale_.get() : host_down_scale_.get() )
+                                  : static_cast<ITensor*>( gate_up ? host_gate_up_proj_.get() : host_down_proj_.get() ) );
+
+                return static_cast<std::byte*>( stack->rawData() ) + static_cast<std::size_t>( row ) * ( of_scales ? scale_bytes : code_bytes );
+            };
+
+            for ( dim_t first = 0; first < experts; )
+            {
+                const bool on_device = slots_[ static_cast<std::size_t>( first ) ] < device_experts_;
+                dim_t end = first + 1;
+
+                while ( end < experts && slots_[ static_cast<std::size_t>( end ) ] == slots_[ static_cast<std::size_t>( end - 1 ) ] + 1
+                        && ( slots_[ static_cast<std::size_t>( end ) ] < device_experts_ ) == on_device )
+                {
+                    ++end;
+                }
+
+                const std::byte* run_source = source + static_cast<std::size_t>( first ) * source_bytes;
+
+                if ( quantizes )
+                {
+                    operation_->quantizeRows( run_source, stackRow( first, false ), stackRow( first, true ),
+                        ( end - first ) * rows, columns );
+                }
+                else
+                {
+                    operation_->copyRows( run_source, stackRow( first, scales ), static_cast<std::size_t>( end - first ) * source_bytes );
+                }
+
+                first = end;
+            }
         }
 
         // One gated row per token and selected expert, as wide as an expert's intermediate.
@@ -563,12 +962,17 @@ namespace Mila::Dnn
             return elementCount( input_shape ) / config_.getHiddenSize() * config_.getTopK() * config_.getExpertIntermediateSize();
         }
 
-        // A token reads top_k of the experts' equal rows; the rest are resident and untouched.
-        std::size_t inactiveBytes( std::size_t parameter_bytes ) const noexcept
+        // A token reads top_k of the experts' equal rows at most from the device; the rest are resident and untouched.
+        std::size_t inactiveBytes( std::size_t device_parameter_bytes ) const noexcept
         {
-            const auto experts = static_cast<std::size_t>( config_.getNumExperts() );
+            const auto experts = static_cast<std::size_t>( device_experts_ );
 
-            return parameter_bytes / experts * ( experts - static_cast<std::size_t>( config_.getTopK() ) );
+            if ( experts == 0 )
+            {
+                return 0;
+            }
+
+            return device_parameter_bytes / experts * ( experts - std::min( experts, static_cast<std::size_t>( config_.getTopK() ) ) );
         }
 
         void validateInputShape( const shape_t& input_shape ) const
@@ -579,5 +983,62 @@ namespace Mila::Dnn
                     "MixtureOfExperts '{}': input must be [..., {}]", this->getName(), config_.getHiddenSize() ) );
             }
         }
+
+    public:
+        /// The staging a prefill reads this bank's host experts through (Models/Qwen4-MoE.md 6); void where none.
+        using ExpertStagingType = typename ExpertStagingOf<OpType>::type;
+
+        /// A bank whose host experts a long prefill can copy to the device: Q4_0 on CUDA.
+        static constexpr bool kStagesExperts = kHoldsExpertsInHostMemory && !std::is_void_v<ExpertStagingType>;
+
+        /**
+         * @brief The bytes of a staging slot this bank's host experts take at the current placement, 0 when every
+         *        expert is on the device or the bank cannot stage.
+         */
+        std::size_t stagingSlotBytes() const
+        {
+            if constexpr ( kStagesExperts )
+            {
+                const dim_t in_host = config_.getNumExperts() - device_experts_;
+
+                if ( slots_.empty() || in_host == 0 )
+                {
+                    return 0;
+                }
+
+                const dim_t hidden = config_.getHiddenSize();
+                const dim_t intermediate = config_.getExpertIntermediateSize();
+
+                // The host stacks in the order the operation copies them: gate_up codes and scales, down codes and scales.
+                const std::array<std::size_t, 4> regions{
+                    storageBytes<kWeightDtype>( in_host * 2 * intermediate * storedColumns( hidden ) ),
+                    storageBytes<TWeightQuantization::kScaleDtype>( in_host * 2 * intermediate * groupsPerRow( hidden ) ),
+                    storageBytes<kWeightDtype>( in_host * hidden * storedColumns( intermediate ) ),
+                    storageBytes<TWeightQuantization::kScaleDtype>( in_host * hidden * groupsPerRow( intermediate ) ) };
+
+                return ExpertStagingType::requiredSlotBytes( regions );
+            }
+            else
+            {
+                return 0;
+            }
+        }
+
+        /**
+         * @brief Read a long prefill's host experts through @p staging, as bank @p bank in the order a prefill runs the
+         *        banks, before build(). The output is the in-place read's, bit for bit.
+         */
+        template<typename TStaging>
+            requires kStagesExperts && std::same_as<TStaging, ExpertStagingType>
+        void installExpertStaging( std::shared_ptr<TStaging> staging, std::size_t bank )
+        {
+            staging_ = std::move( staging );
+            staging_bank_ = bank;
+        }
+
+    private:
+        // Installed by installExpertStaging, handed to the operation at build.
+        std::shared_ptr<std::conditional_t<kStagesExperts, ExpertStagingType, int>> staging_;
+        std::size_t staging_bank_{ 0 };
     };
 }

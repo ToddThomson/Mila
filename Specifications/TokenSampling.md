@@ -112,7 +112,7 @@ top-k, top-p, min-p, and repetition penalty are *composable filters* over one sh
 softcap -> [never-sampled -> -inf] -> [presence penalty] -> temperature -> [top-k] -> [top-p] -> normalize -> draw
 ```
 
-**The presence penalty** (Todd, 2026-10-17): Qwen 3.8's non-thinking setting asks for 1.5, and a model's sampling
+**The presence penalty**: Qwen 3.8's non-thinking setting asks for 1.5, and a model's sampling
 defaults are its publisher's (`ChatConfiguration.md` section 5). `SamplingParams::presence_penalty` (0 is off) is
 subtracted once from the logit of every token the current reply has produced, after the softcap and before
 temperature -- vLLM's definition, which counts the generated text and not the prompt. Greedy takes it too: with the
@@ -142,7 +142,7 @@ counts the reply's draws on the host and tells each call `SamplingParams::held_t
 call it holds from the first; a held row excludes the token exactly as a suppressed one, on CUDA and Metal. An agent
 holds the close of a thought this way, so a model copying its last round thinks first.
 
-**Top-k keeps every token tied with the k-th** (Todd, 2026-10-17), as HuggingFace's `TopKLogitsWarper` does --
+**Top-k keeps every token tied with the k-th**, as HuggingFace's `TopKLogitsWarper` does --
 it removes only what is strictly below the k-th value, so a tie at the cut can keep more than k. The reference's
 bisection dropped a tie below the largest value whole and kept fewer than k -- measured: three tokens tied under a
 larger one, top-k 2, kept the larger one alone -- and now converges on the k-th value from below. The pipeline kept an

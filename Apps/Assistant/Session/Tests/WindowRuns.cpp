@@ -235,7 +235,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( runs.running(), 0u );
     }
 
-    // Todd, 2026-12-16: the program ends when Mila closes.
+    // 2026-12-16: the program ends when Mila closes.
     TEST( WindowRuns, EveryRunStillGoingIsEndedAsMilaClosesAndNoneStartsAfter )
     {
         Said said;
@@ -253,7 +253,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( said.waitFor( "program.window_closed", "second.exe" )[ "ended" ], true );
     }
 
-    // Todd, 2026-12-19: Mila replies on its own when the program closes, so its end is told to the chat that ran it.
+    // 2026-12-19: Mila replies on its own when the program closes, so its end is told to the chat that ran it.
     TEST( WindowRuns, AChatsRunTellsHowItEndedWithItsChatBesideOneEndedAsMilaClosesWhichTellsNothing )
     {
         Said said;

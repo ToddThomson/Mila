@@ -1,0 +1,442 @@
+/**
+ * @file QsaIndexer.Cuda.cpp
+ * @brief QsaIndexer<DeviceType::Cuda, {FP32, BF16}>: its Qwen 4 reference gate, its choice between equal scores, and its
+ * decode under replay.
+ *
+ * The gate (Specifications/Qwen4.md section 9, Phase 2.4) reads the tiny reference produced by
+ * Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py --variant moe: the attention input of layer index 3 and the
+ * indexer's selected tokens, at both prefill chunks and every decode step. Its budget of 8 tokens at a compress ratio of
+ * 4 keeps 2 blocks, so from position 11 the selection binds. Each test skips when the reference is absent.
+ */
+
+#include <gtest/gtest.h>
+#include <cuda_runtime.h>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <format>
+#include <iostream>
+#include <memory>
+#include <set>
+#include <string>
+#include <vector>
+
+import Mila;
+import Compute.CudaExecutionContext;
+
+namespace Mila::Tests::Dnn::Components::Attention
+{
+    using namespace Mila::Dnn;
+    using namespace Mila::Dnn::Compute;
+
+    namespace
+    {
+        namespace fs = std::filesystem;
+
+        using HostFp32 = Tensor<TensorDataType::FP32, CpuMemoryResource>;
+        using HostInt32 = Tensor<TensorDataType::INT32, CpuMemoryResource>;
+
+        // The tiny reference: hidden 256, 4 indexer heads of 64 under the attention's 32 rotated channels at theta 1e7,
+        // budget 8, compress ratio 4, 64 positions; its one full-attention layer is index 3.
+        constexpr dim_t kModelDim = 256;
+        constexpr dim_t kHeads = 4;
+        constexpr dim_t kHeadDim = 64;
+        constexpr dim_t kBudget = 8;
+        constexpr dim_t kRatio = 4;
+        constexpr dim_t kMaxSequence = 64;
+        constexpr dim_t kRotaryDim = 32;
+        constexpr float kTheta = 1.0e7f;
+        constexpr dim_t kWidestStep = 13;
+        constexpr dim_t kWidth = kBudget + kRatio - 1;
+
+        struct Step
+        {
+            std::string name;
+            dim_t first;
+            dim_t length;
+        };
+
+        std::vector<Step> captureSteps()
+        {
+            std::vector<Step> steps{ { "prefill0", 0, 13 }, { "prefill1", 13, 11 } };
+
+            for ( dim_t t = 24; t < 32; ++t )
+            {
+                steps.push_back( { "decode" + std::to_string( t - 24 ), t, 1 } );
+            }
+
+            return steps;
+        }
+
+        struct Fp32Precision
+        {
+            static constexpr TensorDataType value = TensorDataType::FP32;
+            static constexpr const char* name = "Fp32";
+        };
+
+        struct Bf16Precision
+        {
+            static constexpr TensorDataType value = TensorDataType::BF16;
+            static constexpr const char* name = "Bf16";
+        };
+
+        using QsaIndexerPrecisions = ::testing::Types<Fp32Precision, Bf16Precision>;
+
+        class PrecisionNames
+        {
+        public:
+            template<typename TPrecisionTag>
+            static std::string GetName( int )
+            {
+                return TPrecisionTag::name;
+            }
+        };
+
+        fs::path captureDirectory()
+        {
+            return fs::path( TEST_DATA_DIR ) / "Models" / "Qwen4" / "qwen4_tiny_moe";
+        }
+
+        fs::path capturePath()
+        {
+            return captureDirectory() / "qwen4_tiny_moe_reference.safetensors";
+        }
+
+        QsaIndexerConfig captureConfig()
+        {
+            return QsaIndexerConfig( kModelDim, kHeads, kHeadDim, kBudget, kRatio, kMaxSequence )
+                .withRotation( kRotaryDim, kTheta )
+                .withEpsilon( 1e-6f );
+        }
+
+        /// The tokens a selection row names, checking it lists them ascending, once each, then only -1.
+        std::set<int> selectedTokens( const HostInt32& selected, dim_t row, std::string& fault )
+        {
+            std::set<int> tokens;
+            int previous = -1;
+            bool ended = false;
+
+            for ( dim_t i = 0; i < kWidth; ++i )
+            {
+                const int token = selected.data()[ row * kWidth + i ];
+
+                if ( token < 0 )
+                {
+                    ended = true;
+                    continue;
+                }
+
+                if ( ended || token <= previous )
+                {
+                    fault = std::format( "row {} is not ascending and packed at slot {}", row, i );
+                }
+
+                tokens.insert( token );
+                previous = token;
+            }
+
+            return tokens;
+        }
+    }
+
+    template<typename TPrecisionTag>
+    class QsaIndexerCudaTests : public ::testing::Test
+    {
+    protected:
+        static constexpr TensorDataType P = TPrecisionTag::value;
+
+        using IndexerType = QsaIndexer<DeviceType::Cuda, P>;
+        using DeviceTensor = Tensor<P, CudaDeviceMemoryResource>;
+        using DeviceInt32 = Tensor<TensorDataType::INT32, CudaDeviceMemoryResource>;
+
+        void SetUp() override
+        {
+            if ( getDeviceCount( DeviceType::Cuda ) == 0 )
+            {
+                GTEST_SKIP() << "No CUDA device available";
+            }
+
+            if ( !fs::exists( capturePath() ) || !fs::exists( captureDirectory() / "weights_fp32.safetensors" ) )
+            {
+                GTEST_SKIP() << "Qwen 4 tiny reference not present at: " << capturePath().string();
+            }
+
+            context_ = createExecutionContext( Device::Cuda( 0 ) );
+            capture_ = std::make_unique<Serialization::WeightsReader>( capturePath() );
+            weights_ = std::make_unique<Serialization::WeightsReader>( captureDirectory() / "weights_fp32.safetensors" );
+        }
+
+        HostFp32 readFp32( Serialization::WeightsReader& reader, const std::string& name )
+        {
+            const auto blob = reader.readTensorBlob<CpuMemoryResource>( name );
+            HostFp32 tensor( Device::Cpu(), blob.getMetadata().shape );
+            std::memcpy( tensor.data(), blob.data(), blob.sizeBytes() );
+
+            return tensor;
+        }
+
+        HostInt32 capturedSelection( const Step& step )
+        {
+            const auto blob = capture_->readTensorBlob<CpuMemoryResource>( step.name + ".layer3.indexer.selected" );
+            HostInt32 tensor( Device::Cpu(), blob.getMetadata().shape );
+            std::memcpy( tensor.data(), blob.data(), blob.sizeBytes() );
+
+            return tensor;
+        }
+
+        void loadInto( Component<DeviceType::Cuda, P>& child, const HostFp32& values )
+        {
+            auto* parameter = static_cast<DeviceTensor*>( child.getParameters().at( 0 ) );
+
+            ASSERT_EQ( parameter->size(), values.size() ) << child.getName();
+
+            HostFp32 shaped( Device::Cpu(), parameter->shape() );
+            std::memcpy( shaped.data(), values.data(), static_cast<size_t>( values.size() ) * sizeof( float ) );
+
+            copy( shaped, *parameter, context_.get() );
+            context_->synchronize();
+        }
+
+        /// Built for the widest capture step, its weights loaded from the reference; with @p zero_projection every
+        /// query and key is zero, so every block scores the same.
+        std::unique_ptr<IndexerType> loaded( bool zero_projection = false )
+        {
+            auto indexer = std::make_unique<IndexerType>( "indexer", captureConfig(), Device::Cuda( 0 ) );
+            indexer->build( BuildContext( shape_t{ 1, kWidestStep, kModelDim }, RuntimeMode::Inference, false ) );
+
+            const std::string source = "model.layers.3.self_attn.indexer.";
+            auto projection = readFp32( *weights_, source + "index_qk_proj.weight" );
+
+            if ( zero_projection )
+            {
+                std::fill( projection.data(), projection.data() + projection.size(), 0.0f );
+            }
+
+            loadInto( *indexer->findComponent( "indexer.fc_qk_proj" ), projection );
+            loadInto( *indexer->findComponent( "indexer.q_norm" ), readFp32( *weights_, source + "q_layernorm.weight" ) );
+            loadInto( *indexer->findComponent( "indexer.k_norm" ), readFp32( *weights_, source + "k_layernorm.weight" ) );
+
+            return indexer;
+        }
+
+        DeviceTensor toDevice( const HostFp32& host )
+        {
+            DeviceTensor device( Device::Cuda( 0 ), host.shape() );
+            copy( host, device, context_.get() );
+            context_->synchronize();
+
+            return device;
+        }
+
+        /// The step's attention input at layer index 3, as [1, T, H].
+        DeviceTensor inputOf( const Step& step )
+        {
+            auto input = readFp32( *capture_, step.name + ".layer3.attn_residual.mixed" );
+
+            return toDevice( input.view( shape_t{ 1, step.length, kModelDim } ) );
+        }
+
+        // The indexer computes on its own stream, so the device is drained before the copy reads its output.
+        HostInt32 toHostIds( const DeviceInt32& device )
+        {
+            cudaDeviceSynchronize();
+
+            HostInt32 host( Device::Cpu(), device.shape() );
+            copy( device, host, context_.get() );
+            context_->synchronize();
+
+            return host;
+        }
+
+        HostInt32 runStep( IndexerType& indexer, const Step& step )
+        {
+            auto input = inputOf( step );
+
+            if ( step.length > 1 )
+            {
+                return toHostIds( indexer.prefill( input, step.first ) );
+            }
+
+            indexer.getExecutionContext()->setDecodePosition( step.first );
+
+            return toHostIds( indexer.decode( input, step.first ) );
+        }
+
+        std::unique_ptr<IExecutionContext> context_;
+        std::unique_ptr<Serialization::WeightsReader> capture_;
+        std::unique_ptr<Serialization::WeightsReader> weights_;
+    };
+
+    TYPED_TEST_SUITE( QsaIndexerCudaTests, QsaIndexerPrecisions, PrecisionNames );
+
+    // ====================================================================
+    // A. Construction
+    // ====================================================================
+
+    TYPED_TEST( QsaIndexerCudaTests, Construct_HasTheConvertersChildren )
+    {
+        typename TestFixture::IndexerType indexer( "indexer", captureConfig(), Device::Cuda( 0 ) );
+
+        EXPECT_EQ( indexer.getType(), ComponentType::QsaIndexer );
+
+        for ( const char* child : { "indexer.fc_qk_proj", "indexer.q_norm", "indexer.k_norm" } )
+        {
+            EXPECT_NE( indexer.findComponent( child ), nullptr ) << child;
+        }
+    }
+
+    TYPED_TEST( QsaIndexerCudaTests, Config_RefusesABudgetThatIsNotWholeBlocks )
+    {
+        EXPECT_THROW( QsaIndexerConfig( kModelDim, kHeads, kHeadDim, 10, kRatio, kMaxSequence )
+            .withRotation( kRotaryDim, kTheta ).validate(), std::invalid_argument );
+    }
+
+    // ====================================================================
+    // B. The Qwen 4 reference gate
+    // ====================================================================
+
+    // Every query of both prefill chunks and every decode step selects exactly the reference's tokens: its tail and the
+    // blocks whose compressed keys score highest, the compressed keys carried across the chunk boundary and every step.
+    TYPED_TEST( QsaIndexerCudaTests, EveryQuerySelectsTheCapturesTokens )
+    {
+        auto indexer = this->loaded();
+        int binding = 0;
+        int differing = 0;
+
+        for ( const auto& step : captureSteps() )
+        {
+            const auto actual = this->runStep( *indexer, step );
+            const auto expected = this->capturedSelection( step );
+            const dim_t keys = expected.shape().back();
+
+            for ( dim_t t = 0; t < step.length; ++t )
+            {
+                std::string fault;
+                const auto mine = selectedTokens( actual, t, fault );
+
+                EXPECT_TRUE( fault.empty() ) << step.name << ": " << fault;
+
+                std::set<int> reference;
+
+                for ( dim_t k = 0; k < keys; ++k )
+                {
+                    if ( expected.data()[ t * keys + k ] != 0 )
+                    {
+                        reference.insert( static_cast<int>( k ) );
+                    }
+                }
+
+                binding += ( step.first + t + 1 ) / kRatio > kBudget / kRatio ? 1 : 0;
+
+                if ( mine != reference )
+                {
+                    ++differing;
+                    ADD_FAILURE() << step.name << " query " << t << " (position " << step.first + t << "): "
+                        << mine.size() << " tokens selected, the reference " << reference.size();
+                }
+            }
+        }
+
+        std::cout << "[ QsaIndexer CUDA " << TypeParam::name << " gate ] " << binding << " queries past the budget, "
+            << differing << " differ from the reference" << std::endl;
+    }
+
+    // ====================================================================
+    // C. Equal scores
+    // ====================================================================
+
+    // With the projection zero every block scores 0, so the cut falls among equal scores everywhere: the lowest blocks
+    // are kept, then the tail.
+    TYPED_TEST( QsaIndexerCudaTests, EqualScores_KeepTheLowestBlocksAndTheTail )
+    {
+        auto indexer = this->loaded( true );
+
+        for ( const auto& step : captureSteps() )
+        {
+            const auto actual = this->runStep( *indexer, step );
+
+            for ( dim_t t = 0; t < step.length; ++t )
+            {
+                const int at = static_cast<int>( step.first + t );
+                const int visible = ( at + 1 ) / static_cast<int>( kRatio );
+                std::set<int> expected;
+
+                for ( int token = 0; token <= at; ++token )
+                {
+                    if ( visible <= kBudget / kRatio || token < kBudget || token >= visible * kRatio )
+                    {
+                        expected.insert( token );
+                    }
+                }
+
+                std::string fault;
+                EXPECT_EQ( selectedTokens( actual, t, fault ), expected ) << step.name << " query " << t;
+                EXPECT_TRUE( fault.empty() ) << fault;
+            }
+        }
+    }
+
+    // ====================================================================
+    // D. Decode under replay (DecodeGraph.md)
+    // ====================================================================
+
+    // One decode step is recorded and replayed for every later capture token, the position set on the device before
+    // each launch. The block that completes every fourth token, the blocks scored and the tail all follow the device's
+    // position, so the replay equals a twin that calls decode every time.
+    TYPED_TEST( QsaIndexerCudaTests, ReplayedDecodeEqualsCalledDecode )
+    {
+        auto called = this->loaded();
+        auto replayed = this->loaded();
+        const auto steps = captureSteps();
+
+        // Both prefill chunks and the first decode step are called on both; the first decode settles the views.
+        for ( size_t i = 0; i < 3; ++i )
+        {
+            (void)this->runStep( *called, steps[ i ] );
+            (void)this->runStep( *replayed, steps[ i ] );
+        }
+
+        auto* cuda_context = dynamic_cast<CudaExecutionContext*>( replayed->getExecutionContext() );
+        ASSERT_NE( cuda_context, nullptr );
+        cudaStream_t stream = cuda_context->getStream();
+
+        typename TestFixture::DeviceTensor input( Device::Cuda( 0 ), shape_t{ 1, 1, kModelDim } );
+
+        auto writeInput = [&]( const Step& step ) {
+            copy( this->readFp32( *this->capture_, step.name + ".layer3.attn_residual.mixed" ).view( shape_t{ 1, 1, kModelDim } ),
+                input, replayed->getExecutionContext() );
+            replayed->getExecutionContext()->setDecodePosition( step.first );
+            replayed->getExecutionContext()->synchronize();
+        };
+
+        writeInput( steps[ 3 ] );
+
+        cudaGraph_t graph = nullptr;
+        cudaGraphExec_t graph_exec = nullptr;
+
+        ASSERT_EQ( cudaStreamBeginCapture( stream, cudaStreamCaptureModeThreadLocal ), cudaSuccess );
+        const auto* replayed_output = &replayed->decode( input, steps[ 3 ].first );
+        ASSERT_EQ( cudaStreamEndCapture( stream, &graph ), cudaSuccess );
+        ASSERT_EQ( cudaGraphInstantiate( &graph_exec, graph, 0 ), cudaSuccess );
+
+        for ( size_t i = 3; i < steps.size(); ++i )
+        {
+            if ( i > 3 )
+            {
+                writeInput( steps[ i ] );
+            }
+
+            ASSERT_EQ( cudaGraphLaunch( graph_exec, stream ), cudaSuccess );
+
+            const auto expected = this->runStep( *called, steps[ i ] );
+            const auto actual = this->toHostIds( *replayed_output );
+
+            EXPECT_EQ( std::memcmp( actual.data(), expected.data(), static_cast<size_t>( expected.size() ) * sizeof( int32_t ) ), 0 )
+                << steps[ i ].name;
+        }
+
+        cudaGraphExecDestroy( graph_exec );
+        cudaGraphDestroy( graph );
+    }
+}

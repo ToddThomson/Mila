@@ -52,7 +52,7 @@ let anchorsUsed = null;
 
 /**
  * A heading's anchor as GitHub and most Markdown viewers make it, which is what a document's own `[...](#...)` links
- * name (Todd's walk, 2026-12-07: a model's index of `#anatomy-and-physiology` links went nowhere): its words lowercased,
+ * name (walk, 2026-12-07: a model's index of `#anatomy-and-physiology` links went nowhere): its words lowercased,
  * punctuation dropped and spaces made hyphens.
  */
 export function anchorOf( text )

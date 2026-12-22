@@ -37,8 +37,8 @@ namespace Mila::Assistant
         /**
          * @brief run_program's `path`, the program inside the chat's folder: started beside Mila on a thread of its own.
          *
-         * A Python program (`.py`, `.pyw`) is run by @p interpreter's pythonw (Todd, 2026-12-19: "Do both steps, Python
-         * and run_program scripts"); every other must be a program with a window of its own.
+         * A Python program (`.py`, `.pyw`) is run by @p interpreter's pythonw (2026-12-19: Python programs
+         * run too); every other must be a program with a window of its own.
          *
          * @param chat The chat whose call it is, which the run is said with and its ending kept for.
          * @param closed Told how the run ended, once it has.

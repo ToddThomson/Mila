@@ -224,7 +224,7 @@ namespace Mila::Assistant
     /**
      * @brief The name a project takes from the folder makeProjectFolder made for it: `name` with the folder's number,
      *        `<name> 2` for `<name> 2`, so the project and its folder are never told apart by a number only one of them
-     *        shows (Todd, 2026-12-01); `name` itself when the folder needed none.
+     *        shows; `name` itself when the folder needed none.
      */
     export std::string projectNameFor( std::string_view name, const std::filesystem::path& folder )
     {

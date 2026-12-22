@@ -84,8 +84,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         __global__ void __launch_bounds__( kThreads ) moe_grouped_int4_int8_gemm_kernel(
             const int8_t* __restrict__   activation_codes,
             const float* __restrict__    activation_scales,
-            const uint8_t* __restrict__  weight_codes,
-            const __half* __restrict__   weight_scales,
+            const Int4ExpertRows* __restrict__ expert_rows,
             const int32_t* __restrict__  permuted_rows,
             const int32_t* __restrict__  tile_table,
             const int32_t* __restrict__  tile_count,
@@ -143,8 +142,8 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
             __syncthreads();
 
-            const int64_t expert_first_weight_row =
-                static_cast<int64_t>( expert ) * ( kPass == Pass::Gated ? 2 * out_features : out_features );
+            const uint8_t* weight_codes = expert_rows[ expert ].codes;
+            const __half* weight_scales = expert_rows[ expert ].scales;
 
             // The expert weight row behind a tile column, or -1 past the edge.
             const auto weightRow = [&]( int column ) -> int
@@ -196,7 +195,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
                     const bool valid = weight_row >= 0;
 
                     copyAsync<16>( base + kActivationTileBytes + row * kWeightRowBytes + column,
-                        weight_codes + ( expert_first_weight_row + ( valid ? weight_row : 0 ) ) * ( in_features / 2 ) + k / 2 + column,
+                        weight_codes + static_cast<int64_t>( valid ? weight_row : 0 ) * ( in_features / 2 ) + k / 2 + column,
                         valid );
                 }
 
@@ -218,7 +217,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
                     copyAsync<kBlocksPerTileK * sizeof( __half )>(
                         base + kActivationTileBytes + kWeightTileBytes + kActivationScaleBytes + row * kBlocksPerTileK * sizeof( __half ),
-                        weight_scales + ( expert_first_weight_row + ( valid ? weight_row : 0 ) ) * blocks_per_row + k / kBlock,
+                        weight_scales + static_cast<int64_t>( valid ? weight_row : 0 ) * blocks_per_row + k / kBlock,
                         valid );
                 }
             };
@@ -687,8 +686,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
         template <Pass kPass, int kTileK, typename TFunctor>
         void launchGroupedGemmTiles(
-            const int8_t* activation_codes, const float* activation_scales,
-            const uint8_t* weight_codes, const __half* weight_scales,
+            const int8_t* activation_codes, const float* activation_scales, const Int4ExpertRows* expert_rows,
             const int32_t* permuted_rows, const int32_t* tile_table, const int32_t* tile_count,
             float* output, int in_features, int out_features, int top_k, int first_flat_row,
             dim3 grid, TFunctor functor, cudaStream_t stream )
@@ -703,14 +701,13 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             }
 
             moe_grouped_int4_int8_gemm_kernel<kPass, kTileK, TFunctor><<<grid, kThreads, kSharedBytes, stream>>>(
-                activation_codes, activation_scales, weight_codes, weight_scales, permuted_rows, tile_table,
+                activation_codes, activation_scales, expert_rows, permuted_rows, tile_table,
                 tile_count, output, in_features, out_features, top_k, first_flat_row, functor );
         }
 
         template <Pass kPass, typename TFunctor>
         void launchGroupedGemm(
-            const int8_t* activation_codes, const float* activation_scales,
-            const uint8_t* weight_codes, const __half* weight_scales,
+            const int8_t* activation_codes, const float* activation_scales, const Int4ExpertRows* expert_rows,
             const int32_t* permuted_rows, const int32_t* tile_table, const int32_t* tile_count,
             float* output, int in_features, int out_features, int top_k, int first_flat_row,
             int grid_tiles, TFunctor functor, cudaStream_t stream )
@@ -721,13 +718,13 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             // Linear's rule: 128 deep wherever it divides the width, measured faster; 64 otherwise.
             if ( in_features % 128 == 0 )
             {
-                launchGroupedGemmTiles<kPass, 128>( activation_codes, activation_scales, weight_codes, weight_scales,
+                launchGroupedGemmTiles<kPass, 128>( activation_codes, activation_scales, expert_rows,
                     permuted_rows, tile_table, tile_count, output, in_features, out_features, top_k, first_flat_row,
                     grid, functor, stream );
             }
             else
             {
-                launchGroupedGemmTiles<kPass, 64>( activation_codes, activation_scales, weight_codes, weight_scales,
+                launchGroupedGemmTiles<kPass, 64>( activation_codes, activation_scales, expert_rows,
                     permuted_rows, tile_table, tile_count, output, in_features, out_features, top_k, first_flat_row,
                     grid, functor, stream );
             }
@@ -744,8 +741,8 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
     template<typename TFunctor>
     void launch_moe_grouped_prefill_int4(
-        const __nv_bfloat16* input, const uint8_t* gate_up, const __half* gate_up_scales,
-        const uint8_t* down, const __half* down_scales, const __nv_bfloat16* weights, const int32_t* indices,
+        const __nv_bfloat16* input, const Int4ExpertRows* gate_up,
+        const Int4ExpertRows* down, const __nv_bfloat16* weights, const int32_t* indices,
         float* gated, int64_t gated_capacity, __nv_bfloat16* output, void* scratch,
         int tokens, int hidden, int intermediate, int experts, int top_k,
         TFunctor functor, cudaStream_t stream )
@@ -785,7 +782,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             expert_offsets, permuted_rows, experts, top_k, 0, tokens, tile_table, tile_count );
         cudaCheck( cudaGetLastError() );
 
-        launchGroupedGemm<Pass::Gated>( activation_codes, input_scales, gate_up, gate_up_scales, permuted_rows,
+        launchGroupedGemm<Pass::Gated>( activation_codes, input_scales, gate_up, permuted_rows,
             tile_table, tile_count, gated, hidden, intermediate, top_k, 0,
             maximumTiles( tokens, top_k, experts ), functor, stream );
 
@@ -814,7 +811,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
                 expert_offsets, permuted_rows, experts, top_k, first_token, end_token, tile_table, tile_count );
             cudaCheck( cudaGetLastError() );
 
-            launchGroupedGemm<Pass::Combine>( activation_codes, gated_scales, down, down_scales, permuted_rows,
+            launchGroupedGemm<Pass::Combine>( activation_codes, gated_scales, down, permuted_rows,
                 tile_table, tile_count, combine_rows, intermediate, hidden, top_k, first_token * top_k,
                 maximumTiles( end_token - first_token, top_k, experts ), functor, stream );
 
@@ -827,11 +824,11 @@ namespace Mila::Dnn::Compute::Cuda::Moe
     }
 
     template void launch_moe_grouped_prefill_int4<Mila::Dnn::Activations::GeluTanh>(
-        const __nv_bfloat16*, const uint8_t*, const __half*, const uint8_t*, const __half*, const __nv_bfloat16*,
+        const __nv_bfloat16*, const Int4ExpertRows*, const Int4ExpertRows*, const __nv_bfloat16*,
         const int32_t*, float*, int64_t, __nv_bfloat16*, void*, int, int, int, int, int,
         Mila::Dnn::Activations::GeluTanh, cudaStream_t );
     template void launch_moe_grouped_prefill_int4<Mila::Dnn::Activations::Silu>(
-        const __nv_bfloat16*, const uint8_t*, const __half*, const uint8_t*, const __half*, const __nv_bfloat16*,
+        const __nv_bfloat16*, const Int4ExpertRows*, const Int4ExpertRows*, const __nv_bfloat16*,
         const int32_t*, float*, int64_t, __nv_bfloat16*, void*, int, int, int, int, int,
         Mila::Dnn::Activations::Silu, cudaStream_t );
 }

@@ -194,6 +194,49 @@ namespace Mila::Dnn
             conv_->restoreState( source.conv_window );
         }
 
+        /// The id history's INT32 bytes, then the convolution window's FP32 bytes; nothing for an empty conversation,
+        /// which has no history to keep.
+        [[nodiscard]] std::size_t stateBytes( dim_t cached_length ) const
+        {
+            if ( cached_length == 0 )
+                return 0;
+
+            const StateSnapshot& transfer = transferSnapshot();
+
+            return historyBytes( transfer ) + windowBytes( transfer );
+        }
+
+        /// The state of a conversation of @p cached_length positions, into @p destination (stateBytes long).
+        void copyStateOut( dim_t cached_length, std::span<std::byte> destination ) const
+        {
+            requireStateBytes( destination.size(), stateBytes( cached_length ) );
+
+            if ( cached_length == 0 )
+                return;
+
+            StateSnapshot& transfer = transferSnapshot();
+            snapshotState( transfer );
+
+            std::memcpy( destination.data(), transfer.ngram_history.rawData(), historyBytes( transfer ) );
+            std::memcpy( destination.data() + historyBytes( transfer ), transfer.conv_window.rawData(), windowBytes( transfer ) );
+        }
+
+        /// Put back a state copyStateOut took.
+        void copyStateIn( dim_t cached_length, std::span<const std::byte> source )
+        {
+            requireStateBytes( source.size(), stateBytes( cached_length ) );
+
+            if ( cached_length == 0 )
+                return;
+
+            StateSnapshot& transfer = transferSnapshot();
+
+            std::memcpy( transfer.ngram_history.rawData(), source.data(), historyBytes( transfer ) );
+            std::memcpy( transfer.conv_window.rawData(), source.data() + historyBytes( transfer ), windowBytes( transfer ) );
+
+            restoreState( transfer );
+        }
+
         NgramEmbeddingType& ngram() const
         {
             return *this->template getComponentAs<NgramEmbeddingType>( this->getName() + ".ngram" );
@@ -351,6 +394,36 @@ namespace Mila::Dnn
 
         shape_t built_stream_shape_{};
         shape_t view_shape_{};
+
+        // Host staging for copyStateOut and copyStateIn, made at the first.
+        mutable std::optional<StateSnapshot> transfer_snapshot_;
+
+        StateSnapshot& transferSnapshot() const
+        {
+            if ( !transfer_snapshot_ )
+                transfer_snapshot_.emplace( makeStateSnapshot() );
+
+            return *transfer_snapshot_;
+        }
+
+        static std::size_t historyBytes( const StateSnapshot& snapshot ) noexcept
+        {
+            return static_cast<std::size_t>( snapshot.ngram_history.size() ) * sizeof( std::int32_t );
+        }
+
+        static std::size_t windowBytes( const StateSnapshot& snapshot ) noexcept
+        {
+            return static_cast<std::size_t>( snapshot.conv_window.size() ) * sizeof( float );
+        }
+
+        void requireStateBytes( std::size_t given, std::size_t expected ) const
+        {
+            if ( given != expected )
+            {
+                throw std::invalid_argument( std::format(
+                    "PerLayerEmbedding '{}': {} bytes given for a state that takes {}", this->getName(), given, expected ) );
+            }
+        }
 
         void createGraph()
         {

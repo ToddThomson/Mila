@@ -1,4 +1,4 @@
-// The Workspace Explorer (AssistantWorkspaceNodes.md 5.1, Todd, 2026-12-10): a tree of the Workspace, its Projects held
+// The Workspace Explorer (AssistantWorkspaceNodes.md 5.1): a tree of the Workspace, its Projects held
 // within one another and its Chats as one row; a click previews a project in the pane without going into it.
 
 import { test } from 'node:test';
@@ -30,7 +30,7 @@ function workspace( change = {} )
 const shape = ( rows ) => rows.map( ( row ) => '  '.repeat( row.depth ) + row.label + ( row.count === null ? '' : ' ' + row.count )
     + ( row.current ? ' *' : '' ) );
 
-// No counts on Projects or Chats (Todd's review, 2026-12-10).
+// No counts on Projects or Chats (review, 2026-12-10).
 test( 'the tree is the Workspace, its projects by name under Projects, then Chats as one row, with no counts', () =>
 {
     assert.deepEqual( shape( workspaceTreeRows( workspace(), defaultOpen() ) ),
@@ -86,7 +86,7 @@ test( 'a preview keeps the person in the Workspace, so the panel stays the Works
     assert.equal( projectHere( opened ), 'p-run', 'opening goes in, and the Project Explorer takes the panel' );
 } );
 
-// Todd's review, 2026-12-10: the panel follows what the Navigator marks; 2026-12-15: the Navigator has no Chat, so a
+// Review, 2026-12-10: the panel follows what the Navigator marks; 2026-12-15: the Navigator has no Chat, so a
 // chat read is in the Workspace.
 test( 'the panel is the Workspace Explorer only while the Navigator marks the Workspace', () =>
 {

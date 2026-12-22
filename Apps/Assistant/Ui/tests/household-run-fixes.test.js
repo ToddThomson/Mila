@@ -1,4 +1,4 @@
-// What Todd's household spending run asked for (2026-12-13): a call opened says what it found in a line with the many
+// What the household spending run asked for (2026-12-13): a call opened says what it found in a line with the many
 // things a click deeper, never the tool's raw result; tries keep what became of each; a step the session closed shows
 // as closed; and what the app placed before the reply is not Mila's work.
 

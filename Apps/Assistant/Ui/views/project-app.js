@@ -222,7 +222,7 @@ export function createProjectAppView( root, actions, appCalls )
     }
 
     // In place of an app that drew nothing: what happened, then the one thing to do underneath, as the Workspace's
-    // *Needs you* says it (Todd, 2026-12-16).
+    // *Needs you* says it.
     const failure = element( 'div', 'app-failure' );
 
     failure.addEventListener( 'click', onClick );

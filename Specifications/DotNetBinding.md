@@ -4,7 +4,7 @@ A C ABI over Mila's binding surface, and a C# library that projects it through P
 language projection after Python, and the first consumer of the C ABI that `Direction.md` 8 decision 3
 expects at the `AI` boundary.
 
-**Status:** draft, 2026-10-21. **Experimental until v0.22.0 or later** (Todd, 2026-10-21): the ABI and the
+**Status:** draft, 2026-10-21. **Experimental until v0.22.0 or later**: the ABI and the
 C# API may change in any commit, and both say so to their callers (sections 3.1 and 4.1). Phase 1a is
 written to be built by a cloud session from this document alone. Decisions and open questions are in
 section 8.
@@ -292,8 +292,7 @@ through the platform's library search, which looks in the program's own director
 `Mila` -- the in-repository form of the `runtimes/<rid>/native` entry a NuGet package carries (open
 decision 3). It comes from `MilaNativeDirectory`, which defaults to `Mock/build`; phase 1b points it at
 `MilaNative`'s build. When it is left at that default and the mock is not built, the build of `Mila`
-configures and builds the mock with CMake first, so opening `Mila.slnx` and running is enough
-(Todd, 2026-10-21).
+configures and builds the mock with CMake first, so opening `Mila.slnx` and running is enough.
 
 ## 6. `MilaNative` (`Lib/Bindings/Native/`)
 
@@ -313,7 +312,7 @@ configures and builds the mock with CMake first, so opening `Mila.slnx` and runn
 
 ## 7. Phases
 
-1. **Structure, with the minimal API of section 3** (Todd, 2026-10-21), in two steps.
+1. **Structure, with the minimal API of section 3**, in two steps.
    - **1a, the contract and the C# library against the mock** (cloud session). `mila.h`, the mock, the C#
      library, its tests, the sample, the README and `.github/workflows/dotnet.yml` (on changes under
      `Lib/Bindings/DotNet/`, `Lib/Bindings/Native/mila.h` and itself: build the mock on Linux, then
@@ -334,20 +333,20 @@ configures and builds the mock with CMake first, so opening `Mila.slnx` and runn
 
 ## 8. Open decisions
 
-1. **One model handle in the ABI -- decided 2026-10-21 (Todd), for now.** One `mila_model`, for the
+1. **One model handle in the ABI -- decided 2026-10-21, for now.** One `mila_model`, for the
    reason section 3.4 gives. Considered: one per family, as Python has, which keeps rule 5 without
    exception and is retired with the sessions at v0.22.0, along with every C# caller written against it.
-2. **Test framework -- decided 2026-10-21 (Todd), for now.** xUnit v3, pinned exactly in
+2. **Test framework -- decided 2026-10-21, for now.** xUnit v3, pinned exactly in
    `Directory.Packages.props`. It is a test dependency only, never shipped, so it adds no `NOTICE.md` row.
 3. **Distribution.** A NuGet package carrying `MilaNative` under `runtimes/win-x64/native` and
    `runtimes/linux-x64/native`; whether the CUDA libraries go in it, beside it, or are the user's install,
    which is the question the Python wheel answered with NVIDIA's own wheels and which NuGet has no
-   equivalent for. **The first prerelease requires the CUDA Toolkit (Todd, 2026-10-21):** the package
+   equivalent for. **The first prerelease requires the CUDA Toolkit:** the package
    carries `MilaNative` only, and the user installs CUDA 13, whose cuBLAS and cuRAND it loads. NuGet.org
    holds nothing from NVIDIA (searched 2026-10-21, every cuBLAS package a third-party repack) and caps a
    package at about 250 MB, below `cublasLt64_13.dll`'s 471 MB, so the libraries cannot ride inside
    `Mila.Llm`. Repacking them into packages of Mila's own, as the wheel's dependencies spare the Python
-   user, is the aim beyond it, and waits on reading the CUDA licence's redistribution terms. **The package name is decided (Todd, 2026-10-21): `Mila.Llm`** -- PyPI's `mila-llm`
+   user, is the aim beyond it, and waits on reading the CUDA licence's redistribution terms. **The package name is decided: `Mila.Llm`** -- PyPI's `mila-llm`
    in NuGet's spelling, with .NET's casing for a three-letter acronym. `Mila` alone is taken on NuGet.org,
    and `Mila.AI` reads as the Quebec AI institute's; a `Mila.AI` namespace from v0.22.0 sits inside it.
    Native packages, if the CUDA answer needs them, are `Mila.Llm.Native.<rid>`.

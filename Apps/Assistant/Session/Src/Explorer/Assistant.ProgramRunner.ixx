@@ -32,7 +32,7 @@ namespace Mila::Assistant
      *
      * Grants are kept in the project's record in Mila's workspace, never in the project's own folder, which a program or
      * a project from elsewhere could write; a new build is asked about again ("Every built is a new app which retriggers
-     * the warnings and grants", Todd, 2026-12-07). The policy is a command's: the project's root, as the project holds it,
+     * the warnings and grants"). The policy is a command's: the project's root, as the project holds it,
      * the program folders to read, a home of the program's own, and no network.
      */
     export class ProgramRunner

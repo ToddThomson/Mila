@@ -213,6 +213,7 @@ export import Dnn.Components.RopeFrequencyScaling;
 export import Dnn.Components.Gelu;
 export import Dnn.Components.Activation;
 export import Dnn.Components.AttentionOutputGate;
+export import Dnn.Components.QsaIndexer;
 export import Dnn.Components.Swiglu;
 export import Dnn.Components.LayerNorm;
 export import Dnn.Components.RmsNorm;
@@ -303,6 +304,7 @@ export import Dnn.Components.QwenDeltaNetBlockWorkspace;
 export import Dnn.Components.QwenTransformer;
 export import Dnn.Components.Qwen4Config;
 export import Dnn.Components.Qwen4FeedForward;
+export import Dnn.Components.Qwen4BlockWorkspace;
 export import Dnn.Components.Qwen4AttentionBlock;
 export import Dnn.Components.Qwen4DeltaNetBlock;
 export import Dnn.Components.Qwen4Transformer;
@@ -361,6 +363,9 @@ export import Dnn.Models.GemmaChatProtocol;
 
 export import Dnn.Models.QwenModel;
 export import Dnn.Models.QwenModelConfig;
+export import Dnn.Models.Qwen4Model;
+export import Dnn.Models.Qwen4ModelConfig;
+export import Dnn.Models.Qwen4ChatProtocol;
 export import Dnn.Models.QwenProtocol;
 export import Dnn.Models.QwenChatProtocol;
 
@@ -369,6 +374,7 @@ export import Dnn.Models.ArchitectureList;
 export import Dnn.Models.GemmaArchitecture;
 export import Dnn.Models.LlamaArchitecture;
 export import Dnn.Models.QwenArchitecture;
+export import Dnn.Models.Qwen4Architecture;
 export import Dnn.Models.Architectures;
 export import Dnn.Models.ChatProtocolForArchitecture;
 
@@ -417,8 +423,10 @@ export import Serialization.ArchiveSerializer;
 export import Serialization.ZipSerializer;
 export import Serialization.SafeTensors;
 export import Serialization.TensorSavePass;
+export import Serialization.MappedFilePrefetch;
 export import Serialization.WeightsMetadata;
 export import Serialization.WeightsReader;
+export import Serialization.PackageFiles;
 
 // ============================================================================
 // Distribution - the store, pull, and HuggingFace itself, none of which move bytes

@@ -144,7 +144,7 @@ export function createHeaderView( root, actions )
         if ( state.place === 'workspace' )
             return [ [ null, 'Workspace' ] ];
 
-        // A project's path is the projects that hold it, outermost first, each a step to it (Todd's review, 2026-12-10:
+        // A project's path is the projects that hold it, outermost first, each a step to it (review, 2026-12-10:
         // "The Breadcrumb does not show the full path to the project. Projects is likely not needed now"); a project
         // previewed steps to previews, as the person is still in the Workspace.
         const holdersOf = ( project ) =>

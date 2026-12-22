@@ -89,8 +89,7 @@ function aThoughtBreakStartsANewThoughtBlockEvenWithNoToolCallBetween()
 
 test( 'a thought break starts a new thought block even with no tool call between', aThoughtBreakStartsANewThoughtBlockEvenWithNoToolCallBetween );
 
-// Todd, 2026-12-01: compaction "should just be part of the flow: short and concise like a tool call with details by
-// clicking on it", not a notice left below the turn as it goes on.
+// 2026-12-01: compaction is part of the flow, short like a tool call with its details a click deeper, not a notice left below the turn as it goes on.
 function aCompactionIsOneStepInTheTurnsFlowBetweenItsRounds()
 {
     const compaction = ( phase, extra ) => ( { type: 'turn.compaction', turn_id: 't1', round: 9, phase, dropped_turns: 0, text: '', ...extra } );

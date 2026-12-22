@@ -19,7 +19,7 @@ export const longestShape = 400;
 
 /**
  * The shape of @p value, as the app's code would read it: an object's fields, a list's first item, a value's type. In
- * Todd's first run (2026-12-12) the model read `records[0].content` from list_records, which gives no content, and the
+ * the first run (2026-12-12) the model read `records[0].content` from list_records, which gives no content, and the
  * error alone (`reading 'rows'`) never told it so.
  */
 export function shapeOf( value, depth = 0 )
@@ -147,7 +147,7 @@ export function createAppCheck( { request, html, post, call, done, gone = () => 
     }, checkLoadMilliseconds );
 
     // Every tab is drawn before a version passes, each given the settle time the first page had: the person may open any
-    // of them, and a check of the first alone passed a version whose Transactions tab could not be drawn (Claude's
+    // of them, and a check of the first alone passed a version whose Transactions tab could not be drawn (the
     // first-run drive, 2026-12-12). An item's page is not, since it needs a row's params.
     let tabs = [];
     const drawn = new Set();

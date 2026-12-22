@@ -20,8 +20,8 @@ export function menuDefinition( shown )
         item( 'select-all', 'Select &All', 'Ctrl+A' )
     ];
 
-    // No menu while the setup shows: it is one sheet with one way forward (Todd's walk, 2026-11-30: "The top menu should
-    // not render during the onboarding"); the window's own buttons close it.
+    // No menu while the setup shows: it is one sheet with one way forward (walk, 2026-11-30: no menu during
+    // the setup); the window's own buttons close it.
     if ( shown.setup )
         return [];
 
@@ -53,9 +53,9 @@ export function menuDefinition( shown )
 }
 
 /**
- * The recent projects, then the recent chats, each group under its own heading and each name as it is written (Todd's
- * walk 22, 2026-11-30: "Recents go into the File->Open Recent"; 2026-12-01: "Chats and projects need to be separated.
- * The numbers from Files is poor"); nothing while there are none.
+ * The recent projects, then the recent chats, each group under its own heading and each name as it is written
+ * (walk 22, 2026-11-30: the recents go in File > Open Recent; 2026-12-01: chats and projects listed apart, and no
+ * numbers from File); nothing while there are none.
  */
 function recentItems( recent )
 {

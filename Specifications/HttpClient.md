@@ -238,11 +238,11 @@ presets are green.
 
 ## 9. macOS: the operating system's transports
 
-*Decided 2026-11-14 (Todd).* Section 1's fork has one answer on a Mac: Apple's own stack. macOS has no
+*Decided 2026-11-14.* Section 1's fork has one answer on a Mac: Apple's own stack. macOS has no
 OpenSSL an application may link, curl removed its Secure Transport backend in 2025, and Homebrew's
 OpenSSL trusts Homebrew's certificate file rather than the Keychain, so a Mac build that linked it ran
 only where Homebrew is installed. curl is not built on macOS; bundling a TLS stack is section 6's
-rejected door, and stays rejected (Todd: "2 is not an option").
+rejected door, and stays rejected.
 
 Two transports, because a grant's network needs what Apple's URL loading does not offer:
 

@@ -71,7 +71,7 @@ namespace Mila::Tests::Apps::Assistant
 
     TEST( Understanding, ALineWithNoWordsIsNoQuestion )
     {
-        // "``" was Gemma 4 26B-A4B's way of writing none (Todd's walk, 2026-11-27).
+        // "``" was Gemma 4 26B-A4B's way of writing none (walk, 2026-11-27).
         for ( const char* none : { "``", "-", "N/A", "\"\"", "...", "?" } )
         {
             const nlohmann::json made = written( arguments( "Hello World in C++.", none ) );

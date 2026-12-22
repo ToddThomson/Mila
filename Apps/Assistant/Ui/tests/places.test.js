@@ -83,7 +83,7 @@ function theBarGoesOnWithTheConversationInTheProjectItOpened()
     assert.equal( barMode( kept ), 'continue' );
     assert.equal( conversationShowsExchange( kept ), true );
 
-    // A project the person opens themselves is not a switch (Todd, 2026-12-13): the conversation folds back and its page
+    // A project the person opens themselves is not a switch: the conversation folds back and its page
     // shows, and writing there goes on with the conversation, the project its focus (AssistantMasterSession.md 7).
     const other = { ...project, id: 'p-other', name: 'Other' };
     const clicked = apply( [ { type: 'projects.list', items: [ project, other ] }, { type: 'place.open', place: 'project', project: 'p-other' } ], kept );
@@ -113,7 +113,7 @@ function aReplyThatTookThePersonSomewhereGoesOnThere()
 
 test( 'a reply that took the person somewhere goes on there', aReplyThatTookThePersonSomewhereGoesOnThere );
 
-// ---- The conversation beside the input (Todd, 2026-12-13) ----------------------------------------
+// ---- The conversation beside the input ----------------------------------------
 
 const household = { ...project, id: 'p-house', name: 'Household spending' };
 const spending = { id: 'c-spend', title: 'Spending Analysis App', project: 'p-house', named: true, updated: '2026-12-13T10:00:00.000Z' };

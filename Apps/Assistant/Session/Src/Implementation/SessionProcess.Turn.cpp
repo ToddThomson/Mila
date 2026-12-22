@@ -119,8 +119,8 @@ namespace Mila::Assistant
         const std::string asked = focus.is_string() ? focus.get<std::string>() : std::string{};
         const std::string context = projectOf( asked ).has_value() ? asked : std::string{};
 
-        // A chat has one context: a message written in another begins a new chat there, the conversation going on
-        // (Todd, 2026-12-15). The chat under way is stored first, with the folder it had.
+        // A chat has one context: a message written in another begins a new chat there, the conversation going on.
+        // The chat under way is stored first, with the folder it had.
         const bool written = std::ranges::any_of( conversation_messages_,
             []( const nlohmann::json& message ) { return message.is_object() && message.value( "role", std::string{} ) == "user"; } );
         const bool elsewhere = !conversation_id_.empty() && written && context != conversation_context_;
@@ -147,7 +147,7 @@ namespace Mila::Assistant
         }
 
         // Stored at once with the person's message, so the list shows the conversation on send and a quit during
-        // the reply keeps what they wrote; the reply is stored when it ends (Todd, 2026-11-13).
+        // the reply keeps what they wrote; the reply is stored when it ends.
         conversation_messages_.push_back( { { "role", "user" }, { "content", text }, { "thought", nullptr },
             { "tool_calls", nullptr }, { "attachments", nullptr }, { "stats", nullptr },
             { "focus", conversation_project_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_project_ ) } } );
@@ -316,9 +316,9 @@ namespace Mila::Assistant
         const Mila::Agents::Response& answered = *responded;
 
         // A reply that ended on a failed try, its step never marked, leaves no step in progress for work that stopped:
-        // the step is closed as failed (Todd, 2026-12-13: "The plan WAS tried but it failed"). So does one that ended
-        // with no words at all, which asked the person nothing (Todd, 2026-12-19: "The work failed Claude. The user has
-        // no indication"). A step the reply left open on a question to the person stays open.
+        // the step is closed as failed (2026-12-13: the plan was tried, and failed). So does one that ended
+        // with no words at all, which asked the person nothing (2026-12-19: failed work gave the person
+        // no sign of it). A step the reply left open on a question to the person stays open.
         const bool silent = turn_.answer.find_first_not_of( " \t\r\n" ) == std::string::npos && !stop.stop_requested();
 
         if ( ( lastWorkFailed() || silent ) && plan_.failOpenStep() )
@@ -446,8 +446,8 @@ namespace Mila::Assistant
                 endRound( timer, event, stop );
                 break;
 
-            // A step of the turn, shown in its place among the rounds as a call is, not a notice beside the turn (Todd,
-            // 2026-12-01: "It should just be part of the flow").
+            // A step of the turn, shown in its place among the rounds as a call is, not a notice beside the turn
+            // (2026-12-01: part of the flow).
             case Kind::CompactionBegan:
                 sendCompaction( "began", event );
                 break;
@@ -463,7 +463,7 @@ namespace Mila::Assistant
                 sendCompaction( "failed", event );
                 break;
 
-            // RepetitionGuard.md 6 (Todd, 2026-12-05): a recovery is silent, marked only in the turn; an ending is said
+            // RepetitionGuard.md 6: a recovery is silent, marked only in the turn; an ending is said
             // plainly, without the mechanism.
             case Kind::LoopInterrupted:
                 send( "turn.loop_interrupted", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "round", round_ },
@@ -581,8 +581,8 @@ namespace Mila::Assistant
         }
 
         // A session of a project works in the project's own folder, which the person agreed to with the project: asked
-        // for, it is used at once, with no question (Todd's walk, 2026-12-07: "The Project already has a folder that has
-        // been created by Mila").
+        // for, it is used at once, with no question (walk, 2026-12-07: the project already had a folder Mila
+        // had made).
         if ( folder_asked )
         {
             const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
@@ -624,15 +624,15 @@ namespace Mila::Assistant
         }
 
         // A file written in the project's own folder, held at Read and change, runs in any chat: the person gave the
-        // project that folder to work in, and every write is on record (5.6 rule 1's exception, Todd, 2026-11-28). A
-        // file read there runs unasked too, at either access, since reading is less than writing (Todd's walk 15,
+        // project that folder to work in, and every write is on record (5.6 rule 1's exception). A
+        // file read there runs unasked too, at either access, since reading is less than writing (walk 15,
         // 2026-11-29). A command, which also writes, is not a file write.
         const bool in_project_folder = conversation_folder_ && conversation_folder_from_project_;
         const bool project_changes = in_project_folder && conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite;
         const bool file_call = !question.needs.runs_programs && !question.needs.uses_network;
         const bool project_file_read = file_call && question.needs.reads_files && !question.needs.writes_files && in_project_folder;
         // The project's app is one of these: the person asked for it, and every version is checked, kept in the project's
-        // history and journalled (Todd, 2026-12-12, after a card for it: "I already asked for an app, why does Mila ask
+        // history and journalled (after a card for it: "I already asked for an app, why does Mila ask
         // for permission?").
         const bool project_file_write = file_call && question.needs.writes_files && project_changes;
 
@@ -643,7 +643,7 @@ namespace Mila::Assistant
 
         // A project's records are its files in another shape (AssistantProjectApps.md 5), so reading them runs unasked
         // as reading a file in its folder does; a search of every project's records is asked as find_records is, in a
-        // chat that has read from outside. Found in Todd's first run, 2026-12-12: list_records waited on a card.
+        // chat that has read from outside. Found in the first run, 2026-12-12: list_records waited on a card.
         if ( DataTools::isDataTool( question.name ) && !conversation_project_.empty() )
         {
             const nlohmann::json given = nlohmann::json::parse( question.arguments.begin(), question.arguments.end(), nullptr, false );
@@ -658,7 +658,7 @@ namespace Mila::Assistant
 
         // A command with no network in the project's own folder may be allowed for the rest of this chat, which the
         // session keeps, since the gate keeps no such answer for a tool that can reach the network. Until history
-        // restores what a command changed, it is the person's yes, once a chat (Todd's walk 15, 2026-11-29).
+        // restores what a command changed, it is the person's yes, once a chat (walk 15, 2026-11-29).
         const bool offline_project_command = question.name == CommandTool::kName && project_changes
             && !CommandTool::asksForNetwork( question.arguments );
 
@@ -669,9 +669,9 @@ namespace Mila::Assistant
 
         // Mila makes a project, or moves this chat into one, once the person agreed in words, in a chat that has not read
         // from outside; in one that has, what came in may have asked for it, so the person is asked every time (5.4, 5.6;
-        // AssistantProjects.md 7.4, Todd, 2026-12-07: "User interaction should be conversational when it can be").
+        // AssistantProjects.md 7.4, 2026-12-07: the person is asked in conversation wherever that can be).
         // The workspace's structure is changed as the person changes it in the window, unasked in a chat that has not read
-        // from outside (Todd, 2026-12-10); a deletion cannot be undone, so it is always asked, below.
+        // from outside; a deletion cannot be undone, so it is always asked, below.
         const bool changes_structure = question.name == kMakeProjectName || question.name == kChangeProjectName
             || question.name == kRenameChatName;
 
@@ -991,7 +991,7 @@ namespace Mila::Assistant
     {
         // A call the template's grammar could not read is said, never dropped, since the model meant to call something:
         // as a failed try of the tool it names, so it folds with the model's next try, and whole only to the log, since
-        // template text is never the person's to read (Todd, 2026-12-12).
+        // template text is never the person's to read.
         send( "log", { { "level", "info" }, { "text", std::format( "A tool call could not be read: {}", span ) } } );
 
         const std::string named = toolNamedIn( prompt_tools_, span );
@@ -1014,7 +1014,7 @@ namespace Mila::Assistant
         const std::string summary = summary_given.empty() ? callSummary( prompt_tools_, name, arguments ) : std::string( summary_given );
 
         // A call before the turn's first round is one the app placed (placedCalls), never the model's: the page leaves it
-        // out of Mila's work, since it is what Mila knows from the start (Todd, 2026-12-13).
+        // out of Mila's work, since it is what Mila knows from the start.
         const bool placed = round_ == 0;
 
         send( "turn.tool_call", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "round", round_ },

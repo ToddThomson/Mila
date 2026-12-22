@@ -1,12 +1,12 @@
 # Model Evaluation
 
-**Status:** Draft, 2026-10-07. Agreed in discussion with Todd the same day: start with BF16 parity on Llama 3.2 3B
+**Status:** Draft, 2026-10-07. Agreed the same day: start with BF16 parity on Llama 3.2 3B
 over IFEval and GSM8K, then add BFCL, RULER and a llama.cpp arm. The tools for Phases 1 to 4 are built
 (`Lib/Tools/Evaluation`, `0.21.0-dev+41` and `+42`) and rehearsed end to end on a stand-in model. 2026-10-10
 (`+55`): Phase 1's two arms ran on real weights on CUDA for the first time, a 20-document smoke run per task on one
 card, which checks the setup and is not a result. No release admits this work; section 10 holds the decisions that would. Added 2026-10-08: scores
 for the Hugging Face Hub's benchmark leaderboards (section 11, Phase 7), built at `0.21.0-dev+43` and rehearsed
-against a stand-in server on MMLU-Pro's own definition. Added 2026-10-15 (Todd): both Qwen 3.8 builds are measured
+against a stand-in server on MMLU-Pro's own definition. Added 2026-10-15: both Qwen 3.8 builds are measured
 for agentic work before either is published as agentic (section 7, Phase 8).
 
 **Area:** what Mila states about a model's quality on standard task benchmarks, and how such a statement is made
@@ -304,20 +304,20 @@ these benchmarks score:
   is not recall of calibration.
 - The re-fitted build departs from the BF16 original less than the build it replaces: mean and median KL,
   teacher-forced on the held-out tool and chat conversations. This replaced the perplexity ratio against FP4 at
-  16K (Todd, 2026-10-17). Perplexity on served text does not rank the builds -- the original scores worst of all
+  16K. Perplexity on served text does not rank the builds -- the original scores worst of all
   -- and a ratio scored on wikitext favours whichever build was fitted on wikitext (`Qwen3.8.md`, after the re-fit).
 
 **Gate:** decision 2's thresholds, which are not set. Until they are, the phase reports each build beside `hf` and
 beside the other build, and whether a build is published as agentic is decided against those numbers.
 
-**The 2.82-bit build is an agentic candidate (Todd, 2026-10-18).** It is the only Qwen 3.8 build that holds the 64K
+**The 2.82-bit build is an agentic candidate.** It is the only Qwen 3.8 build that holds the 64K
 minimum on the 16 GB card, and what has been measured holds up; it is not called agentic, on a card or in its
 manifest, until it passes, in order: RULER at 32K and 64K at its defaults; `ContextProfile.md` at 64K with thinking
 on -- recall, instruction retention, a tool call at depth; and sustained sessions through MIS at 64K on the 16 GB
 card -- one real multi-step task each in Claude Code and Codex, and a set of real-world tasks in Hermes Agent, the
 same set for every build so the builds can be compared.
 
-**The Hermes set (written 2026-10-18; Todd agreed the categories).** Seventeen tasks a user would give an agent, each
+**The Hermes set (written 2026-10-18; the categories agreed).** Seventeen tasks a user would give an agent, each
 with a deterministic check of the files it left and its final reply, no model judging: coding (three), research over
 a frozen document set (two), debugging from a log (two), data work (two), terminal and ops (two), long context -- a
 generated codebase of about 50K tokens and a day's log of about 30K (two) -- tasks that cannot be done as asked
@@ -344,7 +344,7 @@ at its defaults, and types each argument by the entry's schema as it parses the 
 the stored result, where no schema is in reach. Calls are read from the answer after `</think>` only. It stores the
 typed calls beside the reply as written. Section 4's control holds with the template as the prompt format.
 
-**A model is measured at its defaults (Todd, 2026-10-18).** Thinking as the template defaults it -- for Qwen 3.8, on
+**A model is measured at its defaults.** Thinking as the template defaults it -- for Qwen 3.8, on
 at `xhigh` -- and sampling at the publisher's recommendation, which MIS applies to every knob a request leaves
 unset; `run_bfcl.py` sends none unless `--greedy` asks, which is for two engines on one model. This reverses
 thinking off for this phase, agreed 2026-10-17 to keep the runs short and rejected on its first results: a score for
@@ -417,7 +417,7 @@ Each was excluded from the comparison on purpose and is worth measuring on its o
   Responses or Messages route, which renders the declarations and parses the calls in each family's own grammar;
   BFCL's categories driven through that route, against Phase 4's run, measure what the route costs.
 - **Sampling.** Phases 1 to 4 are greedy, because they compare two engines on the same weights. A model measured as
-  a user runs it samples at its publisher's recommendation (Todd, 2026-10-18; Phase 8 does), which needs repeats and
+  a user runs it samples at its publisher's recommendation (Phase 8 does), which needs repeats and
   a different statistic, and a seed the server does not yet take (`Issues/Untriaged.md`).
 
 ## 10. Open decisions
@@ -427,12 +427,11 @@ Each was excluded from the comparison on purpose and is worth measuring on its o
    larger card for the `hf` arm alone (a rented one is enough -- the reference does not need Mila); transformers
    with CPU offload, correct but slow; or Mila FP8 as a proxy reference, which is cheap but makes the anchor a Mila
    build, against principle 2. Qwen 3.8 has the further gap that Mila BF16 does not fit the card either, so the
-   card holds no floor for it under any option but the first. **A larger card is not available (Todd,
-   2026-10-15).** What this machine holds: 16 and 12 GB on its two cards and 32 GB of system memory, against
+   card holds no floor for it under any option but the first. **A larger card is not available.** What this machine holds: 16 and 12 GB on its two cards and 32 GB of system memory, against
    51.8 GB of BF16 Qwen 3.8 weights, so an offloaded transformers reference streams part of every forward pass from
    disk. That rate suits teacher-forced work -- one forward over a whole sequence, as KL and top-1 against BF16
    need -- and not a generated benchmark of thousands of replies. Unmeasured: transformers' offload of this
-   model at all, and its seconds a forward. **Decided for Qwen 3.8 (Todd, 2026-10-15):** each build is measured
+   model at all, and its seconds a forward. **Decided for Qwen 3.8:** each build is measured
    against the offloaded BF16 reference teacher-forced -- KL and top-1 over chat and tool-call text -- and Phase
    8's benchmarks pair the 2.82-bit build against the FP4 build, which the first measurement ties back to BF16.
    The card says its benchmark scores are against the FP4 build. No floor exists for this model on this machine,
@@ -441,14 +440,14 @@ Each was excluded from the comparison on purpose and is worth measuring on its o
    own greedy reply at a few forwards each.
 2. **The thresholds a published format must meet**, as a difference against the reference beyond the floor. Not
    set until Phases 1 and 2 have produced a floor and a cost to set them against.
-3. **Admission. Decided 2026-10-10 (Todd):** evaluation is part of each family's work in v0.21.0, every family
+3. **Admission. Decided 2026-10-10:** evaluation is part of each family's work in v0.21.0, every family
    (`ROADMAP.md`, the Gemma 4, Qwen 3.8 and Llama 3 criteria; `BACKLOG.md`, *Nobody can say whether a published
    model scores like its original on standard benchmarks*). Phase 1 on Llama 3.2 3B sets the floor the others are
    read against.
 4. **Where the run data lives.** `Data/Evaluation/` is gitignored. A number on a card cites a run that should be
    retrievable later -- a release asset, or a committed JSON summary beside the card. A gated benchmark's run (GPQA,
    HLE) cannot be public at all: its logs quote the questions its terms forbid publishing (section 11.3).
-5. **Whether Mila publishes Hub results, and for which models. Decided 2026-10-10 (Todd): only where the card's
+5. **Whether Mila publishes Hub results, and for which models. Decided 2026-10-10: only where the card's
    paired comparison already stands beside it.** Every result on the leaderboards read so far is self-reported
    under its author's own settings (section 11.2), which is the comparison principle 1 refuses; a Mila result is
    reproducible and states its settings, but it sits in a table that is not. So the controlled number is always on
@@ -521,7 +520,7 @@ Enforced by the tools, as section 4's are:
 
 ## 12. Which configuration to run: the choice matrix
 
-**Status:** captured 2026-10-18 from Todd's question -- when is a smaller model of a family the better choice for a
+**Status:** captured 2026-10-18 from the question of when is a smaller model of a family the better choice for a
 user than a larger one quantized hard, for a given use case and card? Nothing has been measured for it as such.
 
 A **configuration** is a model, its weight format and its cache format, on one card. For each use case and card
@@ -572,7 +571,7 @@ answers it, for one pair: the 2.82-bit Qwen 3.8 27B at 12 GB, its FP4 build at 1
 ### 12.3 The axes
 
 Card tiers by memory, with the 16 GB card the reference. Use cases, each with a minimum context and its own
-thresholds: chat, tool calling and agentic work (64K, Todd 2026-10-15), and long-document work (retrieval at
+thresholds: chat, tool calling and agentic work (64K, 2026-10-15), and long-document work (retrieval at
 depth). Candidates: every configuration of every family the planner says fits, published or not.
 
 ### 12.4 Open

@@ -1,5 +1,5 @@
-// How code is coloured, the person's choice in Settings > Display and the window's own (Todd, 2026-11-30: "code syntax
-// colouring and user preferences for styled output"): Mila's colours, or one of highlight.js's themes. Each comes in a
+// How code is coloured, the person's choice in Settings > Display and the window's own (2026-11-30: code
+// coloured by syntax, as the person prefers): Mila's colours, or one of highlight.js's themes. Each comes in a
 // light and a dark form, and the window's follows the system's, as the rest of the page does.
 
 export const codeStyles = [

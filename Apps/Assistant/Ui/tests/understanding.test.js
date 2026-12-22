@@ -54,7 +54,7 @@ function workspace( projects, chats )
     return apply( [ { type: 'projects.list', items: projects }, { type: 'conversations.list', items: chats ?? [] } ] );
 }
 
-// Todd, 2026-12-16: only what the person can understand and act on is shown, and a note waiting for its check is not.
+// 2026-12-16: only what the person can understand and act on is shown, and a note waiting for its check is not.
 function aNoteWaitingMakesNoProjectWaitOnThePerson()
 {
     const state = workspace( [ project( 'p-garden', 'Garden', { understanding: note( 'note-1' ), waiting: note( 'note-2', { exposed: true } ) } ),
@@ -85,13 +85,13 @@ function theActionBesideNextComesFromTheAppsRecordsNotTheNote()
     assert.deepEqual( projectNextAction( state, 'p-trip' ), { label: 'Ask Mila to finish', action: 'finish-reply', identifier: 'c-cut' } );
 }
 
-// Todd, 2026-12-19: a failed plan offered "Answer and continue" with nothing asked ("No user would click that button").
+// 2026-12-19: a failed plan offered "Answer and continue" with nothing asked, which no one would press.
 function aPlanThatFailedSaysWhereAndWhyAndOpensTheChatBesideOneThatAsks()
 {
     const failedPlan = [ { text: 'Write CMakeLists.txt.', status: 'done' }, { text: 'Write the source.', status: 'failed' },
         { text: 'Build it.', status: 'pending' } ];
     const asking = { steps: 3, finished: 1, current: 'Build it.' };
-    // Todd, 2026-12-19, of a step left open by a reply with no words: "What does 'Answer Mila' even mean".
+    // 2026-12-19, of a step left open by a reply with no words: *Answer Mila* meant nothing.
     const silentPlan = [ { text: 'Write CMakeLists.txt.', status: 'done' }, { text: 'Write the source.', status: 'in_progress' } ];
     const state = workspace( [ project( 'p-calc', 'Calculator' ), project( 'p-trip', 'Trip' ), project( 'p-quiet', 'Quiet' ) ], [
         chat( 'c-failed', 'p-calc', { plan: failedPlan, progress: { steps: 3, finished: 1, current: 'Build it.' }, failure: 'Failed: cmake --build build' } ),

@@ -966,7 +966,7 @@ one GPU places an allocation past the device's memory in host memory; a process 
 standalone probe: the RTX 4070 alone held 20 GiB, the RTX 4070 with both visible failed after 11 GiB, and so did
 listing both UUIDs). With both visible, CUDA's device 0 is the 12 GiB RTX 4070.
 
-The run that counts is Todd's: a clean `x64-profile` build, both GPUs visible. Its first run aborted in the 26B FP4
+The run that counts is the release environment's: a clean `x64-profile` build, both GPUs visible. Its first run aborted in the 26B FP4
 test and, with that disabled, in `ScratchReservationCudaTests.Qwen38_27B_Fp4_Context8192` -- both load about 15
 GiB, the allocation fails, and `CudaDeviceMemoryResource::do_deallocate` rethrows from a destructor. With both
 **disabled**, 1965 tests run: 1962 pass, 0 fail, 3 skipped (Swiglu BF16 backward, and the growth check on the Gemma
@@ -1022,7 +1022,7 @@ two footprint tests assert that a long context is budget-constrained (`GemmaMode
   holds exactly, and a site that sums two allocations before rounding breaks it. The CUDA device reads its
   granularity once with `cuMemGetAllocationGranularity`; how it reaches the helper inside `Lib/Src` is proposed at
   code time, not assumed here. A device with no granularity (CPU) rounds nothing.
-- **Mila links the CUDA driver API, decided with Todd 2026-09-15.** `cuMemGetAllocationGranularity` is declared in
+- **Mila links the CUDA driver API, decided 2026-09-15.** `cuMemGetAllocationGranularity` is declared in
   `cuda.h` (CUDA 13.3 `include/cuda.h:13544`), not in the runtime API Mila uses, so `CUDA::cuda_driver` joins the
   `PUBLIC` CUDA libraries (`Lib/CMakeLists.txt:811`). It adds no compiled unit: `cuda.h` is included by
   `CudaDevice.ixx` alone, beside a runtime header of the same size. The driver library comes with the NVIDIA
@@ -1040,7 +1040,7 @@ two footprint tests assert that a long context is budget-constrained (`GemmaMode
   `isMemoryConstrained()`, at their definitions and their three uses.
 
 *Where:* the RTX 5060 Ti pinned by UUID for criteria 1-5, which drives no display, so the Windows budget cut does
-not enter; Qwen 3.8 27B cb2-3 also on the RTX 4070 for criterion 1, the card it is measured on. Criterion 7 in Todd's
+not enter; Qwen 3.8 27B cb2-3 also on the RTX 4070 for criterion 1, the card it is measured on. Criterion 7 in the release
 environment: a clean `x64-profile` build with both GPUs visible.
 
 *Criteria:*
@@ -1074,7 +1074,7 @@ environment: a clean `x64-profile` build with both GPUs visible.
    - one site rounding the sum of two allocations instead of each: criterion 1
    - the walk returning the rung above the first that fits: criterion 3
    - `onBuilding` resolving against a fixed free-memory figure instead of the reading: criterion 4
-7. **Nothing else moves.** All targets build. The full suite passes in Todd's environment with zero failures and
+7. **Nothing else moves.** All targets build. The full suite passes in the release environment with zero failures and
    nothing newly disabled or skipped, with the temporary change and negatives removed; Gemma 4 12B token parity,
    the Qwen and 26B layer-streamed harnesses, `QuantizeOnLoad.Footprint.Cuda.cpp` and `ScratchReservation.Cuda.cpp`
    included. The two tests that assert a budget-constrained long context are rewritten to criterion 3's properties
@@ -1158,7 +1158,7 @@ under `ctest -j 4` fails 15 tests that pass on Windows from the same tree and pa
 parallelism rather than this change. A full rebuild with the change peaks at 1,410 MiB in its largest compiler process
 and 12,108 MiB across every compiler process at once, at ninja's default parallelism on ten cores.
 
-**Not run, and why.** Three of criterion 7's checks were declined rather than forced, Todd 2026-09-15:
+**Not run, and why.** Three of criterion 7's checks were declined rather than forced, 2026-09-15:
 
 - **The before-and-after build memory comparison.** The "before" half needs the committed tree built separately, and
   the figure above is the "after" half alone. What the link adds is one library on the link line and no new translation
@@ -1174,7 +1174,7 @@ automatic-context scan before and after. The "before" scan cannot be timed witho
 reason as the build comparison, and neither figure gates anything: the walk asks the same prediction at up to five
 rungs, and the scan's own probes are what dominate it.
 
-Still owed: the run in Todd's environment.
+Still owed: the run in the release environment.
 
 **Phase 6 step 4 result (2026-09-15).** Chat's two fixed allowances are gone: `resolveAutomaticContext` budgets against
 the device's free memory with nothing held back, and `practicalDeviceBytes` -- the 12.5% it added to every prediction --
@@ -1208,7 +1208,7 @@ releases, scans, reloads, and `/context` afterwards reports that scan, held back
 
 ## 11. Prefill Chunk Rule
 
-**DRAFT 2026-09-13, for review.** Decided with Todd on 2026-09-13: the rule in 11.2; that scratch is
+**DRAFT 2026-09-13, for review.** Decided on 2026-09-13: the rule in 11.2; that scratch is
 predicted rather than allowed for; that Mila predicts only its own allocations; and that no number measured on
 the development machine enters `Lib/Src`, because Mila is a static library inside the user's `main()`.
 Zero-filling memory to make the driver commit it was dropped earlier as redundant and slow; nothing here
@@ -1276,7 +1276,7 @@ yet measured.
 
 ### 11.3 Available device memory is read by Mila
 
-**Decided with Todd, 2026-09-15: there is no public input.** Nothing on `LanguageModelConfig`, the model
+**Decided 2026-09-15: there is no public input.** Nothing on `LanguageModelConfig`, the model
 entry points or the Python binding changes. An input was drafted here so a caller could hold memory back for
 what the prediction leaves out; no end user was found who would set it, and the largest term it would have
 covered, driver rounding, is predicted instead (11.8).
@@ -1404,7 +1404,7 @@ and `isMemoryConstrained()` (confirmed 2026-09-15), since no activation budget r
 
 ### 11.8 Driver allocation rounding
 
-**Decided with Todd, 2026-09-15: the footprint predicts rounding.** A device allocation larger than 1 MiB
+**Decided 2026-09-15: the footprint predicts rounding.** A device allocation larger than 1 MiB
 counts as its size rounded up to a multiple of the device's allocation granularity. An allocation of 1 MiB or
 less counts as its size.
 
@@ -1471,7 +1471,7 @@ in the existing `MemoryStats` fields rather than a new one; and Linux takes the 
 
 ### 11.8.1 A layer's weights are one allocation
 
-**Decided with Todd, 2026-10-19: one parameter arena per transformer block.** Rounding each weight tensor to the
+**Decided 2026-10-19: one parameter arena per transformer block.** Rounding each weight tensor to the
 granularity cost Qwen 3.8 fp4-cb3 657 MiB of its 12,876 MiB of device weights (12,219 MiB of tensors), more than
 the 0.13 GB its 64K deployment was refused by on the RTX 5060 Ti with the FP8 cache. Placing a block's parameters
 in one allocation rounds once per block instead: at most 2 MiB a block, 128 MiB over Qwen's 64 (arithmetic).

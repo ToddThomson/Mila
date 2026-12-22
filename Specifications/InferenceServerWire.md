@@ -160,25 +160,24 @@ completes, for at most eight tokens; bytes that never form one are the model's, 
 holding them froze the stream until the decode timeout ended the reply. The worker logs why it ended each
 generation, and how many such runs it passed on.
 
-A streamed reply the server fails closes with the API's own error, never as an end of turn (decided 2026-10-18,
-Todd): Chat Completions and Completions a chunk carrying `error`, Responses `response.failed`, Messages an `error`
+A streamed reply the server fails closes with the API's own error, never as an end of turn (decided
+2026-10-18): Chat Completions and Completions a chunk carrying `error`, Responses `response.failed`, Messages an `error`
 event. A generation that produces no text for the decode timeout is stuck -- with the character hold above, a
 working model never goes that long without text -- and one that raises is a fault; both were once reported as the
 model finishing, which a client cannot tell from the model choosing to stop.
 
 A client that leaves before its reply ends the generation, and the server logs it -- how far into the reply, and
-the worker's token count (fixed 2026-10-18, Todd: "silent behavior for an error condition is a bug"). A streamed
+the worker's token count (fixed 2026-10-18: silence on an error condition is a bug). A streamed
 reply learns it from Starlette, which cancels the stream; one not streamed is never told, so the server looks at
 the keepalive interval. Before, a cancelled stream also cancelled the worker's coroutine, so neither the disconnect
 nor the generation's end was logged, and a reply not streamed ran on to the end of the context for nobody.
 
-A generation that raises takes the model down (decided 2026-10-18, Todd: "We should catch the backend error
-condition"). Nothing a request carries makes `generate` raise -- requests are refused before it runs -- so an
+A generation that raises takes the model down (decided 2026-10-18: the backend's error is caught). Nothing a request carries makes `generate` raise -- requests are refused before it runs -- so an
 exception there is the engine failing: a CUDA error is sticky, and the KV cache the next prompt would reuse may be
 half written. The failing request gets the error as above, `/v1/health` answers 503 with the reason, later requests
 are refused with 503, and `mila-server` finishes the replies in flight and exits 1. Before, health answered `ok`
 unconditionally and the server served on. Time is not the test of a failure: the decode timeout stays as the
-watchdog once text flows, prefill has no limit, and no progress is reported over the wire (Todd, same day).
+watchdog once text flows, prefill has no limit, and no progress is reported over the wire (the same day).
 
 ### 3.5 Streaming a turn that may contain a call
 
@@ -194,7 +193,7 @@ Every field an API defines is either acted on or refused with a 400 naming it. N
 asked for something and got a normal-looking reply cannot tell it was not done. Fields outside the API's
 definition are left alone, as OpenAI's and Anthropic's servers treat them.
 
-Decided 2026-10-14 (Todd, "go with your recommendations for now", reviewed by running Codex and Claude Code). A
+Decided 2026-10-14, as recommended, and checked by running Codex and Claude Code. A
 field that only describes the request and changes no reply -- `user`, `metadata`, `store: false` -- is accepted;
 a refusal is for a field whose value would change the reply and cannot be acted on, so a field sent at its
 API's default (`n: 1`, `frequency_penalty: 0`) is accepted too. No endpoint writes a system turn the request did
@@ -216,7 +215,7 @@ the first user message on every request. So:
   (`Conversation::Protocol::rendersLaterSystemTurns`): Gemma and Llama do. Moving it ahead of the replies that
   preceded it would tell the model they followed it, and would change the opening of every later prompt.
 - Where the template does not -- Qwen 3.8 accepts one system turn, first -- its text is folded into the
-  conversation where it stands (decided 2026-10-19, Todd): appended, after a blank line, to the user message or tool
+  conversation where it stands (decided 2026-10-19): appended, after a blank line, to the user message or tool
   result before it, or, when a reply is before it, put at the start of the next user message or tool result. No
   turn is added, since a new user turn would move the template's last query and re-render the replies before it.
   Claude Code 2.1.300 sends `<total_tokens>N tokens left</total_tokens>` as a system message after every tool
@@ -240,7 +239,7 @@ Chat Completions:
 | Field | Decided | Note |
 |---|---|---|
 | `messages`, `tools` | honour | 3.1; `developer` is `system`; an assistant's `reasoning_content` is its reasoning |
-| `max_completion_tokens`, `max_tokens` | honour | the first wins when both are sent. Absent, the reply may fill the context: the server keeps no length of its own (decided 2026-10-18, Todd -- a 1,024 default from before any reasoning model ran here cut Qwen 3.8 off while it was still thinking), and `/v1/models` reports the context length as `max_output_tokens` |
+| `max_completion_tokens`, `max_tokens` | honour | the first wins when both are sent. Absent, the reply may fill the context: the server keeps no length of its own (decided 2026-10-18 -- a 1,024 default from before any reasoning model ran here cut Qwen 3.8 off while it was still thinking), and `/v1/models` reports the context length as `max_output_tokens` |
 | `temperature`, `top_p`, `stop`, `stream` | honour | a sampling knob left out is the model's recommended setting for the thinking the prompt was rendered with (`ChatConfiguration.md` section 5); the server has no sampling setting of its own |
 | `presence_penalty` | honour, from -2.0 to 2.0 | Decided 2026-10-17: the sampler has one (`TokenSampling.md` 3.3). Qwen 3.8 recommends 1.5 with thinking off, which a request leaving it out gets |
 | `stream_options.include_usage` | honour | a final usage chunk |
@@ -252,7 +251,7 @@ Chat Completions:
 | `frequency_penalty`, `logit_bias` other than their defaults | refuse | the sampler has neither |
 | `response_format` other than `text` | refuse | Mila has no constrained decoding |
 | `reasoning_effort` | `none` sets the template's `enable_thinking` false, and is met as sent by a template without it. A level: a template with its own `reasoning_effort` variable takes it by exact name and refuses any other, naming what is accepted; a template with only `enable_thinking` turns thinking on; a template with neither refuses it | Decided 2026-10-15. OpenAI's effort is its reasoning switch -- `none` is off, a level is on and how much. A level is never mapped onto another model's level (`ModelHandle.md` 3.4); a thinking-only template has one depth, so its levels are not told apart. Absent: thinking on at the template's default level, where the template has the switch (10.6) |
-| `chat_template_kwargs` | honour: each key one of the template's own variables (`ChatProtocol.template_variables`) and each value one it accepts, JSON `true` and `false` being the template's `'true'` and `'false'`. A key the template lacks is refused naming the ones it has, except `enable_thinking: false`, met as sent by a template without the switch as `reasoning_effort: none` is. A `reasoning_effort` that contradicts it is refused naming both | Decided 2026-10-25 (Todd). The field is vLLM's and llama.cpp's, on their Chat Completions, which OpenAI does not define. Llama 3.1 8B calls its tool for every question with the tools in the user message, its template's default, and only where a question needs it once they are in the system message and the system prompt says when to call (measured 2026-10-25, Mila and llama.cpp alike), so a client needs the template's switch. vLLM drops a key the template does not use; here it is refused, since a client cannot tell it was not set. Responses and Messages define no such field |
+| `chat_template_kwargs` | honour: each key one of the template's own variables (`ChatProtocol.template_variables`) and each value one it accepts, JSON `true` and `false` being the template's `'true'` and `'false'`. A key the template lacks is refused naming the ones it has, except `enable_thinking: false`, met as sent by a template without the switch as `reasoning_effort: none` is. A `reasoning_effort` that contradicts it is refused naming both | Decided 2026-10-25. The field is vLLM's and llama.cpp's, on their Chat Completions, which OpenAI does not define. Llama 3.1 8B calls its tool for every question with the tools in the user message, its template's default, and only where a question needs it once they are in the system message and the system prompt says when to call (measured 2026-10-25, Mila and llama.cpp alike), so a client needs the template's switch. vLLM drops a key the template does not use; here it is refused, since a client cannot tell it was not set. Responses and Messages define no such field |
 | image or audio content parts | refuse | 3.1 |
 
 Responses:
@@ -375,7 +374,7 @@ functions (`gemma_format_prompt`, `qwen_parse_tool_call` and the rest).
 
 1. **The release.** v0.21.0's Applications Ship asks that the server run every published model *correctly*;
    v0.22.0's Applications asks that it contain no model-specific code, once it consumes `Mila::Agents`. The second
-   is where the server is going -- Mila as a family-blind harness over models (Todd, 2026-10-13) -- so v0.21's
+   is where the server is going -- Mila as a family-blind harness over models -- so v0.21's
    correctness is reached on that road, not beside it. Phases 1-3 meet both, and the endpoint code is the same
    either side of the handle (3.3). Recommend Phases 1-3 in v0.21.0, Phase 4 in v0.22.0. The alternative --
    patch Chat Completions now and do this in v0.22.0 -- is the rejected alternative in section 4.
@@ -385,19 +384,19 @@ functions (`gemma_format_prompt`, `qwen_parse_tool_call` and the rest).
 3. **`tool_choice` beyond `auto` and `none`.** `required` and a named function can be asked of the model in the
    prompt, or enforced, which needs constrained decoding. Asking is not doing (3.6). Recommend refusing them
    until they can be enforced.
-4. **`seed`.** *Decided 2026-10-18 (Todd): honour it* -- the binding's generate takes a seed, reseeds the
+4. **`seed`.** *Decided 2026-10-18: honour it* -- the binding's generate takes a seed, reseeds the
    sampler and prefills the whole prompt, so the reply does not depend on the request before it
    (`PromptCaching.md` section 5: KV prefix reuse can change a sampled token).
 5. **Llama in the server.** Llama's tool grammar is the server's own copy until Phase 1 folds it. Recommend no
    Llama tool support on Chat Completions before then -- a Llama tool request is refused -- rather than built
    on the copy Phase 1 deletes.
-6. **Reasoning when a request names no mode.** *Decided 2026-10-14 (Todd): the template's default.* The
+6. **Reasoning when a request names no mode.** *Decided 2026-10-14: the template's default.* The
    server imposes no made-up setting, as Chat does not (`ModelHandle.md` 3.4); today every endpoint fixes
    thinking off for every model ("a harness wants the answer"), which is the server choosing for the model.
    With the template's default Qwen 3.8 thinks and Gemma 4 does not, which changes what Codex and Claude Code
    receive from Qwen, so it lands with Phase 3, once the reasoning channel reaches the client as the API's
    reasoning block rather than as text.
-   *Amended 2026-10-20 (Todd): thinking on, as a fallback.* The server's clients are agents
+   *Amended 2026-10-20: thinking on, as a fallback.* The server's clients are agents
    (`MilaProductFamily.md`), and the template's default was chosen for a general chat model: Gemma 4's is off,
    so Codex 0.162.1, which sends `reasoning: {summary: auto}` and no effort for a model it does not know, got
    Gemma with no thinking while Claude Code (`adaptive`) and Hermes (`effort: medium`) got it on. Now a request

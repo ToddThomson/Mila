@@ -6,9 +6,26 @@
 export module Dnn.Models.ArchitectureList;
 
 import std;
+import Compute.DeviceType;
 
 namespace Mila::Dnn
 {
+    /**
+     * @brief Whether an architecture's model type is built for a device type: every one is unless its descriptor lists
+     *        the types it runs on (`device_types`), and then only those.
+     *
+     * A caller that instantiates the model type for a device asks this first, so an architecture whose operations a
+     * backend lacks does not stop that backend's build.
+     */
+    export template<typename TArchitecture, Compute::DeviceType TDeviceType>
+    constexpr bool runsOnDevice() noexcept
+    {
+        if constexpr ( requires { TArchitecture::device_types; } )
+            return std::ranges::find( TArchitecture::device_types, TDeviceType ) != std::ranges::end( TArchitecture::device_types );
+        else
+            return true;
+    }
+
     /**
      * @brief A fixed list of architecture descriptors, searched by name.
      *

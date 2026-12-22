@@ -85,7 +85,7 @@ export const onboardingFirstRun = {
 
 // Scenario 22: the same person launching Mila again part way through the interview. The terms are accepted, the model
 // is installed, the panes were gone through and the interview's chat is stored with Mila's opening words, so the launch
-// opens the Workspace with the chat under Needs you, and no pane shows (Todd's walk, 2026-12-01).
+// opens the Workspace with the chat under Needs you, and no pane shows (walk, 2026-12-01).
 export const onboardingReturning = {
     ...onboardingFirstRun,
     number: 22,

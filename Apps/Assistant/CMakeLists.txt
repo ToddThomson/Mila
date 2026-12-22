@@ -3,7 +3,7 @@
 # builds the package a Store is given the same way, so neither can carry a session staged by an earlier build.
 add_subdirectory( Session )
 
-# mila-app is part of ALL (Todd, 2026-12-06: the build directory a person builds must make what they install), and runs
+# mila-app is part of ALL (2026-12-06: the build directory a person builds must make what they install), and runs
 # only when something the package carries changed, since it takes about a minute and writes 525 to 650 MB. mila-app-store
 # is built only when asked for.
 find_program( MILA_NPM NAMES npm.cmd npm )

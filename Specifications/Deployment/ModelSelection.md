@@ -1,8 +1,7 @@
 # Model Selection
 
-**Status:** design, round 1 (2026-11-13). No code. At Todd's request ("use your recommendations to start") every
-answer below is Claude's recommendation, marked provisional, until Todd settles it round by round as
-`Apps/AssistantOnboarding.md` is settled.
+**Status:** design, round 1 (2026-11-13). No code. Every answer below is a recommendation, marked
+provisional, until it is settled round by round as `Apps/AssistantOnboarding.md` is settled.
 
 **Area:** how the planner uses Mila's measurements of a model -- to set the context it gives a model, and to choose
 between models for a use case. The numbers come from `ModelEval.md` and `ContextProfile.md`; they are published in
@@ -22,7 +21,7 @@ answer today:
 - **Which of several models that fit to use for a task.** Mila Assistant's suggestion ranks them by download size
   (`+142`), a stand-in nothing measured.
 
-The model cards were to carry these measurements so a person can choose (`ModelEval.md` 8, and Todd's rule of
+The model cards were to carry these measurements so a person can choose (`ModelEval.md` 8, and the rule of
 2026-10-19 that every card carries Mila's quality measurements and the reasoning for its recipe). This spec makes the
 same numbers the planner's, so the program chooses as an informed person would.
 
@@ -37,13 +36,12 @@ same numbers the planner's, so the program chooses as an informed person would.
   meet are not set (section 10, decision 2). The noise floor is defined (6.3) and measured for no published model.
 - **The manifest carries capabilities, not measurements** (`ModelDistribution.md`, *Capabilities and modalities*).
   `agentic` is Mila's verdict, a yes or no, with no number behind it in the manifest.
-- **Reliable depth in the manifest was agreed** (Todd, 2026-11-03, compaction decision 3): an optional field per
+- **Reliable depth in the manifest was agreed** (compaction decision 3): an optional field per
   weight format; absent, the context limit alone. The KV cache format was left open. It was not written to a spec
   until this one; `Agents/Compaction.md` uses the depth as its trigger and does not say where it is read from.
 - **The planner ranks plans, not models.** `DeploymentPlans` ranks one model's plans across devices.
   `planPublishedModels` (`+142`) is the first ranking across models.
-- **Nothing is republished until 0.21 development is finished and the release backlog run down** (Todd,
-  2026-11-13), so published manifests gain these fields after that, whatever is decided here.
+- **Nothing is republished until 0.21 development is finished and the release backlog run down**, so published manifests gain these fields after that, whatever is decided here.
 
 ## 3. Rules it stands on
 
@@ -117,7 +115,7 @@ A **use case** is a minimum context and the score that measures it, from `ModelE
 |---|---|---|---|
 | Chat | the planner's floor | `ifeval` | -- |
 | Tool calling | the planner's floor | `bfcl` | -- |
-| Agentic work | 65536 (Todd, 2026-10-15) | `hermes`, with `reliable_depth` to the minimum on all three arms | every activity today (onboarding question 9) |
+| Agentic work | 65536 | `hermes`, with `reliable_depth` to the minimum on all three arms | every activity today (onboarding question 9) |
 | Long documents | the document band | `ruler_<band>` | -- |
 
 Models are ranked for a use case, best first:
@@ -159,7 +157,7 @@ model that misses it ranks after all that meet it.
 
 ## 6. Questions
 
-Numbered for the rounds. Each answer is Claude's, provisional.
+Numbered for the rounds. Each answer is provisional.
 
 1. *Which numbers.* Reliable depth and one score per use case, each with its resolution (4.1).
 2. *Whether reliable depth caps the automatic context or only ranks.* It caps, when below what was measured, with

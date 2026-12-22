@@ -55,7 +55,7 @@ function headingsEmphasisAndInlineCode()
 
 test( 'headings, emphasis and inline code', headingsEmphasisAndInlineCode );
 
-// Todd's walk, 2026-12-07: a guide Mila wrote opened with an index of links to its own sections, and they went nowhere.
+// Walk, 2026-12-07: a guide Mila wrote opened with an index of links to its own sections, and they went nowhere.
 function aDocumentsOwnLinksGoToItsHeadings()
 {
     const html = renderMarkdown( '## Index\n1. [Behavior, Diet, and Defense](#behavior-diet-and-defense)\n\n'

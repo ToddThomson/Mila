@@ -192,7 +192,7 @@ test( 'a table draws a row a record, each cell in its column\'s format, number-l
         [ 'long', '18.3 km', '1 h 50 min', '', 'LONG110' ]
     ] );
     assert.deepEqual( made.all( 'th' ).map( ( cell ) => cell.className ), [ 'kit-start', 'kit-end', 'kit-end', 'kit-end', 'kit-start' ] );
-    // "left" and "right", as Mila wrote them on Claude's first-run drive (2026-12-12), are start and end.
+    // "left" and "right", as Mila wrote them on the first-run drive (2026-12-12), are start and end.
     assert.deepEqual( kit.table( { columns: [ { key: 'a', label: 'A', align: 'right' }, { key: 'b', label: 'B', format: 'number', align: 'left' } ], rows: [ { a: 'x', b: 1 } ] } )
         .all( 'th' ).map( ( cell ) => cell.className ), [ 'kit-end', 'kit-start' ] );
     assert.equal( kit.table( { columns: [ { key: 'a', label: 'A' } ], rows: [], empty: 'No runs yet.' } ).textContent, 'No runs yet.' );
@@ -550,7 +550,7 @@ test( 'pages refuse what they cannot show, in words naming the part', () =>
     assert.throws( () => kit.pages( root, [ { id: 'a', name: 'A', draw }, { id: 'a', name: 'B', draw } ] ), /two pages are called "a"/ );
     assert.throws( () => kit.pages( root, [ { id: 'a', name: 'A', draw }, { id: 'b', name: 'B', of: 'c', draw } ] ), /"c" is not one/ );
 
-    // The refusal names the ids it takes: told only "is not one", Mila tried the tab's name, then the same again (Todd's
+    // The refusal names the ids it takes: told only "is not one", Mila tried the tab's name, then the same again (the
     // household spending run, 2026-12-13).
     assert.throws( () => kit.pages( root, [ { id: 'transactions', name: 'Transactions', draw },
         { id: 'detail', name: 'Detail', of: 'Transactions', draw } ] ), /the tabs' ids are "transactions"$/ );

@@ -2,7 +2,7 @@
 
 Notebook. The M1 Pro's rates for Llama 3.2 3B, Llama 3.1 8B and Gemma 4 12B against llama.cpp and MLX on the same Mac,
 measured 2026-11-07 at `0.21.0-dev+127`; then Gemma's decode step timed kernel by kernel, and the two changes that
-took Gemma's decode at its own sampling from 3.0 to 15.2 tokens a second. Raw logs: `D:\Claude\metal\bench\logs`.
+took Gemma's decode at its own sampling from 3.0 to 15.2 tokens a second. Raw logs: `metal\bench\logs`.
 
 ## 1. Method
 
@@ -177,8 +177,8 @@ The fused prefill is faster from an empty cache, by 13 to 16%, and slower after 
 
 ## 7. Decode at `+130` against MLX's bar
 
-The bar is 0.85 of MLX's rate on the same Mac, model and shape (`Metal/MetalBackend.md` section 6, Todd, 2026-11-09).
-Run 2026-11-09, 11:38 to 12:05, on AC, `0.21.0-dev+130`, by `D:\Claude\metal\decode130\run.sh` (log beside it). FP16,
+The bar is 0.85 of MLX's rate on the same Mac, model and shape (`Metal/MetalBackend.md` section 6).
+Run 2026-11-09, 11:38 to 12:05, on AC, `0.21.0-dev+130`, by `metal\decode130\run.sh` (log beside it). FP16,
 greedy, context 8192, 128 tokens decoded from a one-token prompt and after a 4096-token one. The sample is smaller than
 section 2's, the configuration the same: Mila two rounds of two runs, the median of four, every spread under 1%; MLX
 `mlx_lm benchmark -n 2`, the mean of two. MLX's decode from empty now follows a one-token prompt, as Mila's does, where
@@ -226,7 +226,7 @@ is the second gap. Its profile at depth has not been taken; the tool profiles a 
 ### 7.1 After the one-row Q4_0 kernel
 
 Same day, same method, after Q4_0's one row moved to MLX's one-row shape (`Metal/MetalBackend.md` 4.2,
-`Notebooks/MetalMatrixPath.md` 7.1); logs `D:\Claude\metal\row\row-rates-2.log`. MLX's figures are section 7's.
+`Notebooks/MetalMatrixPath.md` 7.1); logs `metal\row\row-rates-2.log`. MLX's figures are section 7's.
 
 | Model | Decode | Ratio | Was | After 4096 | Ratio | Was |
 |---|---|---|---|---|---|---|
@@ -238,7 +238,7 @@ The Q4_0 product went from 32.1 to 23.5 ms a token on the 8B and from 50.5 to 37
 (arithmetic from the stored bytes). Prefill did not move. Gemma clears the bar from an empty cache and not after 4096;
 the 8B's Q4_0 is short of it by its 16-bit head, as section 7 found; FP4 is unchanged.
 
-**Gemma 4 12B against llama.cpp and MLX, the same afternoon** (`D:\Claude\metal\row\gemma-peers.sh`): llama.cpp b12138
+**Gemma 4 12B against llama.cpp and MLX, the same afternoon** (`metal\row\gemma-peers.sh`): llama.cpp b12138
 on Google's QAT Q4_0 GGUF, flash attention off and on, the faster cell taken, two repetitions; MLX `-p 512 -n 2`.
 
 | | Prefill 512 | Decode | Decode after 4096 |
@@ -263,7 +263,7 @@ llama.cpp with flash attention on took 99.2 and 100.4 after 4096. Mila's prefill
 shapes in other sessions the same evening; the depth mode and that session are not separated.
 
 **Measured again, and that session's Mila rates do not repeat** (2026-11-10 11:46, `0.21.0-dev+131`, one session; log
-`D:\Claude\metal\global\peers.log`). Mila at the tool's default context of 8192, as the run above had it, then llama.cpp,
+`metal\global\peers.log`). Mila at the tool's default context of 8192, as the run above had it, then llama.cpp,
 then Mila at 20,480, then at 8192 again; two runs a cell:
 
 | Held | Mila, 8192 | Mila, 20,480 | Mila, 8192 again | llama.cpp, faster cell | Ratio |
@@ -279,7 +279,7 @@ night, 3.89 s of GPU time after 4096, is 132 tokens a second, which agrees with 
 the ratios to use.
 
 **After 16,384 too, and with the global layers unfused** (2026-11-10 12:30, one session; logs
-`D:\Claude\metal\global\peers16k.log` and `peers16k_recheck.log`). llama.cpp with flash attention off, two repetitions;
+`metal\global\peers16k.log` and `peers16k_recheck.log`). llama.cpp with flash attention off, two repetitions;
 Mila as it is; and the arm of section 7.3 with the global layers unfused, a whole prompt a block. Tokens a second for 512
 added:
 
@@ -358,7 +358,7 @@ against 9.25 after 16384; the sliding layers 2.30 against 3.10. Slower on both o
 across query heads are not what holds the global layers at about 37 GB/s; what does is not known.
 
 Gate: the 132 attention tests pass under Metal's API validation, the sums in the order they were; 7 of 7 forced failures
-are caught (`D:\Claude\metal\attention2\mutatewide.sh`: a pair's halves swapped, the first word reread, FP8's bytes
+are caught (`metal\attention2\mutatewide.sh`: a pair's halves swapped, the first word reread, FP8's bytes
 taken from the wrong word or place, a lane's values read from its keys, a lane's run from channel 0); Gemma 4 12B's
 HuggingFace gate on Metal passes in FP16 and BF16 (BF16's window edge 2.36e-2 against 2.54e-2), and the drafter's
 greedy check gives 128 of 128.
@@ -367,7 +367,7 @@ greedy check gives 128 of 128.
 
 `mila-metal-model-timing --family gemma --precision fp16 --no-planner --context 20480 --prefill-depths 0,4096,16384
 --profile-dispatches` (2026-11-09 23:23, `0.21.0-dev+131`, Gemma 4 12B Q4_0, one profiled prompt of 512 at each depth,
-log `D:\Claude\metal\prefill2\profile.log`). GPU ms for the prompt of 512:
+log `metal\prefill2\profile.log`). GPU ms for the prompt of 512:
 
 | Kernel | After 0 | After 4096 | After 16384 |
 |---|---|---|---|
@@ -391,7 +391,7 @@ of Q4_0 that feeds it 0.15 s. This session's profiled rate after 4096, 126.3, is
 
 **The GPU counters, kernel by kernel** (2026-11-09 23:50 to 2026-11-10 02:20, the same run under `xctrace record
 --template "Metal System Trace" --instrument "Metal GPU Counters"`, the whole run recorded, counters joined to one
-profiled dispatch of each kernel by `D:\Claude\metal\attention2\join2.py`; log `D:\Claude\metal\prefill2\traces_full.log`).
+profiled dispatch of each kernel by `metal\attention2\join2.py`; log `metal\prefill2\traces_full.log`).
 A windowed recording (`--window 30s`) kept only about a quarter of a second of counters, the tool's exit, and none of
 the prompt; it suits decode, whose kernels repeat to the last step, and not a prefill. Means over the dispatch, percent:
 
@@ -439,9 +439,9 @@ SIMD-group, to halve its output registers, failed to compile, `matmul2d` asserti
 (`MPPTensorOpsMatMul2dImpl.h`, macOS 27.2 SDK). Eight rows is the fewest a TensorOps product takes, so a lane's output
 registers can only fall by splitting the channels (proposal 1). The unchanged kernel, profiled twice in that session:
 306.7 and 335.7 ms a prompt after 4096, 1290.9 and 1294.5 after 16384 (section 7.3's run gave 318 and 1553 another
-session). Log `D:\Claude\metal\prefill2\rows4.log`.
+session). Log `metal\prefill2\rows4.log`.
 
-**The channel split, built and slower** (2026-11-10, `0.21.0-dev+131` plus the arm; log `D:\Claude\metal\prefill2\split.log`).
+**The channel split, built and slower** (2026-11-10, `0.21.0-dev+131` plus the arm; log `metal\prefill2\split.log`).
 `gqa_flash_prefill_split` at head 512: four SIMD-groups to a query head, each one 128-channel slice of Q, K, V and the
 output, partial scores exchanged through double-buffered threadgroup memory with one threadgroup barrier a tile, the
 softmax repeated by each; 4 SIMD-groups (128 threads) a threadgroup, one query head, 8 positions; about 20 KB of
@@ -460,7 +460,7 @@ accumulator count is not what sets this kernel's occupancy, or the threadgroup m
 is not known: the compiler's register and threadgroup-memory statistics for both kernels decide it before another arm.
 
 **The compiler's statistics** (2026-11-10, Xcode 27.2 replaying a GPU capture of `GqaMetalFused/Fp16.GemmasGlobalLayers`
-with profiling, Performance, Shaders; capture recipe in `D:\Claude\metal\prefill2\capture.mm`):
+with profiling, Performance, Shaders; capture recipe in `metal\prefill2\capture.mm`):
 
 | Kernel | Allocated registers | High register | Spilled |
 |---|---|---|---|
@@ -477,7 +477,7 @@ registers a lane if a TensorOp holds its operand in registers, so the tile's ope
 the count. Smaller tiles are not simply the way out: section 6.1's arm 2c took head 512 from 32 keys a tile to 64 and
 cut its prompt from 383 to 308 ms, so fewer registers at 32 keys, if it had them, did not buy speed then.
 
-**What sets the limit, compiled only** (2026-11-10; `D:\Claude\metal\prefill2\limits.mm` compiles Mila's kernel source as
+**What sets the limit, compiled only** (2026-11-10; `metal\prefill2\limits.mm` compiles Mila's kernel source as
 `MetalKernelLibrary` does and prints each pipeline's `maxTotalThreadsPerThreadgroup`, which the registers set; 254
 registers is 384 threads). Every fused prefill kernel, heads 128, 256 and 512, is at 384. The head-512 kernel with parts
 removed (wrong results; registers only): 32 or 16 keys a tile, 384; one output slice with either product, 384; four
@@ -496,7 +496,7 @@ threadgroup memory it costs none of that. So staging K and V removes the product
 four slices still cap the kernel at 384 on their own: the head needs both staging and fewer output slices a SIMD-group.
 Heads 128 and 256 hold one and two slices, so staging alone may lift them; that is a prediction to probe.
 
-**Staged tiles, built and timed** (2026-11-10, `0.21.0-dev+131` plus the arm; log `D:\Claude\metal\prefill2\staged.log`).
+**Staged tiles, built and timed** (2026-11-10, `0.21.0-dev+131` plus the arm; log `metal\prefill2\staged.log`).
 Every head size reads K and V from a tile copied once to threadgroup memory for the threadgroup. Probed first: at 16 rows
 a SIMD-group head 128 stayed at 384 threads; at 8 rows it reached 576 (32 keys) and 640 (16 keys); head 256 stayed at 384
 unsplit even at 8 rows and reached 576 split in two; head 512 split in four reached 576 at 16 keys (32 keys needs 39 KB of
@@ -519,7 +519,7 @@ Llama's whole prompt after 4096: 186 to 192 tokens a second. Staging with one SI
 keys a tile and four threadgroup barriers a tile, loses even with its threads lifted from 384 to 576, so more threads in
 flight is not by itself the measure.
 
-**Staged without the split, heads 256 and 512** (2026-11-10, log `D:\Claude\metal\prefill2\unsplit.log`): one SIMD-group a
+**Staged without the split, heads 256 and 512** (2026-11-10, log `metal\prefill2\unsplit.log`): one SIMD-group a
 head as head 128's winning kernel, 8 rows, each 128-channel slice of K and of V staged in turn, two threadgroup barriers a
 slice; probed at 384 threads, as predicted. All 128 tests pass at 32 and 64 keys. GPU ms a prompt, today's run twice,
 the arms once each (the last arm's second run stopped once the result was plain):
@@ -544,7 +544,7 @@ destination are device tensors and it holds nothing between tiles.
 
 **The global layers unfused, the sliding layers still fused** (2026-11-10 11:31, `0.21.0-dev+131`, one session, today's
 binary then a build whose `MetalGqaOp::supportsFlashPrefill` refuses a head of 512 and is otherwise the same; one
-profiled prompt of 512 at each depth, context 20480, prefill chunk 1024; log `D:\Claude\metal\global\global.log`). The
+profiled prompt of 512 at each depth, context 20480, prefill chunk 1024; log `metal\global\global.log`). The
 unfused pipeline is Phase 3's: the query permuted, Q x K^T through the matrix product, the causal softmax, attention x V,
 the output permuted back. GPU ms a prompt:
 
@@ -575,7 +575,7 @@ and 3.85 s; the profiled GPU time was 3.29 to 3.31 s and 3.87 to 3.88 s, and the
 126.1 to 126.7. So the unprofiled prompt is the kernels' sum to within 1%, and profiling adds about 0.2 s of its own.
 
 **The unfused global layers a block of query positions at a time** (2026-11-10 12:03, `0.21.0-dev+131` plus an arm, one
-process; log `D:\Claude\metal\global\arm.log`, the arm's two files in `D:\Claude\metal\global\arm`). The operation's
+process; log `metal\global\arm.log`, the arm's two files in `metal\global\arm`). The operation's
 unfused prefill is called a block at a time, each block a prefill of its own rows at its own offset through the same
 kernels; the score buffers stay a whole chunk's, so this times the blocks and not their memory. All 128 `GqaMetal*`
 tests pass with the unfused reference whole, in blocks of 8 and in blocks of 24. One held prompt in the cache, then for
@@ -599,7 +599,7 @@ from the tile shapes). The small block loses to the kernels' dispatches being sm
 ### 7.4 Gemma's decode after `+134`: the product at the memory floor, RMSNorm and the head not
 
 2026-11-11, at `0.21.0-dev+134`. **Question:** Gemma 4 12B decoded a little behind llama.cpp and MLX; is the one-row Q4_0
-product leaving time unused? Sources, scripts and logs: `D:\Claude\metal\decode134`.
+product leaving time unused? Sources, scripts and logs: `metal\decode134`.
 
 **The kernels alone.** A standalone program ran copies of the `+134` kernels at Gemma's decode shapes, every launch
 reading a different copy of the weights out of about 1.5 GB in rotation: the same weights read again come from the cache

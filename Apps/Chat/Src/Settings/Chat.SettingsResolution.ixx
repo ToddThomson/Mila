@@ -226,7 +226,7 @@ namespace Mila::ChatApp
      * @brief The devices the model may run on: one string, its names separated by commas, or a list of names.
      *
      * A name is cuda, cuda:1, metal or a card's stable identity (Deployment.md 12.8). A bare number, the form until
-     * 0.21, meant a CUDA device only by assumption, so it is refused with the new form named (Todd, 2026-11-07).
+     * 0.21, meant a CUDA device only by assumption, so it is refused with the new form named.
      */
     std::optional<AllowedDevices> readDevices( const MergedSettings& settings )
     {

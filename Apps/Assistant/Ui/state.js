@@ -51,8 +51,8 @@ export function createInitialState()
         // The conversation risen over the place in the main area, as it does when the person sends or Mila replies, until
         // they fold it back to the place (AssistantMasterSession.md 7).
         raised: false,
-        // The chat whose reply ended while the person was away from it, until they go back to it (Todd, 2026-12-13: "A
-        // non-idle chat that has been moved away from can finish").
+        // The chat whose reply ended while the person was away from it, until they go back to it (2026-12-13: a
+        // chat left while busy can finish).
         replied: null,
         about: null,
         // The *Made* drawer (4.9): what was asked for, the session's answer, and why there is none.
@@ -123,8 +123,8 @@ function reduceMessage( state, message )
 
             return { ...state, progress: message, installAsked: null };
 
-        // An unnamed chat is a new chat wherever it is, one stored as a project's *New session* included (Todd,
-        // 2026-12-13: "A chat is a chat is a chat").
+        // An unnamed chat is a new chat wherever it is, one stored as a project's *New session* included
+        // (2026-12-13: a chat is a chat, wherever it is).
         case 'conversations.list':
             return syncOffers( { ...state, conversations: message.items.map( ( item ) => ( item.named === false && item.title !== 'New chat'
                 ? { ...item, title: 'New chat' } : item ) ) } );
@@ -148,7 +148,7 @@ function reduceMessage( state, message )
             return { ...state, viewing: null };
 
         // The page's alone: back to the active chat from one viewed, as the reply left it (4.7).
-        // Back to the current chat, in its context (Todd, 2026-12-15).
+        // Back to the current chat, in its context.
         case 'conversation.return':
         {
             const activeId = state.viewing === null ? state.conversationId : state.viewing.activeId;
@@ -228,7 +228,7 @@ function reduceMessage( state, message )
         case 'turn.round_end':
             return updateTurn( state, message.turn_id, reduceRoundEnd, message );
 
-        // Compaction is part of the turn, in its place among the rounds, as a call is (Todd, 2026-12-01).
+        // Compaction is part of the turn, in its place among the rounds, as a call is.
         case 'turn.compaction':
             return updateTurn( state, message.turn_id, reduceCompaction, message );
 
@@ -264,8 +264,7 @@ function reduceMessage( state, message )
         case 'app.hide':
             return { ...state, appShown: false };
 
-        // The app could not be drawn: a fact the window saw, so it waits on the person until a new version loads (Todd,
-        // 2026-12-16, MilaVision 9.3's first step: a stuck signal the app sees, with no model).
+        // The app could not be drawn: a fact the window saw, so it waits on the person until a new version loads (MilaVision 9.3's first step: a stuck signal the app sees, with no model).
         // `whole` when the app drew nothing at all, which the window then stands in for; a failure is never made smaller.
         case 'app.failed':
             return typeof message.project !== 'string' ? state : { ...state, appFailures: { ...state.appFailures,
@@ -276,7 +275,7 @@ function reduceMessage( state, message )
                 : { ...state, appViews: { ...state.appViews, [ message.project ]: { text: String( message.text ?? '' ), structured: message.structured ?? null } } };
 
         // Written anywhere, it rises over the place (AssistantMasterSession.md 7). A chat has one context, so written in
-        // another than the current chat's, a new chat begins there and shows alone (Todd, 2026-12-15).
+        // another than the current chat's, a new chat begins there and shows alone.
         case 'turn.send':
         {
             const begun = writtenElsewhere( state, message ) ? { ...state, conversationId: null, transcript: [] } : state;
@@ -302,7 +301,7 @@ function reduceMessage( state, message )
                 askingForProject: false, viewing: state.viewing === null ? null : { ...state.viewing, project: null, folder: null, ended: false } };
 
         // A chat opens in its context: a project's over that project, which stays in focus; the Workspace's with the pane
-        // to itself (Todd, 2026-12-15).
+        // to itself.
         case 'conversation.open':
         case 'conversation.view':
         {
@@ -342,9 +341,9 @@ function reduceMessage( state, message )
         case 'went.chat_opened':
             return { ...state, wentToChat: null };
 
-        // The page's alone, never sent: where the person goes, which changes nothing of the conversation (Todd,
-        // 2026-12-13: opening a project "is not a conversation switch"). Going somewhere leaves a file open over the
-        // place (Todd's walk 24, 2026-11-30).
+        // The page's alone, never sent: where the person goes, which changes nothing of the conversation
+        // (2026-12-13: opening a project does not switch the conversation). Going somewhere leaves a file open over the
+        // place (walk 24, 2026-11-30).
         case 'place.open':
         {
             const opened = reducePlaceOpen( state, message );
@@ -450,7 +449,7 @@ function reduceSessionState( state, message )
     const installAsked = workEnded ? null : state.installAsked;
 
     // The setup's screens were gone through and its chat stored: what is left of the setup is that chat, which waits under
-    // Needs you, so a launch opens the Workspace (Todd's walk, 2026-12-01).
+    // Needs you, so a launch opens the Workspace (walk, 2026-12-01).
     const screensOver = message.panes_done === true && typeof message.setup_conversation === 'string';
     const setupStep = screensOver ? 'done' : state.setupStep;
 
@@ -518,7 +517,7 @@ function reduceConversationViewed( state, message )
     const viewing = { activeId, held, project: message.project ?? null, folder: message.folder ?? null, ended: message.ended === true };
     const home = chatContext( state, message );
 
-    // A project's chat is read over the project, which stays in focus (Todd, 2026-12-15).
+    // A project's chat is read over the project, which stays in focus.
     if ( home !== null )
         return { ...shown, place: 'project', projectId: home, raised: true, barOwned: true, viewing };
 
@@ -533,7 +532,7 @@ function chatPlace( state, item )
     return home === null ? { place: 'chat' } : { place: 'project', projectId: home, raised: true, barOwned: true };
 }
 
-/** The project a chat is kept in, while it is stored, or null for the Workspace (Todd, 2026-12-15). */
+/** The project a chat is kept in, while it is stored, or null for the Workspace. */
 export function chatContext( state, item )
 {
     const project = item?.project ?? null;
@@ -1380,7 +1379,7 @@ export function emptyScreen( state )
         return null;
 
     // While the setup is under way past its screens, its model is on its way: the session reads the hub's list before it
-    // loads, and the choose-a-model screen flashed between (Todd's walk, 2026-12-01, the launch part way through it).
+    // loads, and the choose-a-model screen flashed between (walk, 2026-12-01, the launch part way through it).
     const setupModelComing = onboardingRunning( state ) && session.panes_done === true && typeof session.setup_conversation === 'string';
 
     if ( session.model === null && !session.loading && !setupModelComing )
@@ -1457,7 +1456,7 @@ export function setupPane( state )
 
         // The full Getting Mila Ready pane is for a person who reaches the end before Mila is ready. With the model
         // already loaded, the pane they finished on stays until the interview's chat opens, a moment later, rather than
-        // the other flashing between (Todd's walk, 2026-11-30: "the last onboarding screen just flashes").
+        // the other flashing between (walk, 2026-11-30: the last setup screen flashed).
         if ( step === 'finished' )
             return state.setupStep === 'finished' && state.session.model !== null ? 'capabilities' : 'getting-ready';
 
@@ -1608,8 +1607,8 @@ export function installUnderWay( state )
 }
 
 /**
- * A reply's blocks as the conversation draws them while a plan runs (Todd's walk, 2026-12-07: "the multi turn plans
- * that Mila carries out should be condensed into a better flow to the user"): each step of the plan one section, in
+ * A reply's blocks as the conversation draws them while a plan runs (walk, 2026-12-07: a plan's run
+ * condensed into a better flow): each step of the plan one section, in
  * the order the reply reached it, holding the thoughts and calls made during it and its own `update_step` calls; Mila's
  * words stay in the flow. What the reply did before its first `update_step` is the step that call marks. A reply that
  * marks no step is its blocks as they are.
@@ -1641,8 +1640,8 @@ export function planRunSections( entryId, blocks, steps )
         }
     };
 
-    // A plan proposed starts its first step, as the session's does since 2026-12-12 (Todd: "If the user asks for
-    // something then the model should do it").
+    // A plan proposed starts its first step, as the session's does since 2026-12-12: what the person asks
+    // for, the model does.
     const proposes = ( block ) => block.kind === 'tool' && isPlanCall( block.name ) && !block.isError && block.result !== null;
 
     if ( !blocks.some( ( block ) => marking( block ) !== null || proposes( block ) ) )
@@ -1738,7 +1737,7 @@ export function planRunSections( entryId, blocks, steps )
     }
 
     // A step the session closed itself -- the reply ended on a failed try with the step unmarked -- is shown as the
-    // session holds it, not as still under way (Todd, 2026-12-13: "We should mark the step as failed visually too").
+    // session holds it, not as still under way (2026-12-13: a failed step is marked as failed).
     for ( const section of sections.values() )
     {
         const held = Array.isArray( steps ) ? steps[ section.number - 1 ]?.status : undefined;
@@ -1809,7 +1808,7 @@ function planStopped( item )
 
 /**
  * Whether a chat's plan stopped on a failure rather than a question: a step it holds as failed, or a step left open by
- * a last reply with no words, which asked nothing (Todd, 2026-12-19: "What does 'Answer Mila' even mean").
+ * a last reply with no words, which asked nothing (2026-12-19: *Answer Mila* meant nothing).
  */
 function planFailed( item )
 {
@@ -1922,8 +1921,8 @@ export function projectNextAction( state, projectId )
     if ( row === undefined )
         return null;
 
-    // What Mila asked, or what failed, is the card's line; the button only opens the chat (Todd, 2026-12-19: "No user
-    // would click that button", then "What does 'Answer Mila' even mean").
+    // What Mila asked, or what failed, is the card's line; the button only opens the chat (2026-12-19: no one
+    // would press *Answer and continue*, and *Answer Mila* meant nothing).
     if ( row.kind === 'plan' || row.kind === 'failed' )
         return { label: 'Open the chat', action: 'open-conversation', identifier: row.item.id };
 
@@ -1967,7 +1966,7 @@ export function suggestions( state )
 /**
  * The workspace overview (4.3): how many chats there are and the newest, what is waiting on the person, the most
  * recent projects, and the most recent chats. A chat is a session in no project; a project's are its sessions, counted
- * and listed with it (MilaVision 1.1; Todd, 2026-12-01: "There isn't 2. There is a chat and a session in a project").
+ * and listed with it (MilaVision 1.1; 2026-12-01: not two things -- a chat, and a session in a project).
  */
 export function workspaceOverview( state )
 {
@@ -2003,7 +2002,7 @@ export function projectHere( state )
     if ( state.place !== 'chat' )
         return null;
 
-    // A chat asked for is the place already, though the one before it is still loaded (Todd, 2026-12-01: the Navigator
+    // A chat asked for is the place already, though the one before it is still loaded (2026-12-01: the Navigator
     // showed the chat being left while the next one loaded).
     if ( state.opening !== null && state.opening !== undefined )
         return state.conversations.find( ( item ) => item.id === state.opening )?.project ?? null;
@@ -2197,7 +2196,7 @@ export function projectState( state, projectId )
 {
     const chats = projectChats( state, projectId );
 
-    // Only what the person can understand and act on (Todd, 2026-12-16): a note waiting for its check is Mila's to settle,
+    // Only what the person can understand and act on: a note waiting for its check is Mila's to settle,
     // so it turns no project amber.
     const waiting = appFailed( state, projectId ) || needsYou( state ).some( ( row ) => row.item.project === projectId );
 
@@ -2212,7 +2211,7 @@ export function projectState( state, projectId )
 
 /**
  * A project's state where the projects it holds are not shown beside it: waiting when it or any project within it, at
- * any depth, waits on the person, so folding a project never hides what waits (Todd, 2026-12-16).
+ * any depth, waits on the person, so folding a project never hides what waits.
  */
 export function projectStateHolding( state, projectId )
 {
@@ -2622,7 +2621,7 @@ export function shownApp( state )
 
 /**
  * The project a chat begun from the bar here belongs to: the project the pane shows, its page or its summary from the
- * Workspace Explorer, or none (Todd, 2026-12-13: "There is no project opening").
+ * Workspace Explorer, or none (2026-12-13: a project is never opened).
  */
 export function barProject( state )
 {
@@ -2811,7 +2810,7 @@ function reduceFileDone( state, message )
 /**
  * The root the Project Explorer shows (AssistantProjects.md 4.1): the folder of the project of the place shown, a
  * project's page or a chat in it. `request` is what the session's tree messages name it by. Null outside a project,
- * where the explorer is not shown, a chat's own folder included (Todd's walk 17, 2026-11-29).
+ * where the explorer is not shown, a chat's own folder included (walk 17, 2026-11-29).
  */
 export function explorerRoot( state )
 {

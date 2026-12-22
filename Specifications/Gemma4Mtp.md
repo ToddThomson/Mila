@@ -30,7 +30,7 @@ Google's claim (blog.google, "multi-token-prediction-gemma-4", read 2026-09-27):
 about 2.2x on Apple Silicon at batch 4 to 8. No batch-1 figure, no acceptance rates, nothing on quantized
 targets or long context -- the cases this document is for, so the number is measured here (5.1).
 
-A community report (carteakey.dev, "Gemma 4 26B QAT + MTP", 2026-06-12, read 2026-10-04 at Todd's pointer;
+A community report (carteakey.dev, "Gemma 4 26B QAT + MTP", 2026-06-12, read 2026-10-04;
 an AI-written post of single runs with no acceptance rates) runs llama.cpp mainline's drafter support
 (`--spec-type draft-mtp`, a Q8_0 drafter GGUF) on the **26B-A4B**: 69.0 to 100.6 tokens/s on an RTX 4070, best at
 2 drafts per round. Two of its findings bear on this design:
@@ -186,7 +186,7 @@ arXiv 2211.17192): accept `d_i` with probability `min(1, p_i(d_i) / q_i(d_i))`, 
 distribution and `q` the drafter's; on the first rejection, sample from `normalize(max(0, p_i - q_i))`; if all
 K are accepted, sample the bonus from `p_K`.
 
-**Decided 2026-10-05 (Todd): the draft stays greedy, and every verified row is sampled with the caller's own
+**Decided 2026-10-05: the draft stays greedy, and every verified row is sampled with the caller's own
 settings, a draft kept while it is the token the 12B sampled.** With a greedy draft `q_i` is all on `d_i`, so the
 rule above keeps `d_i` with probability `p_i(d_i)` -- the chance the 12B's own draw is `d_i` -- and on a rejection
 draws from `p_i` without `d_i`, which is what a draw that came out other than `d_i` is. So the two are the same
@@ -207,7 +207,7 @@ draw from `max(0, p - q)`.
 **Re-measured 2026-10-05 at Google's own sampling** -- temperature 1.0, top-k 64, top-p 0.95, from every Gemma 4
 `generation_config.json`, drafters included; the settings above were Chat's, which no publisher uses (`BACKLOG.md`,
 Model Handle). Both arms on the same positions, `p` and `q` at the same settings (`Tools/Drafting acceptance
---positions 512`, files `D:\Claude\drafting\google_sampling`):
+--positions 512`, files `drafting\google_sampling`):
 
 | Prompt | Greedy draft, `p(argmax q)` | Sampled draft, `sum min(p, q)` | Same at Chat's 0.8 / 40 |
 |---|---|---|---|
@@ -236,7 +236,7 @@ recording. The acceptance decision needs the tokens on the host once per round, 
 
 ### 4.7 The multi-row decode
 
-*Design, 2026-10-04; revised 2026-10-05 with Todd: the `Linear` rows are a tensor-core product, not a matvec, and
+*Design, 2026-10-04; revised 2026-10-05: the `Linear` rows are a tensor-core product, not a matvec, and
 the entry is `decodeTokens`, not `prefillFrom` routing a short sequence -- the verify is decode's arithmetic, and
 decode's operations read the position from the execution context where prefill's take it as a launch argument, which
 a replayed step may not.* A verify is a decode of R = K + 1 tokens at positions p to p + K: one forward in which
@@ -279,7 +279,7 @@ keep greedy output with the drafter equal to greedy output without it:
 taken if R = 1 holds decode's rate end to end. The R-row kernels are tested against R one-row decodes, format by
 format, before the loop is.
 
-**Measured 2026-10-05** (`Profiling/Microbenchmarks/VerifyRows.cu`; files `D:\Claude\verify_rows`): the 12B's six
+**Measured 2026-10-05** (`Profiling/Microbenchmarks/VerifyRows.cu`; files `verify_rows`): the 12B's six
 Q4_0 Linear shapes, DRAM-resident, in CUDA graphs, weighted per token (40 sliding layers, 8 global, 48 FFN). Each
 entry is the Linear time of one token's R rows as a multiple of one decode's:
 
@@ -295,7 +295,7 @@ rows are noisier). The product runs 384 to 419 GB/s on the 5060 Ti against decod
 is the FFN down projection (C = 15360), 1.06x decode on the 5060 Ti and 1.11x on the 4070, which is tuning left in
 its split. The gate written before the run -- R = 5 within 1.3x of decode -- holds at 1.01x; R = 1 within 5% of
 decode, which makes (a) worth pricing end to end, holds on the 5060 Ti. Two CuTe arms were measured against it
-(CUTLASS 4.8.0, Todd's question): its canonical sm80 structure at 1.32x, occupancy-bound, and the product's own
+(CUTLASS 4.8.0): its canonical sm80 structure at 1.32x, occupancy-bound, and the product's own
 structure written in CuTe at 1.41x, losing on delivering 4-bit operands (byte loads where the product loads words);
 the product stays hand-written (`Profiling/Microbenchmarks/README.md`).
 
@@ -320,7 +320,7 @@ token kernel is a separate instantiation and runs at its rate before this change
 
 **The expert union -- measured 2026-10-06.** How many distinct experts R consecutive rows of the 26B-A4B route to,
 per layer, from its router over its own greedy replies (`Tools/Drafting routing --target 26b`, 513 reply rows a
-prompt, routing from the reply's prefill; files `D:\Claude\expert_union`). Consecutive rows share experts well beyond
+prompt, routing from the reply's prefill; files `expert_union`). Consecutive rows share experts well beyond
 chance, but the union still grows with every row:
 
 | Prompt | R = 2 | 3 | 4 | 5 | 6 | 8 | R = 5 if routing were uniform |
@@ -361,7 +361,7 @@ because 5.1's 10.3 ms was a *called* decode, and the replayed decode a generatio
 above two or more tokens, `Router::decodeTokens` and `MixtureOfExperts::decodeTokens` behind the routed feed-forward's;
 gated in `MixtureOfExperts.Cuda.cpp`, every token bit-identical to its one-token decode for Q4_0, FP4 and BF16 banks, and
 `DecodeTokens.Cuda.cpp` on a tiny routed Gemma). RTX 5060 Ti, Q4_0 quantized on load, FP8 global cache, 512 tokens,
-median of 3 runs (`Tools/Drafting speculate` and `generate --target 26b`; files `D:\Claude\expert_union\speculate`).
+median of 3 runs (`Tools/Drafting speculate` and `generate --target 26b`; files `expert_union\speculate`).
 A replayed decode is 7.35 to 7.86 ms, a draft step 2.23 to 2.34 ms (0.29 to 0.30 of a decode), and a verify of 2 / 3 /
 4 / 5 rows 1.18-1.24 / 1.30-1.38 / 1.43-1.54 / 1.58-1.72 decodes -- the bank's union as priced, within 0.1 to 0.2 at
 five rows. Through `GemmaModel::generate`:
@@ -388,7 +388,7 @@ which weighs for an adaptive K (4.8).
 template argument of its own; the six-bit table format (`Quantization.md` Part II), quantized on load from the shipped
 BF16, reads about 0.22 GB a step where BF16 reads 0.54. Both arms from one build, RTX 5060 Ti, the 26B-A4B with its
 FP8 global cache, the 12B with BF16 (`Tools/Drafting acceptance` and `speculate --drafter-head bf16 | int6`, Google's
-sampling; files `D:\Claude\expert_union\head`):
+sampling; files `expert_union\head`):
 
 - **Acceptance does not move.** E[accepted] at every K from 1 to 8 and both first-draft acceptances are within 0.02 of
   the BF16 head's on every prompt for both models, and the 26B's greedy replies are the same text. A greedy draft is
@@ -438,7 +438,7 @@ decode updates no host state, so the drafter reads the row it needs by position 
 call's shape.
 
 **The greedy loop -- measured 2026-10-05** (`Tools/Drafting speculate`, RTX 5060 Ti, the 12B Q4_0, BF16 cache, the
-acceptance prompts, 512 tokens after the prompt's first, median of 3 runs; files `D:\Claude\drafting\speculate`).
+acceptance prompts, 512 tokens after the prompt's first, median of 3 runs; files `drafting\speculate`).
 Each token is chosen on the device into the slot the next pass reads (`TokenSampler::enqueueSampleOnDevice`), so a
 round waits on the host once: K draft steps, one `decodeTokens` of K + 1, an argmax per row, then the host keeps the
 agreed drafts and the target's next token, rewinds past the rest, and the drafter's next round reads the row of the last
@@ -495,7 +495,7 @@ differently, the plain model here being another build (one decode token) than th
 
 **The sampled loop -- measured 2026-10-05** (4.4's rule; `Tools/Drafting speculate --sample` and `generate --sample`,
 Chat's sampling: temperature 0.8, top-k 40; the same prompts, 512 tokens, median of 3; files
-`D:\Claude\drafting\speculate\*_sampled.txt`). The rule's gate holds in all twelve cells (three prompts, K = 2 to
+`drafting\speculate\*_sampled.txt`). The rule's gate holds in all twelve cells (three prompts, K = 2 to
 5): the fraction of rounds whose first draft is kept matches the mean of `p(d_1)` within two standard errors, most
 within one (largest gaps: prose K = 5, 0.596 against 0.617 +- 0.014; chat K = 5, 0.790 against 0.763 +- 0.017).
 Through `GemmaModel::generate`:
@@ -515,7 +515,7 @@ before every run, outside the recording. The replayed passes are bit-identical t
 Gemma's rounds (`ReplayedRoundsEqualCalledRounds`, mutation-checked by moving the row into the recording, which the
 self-check turns off) and the 12B's 256 greedy tokens. The verify now costs **1.07 to 1.10 decodes** from 2 to 6 rows
 (`Tools/Drafting speculate`, 1.5K deep), against 1.19 to 1.23 called. Through `GemmaModel::generate` (the same
-prompts and settings as above; files `D:\Claude\drafting\speculate6b2`):
+prompts and settings as above; files `drafting\speculate6b2`):
 
 | Prompt | Greedy, best K | Greedy before | Sampled, best K | Sampled before |
 |---|---|---|---|---|
@@ -541,7 +541,7 @@ launches of their own.
 
 ### 4.8 The speculative step
 
-*Design, 2026-10-06, agreed with Todd; built the same day.* The round before it (4.7, 6b-1 and 6b-2) was the draft, the verify, a sampler run
+*Design, 2026-10-06, agreed; built the same day.* The round before it (4.7, 6b-1 and 6b-2) was the draft, the verify, a sampler run
 per row, then two copies to the host, where the drafts are compared with the chosen tokens. This section splits the
 round into the model's arithmetic and the choice made from it, and gives the choice its own sampler.
 
@@ -559,7 +559,7 @@ ids and the caller's settings, and on the device:
    stage of the sampling pipeline for all K + 1 rows, where today each row runs the whole pipeline in launches of its
    own. Each row's arithmetic is the one-row sampler's, so a row's token is the token the one-row sampler draws from
    that row with that uniform.
-2. **Walks acceptance -- decided 2026-10-06 (Todd):** `d_i` is kept while row `i - 1`'s draw is `d_i`; the draw at
+2. **Walks acceptance -- decided 2026-10-06:** `d_i` is kept while row `i - 1`'s draw is `d_i`; the draw at
    the first row that differs, or at the last row if all K are kept, is the next token. This is the textbook rule
    written another way (4.4): a draw lands on `d_i` with probability `p_i(d_i)`, and a draw that does not is a draw
    from `p_i` without `d_i`. It writes the kept drafts and the next token for the host, and the next token into slot 0
@@ -601,7 +601,7 @@ the rows, about 1 MB a row at this vocabulary, outside the footprint as the one-
 Google's settings and three others, and the whole sampler equals the host walk over one-row draws; mutation-checked
 -- every row reading row 0's uniform, and the next token not written into slot 0, each fail. Through
 `GemmaModel::generate` against the `+37` build (`Tools/Drafting generate`, RTX 5060 Ti, the 12B Q4_0, the
-acceptance prompts, 512 tokens, median of 3, run r seeded 1 + r in both builds; files `D:\Claude\drafting\sampler48`):
+acceptance prompts, 512 tokens, median of 3, run r seeded 1 + r in both builds; files `drafting\sampler48`):
 
 | Prompt | Sampled at Google's, best K: before / after | Greedy, best K: before / after |
 |---|---|---|
@@ -616,7 +616,7 @@ kind of text, and a K too high costs prose far more than one too low costs chat 
 chat within 1% from 3 to 5).
 
 **Next, not built: K chosen each round.** A reply changes kind as it goes, so a fixed K, even the right one for a
-prompt, is wrong for parts of it. The direction (Todd, 2026-10-06): a default from the measured costs, then a
+prompt, is wrong for parts of it. The direction: a default from the measured costs, then a
 heuristic that updates it. Concretely, the default K is the one section 3's cost model makes fastest from the
 deployment's measured draft and verify costs, and the heuristic updates the acceptance rate -- a running mean of
 drafts kept -- choosing each round the K that model then makes fastest, which carries to the 26B-A4B's costs
@@ -663,7 +663,7 @@ Each stage advances only when its gate holds.
 With these three, section 3 predicts the speedup, and the result is recorded either way.
 
 **The drafter's forward -- gated 2026-10-04** (`Tools/Drafting drafter-parity`, then
-`Tools/Converters/Gemma/hf_gemma_drafter_reference.py`; files `D:\Claude\drafting\parity`). The 12B Q4_0 with a BF16
+`Tools/Converters/Gemma/hf_gemma_drafter_reference.py`; files `drafting\parity`). The 12B Q4_0 with a BF16
 cache read 1536 tokens of the first PG-19 test book; the drafter then ran 8 steps from its state, and HuggingFace's
 `Gemma4UnifiedAssistantForCausalLM` ran each step on the same inputs -- the embedding row, the hidden state, 1024
 sliding and 1536 global keys -- in FP32 and in BF16. The argmax agreed at every step. Mila's mean logit difference
@@ -675,7 +675,7 @@ Not yet settled by it: whether HuggingFace's generation hands its drafter 1023 o
 inputs both attend all they are given.
 
 **Acceptance length -- measured 2026-10-04** (`Tools/Drafting acceptance --positions 512`, RTX 5060 Ti, the 12B
-Q4_0; files `D:\Claude\drafting\acceptance_chat_{bf16,fp8}.txt`). Three chat turns in Gemma's template, each
+Q4_0; files `drafting\acceptance_chat_{bf16,fp8}.txt`). Three chat turns in Gemma's template, each
 answered greedily for 512 tokens -- none had ended -- with a draft round of 8 from the 12B's state before every
 token: continue a novel's opening (1571-token prompt), explain and improve a C++ file (1578), explain a concept (44).
 The decoded replies are coherent and do not repeat. A first run on raw-text continuations was discarded: an
@@ -705,7 +705,7 @@ Measured at contexts under 2K only; long context is unmeasured.
 | prose | 1.6x at K = 2 to 3 | 1.3x at K = 2 | 0.70x at K = 2 |
 
 **The 26B-A4B and its drafter -- measured 2026-10-04**, the same prompts and tool (`--target 26b`: Q4_0 quantized on
-load from `gemma4_26b_a4b_it_qat_bf16.bin`; files `D:\Claude\drafting\acceptance_26b_{fp8,bf16}.txt`,
+load from `gemma4_26b_a4b_it_qat_bf16.bin`; files `drafting\acceptance_26b_{fp8,bf16}.txt`,
 `parity_26b`). Its drafter's forward passes the same parity gate: argmax equal at all 8 steps, mean difference 0.7x to
 1.2x HuggingFace's BF16 run's, reading the 26B's two global key/value heads. Replies coherent, none ended by 512.
 
@@ -730,7 +730,7 @@ measured one once (b) is built, and stage 2 builds it.
 
 **Verify cost through the prefill path -- measured 2026-10-04, RTX 5060 Ti, Gemma 4 12B Q4_0, BF16 cache**
 (`Tools/Drafting verify-cost`; median of 20 repeats, 10 at the shallower depths; the decode is the replayed step,
-64 in a row; files `D:\Claude\drafting`):
+64 in a row; files `drafting`):
 
 | Depth | Decode | Verify, last-row head | Verify, head per row | Per row / decode |
 |---|---|---|---|---|
@@ -770,7 +770,7 @@ continues with the acceptance length.
 
 ## 6. Decisions
 
-Decided 2026-10-04 (Todd, as recommended):
+Decided 2026-10-04, as recommended:
 
 1. **The verify path** (4.2): (b), a multi-row decode, built only if the loop pays; (a), the prefill path,
    is the measurement's first arm, since it needs no code.
@@ -779,13 +779,13 @@ Decided 2026-10-04 (Todd, as recommended):
 3. **K and its schedule.** Settled by the stage 1 measurement: fixed K against HuggingFace's heuristic
    (raise K after a fully accepted round, lower it after a rejection).
 
-4. **Both Gemma 4 models get their drafter** (Todd, 2026-10-04). The 26B-A4B is paired with its own, against
+4. **Both Gemma 4 models get their drafter**. The 26B-A4B is paired with its own, against
    Google's account that a mixture of experts gains little at batch 1 -- the community report in section 1
    measured 1.46x on it -- and its gate is the 12B's: measured on the 16 GB card, where it is resident, and in
    the deployment only where it pays. Its verify also routes K + 1 rows, whose experts are the union of each
    row's, so the multi-row decode (4.2 b) reads more of the expert bank than one decode does; that is part of
    what its measurement prices.
-5. **Shipped and on by default** (Todd, 2026-10-06). Each Gemma 4 package carries its drafter, and a deployment that
+5. **Shipped and on by default**. Each Gemma 4 package carries its drafter, and a deployment that
    leaves the choice to the planner gets it where it is measured to pay and the planned context still fits
    (`Deployment.md` 2.1); Chat takes that default. Its format is measured before it ships (decision 2).
 

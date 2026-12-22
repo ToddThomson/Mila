@@ -6,8 +6,8 @@ at `0.21.0-dev+58`** (section 6): the move to `Apps/`, the rename, `serve` remov
 except `show` and the fit column. **Built at `0.21.0-dev+62`** (section 7): MIS's own `models` and `install`.
 **Open:** the rest of section 5.
 
-**Why now.** Todd asked, while settling how the inference server is published (`BACKLOG.md`, Applications Ship),
-whether `mila serve` is the right way to start it, and asked for the utility to be reviewed for v0.21.0.
+**Why now.** Settling how the inference server is published (`BACKLOG.md`, Applications Ship) raised whether
+`mila serve` is the right way to start it, and the utility is reviewed for v0.21.0.
 
 ---
 
@@ -54,7 +54,7 @@ half.
    in v0.21.0.)
 6. **A naming decision is on record that this review's question contradicts.** `Issues/Future.md`, "`ExportArtifact`
    needs a name, subcommands, and its store verbs handed back to `mila`", records names decided 2026-09-27: this
-   tool `mila-cli`, ExportArtifact `mila-package`, Chat `Apps/Chat.exe`. Todd's question of 2026-10-10 uses `mila`
+   tool `mila-cli`, ExportArtifact `mila-package`, Chat `Apps/Chat.exe`. The question of 2026-10-10 uses `mila`
    and `mila serve`, as the executable is named today.
 7. **Two tools install into the store.** `ExportArtifact --install` installs a local package; `mila install` pulls a
    published one. Chat (`Chat.ModelCatalog.ixx:387`) and the server (`model_worker.py:90`) tell a user without a
@@ -81,7 +81,7 @@ arguments, and `remove` and `usage` are added.
 
 ## 4. What the utility encompasses
 
-**Decided 2026-10-10 (Todd): a published utility is for the end user only.** Whatever ships carries the verbs a
+**Decided 2026-10-10: a published utility is for the end user only.** Whatever ships carries the verbs a
 person running Mila needs, and nothing a developer of Mila or a model producer uses.
 
 - **Packaging — ExportArtifact's verbs. Out:** packaging, validating and transcoding are a model producer's work,
@@ -90,7 +90,7 @@ person running Mila needs, and nothing a developer of Mila or a model producer u
   itself never uploads.
 - **Chat. Out**, settled 2026-08-15 and reread against this scope: unchanged.
 
-**Decided 2026-10-11 (Todd): MIS is an application, and the utility fronts no application.** The adaptor concept
+**Decided 2026-10-11: MIS is an application, and the utility fronts no application.** The adaptor concept
 becomes Apps, in v0.21.0 (section 4.1). As applications, MIS and Chat each carry their own
 install, command and documentation, and Mila documents how to use each. The binding stays consumer-blind
 (`CLAUDE.md`): no extra, script or import in `mila-llm` reaches MIS.
@@ -107,7 +107,7 @@ install, command and documentation, and Mila documents how to use each. The bind
   MIS runs nowhere today — no macOS wheel, and no family has a CPU or Metal path — but a Mac client can use a MIS
   on another machine.
 
-**Decided 2026-10-11 (Todd): the utility is `mila-store`.** It replaces the `mila-cli` of 2026-09-27 (finding 6) and
+**Decided 2026-10-11: the utility is `mila-store`.** It replaces the `mila-cli` of 2026-09-27 (finding 6) and
 sits beside `mila-package` and `mila-server`. It stays the native C++ binary. Its verbs, each exposing what
 `Mila::Distribution` already has:
 
@@ -135,7 +135,7 @@ sits beside `mila-package` and `mila-server`. It stays the native C++ binary. It
 
 ### 4.1 Where the commands live, and their names
 
-**Decided 2026-10-11 (Todd): v0.21.0 renames `Mila/Adaptors/` to `Apps/`** — the common name, chosen over
+**Decided 2026-10-11: v0.21.0 renames `Mila/Adaptors/` to `Apps/`** — the common name, chosen over
 `Applications`. Brought forward from v0.22.0's move. The
 applications sit at its top level and the shipped utilities under `Tools/` inside it:
 
@@ -149,7 +149,7 @@ applications sit at its top level and the shipped utilities under `Tools/` insid
 Each command has its own directory and its own target. `Lib/Tools/` keeps its rule — none of it ships — so
 nothing published lives there, which closes finding 5.
 
-**Decided 2026-10-11 (Todd): lowercase with hyphens everywhere, prefix `mila-`.** The same name on every platform
+**Decided 2026-10-11: lowercase with hyphens everywhere, prefix `mila-`.** The same name on every platform
 (`mila-chat.exe` on Windows), so the website, READMEs and cards show one command. The prefix is on what a user
 types: commands land on a shared `PATH`, and pip installs console scripts into a shared `Scripts`/`bin`, where
 `server` or `store` would collide and say nothing. Directories carry no prefix; `Mila/` is their context. This
@@ -162,7 +162,7 @@ command", which until then is untrue.
 
 ### 4.2 Whether `mila-package` is an end user's tool
 
-**Decided 2026-10-11 (Todd): not in v0.21.0; in future Mila, part of it is, split by the user's act rather than
+**Decided 2026-10-11: not in v0.21.0; in future Mila, part of it is, split by the user's act rather than
 shipped whole.**
 
 **Today** ExportArtifact's user is Mila publishing its own models. Its modes are a publishing pipeline (export and
@@ -196,7 +196,7 @@ The `mila-package` that ships is therefore smaller than ExportArtifact, and the 
 
 ## 5. To be resolved
 
-- **How a user who installed only MIS gets a model. Decided 2026-10-12 (Todd): MIS carries its own model
+- **How a user who installed only MIS gets a model. Decided 2026-10-12: MIS carries its own model
   verbs**, as Chat does with `/model`; section 3's shape (a) is not taken. Built at `+62` (section 7).
 - **Whether the native side needs `mila-store` at all**, once each application carries its own model verbs. The
   image does: its `install` verb exists because a quick start, a Dockerfile or a CI job cannot type at Chat's prompt

@@ -63,7 +63,7 @@ export function createSetupView( layer, sheet, actions )
     sheet.addEventListener( 'click', onClick );
 
     // Each pane gives the keyboard to its way forward; the focus ring shows only once the person moves with Tab, as the
-    // engine draws it for given focus before the mouse is first used and not after (Todd, 2026-11-25).
+    // engine draws it for given focus before the mouse is first used and not after.
     document.addEventListener( 'keydown', ( event ) =>
     {
         if ( event.key === 'Tab' )
@@ -270,7 +270,7 @@ export function createSetupView( layer, sheet, actions )
     function renderWelcomePane( state, body, footer )
     {
         // The lockup, the mark and the wordmark as one object as on the website, then Welcome beneath it as the
-        // pane's title (Todd, 2026-11-25).
+        // pane's title.
         const lockup = element( 'div', 'setup-lockup' );
         const mark = element( 'img', '' );
         mark.src = 'mila-mark.svg';
@@ -370,7 +370,7 @@ export function createSetupView( layer, sheet, actions )
 
         const entry = onboardingEntry( state );
 
-        // Declining is closing the window, which quits Mila (Todd, 2026-11-25).
+        // Declining is closing the window, which quits Mila.
         footer.append( setupButton( 'Download', 'agree-download', entry !== null, true ) );
 
         if ( firstRunStep( state ) === 'unreachable' )
@@ -493,7 +493,7 @@ export function createSetupView( layer, sheet, actions )
 
         body.append( element( 'p', 'setup-line', 'Mila is almost ready. Your first chat opens as soon as it is.' ) );
 
-        // A simple list with checks (Todd, 2026-11-25); the window's indicator says how far the download has come.
+        // A simple list with checks; the window's indicator says how far the download has come.
         const downloading = progress !== null && progress.phase === 'download';
         const starting = progress !== null && progress.phase === 'load';
         const list = element( 'ul', 'setup-checklist' );
@@ -551,7 +551,7 @@ export function createSetupView( layer, sheet, actions )
         const forward = setupButton( 'Accept', 'accept-license', state.licenseRead, true );
 
         // No Go Back, as the welcome before it holds nothing to change, and no Quit: declining is closing the window,
-        // which quits Mila (Todd, 2026-11-25).
+        // which quits Mila.
         footer.append( forward );
     }
 

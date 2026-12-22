@@ -1,8 +1,8 @@
-// The Navigator (Todd's walk 22, 2026-11-30): a strip of icons at the window's edge, each named by its tooltip, in the
-// order Workspace, then the project in focus (Todd, 2026-12-01). The Workspace is always there; a project is there only
-// while it is in focus, as a project is in focus or not and is never opened or closed (Todd, 2026-12-15: "Only the
-// current project in focus needs to be shown"). The conversation is no place of its own: it rises over the place in focus, so the strip has no Chat (Todd,
-// 2026-12-15: both a chat and the project were marked). What is in focus is marked, and the panel beside the strip is
+// The Navigator (walk 22, 2026-11-30): a strip of icons at the window's edge, each named by its tooltip, in the
+// order Workspace, then the project in focus. The Workspace is always there; a project is there only
+// while it is in focus, as a project is in focus or not and is never opened or closed (2026-12-15: only the
+// project in focus is shown). The conversation is no place of its own: it rises over the place in focus, so the strip
+// has no Chat (2026-12-15: both a chat and the project were marked). What is in focus is marked, and the panel beside the strip is
 // the project's explorer, or the Workspace Explorer outside any project (AssistantWorkspaceNodes.md 5.1); activating the
 // icon of the place shown again folds it away.
 
@@ -35,8 +35,8 @@ export function readLastProject( storage )
 /**
  * The strip's icons in order, each `{kind, id, label, current, active}`: the Workspace, then the project in focus, if
  * there is one, which is marked; then the project Mila's active chat is in, when it is another, so it stays one click
- * from its explorer after the person leaves it (Todd, 2026-12-16). Its icon is drawn as any other: the strip's icons are
- * never coloured, the one shown having the line beside it (Todd, the same day). A chat, read or risen, is in the
+ * from its explorer after the person leaves it. Its icon is drawn as any other: the strip's icons are
+ * never coloured, the one shown having the line beside it (the same day). A chat, read or risen, is in the
  * Workspace or the project it is over.
  */
 export function navigatorItems( state )

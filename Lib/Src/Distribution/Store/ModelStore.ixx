@@ -662,6 +662,8 @@ namespace Mila::Distribution
                     continue;
                 }
 
+                model.file_paths[ file.path ] = path;
+
                 if ( file.role == kWeightsRole )
                 {
                     model.weights_path = path;

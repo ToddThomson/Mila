@@ -28,7 +28,9 @@ import Dnn.Components.EmbeddingTableResidency;
 import Dnn.Components.PerLayerEmbedding;
 import Dnn.Components.GatedResidual;
 import Dnn.Components.Linear;
+import Dnn.ActivationType;
 import Dnn.Quantization.Weight.Policies;
+import Compute.CpuMemoryResource;
 import Compute.Device;
 import Compute.DeviceAllocation;
 import Compute.DeviceType;
@@ -36,6 +38,7 @@ import Compute.DeviceId;
 import Compute.DeviceTypeTraits;
 import Compute.GqaState;
 import Compute.GqaWorkspace;
+import Dnn.Components.Qwen4BlockWorkspace;
 import Compute.ExecutionContext;
 import Compute.ExecutionContextFactory;
 import Compute.OperationTraits;
@@ -43,6 +46,7 @@ import Serialization.ModelArchive;
 import Serialization.Mode;
 import Serialization.Metadata;
 import Serialization.WeightsReader;
+import Serialization.PackageFiles;
 import Serialization.Tensor;
 
 namespace Mila::Dnn
@@ -50,6 +54,10 @@ namespace Mila::Dnn
     using namespace Mila::Dnn::Compute;
     using namespace Mila::Dnn::Serialization;
     using namespace Mila::Dnn::Quant::Weight;
+
+    /// Decode steps between two calls of Qwen4Transformer::refreshExpertPlacement() in a generation. Beside the class
+    /// rather than in it, so a caller that holds the network type-erased reads it without naming an expert format.
+    export inline constexpr dim_t kQwen4ExpertRefreshInterval = 32;
 
     /**
      * @brief Qwen 4 transformer (decoder-only) for autoregressive inference.
@@ -59,23 +67,32 @@ namespace Mila::Dnn
      * norm is the only norm before the head; Qwen 4 has no separate final norm.
      *
      * A layer's per-layer embedding is its block's child `ple`, as the converter names it, and the network runs it
-     * before the block's step because it reads the token ids. Its n-gram table is on the device: a table in its file
-     * needs host work before each decode step, outside the recorded step, which LanguageModelNetwork does not give a
-     * family yet (Models/Qwen4-MoE.md 8, step 7).
+     * before the block's step because it reads the token ids. With its n-gram table in a file (TTableResidency File),
+     * mapNgramTables() names the directory the tables are in, and onPrepareDecode() reads each decode step's rows
+     * outside the recorded step (Models/Qwen4-MoE.md 8, step 7).
      *
-     * Attention is dense (the indexer is phase D's). A prefill starts at position 0: rewinding and returning to a saved
-     * position over the per-layer embedding's state are Qwen4.md's phase 5.
+     * With routed experts in pinned host memory, a prefill chunk of at least kMinimumStreamedTokens copies each layer's
+     * host experts to one of two device slots, the next layer but one copying while the next computes
+     * (Models/Qwen4-MoE.md 6, *Prefill streams*); a shorter one, and every decode step, reads them in place.
+     *
+     * Each full-attention layer attends the keys its indexer selects (Qwen4.md 3.3). Prefix reuse is a return to the
+     * position savePosition() kept: the DeltaNet layers, the per-layer embeddings and the indexers' open blocks put back
+     * their host copies, and the attention caches rewind positionally.
      *
      * @tparam TExpertQuantization The routed banks' weight policy. Every other weight, the tables and the head included,
      *         holds the activation precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
+     * @tparam TTableResidency     Where the per-layer embeddings' n-gram tables are held: on the device, or each in its
+     *         own file beside the weights (NgramEmbedding).
      */
-    export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant>
+    export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4Transformer : public LanguageModelNetwork<TDeviceType, TPrecision>
     {
     public:
         using MR = typename DeviceTypeTraits<TDeviceType>::memory_resource;
         using NetworkBase = LanguageModelNetwork<TDeviceType, TPrecision>;
+        using ExpertQuantization = TExpertQuantization;
         using TensorType = Tensor<TPrecision, MR>;
 
         // Host-resident where the device's memory is separate from the host's, as Qwen 3.8's: a gather, never a multiply.
@@ -86,9 +103,20 @@ namespace Mila::Dnn
         using TokenEmbeddingType = TokenEmbedding<TDeviceType, dtype_t::INT32, TPrecision, NoWeightQuant, kEmbeddingTableResidency>;
         using LmHeadLinearType = Linear<TDeviceType, TPrecision>;
         using ResidualType = GatedResidual<TDeviceType, TPrecision>;
-        using AttentionBlockType = Qwen4AttentionBlock<TDeviceType, TPrecision, TExpertQuantization>;
-        using DeltaNetBlockType = Qwen4DeltaNetBlock<TDeviceType, TPrecision, TExpertQuantization>;
-        using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision>;
+        using AttentionBlockType = Qwen4AttentionBlock<TDeviceType, TPrecision, TExpertQuantization, TTableResidency>;
+        using DeltaNetBlockType = Qwen4DeltaNetBlock<TDeviceType, TPrecision, TExpertQuantization, ActivationType::Sigmoid,
+            TTableResidency>;
+        using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision, TTableResidency>;
+        using ExpertBankType = typename DeltaNetBlockType::FeedForwardType::ExpertsType;
+
+        /// Whether a prefill can copy split banks' host experts to the device: Q4_0 on CUDA.
+        static constexpr bool kStagesExperts = ExpertBankType::kStagesExperts;
+
+        /// The fewest tokens a prefill chunk copies every host expert at, by the copy engine; a shorter chunk copies only
+        /// the experts it is routed to (Models/Qwen4-MoE.md 8, phase F step 2). One token is a decode step.
+        static constexpr dim_t kMinimumStreamedTokens = 512;
+
+        static constexpr bool kTablesInFiles = ( TTableResidency == EmbeddingTableResidency::File );
         using TransformerBlockType = ITransformerBlock<TDeviceType, TPrecision>;
         using TokenIndexType = Tensor<dtype_t::INT32, MR>;
         using ComponentPtr = typename NetworkBase::ComponentPtr;
@@ -133,23 +161,52 @@ namespace Mila::Dnn
          */
         TensorType& prefill( const TokenIndexType& input ) override
         {
+            return prefillFrom( input, 0 );
+        }
+
+        /**
+         * @brief Prefill from @p start_offset, the positions before it already held (prompt-prefix reuse).
+         *
+         * @p input is the whole prompt, so a token's index is its position. Above 0, the DeltaNet layers, the per-layer
+         * embeddings and the indexers go on from the state they hold, so it is correct only after a rewind to the saved
+         * position put that state back.
+         *
+         * @param input        Token ids [B, T].
+         * @param start_offset The first position to prefill, inside the prompt.
+         * @return Logits [B, 1, vocab] for the last position.
+         */
+        TensorType& prefillFrom( const TokenIndexType& input, dim_t start_offset ) override
+        {
             if ( !this->isBuilt() )
                 throw std::runtime_error( "Qwen4Transformer must be built before calling prefill()." );
 
             const dim_t B = input.shape()[ 0 ];
             const dim_t T_prompt = input.shape()[ 1 ];
 
-            if ( T_prompt < 1 )
-                throw std::invalid_argument( "Qwen4Transformer::prefill: the prompt is empty" );
+            if ( start_offset < 0 || start_offset >= T_prompt )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4Transformer::prefillFrom: start_offset {} must lie inside the prompt (length {})", start_offset, T_prompt ) );
+            }
+
+            discardSavedPositionAt( start_offset );
 
             TensorType* last_stream = nullptr;
             dim_t T_last = 0;
 
-            for ( dim_t offset = 0; offset < T_prompt; offset += T_last )
+            for ( dim_t offset = start_offset; offset < T_prompt; offset += T_last )
             {
                 T_last = std::min<dim_t>( prefill_chunk_size_, T_prompt - offset );
 
                 const auto chunk_input = input.view( shape_t{ B, T_last }, offset );
+
+                // The first two layers' copies run under the embedding and the first layer's mixer.
+                if constexpr ( kStagesExperts )
+                {
+                    if ( expert_staging_ && expert_staging_->streams( B * T_last ) )
+                        expert_staging_->begin();
+                }
+
                 TensorType* stream = &embedStreams( chunk_input, B, T_last );
 
                 for ( std::size_t i = 0; i < blocks_.size(); ++i )
@@ -180,6 +237,8 @@ namespace Mila::Dnn
             if ( !this->isBuilt() )
                 throw std::runtime_error( "Qwen4Transformer must be built before calling decode()." );
 
+            discardSavedPositionAt( position );
+
             const dim_t B = input.shape()[ 0 ];
             TensorType* stream = &embedStreams( input, B, 1 );
 
@@ -194,6 +253,19 @@ namespace Mila::Dnn
             logits_ptr_ = &lm_head_->forward( final_mixer_->read( *stream ) );
 
             return *logits_ptr_;
+        }
+
+        /// Each per-layer embedding's host work for the step: the n-gram rows of a table in its file. Nothing otherwise.
+        void onPrepareDecode( const TokenIndexType& input, dim_t /*position*/ ) override
+        {
+            if constexpr ( kTablesInFiles )
+            {
+                for ( auto* embedding : embeddings_ )
+                {
+                    if ( embedding )
+                        embedding->prepareDecode( input );
+                }
+            }
         }
 
         /// Copy every state a decode step advances in place: the DeltaNet layers' and the per-layer embeddings'.
@@ -245,11 +317,232 @@ namespace Mila::Dnn
             held_embedding_state_.shrink_to_fit();
         }
 
+        /**
+         * @brief Return to the saved position, all or nothing.
+         *
+         * Only the saved position is accepted: the DeltaNet layers and the per-layer embeddings carry summaries that
+         * cannot drop a suffix, and the indexers reuse their open block's slots, so each puts back the copy
+         * savePosition took. The attention caches are asked first, since their answer changes nothing.
+         */
+        bool onRewindKvCache( dim_t position, dim_t cached_length ) override
+        {
+            if ( position != saved_position_ )
+                return false;
+
+            for ( auto* block : attention_blocks_ )
+            {
+                if ( !block->canRewindTo( position, cached_length ) )
+                    return false;
+            }
+
+            for ( std::size_t i = 0; i < attention_blocks_.size(); ++i )
+            {
+                if ( !attention_blocks_[ i ]->rewindToSnapshot( position, cached_length, saved_.attention.at( i ) ) )
+                {
+                    throw std::logic_error( std::format(
+                        "Qwen4Transformer: layer cache refused a rewind to {} it had accepted", position ) );
+                }
+            }
+
+            for ( std::size_t i = 0; i < deltanet_blocks_.size(); ++i )
+                deltanet_blocks_[ i ]->restoreState( saved_.deltanet.at( i ) );
+
+            std::size_t saved = 0;
+
+            for ( auto* embedding : embeddings_ )
+            {
+                if ( embedding )
+                    embedding->restoreState( saved_.embeddings.at( saved++ ) );
+            }
+
+            return true;
+        }
+
+        /// Copy to the host what a return to @p position needs: each DeltaNet layer's state, each per-layer embedding's
+        /// history and window, and each indexer's open block.
+        void onSavePosition( dim_t position ) override
+        {
+            if ( saved_.empty() )
+            {
+                for ( auto* block : deltanet_blocks_ )
+                    saved_.deltanet.push_back( block->makeStateSnapshot() );
+
+                for ( auto* block : attention_blocks_ )
+                    saved_.attention.push_back( block->makeStateSnapshot() );
+
+                for ( auto* embedding : embeddings_ )
+                {
+                    if ( embedding )
+                        saved_.embeddings.push_back( embedding->makeStateSnapshot() );
+                }
+            }
+
+            for ( std::size_t i = 0; i < deltanet_blocks_.size(); ++i )
+                deltanet_blocks_[ i ]->snapshotState( saved_.deltanet[ i ] );
+
+            for ( std::size_t i = 0; i < attention_blocks_.size(); ++i )
+                attention_blocks_[ i ]->snapshotState( saved_.attention[ i ] );
+
+            std::size_t saved = 0;
+
+            for ( auto* embedding : embeddings_ )
+            {
+                if ( embedding )
+                    embedding->snapshotState( saved_.embeddings[ saved++ ] );
+            }
+
+            saved_position_ = position;
+        }
+
+        /// Each layer's cache rows or carried state, its per-layer embedding's with it; the copies kept for a return to
+        /// the saved position move out with it.
+        void onSaveState( ModelState& state ) override
+        {
+            const dim_t length = this->cachedLength();
+
+            for ( std::size_t i = 0; i < blocks_.size(); ++i )
+                blocks_[ i ]->copyStateOut( length, this->layerBuffer( state, i, blocks_[ i ]->stateBytes( length ) ) );
+
+            state.saved_position = saved_position_;
+            state.saved_position_layers = takeSavedPosition();
+            saved_position_ = kNoSavedPosition;
+        }
+
+        void onRestoreState( ModelState& state ) override
+        {
+            const dim_t length = state.cached_length;
+
+            for ( std::size_t i = 0; i < blocks_.size(); ++i )
+                blocks_[ i ]->copyStateIn( length, this->savedLayer( state, i, blocks_[ i ]->stateBytes( length ) ) );
+
+            // The copies the network held for another conversation go to the state, spent.
+            auto held = takeSavedPosition();
+            giveSavedPosition( std::move( state.saved_position_layers ) );
+            state.saved_position_layers = std::move( held );
+            saved_position_ = state.saved_position;
+        }
+
     public:
 
         // ====================================================================
         // KV-cache and carried state
         // ====================================================================
+
+        /**
+         * @brief Map each per-layer embedding's n-gram table from the package's @p files, before the first prefill.
+         *
+         * Each table is the converter's `ngram_table.tf_layer_<i>.safetensors` (--ngram-table-files), named for the
+         * layer whose embedding reads it.
+         *
+         * @param files The package's files, found by name.
+         * @throws std::runtime_error    when the package has no table for a layer.
+         * @throws std::invalid_argument when a table file is not the one its configuration describes (NgramEmbedding).
+         */
+        void mapNgramTables( const PackageFiles& files ) requires kTablesInFiles
+        {
+            for ( const dim_t layer : config_.getPerLayerEmbeddingLayers() )
+            {
+                const std::optional<std::filesystem::path> found = files.find( ngramTableFileName( layer ) );
+
+                if ( !found )
+                {
+                    throw std::runtime_error( std::format( "Qwen4Transformer: {} has no n-gram table '{}'",
+                        files.describe(), ngramTableFileName( layer ) ) );
+                }
+
+                const std::filesystem::path& file = *found;
+
+                if ( config_.isFullAttentionLayer( layer ) )
+                    this->template getComponentAs<AttentionBlockType>( blockName( layer ) )->perLayerEmbedding()->mapTable( file );
+                else
+                    this->template getComponentAs<DeltaNetBlockType>( blockName( layer ) )->perLayerEmbedding()->mapTable( file );
+            }
+        }
+
+        /**
+         * @brief Hold some routed experts of every layer in device memory and the rest in pinned host memory, before
+         *        build() (Models/Qwen4-MoE.md 8, phase F). Where an expert is read from changes nothing the network
+         *        computes.
+         *
+         * @param count   Experts a layer on the device, the same number in every layer.
+         * @param ranking Every layer's experts, the first to be held first: [layers, experts], row by row. The device
+         *                holds the first @p count of each row. Empty holds the lowest-numbered.
+         * @throws std::invalid_argument for a count past the experts a layer has, a ranking of another size or with an
+         *         expert out of range or repeated among those held, or an expert format whose bank holds every expert on
+         *         the device.
+         */
+        void placeExpertsOnDevice( dim_t count, std::span<const std::int32_t> ranking = {} )
+        {
+            if ( count < 0 || count > config_.getNumExperts() )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4Transformer: {} experts on the device; a layer has {}", count, config_.getNumExperts() ) );
+            }
+
+            if ( !ranking.empty() && std::ssize( ranking ) != config_.getNumLayers() * config_.getNumExperts() )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4Transformer: a ranking of {} experts; {} layers of {} have {}", ranking.size(),
+                    config_.getNumLayers(), config_.getNumExperts(), config_.getNumLayers() * config_.getNumExperts() ) );
+            }
+
+            std::vector<dim_t> experts( static_cast<std::size_t>( count ) );
+            std::iota( experts.begin(), experts.end(), dim_t{ 0 } );
+
+            for ( dim_t layer = 0; layer < config_.getNumLayers(); ++layer )
+            {
+                if ( !ranking.empty() )
+                {
+                    std::ranges::copy( ranking.subspan( static_cast<std::size_t>( layer * config_.getNumExperts() ),
+                        static_cast<std::size_t>( count ) ), experts.begin() );
+                }
+
+                expertBank( layer )->placeOnDevice( experts );
+            }
+        }
+
+        /**
+         * @brief Move each layer's most used experts since the last call into device memory, in exchange for ones used
+         *        less (Models/Qwen4-MoE.md 6, *The resident set*); between decode steps, never during a prefill. The
+         *        exchanges go through the prefill's staging slots. Where an expert is read from changes no result.
+         *
+         * @return The experts moved, over every layer; 0 where every expert is on the device, or nothing is staged.
+         */
+        dim_t refreshExpertPlacement()
+        {
+            if constexpr ( kStagesExperts )
+            {
+                if ( !expert_staging_ )
+                    return 0;
+
+                const std::span<std::byte> exchange = expert_staging_->reclaim();
+                dim_t moved = 0;
+
+                for ( dim_t layer = 0; layer < config_.getNumLayers(); ++layer )
+                    moved += expertBank( layer )->refreshPlacement( exchange );
+
+                return moved;
+            }
+            else
+            {
+                return 0;
+            }
+        }
+
+        /// Whether layer @p layer's device memory holds @p expert.
+        bool isExpertOnDevice( dim_t layer, dim_t expert ) const
+        {
+            return expertBank( layer )->isExpertOnDevice( expert );
+        }
+
+        /// The converter's name for the file holding layer @p layer's n-gram table.
+        static std::string ngramTableFileName( dim_t layer )
+        {
+            return std::format( "ngram_table.tf_layer_{}.safetensors", layer );
+        }
+
+        /// The file beside the weights that ranks each layer's experts by use, written by make_expert_ranking.py.
+        static constexpr std::string_view kExpertRankingFileName = "expert_ranking.safetensors";
 
         /// Start a new sequence: the KV caches, the recurrent states and the per-layer embeddings' history.
         void resetKvCache()
@@ -282,6 +575,13 @@ namespace Mila::Dnn
                 stats.device_state_bytes += occupiedTensorBytes( *streams_ );
 
             stats.device_state_bytes += gqa_workspace_.deviceStorageBytes();
+            stats.device_state_bytes += block_workspace_.deviceStorageBytes();
+
+            if constexpr ( kStagesExperts )
+            {
+                if ( expert_staging_ )
+                    stats.device_state_bytes += occupiedDeviceBytes( expert_staging_->deviceBytes(), allocationGranularity( exec_context_->getDeviceId() ) );
+            }
 
             return stats;
         }
@@ -305,7 +605,9 @@ namespace Mila::Dnn
 
             stats += this->template getComponentAs<TokenEmbeddingType>( n + ".temb" )->getRequiredMemory( embeddingContext( context, chunk ) );
 
-            const BuildContext block_context = blockContext( context, chunk );
+            // In inference every block takes its activations from the one shared workspace, priced once below.
+            const bool pooled = context.isInferenceMode();
+            const BuildContext block_context = blockContext( context, chunk ).withInstalledOutput( pooled );
 
             for ( dim_t i = 0; i < config_.getNumLayers(); ++i )
             {
@@ -327,7 +629,31 @@ namespace Mila::Dnn
             stats.device_state_bytes += gqaWorkspaceDeviceBytes<TDeviceType, TPrecision>( granularity, B, config_.getNumHeads(),
                 config_.getHeadDim(), T, chunk, chunk, prefillScoreWidth( T ) );
 
+            if ( pooled )
+                stats.device_state_bytes += Qwen4BlockWorkspace<TDeviceType, TPrecision>::requiredBytes( config_, B, chunk, granularity );
+
+            if constexpr ( kStagesExperts )
+            {
+                if ( pooled )
+                    stats.device_state_bytes += occupiedDeviceBytes( 2 * expertStagingSlotBytes(), granularity );
+            }
+
             return stats;
+        }
+
+        /**
+         * @brief The chunk rungs choosePrefillChunk() walks for this family, largest first: Qwen 3.8's, whose mixers
+         *        these are. Below 64 rows the GEMM M dimension is tensor-core-hostile, so the smallest rung is the floor.
+         */
+        static constexpr dim_t kPrefillChunkRungs[] = { 1024, 512, 256, 128, 64 };
+
+        /**
+         * @brief Whether any layer prefills unfused where the planner gives it a block of score rows
+         *        (choosePrefillScoreRows): none of this family's does.
+         */
+        bool wantsPrefillScoreRows() const noexcept
+        {
+            return false;
         }
 
         std::string toString() const override
@@ -349,8 +675,8 @@ namespace Mila::Dnn
 
         /**
          * @brief Every tensor of the converter's file, by name: the names under `tf_layer_N.ple` reach the block's per-layer
-         * embedding. The attention layers' `indexer` tensors are read past: attention is dense until the indexer is built
-         * (Models/Qwen4-MoE.md 8, phase D). Any other name the network does not hold refuses.
+         * embedding and those under `tf_layer_N.indexer` its key selection. Any other name the network does not hold
+         * refuses.
          */
         void loadParameters( WeightsReader& reader )
         {
@@ -358,9 +684,6 @@ namespace Mila::Dnn
 
             auto consume = [&]( const std::string& full_name, const Serialization::ITensorBlob& blob )
             {
-                if ( full_name.find( ".indexer." ) != std::string::npos )
-                    return;
-
                 const auto last_dot = full_name.rfind( '.' );
 
                 if ( last_dot == std::string::npos )
@@ -400,12 +723,45 @@ namespace Mila::Dnn
             blocks_.clear();
             embeddings_.clear();
             deltanet_blocks_.clear();
+            attention_blocks_.clear();
+            saved_.clear();
+            saved_position_ = kNoSavedPosition;
+
+            // One slot set serves every layer: one block is live at a time (Qwen4BlockWorkspace).
+            const bool pooled = context.isInferenceMode();
+
+            if ( pooled )
+            {
+                block_workspace_ = makeQwen4BlockWorkspace<TDeviceType, TPrecision>(
+                    config_, exec_context_->getDeviceId(), B, prefill_chunk_size_, n + ".block_ws." );
+            }
+
+            if constexpr ( kStagesExperts )
+            {
+                // Freed before the new slots are allocated: a rebuild must not hold both.
+                expert_staging_.reset();
+
+                const std::size_t slot_bytes = expertStagingSlotBytes();
+
+                if ( pooled && slot_bytes > 0 )
+                {
+                    expert_staging_ = std::make_shared<ExpertStagingType>( exec_context_->getDeviceId(), slot_bytes,
+                        kMinimumStreamedTokens );
+
+                    for ( dim_t layer = 0; layer < config_.getNumLayers(); ++layer )
+                        expertBank( layer )->installExpertStaging( expert_staging_, static_cast<std::size_t>( layer ) );
+                }
+            }
 
             for ( dim_t i = 0; i < config_.getNumLayers(); ++i )
             {
                 if ( config_.isFullAttentionLayer( i ) )
                 {
                     auto block = this->template getComponentAs<AttentionBlockType>( blockName( i ) );
+
+                    if ( pooled )
+                        block->installSharedWorkspace( block_workspace_ );
+
                     block->build( block_context );
 
                     // MUST agree with prefillScoreWidth(), which sizes the score buffer.
@@ -414,10 +770,15 @@ namespace Mila::Dnn
 
                     blocks_.push_back( static_cast<TransformerBlockType*>( block.get() ) );
                     embeddings_.push_back( block->perLayerEmbedding().get() );
+                    attention_blocks_.push_back( block.get() );
                 }
                 else
                 {
                     auto block = this->template getComponentAs<DeltaNetBlockType>( blockName( i ) );
+
+                    if ( pooled )
+                        block->installSharedWorkspace( block_workspace_ );
+
                     block->build( block_context );
 
                     blocks_.push_back( static_cast<TransformerBlockType*>( block.get() ) );
@@ -473,6 +834,30 @@ namespace Mila::Dnn
         // The prefill chunk the caller resolved, taken from the BuildContext in onBuilding.
         dim_t prefill_chunk_size_{ 0 };
 
+        using ExpertStagingType = std::conditional_t<kStagesExperts, typename ExpertBankType::ExpertStagingType, int>;
+
+        // The two slots a long prefill copies host experts into; null when every expert is on the device.
+        std::shared_ptr<ExpertStagingType> expert_staging_;
+
+        ExpertBankType* expertBank( dim_t layer ) const
+        {
+            if ( config_.isFullAttentionLayer( layer ) )
+                return this->template getComponentAs<AttentionBlockType>( blockName( layer ) )->feedForward()->experts().get();
+
+            return this->template getComponentAs<DeltaNetBlockType>( blockName( layer ) )->feedForward()->experts().get();
+        }
+
+        // The largest slot a layer's host experts need at the current placement; 0 when none is in host memory.
+        std::size_t expertStagingSlotBytes() const
+        {
+            std::size_t slot_bytes = 0;
+
+            for ( dim_t layer = 0; layer < config_.getNumLayers(); ++layer )
+                slot_bytes = std::max( slot_bytes, expertBank( layer )->stagingSlotBytes() );
+
+            return slot_bytes;
+        }
+
         std::shared_ptr<TokenEmbeddingType> token_embedding_{ nullptr };
         std::shared_ptr<ResidualType> final_mixer_{ nullptr };
         std::shared_ptr<LmHeadLinearType> lm_head_{ nullptr };
@@ -482,6 +867,133 @@ namespace Mila::Dnn
         std::vector<TransformerBlockType*> blocks_;
         std::vector<PerLayerEmbeddingType*> embeddings_;
         std::vector<DeltaNetBlockType*> deltanet_blocks_;
+        std::vector<AttentionBlockType*> attention_blocks_;
+
+        static constexpr dim_t kNoSavedPosition = -1;
+
+        /// The host copies savePosition() takes, in the order of each list above: everything a return to the saved
+        /// position puts back. Separate from the self-check's copies, which a decode step takes and frees while a
+        /// saved position stays valid.
+        struct SavedPosition
+        {
+            std::vector<typename DeltaNetBlockType::StateSnapshot> deltanet;
+            std::vector<typename AttentionBlockType::StateSnapshot> attention;
+            std::vector<typename PerLayerEmbeddingType::StateSnapshot> embeddings;
+
+            bool empty() const noexcept
+            {
+                return deltanet.empty() && attention.empty() && embeddings.empty();
+            }
+
+            void clear() noexcept
+            {
+                deltanet.clear();
+                attention.clear();
+                embeddings.clear();
+            }
+        };
+
+        SavedPosition saved_;
+        dim_t saved_position_{ kNoSavedPosition };
+
+        /// A write at @p position changes the saved prefix when it lands inside it; the copies then describe nothing.
+        void discardSavedPositionAt( dim_t position ) noexcept
+        {
+            if ( position < saved_position_ )
+                saved_position_ = kNoSavedPosition;
+        }
+
+        /// saved_'s pieces moved out for a ModelState, the network keeping none: each DeltaNet layer's three, each
+        /// indexer's open block, then each per-layer embedding's two.
+        std::vector<std::unique_ptr<ITensor>> takeSavedPosition()
+        {
+            std::vector<std::unique_ptr<ITensor>> pieces;
+
+            const auto give = [&]<typename TPiece>( TPiece& piece ) { pieces.push_back( std::make_unique<TPiece>( std::move( piece ) ) ); };
+
+            for ( auto& snapshot : saved_.deltanet )
+            {
+                give( snapshot.query_key_window );
+                give( snapshot.value_window );
+                give( snapshot.recurrent );
+            }
+
+            for ( auto& snapshot : saved_.attention )
+            {
+                if ( snapshot.open_block )
+                    give( *snapshot.open_block );
+            }
+
+            for ( auto& snapshot : saved_.embeddings )
+            {
+                give( snapshot.ngram_history );
+                give( snapshot.conv_window );
+            }
+
+            saved_.clear();
+
+            return pieces;
+        }
+
+        /// The reverse of takeSavedPosition. No pieces is no saved position.
+        void giveSavedPosition( std::vector<std::unique_ptr<ITensor>> pieces )
+        {
+            saved_.clear();
+
+            if ( pieces.empty() )
+                return;
+
+            const std::size_t indexers = static_cast<std::size_t>( std::ranges::count_if( attention_blocks_,
+                []( const auto* block ) { return block->indexer() != nullptr; } ) );
+            const std::size_t embeddings = static_cast<std::size_t>( std::ranges::count_if( embeddings_,
+                []( const auto* embedding ) { return embedding != nullptr; } ) );
+
+            if ( pieces.size() != 3 * deltanet_blocks_.size() + indexers + 2 * embeddings )
+                throw std::invalid_argument( "Qwen4Transformer::restoreState: a saved position of another network" );
+
+            std::size_t next = 0;
+
+            const auto take = [&]<typename TPiece>( std::type_identity<TPiece> ) -> TPiece
+            {
+                auto* piece = dynamic_cast<TPiece*>( pieces.at( next++ ).get() );
+
+                if ( !piece )
+                    throw std::invalid_argument( "Qwen4Transformer::restoreState: a saved position of another network" );
+
+                return std::move( *piece );
+            };
+
+            using DeltaNetSnapshot = typename DeltaNetBlockType::StateSnapshot;
+            using EmbeddingSnapshot = typename PerLayerEmbeddingType::StateSnapshot;
+            using OpenBlockSnapshot = typename AttentionBlockType::IndexerType::OpenBlockSnapshot;
+
+            for ( std::size_t i = 0; i < deltanet_blocks_.size(); ++i )
+            {
+                auto query_key = take( std::type_identity<decltype( DeltaNetSnapshot::query_key_window )>{} );
+                auto value = take( std::type_identity<decltype( DeltaNetSnapshot::value_window )>{} );
+                auto recurrent = take( std::type_identity<decltype( DeltaNetSnapshot::recurrent )>{} );
+
+                saved_.deltanet.push_back( DeltaNetSnapshot{ std::move( query_key ), std::move( value ), std::move( recurrent ) } );
+            }
+
+            for ( auto* block : attention_blocks_ )
+            {
+                typename AttentionBlockType::StateSnapshot snapshot;
+
+                if ( block->indexer() )
+                    snapshot.open_block.emplace( take( std::type_identity<OpenBlockSnapshot>{} ) );
+
+                saved_.attention.push_back( std::move( snapshot ) );
+            }
+
+            for ( std::size_t i = 0; i < embeddings; ++i )
+            {
+                auto history = take( std::type_identity<decltype( EmbeddingSnapshot::ngram_history )>{} );
+                auto window = take( std::type_identity<decltype( EmbeddingSnapshot::conv_window )>{} );
+
+                saved_.embeddings.push_back( EmbeddingSnapshot{ std::move( history ), std::move( window ) } );
+            }
+        }
 
         // The embedding repeated into the streams, [B, chunk, n * H]; a pass views its rows.
         std::shared_ptr<TensorType> streams_{ nullptr };
@@ -492,6 +1004,9 @@ namespace Mila::Dnn
 
         // Shared by every attention block; one layer is live at a time.
         GqaWorkspace<TDeviceType, TPrecision> gqa_workspace_{};
+
+        // Every block's activations but the per-layer embeddings', shared by all of them for the same reason.
+        Qwen4BlockWorkspace<TDeviceType, TPrecision> block_workspace_{};
 
         TensorType* logits_ptr_{ nullptr };
 

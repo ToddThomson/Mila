@@ -241,7 +241,7 @@ way every other framework's checkpoints do, and `__metadata__` already carries t
 
 Doing it retires ModelArchive, ArchiveSerializer, ZipSerializer and miniz together and leaves save
 and load speaking one format. **Do not substitute another container.** Tar was proposed and rejected
-(Todd, 2026-09-09) — safetensors is the format, and no zip or tar will ever be needed.
+ — safetensors is the format, and no zip or tar will ever be needed.
 
 Two things to settle first. Whether component-level checkpoints survive at all: training is the only
 thing that wants them, `GptModel` is the only model exposing them, and `save` already
@@ -256,7 +256,7 @@ upstream, which already meets the release's vendored-dependency criterion). Dele
 `CMakeLists.txt:228`, the `Mila.ixx:309` re-export, and the `PUBLIC` link plus the two `INTERFACE`
 include directories at `Lib/CMakeLists.txt:962` and `:971-973` — which is what makes every
 consumer's `import Mila;` recompile a module that includes `<miniz.h>`. Pinning before removal was
-declined (Todd, 2026-09-09): a different miniz revision fails the build loudly or yields a
+declined: a different miniz revision fails the build loudly or yields a
 serializer no published path reaches, so it cannot silently change a shipped artifact.
 
 ## `ModelSerialization.md` Phase 7 describes shipped work as unwritten
@@ -395,7 +395,7 @@ Src shapes: a class plus its request/result structs (`ModelStore` has nine types
 the one class it configures (`Logger` + `LogLevel`, eight files); families of one idea
 (`LearningRateScheduler`); four `*Registrar` pairs, which should be deleted with
 the registrar pattern rather than split. Qwen's two blocks define their workspace inline where
-Gemma uses a partition. **Ruled 2026-09-26 (Todd, CLAUDE.md):** a type other modules must name gets
+Gemma uses a partition. **Ruled 2026-09-26 (CLAUDE.md):** a type other modules must name gets
 its own file; a type only its own file uses is not exported; a nested type is part of its owner only when
 it is never used apart from it. An enum only its class's own methods take may be nested, so Src lands
 between the ~25 and ~60 estimates, and each file is counted when it is touched. Any module a change
@@ -583,8 +583,8 @@ MAX_PATH to the unresolved string, so a FetchContent consumer with a source root
 characters gets C1083 on a header that exists. It tipped the CPM gate over at beta.3 (264 against
 260). `Geglu.cu:17` (seven levels) and `Moe.cu:12` (six) include the same header. Fix: one `PRIVATE`
 include directory, `Lib/Src/Dnn`, on the `Mila` target, and the three includes shortened to
-`"Components/Activations/Activation/Kernels/ElementwiseActivation.h"`. Moved out of v0.20 at `rc.1+24`
-(Todd): if the v0.20.0 CPM gate trips on it, it is fixed then, in the release.
+`"Components/Activations/Activation/Kernels/ElementwiseActivation.h"`. Moved out of v0.20 at `rc.1+24`:
+if the v0.20.0 CPM gate trips on it, it is fixed then, in the release.
 
 ## No Ampere or Turing card has ever run Mila
 
@@ -595,7 +595,7 @@ Mila's kernels draw — the FP4 GEMM gates on `major >= 8` (`CudaLinearOp.ixx:66
 flash prefill paths throw below it (`Gqa.Flash.Fa2.cu:513`, `Gqa.Flash.Wmma.cu:632`). No one has
 observed it: the dev box has only sm_89 and sm_120. At `rc.1+24` the published "what you need" lines
 (website x5, `getting-started.md`, `Publishing/dockerhub/overview.md`) were narrowed from RTX 30-series
-to RTX 40-series (Todd), so a rented A10G or A100 hour is what widens them again.
+to RTX 40-series, so a rented A10G or A100 hour is what widens them again.
 
 The Turing half is closed: at `rc.1+27` `MILA_LIBRARY_CUDA_ARCHITECTURES` dropped 75, so nothing in
 the tree compiles for it and the non-WMMA `cuda_fp4a16_gemm` fallback (`CudaLinearOp.ixx:882`) is
@@ -793,7 +793,7 @@ decision is one table for all three families or a per-family top chunk, and it i
 
 `llama` · `architecture` · `mila-src`
 
-Todd, 2026-09-29: wanted, and post-0.21. The CPU backend is FP32 only and GPT-2 shaped (`OperationTraits.Cpu.ixx`):
+2026-09-29: wanted, and post-0.21. The CPU backend is FP32 only and GPT-2 shaped (`OperationTraits.Cpu.ixx`):
 it has `LinearOp`, `RmsNormOp`, `ResidualOp`, `SoftmaxOp`, `SamplingOp`, `ElementwiseActivationOp`, `GeluOp`,
 `LayerNormOp`, `MultiHeadAttentionOp`, `LpeOp`, `RouterOp` and `MoeOp`. Llama also needs `TokenEmbeddingOp` (CPU has
 only GPT-2's token-plus-position encoder), `RopeOp` with Llama 3's frequency scaling, `GroupedQueryAttentionOp` with a
@@ -808,7 +808,7 @@ CUDA families': token parity with HuggingFace.
 
 `qwen` · `quantization` · `perf` · `mila-src` · `measured`
 
-Moved from `BACKLOG.md` on 2026-10-04 (Todd): Qwen's own tuning waits for a 24 or 32 GB card. At 8K the
+Moved from `BACKLOG.md` on 2026-10-04: Qwen's own tuning waits for a 24 or 32 GB card. At 8K the
 codebook GEMMs are 68% of prefill and run cuBLASLt's BF16 kernel with its tensor pipe 99% busy, at the card's
 BF16 ceiling, so no BF16 kernel closes it; the expansion to BF16 is another 6%. The 2.82-bit build prefills
 705 tokens a second at 8K, three-quarters of llama.cpp on the format its users run. The fix is
@@ -853,7 +853,7 @@ than work it.
 
 `gemma` · `perf` · `mila-src` · `measured`
 
-Raised by Todd 2026-10-01: if RoPE is fused into attention, fuse more. Measured the same day (nsys kernel time, Q4_0,
+Raised 2026-10-01: if RoPE is fused into attention, fuse more. Measured the same day (nsys kernel time, Q4_0,
 RTX 5060 Ti, a 32,512-token prompt then 256 tokens at that depth; 26B-A4B with the FP8 global cache, 12B with BF16
 caches, chunk 1024). Every kernel that is neither a weight GEMM nor attention's main kernel, summed -- the ceiling on
 what fusing them could save:
@@ -875,7 +875,7 @@ token, unmeasured. RoPE is 0.3 to 0.7% everywhere (`RopeInAttention.md` 4.5). Me
 
 `qwen` · `perf` · `mila-src`
 
-Netra Runtime's write-up of FlashQLA (`github.com/QwenLM/FlashQLA`, MIT, TileLang, Hopper only), shared by Todd
+Netra Runtime's write-up of FlashQLA (`github.com/QwenLM/FlashQLA`, MIT, TileLang, Hopper only), shared
 2026-10-03: forward 2.2 to 2.9 times FLA Triton 0.5.0 for one 32,768-token sequence on an H200. Three ideas:
 segments of one sequence run in parallel, each warmed up only over the preceding chunks whose accumulated gate
 exceeds -10 (below what BF16 holds) -- an approximation, not bit-exact; the gate's cumulative sum computed once per
@@ -904,7 +904,7 @@ deleted. Gemma's 12B leaves the path for Q4_0 in v0.21; Llama's FP4 packages sta
 
 `api` · `mila-src`
 
-Todd, 2026-09-23: `DeviceReading` is a poor name, kept for Phase 3. It carries one device's identity, free and
+2026-09-23: `DeviceReading` is a poor name, kept for Phase 3. It carries one device's identity, free and
 total memory and allocation granularity, taken once after the graph is built; every plan and refusal holds one,
 Chat's `-p` JSON reports its fields, and `Deployment.md` 3.3 and 9 use the word. The name waits on the rest of
 `Deployment.md` 12.5, planning for hardware that is not present: a described device is not a reading. (The model
@@ -944,7 +944,7 @@ prefill, not per token on the device.
 
 `apps`
 
-Raised by Todd 2026-10-01. The loop reads input with `std::getline` (`Chat.ConsoleFrontEnd.ixx`), so a pasted block arrives as
+Raised 2026-10-01. The loop reads input with `std::getline` (`Chat.ConsoleFrontEnd.ixx`), so a pasted block arrives as
 one turn per line: the model answers each line before the next is read, empty lines are skipped, and a pasted line
 starting with `/` runs as a command. How a user writes a multi-line message by hand is the same question.
 
@@ -952,7 +952,7 @@ starting with `/` runs as a command. How a user writes a multi-line message by h
 
 `perf` · `distribution` · `docs`
 
-Raised by Todd 2026-10-01: promote ProfileModel to `mila-bench`. Discussed, no decision: a separate shipped binary
+Raised 2026-10-01: promote ProfileModel to `mila-bench`. Discussed, no decision: a separate shipped binary
 beside `mila-chat`, not a rename -- `mila-bench <model>` naming a store model, planned through `planDeployment`,
 prefill and generation rates at a depth, `--kv-cache`, machine-readable output -- with ProfileModel kept as the
 profiler and the timing core (salted prefill, decode timed first token to last) shared. A binary rather than a
@@ -963,7 +963,7 @@ end-user prose, the wheel and the image, tests.
 
 `training` · `models` · `mila-src` · `blocked`
 
-Todd, 2026-09-26: training is first-class, and asked for a second model with full training in v0.21; shelved the
+2026-09-26: training is first-class, and asked for a second model with full training in v0.21; shelved the
 same day. Blocked on GQA backward, which does not exist (`CudaGqaOp::backward` throws). Candidates: SmolLM2-135M,
 with 360M as a step up (Llama architecture, about 2.2 and 5.8 GB of mixed-precision state; recommended, licence
 unverified); Qwen3-0.6B (about 9.6 GB, a new chassis); Pythia-160M (MHA, so no GQA backward, published loss
@@ -975,7 +975,7 @@ checkpoint save and resume, loss-curve parity. The choice also decides FP32's fu
 
 `llama` · `qwen` · `architecture` · `mila-src`
 
-Raised by Todd 2026-09-30 ("we've broken our symmetry"). `Components/FFN/GatedMLP` is a fused `fc_gate_up`, a gate
+Raised 2026-09-30: the symmetry is broken. `Components/FFN/GatedMLP` is a fused `fc_gate_up`, a gate
 activation and `fc_down`, with any gate and weight policy, backward, and shared-output pooling; Gemma uses it. Llama
 (`Llama.Block.ixx:27`) and Qwen (`Qwen.AttentionBlock.ixx:244`) compose the same three children inline, each with its
 own slot installation and footprint code. Moving them onto `GatedMLP<Silu>` renames their tensors (`fc_gate_up` to
@@ -989,7 +989,7 @@ own slot installation and footprint code. Moving them onto `GatedMLP<Silu>` rena
 `gemma` · `perf` · `mila-src` · `measured`
 
 Found 2026-10-06 measuring the speculative sampler: best K is 2 to 3 on prose, 3 to 4 on code, 4 to 5 on chat,
-and a K too high costs prose far more than one too low costs chat. Todd: adaptive K will be needed eventually -- a
+and a K too high costs prose far more than one too low costs chat. adaptive K will be needed eventually -- a
 default from the measured costs, then a heuristic that updates it. `Gemma4Mtp.md` 4.8 holds the shape and the
 offline greedy simulation that prices it before anything is built.
 
@@ -1018,9 +1018,9 @@ Work: the manifest declares the features a package carries (`ModelHandle.md`); t
 them, each fixed or left to the planner; the planner prices the selection exactly -- `PlanEqualsBuild`
 holds a selection as it holds the rest -- and refuses it naming the feature and what fits without it; a
 feature not selected is not built and allocates nothing. Each feature is a component built or not, never
-a template axis of the core blocks, so a selection is not a new instantiation. Raised by Todd 2026-09-27
-(modality as an axis of the request) and decided 2026-10-04 ("Mila::Agents can deploy a model for a specific
-use case; full control of the model features loaded").
+a template axis of the core blocks, so a selection is not a new instantiation. Raised 2026-09-27
+(modality as an axis of the request) and decided 2026-10-04: `Mila::Agents` can deploy a model for a specific
+use case, with full control of the model features loaded.
 
 Gemma 4's drafter is not part of this: v0.21.0 ships it in each package, on by default where it pays
 (`BACKLOG.md`, Gemma 4 Complete), and choosing it in a request is this entry's.
@@ -1033,7 +1033,7 @@ Gemma 4's drafter is not part of this: v0.21.0 ships it in each package, on by d
 
 In v0.21.0 a tool runs in the application's process, held by the grant it works through (`ToolCalling.md` 3.4),
 and one kind of tool runs a program through the grant's container: Mila Assistant's commands, on by default and on
-Windows, macOS and Linux in v0.21.0 (`BACKLOG.md`, `ContainedPrograms.md` decision 16, Todd 2026-11-26). What waits:
+Windows, macOS and Linux in v0.21.0 (`BACKLOG.md`, `ContainedPrograms.md` decision 16, 2026-11-26). What waits:
 other people's MCP servers started as processes, and tools an agent writes, through the same container
 (`ContainedPrograms.md` phase 4).
 
@@ -1043,7 +1043,7 @@ other people's MCP servers started as processes, and tools an agent writes, thro
 
 `agents` · `api`
 
-`Mila::Agents` starts with in-process tools only (Todd, 2026-10-25). An MCP client would add local servers started as
+`Mila::Agents` starts with in-process tools only. An MCP client would add local servers started as
 processes over stdio and remote servers over HTTP, their tools joining the same registry so the loop and the
 permissions treat them alike; everything a server says is untrusted, and a changed tool list withdraws its
 approvals. An MCP server would let an application offer its tools to other agents. Remote servers' sign-in
@@ -1073,7 +1073,7 @@ The finding is an absence; nothing selects features yet (the entry under Deploym
 
 An agent works only while `respond()` runs, and a reply with no call ends that, whether the model finished, gave up or
 asked a question. Nothing holds a goal across responses, spends a budget across them, sees a loop or keeps a record, and
-Mila Assistant's plan is private to it. The library owns the answer (Todd, 2026-11-03): a task, its budget and policy, a
+Mila Assistant's plan is private to it. The library owns the answer: a task, its budget and policy, a
 versioned trace and a task folder, with `agent.run( task )` on top of `respond()`. The design is agreed; it comes after
 v0.22.0, and only compaction's seam for it is in v0.21.0.
 
@@ -1086,7 +1086,7 @@ v0.22.0, and only compaction's seam for it is in v0.21.0.
 Rebuilt as a consumer of `Mila::Agents`, reaching anything beneath it only through `model()`: the server keeps the
 wire shapes and per-request statelessness. The move out of `Mila/Adaptors/` is not part of this: it is v0.21.0 work
 (`BACKLOG.md`, Internal fixes). Nor is Chat, whose tool calling and model-specific code go in v0.21.0
-(`BACKLOG.md`, *The Desktop Agent*; Chat's half moved there 2026-10-27, Todd). Gate: the server contains no
+(`BACKLOG.md`, *The Desktop Agent*; Chat's half moved there 2026-10-27). Gate: the server contains no
 model-specific code, and the Codex CLI and Claude Code CLI tool flows still pass unchanged.
 
 `routes/chat.py` and `routes/completions.py` are not moved:
@@ -1137,7 +1137,7 @@ DeltaNet gate activation, and the gated residual, n-gram, PLE and QSA indexer co
 2026-10-08: phases 0 and 1 are built and their CPU gates passed; phase 2 has `GatedResidual` and `NgramEmbedding` on
 CPU, gated against the tiny reference.
 
-Two defects in the tiny reference, moved out of `BACKLOG.md` at `+83` with the chassis they serve (Todd, 2026-10-20:
+Two defects in the tiny reference, moved out of `BACKLOG.md` at `+83` with the chassis they serve (2026-10-20:
 Qwen 4 is the next release's):
 
 - **It never exercises the n-gram hash's negative branch.** Mutation-checking the CUDA n-gram hash, a truncating `%`
@@ -1161,7 +1161,7 @@ Qwen 4 is the next release's):
 
 `qwen` · `gemma` · `moe` · `mila-src`
 
-Todd, 2026-10-22: design, measure and add for the Qwen 4 timeline if it earns its place. The idea is a GPU-side LRU
+2026-10-22: design, measure and add for the Qwen 4 timeline if it earns its place. The idea is a GPU-side LRU
 cache of experts held in pinned host memory: a decode step computes every expert on the GPU, and only cache misses
 cross PCIe; large prefill chunks touch nearly every expert, so they stream each layer's experts once per chunk with
 the next layer's copy overlapped. Prior evidence: llama.cpp PRs 29887 and 30449 (merged 2026-10-07 and 10-16), on
@@ -1179,7 +1179,7 @@ allocation limit (see "A 4 GiB single-tensor limit marked DEBUG ships in `Tensor
 calibration-chosen resident experts beat LRU. First measurement, before any kernel: dump routing traces (Qwen 4
 preview, Gemma 26B-A4B) and simulate LRU, calibration-pinned and hybrid caches across sizes -- including MTP's verify
 step (the union of K+1 tokens' experts, against misses shared by accepted tokens) and several concurrent streams
-sharing one cache. Questions Todd raised: whether Mila's control of pinned and VRAM placement (one planner budget
+sharing one cache. Questions raised: whether Mila's control of pinned and VRAM placement (one planner budget
 across resident experts, cache and KV, per expert rather than per layer) is an advantage; per-expert precision by
 hotness from calibration (cold experts in a 2-3 bit codebook cross PCIe in fewer bytes). Papers on expert offloading are to be found by search before the spec
 cites any.
@@ -1204,7 +1204,7 @@ row of the table per token. The same plan keeps the head at FP4 (4.25 bits) agai
 
 `models` · `quantization` · `perf` · `measured`
 
-Raised 2026-10-20 (Todd: "I do want to measure this"). cuBLASLt multiplies NVFP4 natively on the RTX 5060 Ti at
+Raised 2026-10-20, to be measured. cuBLASLt multiplies NVFP4 natively on the RTX 5060 Ti at
 329-361 TFLOP/s against 183-197 for the FP8 path Mila's FP4 prefill takes today, Gemma 4 12B shapes at M = 1024, CUDA
 13.3 (`MixtureOfExperts.md` 7.1a, `Profiling/Microbenchmarks/CublasLtScaleModes.cu`): about 1.8x at the matrix
 multiply, through one descriptor attribute rather than a kernel. That number is the GEMM alone. Native NVFP4 is
@@ -1230,14 +1230,14 @@ format: Gemma 4 stays on Google's Q4_0.
 
 `architecture` · `quantization` · `mila-src`
 
-Raised 2026-10-19 (Todd), with the agentic formula: 64K is the floor, the context is pushed up along a measured
-quality curve, and the bit-allocation recipe is picked from it -- "it would be incredible if this could be dynamically
-chosen with the planner", tying directly into v0.22's harness that serves a model, a card and a workload with the best
+Raised 2026-10-19, with the agentic formula: 64K is the floor, the context is pushed up along a measured
+quality curve, and the bit-allocation recipe is picked from it -- ideally chosen dynamically by the
+planner, tying directly into v0.22's harness that serves a model, a card and a workload with the best
 recipe the measurements support. Today a precision plan is a compile-time type and a package carries one allocation;
 the planner chooses context, chunk and KV format for it. FP4 and FP8 roles quantize at load, so recipes that differ
 only there need no second package; codebook roles are fitted offline, so a recipe that differs there does;
 `dispatchKvCacheCompression` is the existing runtime-to-compile-time bridge such a choice would follow. Not decided;
-Todd 2026-10-19: Vnext, possibly Future.
+2026-10-19: Vnext, possibly Future.
 
 `Specifications/Deployment.md` · `Lib/Src/Deployment/`
 
@@ -1247,7 +1247,7 @@ Todd 2026-10-19: Vnext, possibly Future.
 
 `Deployment.md` decides "the chunk is not a request knob: the planner always chooses it", so a caller fixes the
 context and takes whatever chunk fits; there is no way to ask for a chunk, or a floor under one, and the agentic
-target is at least 64K at a chunk of at least 512 (`Qwen3.8.md`). Todd, 2026-10-18: the planner needs to work around
+target is at least 64K at a chunk of at least 512 (`Qwen3.8.md`). 2026-10-18: the planner needs to work around
 provided settings -- a value the caller gives is a constraint the plan honours, as the fixed context already is. Not
 checked: what the request, Chat, the server and the binding would each carry.
 
@@ -1257,7 +1257,7 @@ checked: what the request, Chat, the server and the binding would each carry.
 
 `models` · `measured`
 
-Todd's question, 2026-10-18: for a given use case and card, when is a smaller model of a family the better choice
+The question, 2026-10-18: for a given use case and card, when is a smaller model of a family the better choice
 than a larger one at aggressive quantization -- Gemma 4 26B-A4B against 12B, for one? Captured as `ModelEval.md`'s
 choice matrix: fit at the use case's minimum context first (the planner's answer), then quality at that context at
 the model's defaults, then rate by bytes read per token. Only one card answers it today, for one pair (Qwen 3.8 at 12
@@ -1270,7 +1270,7 @@ larger one at low bits on the same tasks. Open: the use cases, their thresholds,
 
 `models` · `apps` · `docs`
 
-Raised 2026-10-18 (Todd): publish the results on the website, and give end users a tool that reproduces them. Today
+Raised 2026-10-18: publish the results on the website, and give end users a tool that reproduces them. Today
 the evaluations live in `Tools/Evaluation`, which never ships, and the results only in specs and `Data/Evaluation`.
 A shipped tool is a new app with a `mila-` command, help text and tests; the lm-eval, bfcl-eval and
 inspect-ai arms bring heavy dependencies and the hf and llama.cpp arms need transformers or a llama.cpp build, while
@@ -1283,8 +1283,8 @@ carries.
 
 `perf` · `models` · `measured`
 
-Todd, 2026-10-19: add full agentic-use metrics against llama.cpp -- "we just need to be sure we are at parity or
-better". The Hermes task set already ran Unsloth's UD-Q2_K_XL on llama-server (2026-10-18, 8/8 twice), so that
+2026-10-19: add full agentic-use metrics against llama.cpp -- at parity or
+better. The Hermes task set already ran Unsloth's UD-Q2_K_XL on llama-server (2026-10-18, 8/8 twice), so that
 harness has a llama.cpp arm; Claude Code and Codex have none. The rate comparison is `BACKLOG.md`'s Performance Next
 to llama.cpp item. Internal runs; published numbers only at a release.
 
@@ -1310,7 +1310,7 @@ in. `adopt` was to take it, and its shape waits on one question: what `plan()` i
 load. The planner needs the package's weights metadata and trained maximum, which a composed network lacks, and a
 network handed over already built has been priced against nothing. Options and the finding are in
 `ModelHandle.md` 10.4; gate H6 (a test composes a small `LanguageModel`, adopts it with no registration, and
-generates through the handle). Moved out of v0.21.0 by Todd, 2026-10-25, so that release finishes Mila Assistant,
+generates through the handle). Moved out of v0.21.0 2026-10-25, so that release finishes Mila Assistant,
 which opens only installed models; the two ROADMAP criteria and the `Mila::Agents` object's gate clause that promised
 it went with it.
 
@@ -1320,7 +1320,7 @@ it went with it.
 
 `api` · `apps` · `observability` · `mila-src`
 
-**Leaning, not a design (Todd, 2026-11-07); the work is secondary and waits.** The library is the authority of its own
+**Leaning, not a design; the work is secondary and waits.** The library is the authority of its own
 statistics. Today it keeps none: `LanguageModel::generate` returns only a `GenerateStatus`, and each consumer times
 itself from the token callback (Chat's `RoundTimer`, Mila Assistant's session, `mila-metal-model-timing`). That rests on
 `722fb7d1` (2026-07-01, `0.20.0-alpha.6+79`), which deleted `GenerationStatistics` on the premise that callback
@@ -1379,7 +1379,7 @@ on hardware: the development Mac is the only one.
 
 `architecture` · `perf` · `mila-src`
 
-The backend is not limited to the GPU (Todd, 2026-11-09, `Metal/MetalBackend.md` section 1): each operation runs where
+The backend is not limited to the GPU (`Metal/MetalBackend.md` section 1): each operation runs where
 measurement says the whole path is fastest, over the memory the CPU and GPU share. Every operation built so far is a
 GPU kernel, and no CPU placement has been designed or timed. MLX is prior art, read so far from its docs and Apple's
 posts only, nothing run: MLX chooses CPU or GPU per operation over unified memory,

@@ -2,7 +2,7 @@
  * @file ProfileModel.ixx
  * @brief General-purpose, non-interactive model profiling harness for Nsight.
  *
- * Loads a Llama or Gemma model and exercises one phase of the inference path
+ * Loads a Llama, Gemma, Qwen 3.8 or Qwen 4 model and exercises one phase of the inference path
  * under a cudaProfilerApi capture region and an NVTX range, so Nsight Systems
  * can be run with --capture-range=cudaProfilerApi to profile only the measured
  * region (excluding model load and warmup). Greedy decode keeps runs
@@ -45,7 +45,7 @@ namespace Mila::Profiling
     using namespace Mila::Dnn::Compute;
     using namespace Mila::Data;
 
-    enum class ModelFamily { Llama, Gemma, Qwen };
+    enum class ModelFamily { Llama, Gemma, Qwen, Qwen4 };
     enum class Phase { Prefill, Decode, Generate };
     enum class Quantization { None, FP8, FP4, Q4_0, Plan };
     enum class Precision { BF16, FP32 };
@@ -232,9 +232,10 @@ namespace Mila::Profiling
     {
         std::cerr
             << "Usage: " << program << " [options]\n"
-            << "  --model           llama | gemma | qwen.         Default: llama.\n"
+            << "  --model           llama | gemma | qwen | qwen4. Default: llama.\n"
             << "  --phase           prefill | decode | generate.  Default: decode.\n"
-            << "  --quantization    none | fp8 | fp4 | q4_0 | plan (bf16 only). plan = qwen only.\n"
+            << "  --quantization    none | fp8 | fp4 | q4_0 | plan (bf16 only). plan = qwen only;\n"
+            << "                    qwen4 takes none or q4_0 (its experts; the plan splits them).\n"
             << "                                                  Default: fp4.\n"
             << "  --precision       bf16 | fp32 (llama only).     Default: bf16.\n"
             << "  --model-path      Weights file. Default: per --model family.\n"
@@ -305,8 +306,10 @@ namespace Mila::Profiling
                     options.model_family = ModelFamily::Gemma;
                 else if ( value == "qwen" )
                     options.model_family = ModelFamily::Qwen;
+                else if ( value == "qwen4" )
+                    options.model_family = ModelFamily::Qwen4;
                 else
-                    argError( std::format( "Unknown --model '{}'. Expected llama, gemma or qwen.", value ) );
+                    argError( std::format( "Unknown --model '{}'. Expected llama, gemma, qwen or qwen4.", value ) );
             }
             else if ( arg == "--phase" )
             {
@@ -437,6 +440,10 @@ namespace Mila::Profiling
                     options.model_path = models_dir / "Qwen" / "qwen38_27b_bf16.bin";
                     break;
 
+                case ModelFamily::Qwen4:
+                    options.model_path = models_dir / "Qwen4" / "qwen4_35b_a3b" / "qwen4_35b_a3b_bf16.bin";
+                    break;
+
                 default:
                     options.model_path = models_dir / "llama" / "llama31_8b_instruct_bf16.bin";
                     break;
@@ -451,7 +458,9 @@ namespace Mila::Profiling
                     options.tokenizer_path = models_dir / "Gemma" / "gemma_tokenizer.bin";
                     break;
 
+                // Qwen 4 35B-A3B's tokenizer is Qwen 3.8's.
                 case ModelFamily::Qwen:
+                case ModelFamily::Qwen4:
                     options.tokenizer_path = models_dir / "Qwen" / "qwen38_tokenizer.bin";
                     break;
 
@@ -863,6 +872,58 @@ namespace Mila::Profiling
         printGpuMemory( "after run (includes cuBLASLt workspace growth)" );
     }
 
+    /// Qwen 4 is planned, not fixed: with Q4_0 experts the plan holds as many on the card as its context leaves room
+    /// for and the rest in pinned host memory, as Qwen4Model::load does for any caller.
+    template<TensorDataType TPrecision>
+    void runProfileQwen4( const Options& options )
+    {
+        using Model = Qwen4Model<DeviceType::Cuda, TPrecision>;
+
+        if ( options.quantization != Quantization::None && options.quantization != Quantization::Q4_0 )
+            throw std::invalid_argument( "--model qwen4 takes --quantization none or q4_0" );
+
+        Qwen4ModelConfig model_config( options.context_length );
+
+        if ( options.quantization == Quantization::Q4_0 )
+            model_config.withWeightQuantization( WeightQuantization::Q4_0 );
+
+        model_config.withKvCacheCompression( options.kv_cache_compression );
+
+        const DeviceId device{ DeviceType::Cuda, 0 };
+
+        std::cout << "Loading model: " << options.model_path << "\n";
+
+        VramHighWaterSampler load_sampler;
+        load_sampler.start();
+        const auto load_start = std::chrono::high_resolution_clock::now();
+
+        auto model = [&]
+        {
+            NvtxRange range( "model_load" );
+            return Model::load( options.model_path, model_config, device );
+        }();
+
+        const double load_ms = std::chrono::duration<double, std::milli>(
+            std::chrono::high_resolution_clock::now() - load_start ).count();
+
+        std::cout << "Model loaded.\n";
+        reportLoad( options.model_path, load_ms );
+        load_sampler.stopAndReport( "during load window (transient high-water)" );
+        printGpuMemory( "after model load (weights + KV cache + prefill workspace)" );
+        printDeploymentPlan( model->getDeploymentPlan() );
+
+        if ( const auto on_device = model->getDeploymentPlan().expertsOnDevice() )
+            std::cout << std::format( "[plan] {} experts a layer on the device, the rest in pinned host memory\n", *on_device );
+
+        auto tokenizer = BpeTokenizer::loadQwen( options.tokenizer_path );
+        const auto encoded = tokenizer->encode( options.prompt );
+        const std::vector<std::int32_t> prompt_tokens( encoded.begin(), encoded.end() );
+
+        runPhases( *model, options, prompt_tokens, tokenizer->getVocabSize() );
+
+        printGpuMemory( "after run" );
+    }
+
     export int profileMain( int argc, char** argv )
     {
         try
@@ -920,6 +981,10 @@ namespace Mila::Profiling
             else if ( options.model_family == ModelFamily::Qwen )
             {
                 runProfileQwen<TensorDataType::BF16>( options );
+            }
+            else if ( options.model_family == ModelFamily::Qwen4 )
+            {
+                runProfileQwen4<TensorDataType::BF16>( options );
             }
             else
             {

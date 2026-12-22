@@ -18,7 +18,7 @@ namespace Mila::Assistant
      * A run is said with `program.window_opened` {run, project, chat, path, name} as it starts and
      * `program.window_closed` {run, project, chat, path, name, exit_code, ended, problem} once it ends; the window keeps
      * Mila's own window from screen capture between the two. `program.end` {run} is the person's End. Every run still
-     * going when this goes is ended and waited for, so a program never outlives Mila (Todd's default, 2026-12-16).
+     * going when this goes is ended and waited for, so a program never outlives Mila (the default, 2026-12-16).
      */
     export class WindowRuns
     {

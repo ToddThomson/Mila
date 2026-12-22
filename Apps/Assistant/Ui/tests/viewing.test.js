@@ -1,5 +1,5 @@
 // An earlier chat opens only to be read; what the person writes goes on in the current chat (AssistantMasterSession.md 7).
-// Todd's walk, 2026-12-07: clicking Greetings while the frogs session waited on a plan's card showed the frogs session
+// Walk, 2026-12-07: clicking Greetings while the frogs session waited on a plan's card showed the frogs session
 // under Greetings' name.
 
 import { test } from 'node:test';
@@ -71,7 +71,7 @@ test( 'writing in an earlier chat goes on in the current chat, from Greetings to
         assert.equal( back.conversationId, 'c-frogs' );
         assert.notEqual( barMode( back ), 'start', 'the message goes on in it' );
 
-        // The frogs chat is kept in Frogs, so it is back over Frogs (Todd, 2026-12-15).
+        // The frogs chat is kept in Frogs, so it is back over Frogs.
         assert.equal( back.place, 'project' );
         assert.equal( back.projectId, 'p-frogs' );
     }
@@ -123,7 +123,7 @@ test( 'with no reply under way, opening a chat still only shows it; the active c
     assert.equal( activeChatId( state ), 'c-greetings' );
 } );
 
-// Todd, 2026-12-15: the Navigator has no Chat; the conversation rises over the place in focus.
+// 2026-12-15: the Navigator has no Chat; the conversation rises over the place in focus.
 test( 'the Navigator never shows a chat, read or current', () =>
 {
     const reading = reduce( waitingOnACard(), viewedGreetings );

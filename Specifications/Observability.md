@@ -714,8 +714,8 @@ propagates into `LanguageModel` — destroying the type erasure that base exists
 pins a model to one observer forever. CRTP and mixin variants fail identically.
 
 The collision is sharper here than it was there. `LanguageModelNetwork` is deliberately where
-the policy parameters stop, because *"GemmaModel should not be a different type because its
-weights are FP4."* An observer policy would have to stop at that same line, yet observation's
+the policy parameters stop, because a
+`GemmaModel` is not a different type because its weights are FP4. An observer policy would have to stop at that same line, yet observation's
 entire purpose is reaching **below** it, into intra-block stages. The user attaches at the
 model, and the model is erased over precisely the parameter the design would require.
 

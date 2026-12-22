@@ -7,10 +7,13 @@
 
 #include <gtest/gtest.h>
 #include <cstdint>
+#include <filesystem>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 import Mila;
+import nlohmann.json;
 
 namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
 {
@@ -49,6 +52,76 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
                 .withPerLayerEmbedding( 1, tinyNgram(), 4 )
                 .withMixtureOfExperts( 8, 2, 64, 64 );
         }
+
+        std::filesystem::path tinyWeightsPath()
+        {
+            return std::filesystem::path( TEST_DATA_DIR ) / "Models" / "Qwen4" / "qwen4_tiny_moe" / "qwen4_tiny_moe_fp32.bin";
+        }
+    }
+
+    // The converter's settings of the tiny model, read as a load reads them, give the geometry the tests build by hand.
+    TEST( Qwen4ConfigTests, FromModelSettings_OfTheTinyWeights_IsTheTinyGeometry )
+    {
+        if ( !std::filesystem::exists( tinyWeightsPath() ) )
+        {
+            GTEST_SKIP() << "Qwen 4 tiny weights not present at: " << tinyWeightsPath().string();
+        }
+
+        const Serialization::WeightsReader reader( tinyWeightsPath() );
+        const Qwen4Config read = Qwen4Config::fromModelSettings( reader.getModelSettings() );
+        const Qwen4Config expected = tinyMoe();
+
+        EXPECT_EQ( read.toString(), expected.toString() );
+        EXPECT_EQ( read.getMaxSequenceLength(), expected.getMaxSequenceLength() );
+        EXPECT_FLOAT_EQ( read.getRMSNormEpsilon(), expected.getRMSNormEpsilon() );
+        EXPECT_EQ( read.getEosTokenId(), expected.getEosTokenId() );
+        EXPECT_FLOAT_EQ( read.getRoPETheta(), expected.getRoPETheta() );
+        EXPECT_FLOAT_EQ( read.getPartialRotaryFactor(), expected.getPartialRotaryFactor() );
+        EXPECT_EQ( read.getFullAttentionLayers(), expected.getFullAttentionLayers() );
+        EXPECT_EQ( read.getIndexerBudget(), expected.getIndexerBudget() );
+        EXPECT_EQ( read.getIndexerCompressRatio(), expected.getIndexerCompressRatio() );
+        EXPECT_EQ( read.getLinearConvKernelDim(), expected.getLinearConvKernelDim() );
+        EXPECT_EQ( read.getPerLayerEmbeddingLayers(), expected.getPerLayerEmbeddingLayers() );
+
+        const NgramEmbeddingConfig read_ngram = read.getPerLayerEmbeddingConfig( 1 ).getNgramConfig();
+        const NgramEmbeddingConfig expected_ngram = expected.getPerLayerEmbeddingConfig( 1 ).getNgramConfig();
+
+        EXPECT_EQ( read_ngram.getMultipliers(), expected_ngram.getMultipliers() );
+        EXPECT_EQ( read_ngram.getHeadVocabSizes(), expected_ngram.getHeadVocabSizes() );
+        EXPECT_EQ( read_ngram.getHeadOffsets(), expected_ngram.getHeadOffsets() );
+        EXPECT_EQ( read_ngram.getTableRows(), expected_ngram.getTableRows() );
+        EXPECT_EQ( read_ngram.getEmbeddingDim(), expected_ngram.getEmbeddingDim() );
+        EXPECT_EQ( read.getPerLayerEmbeddingConfig( 1 ).getConvKernelWidth(), 4 );
+    }
+
+    // What the network does not build, and settings that are not Qwen 4's, are refused by name.
+    TEST( Qwen4ConfigTests, FromModelSettings_RefusesWhatThisNetworkDoesNotBuild )
+    {
+        if ( !std::filesystem::exists( tinyWeightsPath() ) )
+        {
+            GTEST_SKIP() << "Qwen 4 tiny weights not present at: " << tinyWeightsPath().string();
+        }
+
+        const nlohmann::json settings = Serialization::WeightsReader( tinyWeightsPath() ).getModelSettings();
+
+        auto with = [&]( const std::string& key, const nlohmann::json& value )
+        {
+            nlohmann::json changed = settings;
+            changed[ key ] = value;
+
+            return changed;
+        };
+
+        nlohmann::json without_rows = settings;
+        without_rows.erase( "ple_layer_1_table_rows" );
+
+        EXPECT_NO_THROW( (void)Qwen4Config::fromModelSettings( settings ) );
+        EXPECT_THROW( (void)Qwen4Config::fromModelSettings( with( "architecture", "qwen" ) ), std::runtime_error );
+        EXPECT_THROW( (void)Qwen4Config::fromModelSettings( with( "mixture_of_experts", false ) ), std::runtime_error );
+        EXPECT_THROW( (void)Qwen4Config::fromModelSettings( with( "linear_output_gate", "silu" ) ), std::runtime_error );
+        EXPECT_THROW( (void)Qwen4Config::fromModelSettings( with( "num_layers", "4" ) ), std::runtime_error );
+        EXPECT_THROW( (void)Qwen4Config::fromModelSettings( without_rows ), std::runtime_error );
+        EXPECT_THROW( (void)Qwen4Config::fromModelSettings( with( "full_attention_layers", "4" ) ), std::invalid_argument );
     }
 
     TEST( Qwen4ConfigTests, TinyMoe_Validates )

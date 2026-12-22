@@ -3,7 +3,7 @@
 Phase 6 of `Metal/MetalBackend.md`, its first model. **Question:** does FP16 hold up on Gemma 4 12B, the first agentic
 model on Metal, in the format it was trained for?
 
-**Scope (Todd, 2026-11-06).** Gemma 4 12B Instruct in Google's QAT Q4_0, Mila's package
+**Scope.** Gemma 4 12B Instruct in Google's QAT Q4_0, Mila's package
 `gemma4_12b_it_qat_q4_0.safetensors` (6.95 GB). The operations it needs that Metal does not have are built here: Linear on
 Q4_0 (`PerGroupInt4<32>`), the six-bit table (`PerGroupInt6<32>`) in the token embedding and the tied head, GeGLU, and the
 sliding-window ring cache its local layers hold. The drafter, Qwen 3.8 27B and the 26B mixture of experts come later.
@@ -16,7 +16,7 @@ under `caffeinate -dimsu`, the macOS preset, design section 6.
 
 ### 1.1 The reference: the package's own weights, decoded
 
-**Decided (Todd, 2026-11-06):** a quantized model is held to HuggingFace FP32 running that format's weights decoded to full
+**Decided:** a quantized model is held to HuggingFace FP32 running that format's weights decoded to full
 precision, the exact model the format defines, with Phase 4's bars against it. Comparing to CUDA's run of the same weights
 compared two engines' small differences, and failed FP8 by chance (`Notebooks/MetalQuantizedWeights.md` 2.3). For Gemma
 it is also the model as trained: Google's QAT fitted these weights to Q4_0.
@@ -35,7 +35,7 @@ again at BF16 on the same tokens.
   last position of each 32-token piece, the 64 positions a prefill in pieces of 32 returns; and the logits at positions
   992 to 1055, either side of the window's edge.
 
-**Not wikitext (Todd, 2026-11-06).** The first capture read 5.89 nats on wikitext, and raw wikitext cannot judge a
+**Not wikitext.** The first capture read 5.89 nats on wikitext, and raw wikitext cannot judge a
 precision change on this model: rounding that flattens its distributions raises the probability of the tokens that occur
 (`ModelFamilyParity.md` 8.2, G1). The G2 decision of 2026-09-26 put Gemma's measurements on PG-19 with KL divergence, and
 this gate follows it. The distributions are kept at 64 positions, not all 2048: a Mila prefill returns its last
@@ -81,7 +81,7 @@ weights. Each check's bar is the further of the two from HuggingFace FP32, measu
 | Greedy, 32 tokens | Through `GemmaModel::load` and `generate`, planned as an application plans it. HuggingFace's tokens until the first divergence, and that at a tie as above, or none |
 | Activations | Every block's output finite over the 2048 tokens, the largest magnitude per layer recorded against FP16's 65504. This is FP16's question on this family |
 
-**The bars, measured 2026-11-06** (`hf_bf16_distances.py` beside the logs in `D:\Claude\metal\gemma`, and
+**The bars, measured 2026-11-06** (`hf_bf16_distances.py` beside the logs in `metal\gemma`, and
 `GemmaModel.HuggingFaceReference.Cuda.cpp` on the 5060 Ti). HuggingFace FP32 reads 3.714956 nats over the book.
 
 | Check | HuggingFace BF16 | Mila CUDA BF16 | Bar |
@@ -96,7 +96,7 @@ weights. Each check's bar is the further of the two from HuggingFace FP32, measu
 No argmax differs from HuggingFace's in any CUDA check. **Across the window's edge, CUDA's worst is not a bar:** rows 19
 and 57 of 64 (positions 1011 and 1049) are 2.9e-1 and 3.3e-1 from HuggingFace FP32 and as far from its BF16 run, where
 every other row is at most 3.4e-2 and HuggingFace BF16's worst is 2.5e-2. So that bar is HuggingFace BF16's alone, and the
-two rows are filed (`Issues/Untriaged.md`) for CUDA. A bend of the gate as written, put to Todd.
+two rows are filed (`Issues/Untriaged.md`) for CUDA. A bend of the gate as written, raised for a decision.
 
 **The forced failure.** As Phase 4: the logits run again with each decoded token one position early, and must miss.
 
@@ -130,7 +130,7 @@ among them unchanged.
   so one set of kernels serves both. The reference holds every position, so a row read from the wrong turn of the ring
   misses it.
 
-**The family's other operations (Todd, 2026-11-06: Metal provides the operations CUDA does).** Gemma's network also
+**The family's other operations (2026-11-06: Metal provides the operations CUDA does).** Gemma's network also
 instantiates the 26B's router and expert bank and the drafter's sampler, so they are built here too, each checked against a
 double-precision reference in FP16 and BF16, 40 tests in `Router.Metal.cpp`, `MixtureOfExperts.Metal.cpp` and
 `Sampling.Metal.cpp`:
@@ -149,7 +149,7 @@ The multi-token decode through the rest of the network (Linear, attention, the d
 ### 2.2 The model
 
 2026-11-06, on AC, `GemmaModel.HuggingFaceReference.Metal.cpp`, the bars of section 1.3. **All 12 checks pass in FP16 and
-BF16.** Log `D:\Claude\metal\gemma\gate-metal.log`.
+BF16.** Log `metal\gemma\gate-metal.log`.
 
 | Check | Bar | Metal FP16 | Metal BF16 |
 |---|---|---|---|
@@ -173,7 +173,7 @@ BF16, 25 times the bar.
 
 ## 3. Forced failures
 
-2026-11-06, `D:\Claude\metal\gemma\mutate_gemma.py` (Phase 5's engine): each change made alone in the Mac's copy, built,
+2026-11-06, `metal\gemma\mutate_gemma.py` (Phase 5's engine): each change made alone in the Mac's copy, built,
 and the tests of section 1.2 run. **20 of 21 caught.**
 
 | Caught | Changes |
@@ -190,5 +190,5 @@ first. The operation's guard stays, for a caller that drives it directly.
 ## 4. Open
 
 - **Q4_0 and six bits have no quantize-at-load on Metal**, where CUDA has both (`CudaLinearOp`, `CudaTokenEmbeddingOp`).
-  The gate needs only the stored package. Told Todd 2026-11-06: the design given that day said CUDA loads them stored
+  The gate needs only the stored package. Corrected 2026-11-06: the design given that day said CUDA loads them stored
   only, and that was wrong.

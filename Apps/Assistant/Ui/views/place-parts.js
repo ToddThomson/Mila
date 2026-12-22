@@ -4,8 +4,8 @@
 import { element, button, setIcon } from '../dom.js';
 import { whenLabel, plainLine } from '../format.js';
 
-// *Needs you*, one phrase wherever it is said: the Workspace's section, its figure, a project's page and its dot (Todd,
-// 2026-12-16: "Please don't make the user think or guess").
+// *Needs you*, one phrase wherever it is said: the Workspace's section, its figure, a project's page and its dot
+// (2026-12-16: nothing for the person to work out).
 export const stateWords = { waiting: 'Needs you', active: 'Active', quiet: 'Quiet' };
 
 // The small words a heading keeps in lower case unless it begins with one.
@@ -13,8 +13,8 @@ const minorWords = new Set( [ 'a', 'an', 'the', 'and', 'but', 'or', 'nor', 'for'
     'to', 'as', 'per', 'via' ] );
 
 /**
- * A heading in title case (Todd's review, 2026-12-10: "I prefer Titles and Headings to Use proper capitalization rules.
- * For example "Recent Projects", "Recent Chats", "At a Glance""): every word capitalized but the small joining words,
+ * A heading in title case (review, 2026-12-10: *Recent Projects*, *Recent Chats*,
+ * *At a Glance*): every word capitalized but the small joining words,
  * which are capitalized only first. Only the page's own words are headings so; a project's name is the person's.
  */
 export function titleCase( text )
@@ -68,8 +68,8 @@ export function chatRow( item, now, where, active = false )
 
     row.dataset.identifier = item.id;
 
-    // The active chat: a teal chat icon and its name in the active style (Todd, 2026-12-13: "There must be an active chat
-    // indication").
+    // The active chat: a teal chat icon and its name in the active style (2026-12-13: the active chat is
+    // marked).
     if ( active )
     {
         const icon = element( 'span', 'active-chat-icon' );
@@ -100,8 +100,8 @@ export function figure( value, label, note, action, modifier )
 
 /**
  * An explanation the person asks for: the standard small circle with an *i*, which opens @p text beside it and closes
- * again (Todd's review, 2026-12-10: "A UI can have explanation if needed but it should be with a small, standard UI item
- * that is universally know by the user to press it", then "The standard is an circle with an "i" for a tooltip"). The
+ * again (review, 2026-12-10: an explanation, where needed, behind a small standard control everyone knows to
+ * press, the circle with an i). The
  * page explains nothing in text of its own.
  */
 export function helpMark( text, label = 'What this is' )
@@ -118,8 +118,8 @@ export function helpMark( text, label = 'What this is' )
     return holder;
 }
 
-// An open explanation closes on a click anywhere else in the window, and on Esc, as a tooltip does (Todd's review,
-// 2026-12-10: "A tooltip should close on any UI click not just it's button").
+// An open explanation closes on a click anywhere else in the window, and on Esc, as a tooltip does (review,
+// 2026-12-10: closed by any click, not only its button).
 function closeHelpMarks( keep )
 {
     for ( const open of document.querySelectorAll( 'details.help-mark[open]' ) )
@@ -166,7 +166,7 @@ export function pulseStrip( pulse )
     return strip;
 }
 
-/** How many chats and files: *2 chats · 3 files created* (Todd, 2026-12-01: "Made" is a poor term). */
+/** How many chats and files: *2 chats · 3 files created* (2026-12-01: in place of *Made*). */
 export function countsLine( summary )
 {
     const chats = summary.chats.length;

@@ -196,8 +196,8 @@ sampling                        the publisher's settings, each with the configur
                                 (optional, when the model's publisher states them)
 ```
 
-**Sampling comes from the base model's publisher, and follows how the model is configured** (Todd,
-2026-10-05 and 2026-10-17). A publisher recommends one setting or several, keyed by how the model is run.
+**Sampling comes from the base model's publisher, and follows how the model is configured**
+(2026-10-05 and 2026-10-17). A publisher recommends one setting or several, keyed by how the model is run.
 Read 2026-10-17:
 
 | Model | Configuration | temperature | top_p | top_k | min_p | presence_penalty | Source |
@@ -583,8 +583,7 @@ already solved.
 | Linux | `$XDG_CONFIG_HOME/mila/chat/chat.json`, else `~/.config/mila/chat/chat.json` |
 | macOS | `~/Library/Application Support/Mila/Chat/chat.json` |
 
-Chat's area of a Mila folder, as each Mila program keeps its own (Todd, 2026-11-21,
-`Apps/AssistantInterface.md` 8). `%APPDATA%` and not `%LOCALAPPDATA%`: settings are small and
+Chat's area of a Mila folder, as each Mila program keeps its own (`Apps/AssistantInterface.md` 8). `%APPDATA%` and not `%LOCALAPPDATA%`: settings are small and
 personal and should roam, while the store stays in Local because model blobs are large and
 machine-specific. macOS has one place for both, the person's Mila folder. Until `0.21.0-dev+163`
 the file was at the top of `%APPDATA%\Mila` and `~/.config/mila`, the Mac's included.
@@ -683,7 +682,7 @@ user types rather than for its build target.
 | `--prompt-file` | path to a text file | the same one shot, for a prompt past the ~32 KB a Windows command line holds. Refuses to pair with `-p` |
 | `--settings` | path to a JSON file | replaces `--config`; layer 6 of §3, not layer 4 |
 | `--context-length` | integer or `auto` | spelled as the key it overrides |
-| `--device` | a device or several, `cuda:1` or `cuda:0,cuda:1` | the devices the model may run on, in no order (`Deployment.md` 12.8); the default is `LayerSplit.md` 12.3's; spelled as the key it overrides. A bare number, the form until 0.21, is refused, naming the new form (Todd, 2026-11-07). The key takes one string, names separated by commas, or a list of strings; unset, every GPU of the type the build sees, the planner choosing the card (12.3; the first GPU until `0.21.0-dev+150`). Built at `0.21.0-dev+127` |
+| `--device` | a device or several, `cuda:1` or `cuda:0,cuda:1` | the devices the model may run on, in no order (`Deployment.md` 12.8); the default is `LayerSplit.md` 12.3's; spelled as the key it overrides. A bare number, the form until 0.21, is refused, naming the new form. The key takes one string, names separated by commas, or a list of strings; unset, every GPU of the type the build sees, the planner choosing the card (12.3; the first GPU until `0.21.0-dev+150`). Built at `0.21.0-dev+127` |
 | `--system-prompt` | name or path | resolved against the working directory, per §8 |
 | `--folder` | path | the folder the file tools work in; the key `folder`, a relative path resolving as §8's does |
 | `--web` | — | lets the web tool read public pages; the key `web`, true or false |

@@ -1,8 +1,7 @@
 # Networking
 
-Status: **proposed**, 2026-11-15 (Todd asked for it). **Phase 1, the move, is built** (Todd directed it the same day,
-section 7), and so are **phase 2, one User-Agent, phase 3, the client serving every use, and phase 4, the build
-option's name** (each agreed with Todd the same day). The layer the
+Status: **proposed**, 2026-11-15. **Phase 1, the move, is built** (the same day, section 7), and so are **phase 2, one User-Agent, phase 3, the client serving every use, and phase 4, the build
+option's name** (each agreed the same day). The layer the
 library reaches the network through, its place among the others, what it holds and what it does not, and the work
 that moves today's code into it. The HTTP client's own design stays in [HttpClient.md](../HttpClient.md); this
 document decides the layer around it.
@@ -52,7 +51,7 @@ duplication `HttpClient.md` 3 named, one layer up.
    `HttpClient.md` 9). No code is written generic over transports. The model is the grant's file system split
    (`Agents.GrantFileSystem`, `.Windows` / `.Posix`): one module name, one source file chosen by CMake. The folder
    layout still mirrors `Dnn/Compute/Devices/`, one folder per backend.
-5. **macOS and Windows are peers** (Todd, 2026-11-15: macOS is a platform with parity to Windows). Every rule of the
+5. **macOS and Windows are peers** (2026-11-15: macOS is a platform with parity to Windows). Every rule of the
    transport contract and of the checked connection holds on both, and is tested on both: a test that runs on one
    and not the other is a gap, not a platform difference. A transport may differ only where `HttpClient.md` says
    the platform's own policy is the right one, such as the Mac's proxy settings.
@@ -117,7 +116,7 @@ imports neither. `check_layers.py` becomes:
 
 - **One User-Agent**, `Mila/<version>` from `Mila.Version`, used by every transport that adds one. The version is
   the full one, dev tail included (`Mila/0.21.0-dev+145`; `Mila/0.21.0` at a tag), so a server's log tells a
-  development build from a release (Todd, 2026-11-15). Before phase 2 there were three copies of `"Mila/0.20"`
+  development build from a release. Before phase 2 there were three copies of `"Mila/0.20"`
   (curl, URLSession, Network.framework).
 
 ## 5. The client serves every use
@@ -127,10 +126,10 @@ web search need four things it lacks, which is why they went round it:
 
 | Need | Who | Decided |
 |---|---|---|
-| A request body (POST) | web search | `HttpRequest::body`; the transport contract already carries one (`HttpClient.md` 4.1). A request with a body follows no redirect (`RedirectRefused`): no user needs one, and a redirected POST has rules of its own. `get` and `getString` became `fetch` and `fetchString`, since a `get` that posts misleads (Todd, 2026-11-15) |
+| A request body (POST) | web search | `HttpRequest::body`; the transport contract already carries one (`HttpClient.md` 4.1). A request with a body follows no redirect (`RedirectRefused`): no user needs one, and a redirected POST has rules of its own. `get` and `getString` became `fetch` and `fetchString`, since a `get` that posts misleads |
 | Headers of the request's own | page reader's `Accept`, web search's `Content-Type` | `HttpRequest::headers`, sent on every hop; one naming `Authorization` is refused, so a secret can only be the token |
 | A bounded body that reports the cut instead of failing | page reader (4 MB), web search (1 MB) | `HttpRequest::maximum_body_bytes`; `HttpResult::cut`. The page reader reads a cut page; web search refuses a cut answer, which before was parsed as broken JSON |
-| A header that must not cross a change of host | web search's `Authorization` | today's `token` field, unchanged: web search's key is a `Bearer` token, which the field already carries and drops on a change of host. Generalising it to any host-bound header waits for a user whose secret is not a `Bearer` token (Todd, 2026-11-15) |
+| A header that must not cross a change of host | web search's `Authorization` | today's `token` field, unchanged: web search's key is a `Bearer` token, which the field already carries and drops on a change of host. Generalising it to any host-bound header waits for a user whose secret is not a `Bearer` token |
 | Redirects that must stay web addresses | page reader | `http` and `https` only, for every user, the first address and each redirect (`isWebAddress`, beside the client, and the page reader's own check uses it). The store's redirects already are |
 
 The status-to-message mapping stays with each caller, since the words are its own ("the site refused to show this
@@ -169,7 +168,7 @@ Each phase is its own change.
    passes with section 3's table, and a search finds no `Distribution.Http`, `Mila::Distribution::Http`,
    `IHttpTransport` under `Distribution`, or `Agents.PublicAddress` left.
    *Built* (2026-11-15), as section 4.1's table has it, with these choices made on the way:
-   - **The namespace is `Mila::Networking`, not `Mila::Network`** (Todd, 2026-11-15), and the folder, the modules
+   - **The namespace is `Mila::Networking`, not `Mila::Network`**, and the folder, the modules
      and the tests' folder follow it. `Mila::Network` collided with `Mila::Dnn::Network`, the class template a model
      is built on: code inside a `Mila::` namespace other than `Dnn` with `using namespace Mila::Dnn;` found both for
      `Network<...>` (MSVC C2872), which the build met in `Lib/Tests/Dnn/Modeling/Network.Cuda.cpp` and the MNIST
@@ -215,7 +214,7 @@ Each phase is its own change.
 4. **The build option's name.** `MILA_ENABLE_LIBCURL` named the wrong thing on a Mac (`HttpClient.md` 8), where ON
    selects Apple's transports and no libcurl is built. With networking a layer, the option says whether the library
    reaches the network with a transport of its own, and the platform picks which: `MILA_ENABLE_NETWORKING`.
-   *Built* (2026-11-15, Todd asked for it): the option, its uses in the three CMake files, the presets, CI, the
+   *Built* (2026-11-15): the option, its uses in the three CMake files, the presets, CI, the
    Dockerfiles, `getting-started.md`, `NOTICE.md`, the binding's notes, and the user-visible strings in Chat,
    `mila-store` and the null transport. A build directory configured before carries the old name in its cache, and
    a consumer may still pass it, so the root `CMakeLists.txt` reads `MILA_ENABLE_LIBCURL` once into the new name with

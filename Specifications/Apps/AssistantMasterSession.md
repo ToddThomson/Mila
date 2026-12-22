@@ -1,9 +1,8 @@
 # Mila Assistant: One Master Chat, Project Sessions, and a Saved State for Each
 
-**Status:** design, round 2 (2026-12-14). Worked out by Todd with Claude Duet without the repository, then read
-against the code and the Assistant's specs with Claude the same day, when Todd decided the direction and answered the
-first round's questions (section 2). In v0.21.0 (Todd: "everything goes into 0.21. The new Mila Assistant will have a
-finished UI UX and will be the main selling point of the 0.21 release"). Nothing built. It supersedes
+**Status:** design, round 2 (2026-12-14), read against the code and the Assistant's specs the same day, when the
+direction was decided and the first round's questions answered (section 2). In v0.21.0, whose main point the new Mila
+Assistant is, with a finished interface. Nothing built. It supersedes
 `AssistantWorkspaceNodes.md` 5.3's chats, and `AssistantProjects.md` 7's chat lifetime, where they disagree
 (section 12).
 
@@ -23,36 +22,32 @@ held chat, the line naming it with *Working*, *Needs you* or *Replied*, `chat_on
 and the active chat marked (`AssistantWorkspaceNodes.md` 5.3). Each exists because the person had several
 conversations open over one model. This design removes the cause instead of adding the next fix.
 
-## 2. Decided (Todd, 2026-12-14)
+## 2. Decided
 
 1. **One master chat.** The person has a single point of communication: the master. Its sessions are the person's
    chats (decision 8); there is no other conversation.
-2. **The person talks only to the master, never to a worker** ("The user has a single point of communication to the
-   master. Otherwise I think we just get ourselves back to where we are now").
-3. **The master is Mila Assistant, with full autonomy** ("It is the Mila Assistant to the user. It should have full
-   autonomy. As an agent; do a task itself"; "The Mila Assistant really now is the master session"). It reads, answers
-   and acts itself, a project app's tools included, and **decides whether to use a worker** ("It decides if an agent
-   worker is used or not. It should decide"). *Replaces* the first answer of the same day, that the master only reads
-   and every change goes through an agent ("fine to start").
+2. **The person talks only to the master, never to a worker:** one point of communication, or the design is back to
+   many conversations over one model.
+3. **The master is Mila Assistant, with full autonomy:** to the person, the master session is Mila Assistant, an agent
+   that does a task itself. It reads, answers and acts itself, a project app's tools included, and **decides whether
+   to use a worker**. *Replaces* the first answer of the same day, that the master only reads and every change goes
+   through an agent.
 4. **Each project keeps a time series of its sessions**, each with a start and an end. A project has no context that
    lives and grows across them.
 5. **A master session ends** when the person ends it, when the app ends, after a quiet gap, or when its context is
    full (section 5). Its record closes once every worker it used has finished.
 6. **The safer, iterative path for the device:** one cache that the sessions take turns on, saving and restoring
-   their state, before any paging -- "Measuring if needed along the way" (section 8).
-7. **The project's list is *Chats*** (Todd, 2026-12-15: "with all the changes we made that "Chats" is correct now. A
-   user interacts conversationally with a single Mila assistant. The assistant routes the "chat" to the project in
-   focus when there is one"), replacing 2026-12-14's *Sessions* ("it is not a chat"): what a project receives is the
-   person's conversation, routed to it. Later that day: a chat has one context, and is that project's or the
+   their state, before any paging, measuring along the way where needed (section 8).
+7. **The project's list is *Chats*** (2026-12-15): the person converses with one Mila Assistant, which routes the
+   chat to the project in focus when there is one. It replaces 2026-12-14's *Sessions*: what a project receives is
+   the person's conversation, routed to it. Later that day: a chat has one context, and is that project's or the
    Workspace's alone (4.2).
-8. **Master sessions are chats**, listed under *Chats* in the left side ("I feel chats in the workspace are handled
-   under the nav bar "Chats"").
+8. **Master sessions are chats**, listed under *Chats* in the Navigator.
 9. **Quitting with a worker running warns the person** and offers *Quit anyway*.
-10. **The supervisor comes later** ("None of this needs the supervisor"), designed on its own: a meta master, with a
+10. **The supervisor comes later**, since none of this needs it, designed on its own: a meta master, with a
    purpose and goals of its own when it runs (section 6).
-11. **A project's session is updated whoever does the work** ("The project session still gets updated either way"):
-   the master's own work in a project and a worker's land in the same project session (4.3).
-12. **Today's chats are not kept** ("There is no need to keep the old chats. All have been test generated anyway"):
+11. **A project's session is updated whoever does the work:** the master's own work in a project and a worker's land in the same project session (4.3).
+12. **Today's chats are not kept,** all of them test conversations:
    nothing is moved over, and the new store does not read the old conversations.
 
 ## 3. Terms
@@ -111,13 +106,12 @@ Device: one model, one cache. The master preempts; a parked session's state is s
   by naming a project in the input.
 - **A project named in the input is recognised by the input, not by the model:** it becomes a chip the person sees,
   and the message carries it. "The master never guesses the project" is then true by construction.
-- **A chat has one context, a project or the Workspace** (Todd, 2026-12-15: "The chat's context is either a project
-  or the workspace"), and is listed and opened only there. A message written in another context ends the chat and
+- **A chat has one context, a project or the Workspace** (2026-12-15), and is listed and opened only there. A message written in another context ends the chat and
   begins a new one there, the model's conversation going on so nothing is read again, the new chat named by the
   question after its reply so the tools offered never change. A project Mila makes from a Workspace chat takes that
   chat with it, whole. This replaces 2026-12-13's "a focus change is never a conversation switch" for the record; for
   the model it still holds.
-- In the Workspace the input names no focus: it is open to anything (Todd, 2026-12-15).
+- In the Workspace the input names no focus: it is open to anything.
 
 ### 4.3 Project sessions and workers
 
@@ -155,7 +149,7 @@ Device: one model, one cache. The master preempts; a parked session's state is s
 
 ## 5. A master session's end
 
-Decided (Todd, 2026-12-14: "Session end is by user; app termination; your list"):
+Decided 2026-12-14:
 
 - **The person ends it** -- *New chat*, or in words.
 - **The app ends.** The next launch begins a new master session. With a worker running, quitting warns the
@@ -177,21 +171,20 @@ while its chat is open reports to it between turns.
 **A new master session starts from** the shared prompt start, what Mila knows of the person
 (`AssistantPersonRecord.md`), and the digest. The digest is the bridge between chats; nothing else is carried.
 
-**A chat is named by Mila on the person's first message** (Todd, 2026-12-13, which stands now that master sessions are
-chats: "The first thing that Mila MUST do is name the chat upon receipt of the first message that the user starts the
-chat with"), by the question aside (`../Agents/QuestionAside.md`), so naming never joins the conversation.
+**A chat is named by Mila on the person's first message** (which stands now that master sessions are
+chats: the first thing Mila does is name the chat, on the person's first message), by the question aside (`../Agents/QuestionAside.md`), so naming never joins the conversation.
 
 ## 6. The supervisor: later
 
-Designed on its own, after this (decision 10). Nothing here needs it. Todd, 2026-12-14: the supervisor is a "meta"
-master ("haha, grand master"), with "a different purpose and goals when it runs" -- a master of its own over the
+Designed on its own, after this (decision 10). Nothing here needs it. The supervisor is a meta master, with a purpose
+and goals of its own when it runs -- a master of its own over the
 workspace, not a worker. What this design leaves ready for it: workers may be started by something other than the
 person's chat, their work still landing in a project session, and the digest is where work the person did not watch is
 told to the next chat.
 
 ## 7. The window
 
-Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and UX*); this is the starting point.
+Build first, tuned in the window (CLAUDE.md, *Mila Assistant's UI and UX*); this is the starting point.
 
 - **The resting state** is the place the person is looking at and the input beneath it. The left side holds the
   explorers and *Chats*; the right holds properties, folded unless the place has some.
@@ -231,11 +224,11 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
   pure function of device memory, and the position is read from the execution context).
 - **Where it goes:** pinned host memory on CUDA (Windows and Linux); on the Mac's unified memory, a copy out of the
   wired cache into pageable memory, which macOS may compress or page out -- a parked state that stayed wired would take
-  memory from the model on a 16 GB Mac. **Spilling to disk waits for 8.4's measurements** (Todd, 2026-12-14): the
+  memory from the model on a 16 GB Mac. **Spilling to disk waits for 8.4's measurements**: the
   planner's budget for it needs numbers that do not exist yet.
 - **Only for the life of the process.** The app's end ends the master session (section 5), so nothing needs to be
   matched to the weights, template and prompt across launches; a state is valid for the model that saved it.
-- **The Gemma ring item does not need a whole state** (Todd, 2026-12-14): Gemma's `savePosition` copies the sliding
+- **The Gemma ring item does not need a whole state**: Gemma's `savePosition` copies the sliding
   layers' rings, as Qwen's copies its recurrent state, and the model saves its position at the end of each prompt, as
   Qwen's does. A rewind to that position, or as far before it as a ring rewinds, puts the rings back; the global layers are
   positional and need nothing. The copy is each ring whole once it has wrapped, `window + prefill chunk - 1` rows: by
@@ -244,7 +237,7 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
   reuse. It is the first thing built, on the ops' copies below (BACKLOG, "A Gemma reply longer than about 1,024
   tokens").
 
-**The interface** (agreed with Todd, 2026-12-14), from the bottom:
+**The interface** (agreed 2026-12-14), from the bottom:
 
 1. **The attention ops** (`IKvCacheLifecycle`): the bytes a state of n positions needs, a copy out to host memory and a
    copy back in, ordered on the network's stream, into the same allocations. A positional cache copies rows
@@ -272,7 +265,7 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
   program may run several conversations over one model -- so it goes in `Mila::Agents`, and an app adds no capability.
   A **`SharedModel`** holds the model and whose turn the device is; an `Agent` made over one keeps its own `Session` and
   `ModelState`, with a priority, **`First`** (the master) or **`WhenIdle`** (a worker). An agent whose state is the one
-  on the device copies nothing. An `Agent` that owns its model, as today, is unchanged (Todd, 2026-12-14).
+  on the device copies nothing. An `Agent` that owns its model, as today, is unchanged.
 - **A worker gives way at a pause point inside generation**, between decode steps and between prefill chunks, with
   nothing running on the device; the shared model saves its state and hands the device over. Parking only between
   rounds would leave the master waiting out a whole worker reply, tens of seconds when the model thinks.
@@ -307,7 +300,7 @@ Build first, tuned in the window with Todd (CLAUDE.md, *Mila Assistant's UI and 
 - A cold worker's start on the Mac.
 - After every restore, tokens identical to the same run never parked, decoded greedily. Not to a fresh prefill's: a
   reused prefix already rounds differently from a whole prefill (`../PromptCaching.md`), and a restore copies bytes
-  back, so the run that never stopped is the one it must match bit for bit (Todd, 2026-12-14).
+  back, so the run that never stopped is the one it must match bit for bit.
 
 **Measured on Windows, 2026-12-14** (`Lib/Tools/SavedStateTiming`, `mila-saved-state-timing`; RTX 5060 Ti 16 GB,
 PCIe; each model at its planned context; save and restore the median of three after the first save, which allocates the
@@ -363,7 +356,7 @@ A save and a restore take the same time as on Windows, at the link's rate; the f
 memory, takes two to three times as long.
 
 **Measured on the Mac, 2026-12-14** (M1 Pro 16 GB, Gemma 4 12B Q4_0 in FP16, the only model its store holds; kept binary
-`~/mila-work/f-timing-194`; the planned context, 262,144, not measured, Todd: its prefill alone is the better part of an
+`~/mila-work/f-timing-194`; the planned context, 262,144, not measured: its prefill alone is the better part of an
 hour):
 
 | Depth | Prefill from empty | First save | Save | Restore | State | Restore / prefill |
@@ -374,8 +367,7 @@ hour):
 The master's first token: 560 ms with its state on the device, 1,384 ms with the worker parked, 1,414 ms sent while the
 worker generates; a cold worker after the master, 533 ms. The state goes to pageable memory; why a later save at 32K cost
 more than the first is not looked at. Decode is not replayed on
-Metal (`BACKLOG.md`), so the tool logs that replay is off. From here this phase runs on Windows only (Todd,
-2026-12-14).
+Metal (`BACKLOG.md`), so the tool logs that replay is off. From here this phase runs on Windows only.
 
 **Paging** -- fixed blocks, a block table per sequence read by the GQA operation on CUDA and Metal, batched decode --
 comes only if these measurements show one cache taken in turns is not enough (decided 2026-12-14). The session API
@@ -397,7 +389,7 @@ become.
 | The digest | Mila Assistant |
 | The window, the warning on quit | Mila Assistant (`Apps/Assistant/Ui`, `Window`) |
 
-Library changes need Todd's direction (CLAUDE.md, *API Boundary*); this section and 8.2's interface were agreed on
+Library changes need agreement (CLAUDE.md, *API Boundary*); this section and 8.2's interface were agreed on
 2026-12-14.
 
 ## 10. Phases
@@ -410,8 +402,7 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
    measured on the 12B at 128K; (c) `saveState` for Llama, Gemma and Qwen, tested against the run never parked; (d) the
    pause point inside generation; (e) `SharedModel`; (f) 8.4 on Windows, Linux and the Mac.
    **Status (2026-12-14):** built. (a)-(e) tested on CUDA (Windows and WSL) and Metal (the Mac); (f) measured on
-   Windows and Linux, and on the Mac at 8K and 32K (8.4). From here the phase is worked on Windows only (Todd,
-   2026-12-14); Llama is not tested at the agents' level, the store having no Llama an agent opens.
+   Windows and Linux, and on the Mac at 8K and 32K (8.4). From here the phase is worked on Windows only; Llama is not tested at the agents' level, the store having no Llama an agent opens.
 2. **The master chat and project sessions:** chats and their end, named on the first message, focus and the input's
    chip, the master working with full autonomy, its work in a project kept as that project's session and ending with
    its update, a project's *Chats*, the window of section 7, and *Chats*; today's chats are not kept (decision 12).
@@ -447,7 +438,7 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
    chat that read from outside applies at once, marked, rather than waiting for the person; the trigger is still the
    context's limit, the configuration's reliable depth waiting on profiles (`../Agents/Compaction.md` decision 3); and
    who worked in a session is Mila alone until workers (phase 3).
-   **Todd's look (2026-12-15), on Windows:** a project Mila makes on the person's yes comes into focus in the window
+   **A look in the window (2026-12-15), on Windows:** a project Mila makes on the person's yes comes into focus in the window
    too, as one the person makes does; no project "opens", on screen or in Mila's words, it comes into focus; a
    project's list is *Chats* (decision 7), a chat joining from its first message there or its first call that runs
    there, reading included; the Navigator has no Chat, the conversation rising over the place in focus, and a click

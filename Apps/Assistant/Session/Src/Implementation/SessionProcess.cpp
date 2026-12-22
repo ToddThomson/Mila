@@ -122,7 +122,7 @@ namespace Mila::Assistant
                 std::string result = plan_.update( arguments );
                 sendState();
 
-                // Asked for in the prompt and called in none of Todd's HelloWorld walks (2026-11-27): the end of a plan
+                // Asked for in the prompt and called in none of the HelloWorld walks (2026-11-27): the end of a plan
                 // is when a project's note most needs bringing up to date.
                 const bool notes = std::ranges::any_of( session().tools(), []( const Mila::Agents::Tool& tool )
                     {
@@ -167,7 +167,7 @@ namespace Mila::Assistant
         // Mila asks, the person answers in words, and on their yes Mila makes or moves (AssistantInterface.md 5.4 and 6):
         // both answer in Mila's own words.
         // The workspace is told at once, as the page's own requests tell it: the project and the chat's place show while
-        // the reply goes on (Todd's walk 15, 2026-11-29: the project was made and never shown).
+        // the reply goes on (walk 15, 2026-11-29: the project was made and never shown).
         registerTool( std::string( kMakeProjectName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 std::string result = makeSuggestedProject( arguments );
@@ -460,8 +460,8 @@ namespace Mila::Assistant
             else if ( type == "creation.open" )
             {
                 // Reads the stored conversations and the disk alone, never the reply being written, so a file Mila made
-                // opens at once rather than when the reply ends (Todd, 2026-12-01: "The output from the file viewer is
-                // just 'Reading...'"). The store keeps its reads and the reply's saves apart.
+                // opens at once rather than when the reply ends (2026-12-01: the file viewer showed only
+                // *Reading...*). The store keeps its reads and the reply's saves apart.
                 openCreation( request );
             }
             else if ( type == "turn.send" )
@@ -470,8 +470,8 @@ namespace Mila::Assistant
 
                 if ( busy_.exchange( true ) )
                 {
-                    // A reply Mila began on its own gives way to the person, who is answered next, never refused (Todd,
-                    // 2026-12-19: "The conversation between the user and the master should be realtime").
+                    // A reply Mila began on its own gives way to the person, who is answered next, never refused
+                    // (2026-12-19: the conversation with the master is realtime).
                     if ( !own_reply_ )
                     {
                         starting.unlock();
@@ -601,8 +601,8 @@ namespace Mila::Assistant
         if ( type == "ready" )
         {
             // The remembered model opens once the page has what it shows first: loaded before, it held the window empty
-            // for the whole load (Todd's walk 26, 2026-11-30: "about a 6 second wait from the app chrome to the Mila
-            // Workspace showing"). The first state already says it is loading, so the page never asks for a model it
+            // for the whole load (walk 26, 2026-11-30: about six seconds passed between the window's frame and
+            // the Workspace showing). The first state already says it is loading, so the page never asks for a model it
             // is about to have. A page loaded again sends `ready` again, and the model is not opened twice.
             const bool opening = !ready_answered_ && !settings_.model.empty() && licenseAccepted() && !model_.resident()
                 && !onboarding_working_.load();

@@ -34,11 +34,11 @@ namespace Mila::Assistant
         std::string detail{ "off" };
 
         /// Whether chats are offered the command tool (ContainedPrograms.md 4.11): on unless the person turns it off,
-        /// since 0.21 is fully agentic (Todd, 2026-11-26).
+        /// since 0.21 is fully agentic.
         bool run_commands{ true };
 
         /// The name and email the person's commits carry, given to every command (ContainedPrograms.md 5); filled from
-        /// their own Git configuration while empty, never asked for by the model (Todd, 2026-12-05).
+        /// their own Git configuration while empty, never asked for by the model.
         std::string commit_name;
 
         /// See commit_name.
@@ -86,7 +86,7 @@ namespace Mila::Assistant
 
     /**
      * @brief Whether the conversations keep their round records: always in a development build, whose version's
-     *        pre-release tag begins "dev", so every walk can be read back (Todd, 2026-12-06); otherwise as the setting
+     *        pre-release tag begins "dev", so every walk can be read back; otherwise as the setting
      *        says.
      */
     export inline bool recordsRounds( const Settings& settings, std::string_view prerelease_tag )

@@ -1,7 +1,7 @@
 # Compaction summaries: length, cost and thinking
 
 Evidence for `Agents/Compaction.md` section 9, measured 2026-11-03 before any compaction code. Scripts and logs are in
-`D:\Claude\compaction` (`measure.py`, `probe2.py`, `serve.ps1`).
+`compaction` (`measure.py`, `probe2.py`, `serve.ps1`).
 
 ## Setup
 

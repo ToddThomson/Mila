@@ -1,7 +1,7 @@
 // A file or a kept reply, opened from the explorer, a project, a chat or Activity (AssistantInterface.md 4.9): its
 // contents in the main view, over the place the person is in, and where it came from in the Properties view on the
-// right (Todd's walk 24, 2026-11-30: "the visual rendering of the file ( without editing to begin with ). a RHS
-// properties view could show our current view"). Both draw the session's `creation.loaded`; until 2026-11-30 they were
+// right (walk 24, 2026-11-30: the file drawn, not edited, to
+// begin with, and a properties view on the right). Both draw the session's `creation.loaded`; until 2026-11-30 they were
 // one drawer over the pane.
 
 import { element, button, iconButton, clear } from '../dom.js';
@@ -100,7 +100,7 @@ export function contentsOf( loaded, made, path, source = false )
 /**
  * The main view's file: its name and folder, a word when the disk differs from Mila's last write, and its contents; a
  * Markdown file drawn as it reads, with *Source* to see it as written, and a button that shows its Properties, folded
- * until asked for (Todd's walk, 2026-12-07).
+ * until asked for (walk, 2026-12-07).
  */
 export function createFileView( root, actions )
 {

@@ -614,7 +614,7 @@ const startChoices = [
     { value: 'project', label: 'The last project' }
 ];
 
-/** What the window opens on, the window's own (Todd's walk 22, 2026-11-30). */
+/** What the window opens on, the window's own (walk 22, 2026-11-30). */
 const startView = {
     id: 'start_view',
     area: 'display',
@@ -648,7 +648,7 @@ const startView = {
     }
 };
 
-/** How code is coloured in replies and files, the window's own (Todd, 2026-11-30). */
+/** How code is coloured in replies and files, the window's own. */
 const codeStyle = {
     id: 'code_style',
     area: 'display',

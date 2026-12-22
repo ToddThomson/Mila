@@ -48,7 +48,10 @@ namespace Mila::Deployment
             FullPrefillChunk,
 
             /// A longer context fits at no chunk (section 5, rule 4).
-            DeviceMemory
+            DeviceMemory,
+
+            /// A longer context leaves more weights in host memory than the system would pin.
+            HostMemory
         };
 
         /// What stopped the prefill chunk being larger.
@@ -149,6 +152,41 @@ namespace Mila::Deployment
         [[nodiscard]] const std::optional<SpeculativeDecode>& speculativeDecode() const noexcept
         {
             return speculative_decode_;
+        }
+
+        /**
+         * @brief Routed experts each layer holds in device memory, the rest in pinned host memory; empty for a model
+         *        that holds every expert on the device (Models/Qwen4-MoE.md 8, phase F step 1).
+         */
+        [[nodiscard]] std::optional<dim_t> expertsOnDevice() const noexcept
+        {
+            return experts_on_device_;
+        }
+
+        /**
+         * @brief This plan, its context stopped by what a family's own planner found after the search.
+         *
+         * @param limit What stopped it.
+         */
+        [[nodiscard]] DeploymentPlan withContextLimitedBy( ContextLimit limit ) const
+        {
+            DeploymentPlan plan = *this;
+            plan.context_limit_ = limit;
+
+            return plan;
+        }
+
+        /**
+         * @brief This plan with @p count experts a layer on the device, which its family priced at @p footprint
+         *        from the memory this plan left.
+         */
+        [[nodiscard]] DeploymentPlan withExpertsOnDevice( dim_t count, const MemoryStats& footprint ) const
+        {
+            DeploymentPlan plan = *this;
+            plan.experts_on_device_ = count;
+            plan.footprint_ = footprint;
+
+            return plan;
         }
 
         /// The package facts pricing read: architecture and geometry. The name is not one of them.
@@ -258,5 +296,6 @@ namespace Mila::Deployment
         WeightsMetadata priced_for_;
         std::string priced_stored_quantization_;
         std::optional<SpeculativeDecode> speculative_decode_;
+        std::optional<dim_t> experts_on_device_;
     };
 }

@@ -376,8 +376,8 @@ namespace Mila::Tests::AI
         EXPECT_FALSE( outcome.returned_bytes );
     }
 
-    // Todd, 2026-12-19: a build that failed reached the person as work done ("The work failed Claude. The user has no
-    // indication").
+    // 2026-12-19: a build that failed reached the person as work done, with no sign of the
+    // failure.
     TEST_F( ToolGateTest, AToolWhoseWorkFailedIsAnErrorWithItsOwnWordsBesideOneWhoseWorkDid )
     {
         bool fails = true;

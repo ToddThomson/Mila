@@ -32,6 +32,18 @@ namespace Mila::Deployment
     using namespace Mila::Dnn::Serialization;
 
     /**
+     * @brief The device memory a plan may take: the reading's free memory, or its total when the request plans
+     *        against the whole device, less the request's headroom.
+     */
+    export std::size_t deviceBudget( const DeploymentRequest& request, const DeviceReading& reading ) noexcept
+    {
+        const std::size_t headroom = request.getHeadroom();
+        const std::size_t available = request.plansAgainstWholeDeviceMemory() ? reading.total_bytes : reading.free_bytes;
+
+        return available > headroom ? available - headroom : 0;
+    }
+
+    /**
      * @brief Plan a request on the device a reading describes, or refuse it.
      *
      * The objective, strictly in this order (Deployment.md section 5): honour every value the request fixed;
@@ -65,8 +77,7 @@ namespace Mila::Deployment
     {
         const bool reports_memory = reading.reportsMemory();
         const std::size_t headroom = request.getHeadroom();
-        const std::size_t available = request.plansAgainstWholeDeviceMemory() ? reading.total_bytes : reading.free_bytes;
-        const std::size_t budget = available > headroom ? available - headroom : 0;
+        const std::size_t budget = deviceBudget( request, reading );
 
         struct Priced
         {

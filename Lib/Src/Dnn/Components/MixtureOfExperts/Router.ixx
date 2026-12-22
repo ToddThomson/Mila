@@ -258,7 +258,10 @@ namespace Mila::Dnn
 
         std::vector<ObservableStage> getObservableStages() const override
         {
-            return { { "weights", ComputePassMask{ ComputePass::Forward } } };
+            // The ids are what a routing trace records (Models/Qwen4-MoE.md 7): which experts each token reads.
+            return {
+                { "weights", ComputePassMask{ ComputePass::Forward } },
+                { "indices", ComputePassMask{ ComputePass::Forward } } };
         }
 
         MemoryStats getMemoryStats() const override
@@ -550,6 +553,7 @@ namespace Mila::Dnn
             operation_->forward( logits, *weights_view_, *indices_view_ );
 
             this->publish( ComputePass::Forward, "weights", *weights_view_ );
+            this->publish( ComputePass::Forward, "indices", *indices_view_ );
 
             return { *weights_view_, *indices_view_ };
         }

@@ -980,6 +980,7 @@ namespace Mila::Tools
             }
 
             package_request.drafter = request.drafter;
+            package_request.other_files = request.other_files;
             package_request.weights = request.weights;
             package_request.tokenizer = request.tokenizer;
             package_request.license = request.license;
@@ -1270,10 +1271,19 @@ namespace Mila::Tools
                     QwenModel<DeviceType::Cuda, TensorDataType::BF16>, QwenModelConfig>(
                         options );
             }
+            else if ( architecture == "qwen4" )
+            {
+                // Q4_0 experts, everything else at BF16. On a 16 GB card the plan holds most experts in pinned host
+                // memory; a split bank saves every expert in order, so the file is the one a larger card would write.
+                // The n-gram tables stay in their own files beside the source, which the package carries.
+                written = loadAndWriteArtifact<
+                    Qwen4Model<DeviceType::Cuda, TensorDataType::BF16>, Qwen4ModelConfig>(
+                        options );
+            }
             else
             {
                 std::cerr << std::format(
-                    "No chassis exports architecture '{}'. Supported: gemma, llama, qwen.\n",
+                    "No chassis exports architecture '{}'. Supported: gemma, llama, qwen, qwen4.\n",
                     architecture.empty() ? "<unnamed>" : architecture );
 
                 return 2;

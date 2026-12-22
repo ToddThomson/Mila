@@ -5,8 +5,8 @@ Mila Assistant's window: the grant it needs, the ways out it still has and what 
 and the window mode of `mila-program-host`. This is R2 of `AssistantProjects.md` 4.6.1, changed from a desktop of
 Mila's own to the person's desktop.
 
-**Status:** design worked out with Todd 2026-12-16 (read from `dev` at `0.21.0-dev+199`); Todd's decision (section 2)
-taken the same day. **Windows part built and its automated tests passing** at `0.21.0-dev+201` (2026-12-19, section
+**Status:** design worked out 2026-12-16 (read from `dev` at `0.21.0-dev+199`); its decision (section 2) taken the
+same day. **Windows part built and its automated tests passing** at `0.21.0-dev+201` (2026-12-19, section
 9), the calculator run beside Mila through MXC among them; the hand measurements of `Notebooks/MxcConformance.md` 7.9
 are not made yet, so R2 is not called built. **macOS and Linux have no part yet** (section 8), so the feature is not
 done.
@@ -15,7 +15,7 @@ done.
 
 ## 1. What it is for
 
-Todd asks in a chat for a calculator with a window. Mila writes it and builds it with `run_command`, as it builds a
+A person asks in a chat for a calculator with a window. Mila writes it and builds it with `run_command`, as it builds a
 console program today: C++ with CMake, Ninja and `cl`, and C# with `dotnet build`, both build in the container now
 (`Notebooks/MxcConformance.md` 7.1). Until this, nothing could run the result: no model tool ran a program, and the
 Programs list's *Run* opened a console program only. A program with a window started through `run_command` would open
@@ -23,22 +23,18 @@ on Mila's hidden command desktop (`ContainedPrograms.md` 4.4) and wait there unt
 
 ## 2. Decided
 
-- **Beside Mila, on the person's own desktop, for now** (Todd, 2026-12-16: "For now 1 is fine"). Not a desktop of
+- **Beside Mila, on the person's own desktop, for now** (2026-12-16). Not a desktop of
   Mila's own with the screen switched to it (R2 as `AssistantProjects.md` 4.6.1 first had it), so the person keeps
   their other windows and the taskbar. It is a wider grant than R1's, with its own warning, which names the two
   openings of section 4 plainly. Windows Sandbox (section 7) stays the later way to close them.
-- **The design is the one to try** (Todd, 2026-12-16: "Okay, the design look good to try"), with the defaults of
-  section 6.
-- **Built here as a branch** for Todd to build and test on his own machine (Todd, 2026-12-16: "I'd like to have this
-  implemented and built here. I understand that testing will need to happen locally"), the tests in Mila's own test
-  structure (Todd, the same day: "will you please follow the Mila testing structure that in place"). Brought onto
-  `dev` locally and built there on 2026-12-19 (Todd: "All work will now be done locally until we push to Github
-  dev").
-- **The call returns as the program opens, and Mila replies on its own when it closes** (Todd, 2026-12-19, after the
+- **The design is the one to try** (2026-12-16), with the defaults of section 6.
+- **Built as a branch** to be built and tested on the development machine (2026-12-16), the tests in Mila's own test
+  structure. Brought onto `dev` locally and built there on 2026-12-19.
+- **The call returns as the program opens, and Mila replies on its own when it closes** (after the
   first run held its reply for the seven and a half minutes the calculator was open, with nothing said and the window
-  updated only once it closed: "The conversation between the user and the master should be realtime"; "have Mila
-  start its own reply when the calculator closes"). This replaces the first design's call that waited for the window.
-- **A Python program with a window runs beside Mila too** (Todd, 2026-12-19, of the Calculator App's tkinter program,
+  updated only once it closed: the conversation with the master is realtime, and Mila starts its own reply when the
+  calculator closes). This replaces the first design's call that waited for the window.
+- **A Python program with a window runs beside Mila too** (of the Calculator App's tkinter program,
   which never ran: "Do both steps, Python and run_program scripts"). Python is one of the tools a command is given
   (`ContainedPrograms.md` 5), and `run_program` takes a `.py` or `.pyw`, run by that Python's `pythonw.exe`.
 
@@ -164,7 +160,7 @@ Buttons: *Not now* and *Run beside Mila*.
 
 ## 6. Defaults
 
-Each stands unless Todd chooses otherwise (proposed 2026-12-16, no objection).
+Each stands unless changed (proposed 2026-12-16, no objection).
 
 | Choice | Default | Why | What it costs |
 |---|---|---|---|
@@ -173,7 +169,7 @@ Each stands unless Todd chooses otherwise (proposed 2026-12-16, no objection).
 | Mila hidden from screen capture | On, only while a window program runs | The chat is what a hostile program would most want to read | Mila shows blank in the person's own screenshots and screen shares meanwhile |
 | The first test program | A calculator in C++ with plain Win32, built with CMake, Ninja and `cl` | That build is measured in the container today (7.1), and a plain Win32 window is closest to the program 7.5 measured | C# WinForms comes second, as the toolkit measurement, not built yet |
 
-**Open (Claude, not yet Todd's):** a hotkey for *End*; whether the host's count of foreground takes should end the run
+**Open:** a hotkey for *End*; whether the host's count of foreground takes should end the run
 rather than tell the model; copying a result out through the clipboard.
 
 ## 7. A stronger option for later
@@ -212,7 +208,7 @@ Run at `0.21.0-dev+201` on 2026-12-19, built with `cl` (MSVC 19.51, Release, eve
 
 **Measured by hand on Windows before it is called built**, as R1 was, and recorded in
 `Notebooks/MxcConformance.md` 7.9: the calculator and a WinForms, WPF, Qt and Electron window; a GPU-drawn window; the
-mouse; two monitors; Ctrl+Alt+Del and the lock screen while it runs; the sheet and the card read by Todd; *End*; the
+mouse; two monitors; Ctrl+Alt+Del and the lock screen while it runs; the sheet and the card read by a person; *End*; the
 border following the window and gone after; topmost cleared; Mila blank in the program's own screen read and in a
 screenshot; the shell refusal; drag and drop; UI Automation; Mila closed and crashed while it runs; the foreground count.
 

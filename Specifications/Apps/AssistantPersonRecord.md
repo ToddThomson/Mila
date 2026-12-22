@@ -3,21 +3,18 @@
 How Mila Assistant learns about the person it works for, keeps it, and gives it to the chats that need it: the overall
 half of the context Mila builds, beside each project's journal (`../Direction/MilaVision.md` 1.1 and 6).
 
-**Status:** direction decided 2026-12-06 (Todd, section 1); the design below is *proposed*, phase 1 being built the same
+**Status:** direction decided 2026-12-06 (section 1); the design below is *proposed*, phase 1 being built the same
 day on Windows, macOS and Linux alike (nothing in it is platform-specific). Phases 2 and 3 are not built.
 
-## 1. What Todd decided
+## 1. Decided
 
-- **Mila learns about the person as another person would** (Todd, 2026-12-06: "I want Mila to learn about the user
-  just as another person would through session exchanges (at the end of a session or during?) (but also through
-  scheduled supervisor or special processes that look at the workspace projects)").
-- **Said and inferred are marked** ("Said and inferred are v important markers"): every entry says which it is.
-- **The greeting asks only what matters overall** ("In the 'Greetings' chat we should ask for things that are important
-  overall (or just learn as we go along through chats and project sessions)"). The context Mila builds is per project
-  and overall ("specifically by project and overall"); the person's is the overall half.
-- **No pigeonholing** ("we are pigeonholing again"): what was said once in the greeting was put word for word in every
-  chat's prompt, "What the user would like your help with: design software and code using C++ 23", a chat about a trip
-  included.
+- **Mila learns about the person as another person would** (2026-12-06): through exchanges in sessions, at their end
+  or during them, and through scheduled supervisor runs or other processes that read the workspace's projects.
+- **Said and inferred are marked:** every entry says which it is.
+- **The greeting asks only what matters overall,** and the rest is learned along the way, in chats and project
+  sessions. The context Mila builds is per project and overall; the person's is the overall half.
+- **No fixed recipe:** what was said once in the greeting was put word for word in every chat's prompt, as what the
+  person wanted help with, and steered every chat towards it, a chat about a trip included.
 
 ## 2. The record
 
@@ -33,10 +30,10 @@ One record per workspace: a list of entries, each
 | `time` | when, ISO 8601 in UTC |
 
 *Where:* built first as `person.json` beside `settings.json`; it moves to the Workspace's `.mila`, the Workspace's
-memory, with the chats (Todd, 2026-12-06, `AssistantProjects.md` 10.1).
+memory, with the chats (`AssistantProjects.md` 10.1).
 
 The name Mila calls the person stays the setting it is (`person_name`), since the app uses it itself. A full name
-offered on the way is an entry, `said`, so it is no longer lost (Todd's walk, 2026-12-06).
+offered on the way is an entry, `said`, so it is no longer lost (a walk, 2026-12-06).
 
 Entries are kept until the person deletes them; a deleted entry is gone from the file, not marked. A correction is a
 deletion and the person's own entry, or the model's new one. The record is the person's to see in full (section 5).
@@ -69,7 +66,7 @@ What you know of the user from earlier chats, each marked as something they said
 
 So a model treats a conclusion as one, and can be corrected. A chat is given the record as it stood when the chat opened,
 and keeps that view: an entry added later would change its system prompt, and every turn after it would prefill the
-whole conversation again, which normal use cannot afford (Todd, 2026-12-03). What a chat learns is in its own turns
+whole conversation again, which normal use cannot afford. What a chat learns is in its own turns
 already. The newest entries come first, up to a budget of 4,000
 characters (*proposed*, a number no measurement set); past it, older entries are not shown. A tool to read the rest, as
 the journal's view has, comes when a record grows past the budget, which no walk has yet reached.
@@ -97,7 +94,7 @@ once, and leaves the settings.
 
 The record is among the most sensitive files Mila keeps. The vision's promise is encryption at rest with the platform's
 key store (`../Direction/MilaVision.md` 6); no store of Mila Assistant's has it yet, this one included. Admitted to
-v0.21.0 for every file Mila remembers (Todd, 2026-12-06): `AssistantStoreProtection.md`.
+v0.21.0 for every file Mila remembers: `AssistantStoreProtection.md`.
 
 ## 8. Modules
 

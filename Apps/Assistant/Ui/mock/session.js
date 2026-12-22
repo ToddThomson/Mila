@@ -676,7 +676,7 @@ export function createMockSession( options )
             newConversation();
 
         // As the session's: a chat has one context, so a message written in another begins a new chat there, the
-        // conversation going on (Todd, 2026-12-15).
+        // conversation going on.
         const chatContext = typeof request.focus === 'string' && projects.has( request.focus ) ? request.focus : null;
         const written = session.history.some( ( message ) => message.role === 'user' );
 

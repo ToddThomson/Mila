@@ -30,7 +30,7 @@ namespace Mila::Assistant
     export nlohmann::json projectAppName( const std::filesystem::path& root );
 
     /// The icons an app may name in `app.json`, each drawn by the window in the mark's colours: the Workspace's launcher
-    /// shows every project's app by its name and one of these (Todd, 2026-12-16: "Apps would need a name and icon").
+    /// shows every project's app by its name and one of these (2026-12-16: an app has a name and an icon).
     export inline constexpr std::array<std::string_view, 16> kAppIcons{ "book", "chart", "calendar", "heart", "leaf", "coin", "map",
         "music", "camera", "star", "bug", "home", "flask", "globe", "list", "pulse" };
 

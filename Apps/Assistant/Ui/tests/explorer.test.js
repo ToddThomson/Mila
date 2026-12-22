@@ -68,7 +68,7 @@ test( 'the explorer shows the project of the place shown, and nothing outside a 
     const loose = apply( [ sessionState( { conversation: 'c-loose', folder: 'D:\\Notes\\llms', access: 'read' } ) ],
         { ...base, place: 'chat', conversationId: 'c-loose' } );
 
-    // A chat in no project shows none, even with a folder of its own (Todd's walk 17, 2026-11-29).
+    // A chat in no project shows none, even with a folder of its own (walk 17, 2026-11-29).
     assert.equal( explorerRoot( loose ), null );
 } );
 
@@ -160,7 +160,7 @@ test( 'the mock lists a project\'s folder, makes a folder and renames, and opens
     assert.equal( opened.content_kind, 'markdown' );
 } );
 
-// Todd, 2026-12-08: "Only the user's git status, not Mila's History" -- marked only where the root is their repository.
+// 2026-12-08: the person's git status only, not Mila's History -- marked only where the root is their repository.
 test( 'the person\'s git status marks a file modified or new, in the root shown alone, whatever the case of its path', () =>
 {
     const listed = apply( [ { type: 'project.git_status_listed', project: 'p-calc', repository: true, problem: null,
@@ -202,7 +202,7 @@ test( 'the mock answers a project\'s git status, and a file renamed in the explo
     assert.equal( last().files[ 'calc.py' ], undefined );
 } );
 
-// Todd, 2026-12-01: "Can we see 'plans', etc" -- a session opens in the explorer to what it did; then the same day: the
+// 2026-12-01: a session opens in the explorer to what it did; then the same day: the
 // details folded by default, no commands, and a step that opens nothing not drawn as if it did.
 test( 'a session shows its plan folded and the note it left waiting; a step opens once it has begun', () =>
 {
@@ -237,7 +237,7 @@ function planCall( id, name, args, fields = {} )
     return { kind: 'tool', id, name, arguments: JSON.stringify( args ), result: 'ok', isError: false, decision: 'allow_once', ...fields };
 }
 
-// Todd, 2026-12-01: "There is no index into the session that the plan number indexes to".
+// 2026-12-01: a plan's step number led nowhere in the session.
 test( 'a step begins at the proposal for the first, else at the first mark that finishes the one before it or passes it', () =>
 {
     const transcript = [

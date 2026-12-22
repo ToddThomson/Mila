@@ -1,9 +1,9 @@
 // The conversation's two controls, at its top right over the transcript, in the main area and never in a side panel
-// (Todd, 2026-12-12: "The conversation always occurs within the main content area"). New chat ends this one; Hide gives
+// (2026-12-12: the conversation is always in the main area). New chat ends this one; Hide gives
 // the main area back to the place, as Esc does (AssistantMasterSession.md 7). The chat's name and project are not
-// repeated here: the Project Explorer marks the chat shown and renames it, and the input names the project (Todd,
-// 2026-12-16: the head was thick with what is already shown). Under a project's app the head is also the line between
-// the app and the chat, with room either side, which the person drags to share the area between them (Todd, the same day).
+// repeated here: the Project Explorer marks the chat shown and renames it, and the input names the project
+// (2026-12-16: the head was thick with what is already shown). Under a project's app the head is also the line between
+// the app and the chat, with room either side, which the person drags to share the area between them (the same day).
 
 import { element, iconButton, clear } from '../dom.js';
 import { conversationShowsExchange } from '../state.js';

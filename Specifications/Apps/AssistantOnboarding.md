@@ -1,36 +1,26 @@
 # Mila Assistant Onboarding
 
-**Status:** design, round 3 built (2026-11-15). Round 1 set out the facts and twelve questions. Round 2 is a
-one-shot build at `0.21.0-dev+142`, which Todd asked for to see how Claude would design and build it ("test out how
-you would design and implement this in a one shot attempt", Mac first). Every answer in questions 1 to 12 is
-Claude's provisional one, marked as such, until Todd settles it. Round 3 (section 4.1) makes the first run a setup
-assistant, with a licence accepted before any model: Todd took every proposed answer to questions 13 to 20 "to
-start", to be tried and changed where it needs to be (2026-11-15), and it is built at `0.21.0-dev+146`. Round 4 (section
-4.2, 2026-11-18, taken by Todd the same day): Mila contacts the model hub only when the person asks, to keep the local
-promise of `../Direction/MilaVision.md` section 3. Round 5 (2026-11-22, Todd, from the first run he made himself):
-the panes become a sheet of one size in an empty window, the workspace starting only when the setup ends; the welcome
-loses its line about what follows, and the first and last panes lose their dimmed **Go Back**; the panes are titled by
-name and say *License*; an accepted License is done, with no way back to it; and *Install Model* asks the model hub
-as it shows, reversing round 4 for the setup alone (sections 4.1 and 4.2). Round 6 (2026-11-23, Todd, installing Qwen
-3.8 27B: "There is no size, etc. The Model card should show the download and progress. Can the download be
-stopped?", then "sizes only, cancel button"): the card says its download's size, the download's bar and how much has
-come sit on the card with **Cancel**, and a cancelled install continues from where it stopped; then, after an install
-refused by a lock a closed session left ("this failed. And then it is poor UX"), closing Mila stops an install and
-the store's lock ends with its process (section 4, steps 3 and 4). Round 7 (2026-11-23, Todd, the same walk): no
-*Starting the download*, "the progress bar is the needed UI", so the bar shows from the press and moves while the
-store checks what an earlier download kept; **Cancel** deletes what arrived, as the person asked to cancel, while
-closing Mila keeps it; *Choose another model* goes and **Skip** comes, "if a model is not installed then the user will
-need to select the avail list through normal channels"; and an update of Mila is to have a *What's New* pane
-(section 4.3, not built). Round 8 (2026-11-24, Todd, decided in part, not built): an onboarding model for every
-backend, its download begun at the first launch, Mila's terms accepted before the first chat, and the interview as the
-workspace's first chat (section 4.4). Where it is decided it supersedes rounds 3, 5 and 7's model pane. Round 10
-(2026-11-25, Todd, walking the interview): its two goals, and that it ends in the person's decision to stay on the
-onboarding model or move to a regular one (section 4.4). Round 13 (2026-11-26, Todd, after walking round 12): one
-download, of the model that suits this computer, and the interview runs on it; the onboarding model and the second
-download go (section 4.4).
+**Status:** design, built through round 13 (2026-11-26). Round 1 set out the facts and twelve questions; round 2 is a
+one-shot build at `0.21.0-dev+142`. Round 3 (section 4.1) makes the first run a setup assistant, with a licence
+accepted before any model, built at `0.21.0-dev+146`. Round 4 (section 4.2): Mila contacts the model hub only when the
+person asks, to keep the local promise of `../Direction/MilaVision.md` section 3. Round 5: the panes become a sheet of
+one size in an empty window, the workspace starting only when the setup ends; the welcome loses its line about what
+follows, and the first and last panes lose their dimmed **Go Back**; the panes are titled by name and say *License*;
+an accepted License is done, with no way back to it; and *Install Model* asks the model hub as it shows, reversing
+round 4 for the setup alone (sections 4.1 and 4.2). Round 6: the card says its download's size, the download's bar
+and how much has come sit on the card with **Cancel**, and a cancelled install continues from where it stopped;
+closing Mila stops an install and the store's lock ends with its process (section 4, steps 3 and 4). Round 7: the bar
+shows from the press and moves while the store checks what an earlier download kept; **Cancel** deletes what arrived,
+while closing Mila keeps it; *Choose another model* goes and **Skip** comes, a model not installed being chosen later
+from the list; and an update of Mila is to have a *What's New* pane (section 4.3, not built). Round 8, decided in
+part: an onboarding model for every backend, its download begun at the first launch, Mila's terms accepted before the
+first chat, and the interview as the workspace's first chat (section 4.4); where it is decided it supersedes rounds 3,
+5 and 7's model pane. Round 10: the interview's two goals, and that it ends in the person's decision to stay on the
+onboarding model or move to a regular one (section 4.4). Round 13: one download, of the model that suits this
+computer, and the interview runs on it; the onboarding model and the second download go (section 4.4).
 
 What a person meets from Mila Assistant's first launch to its first reply, and how the model Mila suggests for
-their computer is chosen. The suggestion is the planner's answer, never the app's (Todd, 2026-11-13).
+their computer is chosen. The suggestion is the planner's answer, never the app's.
 
 ---
 
@@ -70,7 +60,7 @@ memory other applications hold (`Deployment.md` 12.10).
 
 ## 3. Rules it stands on
 
-- **The suggestion comes from the planner** (Todd, 2026-11-13): it plans each candidate on this computer. A
+- **The suggestion comes from the planner**: it plans each candidate on this computer. A
   rule of the app's own -- a model's download against the machine's memory, a family's name -- is not one.
 - **An app adds no capability to the library** (CLAUDE.md). Whatever the suggestion needs that the library
   does not have is library work.
@@ -88,33 +78,32 @@ Section 4.1 replaces step 1 and *Skip* at `+146`: the welcome and the licence ar
 to 6, which are its model pane.
 
 1. With nothing installed and nothing loading, the empty conversation is one screen that welcomes and asks: Mila's
-   mark, *Welcome to Mila* and Mila's byline *Local LLMs on hardware you own -- at the metal* (Todd, 2026-11-14;
-   the wording is being chosen across every surface). *Skip* in the window's corner on every step passes the
+   mark, *Welcome to Mila* and Mila's byline *Local LLMs on hardware you own -- at the metal* (the wording is being chosen across every surface). *Skip* in the window's corner on every step passes the
    welcome by for this run of the window: the window returns with *Install a model to start* and *Choose a model to
    install*, and the welcome shows again at the next launch while nothing is installed.
-   It has the whole window (Todd, 2026-11-14): no sidebar, rail or header, as there is nothing yet to go back to,
+   It has the whole window: no sidebar, rail or header, as there is nothing yet to go back to,
    and no message box. They return as the installed model loads.
 2. The screen asks the session for the published list as it first shows (`models.refresh`, online) and says
    *Finding the model that suits this computer* until the list comes back.
 3. One line introduces it, *To start, install the model Mila suggests for this computer*, then the suggestion in a
    card: its name for a person to read, the manifest's `display_name` (*Gemma 4 12B*), or its name when the
-   manifest declares none (Todd, 2026-11-14), what it can do (*Works through tasks with
+   manifest declares none, what it can do (*Works through tasks with
    tools* only when it is agentic here, section 5; else *Answers questions and holds a conversation*; then whether
    it thinks and what it reads besides text), *Runs on this computer with room for long tasks* when it is agentic
    here, *Download: <size>* from the published list's `size_bytes` (round 6), and its licence by name, then one
-   *Install*, centred, as the card's last line (Todd, 2026-11-14). The conversation length is Settings' to show, not
+   *Install*, centred, as the card's last line. The conversation length is Settings' to show, not
    the first run's. Round 7 took *Choose another model* from below the card (step 5).
 4. While the download runs, the card shows its bar, how much has come (*3.1 GB of 15.2 GB*) and **Cancel** (round 6;
-   sizes only, no time left, Todd, 2026-11-23). The bar is the whole model, every file the manifest lists, not each
+   sizes only, no time left). The bar is the whole model, every file the manifest lists, not each
    file in turn. It shows from the press of **Install**, moving with no amount until the session reports one (round
    7, replacing *Starting the download*). When an earlier download of the model was interrupted, the store first reads
    back the bytes it kept, to continue their checksum, and reports them as it goes, so the bar runs quickly up to what
    was kept and goes on from there (`ModelDistribution.md`, *Resume*).
-   **Cancel** stops the download and deletes what arrived (round 7, Todd: "The user has said to cancel the
-   download"): the model's partial files and the files of it that finished, except any an installed model also uses.
+   **Cancel** stops the download and deletes what arrived (round 7), since the person asked to cancel the
+   download: the model's partial files and the files of it that finished, except any an installed model also uses.
    The card returns with **Install**, and nothing more is said. Closing Mila stops the download and **keeps** what
    arrived, as does a connection that fails, and installing it again continues from there: the window ends the
-   session's input and waits up to 5 seconds for it to end (Todd, 2026-11-23, after a session ended mid-download left
+   session's input and waits up to 5 seconds for it to end (after a session ended mid-download left
    the store's lock behind and the next install was refused with the library's words; the lock is now the operating
    system's, `ModelDistribution.md`). There is no **Pause**. Another Mila program installing the same model is said as
    *Another Mila program is installing <model>. Install it again once it has finished.* A file already in the store
@@ -135,7 +124,7 @@ with the model hub unreachable, 12.
 
 ## 4.1 The first run as a setup assistant: welcome, licence, model (round 3, built at +146)
 
-Todd, 2026-11-15: Mila Assistant does not reach a person without a licence they have accepted (as is, no
+Mila Assistant does not reach a person without a licence they have accepted (as is, no
 liability), and the first run follows Apple's setup assistant: welcome, licence, model.
 
 **What Apple's setup assistant guidelines say.** Today's HIG has no page for it. The rules are in the Mac's
@@ -159,46 +148,42 @@ on sheets). Today's HIG *Onboarding* page (read 2026-11-15) adds two things that
 the App Store's to show, else included in a balanced way that does not disrupt; and setup waits for defaults unless
 the app cannot work without it. Mila Assistant is not in the App Store, and cannot work without either step.
 
-**The panes.** The panes are a sheet over the window (Todd, 2026-11-22: "a layer ( sliding dialog/window pane -
-always the same size ) on top of the main window"). The sheet is one size for every pane, 620 by 500, and slides
+**The panes.** The panes are a sheet over the window, always the same size. The sheet is one size for every pane, 620 by 500, and slides
 down from the top of the window as it opens. The window behind it is an empty shell: no sidebar, header or pane. The
-workspace starts only when the setup ends (Todd, 2026-11-22: "The onboarding runs over an empty shell to start. Once
-onboarding has completed the main UI is then started"). Until the session has said whether the setup is due -- where
+workspace starts only when the setup ends. Until the session has said whether the setup is due -- where
 the licence stands and, with it accepted, whether a model is installed -- the window stays empty, so the workspace is
 never drawn only to be covered; a session that stopped is the exception, said in the workspace. The window's minimum
 size, 760 by 600, holds the sheet with its margins. Inside the sheet, the licence's box and the
 model pane scroll. Each pane ends in its forward button at the bottom right, the default and holding the keyboard
 when the pane shows, with **Go Back** before it wherever there is a pane to go back to, and the progress of what the
 pane is doing on the left. The first and last panes have no **Go Back**: a button that can never be used is not shown
-(Todd, 2026-11-22, where the guidelines dim it). The welcome and the License have no *Skip*: a setup assistant has
+(where the guidelines dim it). The welcome and the License have no *Skip*: a setup assistant has
 none, and those two steps cannot be passed by. *Install Model* has one since round 7. The panes are the one way forward: the new-conversation, Search and Settings shortcuts do
 nothing. The page draws the sheet, so it is the same on Windows, macOS and Linux.
 
-Each pane is titled with a name, not a sentence (Todd, 2026-11-22): *Welcome*, *License*, *Install Model*, *Ready*.
-What a person sees says *License*, the spelling Todd chose that day; the code's identifiers and these notes keep theirs.
+Each pane is titled with a name, not a sentence: *Welcome*, *License*, *Install Model*, *Ready*.
+What a person sees says *License*; the code's identifiers and these notes keep theirs.
 
 1. **Welcome.** The mark, *Welcome* and the byline. **Continue**. No line about what follows: *To start, accept
-   Mila's licence* told the person to do what they could not do on this pane (Todd, 2026-11-22), and **Continue**
+   Mila's licence* told the person to do what they could not do on this pane, and **Continue**
    leads to it. Nothing is asked of the network yet.
 2. **License.** One line: *Mila is yours to use under this license. Read it to the end to accept it.* The text in a
    box that scrolls, and keeps the place read to. **Accept** in **Continue**'s place, enabled once the end of the text
-   has been in view, which a text that fits without scrolling meets at once. There is no **Go Back** (Todd,
-   2026-11-25: "Remove the Go Back"), since the welcome before it holds nothing to change, and no **Quit** (Todd, the
-   same day: "The T&C 'Quit' seems abrupt. Can the main screen X be sufficient here?"): declining is closing the
+   has been in view, which a text that fits without scrolling meets at once. There is no **Go Back**, since the welcome before it holds nothing to change, and no **Quit**, which was abrupt:
+   declining is closing the
    window, which quits Mila on Windows, macOS and Linux alike and records nothing. Round 3's **Quit** (question 13)
    is reversed; so is it on *Getting Mila Ready* and on the full pane. A refused acceptance is said on this pane. A package whose licence cannot be read
    says so here, with **Go Back** and **Quit** and no way past.
-   **Accepted is done** (Todd, 2026-11-22): the setup moves past the License and nothing leads back to it or to the
+   **Accepted is done**: the setup moves past the License and nothing leads back to it or to the
    welcome. A setup that finds it accepted on an earlier run, with nothing installed, begins at *Install Model*. The
    text stays readable from About.
 3. **Install Model.** Section 4's steps 2 to 6 as built, the model hub asked as the pane first shows (section 4.2),
    with *Finding the model that suits this computer* while it answers. **Install** is the forward button, enabled
-   once a model is suggested, with **Skip** before it (round 7, Todd, 2026-11-23, reversing "no Skip for now" of
-   2026-11-22), both dimmed while a download or a load runs; the download's progress and **Cancel** are on the card
+   once a model is suggested, with **Skip** before it (round 7, reversing round 5's no Skip), both dimmed while a download or a load runs; the download's progress and **Cancel** are on the card
    (section 4, step 4), and the load after it sits on the left while it runs. No **Go Back**, since the License
    before it is done. A model installed and then refused at its load leaves the setup for *Choose a model to start*,
    which says why.
-4. **Ready** (question 18, not one of Todd's three). *<the model's display name> is installed and loaded*, and *To
+4. **Ready** (question 18). *<the model's display name> is installed and loaded*, and *To
    change the model, open Settings, then Models*. **Done**, default, and no **Go Back**. **Done** opens the overview.
    It follows an install begun on the model pane, Settings' included.
 
@@ -209,7 +194,7 @@ While the panes show, a packaged Mac's menu bar is the application menu (About, 
 The page tells the window (`setup.showing`), which builds the menu; the empty window before the setup counts as it.
 A run from the source folders keeps Electron's menu on Windows and Linux for its shortcuts -- developer tools, reload,
 zoom -- with its bar hidden, so the window looks as a released Mila's does: over the panes since 2026-11-22, and
-everywhere since 2026-11-25 (Todd: "hide it in the development run too"). Alt shows the bar, except while the panes
+everywhere since 2026-11-25. Alt shows the bar, except while the panes
 show.
 
 **What is accepted, and who keeps it.** The session decides, not the page:
@@ -234,7 +219,7 @@ templates): `dmg.license` shows a licence agreement when the DMG is mounted (`.r
 (`oneClick.nsh`). Linux packages as a folder (`dir`), with no installer to carry one. The proposal is the in-app step
 as the one acceptance: the same on all three systems and recorded. The installers' licence pages are question 15.
 
-**Not Claude's to say:** whether a click-through adds legal force, and the licence's wording. Those are counsel's.
+**Not decided here:** whether a click-through adds legal force, and the licence's wording. Those are counsel's.
 
 The page's pieces: `setupPane` in `state.js` says which pane shows, from the session's `license` and the page's own
 `setup.continue`, `setup.back` and `setup.done`; `isStarting` says the window is still empty; `views/setup.js` draws
@@ -243,8 +228,7 @@ models installed and the licence not accepted.
 
 ## 4.2 Contacting the model hub only when asked (round 4)
 
-**Round 5 takes the setup's pane out of this** (Todd, 2026-11-22: "We do not need to tell the user what we are about
-to do - we need to just do it", then "just remove that step"). *Install Model* asks the model hub as it first shows,
+**Round 5 takes the setup's pane out of this:** the setup does what it needs without announcing it first. *Install Model* asks the model hub as it first shows,
 with no explanation and no **Look for models**, once on a run; **Try again** asks again when it could not reach it.
 What the rest of this section holds still holds for the setup's request: no token goes with it, and the planning stays
 on this computer. Settings' *Models* is unchanged and still waits for **Look for models**. Below is round 4 as
@@ -252,10 +236,10 @@ written, for Settings and as the record of what the setup did from `+155` to rou
 
 *Until `AssistantInterface.md` phase T1* the model pane asked the model hub as it first showed, and the way to Settings'
 *Models* did with no list. That sent this computer's address to HuggingFace unasked, with a HuggingFace token if one was
-found on the computer, tying the request to the person's account (`../Notebooks/MilaVisionDiscussion.md` 8, G4).
+found on the computer, tying the request to the person's account (`../Notebooks/MilaVisionEvidence.md` 4, G4).
 
 **The model pane opens without contacting anyone** (round 4; the setup's no longer does). It says what looking
-involves, in words for someone new to all of this (a draft, Todd's to change):
+involves, in words for someone new to all of this (a draft):
 
 > To suggest a model, Mila asks Hugging Face, where its models are published, what is available. Hugging Face sees this
 > computer's internet address and which files Mila reads. Nothing you have written is sent, and Mila works out here what
@@ -280,36 +264,32 @@ and macOS showing no connection before the press. On Linux the session's tests r
 
 ## 4.3 An update: What's New (decided, not built)
 
-Todd, 2026-11-23: "although it does not apply right now the onboarding for an update should have a 'What's New'
-pane". Nothing has been updated yet, since Mila Assistant has not shipped. Once it has, the first launch of a newer
+An update of Mila is to have a *What's New* pane in its onboarding. Nothing has been updated yet, since Mila Assistant has not shipped. Once it has, the first launch of a newer
 version shows a *What's New* pane in the same sheet, before the workspace starts.
 
-Proposed, Claude's, for Todd: **Continue** as its one button, and a licence whose text changed asked for again on the
+Proposed: **Continue** as its one button, and a licence whose text changed asked for again on the
 pane after it, as section 4.1 has it. Open, to settle when it is built: which versions show it (a minor, a patch); where its words come from (the GitHub
 Release body is a developer's summary of the minor, and the pane is read by an end user); and where the last version
 seen is kept, which the session's settings would hold beside the licence's acceptance.
 
-**Round 9 (Todd, 2026-11-25), decided, not built: one path for a new install and an update.** "The onboarding process
-is launched for new installs and updates. The onboarding always follows a set path: Welcome, license (the user
-chooses to accept or quit), steps to get mila ready, steps to describe capabilities or new capabilities." On it:
+**Round 9, decided, not built: one path for a new install and an update.** The onboarding runs for new installs
+and updates, always on one path: Welcome, the licence (accepted or quit), the steps that get Mila ready, and the
+steps that describe its capabilities or what is new. On it:
 
 - **The licence is asked for only when acceptance is required**: on a new install, and on an update whose text
   changed (section 4.1's digest). Its step stays in the path and is passed over otherwise.
 - **The capabilities are said for this computer**, from what is measured of the installed model here (agentic here,
-  or the conversation alone), so a smaller machine's onboarding describes the assistant it gets ("I hadn't thought
-  about a filter based on the compute env. Nice"). On an update, the step says what is new.
-- **The download is asked for, on the *Getting Mila Ready* step after the licence** (Todd, the same day, "Go with
-  (b)"), answering his second thoughts about downloading without the person's consent; accepting the terms is not
-  taken as consent to it ("a user does not associate the acceptance of T&C as also consent to allow the download").
+  or the conversation alone), so a smaller machine's onboarding describes the assistant it gets. On an update, the step says what is new.
+- **The download is asked for, on the *Getting Mila Ready* step after the licence**, since nothing is downloaded
+  without the person's consent, and accepting the terms is not taken as consent to it.
   The step says, in one plain line, how much space Mila needs on this computer, with no model named, and its button
   starts the download; declining is Quit. This revises round 8's download at launch.
 - **The size is exactly what will arrive**: the model hub is listed and the onboarding model picked for this computer
   (`onboardingModel`, built in round 8) before the question, a few small reads sent with no account. Nothing is
   downloaded until the person agrees; section 4.2's promise is said that way.
-- **The capabilities step shows while the download runs, and the interview follows on a new install only** (Claude's,
-  taken by Todd the same day: "Yes to both, then build round 9").
+- **The capabilities step shows while the download runs, and the interview follows on a new install only**.
 
-**Built, Claude, 2026-11-25, on Windows.** The session lists the model hub and picks at launch and downloads only on
+**Built 2026-11-25, on Windows.** The session lists the model hub and picks at launch and downloads only on
 `onboarding.download`, which is refused before the terms; the agreement is kept in the settings (`download_agreed`), so
 a download stopped by quitting goes on at the next launch. The interview waits for `onboarding.panes_done` as well as
 the terms and the model. `last_version` is the version whose onboarding the person went through; on a newer one,
@@ -321,56 +301,48 @@ the full Getting Mila Ready pane only when the person reaches the end first; a r
 download and the start on every pane while they run. Run once through `mila-session` with a script in the page's
 place, the local model hub and a throwaway Mila folder, on Gemma 4 12B Q4_0: nothing downloaded before the agreement
 at 4.4 s, the download ended at 27 s, the interview opened at 30 s after the panes were done, and `remember_name` and
-`finish_setup` ran. The mock's scenario 21 walks the same panes. The full pane is titled *Almost Ready* (Todd, 2026-11-25), as
-*Getting Mila Ready* is the step that asks for the download, and is a simple list with checks (Todd, the same day: "A
-simple list with checks would do here"): what Mila needs downloaded, Mila started, the first chat
+`finish_setup` ran. The mock's scenario 21 walks the same panes. The full pane is titled *Almost Ready*, as
+*Getting Mila Ready* is the step that asks for the download, and is a simple list with checks: what Mila needs downloaded, Mila started, the first chat
 opened, each checked once done, the window's ring still showing the download. The Welcome begins with Mila's lockup,
-the mark and the wordmark as one object as on the website, with *Welcome* beneath it as the pane's title (Todd, the
-same day). Found in Todd's first walk and fixed:
+the mark and the wordmark as one object as on the website, with *Welcome* beneath it as the pane's title. Found in the first test run and fixed:
 the panes were drawn again for every progress message, which replaced their buttons between a press and its release,
 so Continue did nothing while the download ran; a pane showing the same thing now has only its ring moved. **Not run:** the window against this session, an
 update's path (no release has shipped a `whats-new.txt`), and the macOS and Linux builds.
-- **The onboarding model downloads in the background, said in a status area** (Todd, the same day): "The 'Getting
-  Mila Ready' should then have an onboarding 'status' area (like the browser download progress indicator)." Once the
+- **The onboarding model downloads in the background, said in a status area**, like a browser's download indicator. Once the
   download begins, every pane after it carries a small indicator of how far it has come, and the person goes on
   through the panes while it runs.
-- **A person who reaches the end before it is ready meets a fuller *Getting Mila Ready* screen**: "If after all the
-  user has gone through to the end and the onboarding is still not ready we should put up a more detailed 'Getting
-  Mila Ready' screen." It replaces round 8's *Getting Ready* pane, and ends when the model is loaded.
-- **No model is named or described anywhere in the onboarding** (Todd, the same day): "we do not need to show the
-  model details at all. The user should not care. Mila is an 'intelligence' harness. A simple chrome like progress
-  indicator in the overall onboarding window is sufficient." The indicator belongs to the onboarding's window, not
+- **A person who reaches the end before it is ready meets a fuller *Getting Mila Ready* screen**. It replaces round 8's *Getting Ready* pane, and ends when the model is loaded.
+- **No model is named or described anywhere in the onboarding.** The person need not care which model runs: a simple
+  progress indicator in the onboarding's window is enough. The indicator belongs to the onboarding's window, not
   to one pane, and the full *Getting Mila Ready* pane shows only once the other steps are done and it is still
   running.
 
 ## 4.4 An onboarding model, and the interview (round 8, decided in part, not built)
 
-Todd, 2026-11-24: the setup gets Mila Assistant running as fast and efficiently as it can, with as few panes as it
-can, by a fast install of a universal model; then the model sets the assistant up with the person, "harnessing
-intelligence for the user from top to bottom". The words are Todd's of the same day: **the model hub** is where Mila's
+The setup gets Mila Assistant running as fast and efficiently as it can, with as few panes as it
+can, by a fast install of a universal model; then the model sets the assistant up with the person. The words: **the model hub** is where Mila's
 models are published (`mila-llm` on HuggingFace), **model metadata** is what a model there says of itself (its
 `mila.json`), and **the onboarding model** is the model the setup installs.
 
-**Decided (Todd, 2026-11-24):**
+**Decided:**
 
 - **The onboarding model works on every compute backend** and is sized for 11 to 12 GB of GPU memory, a Gemma 4 model
   to start. The setup shows no choice of it.
-- **Its download begins in the background at once**, at the first launch, before any pane is answered: "There are no
-  license restriction on downloading."
+- **Its download begins in the background at once**, at the first launch, before any pane is answered: downloading carries no licence restriction.
 - **Mila's terms are accepted before the first chat**, on a pane titled *Terms and Conditions*, replacing round 5's
   *License*.
 - **Welcome stays, and says what Mila Assistant is and, briefly, what the setup and the first chat will do.** This
-  reverses round 5's removal of the line about what follows. Its words come once the process is settled: "Let's get
-  the process right first then the actual prose/language will be easy after that."
-- **A model's metadata states that it is onboarding ready**, and there may be several such models: "Why can't the app
-  just download one based on the hardware the user has?" So the app picks one for this computer from those on the
+  reverses round 5's removal of the line about what follows. Its words come once the process is settled: the process first, then
+  the prose.
+- **A model's metadata states that it is onboarding ready**, and there may be several such models, so the app
+  picks one for this computer from those on the
   model hub; a new onboarding model needs no release of Mila.
 - **The interview is the workspace's first chat**: Mila, on the onboarding model, learns what the person needs and sets
   the assistant up. It is section 1's onboarding from here on; the panes only get a model running.
 - **A computer with less memory gets an assistant configured differently**, perhaps chat only. Not yet thought
   through.
 
-**The process, Claude's proposals taken by Todd "to start with" (2026-11-24), to be changed by eye:**
+**The process, taken to start with (2026-11-24), to be changed by eye:**
 
 1. **Launch.** In the background the session reads the model hub's list, picks the onboarding model for this computer
    and starts its download. Nothing waits on the person.
@@ -386,13 +358,11 @@ models are published (`mila-llm` on HuggingFace), **model metadata** is what a m
 
 - **A person who stops part way** returns where they stopped: accepted terms and an unfinished download open on the
   waiting pane; an unfinished interview reopens the first chat. The session's settings keep the interview's end
-  beside the terms' acceptance. *Fixed 2026-11-25, found in Todd's walk:* as built at `+164` a launch part way through
+  beside the terms' acceptance. *Fixed 2026-11-25, found in testing:* as built at `+164` a launch part way through
   the interview showed the panes again from the welcome, since the session kept their end only in memory and the page
   began at the welcome. The version kept at the panes' end (`last_version`) now says they were gone through
-  (`onboardingPanesGoneThrough`). *Changed 2026-12-01, Todd's walk* (quit at Greetings before answering, and the
-  launch "showed the last part of the onboarding"), and again the same day (Todd: "What should Mila open with when
-  not started with a specific chat or project. I think it should be the Workspace", which holds for the setup's chat
-  too): with the panes gone through and the interview's chat stored, a launch opens the Workspace, the chat under
+  (`onboardingPanesGoneThrough`). *Changed 2026-12-01:* quitting at Greetings before answering showed the last part of the onboarding at the next
+  launch, and a launch not naming a chat or project opens the Workspace, the setup's chat included: with the panes gone through and the interview's chat stored, a launch opens the Workspace, the chat under
   *Needs you* with what is still to do, and the chat goes on where it was when opened. *Almost Ready* shows only when
   the panes were gone through and no interview chat was stored yet. A launch from the taskbar's or the Dock's menu,
   naming a chat or a project, is to open that instead (not built). The mock's scenario 22 plays it.
@@ -400,7 +370,7 @@ models are published (`mila-llm` on HuggingFace), **model metadata** is what a m
   first chat runs on one; a store that holds it downloads nothing.
 - **The interview again** is asked for in the person's own words; no button.
 
-**Proposed (Claude's, for Todd):**
+**Proposed:**
 
 - **How the app picks:** the planner plans each onboarding-ready model on this computer, as section 5 plans every
   published one (two small reads of each, before any download), and the pick is the first that runs here, agentic
@@ -424,7 +394,7 @@ models are published (`mila-llm` on HuggingFace), **model metadata** is what a m
   background, and the person never waits on it. The interview is measured on the onboarding model before it is
   promised.
 
-**Built, Claude, 2026-11-24 (Todd: "Option (a), go ahead and build it"), on Windows.** Run once through
+**Built 2026-11-24, option (a), on Windows.** Run once through
 `mila-session` alone, with a script in the page's place, the local model hub (`MILA_HUB_DIRECTORY`) and a throwaway
 Mila folder, on Gemma 4 12B Q4_0: the pick and the download began at 0.2 s, the terms were accepted during it, the
 6.96 GB arrived from the local folder by 23 s and the model was loaded by 25 s; with it installed, the interview's
@@ -433,8 +403,8 @@ onboarding at 10.2 s. A second launch after quitting at the opening words reopen
 run against the session, and the model's two answers are one run, not a measurement. Found in the run and fixed: the
 interview's tools waited for the person's approval, so both are allowed without asking.
 
-- **Mila's first message is Mila Assistant's own words** (Todd chose (a) over the model writing it, which the agent
-  cannot do: it always answers a message from the person). `Apps/Assistant/Prompts/interview-opening.txt` is the
+- **Mila's first message is Mila Assistant's own words**, not the model's, which the agent cannot write: it always
+  answers a message from the person. `Apps/Assistant/Prompts/interview-opening.txt` is the
   chat's first reply, shown at once; the model takes over from the person's answer under
   `Prompts/interview.json`, whose tools are `remember_name` and `finish_setup`. Gemma's chat format was read to take
   a conversation that begins with Mila's message; Llama's and Qwen's were not.
@@ -460,19 +430,17 @@ interview's tools waited for the person's approval, so both are allowed without 
 
 ### The interview's goals (round 10, 2026-11-25)
 
-Set out with Todd while he walked the interview as built at `+164`. The interview is *Setting up Mila*, the
+Set out from a test of the interview as built at `+164`. The interview is *Setting up Mila*, the
 workspace's first chat.
 
-**Decided (Todd, 2026-11-25):**
+**Decided:**
 
 - **It has two goals:** Mila and the person get to know each other, and Mila is set up on a model suited to the
-  person's ongoing chats. "The other 'Setting up Mila' objective is to deploy a more suitable intelligence model for
-  ongoing sessions."
-- ~~**It ends in a decision:** "Setting up Mila must result in a decision to stay with the current onboarding model or
-  move to a new regular session model."~~ *Superseded the same day by round 12: the person is offered no choice of
+  person's ongoing chats.
+- ~~**It ends in a decision** to stay with the onboarding model or move to a regular one.~~ *Superseded the same day by round 12: the person is offered no choice of
   model; Mila assesses the need and asks only to download.*
 
-**Proposed (Claude's, for Todd), from the vision's promises (`../Direction/MilaVision.md` 3 and 6):**
+**Proposed, from the vision's promises (`../Direction/MilaVision.md` 3 and 6):**
 
 - **What is asked passes three tests:** Mila does something differently with the answer at once; the computer cannot
   tell Mila itself; and the person can see where it is kept, and change or delete it. The interview stays a
@@ -516,10 +484,10 @@ runs on one by round 8); and whether the move happens at once or at the next new
 
 ### The first walk, and the interview's next design (round 11, 2026-11-25)
 
-**What happened** (Todd's run on Gemma 4 12B Q4_0, `+164`, one run, not a measurement). The name was kept. Asked what
-he expected to use Mila for, Todd asked back *"What are some of the things that you can do?"*; the model read that as
+**What happened** (a test run on Gemma 4 12B Q4_0, `+164`, one run, not a measurement). The name was kept. Asked what
+they expected to use Mila for, the tester asked back what Mila can do; the model read that as
 starting on something else, as the prompt's way out allowed, called `finish_setup`, and answered *"You are all set
-up, Todd! I can help you with ... organizing your schedule, answering questions, drafting emails, or helping with
+up, [name]! I can help you with ... organizing your schedule, answering questions, drafting emails, or helping with
 creative projects."* The setup was marked done with nothing set up but the name, no model decision put, and two of
 four things offered that Mila does not have.
 
@@ -537,7 +505,7 @@ four things offered that Mila does not have.
 5. **The tool's result told the model to say something untrue:** *"Tell the user they are set up"*, whatever was kept.
 6. **The uses answer had nowhere to go** even had it been given (round 10, *In the way today* 3).
 
-**The next design (Todd, 2026-11-25: "write it into 4.4 and start on the prompt"):**
+**The next design:**
 
 - **Order:** the greeting and the name; what Mila can do here; what the person will mostly use it for; how they like
   answers, once there is a record to keep it in; then the model decision, which ends the setup.
@@ -554,15 +522,12 @@ four things offered that Mila does not have.
 - **Measured before promised:** scripted people on Gemma 4 12B Q4_0 -- one who answers everything, one who asks back,
   one who skips, one who starts on a real task -- each counted for staying on course.
 
-**The steps are the app's, and an unfinished setup is flagged** (Todd, 2026-11-25: "A session should be flagged with
-outstanding items?"; proposed, Claude's):
+**The steps are the app's, and an unfinished setup is flagged** (proposed):
 
 - **The app keeps the setup's steps:** the name, what Mila can do (said), what the person will mostly use Mila for,
   and the stay-or-move decision, each *done*, *skipped* or *outstanding*. A skip is an answer, so it is not outstanding.
   The interview's tools mark them as they happen, so what is left is known in code, never from the model's words.
-- **They are what the setup has to accomplish, not a plan, and nothing of them is drawn in the chat** (Todd, 2026-11-25,
-  on seeing them built as the chat's plan, with its panel: "Why did you add a 'plan'? I do not like this shown at all.
-  This needs to be what the 'setup' needs to accomplish.").
+- **They are what the setup has to accomplish, not a plan, and nothing of them is drawn in the chat**: no plan panel.
 - **An unfinished setup is under *Needs you*** on the overview (4.3 of `AssistantInterface.md`): *Setting up Mila*,
   what is still to do, and *Continue*.
 - **Only the decision is required;** the name and the uses may be skipped (proposed: round 10 made the decision the
@@ -570,9 +535,7 @@ outstanding items?"; proposed, Claude's):
 - **At a launch** with the setup unfinished, the workspace opens with the *Needs you* card rather than on the chat
   (proposed: the chat today reopens at every launch, which keeps the person in the setup until it ends).
 
-**One setup chat, which ends and hands over to a new chat** (Todd, 2026-11-25: "once finished ... should the model
-start a new chat or say that it is ready for a new session? What is the handoff"; Claude's answer, taken: "write it
-all into 4.4"). *Its close and the handoff are superseded by round 13: the setup chat goes on as the person's first.*
+**One setup chat, which ends and hands over to a new chat.** *Its close and the handoff are superseded by round 13: the setup chat goes on as the person's first.*
 
 - **One per workspace.** "Set me up again" carries on in it, so there is never a second *Setting up Mila*.
 - **The app ends the setup,** once the decision is made and every other step is done or skipped; the model cannot.
@@ -587,34 +550,30 @@ all into 4.4"). *Its close and the handoff are superseded by round 13: the setup
 - **Not taken:** Mila opening a new chat by itself with *What would you like to start with?*, which would be fixed
   text again, since the model cannot speak first, and would leave an empty chat behind each time someone only looks.
 
-**Built, Claude, 2026-11-25 (Todd: "Let's build the setup steps and the handoff"), on Windows:**
+**Built 2026-11-25, on Windows:**
 
 - **The objectives** are `Assistant.SetupSteps` -- *What to call you*, *What you will use Mila for*, *Which model Mila
   runs on*, each pending, done or skipped, with what was said -- kept with the setup's chat under `setup`, never as
   its plan, so no plan panel is drawn. The chat's summary carries what is still outstanding (`setup`), and the overview
   puts an unfinished setup under *Needs you*: *Still to do: what you will use Mila for and which model Mila runs on*,
-  with *Continue*. Built first as the chat's plan and changed the same day at Todd's word above.
-- **One question about the person** (Todd, 2026-11-27, replacing *What you will use Mila for*): in all three of his
-  HelloWorld walks he answered "what do you expect to use me for most?" with who he is ("I am a software engineer that
-  likes to code in c++"), kept as uses and said to every chat as "will mostly use you for: Software Engineer who uses
-  C++". So Mila asks *a bit about yourself and what you would like my help with*, the step is *About you, and what you
+  with *Continue*. Built first as the chat's plan and changed the same day.
+- **One question about the person** (replacing *What you will use Mila for*): in three test runs the
+  answer to "what do you expect to use me for most?" was who the person is (a software engineer who codes in C++),
+  kept as uses and said to every chat as "will mostly use you for: Software Engineer who uses C++". So Mila asks *a bit about yourself and what you would like my help with*, the step is *About you, and what you
   would like help with*, and `note_uses` takes `about` and `uses`, either or both, kept as `person_about` and
   `person_uses`. Every chat's prompt says each on its own line. Settings has an *About you* area with the name and
   both, which the person can change or clear: what every chat is given about them is theirs to see. *A full name
-  keeps the first* (the same day): told "my name is Todd Thomson", the 26B kept and used the whole; Mila now keeps the
+  keeps the first* (the same day): told a full name, the 26B kept and used the whole; Mila now keeps the
   first name and says the person can ask to be called otherwise.
-- **Replaced 2026-12-06 (Todd, on his walk): the greeting asks only the name.** "The compound ask about the user and
-  what they want help with is not right"; the two answers went to every chat word for word and steered chats they had
-  nothing to do with ("we are pigeonholing again"). What Mila knows of the person is learned in chats and by processes,
+- **Replaced 2026-12-06: the greeting asks only the name.** The compound ask about the person and what they want
+  help with went to every chat word for word and steered chats it had nothing to do with. What Mila knows of the person is learned in chats and by processes,
   each entry said or inferred (`AssistantPersonRecord.md`); the setup's one objective is *What to call you*,
   `note_uses` is gone, and a full name offered is kept as a said entry. The two bullets above and below this one
   record what was built before.
-- **Greetings is for introductions alone** (Todd, 2026-12-06, after the walk where the setup's last reply asked "What
-  would you like to start with?" and the answer was taken into a new chat: "This was a real setback!"; then "'Greetings'
-  is the first chat only to get introductions completed. Once done than a new chat is a new chat. The user can ask Mila
-  anything"). Mila introduces itself, asks the name, which the person may decline, greets them, says in plain words what
-  it can do, and ends in Todd's words, "When you're ready, let's start a new chat: just ask me anything" (his walk of
-  the afternoon: "'You can start..' is not quite right") -- asking no question, since the chat takes no more messages. Greetings is never moved into a project. Every later chat is an ordinary one,
+- **Greetings is for introductions alone**, after a test where the setup's last reply asked "What would you like to
+  start with?" and the answer was taken into a new chat. Once introductions are done, a new chat is an ordinary chat
+  in which the person can ask Mila anything. Mila introduces itself, asks the name, which the person may decline, greets them, says in plain words what
+  it can do, and ends with "When you're ready, let's start a new chat: just ask me anything" -- asking no question, since the chat takes no more messages. Greetings is never moved into a project. Every later chat is an ordinary one,
   where a request that needs a place of its own is a project's (`AssistantProjects.md` 7.4), and none introduces Mila
   again. A request made during the introductions ends them (`skip_question` with `setup`), and the person makes it in a
   chat of its own.
@@ -639,17 +598,17 @@ all into 4.4"). *Its close and the handoff are superseded by round 13: the setup
   the page: the objectives kept and no plan drawn, *Needs you* with what is still to do, the choice answered in words
   and with its button, the chat closed and refusing a message); the window over the mock, both widths, light and dark,
   *Continue* on the card reopening the chat. **Not run:** the real session's interview
-  past the name (Todd's walk), a move (the local model hub holds the onboarding model alone), a skip of the whole setup,
+  past the name, a move (the local model hub holds the onboarding model alone), a skip of the whole setup,
   and the macOS and Linux builds.
 - **Not built:** the launch with an unfinished setup still reopens its chat rather than showing the *Needs you* card
-  (proposed above, Todd's call); "set me up again"; the facts from the app beyond the tools; the record shown in
+  (proposed above, open); "set me up again"; the facts from the app beyond the tools; the record shown in
   Settings; the measurement.
 
 *Built the same day, the prompt's part (points 1, 3 and 5, with the list in the prompt):* `Prompts/interview.json`
 says what Mila can do before asking what the person will use it for, answers a question and returns to the interview,
 ends only on a plain wish to skip or to start; `finish_setup`'s result says what was kept. Its list is kept by the
 tools a chat on this computer is offered (a folder on Windows and macOS, a search key, commands), not the interview's
-own. From Todd's next walk (*"when someone introduces themselves the correct response should contain a 'hi' back"*):
+own. When someone introduces themselves, the reply greets them back:
 Mila answers what the person said before asking anything, greets them back by name, and keeps the name they
 introduce themselves with rather than their full name. Not built: the facts from the app, the decision in code, the
 steps and the flag, the handoff, the record, the measurement.
@@ -658,11 +617,10 @@ steps and the flag, the handoff, the record, the measurement.
 
 *Superseded by round 13 (below): one download, and no assessment after it. Kept as the record of what was tried.*
 
-**Decided (Todd, 2026-11-25),** on seeing the choice of model built (round 11): "The model is nothing the user should
-focus on. Mila is an intelligence harness. The user does not need to be offered the choice of a model." Then: "Mila
-will assess the need for a suitable model from the user interview process. If the user does not accept the download
-and install then the onboarding model will then stay. Mila must be able to later (through normal usage) need to
-remember this and perhaps offer again if it fails at tasks, etc."
+**Decided,** on seeing the choice of model built (round 11): the model is not what the person focuses on; Mila is an
+intelligence harness, and the person is not offered a choice of model. Mila assesses the need for a suitable model
+from the interview; if the person declines the download, the onboarding model stays, and Mila remembers that and may
+offer again later, if it fails at tasks.
 
 - **The person is offered no choice of model.** The setup is about the person; which model runs is Mila's to decide.
 - **Mila assesses the need from the interview:** what the person said they will use Mila for, against what the
@@ -679,7 +637,7 @@ remember this and perhaps offer again if it fails at tasks, etc."
 This supersedes round 10's decision that the setup ends in a choice to stay or move, and round 11's `offer_model_choice`
 and its card (*Move to it*, *Stay*, *This model suits this computer best*).
 
-**Proposed (Claude's, for Todd), built below:**
+**Proposed, built below:**
 
 - **The person's objectives** are what to call them and what they will mostly use Mila for; the third, Mila's own, is
   *What Mila needs for your work*, done once Mila has assessed it and, when it asks, the person has answered.
@@ -696,7 +654,7 @@ and its card (*Move to it*, *Stay*, *This model suits this computer best*).
 - **The harness's decisions stay in the Assistant session for 0.21**, behind one interface written as the harness's
   own, and move into a library layer when 0.22's family-blind harness is designed.
 
-**Built, Claude, 2026-11-25, while Todd was away ("Please continue on where you can"), as proposed above,** on Windows:
+**Built 2026-11-25, as proposed above,** on Windows:
 
 - **The objectives** are *What to call you*, *What you will use Mila for* and *What Mila needs for your work*
   (`Assistant.SetupSteps`). `note_uses` takes `needs` (`conversation`, `files_and_tools`, `long_documents`), kept as
@@ -726,10 +684,8 @@ and its card (*Move to it*, *Stay*, *This model suits this computer best*).
 - **Not built:** offering a declined download again from use; the facts from the app beyond the tools; the setup in
   the real window (the mock's scenarios 21 and 23 play it in the page); the macOS and Linux builds.
 
-**The models offered for coding and multi-step work, and the cache they run with (Todd, 2026-11-25):** "I'd like the
-Gemma 4 26B A4b 4 bit quantized model and the Qwen 3.8 27B model avail in the local store ... They should be avail for
-coding/programs and multi-step iterative plans and processes ... They would only target a CUDA 16GB compute env." Then,
-of the KV cache: "Yes, use the FP8 cache for those models."
+**The models offered for coding and multi-step work, and the cache they run with:** Gemma 4 26B-A4B at 4 bits and
+Qwen 3.8 27B, in the local store, for coding and multi-step plans, on a 16 GB CUDA card, each with the FP8 cache.
 
 - **On the local model hub** (`Data/Hub`, for testing the setup on this PC): Gemma 4 26B-A4B Q4_0, packaged from the
   store's copy with its display name, licence and the `agentic` mark it carried; and Qwen 3.8 27B `fp4-cb3`, the build
@@ -753,19 +709,19 @@ of the KV cache: "Yes, use the FP8 cache for those models."
 
 ### One download, of the model that suits this computer (round 13, 2026-11-26)
 
-**What happened** (Todd's walk at `+165`, the 16 GB card, the local model hub; one run, not a measurement). The
-interview on Gemma 4 12B Q4_0 did what its prompt asked: it kept *Todd*, said what Mila can do, read *"all features
-and capabilities"* as all three needs, and put *"a download that takes about 14.4 GB"*, no model named. Todd said yes;
-the app's line ended the setup and the chat closed. Todd, the next morning: the words -- "What is it downloading?
-Users will understand model. Mila has chosen a new, larger model." -- no progress of the download in the chat, a new
-chat pressed before it finished would have run on the 12B without a word, and "the chat just ended abruptly". The
-first chat on the 26B-A4B, asked *"Are you ready with the new model?"*, searched his chats for *new model*, found
-nothing, as the interview never said *model*, and asked whether he meant a machine learning model
-(`Issues/Untriaged.md`). And the two-step's gain is small where the larger model fits: at Todd's 10 MB/s the 12B's
+**What happened** (a test run at `+165`, the 16 GB card, the local model hub; one run, not a measurement). The
+interview on Gemma 4 12B Q4_0 did what its prompt asked: it kept the name, said what Mila can do, read *"all features
+and capabilities"* as all three needs, and put *"a download that takes about 14.4 GB"*, no model named. The tester
+said yes; the app's line ended the setup and the chat closed. What fell short: the words did not say a model was
+downloading, though people understand *model*; the chat showed no progress of the download; a new chat pressed before
+it finished would have run on the 12B without a word; and the chat ended abruptly. The first chat on the 26B-A4B,
+asked *"Are you ready with the new model?"*, searched the person's chats for *new model*, found nothing, as the
+interview never said *model*, and asked whether they meant a machine learning model (`Issues/Untriaged.md`). And the
+two-step's gain is small where the larger model fits: at 10 MB/s the 12B's
 6.96 GB is about 12 minutes, the 26B-A4B's 14.41 GB about 24, and both together about 36 (arithmetic), so the first
 chat came 12 minutes sooner and the person waited 12 more in all, with their first conversation on the weaker model.
 
-**Decided (Todd, 2026-11-26: "Agreed, file it in Future.md and go to one download"):**
+**Decided:**
 
 - **One download.** The setup downloads the model that suits this computer best, the planner's suggestion (section 5,
   the library's ranking: agentic here first, then the larger download), and the interview runs on it. There is no
@@ -773,11 +729,11 @@ chat came 12 minutes sooner and the person waited 12 more in all, with their fir
   round 12's assessment and its download.
 - **People understand *model*.** The setup says that Mila downloads a model chosen for this computer, and its size.
   This revises round 9's *no model named anywhere* for the words: the model is spoken of; its name stays out
-  (proposed, Claude's: Todd did not say whether the name may appear, so it does not until he does).
+  (proposed; open whether the name may appear).
 - **Starting on a smaller model while a very large one downloads** is `Issues/Future.md`'s, triggered by the
   expected wait rather than the graphics memory, and taken up when Mila publishes a model whose download makes it pay.
 
-**Proposed (Claude's, taken with the decision):**
+**Proposed, taken with the decision:**
 
 - **The setup's steps are the person's two:** what to call them and what they will mostly use Mila for, each done or
   skipped, and the setup ends when both are. `assess_needs`, the offer of kind `download`, `next_model`,
@@ -787,34 +743,31 @@ chat came 12 minutes sooner and the person waited 12 more in all, with their fir
   words, says what it kept and asks what they would like to start with. From the next message the chat runs as every
   chat does, on the general prompt and its tools. This supersedes round 11's *The setup chat then closes*, which
   existed only because the next model was not the one the setup ran on.
-- ~~**Its title follows**~~ *Superseded 2026-11-29, below* (Todd, 2026-11-26, after his walk, where a project gathered
+- ~~**Its title follows**~~ *Superseded 2026-11-29, below* (after a test where a project gathered
   the setup's chat and its path read *Workspace / HelloWorld / Setting up Mila*): the chat is *Setting up Mila* until
   its first message after the setup, which names it as a new chat's first message does. The setup stays on record in
   the chat's stored steps.
 
-**Revised 2026-11-29 (Todd, walking `+170` with phase 1 of `AssistantProjects.md`: "After the initial chat "Setting up
-Mila" the model notes that the setup has ended. It is correct. This is a handoff point to a "new" chat or a chat
-within a project. What actually happens is that the current chat continues and the context is changed and the chat
-title changes. This seems incorrect to me").** Carrying on had Mila plan the person's first piece of work in the
+**Revised 2026-11-29 (tested at `+170` with phase 1 of `AssistantProjects.md`).** The end of the setup is a handoff to
+a new chat or a chat in a project, but the setup's chat carried on, its context changed and its title changed. Carrying on had Mila plan the person's first piece of work in the
 setup's context, with no project asked, and renamed the setup's chat under the person.
 
 - **The setup's chat ends with the setup.** Mila's last reply there, in its own words, says what it kept and asks what
   they would like to start with, and starts no work (the tool's result says so). The chat is then a record, kept as
-  *Greetings* (Todd, later the same day: "The initial chat is to be called "Greetings" not Setting up Mila"; the
-  earlier rounds above keep the old title as they were written), read-only, as every ended chat is (`AssistantProjects.md` 7.1); its record holds `ended`.
+  *Greetings* (the earlier rounds above keep the old title *Setting up Mila* as they were written), read-only, as every ended chat is (`AssistantProjects.md` 7.1); its record holds `ended`.
 - **The person's next message starts a new chat**, in no project and with no folder, on the general prompt, named by
   Mila as every new chat is. Lasting work then brings the project question there, and the project its folder. The
   bar in the ended chat says *Start a new chat*. Round 12's *the chat just ended abruptly* is answered by Mila's own
   closing words and the bar taking the next message, not by carrying the chat on.
 - *Set me up again*, when it is built, begins a new setup chat rather than reopening this one.
 - *2026-12-07:* every other chat can be resumed (`AssistantInterface.md` 4.7), and *Greetings* still hands off as
-  above. For an hour it was resumable too, and Todd's first request after the setup stayed in it ("the transitioning
-  from Greetings is now broken!"); the hand-off was restored the same day.
+  above. For an hour it was resumable too, and the first request after the setup stayed in it, which broke the hand-off; it
+  was restored the same day.
 
-**Built, Claude, 2026-11-26, on Windows.** As above. Run on the real session (the local model hub, a throwaway Mila
+**Built 2026-11-26, on Windows.** As above. Run on the real session (the local model hub, a throwaway Mila
 folder, the 16 GB card): the setup picked the 26B-A4B, downloaded and loaded it in about 55 s at 75,776 tokens, the
 interview ran on it, Mila closed the setup in its own words, and the next message in the same chat called
-`request_folder`, offered by the general prompt alone. Todd walked it in the window the same day. **Not run:** the macOS
+`request_folder`, offered by the general prompt alone, and was tested in the window the same day. **Not run:** the macOS
 and Linux builds.
 
 **Open:**
@@ -823,9 +776,9 @@ and Linux builds.
   backend runs the model whole. On Metal in v0.21.0 the Gemma 26B-A4B and Qwen 3.8 whole are `Issues/Vnext.md`'s
   (`../Metal/MetalBackend.md`), so a Mac with the memory for either could be suggested a model Metal does not yet run;
   round 8's pick was held to the onboarding-ready models, of which Gemma 4 12B runs on Metal. The one download is not
-  done on macOS until the suggestion leaves out what the backend cannot run (put to Todd).
+  done on macOS until the suggestion leaves out what the backend cannot run (open).
 - **The library's onboarding pick** (`Deployment::onboardingModel`) and the `capabilities.onboarding` mark it reads
-  (`ExportArtifact --onboarding`) are no longer read by the app; removing them is a library change put to Todd.
+  (`ExportArtifact --onboarding`) are no longer read by the app; removing them is an open library change.
 
 ## 5. The suggestion, as built at +142
 
@@ -861,15 +814,14 @@ fixed one), so the plan is the one the load after the install will meet on a dev
 
 ## 6. Questions, with round 2's provisional answers
 
-Each answer below is Claude's, built at `+142` so it can be looked at; none is settled until Todd says so.
+Each answer below is provisional, built at `+142` so it can be looked at; none is settled until decided.
 
 1. *Where planning before install lives, and in which shape.* Shape A, in the library: section 5.
 2. *What fits means.* The planner's own answer for the load's request, against the memory free now, or the whole
    card when a model is resident. An agentic model counts as agentic here only at 64K or more.
 3. *How the models that fit are ranked.* Agentic here first, then the larger download. **The larger download is
    the weakest answer in the build:** nothing a manifest carries says which of two fitting models answers better,
-   and size stands in for that unmeasured. The replacement is measured quality read by the planner (Todd,
-   2026-11-13: the cards' measurements are to be the planner's too), designed in `../Deployment/ModelSelection.md`;
+   and size stands in for that unmeasured. The replacement is measured quality read by the planner (the cards' measurements are the planner's too), designed in `../Deployment/ModelSelection.md`;
    the suggestion becomes the first model ranked there for agentic work.
 4. *One suggestion or a ranked few.* One, with *Choose another model* (round 7: **Skip**, and Settings' *Models* for
    another).
@@ -883,10 +835,10 @@ Each answer below is Claude's, built at `+142` so it can be looked at; none is s
 10. *Before the suggestion.* *Welcome to Mila* and one line. Round 3 replaces it: a welcome, then the licence
     (section 4.1).
 11. *None fits, or no model hub.* Section 4, step 6.
-12. *The licence.* Shown by name. No agreement wording: what installing means for the licence is Todd's. Round 3
+12. *The licence.* Shown by name. No agreement wording: what installing means for the licence is open. Round 3
     takes Mila's own licence to section 4.1; the model's is question 16.
 
-**Round 3's questions (section 4.1).** Todd took every answer below to start, to be tried and changed where it needs
+**Round 3's questions (section 4.1).** Every answer below was taken to start, to be tried and changed where it needs
 to be (2026-11-15):
 
 13. *Declining Mila's licence.* Quit, from the menu or a **Quit** beside **Go Back** on the licence pane; nothing is
@@ -895,11 +847,11 @@ to be (2026-11-15):
 15. *The installers' licence pages.* Not added: the in-app step is the one acceptance, so a person is not asked
     twice on the Mac and Windows and not at all on Linux.
 16. *A model's licence at its install.* Its name on the card becomes a link that opens the text. Whether *Install*
-    says the person accepts it, and in which words, is counsel's and Todd's. **Not built at +146:** `models.list`
+    says the person accepts it, and in which words, is counsel's to settle. **Not built at +146:** `models.list`
     carries the licence's name only, not where its text is, so the link needs the published model's licence
     address in the list first.
 17. *Which text.* Mila's MIT licence as it stands, or one written for the app's end users. Counsel's.
-18. *A Conclusion pane.* The guidelines end on one; Todd's three steps do not. Proposed: add it, since today the
+18. *A Conclusion pane.* The guidelines end on one; the three steps do not. Proposed: add it, since today the
     overview follows the load with nothing said about where the model is changed.
 19. *The 2002 window rules.* The reduced menu bar: yes, on a packaged Mac. Windows and Linux packages have no menu
     bar at all (`Window/src/main.js`), so there is nothing to reduce. The dimmed close and zoom buttons: no, since a
@@ -908,12 +860,12 @@ to be (2026-11-15):
     **Go Back** to the licence; nothing past the model pane opens until a model is installed, and the window with
     *Install a model to start* is no longer reached from the first run.
 
-**Round 4's questions** (Todd, 2026-11-18, "Proceed with your recommendations"):
+**Round 4's questions** (each as recommended):
 
 21. *Contacting the model hub.* Section 4.2 is the step, with its one more press on the first run.
 22. *The welcome's byline.* *Local LLMs on hardware you own -- at the metal* speaks to people who already know what an LLM
     is, and the vision's first-run reader may not. It is to change so that it says what Mila is for that person. **The
-    words are Todd's and not yet chosen,** so the line stands until then. Any line promising privacy waits until the
+    words are not yet chosen,** so the line stands until then. Any line promising privacy waits until the
     tests of `AssistantInterface.md` 5.7 pass.
 
 **Open, found in the build:**
@@ -926,7 +878,7 @@ to be (2026-11-15):
 - **Disk space** before an install (question 8).
 - **Two formats of one model share a display name** (*Gemma 4 12B* in Q4_0 and in FP4). The first run shows one
   suggestion, so it is untouched; Settings' *Models* is where they meet: one row per model with Mila choosing the
-  format, or one row per package with the format in plain words. Todd's call, the next round after the first run.
+  format, or one row per package with the format in plain words. Open, for the next round after the first run.
   The first-run card, the header's model menu, the choose-a-model rows and the session's *Installing*, *Loading*
   and *Installed* lines use the display name; Settings' *Models* still shows the name.
 

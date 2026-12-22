@@ -15,7 +15,7 @@ flow and categories are in [README.md](README.md); the tag set is [Tags.md](Tags
 
 `perf` · `gemma` · `mila-src` · `measured`
 
-Out of `BACKLOG.md` at `+20` (Todd, 2026-09-29: being faster than llama.cpp is the aim, not a release criterion,
+Out of `BACKLOG.md` at `+20` (2026-09-29: being faster than llama.cpp is the aim, not a release criterion,
 and more decode-attention work was not promising enough to continue). RTX 5060 Ti, same Q4_0 weights: Gemma 4 12B
 generates 53.7 / 50.4 / 48.1 tokens a second at depth 0 / 8K / 32K against llama.cpp's 54 / 51 / 48 (from the
 `+19` comparison run); Llama 3.1 8B is ahead at every depth. Each of Gemma's 48 attention calls a token pays about
@@ -34,7 +34,7 @@ The dense decoder, thinking-mode suppression, model-agnostic tool calling, and F
 
 `qwen` · `quantization` · `distribution` · `measured`
 
-Out of `BACKLOG.md` at `+83` (Todd, 2026-10-20: no 2.82-bit model is published for now; `fp4-cb3` is). The
+Out of `BACKLOG.md` at `+83` (2026-10-20: no 2.82-bit model is published for now; `fp4-cb3` is). The
 `cb2-3` package is 11.1 GiB against 15.1 GiB for FP4, which is what would let a 12 GB card run a 27B model at
 all. Its repository, `mila-llm/Qwen3.8-27B-cb2-3`, answers 401 anonymously. The build to publish would be
 the re-fit (`Qwen3.8.md`, "Decided" after the re-fit), and its card
@@ -176,7 +176,7 @@ TWeightQuantization` is erased only at the session PIMPL. `Mila_py.Wrappers.Gemm
 
 The pre-1.0 consistency pass, and the precursor to any API-stability promise. Named items:
 
-**The model entry points are settled: `load`/`save` for weights** (Todd, `rc.1+24`), on the model
+**The model entry points are settled: `load`/`save` for weights** (`rc.1+24`), on the model
 class — `GemmaModel::load( path, config )` — because the class already names what is loaded and
 `loadModel` stutters. `fromPretrained`/`savePretrained` were the old names; "pretrained" is
 relative to a fine-tuning stage Mila does not have. The reader is `WeightsReader`. `fromCheckpoint`/
@@ -451,7 +451,7 @@ measured at `/Ob1 /Zi`. At `0.21.0-dev+6` (the deployment planner, which every `
 `ExportArtifact.ixx` measures 61393 at `/Ob1 /Zi` and `ScratchReservation.Cuda.cpp` 58075: ExportArtifact is
 the next to cross. So the next family or quantization breaks targets one at a time, and a consumer calling
 `load` inherits the exposure with no flag. The choice is a PUBLIC MSVC compile option on
-`Mila`, which changes every consumer's flags, or targets adding it as they cross. **Todd's call.**
+`Mila`, which changes every consumer's flags, or targets adding it as they cross. **still to decide.**
 
 ## `CLAUDE.md` documents the retired Chat alias set
 
@@ -471,7 +471,7 @@ Its install/rename/validate verbs duplicate the store tool, and Chat (`Chat.Mode
 and MIS (`model_worker.py:90`) point users at the wrong one. The nine modes should be subcommands,
 since `--package` is both a mode and an option of one (`ExportArtifact.cpp:212`). Seven touch no GPU,
 yet `Tools/CMakeLists.txt:10` gates the whole binary behind `MILA_ENABLE_CUDA`. **Names decided
-2026-10-11 (Todd), replacing those of 2026-09-27:** this tool is `mila-package`, the store tool
+2026-10-11, replacing those of 2026-09-27:** this tool is `mila-package`, the store tool
 `mila-store`, and the chat app keeps `mila-chat` -- lowercase with hyphens on every platform. Layout
 and the rest of the decision: `Specifications/Notebooks/MilaCommandLineReview.md` section 4.1.
 
@@ -726,7 +726,7 @@ is kept in step across both wheel presets and `Publishing/dockerhub/publish-imag
 
 ROCm and Metal; `DeviceType::Rocm` / `::Metal` are reserved and unimplemented.
 
-Metal, 2026-09-29: aspirational, gated on hardware -- Todd is trying to get an Apple M1, for a Metal backend running
+Metal, 2026-09-29: aspirational, gated on hardware -- the maintainer is trying to get an Apple M1, for a Metal backend running
 Llama. As of 2026-10-20 an M1-or-later loaner is expected at the end of October or early November, and macOS is also
 wanted for Chat's desktop window (`MilaAssistant.md` section 9). What exists is scaffolding --
 `Compute/Devices/Metal/` has a device, memory resource, execution context and plugin, and no ops. The order that
@@ -738,10 +738,10 @@ called every step: `IExecutionContext::createDecodeRecording()` is null there, s
 
 Metal, 2026-11-04: the M1 Pro arrived, and `Specifications/Metal/MetalBackend.md` is now the design and its phases. That
 spec decides anything above that it contradicts, including the CPU-first order. Since 2026-11-09 it is not limited to
-the GPU: every compute path Apple silicon offers, placed by measurement (Todd).
+the GPU: every compute path Apple silicon offers, placed by measurement.
 
 Metal, 2026-11-05: promoted to v0.21.0, experimental, as `ROADMAP.md` *Mila on Apple Silicon*, whose items are in
-`BACKLOG.md` (Todd). What stays here is ROCm.
+`BACKLOG.md`. What stays here is ROCm.
 
 ## Platform portability — aarch64 + coherent memory
 
@@ -797,7 +797,7 @@ work must confront it.
 classified by name): 64 of 455 kernels are FP16, 174 KiB of 1984 KiB device code per architecture (8.8%),
 11 of them training kernels. Its five FP16-named `.cu` files took 97 s of the 990 s of CUDA compile time in
 the ninja log (9.8%). For comparison, FP32 is 171 kernels and 778 KiB (39.2%): 260 KiB of that is DeltaNet's
-FP32 instantiations and 150 KiB is training kernels. Todd, 2026-09-26: Mila models use BF16, not FP16.
+FP32 instantiations and 150 KiB is training kernels. 2026-09-26: Mila models use BF16, not FP16.
 
 2026-11-04: FP16 stays for Metal (`Specifications/Metal/MetalBackend.md` section 3), so this entry can only mean CUDA's
 FP16 rows and their kernels. Its measurements above are all CUDA's and still stand.
@@ -819,7 +819,7 @@ is why this carries no commitment.
 
 `distribution` · `quantization` · `mila-src`
 
-Agreed with Todd 2026-09-27 as a direction: recipes rather than gigabyte packages. Where a producer publishes an
+Agreed with 2026-09-27 as a direction: recipes rather than gigabyte packages. Where a producer publishes an
 official quantized release, Mila fetches it and transcodes it into its own layout once at install, the loader
 untouched, instead of republishing the weights; Mila still publishes a package where it adds a format no producer
 ships, or where the producer's only complete source is full precision -- which is why the Gemma 4 QAT builds ship
@@ -833,7 +833,7 @@ format they were trained for, speed on whether the device runs that format nativ
 
 `quantization` · `perf` · `mila-src`
 
-Asked by Todd 2026-10-01. The attention MMAs are BF16 x BF16 and an MMA's operands share one format, so every K and
+Asked 2026-10-01. The attention MMAs are BF16 x BF16 and an MMA's operands share one format, so every K and
 V tile widens from E4M3 in shared memory first, repeated by every block sharing a KV head; prefill is compute-bound,
 so the halved read saves little. The way past it is FP8 compute -- Q quantized per row and P to E4M3, FP8 x FP8 MMAs
 on Ada and Blackwell -- as FlashAttention-3's FP8 mode does (arXiv 2407.08608); SageAttention quantizes Q and K to
@@ -845,7 +845,7 @@ arm (`Quantization.md` Part III). FP8 MMA throughput on the 4070 and 5060 Ti is 
 
 `quantization` · `models` · `mila-src`
 
-Two ways raised by Todd 2026-09-28. **FP4:** DeepSeek-V4.1-Flash (arXiv 2609.19969) stores its main KV cache as
+Two ways raised 2026-09-28. **FP4:** DeepSeek-V4.1-Flash (arXiv 2609.19969) stores its main KV cache as
 E2M1 with one E4M3 scale per 16 channels, after RoPE, and keeps its sliding cache at FP8 -- introduced by
 quantization-aware training, with no published comparison against FP8 or BF16. No family here was trained for it,
 and Gemma's long-context loss traced to rounding in queries and keys, the scores an FP4 key cache perturbs.
@@ -877,12 +877,12 @@ format at equal or fewer bytes serves them better is unmeasured. `Quantization.m
 
 `apps` · `architecture`
 
-Raised by Todd 2026-09-27: a GUI whose core comes from Chat, laid out as a sidebar of conversations and a main pane
+Raised 2026-09-27: a GUI whose core comes from Chat, laid out as a sidebar of conversations and a main pane
 (2026-10-20), for media and saved conversations, and as a showcase to developers of what Mila can build -- not an
 end-user product. It needs nothing from `Mila::Agents`: Chat's session is split from its console at the presentation
 line v0.22.0 also draws, the session runs as its own C++ process speaking a JSON-lines schema on stdio, and the
-window is an HTML page in an Electron client of that process -- one presentation layer for Windows, macOS and Linux
-(Todd, 2026-10-20). Phase 1, the page and the Electron window against a mock session, is to be built by a cloud
+window is an HTML page in an Electron client of that process -- one presentation layer for Windows, macOS and Linux.
+Phase 1, the page and the Electron window against a mock session, is to be built by a cloud
 session. Open: the names, and which release takes phases 2 to 4.
 
 `Specifications/Apps/MilaAssistant.md`
@@ -891,7 +891,7 @@ session. Open: the names, and which release takes phases 2 to 4.
 
 `qwen` · `mila-src` · `perf`
 
-Proposed by Todd 2026-10-18 when no 26B-or-larger model at FP4 reached 64K on a 16 GB card: one KV pool over the
+Proposed 2026-10-18 when no 26B-or-larger model at FP4 reached 64K on a 16 GB card: one KV pool over the
 device and pinned host memory, device first, the oldest positions in the host tier, prefetched under the layers
 between attention layers. Since then `fp4-cb3` with the FP8 cache and the weight arena holds 65,792, and the 26B-A4B
 65,536 with the FP8 cache, so the pool is only for more context than those, or for FP4 itself. Not measured: the bus
@@ -924,7 +924,7 @@ its CUDA operation (found 2026-10-11).
 
 `training` · `architecture` · `mila-src`
 
-Raised 2026-10-11 (Todd), whose intent is to triage this into a full specification written from the discussions
+Raised 2026-10-11, whose intent is to triage this into a full specification written from the discussions
 still to come. Training runs only along the GPT-2 line (MHA, LayerNorm, GELU, AdamW). A full AdamW fine-tune costs
 about 16 bytes a parameter, which caps 16 GB below 1B parameters. LoRA over a frozen base fits: Llama 3.2 3B with a
 BF16 base (~6.4 GB), and Llama 3.1 8B (~4.5 GB) or Gemma 4 12B (Q4_0 QAT, ~7 GB) with a 4-bit base (QLoRA). The two
@@ -946,13 +946,13 @@ it. Llama, Gemma and Qwen sample on the device through `TokenSampler`.
 
 `Lib/Src/Dnn/Models/Gpt/GptModel.ixx` `onGenerating`, `sampleFromLogits`
 
-## No model-level test runs anywhere but Todd's machine
+## No model-level test runs anywhere but the development machine
 
 `ci` · `models`
 
 Every family's model tests -- generation, log-likelihood, decode replay, prefix reuse, multi-token decode -- are
 `.Cuda.cpp`, and the hosted runners have no GPU, so CI never runs a Llama, Gemma or Qwen forward pass. A GPU runner
-would: self-hosted on Todd's machine, or sponsored compute, which the sponsorship plan already asks for. A CPU path
+would: self-hosted on the development machine, or sponsored compute, which the sponsorship plan already asks for. A CPU path
 for the families was considered and rejected (`Specifications/Notebooks/CpuOperationsRetirement.md` section 2).
 
 `Lib/Tests/Dnn/Models/`
@@ -972,13 +972,13 @@ against. Separate from, and needed alongside, the families having no CPU path (g
 
 `agents` · `architecture`
 
-Raised 2026-10-18 (Todd): a system built around a main model that directs worker agents, each on its own card, in a
+Raised 2026-10-18: a system built around a main model that directs worker agents, each on its own card, in a
 multi-card machine -- the counterpart to trading time for quality with one large model on a 16 GB card. Related: the
 layer split across devices (`LayerSplit.md`), `Mila::Agents`'s agent core, NVIDIA Dynamo's KV-as-agent-resource framing.
 Not designed: which model directs and which work, what crosses between cards, and how a worker's context is managed.
-Todd 2026-10-19: Future or Vnext.
+2026-10-19: Future or Vnext.
 
-Noodled 2026-10-20 (Todd): the main model -- Qwen 3.8 or the Gemma 4 26B-A4B -- on the 16 GB card, Gemma 4 12B
+Noodled 2026-10-20: the main model -- Qwen 3.8 or the Gemma 4 26B-A4B -- on the 16 GB card, Gemma 4 12B
 workers on the 12 GB one. Same day's numbers on the 5060 Ti: the 26B-A4B generates at about 116 tokens a second and
 the dense 12B Q4_0 at about 48, so the worker is slower as well as weaker; it earns its place as a second stream on
 its own card with its own context, not as cheaper tokens. The prize is the main model's context: a worker reads tens
@@ -994,7 +994,7 @@ main model alone against main model with a worker, pass rate and wall time.
 
 `models` · `architecture` · `quantization`
 
-Noodled 2026-10-20 (Todd), on `Qwen/Qwen-Image-2.1` (model page read that day): a 7B diffusion transformer, 32
+Noodled 2026-10-20, on `Qwen/Qwen-Image-2.1` (model page read that day): a 7B diffusion transformer, 32
 layers, that generates and edits (up to 10 reference images; 2048x2048 in its examples; RGBA output), BF16 weights,
 diffusers `QwenImage21Pipeline`, about 40 steps in its examples, no VRAM figure given. Licence: Qwen Research
 License, non-commercial unless licensed otherwise -- read before assuming it can be republished under `mila-llm`.
@@ -1012,11 +1012,11 @@ local LLMs, and a second model class with no next-token loss to measure against 
 
 `apps` · `distribution`
 
-Out of the setup at `+165` (Todd, 2026-11-26): setup now downloads the best model that fits the computer once, and the
+Out of the setup at `+165`: setup now downloads the best model that fits the computer once, and the
 interview runs on it. The two-step it replaced -- an onboarding model first, the interview's assessment, then a
 second download -- saved about 12 minutes before the first chat on a 16 GB card (Gemma 4 12B Q4_0, 6.96 GB, against
 Gemma 4 26B-A4B Q4_0, 14.41 GB, at 10 MB/s: arithmetic, not measured) and cost 12 more in total, a first conversation on
-the weaker model, and a handoff that went wrong in five ways on Todd's walk (`AssistantOnboarding.md` 4.4, round 13).
+the weaker model, and a handoff that went wrong in five ways on the walk (`AssistantOnboarding.md` 4.4, round 13).
 It pays when the best fit's download is long: an hour or more against the onboarding model's 12 minutes. The trigger
 is the expected wait, which the session can measure from the first seconds of the download, not the graphics memory:
 the link counts as much as the size (the 26B-A4B is 96 minutes at 2.5 MB/s), and the Mac's is unified memory. Taken up
@@ -1029,8 +1029,8 @@ code is the starting point (`git show` at `+165`: `Assistant.SetupSteps`, `asses
 
 `apps` · `agents`
 
-Todd, 2026-12-01: "A session that has stopped should have a 'Review' to have Mila immediately have the 'Supervisor'
-model give a recommendation as to how to continue." Parked the same day before design. Open: which model reviews (on
+2026-12-01: a stopped session offers a *Review*, in which the supervisor model at once recommends how to
+continue. Parked the same day before design. Open: which model reviews (on
 the 16 GB card Gemma 4 26B-A4B cannot sit beside Qwen 3.8 27B, so a load each way, or the working model reviewing
 itself); what it reads (run 4 was about 67K tokens, so a short record of plan, commands, failures and note, as the
 reflection experiment used, where Gemma 26B-A4B named a real cause 5 of 5 times at about 50 s); where the

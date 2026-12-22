@@ -173,7 +173,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_TRUE( rules.ignores( "docs/other.txt", false ) );
     }
 
-    // Todd's walk, 2026-12-07: Mila's .gitignore for Hello World App listed src/, its own source, and nothing said so.
+    // Walk, 2026-12-07: Mila's .gitignore for Hello World App listed src/, its own source, and nothing said so.
     TEST_F( ProjectExplorerTest, TheFilesAWriteLeftIgnoredAreNamedOnceEach )
     {
         write( "src/main.cpp" );
@@ -361,7 +361,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_FALSE( awaitEvent( "project.tree_changed" ) );
     }
 
-    // Todd's walk, 2026-12-07: Mila rewrote a .gitignore that had left out src/, and the tree stayed as it was.
+    // Walk, 2026-12-07: Mila rewrote a .gitignore that had left out src/, and the tree stayed as it was.
     TEST_F( ProjectExplorerTest, AGitignoreRewrittenInPlaceReadsAgainEveryOpenFolderBelowIt )
     {
         write( "src/main.cpp" );
@@ -419,7 +419,7 @@ namespace Mila::Tests::Apps::Assistant
         }
     }
 
-    // Todd, 2026-12-07: a project's programs listed for the person to run ("Let's just build it as a first try").
+    // 2026-12-07: a project's programs listed for the person to run, built as a first try.
     TEST_F( ProjectExplorerTest, TheProgramsABuildMadeAreListedAndTheCompilersChecksAreNot )
     {
         makeProgram( root_ / "build" / programName( "hello" ) );
@@ -440,7 +440,7 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_FALSE( isProgram( root_ / "run.sh" ) ) << "a script is not a program the terminal runs as one";
     }
 
-    // Todd, 2026-12-07: "Today's run is to be removed. It is not secure." A program Mila built runs only contained and
+    // 2026-12-07: the unguarded run was removed as insecure. A program Mila built runs only contained and
     // granted (AssistantProjects.md 4.6), so the explorer lists programs and runs none.
     TEST_F( ProjectExplorerTest, AProgramIsListedAndTheExplorerRunsNone )
     {

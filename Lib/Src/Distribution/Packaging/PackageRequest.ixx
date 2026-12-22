@@ -52,6 +52,10 @@ namespace Mila::Distribution
         /// The draft model the package carries for speculative decoding. Empty when it carries none.
         std::filesystem::path drafter;
 
+        /// Files besides the weights that the model reads by their names in the package -- Qwen 4's n-gram tables and
+        /// expert ranking -- each with its role in the manifest. Empty for a model that reads none.
+        std::vector<std::pair<std::string, std::filesystem::path>> other_files;
+
         std::filesystem::path license;
 
         /// Some licenses require their attribution to travel in a file of its own rather than

@@ -6,7 +6,7 @@ an image or a clip reaches the model from Chat.
 *Status: design, 2026-10-04; the mask (5.4) is built, the rest is not. Section 1 answers the two questions that
 sized Gemma's image path, which closed their BACKLOG entry; the work is `BACKLOG.md`'s "Gemma 4 12B is multimodal
 and Mila drops its image and audio weights" and "The 26B-A4B's vision tower is dropped when it loads". Chat accepts
-images and audio (Todd, 2026-10-04).*
+images and audio.*
 
 ---
 
@@ -156,7 +156,7 @@ longer than the window would let its last rows see run tokens below their window
 row's window lower bound, which equals that OR exactly when the run fits the window (1024 on Gemma 4,
 against 280 tokens), so a longer run is refused rather than masked differently.
 
-**The bounds travel on the execution context**, as the decode position does (Todd, 2026-10-04): the
+**The bounds travel on the execution context**, as the decode position does: the
 network sets each chunk's per-row key bounds with `setPrefillKeyBounds( position_offset, bounds )`, which
 checks them -- non-decreasing, each at least its own position, none past the chunk -- and an attention op
 asks for the bounds of its own chunk, getting none when none are set and a refusal when they were set for
@@ -191,7 +191,7 @@ The 26B's tower also prices its encoder's activations over 2,520 patches.
 - **The inference server** accepts image and audio content blocks in both wire protocols.
 - **The Python binding** passes media with the prompt.
 - In v0.21.0 all three pass media to the model directly. Reaching it through `Mila::Agents`, and selecting a
-  modality in a deployment request (5.3), are v0.22.0's (decided 2026-10-20, Todd: the release split of
+  modality in a deployment request (5.3), are v0.22.0's (decided 2026-10-20: the release split of
   2026-10-10 put `Mila::Agents` and the deployment request in v0.22.0).
 
 ## 6. Gates
@@ -222,7 +222,7 @@ The 26B's tower also prices its encoder's activations over 2,520 patches.
 
 ## 8. Decisions
 
-Decided 2026-10-04 (Todd, as recommended):
+Decided 2026-10-04, as recommended:
 
 1. **The soft-token budget** is the processor's 280 to start. A per-image choice from 70 to 1120 is
    added only when a use case needs it; more tokens for detail cost context, and a run above the chunk

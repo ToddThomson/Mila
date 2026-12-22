@@ -25,6 +25,7 @@ import Dnn.Components.Router;
 import Dnn.Components.MixtureOfExperts;
 import Dnn.Components.SharedExpertGate;
 import Dnn.Components.Qwen4Config;
+import Dnn.Components.Qwen4BlockWorkspace;
 import Dnn.Quantization.Weight.Policies;
 
 namespace Mila::Dnn
@@ -86,6 +87,24 @@ namespace Mila::Dnn
             auto& routed = experts_->forward( input, routing.weights, routing.indices );
 
             return shared_gate_->forward( input, routed, shared );
+        }
+
+        /**
+         * @brief Take every output of the router, the bank, the shared expert and its gate from the transformer's
+         *        workspace (pooling); before build(). The router is Qwen's bare chain, so it has no norm slot.
+         */
+        void installSharedWorkspace( const Qwen4BlockWorkspace<TDeviceType, TPrecision>& workspace )
+        {
+            if ( this->isBuilt() )
+            {
+                throw std::logic_error( std::format(
+                    "Qwen4FeedForward '{}': installSharedWorkspace must be called before build()", this->getName() ) );
+            }
+
+            router()->installSharedOutputs( nullptr, workspace.router_logits, workspace.routing_weights, workspace.routing_indices );
+            experts()->installSharedOutputs( workspace.experts_output, workspace.expert_gated );
+            shared()->installSharedOutputs( workspace.shared_gate_up, workspace.shared_activated, workspace.shared_down );
+            sharedGate()->installSharedOutput( workspace.ffn_output );
         }
 
         const ComponentType getType() const override

@@ -1,9 +1,9 @@
 # MXC Conformance
 
 What Microsoft eXecution Container (MXC) v1.0.1's policy accepts and refuses, measured 2026-10-26 and 2026-10-27 on
-Todd's machine, as evidence for `ContainedPrograms.md`. Each check is one access, first shown to be accepted run
+the development machine, as evidence for `ContainedPrograms.md`. Each check is one access, first shown to be accepted run
 directly, then run under the policy, which must accept or refuse it as declared. Nothing here is in the repository's
-code: the programs and scripts are in `D:\Claude\mxc-cpp` (Windows) and `D:\Claude\mxc-linux` (Linux), each with
+code: the programs and scripts are in `mxc-cpp` (Windows) and `mxc-linux` (Linux), each with
 its logs.
 
 ## 1. Setup
@@ -199,7 +199,7 @@ granted read-write, the tools' folders read-only, no network, Windows PowerShell
   project asking for `/Zi` unchanged ("overriding '/Zi' with '/Z7'"); `EnableSourceControlManagerQueries=false` as a
   variable, which MSBuild reads as a property, stands for the `-p:` flag; `.NET` also needs `DOTNET_CLI_HOME`, without
   which its first run writes under the person's profile and is refused.
-- **On Gemma 4 12B Q4_0 through the Mila app** (`D:\Claude\commands\drive_commands.py`): `git status`, a CMake +
+- **On Gemma 4 12B Q4_0 through the Mila app** (`commands\drive_commands.py`): `git status`, a CMake +
   Ninja build of a project the model configured without being told of `/Z7`, the program it built, and `npm run
   build` all ran in the container.
 - Not measured: `--preserve-symlinks` with a pnpm project, whose `node_modules` relies on real paths.
@@ -207,7 +207,7 @@ granted read-write, the tools' folders read-only, no network, Windows PowerShell
 ### 7.2 The Mac, 2026-12-02 (phase 5's first step)
 
 MXC 1.1.0's release `libmxc_ffi.dylib` on macOS 27.2.1 (M1 Pro), through `mxc_spawn_json` with streams and `try_wait` as
-the Windows container uses it, from a program outside the App Sandbox, started over SSH. `D:\Claude\mac\mxc\checks.py`,
+the Windows container uses it, from a program outside the App Sandbox, started over SSH. `mac\mxc\checks.py`,
 36 checks on a fresh fixture each (`~/mila-work/mxc-checks/checks.log`); controls on the host where one was needed.
 
 | Access | macOS |
@@ -241,7 +241,7 @@ asks the person about; the UI, the screen and the clipboard; AppleScript; `netwo
 ### 7.3 The Mac's network through a loopback proxy, 2026-12-02
 
 The same library and Mac, `egress.default: deny` and `runtimeConfig.networkProxy` naming a small proxy on 127.0.0.1
-(`D:\Claude\mac\mxc\proxy_probe.py`, `cert_probe.py` to `cert_probe3.py`).
+(`mac\mxc\proxy_probe.py`, `cert_probe.py` to `cert_probe3.py`).
 
 | Access | Result |
 |---|---|
@@ -257,7 +257,7 @@ MXC sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`, upper and lower case, to t
 ### 7.4 An interactive console on Windows, 2026-12-07
 
 For a project's program run in the container (`Apps/AssistantProjects.md` 4.6). Mila's `mxc_ffi.dll`
-(v1.1.0, unrouted), Windows 11 26300, from Python's `ctypes` (`D:\Claude\console-probe`).
+(v1.1.0, unrouted), Windows 11 26300, from Python's `ctypes` (`console-probe`).
 
 **What MXC offers, read from its source at v1.1.0:** `mxc_spawn_pty_json` allocates a pseudo-terminal for Seatbelt,
 bubblewrap, LXC and IsolationSession, and refuses `processcontainer` ("does not yet support PTY spawning").
@@ -316,8 +316,8 @@ monitor; Ctrl+Alt+Del or the lock screen while Mila's desktop is shown; the Mac.
 MXC's `captureDenials` in `block` mode refuses as before and writes, once the run has ended, each refused access by
 the process that tried it (`docs/learning-mode.md`). A C program on Windows and a shell script on the Mac, each
 contained with no network, tried to read the person's settings file, list their Documents, connect to
-1.1.1.1:443 and start a child that read their profile (`D:\Claude\console-probe\source\hostile.c`,
-`D:\Claude\mac\mxc\capture_probe.py`). Three runs each way.
+1.1.1.1:443 and start a child that read their profile (`console-probe\source\hostile.c`,
+`mac\mxc\capture_probe.py`). Three runs each way.
 
 | | Windows (processcontainer, contract `1.0.0`) | Mac (Seatbelt) |
 |---|---|---|
@@ -337,8 +337,8 @@ not exist (`ssh_read_probe.py`).
 ### 7.7 An interactive terminal on the Mac, 2026-12-07
 
 `mxc_spawn_pty_json` under Seatbelt, contract `1.0.0`, a script that tests its input, prompts with no newline and
-reads a line, driven through the pseudo-terminal's two streams (`D:\Claude\mac\mxc\pty_probe.py`): input is a
-terminal, the prompt arrives, "Todd" typed is echoed and read, and a read outside the granted folders is refused.
+reads a line, driven through the pseudo-terminal's two streams (`mac\mxc\pty_probe.py`): input is a
+terminal, the prompt arrives, a name typed is echoed and read, and a read outside the granted folders is refused.
 Seatbelt also takes `MXC_SPAWN_STDIO_INHERIT`, as Windows does (7.4); measured on the Mac in 7.8.
 
 **Again on v1.2.0, Windows, 2026-12-07,** after the move (`ContainedPrograms.md` 4.10), Mila's unrouted build under
@@ -352,7 +352,7 @@ program with a window under Seatbelt, which needs `guiAccess` and what that open
 
 For R1 on the Mac (`Apps/AssistantProjects.md` 4.6.1). Mila's `libmxc_ffi.dylib` v1.2.0, contract `1.1.0-alpha`,
 macOS 27.2 on the M1 Pro, from Python's `ctypes` in a pseudo-terminal of the measurement's own, as Terminal gives one
-(`D:\Claude\mac\r1`: `probe.c`, `inherit_probe.py`, `pty_drive.py`, `tmp_probe.py`). The request is shaped as
+(`mac\r1`: `probe.c`, `inherit_probe.py`, `pty_drive.py`, `tmp_probe.py`). The request is shaped as
 `MxcProgramContainer`'s for a command (`ui` disabled, the clipboard none, no network); the starter handles SIGINT,
 as the host does. The program, C, reports what it reaches, prompts with no newline and reads a
 line; the driver typed a name, or Ctrl+C.
@@ -386,9 +386,9 @@ profile is gone once the run ends. So what it writes there does not outlive the 
 
 | What | How | Expected | Seen |
 |---|---|---|---|
-| The calculator built in the container | `run_command` with CMake, Ninja and `cl`, as 7.1 | builds | 2026-12-19, Todd's run (`Win32 Calculator`, Gemma 4 26B-A4B): built once `WIN32` was on its target |
-| The calculator run beside Mila from a chat | `run_program`, the card read and answered | opens beside Mila, outlined; how it ended told once it closes | 2026-12-19, Todd's run, at `+201` with the call that waited: opened beside Mila, outlined; exit code 0 told on closing. **Its window could not be dragged by its title bar**: cause not found; neither the container's UI limits nor the outline (7.10). Not yet run with the call that returns as it opens |
-| The same from *Programs* | the sheet read by Todd, *Run beside Mila* | the sheet's words as written; the run as above | -- |
+| The calculator built in the container | `run_command` with CMake, Ninja and `cl`, as 7.1 | builds | 2026-12-19, a run by hand (`Win32 Calculator`, Gemma 4 26B-A4B): built once `WIN32` was on its target |
+| The calculator run beside Mila from a chat | `run_program`, the card read and answered | opens beside Mila, outlined; how it ended told once it closes | 2026-12-19, the same run, at `+201` with the call that waited: opened beside Mila, outlined; exit code 0 told on closing. **Its window could not be dragged by its title bar**: cause not found; neither the container's UI limits nor the outline (7.10). Not yet run with the call that returns as it opens |
+| The same from *Programs* | the sheet read, *Run beside Mila* | the sheet's words as written; the run as above | -- |
 | *End* on the row and on the call's line | each once | the program ends; the border gone; Mila shown to capture again | -- |
 | Mila closed, and Mila killed, while it runs | close the window; end `mila-session` in Task Manager | the host ends the run within a second | -- |
 | Topmost | a program that sets `HWND_TOPMOST` every 100 ms | cleared each time; never stays over Mila | -- |
@@ -410,7 +410,7 @@ profile is gone once the run ends. So what it writes there does not outlive the 
 After the move to v1.3.0 (`ContainedPrograms.md` 4.10). Mila's unrouted build of v1.3.0, and of v1.2.0 for comparison,
 contract `1.1.0-alpha`, the request shaped as `MxcProgramContainer`'s for a program (the project and the run's home
 read-write, Python 3.13's folder read-only as a program folder, no network), from Python's `ctypes` on DEV-BUILDER,
-Windows 11 build 26300 (`D:\Claude\mxc-130-probe`: `ancestors.c`, `run.py`, `drag.py`). The runs were started from a
+Windows 11 build 26300 (`mxc-130-probe`: `ancestors.c`, `run.py`, `drag.py`). The runs were started from a
 process inside the Claude desktop app's package, which redirects `AppData\Local` to that package's own `LocalCache`;
 the two folders a program could not open for their attributes, `AppData` and `AppData\Local`, are that redirect's, and
 Mila Assistant has no such redirect.
@@ -455,7 +455,7 @@ pressing Alt+Space:
 | Its system menu after Alt+Space | shown | shown | shown | shown | shown | shown |
 
 So neither MXC's UI isolation nor the host's outline holds a window still. The calculator that would not move in 7.9
-(`main.cpp` written by Gemma 4 26B-A4B in Todd's run) is a plain Win32 window with no resizable frame, so Win+Left has
+(`main.cpp` written by Gemma 4 26B-A4B in the run by hand) is a plain Win32 window with no resizable frame, so Win+Left has
 nothing to snap; nothing in it stops a drag either. Not reproduced, and not measured: a drag through Mila Assistant
 itself, with its window kept from capture meanwhile; a display scaled above 100 %.
 

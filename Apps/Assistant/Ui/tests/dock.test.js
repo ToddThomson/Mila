@@ -1,4 +1,4 @@
-// The line between a project's app and the chat under it, dragged to share the area (Todd, 2026-12-16): neither is
+// The line between a project's app and the chat under it, dragged to share the area: neither is
 // squeezed out, and anything unreadable kept for it divides the area as at first.
 
 import { test } from 'node:test';

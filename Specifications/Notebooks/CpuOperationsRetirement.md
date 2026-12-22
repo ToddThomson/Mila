@@ -1,6 +1,6 @@
 # Retiring the CPU Compute Operations
 
-**Status:** Decided 2026-10-11 (Todd): the CPU compute operations are retired. Retirement is deletion; git history
+**Status:** Decided 2026-10-11: the CPU compute operations are retired. Retirement is deletion; git history
 is the archive. **Done 2026-10-11** (`0.21.0-dev+60`), after every behaviour only a CPU test proved was moved to
 CUDA (section 4) and Qwen 4's two CPU-only operations gained CUDA ones. Admitted to v0.21.0 as an internal fix.
 
@@ -19,7 +19,7 @@ CUDA (section 4) and Qwen 4's two CPU-only operations gained CUDA ones. Admitted
 
 No end user runs a CPU model, and none of the CPU-only needs looked at serves one:
 
-- **Running models:** an edge case (Todd), and the real CPU-only edge user — home automation on a Raspberry Pi or
+- **Running models:** an edge case, and the real CPU-only edge user — home automation on a Raspberry Pi or
   mini PC — needs 4-bit weights read on the CPU, NEON/AVX2 kernels and threads. These FP32 operations are not a
   step toward that; it would be a new backend, started from a measured quantized Linear, and it is breadth.
 - **Testing the families on CPU:** a CPU arm tests a second implementation of the math, not the CUDA kernels,

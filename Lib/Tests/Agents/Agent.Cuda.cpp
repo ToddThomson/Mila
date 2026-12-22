@@ -650,7 +650,7 @@ namespace Mila::Tests::AI
 
         // Only the turns before the response are rendered again: the reply follows them as the model wrote it, then
         // its result. Rendered whole, Gemma 4's template drops the reasoning, puts a reply's text after its results and
-        // closes the turn (Todd's walk, 2026-11-27).
+        // closes the turn (walk, 2026-11-27).
         ASSERT_FALSE( conversation[ 1 ].content.empty() ) << *name << " wrote nothing before its call: " << written.front();
 
         const std::string as_written = written.front() + results.text;

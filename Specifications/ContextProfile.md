@@ -1,8 +1,8 @@
 # Context Profile
 
-**Status:** Draft, 2026-10-03. Agreed in discussion with Todd the same day. Section 9 decided the same day. Phase 1 in
+**Status:** Draft, 2026-10-03. Agreed the same day. Section 9 decided the same day. Phase 1 in
 progress from `+34`.
-Admitted to v0.21 the same day for every family in `ModelFamilyParity.md` (Todd): Phases 1 and 2, for every model the
+Admitted to v0.21 the same day for every family in `ModelFamilyParity.md`: Phases 1 and 2, for every model the
 release publishes (`ROADMAP.md`, the family themes' success criteria; `Mila::Agents` moved to v0.22.0 on
 2026-10-10, and compaction there reads these profiles).
 
@@ -10,7 +10,7 @@ release publishes (`ROADMAP.md`, the family themes' success criteria; `Mila::Age
 it costs there. Its uses: the reliable depth at which `Mila::Agents` compacts a conversation; choosing between Gemma 4
 26B-A4B and Qwen 3.8 27B for agentic work on the 16 GB card; and the measured reason K = V needs before it is built
 (`RopeInAttention.md`) -- storing the 26B-A4B's global keys once raises what fits from 80K to 128K, which is worth
-discussing only if the profile's reliable depth runs past 80K (Todd, 2026-10-03).
+discussing only if the profile's reliable depth runs past 80K.
 
 ---
 
@@ -56,7 +56,7 @@ survey makes about eviction (`Quantization.md` Part III). So the profile carries
 
 ## 3. Bands
 
-16K, 32K, 64K, 128K, and the configuration's largest planned context when that is not one of them (from 16K: Todd,
+16K, 32K, 64K, 128K, and the configuration's largest planned context when that is not one of them (from 16K,
 2026-10-03 -- the depths an agent runs at). A band
 the planner refuses is reported as refused, with the planner's bytes, and its other arms are skipped.
 
@@ -90,12 +90,12 @@ of the band and just before the question. The last user turn asks for one value 
   chunk, so the question's own score differed between the two calls -- Gemma 4 12B FP4 read +0.6 nats for answers,
   where a log-probability is at most zero, and Q4_0 exactly 0 (2026-10-03, the first gate run). A prefill-path score
   would need `sequenceLogLikelihoodFrom` to score from a position later than the one it prefills from, a library
-  change not made; awaiting Todd.
+  change not made; awaiting agreement.
 
 Several records per conversation, so one prefill serves several questions. Values are random identifiers, not facts,
 so nothing is answered from the weights.
 
-**Thinking** is a configuration axis (2026-10-04, Todd). Off, as the first profiles ran: each family's primer closes an
+**Thinking** is a configuration axis (2026-10-04). Off, as the first profiles ran: each family's primer closes an
 empty reasoning span and the reply has 24 tokens -- an answer from memory in one pass. On (`--thinking`): Gemma's
 `<|think|>` leads a system turn of its own and the model opens its thought channel itself, as Chat renders it
 (`Lib/Src`'s `Gemma::formatPrompt` always closes the channel, so the tool stops its primer at the model turn); Qwen
@@ -110,7 +110,7 @@ rewind to the end of the conversation needs; the rewind is refused, rightly, and
 again, as a model does when it cannot reuse a prefix, and counts the refills. The first thinking run, Gemma 4 12B at 16K, called `get_record` for every never-planted
 key after about 700 tokens of reasoning, and for no planted one.
 
-The conversation (decided 2026-10-03, Todd): one user turn setting a task, then assistant calls reading a document
+The conversation (decided 2026-10-03): one user turn setting a task, then assistant calls reading a document
 whose results are the book text, and each record its own tool result, a JSON object of a key and a value. No system
 rule and no declared tools (section 9, decision 2): the calls are history the model reads, not a choice it makes. Eight
 records at each of the five depths, so forty questions a conversation; each question is a user turn asking for one
@@ -166,7 +166,7 @@ target both the tests and the tool link, unchanged but for their namespace (`Mil
 which takes the data root rather than a test macro. A user-facing benchmark (`Untriaged.md`, "A user cannot measure Mila's rates on their own card") may later
 promote its core. What the two share is fit and turn cost, which work at the model level; loss and recall need the
 network layer, a corpus and a reference, and stay here. Phase 3 is where they meet: if that benchmark is admitted by
-then, the timing core moves once to where it ships and both call it (2026-10-03, Todd). Until then the fit section
+then, the timing core moves once to where it ships and both call it (2026-10-03). Until then the fit section
 records the facts such a benchmark would -- configuration, card, reading, plan -- so their outputs line up.
 
 ## 8. Phases
@@ -177,22 +177,22 @@ Gate, written before the first run:
 - **The loss arm reproduces G2.** Gemma 4 12B Q4_0, the tool held to 65536 so it builds and chooses books as
   `DISABLED_KvCache_12B_Q4_0_Bf16` does -- the first five PG-19 test books that fill it: every band of every book
   within 0.005 nats a token of that test's `[bands]` output on the same build. (Drafted as books 30312 and 3608, which
-  are the first to fill 262144 and are not among that test's five; corrected 2026-10-03, Todd.)
+  are the first to fill 262144 and are not among that test's five; corrected 2026-10-03.)
 - **The recall arm discriminates.** A configuration with a known long-context loss scores lower than one without it:
   Gemma 4 12B FP4 against Q4_0, the pair G2 separated by +0.69 against +0.03 nats a token, at the deepest band both
   fit on the card (131072 on the RTX 5060 Ti). The test is the answer log-likelihood paired over the same planted
   questions: for each, the sign of FP4's less Q4_0's, differences under 0.001 nats not counted, and FP4 must rank lower
   by a two-sided sign test at p < 0.01. If recall cannot tell them apart, it is measuring nothing the loss arm does
-  not. (Drafted at 32K on recall alone; rewritten 2026-10-04 with Todd, after the first run found both configurations
+  not. (Drafted at 32K on recall alone; rewritten 2026-10-04, after the first run found both configurations
   at the ceiling there -- the results below.)
 - **The recall arm is not answered from the weights.** Each question asked with its record removed scores at chance.
   Asked in the same conversation for keys drawn from the same generator and never planted: a value is random, so only
   its record ties it to its key, and a conversation without the record is one that never had it -- with no fill per
-  question (2026-10-03, Todd).
+  question (2026-10-03).
 - **Determinism.** One configuration run twice gives identical JSON, but for the run's own record -- the reading of
   free memory and wall times -- which the output keeps in a section of its own.
 
-**First run of the gate, 2026-10-03** (`0.21.0-dev+34`, RTX 5060 Ti, working files `D:\Claude\context_profile\gate1`,
+**First run of the gate, 2026-10-03** (`0.21.0-dev+34`, RTX 5060 Ti, working files `context_profile\gate1`,
 `gate2`, `depth`). Three of four pass as drafted; the second fails at 32K and passes as rewritten.
 
 - *Reproduces G2: passes.* Five books at 65536, chunk 1024 as in the test: every band of every book within 4.8e-7
@@ -212,7 +212,7 @@ Gate, written before the first run:
 The first run also found the answer score's drafted form wrong (4.3); the discrimination rows above are on the
 corrected one.
 
-*Deeper, the same protocol* (`D:\Claude\context_profile\depth`; both fit 131072 at chunk 1024). Paired over the same
+*Deeper, the same protocol* (`context_profile\depth`; both fit 131072 at chunk 1024). Paired over the same
 480 planted questions a band -- the answer log-likelihood's sign per question (differences under 0.001 nats not
 counted), and exact recall's discordant pairs -- two-sided sign tests:
 
@@ -232,7 +232,7 @@ Then the first profiles: Gemma 4 26B-A4B Q4_0 (FP8 global cache) and Qwen 3.8 27
 Ti, every band each fits; then the rest of the release's models -- Gemma 4 12B Q4_0, Llama 3.2 3B and Llama 3.1 8B.
 
 **First profiles, 2026-10-03/04** (`0.21.0-dev+34`, RTX 5060 Ti, 15,168 MiB free; JSON and Markdown in
-`D:\Claude\context_profile\profiles`, the 26B's bands past the card in `kv`). Recall alone, so each reliable depth is
+`context_profile\profiles`, the 26B's bands past the card in `kv`). Recall alone, so each reliable depth is
 reported on recall (section 9, decision 5); exact recall at the 50% / 75% depths, of 96, where it is lowest:
 
 | Configuration | Fits (planner's choice) | Recall, deepest bands | Loss, gate 1 | Reliable depth, recall |
@@ -245,13 +245,13 @@ The 26B at 128K keeps the start and end of the conversation (every record recall
 name other records' values. Its instruction retention, read on the older arm
 (`Gemma.InstructionRetention.Cuda.cpp`, `DISABLED_Fp8GlobalCache_26B_Q4_0_PastTheCard`), is 4 of 6 at 64K, 96K and
 128K alike, the same two misses each time -- a four-word reply on book 3608 and replies cut at the 256-token budget.
-**Thinking on, first runs, 2026-10-04** (`D:\Claude\context_profile\thinking`, two conversations a band, the
+**Thinking on, first runs, 2026-10-04** (`context_profile\thinking`, two conversations a band, the
 thinking-off runs' own questions). Gemma 4 12B Q4_0: planted records 79 of 80 at 64K and 78 of 80 at 128K, against
 80 and 77 thinking off -- no change beyond noise. A correct recall took a median of about 100 thinking tokens; the two
 128K misses were confident wrong values after about 97, so reasoning does not recover a confusion the model does not
 doubt. Every never-planted key at 128K, and 11 of 16 at 64K, ended in a `get_record` call -- recovery where the memory
-is empty -- and 5 at 64K, with one planted record, ran to the 4096-token limit unclosed. The 26B-A4B's run was stopped
-(Todd): its 64K band read 38 and 29 of 40 by conversation, unexplained, and its 128K band, built past the card at chunk
+is empty -- and 5 at 64K, with one planted record, ran to the 4096-token limit unclosed. The 26B-A4B's run was stopped:
+its 64K band read 38 and 29 of 40 by conversation, unexplained, and its 128K band, built past the card at chunk
 64 with a full refill after every long reply, had not finished a conversation in 100 minutes. The tool now writes its
 output after every conversation, so a stopped run keeps what it measured.
 
@@ -260,7 +260,7 @@ keys once would buy is 96K with headroom, about 87 MB over the card today; the a
 about 225 MiB (`BACKLOG.md`, Internal fixes) is the other way to the same band.
 
 **Phase 2 -- instruction retention and tool-call fidelity**, ported from the existing arms and the families' grammar.
-With it, a **recovery** arm (raised by Todd, 2026-10-04: recall measures one unaided lookup, and an agent can check
+With it, a **recovery** arm (raised 2026-10-04: recall measures one unaided lookup, and an agent can check
 itself): recall's conversations with `get_record` declared and a question that needs the value for a task, scored on
 whether the final answer is right and, apart, whether the model looked the record up again. A model that always
 re-fetches scores its diligence rather than its memory, which is as much what an agent needs to know. Its first
@@ -276,7 +276,7 @@ missing reuse. Until then its cells run and say what they measured.
 
 ## 9. Decisions
 
-Decided 2026-10-03 (Todd), before any profile has run.
+Decided 2026-10-03, before any profile has run.
 
 1. **Trials:** about 96 per recall cell, which bounds the interval near +-10 points at 50%. They come from many records
    per conversation, several questions asked after one shared prefill, each from the end of the conversation -- a
@@ -299,7 +299,7 @@ Decided 2026-10-03 (Todd), before any profile has run.
    trials a cell) and a question costing about 20 decode steps, every question asked from the end of its conversation,
    the recall arm from 16K costs: 26B-A4B 13 min, Qwen FP4 11 min (16K only), Llama 3B 16 min, Llama 8B 25 min, 12B
    48 min, 2.82-bit 61 min -- about 3 h for all six. Refilling the conversation for every question instead would cost
-   about 73 h from 4K. Asking from the end needed three library changes, agreed with Todd the same day and made at
+   about 73 h from 4K. Asking from the end needed three library changes, agreed the same day and made at
    `+33`: Llama's transformer rewinds and continues a prefill as Gemma's does; Qwen returns to a position whose
    recurrent state it saved (`savePosition`, `ModelFamilyParity.md` 8.3, Q5); and `sequenceLogLikelihoodFrom` scores
    after a cached prefix. A question is a rewind to the end of the conversation, a prefill of the question, then

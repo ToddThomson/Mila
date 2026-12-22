@@ -192,7 +192,7 @@ const notifications = new Set();
 
 /**
  * A reply that ended in a chat the person had moved away from, told by the system while the window is not in front
- * (Todd, 2026-12-13: "A non-idle chat that has been moved away from can finish and the user may want to switch back").
+ * (2026-12-13: a chat left while busy can finish, and the person may want to go back to it).
  * The system's own notification on every platform: Windows' toasts, the macOS Notification Center and Linux's
  * notification service. A click brings the window up on the chat.
  */
@@ -589,7 +589,7 @@ function buildMenu()
 
 /**
  * A development run keeps Electron's menu for its shortcuts -- developer tools, reload, zoom -- with its bar hidden, so
- * the window looks as a release build's does on Windows and Linux (Todd, 2026-11-25); Alt shows the bar, except over
+ * the window looks as a release build's does on Windows and Linux; Alt shows the bar, except over
  * the first-run setup (AssistantOnboarding.md 4.1). macOS's menu bar is not the window's.
  */
 function hideDevelopmentMenuBar()

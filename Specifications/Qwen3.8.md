@@ -235,7 +235,7 @@ Rationale for the assignments that are not simply "biggest group gets fewest bit
 
 ### The fp4-cb3 allocation: quality-first, for agentic use on 16 GB (2026-10-19)
 
-**Decided (Todd, 2026-10-19): agentic use is quality-first on the 16 GB card, 64K context the floor, and the
+**Decided: agentic use is quality-first on the 16 GB card, 64K context the floor, and the
 allocation is chosen from a measured quality curve.** The table above was drawn for the 12 GB RTX 4070 and puts
 the FFN at 2 and 3 bits; on agentic coding that build drops one closing bracket of a nested pair (the section
 "The re-fit drops closing brackets" below). `fp4-cb3` (`QwenFp4Codebook3PrecisionPlan`, `WeightQuantization::
@@ -2524,7 +2524,7 @@ policy — how many prefixes to hold in the 31.8 GB of host RAM, and eviction.
 for the DeltaNet layers, the existing positional rewind for the 16 attention layers — and
 choosing how belongs with Phase 6's caching policy, not with the mechanism.
 
-**Built at `0.21.0-dev+33`** (Todd, 2026-10-03; `ModelFamilyParity.md` 8.3, Q5). `savePosition()` on
+**Built at `0.21.0-dev+33`** (`ModelFamilyParity.md` 8.3, Q5). `savePosition()` on
 the network copies every DeltaNet layer's state to the host; `rewindKvCache` to exactly that position
 puts the copy back and rewinds the attention layers, and refuses any other position; a prefill or decode
 that writes inside the saved prefix discards it. One position is held. `QwenModel` saves at the end of
@@ -2885,7 +2885,7 @@ scores every position through its prefill, Mila prefills each chunk's first half
 activations where Mila's prefill rounds the FP4 roles' to FP8. Mila's FP4 build ran on the 5060 Ti, the only card that
 holds it, and the 2.82-bit builds on the 4070. What the change of card alone moves is not measured. FP4 sits between Unsloth's two builds, closer to the 4-bit one.
 
-**Decided (Todd, 2026-10-17): the re-fit is the 2.82-bit build, gated on divergence from the original, not on
+**Decided: the re-fit is the 2.82-bit build, gated on divergence from the original, not on
 perplexity against FP4.** The wikitext ratio is dropped as a gate: it scores the text the old build was fitted on,
 and on served text perplexity ranks the original model last. The gate that replaces it is the one this section
 measures. A re-fit must depart from BF16 less than the build it replaces, by mean and by median KL, on both held-out
@@ -2904,7 +2904,7 @@ no code, against Unsloth's, which its documentation says is "refined for agentic
 performance"; and an allocation fixed per role against one chosen per tensor and layer, at nearly the same resident
 budget -- 2.90 bits per resident weight here, about 2.89 there. On the device the builds are 8,894 and 8,631 MiB.
 
-**Decided (Todd, 2026-10-18): calibrate for the intended use, and gate on behaviour.** Calibration text is defined by
+**Decided: calibrate for the intended use, and gate on behaviour.** Calibration text is defined by
 what the build is for, not by the last failure, and changes only by decision. `calibration_qwen38_code.txt` is 610K
 tokens: tool calls 30%, English chat 20%, code 30% (the Python standard library two thirds, this repository's shell,
 configuration and C++ a third, each rendered as `write_file` and `open_file` calls and as chat), oasst1 chat in other
@@ -2920,14 +2920,14 @@ section 5's fp4-cb3, and the 2.82-bit build is no longer the agentic candidate.
 ### Agentic deployment on the 16 GB card (2026-10-15)
 
 **Target: at least 64K tokens of context, the minimum for an agentic workflow, at a prefill chunk of at least 512
-rows on the RTX 5060 Ti 16 GB under Windows** (Todd, 2026-10-15; it replaces the 32K set earlier that day, which
+rows on the RTX 5060 Ti 16 GB under Windows** (it replaces the 32K set earlier that day, which
 the Claude Code measurement at the end of this section showed serves short tasks but not sessions). Qwen 3.8 is
 one of the two models Mila calls agentic, 16 GB is the reference card, and Claude Code 2.1.300's first request
 alone renders to about 20,400 tokens. Today the inference server loads the FP4 build at 11,264 and refuses every
 Claude Code request for length; Codex 0.162.1 and Hermes 0.22.2 fit. By the pricing below the FP4 build cannot
 reach 64K on this card by any load-time lever, so the build that meets the target here is the 2.82-bit one.
 
-**Status, 2026-10-18 (Todd): the 2.82-bit re-fit is an agentic candidate, not yet agentic.** What it must pass first
+**Status, 2026-10-18: the 2.82-bit re-fit is an agentic candidate, not yet agentic.** What it must pass first
 -- RULER and the context profile at 64K with thinking on, then sustained Claude Code, Codex and Hermes Agent sessions
 at 64K, Hermes on a fixed set of real-world tasks -- is `ModelEval.md` Phase 8's.
 
@@ -3020,7 +3020,7 @@ that clears 64K at FP4's quality is `fp4-cb3` (section 5), measured next.
 
 **`fp4-cb3` at 65,792 with the FP8 cache, the harness gates (2026-10-19).** RTX 5060 Ti, the weight arena, a 512-row
 chunk, the plan 14,913 MiB at 65,536; the build from the scratch store, through the inference server, every model
-at its defaults. Files in `D:\Claude\qwen-fp4cb3\gates`.
+at its defaults. Files in `qwen-fp4cb3\gates`.
 
 | Gate | Result |
 |---|---|
@@ -3034,7 +3034,7 @@ at its defaults. Files in `D:\Claude\qwen-fp4cb3\gates`.
 The Hermes set is the one the 2.82-bit builds failed (5 or 6 of 8, 44-45% of edits broken) and Unsloth's
 UD-Q2_K_XL passed 8 of 8 on llama-server. The two sessions are one task -- explain a small project, fix a failing
 test in the code, add two command-line options with tests, document them, summarize the changes -- scored by
-`D:\Claude\qwen-fp4cb3\harness\make_fixture.py check`, which fails 6 of 7 on the untouched project. Neither session
+`qwen-fp4cb3\harness\make_fixture.py check`, which fails 6 of 7 on the untouched project. Neither session
 reached Claude Code's compaction point (about 32.8K at this window), so neither measures a session longer than one
 compaction. Claude Code first failed at its second request: since 2026-10-19 it sends a system message with the
 tokens left after every tool result, which Qwen's template refuses; the server now folds it into the result before it

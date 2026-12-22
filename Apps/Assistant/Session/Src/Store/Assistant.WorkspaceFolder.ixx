@@ -27,7 +27,7 @@ namespace Mila::Assistant
      *        (AssistantMasterSession.md 3); Linux names its folders in lower case, as its own do.
      *
      * Not the `Conversations` folder chats were kept in before there was one conversation, which the session leaves
-     * as it is and never reads (Todd, 2026-12-14: "There is no need to keep the old chats").
+     * as it is and never reads (2026-12-14: the old chats need not be kept).
      */
     export std::filesystem::path chatsFolder( const std::filesystem::path& workspace )
     {

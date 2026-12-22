@@ -1,5 +1,5 @@
-// A plan's run drawn one section a step (MilaAssistant.md 3.1). Todd's walk, 2026-12-07: "the multi turn plans that
-// Mila carries out should be condensed into a better flow to the user", from a reply of thirty lines for five steps.
+// A plan's run drawn one section a step (MilaAssistant.md 3.1). Walk,
+// 2026-12-07: a plan's run condensed into a better flow, from a reply of thirty lines for five steps.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

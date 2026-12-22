@@ -15,7 +15,7 @@ namespace Mila::Assistant
      * @brief The plan of one conversation, kept by the two tools that change it.
      *
      * `make_plan` replaces the plan and starts its first step: Mila makes the plan for work it was asked to do, and
-     * proposes nothing (Todd, 2026-12-13: "The model is building/making/creating a plan"). Both run without asking,
+     * proposes nothing (2026-12-13: the model makes the plan). Both run without asking,
      * since they change nothing outside Mila; `update_step` marks a step, one call a step. A failure throws, and the
      * model reads its message.
      */
@@ -45,7 +45,7 @@ namespace Mila::Assistant
             if ( steps.empty() )
                 throw std::runtime_error( "the plan has no steps; give one step a line" );
 
-            // One step is the work itself, shown twice and marked by nobody (Todd's household spending run, 2026-12-13).
+            // One step is the work itself, shown twice and marked by nobody (the household spending run, 2026-12-13).
             if ( steps.size() == 1 )
                 throw std::runtime_error( "a plan has two steps or more; for one piece of work, do it without a plan" );
 
@@ -54,9 +54,9 @@ namespace Mila::Assistant
 
             steps_ = std::move( steps );
 
-            // What the person asked for is done, not put to them again (Todd, 2026-12-12: "If the user asks for something
-            // then the model should do it"), so the first step starts here: the model told to start it itself marked it
-            // done before any work, in Todd's first project-app run the same day.
+            // What the person asked for is done, not put to them again (2026-12-12: what the person asks for, the
+            // model does), so the first step starts here: the model told to start it itself marked it
+            // done before any work, in the first project-app run the same day.
             steps_.front().status = "in_progress";
 
             return std::format( "The plan of {} steps is shown to the user, and step 1 is in progress: do its work now. Mark each "
@@ -65,7 +65,7 @@ namespace Mila::Assistant
 
         /**
          * Closes the step in progress as failed, for a reply that ended with its last try failed and the step unmarked:
-         * the person sees what happened, not work still under way (Todd, 2026-12-13: "The plan WAS tried but it failed").
+         * the person sees what happened, not work still under way (2026-12-13: the plan was tried, and failed).
          * @return Whether a step was closed.
          */
         bool failOpenStep()
@@ -106,8 +106,8 @@ namespace Mila::Assistant
             const std::size_t marked = static_cast<std::size_t>( number - 1 );
 
             // Marking one step at a time left the model with marks to catch up on: Gemma 4 26B-A4B thought for 642 s
-            // about it once (2026-11-27), and repeated "I'll mark 6 as done. Then 7 as done." for 16,000 tokens in Todd's
-            // tenth walk (2026-11-28) until he stopped it.
+            // about it once (2026-11-27), and repeated "I'll mark 6 as done. Then 7 as done." for 16,000 tokens in the
+            // tenth walk (2026-11-28) until it was stopped.
             std::vector<std::size_t> closed;
 
             for ( std::size_t index = 0; index < marked; ++index )
@@ -125,7 +125,7 @@ namespace Mila::Assistant
 
             // Only while no step is under way: a step marked done again, with the next already started, once started a
             // third, and two steps in progress kept Gemma 4 26B-A4B marking step 4 done for 873 rounds (replay of
-            // Todd's walk 11, 2026-11-28).
+            // Walk 11, 2026-11-28).
             const bool under_way = std::ranges::any_of( steps_, []( const Step& step ) { return step.status == "in_progress"; } );
 
             // A failed step starts nothing after it: the work stopped there, and the person is told why.

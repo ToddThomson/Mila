@@ -1,6 +1,6 @@
 # Mila Assistant's menu
 
-**Status:** design, round 1 (2026-11-29). **Decided** (Todd, 2026-11-29, after walk 17): the window has a menu at
+**Status:** design, round 1 (2026-11-29). **Decided** (after walk 17): the window has a menu at
 its top, on Windows in the window's own title bar and on macOS the system's standard menu bar, holding File, Edit,
 View and Help. **Built on Windows** (phase 1, section 8); macOS and Linux not yet.
 
@@ -76,8 +76,7 @@ The page's menu behaves as the system's does on Windows, so a person who knows o
 
 ## 5. The menus
 
-*As built on Windows, 2026-11-29* (Todd: "We are only adding a Top Menu that is part of the window top border chrome.
-( File, Edit, View, Help )"). Keys are written for Windows; on macOS `Ctrl` is `Command`. `Ui/menu.js` holds them.
+*As built on Windows, 2026-11-29:* a menu in the window's top border only (File, Edit, View, Help). Keys are written for Windows; on macOS `Ctrl` is `Command`. `Ui/menu.js` holds them.
 
 - **File:** New Chat `Ctrl+N`; New Project... (Mila is asked for one, as the sidebar's *New project* does); Settings...
   `Ctrl+,`; Exit `Alt+F4`.
@@ -103,7 +102,7 @@ discussed with the explorer replacing the sidebar's *Projects*.
   px, holds the four menus.
 - **macOS:** nothing in the window changes; the menus appear in the menu bar once the setup is done.
 - **The sidebar's head** (Workspace, Projects, Chats, Activity, Search, Settings) and its foot (the person, About)
-  stay where they are in this round. *Revised 2026-11-30 (Todd's walk 20):* *New project* and *Settings* left the
+  stay where they are in this round. *Revised 2026-11-30 (walk 20):* *New project* and *Settings* left the
   sidebar for File's *New Project...* and *Settings...* (`AssistantInterface.md` 4.1), and View's *Files* is named
   *Project*, as the explorer's head now is. **On macOS and Linux, where the menu is not built,** Settings is reached by
   Command+, or Ctrl+, and a project made from *All projects* or by asking Mila, with no button in the sidebar for
@@ -127,7 +126,7 @@ discussed with the explorer replacing the sidebar's *Projects*.
 - **The page:** `Ui/menu.js`, the definition, and `Ui/views/menu-bar.js`, the bar: Mila's mark, the menus, the
   window's name centred in the drag area. Its classes are `title-menu-*`, apart from the views' own *...* menus.
 - **Checked:** the definition by `tests/menu.test.js` (access keys unique per menu, the setup's two menus, View's
-  checks); the bar in the running window over Chromium's debugging port (`D:\Claude\menu\drive.mjs`, 12 of 12: Alt
+  checks); the bar in the running window over Chromium's debugging port (`menu\drive.mjs`, 12 of 12: Alt
   into the bar and out, arrows across and down, Escape twice, Alt+H then a letter, File then Settings, a click that
   keeps the field's focus, a click elsewhere), and the window captured from the screen with the system's buttons.
 - **Not checked:** Windows 11's snap layouts from the overlay's maximize button, high contrast, and a screen reader.
@@ -145,18 +144,17 @@ A phase is not done while another platform's is missing; all three land before t
 
 ## 10. Launching on a chat or a project
 
-**Decided** (Todd, 2026-12-01): "What should Mila open with when not started with a specific chat or project. I think
-it should be the Workspace", and "The user will be able to right click the Mila Assistant icon and select a chat or a
-project". So a plain launch opens the Workspace, the setup's unfinished chat included (`AssistantOnboarding.md` 4.4),
+**Decided:** started with no chat or project named, Mila opens on the Workspace, and the person can right-click Mila
+Assistant's icon to choose a chat or a project. So a plain launch opens the Workspace, the setup's unfinished chat included (`AssistantOnboarding.md` 4.4),
 or the last project where Settings says so; a launch from the icon's menu opens what it names. Windows and macOS are
-built now, Linux after them (Todd: "linux can wait"), and the feature is not done while Linux is missing.
+built now, Linux after them, and the feature is not done while Linux is missing.
 
 - **What is listed:** File's *Open Recent*'s own list, which the page sends the window as `launch.recents`
   (`projects`, `chats`, each `{id, name}`) whenever it changes, never during the setup nor before the session has listed
   both: the five most recent projects, and the five most recent chats, a chat being a session in no project (since
   2026-12-01 File's list holds no project's sessions either). File shows each group under its heading, *Projects* and
-  *Chats*, each name as written with no number and no access key (Todd, 2026-12-01: "Chats and projects need to be
-  separated. The numbers from Files is poor"); a heading is passed over by the arrows and letters.
+  *Chats*, each name as written with no number and no access key (2026-12-01: chats and projects apart, and no
+  numbers); a heading is passed over by the arrows and letters.
 - **Windows:** the taskbar's jump list, two custom categories, *Projects* and *Chats*, each item a task that starts
   Mila with `--open=project:<id>` or `--open=chat:<id>`. An item the person removed is left out until the list is next
   set, as Windows requires (`app.getJumpListSettings`). The packaged window takes the installer's AppUserModelID

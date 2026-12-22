@@ -79,7 +79,7 @@ app.whenReady().then( async () =>
             check( 'every check\'s frame is gone once its check is over', left === 0, left + ' left' );
 
             // The page tells the session its kit from this file; served as no file, the session took the window for closed
-            // (Todd's first run, 2026-12-12).
+            // (the first run, 2026-12-12).
             const described = await contents.executeJavaScript( 'fetch( "/app-kit/description.md" ).then( ( response ) => response.status + " " + response.headers.get( "content-type" ) )' );
 
             check( 'the window serves the kit\'s description to the page', described.startsWith( '200 text/markdown' ), described );

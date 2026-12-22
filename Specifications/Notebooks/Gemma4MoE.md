@@ -976,7 +976,7 @@ checkpoint's value.
 
 Where a producer publishes quantization-aware weights, Mila runs them in the format they were trained for
 (`ModelFamilyParity.md` §9 item 14, decided 2026-09-27 for the 12B), and the 26B-A4B is held to the 12B in
-every respect (Todd, 2026-09-29). Google publishes the 26B-A4B quantization-aware at Q4_0. Phase 8's
+every respect. Google publishes the 26B-A4B quantization-aware at Q4_0. Phase 8's
 `PerGroupFp4<64>` stays as Mila's fallback format for this model; it is not what publishes.
 
 ### What is known before any design
