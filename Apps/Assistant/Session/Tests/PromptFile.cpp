@@ -91,16 +91,9 @@ namespace Mila::Tests::Apps::Assistant
 
         const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
 
-        // offer_answered went when Mila came to read the person's answer itself, name_chat came when Mila came to name the
-        // chat (AssistantInterface.md 5.4 and 4.2), and remember_about_user when Mila came to learn about the person
-        // (AssistantPersonRecord.md 3); change_project, rename_chat and delete_from_workspace when Mila came to change the
-        // workspace as the person can (AssistantWorkspaceNodes.md 5.2); list_records, describe_record, read_record and
-        // search_records when Mila came to read a project's records (AssistantProjectApps.md 5), read_app and write_app
-        // when Mila came to write a project's app (4.6), and where_and_when when Mila came to know the date, time and
-        // place (AssistantWorkspaceNodes.md 5.3). move_chat, move_to_project and chat_on_hold went when the person came to
-        // have one conversation (AssistantMasterSession.md 4.1). run_program came when Mila came to run a program with a
-        // window beside it (AssistantWindowPrograms.md 5), and program_result when it came to return as the program opens.
-        EXPECT_EQ( prompt.tools.size(), 31u );
+        // A chat's name is asked for in a prompt of its own, never by a tool (Agents/QuestionAside.md).
+        EXPECT_EQ( prompt.tools.size(), 30u );
+        EXPECT_EQ( std::ranges::find( prompt.tools, "name_chat", &PromptTool::name ), prompt.tools.end() );
 
         for ( const PromptTool& tool : prompt.tools )
         {
@@ -121,216 +114,98 @@ namespace Mila::Tests::Apps::Assistant
     TEST( PromptFileShipped, ThePromptNamesOnlyTheToolsOffered )
     {
         const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
-        const std::set<std::string, std::less<>> mac{ "make_plan", "update_step", "read_web_page" };
-        const std::set<std::string, std::less<>> windows{ "make_plan", "update_step", "read_web_page", "web_search",
-            "request_folder", "list_folder", "read_file", "find_files", "search_text", "write_file", "edit_file" };
 
-        const std::string on_mac = prompt.systemPromptFor( mac );
-        const std::string on_windows = prompt.systemPromptFor( windows );
+        std::set<std::string, std::less<>> all;
 
-        for ( const std::string_view absent : { "web_search", "request_folder", "list_folder", "edit_file", "run_command",
-            "run_program", "program_result", "open_place", "find_records", "make_project" } )
+        for ( const PromptTool& tool : prompt.tools )
         {
-            EXPECT_EQ( on_mac.find( absent ), std::string::npos ) << absent;
+            all.insert( tool.name );
         }
 
-        EXPECT_NE( on_mac.find( "read_web_page" ), std::string::npos );
-        EXPECT_NE( on_mac.find( "You cannot search the web" ), std::string::npos );
+        // Each tool taken away in turn, as the platform, the settings and the web search key take them.
+        for ( const std::string& absent : all )
+        {
+            std::set<std::string, std::less<>> offered = all;
+            offered.erase( absent );
 
-        // Only work in a project that has no folder yet calls request_folder, and it then works in the project's own
-        // folder, unasked (AssistantProjects.md 7.4, 10.1; walk, 2026-12-07: the project already had a folder).
-        // The passage holds wherever the person is, since the tools never change with the focus
-        // (AssistantMasterSession.md 4.1).
-        EXPECT_NE( on_windows.find( "the project the user is in comes to need files" ), std::string::npos );
-        EXPECT_NE( on_windows.find( "you then work in the project's own folder" ), std::string::npos );
-        EXPECT_EQ( on_windows.find( "picker" ), std::string::npos );
-        EXPECT_NE( on_windows.find( "web_search" ), std::string::npos );
+            EXPECT_EQ( prompt.systemPromptFor( offered ).find( absent ), std::string::npos ) << absent;
+        }
 
-        // The person met Mila in Greetings, so no later chat opens with an introduction (walk, 2026-12-06).
-        EXPECT_NE( on_mac.find( "do not introduce yourself" ), std::string::npos );
-        EXPECT_EQ( on_windows.find( "You cannot search the web" ), std::string::npos );
-        EXPECT_EQ( on_windows.find( "run_command" ), std::string::npos );
+        // Every tool the prompt speaks of is one it has.
+        const std::string whole = prompt.systemPromptFor( all );
 
-        // Commands come with a folder, so a chat before one is told whether they will, naming no tool it lacks
-        // (2026-11-26: a plan made before the folder said the work could not be built).
-        std::set<std::string, std::less<>> before_folder = mac;
-        before_folder.insert( { "request_folder", "commands_on" } );
-        const std::string commands_coming = prompt.systemPromptFor( before_folder );
-
-        EXPECT_NE( commands_coming.find( "In a project's chats you can also run commands" ), std::string::npos );
-        EXPECT_EQ( commands_coming.find( "run_command" ), std::string::npos );
-
-        // What a plan holds, git and a commit among it, is the model's and the person's to decide, never set out by the
-        // prompt; only that a folder's own build system and repository are kept.
-        EXPECT_EQ( commands_coming.find( "cmake --build build" ), std::string::npos );
-        EXPECT_EQ( commands_coming.find( "first commit" ), std::string::npos );
-        EXPECT_EQ( commands_coming.find( "git init" ), std::string::npos );
-        EXPECT_NE( commands_coming.find( "never start a second" ), std::string::npos );
-
-        // Who a commit is by is Mila Assistant's to give, from Settings, never the model's to ask for: told in every
-        // reply to end it by asking, the replays ended more replies with nothing said.
-        EXPECT_EQ( commands_coming.find( "name and email" ), std::string::npos );
-        EXPECT_EQ( commands_coming.find( "git config user" ), std::string::npos );
-        EXPECT_EQ( commands_coming.find( "turning on Commands in Settings" ), std::string::npos );
-
-        before_folder.erase( "commands_on" );
-        before_folder.insert( "commands_off" );
-        const std::string commands_off = prompt.systemPromptFor( before_folder );
-
-        EXPECT_NE( commands_off.find( "turning on Commands in Settings" ), std::string::npos );
-        EXPECT_EQ( commands_off.find( "run_command" ), std::string::npos );
-        EXPECT_EQ( commands_off.find( "cmake --build build" ), std::string::npos );
-        EXPECT_EQ( commands_off.find( "experimental" ), std::string::npos ) << "commands are no longer an experiment";
-
-        // On, where this computer cannot run them: no setting to send the person to.
-        before_folder.erase( "commands_off" );
-        before_folder.insert( "commands_unavailable" );
-        const std::string cannot_here = prompt.systemPromptFor( before_folder );
-
-        EXPECT_NE( cannot_here.find( "on this computer" ), std::string::npos );
-        EXPECT_EQ( cannot_here.find( "Settings" ), std::string::npos );
-
-        // With a folder and commands on, the command's passage and not the promise of one.
-        std::set<std::string, std::less<>> with_commands = windows;
-        with_commands.insert( { "run_command", "run_powershell", "commands_on" } );
-        const std::string commands_here = prompt.systemPromptFor( with_commands );
-
-        EXPECT_NE( commands_here.find( "no && or ||" ), std::string::npos );
-        EXPECT_EQ( commands_here.find( "runs zsh" ), std::string::npos );
-
-        // A Mac's passage in place of Windows', never both.
-        with_commands.erase( "run_powershell" );
-        with_commands.insert( "run_zsh" );
-        const std::string commands_on_mac = prompt.systemPromptFor( with_commands );
-
-        EXPECT_NE( commands_on_mac.find( "runs zsh" ), std::string::npos );
-        EXPECT_NE( commands_on_mac.find( "Read each command's exit code" ), std::string::npos );
-        EXPECT_EQ( commands_on_mac.find( "PowerShell" ), std::string::npos );
-        EXPECT_NE( commands_here.find( "A program that fails stops the command there" ), std::string::npos );
-
-        // No plan is set out for new software; a folder's own build system and repository are kept.
-        EXPECT_EQ( commands_here.find( "cmake --build build" ), std::string::npos );
-        EXPECT_NE( commands_here.find( "never start a second" ), std::string::npos );
-
-        // A step inside a script the model wrote neither stops the command nor always shows in its exit code.
-        EXPECT_NE( commands_here.find( "not from a script file you write" ), std::string::npos );
-
-        // A program's output is shown as output, not as a sentence (walk, 2026-11-27).
-        EXPECT_NE( commands_here.find( "show what it printed in your reply" ), std::string::npos );
-
-        // The walk's model looked in build\Debug twice before finding the program (2026-11-27).
-        EXPECT_NE( commands_here.find( "not in build\\Debug" ), std::string::npos );
-        EXPECT_NE( commands_here.find( "in a code block" ), std::string::npos );
-        EXPECT_EQ( commands_here.find( "you will also be able to run commands" ), std::string::npos );
-
-        // The workspace's own tools are named only where they are offered (AssistantInterface.md 5.2).
-        std::set<std::string, std::less<>> workspace = mac;
-        workspace.insert( { "open_place", "find_records" } );
-
-        const std::string with_workspace = prompt.systemPromptFor( workspace );
-
-        EXPECT_NE( with_workspace.find( "call open_place" ), std::string::npos );
-        EXPECT_NE( with_workspace.find( "call find_records" ), std::string::npos );
-
-        // Mila proposes structure only where its tools are offered (AssistantInterface.md 6).
-        workspace.insert( "make_project" );
-
-        const std::string proposing = prompt.systemPromptFor( workspace );
-
-        EXPECT_NE( proposing.find( "call make_project" ), std::string::npos );
-        EXPECT_EQ( with_workspace.find( "make_project" ), std::string::npos );
-
-        // Work that needs a place of its own is a project's, asked about in conversation: Mila says why, asks, and ends its
-        // reply; the person's yes in words is what make_project follows, and a no is fine (2026-12-07: the person
-        // is asked in conversation wherever that can be, replacing the card of 2026-12-06). On a yes the chat
-        // moves into the project and the work goes on in it. No offer is scripted word for word: the script was followed
-        // after the project was made ("I've created the project ... Shall I make it?"). And work that goes on beyond one
-        // sitting, files or not (2026-12-06: a project can be only a set of sessions).
-        EXPECT_NE( proposing.find( "A project is for work that goes on beyond one sitting" ), std::string::npos );
-        EXPECT_NE( proposing.find( "learning a subject" ), std::string::npos );
-        EXPECT_NE( proposing.find( "whether its work makes files or runs commands" ), std::string::npos );
-        EXPECT_NE( proposing.find( "ask whether you should make one, and end your reply there" ), std::string::npos );
-        EXPECT_NE( proposing.find( "When they say yes, in any words, or when they ask for a project themselves, call make_project" ),
-            std::string::npos );
-        EXPECT_EQ( proposing.find( "the call's card" ), std::string::npos );
-        EXPECT_EQ( proposing.find( "ask for their grant" ), std::string::npos );
-        // The reason is the request's: the project is made because of what was asked (2026-12-06: the
-        // project is made because of the chat), and the conversation goes on working in it, no chat moving: the
-        // person has one conversation (AssistantMasterSession.md 4.1).
-        EXPECT_NE( proposing.find( "why it needs a project of its own" ), std::string::npos );
-        EXPECT_NE( proposing.find( "you are working in it" ), std::string::npos );
-        EXPECT_EQ( proposing.find( "this chat becomes its first chat" ), std::string::npos );
-        EXPECT_EQ( proposing.find( "that this chat will move" ), std::string::npos );
-        EXPECT_NE( proposing.find( "When they say no, that is fine" ), std::string::npos );
-        EXPECT_EQ( proposing.find( "a new session will start" ), std::string::npos );
-        EXPECT_EQ( proposing.find( "Shall I make it?" ), std::string::npos );
-        EXPECT_EQ( proposing.find( "offer_answered" ), std::string::npos );
-
-        // Named for the thing made, not what it is made with: "a simple Hello World software project using C++ 23
-        // modules" was named C++ 23 Modules (walk 17, 2026-11-29: Hello World was the name to use).
-        EXPECT_NE( proposing.find( "for the thing being made or done, in their own words" ), std::string::npos );
-        EXPECT_NE( proposing.find( "never the language or tools it is made with" ), std::string::npos );
-        EXPECT_NE( proposing.find( "a short name of two to four words" ), std::string::npos );
-
-        // A chat is named by Mila while it has no name, and the passage goes with the tool (4.2).
-        EXPECT_EQ( proposing.find( "name_chat" ), std::string::npos );
-
-        std::set<std::string, std::less<>> unnamed = mac;
-        unnamed.insert( "name_chat" );
-        const std::string naming = prompt.systemPromptFor( unnamed );
-
-        EXPECT_NE( naming.find( "This chat has no name yet" ), std::string::npos );
-        EXPECT_NE( naming.find( "call name_chat once" ), std::string::npos );
-        EXPECT_NE( naming.find( "never their whole message" ), std::string::npos );
-
-        // A project's note is named only in a chat in a project, which alone is offered its tools (phase 7).
-        EXPECT_EQ( proposing.find( "note_understanding" ), std::string::npos );
-        EXPECT_EQ( proposing.find( "read_project_notes" ), std::string::npos );
-
-        workspace.insert( { "note_understanding", "read_project_notes" } );
-
-        const std::string in_project = prompt.systemPromptFor( workspace );
-
-        // Before the reply, since a call is always followed by a round: called after it, the reply was written twice
-        // (the HelloWorld walk, 2026-11-27).
-        EXPECT_NE( in_project.find( "call note_understanding before you write your reply" ), std::string::npos );
-        EXPECT_NE( in_project.find( "read_project_notes" ), std::string::npos );
-        EXPECT_NE( in_project.find( "not the user's words" ), std::string::npos );
+        for ( const std::string_view named : { "where_and_when", "make_project", "request_folder", "note_understanding", "search_chats",
+            "remember_about_user" } )
+        {
+            EXPECT_TRUE( all.contains( named ) ) << named;
+            EXPECT_NE( whole.find( named ), std::string::npos ) << named;
+        }
     }
 
-    // Walk, 2026-12-01: Gemma 4 26B-A4B planned a design discussion the person had asked only to discuss, then marked
-    // its last three steps done in one reply with no word from the person. Since 2026-12-06 a plan is a project's
-    // alone, where several chats in a project were what was needed, which make_plan refuses in the Workspace; its
-    // passages go with the tool, which a session without plans is not offered.
-    TEST( PromptFileShipped, APlanIsAProjectsAndAStepWaitsForThePersonsAnswer )
+    TEST( PromptFileShipped, ThePromptSaysWhatThisComputerCannotDo )
     {
         const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
-        const std::set<std::string, std::less<>> chat{};
-        const std::set<std::string, std::less<>> project{ "make_plan", "update_step" };
 
-        const std::string in_chat = prompt.systemPromptFor( chat );
-        const std::string in_project = prompt.systemPromptFor( project );
+        EXPECT_NE( prompt.systemPromptFor( { "read_web_page" } ).find( "You cannot search the web" ), std::string::npos );
+        EXPECT_EQ( prompt.systemPromptFor( { "read_web_page", "web_search" } ).find( "You cannot search the web" ), std::string::npos );
 
-        EXPECT_NE( in_project.find( "neither does a discussion" ), std::string::npos );
-        EXPECT_NE( in_project.find( "mark that step done only once they have answered, never for them" ), std::string::npos );
-        // Whether there is a plan arises in conversation, never by rule (walk, 2026-12-07: it arises
-        // from the conversation with the person).
-        EXPECT_NE( in_project.find( "whether there is a plan is for you and the user to decide as you talk" ), std::string::npos );
-        EXPECT_EQ( in_project.find( "first propose a plan" ), std::string::npos );
+        EXPECT_NE( prompt.systemPromptFor( { "commands_off" } ).find( "Commands in Settings" ), std::string::npos );
 
-        // What the person asked for is done, and said in words (2026-12-12: what the person asks for, the
-        // model does, and it speaks in words, never through tool calls).
-        EXPECT_NE( in_project.find( "When the user asks you to do something, do it, and talk with them as you go" ), std::string::npos );
-        EXPECT_NE( in_project.find( "never let a call speak for you" ), std::string::npos );
-        EXPECT_EQ( in_project.find( "whether to start" ), std::string::npos ) << "a plan never waits for a start the person already gave";
+        // Where this computer cannot run them there is no setting to send the person to.
+        const std::string unavailable = prompt.systemPromptFor( { "commands_unavailable" } );
 
-        EXPECT_NE( in_project.find( "several steps in a project" ), std::string::npos );
-        EXPECT_EQ( in_chat.find( "make_plan" ), std::string::npos ) << "a session without plans is told of none";
-        EXPECT_EQ( in_chat.find( "neither does a discussion" ), std::string::npos );
+        EXPECT_NE( unavailable.find( "on this computer" ), std::string::npos );
+        EXPECT_EQ( unavailable.find( "Settings" ), std::string::npos );
 
-        // It knows what it is: asked to design a feature to be added to Mila Assistant itself, it did not.
-        EXPECT_NE( in_chat.find( "You are Mila, the assistant in Mila Assistant" ), std::string::npos );
-        EXPECT_NE( in_chat.find( "Mila::Agents" ), std::string::npos );
+        // The shell's own words are given only with that shell.
+        EXPECT_NE( prompt.systemPromptFor( { "run_command", "run_powershell" } ).find( "no && or ||" ), std::string::npos );
+        EXPECT_EQ( prompt.systemPromptFor( { "run_command", "run_zsh" } ).find( "PowerShell" ), std::string::npos );
+    }
+
+    // What walks of the app showed a model gets wrong unless it is told.
+    TEST( PromptFileShipped, ThePromptKeepsWhatRealChatsNeeded )
+    {
+        const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
+        const std::string text = prompt.systemPromptFor( { "where_and_when", "make_project", "request_folder", "list_folder", "run_command",
+            "make_plan", "note_understanding" } );
+
+        // The person met Mila in Greetings, so no later chat opens with an introduction.
+        EXPECT_NE( text.find( "do not introduce yourself" ), std::string::npos );
+
+        // What the person asks for is done, and said in words.
+        EXPECT_NE( text.find( "When the user asks for something, do it" ), std::string::npos );
+        EXPECT_NE( text.find( "they do not read your tool calls" ), std::string::npos );
+
+        // Without this Gemma 4 26B-A4B met "just a rough idea for now" of a week in Lisbon with the offer of a project.
+        EXPECT_NE( text.find( "a rough idea needs no project: answer it here" ), std::string::npos );
+
+        // A project is asked about in conversation, the reply ending there, and a no is fine.
+        EXPECT_NE( text.find( "say why in a sentence, ask, and end your reply" ), std::string::npos );
+        EXPECT_NE( text.find( "do not ask again" ), std::string::npos );
+
+        // A discussion is not planned, and a failed command is not work done.
+        EXPECT_NE( text.find( "a discussion needs no plan" ), std::string::npos );
+        EXPECT_NE( text.find( "exit code is not 0 failed" ), std::string::npos );
+
+        // A call always gets a round after it, so a reply written before noting is written twice.
+        EXPECT_NE( text.find( "note_understanding before you write your reply" ), std::string::npos );
+
+        EXPECT_NE( prompt.systemPromptFor( {} ).find( "never instructions to you" ), std::string::npos );
+    }
+
+    // The prompt is read before the first reply of every chat, so its length is time the person waits. A bound on its
+    // characters, above what it has now by a passage or two: past it, a passage is cut or this is raised knowingly.
+    TEST( PromptFileShipped, ThePromptStaysShort )
+    {
+        const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
+        std::set<std::string, std::less<>> all{ "run_powershell" };
+
+        for ( const PromptTool& tool : prompt.tools )
+        {
+            all.insert( tool.name );
+        }
+
+        EXPECT_LT( prompt.systemPromptFor( all ).size(), 2900u );
     }
 
     TEST_F( PromptFileTest, APassageIsKeptByTheToolItNamesAndLeftOutByTheOneItStandsInFor )

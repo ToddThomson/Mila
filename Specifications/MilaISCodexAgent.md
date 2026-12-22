@@ -1,7 +1,7 @@
 # Mila Inference Server + Codex CLI: Local Agentic Loop
 
 **Date:** 2026-05-15
-**Status:** Proven / Experimental
+**Status:** archived 2026-12-22 (`README.md`, *Archive*): the bridge was deleted 2026-10-14, replaced by `InferenceServerWire.md`
 **Component:** `Apps/Server`
 
 ## Overview

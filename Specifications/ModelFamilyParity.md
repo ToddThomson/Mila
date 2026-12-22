@@ -90,8 +90,8 @@ Survey of `0.21.0-dev+7`. **Y** has it, **--** missing, **n/a** ruled out by the
 | Capability | Llama | Gemma | Qwen | Anchor |
 |---|---|---|---|---|
 | Chat template and tool grammar in `Lib/Src` | Y | Y | Y | `LlamaChatProtocol` since `+68`; Chat reads every family's replies through `Conversation::ReplyReader` and its own copies are deleted since `+94` (`ModelHandle.md` 3.4) |
-| One renderer per family | -- | -- | Y | Gemma: Chat renders its own (`Chat.ixx:1359`) beside `Gemma::formatPrompt` |
-| Grammar projected to Python | -- | Y | Y | `gemma_*` and `qwen_*` in `Mila_py.cpp`; no `llama_*` |
+| One renderer per family | Y | Y | Y | Each family's `ChatProtocol` in `Lib/Src`; Chat renders none of its own (`ModelHandle.md` 3.4) |
+| Grammar projected to Python | Y | Y | Y | `ChatProtocolHandle::forInstalledModel`, for whichever family the model is (`Mila_py.ChatProtocol.cpp`) |
 | Reasoning channel | n/a | Y | Y | |
 | Tool calling in Chat and MIS | Y | Y | Y | |
 

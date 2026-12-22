@@ -66,7 +66,8 @@ namespace Mila::Dnn
      * As a generation decodes, the experts it uses most move onto the device in exchange for ones it uses less.
      *
      * A generation reuses the prompt prefix the last one left, as Qwen 3.8's does: from the state as it stands when
-     * the prompt extends every token it holds, or from the position saved at the end of the last prompt. What this
+     * the prompt extends every token it holds, or from the position saved at the end of the last prompt or of the prefix
+     * it shares with others (GenerateParams::shared_prefix). What this
      * model does not do yet: the KV cache is uncompressed.
      *
      * Thread safety: not thread-safe; external synchronization required if shared.
@@ -245,7 +246,7 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief SavedPosition: a conversation resumes only from the end of the previous prompt.
+         * @brief SavedPosition: a conversation resumes only from the end of the previous prompt, or of the shared prefix.
          *
          * Thirty of its forty layers are linear attention, whose recurrent state is a lossy summary that cannot be rolled
          * back to an arbitrary token, so only a position the network saved can be returned to.
@@ -338,6 +339,7 @@ namespace Mila::Dnn
         {
             live_tokens_.clear();
             saved_prompt_.clear();
+            shared_prefix_.clear();
         }
 
         /// The tokens the state holds, and the prompt whose end the network saved, which moved into the state with it.
@@ -346,12 +348,15 @@ namespace Mila::Dnn
             state.cached_tokens = live_tokens_;
             state.saved_prompt = std::move( saved_prompt_ );
             saved_prompt_.clear();
+            state.shared_prefix = std::move( shared_prefix_ );
+            shared_prefix_.clear();
         }
 
         void onRestoreState( const ModelState& state ) override
         {
             live_tokens_ = state.cached_tokens;
             saved_prompt_ = state.saved_prompt;
+            shared_prefix_ = state.shared_prefix;
         }
 
         GenerateStatus onGenerating(
@@ -386,26 +391,32 @@ namespace Mila::Dnn
             // Prefix reuse continues from the state as the last generation left it when this prompt extends every
             // token it holds, the reply included, and otherwise returns to the position saved at the end of the last
             // prompt when this prompt extends that: a template that drops a reply's reasoning from the history makes
-            // the next prompt part inside the reply. Otherwise, or with reuse off, a prefill from position 0, which
+            // the next prompt part inside the reply. Another conversation's prompt returns to the end of the shared
+            // prefix kept (GenerateParams::shared_prefix). Otherwise, or with reuse off, a prefill from position 0, which
             // starts every carried state anew: the KV caches, the DeltaNet states, the convolution windows, the n-gram
             // history and the indexers' keys.
-            const auto held = static_cast<std::int64_t>( live_tokens_.size() );
-            const auto saved = static_cast<std::int64_t>( saved_prompt_.size() );
+            const auto extends = [&]( const std::vector<std::int32_t>& prefix )
+            {
+                return params.reuse_kv_prefix && !prefix.empty() && prefix.size() < prompt_tokens.size()
+                    && std::equal( prefix.begin(), prefix.end(), prompt_tokens.begin() );
+            };
 
-            const bool extends_held = params.reuse_kv_prefix && held > 0 && held < seq_len
-                && std::equal( live_tokens_.begin(), live_tokens_.end(), prompt_tokens.begin() );
-            const bool extends_saved = params.reuse_kv_prefix && !extends_held && saved > 0 && saved < seq_len
-                && std::equal( saved_prompt_.begin(), saved_prompt_.end(), prompt_tokens.begin() );
+            std::int64_t skipped = 0;
 
-            const bool reused = extends_held || ( extends_saved && this->getNetwork().rewindKvCache( saved ) );
-            const std::int64_t skipped = extends_held ? held : saved;
+            if ( extends( live_tokens_ ) )
+                skipped = static_cast<std::int64_t>( live_tokens_.size() );
+            else if ( extends( saved_prompt_ ) && this->getNetwork().rewindKvCache( static_cast<dim_t>( saved_prompt_.size() ) ) )
+                skipped = static_cast<std::int64_t>( saved_prompt_.size() );
+            else if ( extends( shared_prefix_ ) && this->getNetwork().rewindKvCache( static_cast<dim_t>( shared_prefix_.size() ) ) )
+                skipped = static_cast<std::int64_t>( shared_prefix_.size() );
 
             // Cleared first, so a prefill that throws leaves no claim on the state it left.
             live_tokens_.clear();
 
-            auto& logits = this->prefillPausing( prefill_input, reused ? skipped : 0, plan_.prefillChunkRows(), params.pause );
+            auto& logits = this->prefillPausing( prefill_input, skipped, plan_.prefillChunkRows(), params.pause,
+                params.reuse_kv_prefix ? params.shared_prefix : 0 );
 
-            if ( reused )
+            if ( skipped > 0 )
             {
                 Logging::Logger::info( std::format(
                     "Qwen4Model: KV prefix reuse -- skipped {} of {} prompt tokens", skipped, seq_len ) );
@@ -418,6 +429,7 @@ namespace Mila::Dnn
             // Ordered on the stream after the prefill and before the first decode step changes the state.
             this->getNetwork().savePosition();
             saved_prompt_.assign( prompt_tokens.begin(), prompt_tokens.end() );
+            shared_prefix_ = this->keptSharedPrefix( prompt_tokens );
             live_tokens_.assign( prompt_tokens.begin(), prompt_tokens.end() );
 
             dim_t position = static_cast<dim_t>( seq_len );
@@ -529,6 +541,10 @@ namespace Mila::Dnn
         // The prompt whose end the network saved (savePosition): the prefix the next generation may resume from.
         std::vector<std::int32_t> saved_prompt_;
 
+        // The first tokens of a prompt whose state the network saved for other prompts that begin with them too
+        // (GenerateParams::shared_prefix): where another conversation resumes.
+        std::vector<std::int32_t> shared_prefix_;
+
         // Every token the state has advanced by since its prefill: the prompt, and each token decoded after it.
         std::vector<std::int32_t> live_tokens_;
 
@@ -593,6 +609,14 @@ namespace Mila::Dnn
             return action.template operator()<NetworkFor<NoWeightQuant, EmbeddingTableResidency::Device>>();
         }
 
+        // The chunk a context length is decided at. The longer rung is taken only where that context leaves it room, since
+        // its activations take memory from the experts, and so more of them are pinned.
+        static constexpr dim_t kContextChunk = 1024;
+
+        // What the trial must pin past the longer chunk's plan. The load pins in other sizes than the trial does, and gets
+        // less near the limit: 14.745 GiB pinned by the trial's blocks was refused in the load's (Models/Qwen4-MoE.md 6).
+        static constexpr std::size_t kPinnedRoomForLongerChunk = std::size_t{ 256 } << 20;
+
         // Experts a bank of this format can hold in pinned host memory: Q4_0 on CUDA.
         template<typename TNetwork>
         static constexpr bool kSplitsExperts =
@@ -640,9 +664,9 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief The plan @p planAt makes for the request, its context shortened until what it pins -- its host memory
-         *        and the load's staging beside it -- is no more than the system would pin, or a refusal saying so
-         *        (Models/Qwen4-MoE.md 6).
+         * @brief The plan @p planAt makes for the request, at the longest prefill chunk that costs it no context, and its
+         *        context shortened until what it pins -- its host memory and the load's staging beside it -- is no more
+         *        than the system would pin, or a refusal saying so (Models/Qwen4-MoE.md 6).
          *
          * A system pins well below its free memory and reports no limit, so the limit is read by trial, once, up to
          * what the request's own plan would pin. An automatic context is searched by bisection on the context grid: a
@@ -651,16 +675,18 @@ namespace Mila::Dnn
          * @param request      The request as the caller made it.
          * @param reading      The device reading every plan is priced against.
          * @param load_staging What the load pins while it streams the weights.
-         * @param planAt       Plans a request, the experts placed.
+         * @param planAt       Plans a request within a longest chunk, the experts placed.
          */
         template<typename TPlanAt>
         static std::expected<DeploymentPlan, DeviceShortfall> fitPinnedExperts(
             const DeploymentRequest& request, const DeviceReading& reading, std::size_t load_staging, const TPlanAt& planAt )
         {
-            auto planned = planAt( request );
+            auto planned = planAt( request, kContextChunk );
 
             if ( !planned || !reading.reportsMemory() )
                 return planned;
+
+            const auto longer = withLongerChunk( request, *planned, planAt );
 
             const auto pinnedBy = [&]( const DeploymentPlan& plan )
             {
@@ -668,7 +694,13 @@ namespace Mila::Dnn
             };
 
             const std::size_t wanted = pinnedBy( *planned );
-            const DeviceReading host = reading.withPinnableHostMemory( wanted );
+
+            // One trial for both chunks: the longer one never pins fewer, and is taken only with room to spare.
+            const std::size_t longer_wanted = longer ? pinnedBy( *longer ) + kPinnedRoomForLongerChunk : 0;
+            const DeviceReading host = reading.withPinnableHostMemory( std::max( wanted, longer_wanted ) );
+
+            if ( longer && host.pinnable_host_bytes >= longer_wanted )
+                return *longer;
 
             if ( host.pinnable_host_bytes >= wanted )
                 return planned;
@@ -690,7 +722,7 @@ namespace Mila::Dnn
                 DeploymentRequest asked = request;
                 asked.withAutomaticContextLength( floor, ceiling );
 
-                return planAt( asked );
+                return planAt( asked, kContextChunk );
             };
 
             const auto pins = [&]( const std::expected<DeploymentPlan, DeviceShortfall>& plan )
@@ -730,6 +762,22 @@ namespace Mila::Dnn
             return best->withContextLimitedBy( DeploymentPlan::ContextLimit::HostMemory );
         }
 
+        /// @p planned again at the longest chunk its context leaves room for; nothing when that is the one it has.
+        template<typename TPlanAt>
+        static std::optional<DeploymentPlan> withLongerChunk( const DeploymentRequest& request, const DeploymentPlan& planned,
+            const TPlanAt& planAt )
+        {
+            DeploymentRequest asked = request;
+            asked.withContextLength( planned.contextLength() );
+
+            const auto longer = planAt( asked, 0 );
+
+            if ( !longer || longer->prefillChunkRows() <= planned.prefillChunkRows() )
+                return std::nullopt;
+
+            return longer->withContextLimitedBy( planned.contextLimitedBy() );
+        }
+
         template<typename TNetwork>
         static std::expected<DeploymentPlan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
@@ -750,16 +798,17 @@ namespace Mila::Dnn
             // is taken after it, as the load's build will find the device (Deployment.md 9).
             TNetwork network( metadata.model_name, config, device_id );
 
+            const DeviceReading reading = DeviceReading::take( device_id );
+
             if constexpr ( kSplitsExperts<TNetwork> )
             {
-                const DeviceReading reading = DeviceReading::take( device_id );
-
-                const auto planAt = [&]( const DeploymentRequest& asked ) -> std::expected<DeploymentPlan, DeviceShortfall>
+                const auto planAt = [&]( const DeploymentRequest& asked, dim_t longest_chunk )
+                    -> std::expected<DeploymentPlan, DeviceShortfall>
                 {
                     network.placeExpertsOnDevice( 0 );
 
                     auto planned = planOnDevice( network, asked, reading, config.getMaxSequenceLength(), metadata,
-                        reader.getWeightQuantization() );
+                        reader.getWeightQuantization(), longest_chunk );
 
                     if ( !planned )
                         return planned;
@@ -771,8 +820,21 @@ namespace Mila::Dnn
             }
             else
             {
-                return planOnDevice( network, request, DeviceReading::take( device_id ), config.getMaxSequenceLength(),
-                    metadata, reader.getWeightQuantization() );
+                const auto planAt = [&]( const DeploymentRequest& asked, dim_t longest_chunk )
+                {
+                    return planOnDevice( network, asked, reading, config.getMaxSequenceLength(), metadata,
+                        reader.getWeightQuantization(), longest_chunk );
+                };
+
+                auto planned = planAt( request, kContextChunk );
+
+                if ( !planned || !reading.reportsMemory() )
+                    return planned;
+
+                if ( const auto longer = withLongerChunk( request, *planned, planAt ) )
+                    return *longer;
+
+                return planned;
             }
         }
 

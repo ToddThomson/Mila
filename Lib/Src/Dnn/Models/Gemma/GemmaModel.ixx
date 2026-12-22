@@ -377,7 +377,7 @@ namespace Mila::Dnn
             state.cached_tokens = kv_token_history_;
 
             const auto saved = static_cast<std::size_t>( std::min<std::int64_t>(
-                state.saved_position >= 0 ? saved_prompt_length_ : 0, static_cast<std::int64_t>( kv_token_history_.size() ) ) );
+                state.saved_positions[ indexOf( SavedPosition::PromptEnd ) ] >= 0 ? saved_prompt_length_ : 0, static_cast<std::int64_t>( kv_token_history_.size() ) ) );
 
             state.saved_prompt.assign( kv_token_history_.begin(), kv_token_history_.begin() + static_cast<std::ptrdiff_t>( saved ) );
             saved_prompt_length_ = 0;
@@ -437,7 +437,8 @@ namespace Mila::Dnn
 
             // A long reply wraps the sliding layers' rings past the window a rewind into it needs, and the rewind is
             // refused; the end of the previous prompt, which the network saved, is then the furthest point reused.
-            // A rewind a little before that point the network takes from its saved rings itself.
+            // A rewind a little before that point the network takes from its saved rings itself. Another conversation's
+            // prompt parts earlier, and returns to the end of the shared prefix kept (GenerateParams::shared_prefix).
             std::int64_t reused = 0;
 
             if ( params.reuse_kv_prefix && reuse > 0 )
@@ -447,9 +448,13 @@ namespace Mila::Dnn
                 else if ( saved_prompt_length_ > 0 && saved_prompt_length_ < reuse
                     && this->getNetwork().rewindKvCache( saved_prompt_length_ ) )
                     reused = saved_prompt_length_;
+                else if ( const dim_t shared = this->getNetwork().savedPosition( SavedPosition::SharedPrefix );
+                    shared > 0 && shared <= reuse && this->getNetwork().rewindKvCache( shared ) )
+                    reused = shared;
             }
 
-            auto& logits = this->prefillPausing( prefill_input, reused, plan_.prefillChunkRows(), params.pause );
+            auto& logits = this->prefillPausing( prefill_input, reused, plan_.prefillChunkRows(), params.pause,
+                params.reuse_kv_prefix ? params.shared_prefix : 0 );
 
             if ( reused > 0 )
                 Logging::Logger::info( std::format(

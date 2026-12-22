@@ -375,7 +375,7 @@ opened.
   person's files by any name, nor their windows, screen, clipboard or input. Much of their registry under `HKCU` is
   read, and nothing in the policy refuses it; that is a known gap, stated where the person turns the container on
   (`ContainedPrograms.md` 4.9). On Windows the
-  container is Microsoft's MXC, experimental in v0.21.0 and off by default; a grant without one refuses to run a
+  container is Microsoft's MXC, on by default (`ContainedPrograms.md` decision 16); a grant without one refuses to run a
   program. MXC decides by the name a file is opened by, so before each run a file with a name outside the grant is
   withheld from it; a name made from outside the container while a run is going is a known gap.
 - **Mila never claims containment it does not enforce.** A tool that would need more -- a shell, another party's

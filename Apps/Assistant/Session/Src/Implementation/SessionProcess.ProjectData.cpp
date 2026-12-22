@@ -240,8 +240,10 @@ namespace Mila::Assistant
         }
 
         // The app as it is and the kit it is written with, before any version is written: the same run wrote its first
-        // version with no kit, read the kit only when refused, and spent a try on it (the details came too late).
-        if ( offered( AppChanges::kReadName ) && offered( AppChanges::kChangeName ) )
+        // version with no kit, read the kit only when refused, and spent a try on it (the details came too late). A project
+        // that has not worked on files yet has no app, and the call would only be refused.
+        if ( offered( AppChanges::kReadName ) && offered( AppChanges::kChangeName )
+            && !focusRefusal( AppChanges::kReadName, false ).has_value() )
         {
             placed.push_back( ToolCall{ std::string( AppChanges::kReadName ), "{}" } );
         }

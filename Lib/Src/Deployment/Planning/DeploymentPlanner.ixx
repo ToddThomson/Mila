@@ -63,6 +63,7 @@ namespace Mila::Deployment
      * @param trained_maximum    The longest context the package supports.
      * @param metadata           The package facts pricing read, kept on the plan.
      * @param stored_quantization The weight format the package stores; empty for reference weights.
+     * @param longest_chunk      The longest prefill chunk considered; zero for every rung of the family's.
      * @throws std::invalid_argument when a fixed context length, or the automatic floor, exceeds the trained
      *         maximum: a request no memory could satisfy is malformed rather than refused.
      */
@@ -73,7 +74,8 @@ namespace Mila::Deployment
         const DeviceReading& reading,
         dim_t trained_maximum,
         const WeightsMetadata& metadata,
-        std::string_view stored_quantization )
+        std::string_view stored_quantization,
+        dim_t longest_chunk = 0 )
     {
         const bool reports_memory = reading.reportsMemory();
         const std::size_t headroom = request.getHeadroom();
@@ -94,7 +96,7 @@ namespace Mila::Deployment
             // Zero tells the rule the device could not say, so a device that reported memory and has none left
             // after the headroom is given one byte instead: the rule then returns its smallest rung, not fitting.
             const PrefillChunking prefill = choosePrefillChunk(
-                network, context, reports_memory ? std::max<std::size_t>( budget, 1 ) : 0 );
+                network, context, reports_memory ? std::max<std::size_t>( budget, 1 ) : 0, longest_chunk );
 
             return Priced{ context_length, prefill,
                 network.getRequiredMemory( context.withPrefillSize( prefill.chunk_rows ) ) };

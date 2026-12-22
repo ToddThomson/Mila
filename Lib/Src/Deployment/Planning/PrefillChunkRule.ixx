@@ -31,10 +31,12 @@ namespace Mila::Deployment
      *                   prefill size it carries is replaced by each candidate.
      * @param free_bytes One reading of the device's free memory. Zero means the device could not
      *                   say, and takes the largest rung the context permits.
+     * @param longest    Passes over any rung longer than this; zero for none. For a family that
+     *                   decides its context at a shorter chunk than it would run with room to spare.
      */
     export template<typename TNetwork>
     PrefillChunking choosePrefillChunk(
-        const TNetwork& network, const BuildContext& context, std::size_t free_bytes )
+        const TNetwork& network, const BuildContext& context, std::size_t free_bytes, dim_t longest = 0 )
     {
         const dim_t context_length = context.inputShape()[ 1 ];
         const dim_t smallest_rung = std::ranges::min( TNetwork::kPrefillChunkRungs );
@@ -51,7 +53,7 @@ namespace Mila::Deployment
 
         for ( dim_t candidate : TNetwork::kPrefillChunkRungs )
         {
-            if ( candidate > context_length )
+            if ( candidate > context_length || ( longest > 0 && candidate > longest ) )
                 continue;
 
             // The first rung the context admits at all, memory aside.

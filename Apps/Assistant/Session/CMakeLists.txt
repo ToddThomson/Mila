@@ -42,6 +42,7 @@ PUBLIC
         "Src/Tools/Assistant.ProgramTool.ixx"
         "Src/Tools/Assistant.TaskPlan.ixx"
         "Src/Tools/Assistant.SetupSteps.ixx"
+        "Src/Tools/Assistant.ChatNaming.ixx"
         "Src/Tools/Assistant.Places.ixx"
         "Src/Tools/Assistant.RecordSearch.ixx"
         "Src/Tools/Assistant.Offers.ixx"

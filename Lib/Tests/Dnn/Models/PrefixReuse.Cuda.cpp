@@ -9,11 +9,15 @@
 
 #include <gtest/gtest.h>
 #include <cuda_runtime.h>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <format>
+#include <iostream>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "Common/CudaDeviceScope.h"
@@ -197,6 +201,108 @@ namespace Mila::Tests::Dnn::Models
 
         ASSERT_EQ( after_short.size(), static_cast<std::size_t>( kReply ) );
         EXPECT_EQ( after_long, after_short ) << "the reply after a long one differs from the reply after a short one";
+    }
+
+    // An agent's conversations begin with the same system prompt and tools. The second one, after a reply that wraps
+    // the rings, resumes at the end of them: a fraction of the first's time to its first token, and the reply a model
+    // gives that read only the shared part before it.
+    template<typename TModel, typename TConfig>
+    void expectTheSecondConversationResumesAtTheSharedPrefix( const std::string& label, const fs::path& weights, const TConfig& config )
+    {
+        if ( !fs::exists( weights ) )
+        {
+            GTEST_SKIP() << "Not present: " << weights.string();
+        }
+
+        int ordinal = 0;
+        ASSERT_EQ( cudaGetDevice( &ordinal ), cudaSuccess );
+        const DeviceId device{ DeviceType::Cuda, ordinal };
+        const Common::ScopedCurrentCudaDevice current( ordinal );
+
+        ASSERT_TRUE( current.selected() );
+
+        std::unique_ptr<TModel> model;
+
+        try
+        {
+            model = TModel::load( weights, config, device );
+        }
+        catch ( const Mila::Deployment::DeploymentRefusedError& refused )
+        {
+            GTEST_SKIP() << label << ": " << refused.what();
+        }
+
+        constexpr std::size_t kSystemPrompt = 3000;
+
+        const auto conversation = [&]( std::int32_t salt )
+        {
+            std::vector<std::int32_t> prompt = promptOf( kSystemPrompt );
+
+            for ( std::int32_t index = 0; index < 40; ++index )
+                prompt.push_back( 9000 + salt + 13 * index );
+
+            return prompt;
+        };
+
+        GenerateParams params;
+        params.max_new_tokens = 24;
+        params.sampling.temperature = 0.0f;
+        params.sampling.top_k = 1;
+        params.stop_tokens = { kNeverSampled };
+        params.shared_prefix = static_cast<dim_t>( kSystemPrompt );
+
+        GenerateParams long_reply = params;
+        long_reply.max_new_tokens = kLongReply / 2;
+
+        const auto timed = [&]( const std::vector<std::int32_t>& prompt, const GenerateParams& with )
+        {
+            std::pair<std::vector<std::int32_t>, double> reply;
+            const auto start = std::chrono::steady_clock::now();
+
+            [[maybe_unused]] const auto status = model->generate( prompt, [&]( std::int32_t token )
+                {
+                    if ( reply.first.empty() )
+                        reply.second = std::chrono::duration<double>( std::chrono::steady_clock::now() - start ).count();
+
+                    reply.first.push_back( token );
+                }, with );
+
+            return reply;
+        };
+
+        // Nothing before it but a prompt that shares no first token: the shared part, then its own words.
+        const std::vector<std::int32_t> unrelated( kSharedPrefix, 3000 );
+
+        ( void )timed( unrelated, params );
+        const auto alone = timed( conversation( 500 ), params );
+
+        ( void )timed( unrelated, params );
+        const auto first = timed( conversation( 0 ), long_reply );
+        const auto second = timed( conversation( 500 ), params );
+
+        std::cout << std::format( "[ {} ] first token after {:.3f} s, the second conversation's after {:.3f} s\n",
+            label, first.second, second.second ) << std::flush;
+
+        EXPECT_EQ( second.first, alone.first ) << label << ": the first conversation shows in the second's reply";
+        EXPECT_LT( second.second, first.second / 2 ) << label << ": the second conversation read the shared part again";
+    }
+
+    TEST( PrefixReuseCudaTests, Gemma4_12B_Fp4_AnotherConversationResumesAtTheSharedPrefix )
+    {
+        GemmaModelConfig config;
+        config.withContextLength( 8192 ).withWeightQuantization( WeightQuantization::FP4 );
+
+        expectTheSecondConversationResumesAtTheSharedPrefix<GemmaModel<DeviceType::Cuda, TensorDataType::BF16>>(
+            "gemma 4 12b fp4", modelsDirectory() / "gemma" / "gemma4_12b_it_fp4.safetensors", config );
+    }
+
+    TEST( PrefixReuseCudaTests, Qwen38_27B_Fp4_AnotherConversationResumesAtTheSharedPrefix )
+    {
+        QwenModelConfig config( 8192 );
+        config.withWeightQuantization( WeightQuantization::FP4 );
+
+        expectTheSecondConversationResumesAtTheSharedPrefix<QwenModel<DeviceType::Cuda, TensorDataType::BF16>>(
+            "qwen 3.8 27b fp4", modelsDirectory() / "qwen" / "qwen38_27b_fp4.safetensors", config );
     }
 
     TEST( PrefixReuseCudaTests, Llama32_3B_Bf16 )

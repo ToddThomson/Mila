@@ -1,6 +1,6 @@
 /**
  * @file RecordSearch.cpp
- * @brief find_records finds what the person's other chats said, says where each match is, and exposes the chat that
+ * @brief search_chats finds what the person's other chats said, says where each match is, and exposes the chat that
  *        reads it only when a match came from a chat that had read from outside (AssistantInterface.md 5.2 and 5.6).
  */
 

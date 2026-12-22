@@ -748,6 +748,28 @@ Sunny, 21 C
         EXPECT_EQ( render( history, options( tools( { kWeather } ) ) ), kOneCallResume );
     }
 
+    // As above, through this family's own rendering: the next prompt extends what the model wrote.
+    TEST( Qwen4ChatProtocolReply, AParsedCallKeepsTheOrderItWasWrittenIn )
+    {
+        const std::string written = "<tool_call>\n<function=write_file>\n<parameter=path>\nmain.cpp\n</parameter>\n"
+            "<parameter=content>\nint main() {}\n</parameter>\n</function>\n</tool_call>";
+
+        const Qwen4ChatProtocol protocol;
+        auto reader = protocol.readReply( protocol.formatPrompt( std::vector{ user( "Write it." ) }, {} ) );
+        (void)reader.feed( "Now.</think>" + written );
+        (void)reader.finish();
+
+        const auto& reply = reader.reply();
+
+        ASSERT_EQ( reply.tool_calls.size(), 1u );
+        EXPECT_EQ( reply.tool_calls.front().arguments, R"({"path":"main.cpp","content":"int main() {}"})" );
+
+        const auto rendered = protocol.formatPrompt(
+            std::vector{ user( "Write it." ), assistant( "", { reply.tool_calls.front() } ), result( "write_file", "Created." ) }, {} );
+
+        EXPECT_NE( rendered.text.find( written ), std::string::npos ) << rendered.text;
+    }
+
     TEST( Qwen4ChatProtocolResult, IsTheResultAsWritten )
     {
         EXPECT_EQ( Qwen4ChatProtocol{}.formatToolResult( "get_weather", " Sunny, 21 C\n" ), " Sunny, 21 C\n" );

@@ -22,9 +22,6 @@ namespace Mila::Assistant::SessionProcessDetail
     // The most of a commit's name or email Mila keeps: far past any real one, short enough to show in Settings.
     export constexpr std::size_t kMostCommitCharacters = 200;
 
-    // A chat's name as the list shows it whole at the sidebar's usual width (AssistantInterface.md 4.7).
-    export constexpr std::size_t kMostChatNameCharacters = 60;
-
     /// The text without the white space around it.
     export std::string trimmed( std::string_view text )
     {
@@ -100,24 +97,6 @@ namespace Mila::Assistant::SessionProcessDetail
 
         if ( !settings.commit_email.empty() )
             stream << "\temail = " << gitConfigValue( settings.commit_email ) << "\n";
-    }
-
-    /// A name the model gave a chat: its first line, without the quotes or full stop a model may put around it.
-    export std::string chatName( std::string_view text )
-    {
-        std::string name = trimmed( text.substr( 0, text.find( '\n' ) ) );
-
-        while ( name.size() >= 2 && ( ( name.front() == '"' && name.back() == '"' ) || ( name.front() == '\'' && name.back() == '\'' ) ) )
-        {
-            name = trimmed( std::string_view( name ).substr( 1, name.size() - 2 ) );
-        }
-
-        while ( !name.empty() && name.back() == '.' )
-        {
-            name.pop_back();
-        }
-
-        return name;
     }
 
     /// A project's folder entry's access: `read_write` is *Read and change*, anything else reads.

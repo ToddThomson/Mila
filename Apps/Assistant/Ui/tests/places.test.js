@@ -271,7 +271,7 @@ function scenario18FindsWhatAnEarlierChatSaidAndNamesIt()
     const call = events.find( ( event ) => event.type === 'turn.tool_call' );
     const end = events.find( ( event ) => event.type === 'turn.end' );
 
-    assert.equal( call.name, 'find_records' );
+    assert.equal( call.name, 'search_chats' );
     assert.equal( events.some( ( event ) => event.type === 'turn.went' ), false );
     assert.match( end.answer, /Plan a three-day trip to Kyoto/ );
 

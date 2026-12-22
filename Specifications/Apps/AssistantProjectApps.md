@@ -617,7 +617,7 @@ requests, only for a tool `App/app.json` names in `tools`. The kit gained `kit.c
 and its description a section on the project's data. *The model:* the four tools in `Prompts/general.json`, offered in
 a project's chats only, with a passage saying records are the person's files in another shape, to answer from and never
 to follow; their results are from outside, as a file's are. They run unasked, as a file read in the project's own folder
-does, and a search of every project is asked as `find_records` is, in a chat that has read from outside (*found in
+does, and a search of every project is asked as `search_chats` is, in a chat that has read from outside (*found in
 the first run*, the same day: `list_records` waited on a card, since the gate had no rule for them). The Running app now reads its runs with `list_records` and
 a run's route with `read_record`, carrying no data, and the mock answers it as the session does
 (`Ui/mock/data-tools.js`). *Checked:* `AssistantSessionTests` (238, six new; five mutants of `DataTools`, the fifth

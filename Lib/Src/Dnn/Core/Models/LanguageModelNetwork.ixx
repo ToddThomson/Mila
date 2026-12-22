@@ -8,6 +8,7 @@ export module Dnn.LanguageModelNetwork;
 import std;
 export import Dnn.SequenceLogLikelihood;
 export import Dnn.ModelState;
+export import Dnn.SavedPosition;
 
 import Dnn.Network;
 import Dnn.ITensor;
@@ -323,16 +324,28 @@ namespace Mila::Dnn
          * here, and a rewind to exactly this position succeeds by putting the copy back. A network
          * whose sliding layers keep a ring copies the rings, so a rewind to this position, or as far
          * before it as a ring rewinds, succeeds after a later write has wrapped them. One
-         * position is held at a time; saving again replaces it, and a prefill or decode that
-         * writes inside the saved prefix discards it.
+         * position of each kind is held at a time; saving again replaces it, and a prefill or decode
+         * that writes inside a saved prefix discards it.
          *
+         * @param which The end of the prompt, or of what other prompts begin with too.
          * @return The saved position: the number of positions the caches hold.
          */
-        dim_t savePosition()
+        dim_t savePosition( SavedPosition which = SavedPosition::PromptEnd )
         {
-            onSavePosition( cached_length_ );
+            dim_t& saved = saved_positions_[ indexOf( which ) ];
+            saved = kNoSavedPosition;
+
+            if ( onSavePosition( cached_length_, which ) )
+                saved = cached_length_;
 
             return cached_length_;
+        }
+
+        /// A position the network keeps a copy for and can return to, or -1: none was saved, a later write discarded
+        /// it, or the network rewinds without one.
+        [[nodiscard]] dim_t savedPosition( SavedPosition which ) const noexcept
+        {
+            return saved_positions_[ indexOf( which ) ];
         }
 
         /**
@@ -340,7 +353,7 @@ namespace Mila::Dnn
          * (PromptCaching.md). Positions [0, position) stay valid; device contents
          * are untouched.
          *
-         * A network with recurrent layers accepts only the position it saved (savePosition).
+         * A network with recurrent layers accepts only a position it saved (savePosition).
          *
          * @return true when every layer accepted the rewind, which then sets the cached
          * length to `position`. False on a network with no reuse capability; a full
@@ -365,7 +378,7 @@ namespace Mila::Dnn
          *        use the device and this one go on later as if it had never stopped (AssistantMasterSession.md 8.2).
          *
          * Each layer's cache rows, or a recurrent layer's state, and the cached length; and what savePosition kept,
-         * moved out of the network, which keeps no saved position afterwards. Reuses the state's host memory where it
+         * moved out of the network, which keeps no saved positions afterwards. Reuses the state's host memory where it
          * fits. Ordered on the network's stream after the work before it; complete once the stream synchronizes.
          * Implemented by GemmaTransformer, LlamaTransformer, QwenTransformer and Qwen4Transformer; any other network
          * throws.
@@ -375,12 +388,14 @@ namespace Mila::Dnn
             onSaveState( state );
 
             state.cached_length = cached_length_;
+            state.saved_positions = saved_positions_;
+            forgetSavedPositions();
         }
 
         /**
          * @brief Put back what saveState copied, into the same allocations, so recorded decode passes stay valid.
          *
-         * The saved position comes back with it; what the network kept for another conversation's goes into
+         * The saved positions come back with it; what the network kept for another conversation's goes into
          * `state` in its place, and is that conversation's to have saved first. Ordered on the network's stream
          * before the work after it.
          *
@@ -391,11 +406,12 @@ namespace Mila::Dnn
             onRestoreState( state );
 
             cached_length_ = state.cached_length;
+            saved_positions_ = state.saved_positions;
         }
 
     protected:
 
-        /// The family's saveState: every layer's state into `state.layers`, the saved position moved out.
+        /// The family's saveState: every layer's state into `state.layers`, and what it kept for each saved position moved out.
         virtual void onSaveState( ModelState& state )
         {
             ( void )state;
@@ -409,6 +425,25 @@ namespace Mila::Dnn
             ( void )state;
 
             throw std::logic_error( "LanguageModelNetwork::restoreState: not supported by this network" );
+        }
+
+        static constexpr dim_t kNoSavedPosition = -1;
+
+        /// A write at `position` changes a saved prefix when it lands inside it; its copies then describe nothing. A
+        /// family that keeps copies calls it before each prefill and decode.
+        void discardSavedPositionsAt( dim_t position ) noexcept
+        {
+            for ( dim_t& saved : saved_positions_ )
+            {
+                if ( position < saved )
+                    saved = kNoSavedPosition;
+            }
+        }
+
+        /// What the network kept describes nothing: its caches were reset, or its layers built anew.
+        void forgetSavedPositions() noexcept
+        {
+            saved_positions_.fill( kNoSavedPosition );
         }
 
         /// The positions the caches hold, for a family's saveState.
@@ -527,10 +562,17 @@ namespace Mila::Dnn
             return false;
         }
 
-        /// Keep the state a rewind to `position` will need. Nothing, for a network whose caches are positional.
-        virtual void onSavePosition( dim_t position )
+        /**
+         * @brief Keep the state a rewind to `position` will need, in place of what `which` held before.
+         *
+         * @return Whether the network kept anything: false for one whose caches are positional, which rewinds without.
+         */
+        virtual bool onSavePosition( dim_t position, SavedPosition which )
         {
             ( void )position;
+            ( void )which;
+
+            return false;
         }
 
         /**
@@ -749,6 +791,9 @@ namespace Mila::Dnn
         }
 
         dim_t cached_length_{ 0 };
+
+        // Where savePosition() left a copy the family can return to, indexed by SavedPosition.
+        std::array<dim_t, kSavedPositions.size()> saved_positions_{ kNoSavedPosition, kNoSavedPosition };
 
         bool replay_enabled_{ false };
         PassReplay<TensorType> decode_replay_{ "decode step" };

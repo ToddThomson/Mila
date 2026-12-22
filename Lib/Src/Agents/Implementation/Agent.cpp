@@ -412,6 +412,9 @@ namespace Mila::Agents
                     return static_cast<int>( std::min<dim_t>( tokens_allowed, std::numeric_limits<int>::max() ) );
                 } );
 
+            // The next conversation then reads its own words alone, and not the system prompt and the tools again.
+            params.shared_prefix = sharedPrefix( next );
+
             AgentEvent began{ AgentEvent::Kind::RoundBegan };
             began.budget = budget;
             began.prompt_tokens = static_cast<dim_t>( tokens.size() );
@@ -1006,6 +1009,22 @@ namespace Mila::Agents
     std::vector<std::int32_t> Agent::encode( const Conversation::Prompt& prompt ) const
     {
         return handle().tokenizer().encode( prompt.text );
+    }
+
+    dim_t Agent::sharedPrefix( const RoundPrompt& round )
+    {
+        if ( shared_prefix_tokens_.empty() || shared_prefix_framing_ != round.framing )
+        {
+            // A control character, so that no message begins with it and the two prompts part at the message itself.
+            const std::vector<Conversation::Turn> message{ { Conversation::Role::User, "\x01" } };
+
+            shared_prefix_tokens_ = encode( render( message ) );
+            shared_prefix_framing_ = round.framing;
+        }
+
+        const auto parts = std::ranges::mismatch( shared_prefix_tokens_, round.tokens );
+
+        return static_cast<dim_t>( parts.in1 - shared_prefix_tokens_.begin() );
     }
 
     dim_t Agent::compactionTrigger( const CompactionPolicy& policy ) const

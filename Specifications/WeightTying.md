@@ -5,6 +5,9 @@ language-model head projection. The delivered target is **Gemma 4 12B**; the
 same architecture-agnostic plumbing pre-paves a deferred follow-up for Llama 3.2
 (see §6).
 
+**Status, read 2026-12-22:** built for Gemma. Llama 3.2 still loads two tables, and its converter still writes the head
+as a copy (§6). Sections 1 and 2 describe the code before Gemma's was built.
+
 ---
 
 ## 1. Problem Statement

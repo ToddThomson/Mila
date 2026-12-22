@@ -590,6 +590,33 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         EXPECT_TRUE( network->isDecodeReplayed() );
     }
 
+    // The same position kept as a shared prefix while another prompt runs past it and saves its own end: both are held,
+    // the return is to the prefix, and every later position equals the reference.
+    TYPED_TEST( Qwen4TransformerCudaTests, ReturnToTheSharedPrefix_PastAnotherPromptsEnd_ContinuesAsTheReference )
+    {
+        auto network = this->loadedNetwork( kCaptureChunk );
+
+        ( void )network->prefill( this->deviceTokens( 0, kSavedPosition ) );
+        EXPECT_EQ( network->savePosition( SavedPosition::SharedPrefix ), kSavedPosition );
+
+        this->decodeOtherReply( *network, kSavedPosition, kSavedPosition + 3 );
+        EXPECT_EQ( network->savePosition(), kSavedPosition + 3 );
+        this->decodeOtherReply( *network, kSavedPosition + 3, kOtherEnd );
+
+        ModelState state;
+        network->saveState( state );
+        network->synchronize();
+        ( void )network->prefill( this->otherTokens( 0, kOtherEnd ) );
+        network->restoreState( state );
+
+        EXPECT_EQ( network->savedPosition( SavedPosition::PromptEnd ), kSavedPosition + 3 );
+        ASSERT_TRUE( network->rewindKvCache( kSavedPosition ) );
+
+        this->expectSteps( this->continueFrom( *network, kSavedPosition ), "shared prefix" );
+        EXPECT_EQ( network->savedPosition( SavedPosition::SharedPrefix ), kSavedPosition );
+        EXPECT_EQ( network->savedPosition( SavedPosition::PromptEnd ), -1 );
+    }
+
     // A recurrent state cannot drop a suffix, so any position but the saved one is refused, and a refusal changes
     // nothing: the saved position is still there to return to.
     TYPED_TEST( Qwen4TransformerCudaTests, RewindToAnotherPosition_IsRefusedAndChangesNothing )
@@ -661,7 +688,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         network->saveState( state );
         network->synchronize();
 
-        EXPECT_EQ( state.saved_position, kSavedPosition );
+        EXPECT_EQ( state.saved_positions[ indexOf( SavedPosition::PromptEnd ) ], kSavedPosition );
         EXPECT_FALSE( network->rewindKvCache( kSavedPosition ) );
 
         ( void )network->prefill( this->otherTokens( 0, kOtherEnd ) );

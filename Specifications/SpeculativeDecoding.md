@@ -2,7 +2,7 @@
 
 Design Contract for Draft-Verify Accelerated Decoding in Mila's Generation Loop
 
-Status: **DRAFT / proposed milestone** (no code yet). Sibling of the planned-feature specs
+Status: **archived 2026-12-22** (`README.md`, *Archive*); never built. Was: draft, proposed milestone. Sibling of the planned-feature specs
 (`TokenSampling.md`, `PromptCaching.md`, `ToolCalling.md`).
 
 **Superseded for Gemma by `Gemma4Mtp.md` (2026-10-04).** Google's drafter attends the target's own cache

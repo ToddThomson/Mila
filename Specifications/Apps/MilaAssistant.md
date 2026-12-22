@@ -10,8 +10,10 @@ renamed Mila Assistant on 2026-11-21.
 built; phase 2 (the session split, section 7) and phase 3 (the session process, section 6.1) are built,
 2026-10-24, and the window runs over the real session (phase 4, section 8). The app's name and audience are
 decided (section 9, 2026-10-24); its direction, activities over models, on 2026-10-26 (section 9.7). The
-layout of section 3 is that direction; the page as built is still the conversation-and-models layout it
-replaces (phase 6, section 8). Open decisions are in section 9.
+page has since been built past section 3 and phase 6: projects, the master conversation and the explorers are
+`AssistantProjects.md`, `AssistantMasterSession.md` and `AssistantWorkspaceNodes.md`, and where section 3's layout
+differs from them, they decide. Sections 4 and 6, the schema and the two processes, stand. Open decisions are in
+section 9.
 
 ---
 
@@ -483,7 +485,7 @@ tool the person has not allowed is asked about.
       step, one changed on disk since, each opening in the file view.
   18. Going somewhere by asking (`Apps/AssistantInterface.md` phase 5): scenario 16's workspace, where *Open the
       calculator project* opens it and *show my projects* opens them through `open_place`, and a question about what an
-      earlier chat said is answered through `find_records`, naming the chat.
+      earlier chat said is answered through `search_chats`, naming the chat.
   19. Mila proposes a project (`Apps/AssistantInterface.md` phase 6): scenario 16's workspace, where loading CSV files
       into DuckDB draws an offer of a project gathering that chat and the comparison of SQLite and DuckDB; *yes* makes
       it with no reply, *not now* declines it, anything else leaves it on the overview's card, and *this belongs with

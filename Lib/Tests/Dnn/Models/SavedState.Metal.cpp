@@ -73,6 +73,16 @@ namespace Mila::Tests::Dnn::Models
         expectWithoutTheRestoreTheStepsDiffer<TinyQwen>( Common::tinyQwenConfig( kContextLength ), kDevice );
     }
 
+    TEST_F( SavedStateMetalTests, GemmaRing_AnotherConversationResumesAtTheSharedPrefix )
+    {
+        expectConversationsShareThePrefix<TinyGemma>( Common::tinyGemmaConfig( kContextLength ), kDevice, false );
+    }
+
+    TEST_F( SavedStateMetalTests, QwenHybrid_AnotherConversationResumesAtTheSharedPrefix )
+    {
+        expectConversationsShareThePrefix<TinyQwen>( Common::tinyQwenConfig( kContextLength ), kDevice, false );
+    }
+
     // ====================================================================
     // Through LanguageModel, on the published models
     // ====================================================================

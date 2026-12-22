@@ -333,8 +333,8 @@ namespace Mila::Assistant
                 agent.model().tokenizer().encode( agent.prompt( text ).text ).size(), agent.plan().contextLength() ) } } );
         }
 
-        // A reply that left its chat unnamed is followed by the question of its name, within the turn, so the name shows
-        // as this reply's and is stored with it.
+        // A chat with no name is named as the reply ends, so the person's first words never wait for a name, and within
+        // the turn, so the name is stored with the reply.
         if ( answered.status == GenerateStatus::Success && !stop.stop_requested() )
         {
             nameUnnamedChat( stop );
@@ -601,18 +601,17 @@ namespace Mila::Assistant
         const bool needs_folder = question.needs.reads_files || question.needs.writes_files || question.needs.runs_programs;
 
         // The workspace's own tools run unasked in a chat that has not read from outside (AssistantInterface.md 5.6). In
-        // one that has, find_records is asked with its words shown, and open_place asks only when several places fit,
+        // one that has, search_chats is asked with its words shown, and open_place asks only when several places fit,
         // for the person to choose, so their names never reach the model.
         nlohmann::json places = nlohmann::json::array();
 
-        if ( question.name == kFindRecordsName && question.exposure.empty() )
+        if ( question.name == kSearchChatsName && question.exposure.empty() )
         {
             return ToolAnswer::Once;
         }
 
-        // A name is in the person's view at once, and theirs to change, in any chat (5.6); the chat on hold, the date and
-        // where the person is change nothing.
-        if ( question.name == kNameChatName || question.name == kWhereAndWhenName )
+        // The date and where the person is change nothing, in any chat (5.6).
+        if ( question.name == kWhereAndWhenName )
         {
             return ToolAnswer::Once;
         }
@@ -642,7 +641,7 @@ namespace Mila::Assistant
         }
 
         // A project's records are its files in another shape (AssistantProjectApps.md 5), so reading them runs unasked
-        // as reading a file in its folder does; a search of every project's records is asked as find_records is, in a
+        // as reading a file in its folder does; a search of every project's records is asked as search_chats is, in a
         // chat that has read from outside. Found in the first run, 2026-12-12: list_records waited on a card.
         if ( DataTools::isDataTool( question.name ) && !conversation_project_.empty() )
         {
@@ -710,7 +709,7 @@ namespace Mila::Assistant
         // so it is asked every time (AssistantWindowPrograms.md 3).
         const bool window_program = question.name == ProgramTool::kName;
         const bool every_time = !offline_project_command && ( question.needs.uses_network || folder_asked || exposed_and_acting
-            || question.name == kFindRecordsName || changes_structure || question.name == kDeleteName || !places.empty()
+            || question.name == kSearchChatsName || changes_structure || question.name == kDeleteName || !places.empty()
             || window_program );
 
         // A folder starts read-only, so the first call that changes a file also asks to change files there.

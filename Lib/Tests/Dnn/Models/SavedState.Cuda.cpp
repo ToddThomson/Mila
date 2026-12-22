@@ -82,6 +82,18 @@ namespace Mila::Tests::Dnn::Models
         expectWithoutTheRestoreTheStepsDiffer<TinyQwen>( Common::tinyQwenConfig( kContextLength ), kDevice );
     }
 
+    TEST_F( SavedStateCudaTests, GemmaRing_AnotherConversationResumesAtTheSharedPrefix )
+    {
+        expectConversationsShareThePrefix<TinyGemma>( Common::tinyGemmaConfig( kContextLength ), kDevice, false );
+        expectConversationsShareThePrefix<TinyGemma>( Common::tinyGemmaConfig( kContextLength ), kDevice, true );
+    }
+
+    TEST_F( SavedStateCudaTests, QwenHybrid_AnotherConversationResumesAtTheSharedPrefix )
+    {
+        expectConversationsShareThePrefix<TinyQwen>( Common::tinyQwenConfig( kContextLength ), kDevice, false );
+        expectConversationsShareThePrefix<TinyQwen>( Common::tinyQwenConfig( kContextLength ), kDevice, true );
+    }
+
     TEST_F( SavedStateCudaTests, RestoreRefusesAnotherNetworksState )
     {
         auto network = Common::buildTinyNetwork<TinyLlama>( Common::tinyLlamaConfig( kContextLength ), kContextLength, kDevice );

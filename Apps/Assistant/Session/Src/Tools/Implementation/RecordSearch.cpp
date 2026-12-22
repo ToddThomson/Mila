@@ -192,7 +192,7 @@ namespace Mila::Assistant
 
         if ( sought.empty() )
         {
-            return { "Give find_records the words to look for, such as a name, a subject or a phrase the user remembers.",
+            return { "Give search_chats the words to look for, such as a name, a subject or a phrase the user remembers.",
                 Mila::Agents::ResultOrigin::Application };
         }
 

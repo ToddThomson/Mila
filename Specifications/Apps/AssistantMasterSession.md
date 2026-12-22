@@ -2,7 +2,7 @@
 
 **Status:** design, round 2 (2026-12-14), read against the code and the Assistant's specs the same day, when the
 direction was decided and the first round's questions answered (section 2). In v0.21.0, whose main point the new Mila
-Assistant is, with a finished interface. Nothing built. It supersedes
+Assistant is, with a finished interface. Phases 1 and 2 are built (section 10), phase 3, the workers, is not. It supersedes
 `AssistantWorkspaceNodes.md` 5.3's chats, and `AssistantProjects.md` 7's chat lifetime, where they disagree
 (section 12).
 
@@ -171,8 +171,9 @@ while its chat is open reports to it between turns.
 **A new master session starts from** the shared prompt start, what Mila knows of the person
 (`AssistantPersonRecord.md`), and the digest. The digest is the bridge between chats; nothing else is carried.
 
-**A chat is named by Mila on the person's first message** (which stands now that master sessions are
-chats: the first thing Mila does is name the chat, on the person's first message), by the question aside (`../Agents/QuestionAside.md`), so naming never joins the conversation.
+**A chat is named by Mila as its first reply ends** (revised 2026-12-22 from the person's first message, which would have
+held their first reply for the name), in a prompt of its own (`../Agents/QuestionAside.md`), so naming never joins the
+conversation.
 
 ## 6. The supervisor: later
 
@@ -382,7 +383,7 @@ become.
 | Saved state: save and restore | `Mila::Dnn`, each family's network and model, beside `savePosition` and `rewindKvCache` |
 | Several sessions over one model, the master first | `Mila::Agents` |
 | A task's budget, policy and trace | `Mila::Agents` (`../Agents/AgentTasks.md`) |
-| A chat's name on its first message | `Mila::Agents` (`../Agents/QuestionAside.md`) |
+| A chat's name as its first reply ends | `Mila::Agents` (`../Agents/QuestionAside.md`) |
 | The master, focus, chats and their end | Mila Assistant (`Apps/Assistant/Session`) |
 | Workers started by the master's tool | Mila Assistant, on the tasks and several sessions of `Mila::Agents` |
 | Project sessions, a project's *Chats* and their end's update | Mila Assistant, on `AssistantProjects.md` 3 and 7.2 |
@@ -481,6 +482,6 @@ between working itself and using a worker, the quiet gap's length, and the windo
 - `AssistantInterface.md` -- its chats that need no project become the master chat's chats.
 - `../Agents/AgentTasks.md` -- a worker is a task.
 - `../Agents/Compaction.md` -- a full master session rolls over with its summary.
-- `../Agents/QuestionAside.md` -- names a chat on the person's first message.
+- `../Agents/QuestionAside.md` -- names a chat as its first reply ends.
 - `../PromptCaching.md`, `../SlidingWindowKvCache.md`, `../DecodeGraph.md` -- the cache's reuse, ring and replay that
   saved state builds on.

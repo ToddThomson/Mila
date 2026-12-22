@@ -63,7 +63,7 @@ namespace
      * anyway, so an EMPTY <|channel>thought<channel|> is primed onto the prompt to suppress
      * them. That prime is load-bearing: without it the model narrates at you. It applies to
      * the 12B/26B/31B sizes; with thinking ON you must not prime it, because that pre-empts
-     * the model's own reasoning. Chat::formatGemmaPrompt is the full version of this.
+     * the model's own reasoning. Gemma's formatPrompt in the library is the full version of this.
      */
     std::string buildGemmaPrompt( const std::string& user_message )
     {

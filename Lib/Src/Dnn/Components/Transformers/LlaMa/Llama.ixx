@@ -369,8 +369,6 @@ namespace Mila::Dnn
                 auto& block = transformer_blocks_[ i ];
                 block->copyStateOut( length, this->layerBuffer( state, i, block->stateBytes( length ) ) );
             }
-
-            state.saved_position = -1;
         }
 
         void onRestoreState( ModelState& state ) override

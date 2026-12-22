@@ -1,7 +1,7 @@
 # Mila — Quantization Design
 
 > **Status:** weight quantization shipped (FP8 per-channel, FP4 per-group, sub-4-bit codebook);
-> KV cache compression designed, no policy type in the tree
+> KV cache compression shipped as `PerTokenKvFp8` for unbounded layers on the fused kernels, chosen by the request
 > **Scope:** `Linear` component weight quantization; `GroupedQueryAttention` KV cache compression
 
 ---
@@ -68,42 +68,38 @@ This is not a deployment option — it is the numeric identity of the model.
 ## Module Layout
 
 ```
-Src/
+Lib/Src/Dnn/
+    Core/Models/
+        LanguageModelConfig.ixx     -- LanguageModelConfig<TDerived>, the fluent base
+        WeightQuantization.ixx      -- the weight formats a config names
+    Models/<Family>/
+        <Family>ModelConfig.ixx     -- one per family: Gemma, Gpt, LlaMa, Qwen, Qwen4
     Models/
-        Config/
-            ModelConfig.ixx         — ModelConfig<TDerived> CRTP base;
-                                      WeightQuantization enum;
-                                      KvCacheCompression enum;
-                                      all fluent base methods
-            LlamaModelConfig.ixx    — LlamaModelConfig : ModelConfig<LlamaModelConfig>
-            QwenModelConfig.ixx     — QwenModelConfig : ModelConfig<QwenModelConfig>
-            MistralModelConfig.ixx  — MistralModelConfig : ModelConfig<MistralModelConfig>
-            GemmaModelConfig.ixx    — GemmaModelConfig : ModelConfig<GemmaModelConfig>
-
-    Dnn/Quantization/
+        QuantizationDispatch.ixx    -- the enums to the compile-time policies (*load* below)
+    Quantization/
         Weight/
-            WeightQuantPolicy.ixx   — the concept every policy satisfies
-            NoWeightQuant.ixx, PerChannelFp8.ixx, PerGroupInt4.ixx, PerGroupFp4.ixx,
-            PerGroupCodebook2.ixx, PerGroupCodebook3.ixx
-                                    — one policy per file
-            HasCodebookTable.ixx, HasHighBitPlane.ixx
-                                    — companion-tensor concepts
-            Policies.ixx            — re-exports all of the above
-            CodebookPacking.ixx     — normative packed layout + CPU reference codec (codebook)
-            Int4Packing.ixx         — normative packed layout + CPU reference codec (INT4 / Q4_0)
-            PrecisionPlan.ixx       — per-role policy table for a block (Qwen3.8)
+            Policies/               -- one policy per file: NoWeightQuant, PerChannelFp8, PerGroupFp4,
+                                       PerGroupInt4, PerGroupInt6, PerGroupCodebook2, PerGroupCodebook3
+            Concepts/               -- WeightQuantPolicy, which every policy satisfies, and the concepts naming
+                                       its codes or companion tensors
+            Packing/                -- normative packed layout and CPU reference codec: codebook, INT4, INT6
+            PrecisionPlan.ixx       -- per-role policy table for a block (Qwen 3.8)
         KvCache/
-            Policy.ixx              — KvCachePolicy concept; NoKvCompression identity struct
-            QuantPolicy.ixx         — PerChannelKvFp8<>; satisfies KvCachePolicy
+            Policy.ixx              -- the KvCachePolicy concept; NoKvCompression
+            QuantPolicy.ixx, PerTokenKvFp8.ixx, SlidingWindowKvFp8.ixx
+                                    -- the FP8 cache policies
 ```
 
-The `Weight/` layout is the target shape as well as the current one: a policy, the codec
-that states its bytes, and nothing that runs a forward pass. `Fp4Packing.ixx` and
-`Fp8Packing.ixx` are the two files it is missing.
+`Weight/` holds a policy, the codec that states its bytes, and nothing that runs a forward pass. FP4 and FP8 have no
+codec file of their own.
 
 ---
 
 ## Part I — Model Configuration
+
+The code blocks here are the design as first written and show its shape. The declarations are
+`Core/Models/LanguageModelConfig.ixx` and each family's `<Family>ModelConfig.ixx`: lengths are `dim_t`, the formats now
+include Q4_0 and the codebooks, and there is no Mistral configuration.
 
 ### `ModelConfig<TDerived>` — CRTP Base
 
@@ -746,8 +742,9 @@ and weighted-sum computation. Dequantized values are transient — never written
 
 ### Decisions, 2026-09-28
 
-These supersede the sections below where they differ; the code follows them, and the sections are rewritten
-when it lands.
+These supersede the sections below where they differ, and the code follows them. *Policy Structs*, *Type System*,
+*Ownership Model* and *`CudaGqaOp` Interface Extension* below are the draft from before them, with names the tree does not
+have; read `Quantization/KvCache/` for the code.
 
 1. **One E4M3 scale per KV head per token, computed at the write.** No calibration: Mila has no path that
    calibrates activations. The scale is 4 bytes against 128 to 512 bytes of values. The policy is not per channel,

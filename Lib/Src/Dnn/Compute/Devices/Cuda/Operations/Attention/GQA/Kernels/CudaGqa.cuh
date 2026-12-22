@@ -33,6 +33,7 @@
 #include <cuda_runtime.h>
 #include <cuda_fp16.h>
 #include <cuda_fp8.h>
+#include <cstdint>
 
 namespace Mila::Dnn::Compute::Cuda::Gqa
 {

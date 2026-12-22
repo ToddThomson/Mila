@@ -1034,8 +1034,8 @@ two footprint tests assert that a long context is budget-constrained (`GemmaMode
   its weights adds up to the staging size on top while it runs (11.4); where the driver does not spill, a pick
   within that of the free memory fails the load. That is left open with the staging size, as 11.4 already says.
 - **Steps 3 and 4 land in one commit.** From step 3 on, Chat's scan reads free memory through the prediction, and
-  today it scans before releasing the outgoing model (`Chat.ixx:1490`), so a switch would scan against the old
-  model's memory until step 4 moves it.
+  until step 4 it scanned before releasing the outgoing model, so a switch would have scanned against the old
+  model's memory.
 - **Renames:** `fits_activation_budget` to `fits_available_memory`, `isBudgetConstrained()` to
   `isMemoryConstrained()`, at their definitions and their three uses.
 
@@ -1379,9 +1379,8 @@ prediction leaves out.
 ### 11.6 Callers
 
 - **Chat** predicts against the free memory the load will see. Under automatic context a model switch
-  releases the outgoing model before the scan; today the scan runs first, against device capacity
-  (`Chat.ixx:1490`). The chunk a scan reports is then the chunk the load builds, as long as free memory does
-  not change in between. The fixed allowances Chat uses today -- 10% of the device total in
+  releases the outgoing model before the scan; before step 4 the scan ran first, against device capacity. The chunk a scan reports is then the chunk the load builds, as long as free memory does
+  not change in between. The fixed allowances Chat used -- 10% of the device total in
   `resolveAutomaticContext` and 12.5% of the prediction in `practicalDeviceBytes` -- are removed, not
   re-tuned (Phase 6 step 4). They stood in for scratch, rounding and the display cut without knowing which
   applied, so a headless card paid for all three. What Chat tells the user on a card that drives a display

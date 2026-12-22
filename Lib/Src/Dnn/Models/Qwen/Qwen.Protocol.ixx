@@ -180,18 +180,19 @@ namespace Mila::Dnn::Qwen
         rendered += kToolCallOpen;
         rendered += std::format( "\n<function={}>\n", name );
 
-        nlohmann::json parsed;
+        // Ordered, as the template writes a call's parameters in the order it is given them.
+        nlohmann::ordered_json parsed;
 
         try
         {
-            parsed = nlohmann::json::parse( arguments.empty() ? "{}" : arguments );
+            parsed = nlohmann::ordered_json::parse( arguments.empty() ? "{}" : arguments );
         }
         catch ( const nlohmann::json::exception& )
         {
             // The call came from this model's own output and round-tripped through a parse, so
             // this is unreachable in practice. A call that is somehow not an object renders with
             // no parameters rather than aborting the turn: the model can see it went wrong.
-            parsed = nlohmann::json::object();
+            parsed = nlohmann::ordered_json::object();
         }
 
         if ( parsed.is_object() )
@@ -389,15 +390,15 @@ namespace Mila::Dnn::Qwen
      * re-interpret. JSON-when-valid recovers numbers, booleans and nested objects, and prose is
      * never valid JSON by accident.
      */
-    inline nlohmann::json typedParameterValue( const std::string& text )
+    inline nlohmann::ordered_json typedParameterValue( const std::string& text )
     {
         try
         {
-            return nlohmann::json::parse( text );
+            return nlohmann::ordered_json::parse( text );
         }
         catch ( const nlohmann::json::exception& )
         {
-            return nlohmann::json( text );
+            return nlohmann::ordered_json( text );
         }
     }
 
@@ -408,6 +409,10 @@ namespace Mila::Dnn::Qwen
      * template itself permits natural-language reasoning BEFORE a call, which a parser keyed on
      * anything looser would swallow. An unterminated span means generation stopped inside the
      * call: nothing is returned rather than half a call being dispatched.
+     *
+     * The arguments keep the order the model wrote them in, so the call rendered into the next prompt is the text the
+     * model's caches hold. In any other order the prompt parts from them at the call, and a model with recurrent
+     * layers, which cannot go back to that point, reads the whole conversation again.
      *
      * @throws std::runtime_error if the span holds something that is not a call. The caller
      *         surfaces that -- a malformed call inside correct delimiters is the model failing
@@ -465,7 +470,7 @@ namespace Mila::Dnn::Qwen
         const auto arguments_end = function_close == std::string::npos
             ? body.size() : function_close;
 
-        nlohmann::json arguments = nlohmann::json::object();
+        nlohmann::ordered_json arguments = nlohmann::ordered_json::object();
 
         for ( auto cursor = body.find( kParameterOpen, name_end );
               cursor != std::string::npos && cursor < arguments_end;

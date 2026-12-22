@@ -2,6 +2,10 @@
 
 ## Overview
 
+**Status, read 2026-12-22:** sections 5 to 11, the numeric and memory conventions, stand. Sections 2 to 4 and 12 are
+replaced by `OperationDispatch.md`: there is no operation registrar, an operation is found at compile time through
+`OperationTraits`, `Linear` is the reference to read first, and the file names here stand for no file in the tree.
+
 This document captures the design rationale and implementation decisions for Mila's
 mixed-precision CUDA compute backend. The SwiGLU op is the canonical reference
 implementation. All ops follow the same pattern.

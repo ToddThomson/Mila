@@ -1,97 +1,54 @@
 # A question aside
 
-How an agent asks its model one short question about the conversation without the question or its answer joining the
-conversation: first, the name of a chat that has none.
+How an application asks its model one short question that never joins the conversation: a chat's name first, then a
+session's summary and a project's note.
 
-**Status:** proposed 2026-12-13, and overtaken the same evening. Asked for that day, since a chat still could not be
-named, after it was decided on 2026-12-12 that Mila names an unnamed
-chat in one extra model round when its first reply ends (`../Apps/AssistantWorkspaceNodes.md` 5.3, *Open*, choice B).
-**Decided that evening:** the first thing Mila does is name the chat, on the person's first message; taken up at the
-start of the next session. *Built meanwhile, to be
-replaced:* the question asked in the app after an unnamed first reply (`SessionProcess::askForChatName`), through the
-agent's public `prompt` and the model's `generate`, with no library change; its reply cap of 1,024 tokens is a guess, not
-measured (section 5 and *Thinking* below are unmeasured). On Gemma 4 26B-A4B in a test workspace it ran five times: one name; one `name_chat` call, refused then and accepted since; two replies that reached the cap (512,
-then 1,024), whose tokens were not looked at; one that failed before failures were logged.
+**Status:** built 2026-12-22 in Mila Assistant (`SessionProcess::generateAside`), on what the library already offers. An
+`Agent::answerAside` in `Mila::Agents`, proposed 2026-12-13, was not built: the application asks through the model handle.
 
 ---
 
-## 1. Why the prompt alone does not name a chat
+## 1. A chat is named in a prompt of its own
 
-Mila Assistant offers `name_chat` in a chat's first reply, and its prompt asks the model to call it before anything else
-(`Apps/Assistant/Prompts/general.json`, passage `name_chat`). Models skip it:
+Two ways of naming a chat within its conversation were built and replaced:
 
-- Gemma 4 26B-A4B Q4_0, a run of 2026-12-13 14:44: a chat in Household spending replied, called three tools, and
-  never `name_chat`. On 2026-12-12 it named none of four chats (5.3).
-- Gemma 4 12B Q4_0, a run of the same day: the Workspace chat replied and named nothing.
+- **A tool, `name_chat`, offered until the chat had a name.** A call the model may make is one it may skip: Gemma 4
+  26B-A4B named none of four chats on 2026-12-12 and Gemma 4 12B named none the next day. The tool leaving once the
+  chat was named also changed the prompt near its start, so the next message would read all of it again.
+- **A question after the first reply, at the conversation's end.** It carried every tool, and Qwen 4 35B-A3B answered by
+  calling another one (2026-12-21); Gemma 4 26B-A4B twice reached its reply cap with no name. It also moved the model past the
+  conversation, which a model with recurrent layers cannot step back from.
 
-A call the model may make is one it may skip. A name has to come from a question the model has to answer.
+So the name is asked for apart from the conversation: a system prompt of one line, no tools, thinking off where the
+template has the choice, and the person's own messages quoted between lines (`Assistant.ChatNaming`). Tried on twelve
+first messages, commands and a request to ignore the question among them, Qwen 4 35B-A3B Q4_0 and Gemma 4 26B-A4B Q4_0
+each named twelve.
 
-## 2. The shape
+## 2. Mila Assistant's use
 
-```cpp
-/// The model's answer to one question about the conversation as it stands, which never joins it: no turn is added,
-/// and nothing the next response reads is changed. Between responses.
-std::optional<std::string> Agent::answerAside( std::string_view question, const AsideLimits& limits,
-    std::stop_token stop = {} );
+- **When:** as the first reply ends, before the turn is said to be over, so the person's first words never wait for a
+  name. A greeting says nothing to name a chat for: the model answers *None*, the chat stays *New chat*, and the next
+  reply's end asks again with everything the person has written, up to 2,000 characters.
+- **The conversation is set aside and put back** (`ILanguageModel::saveState` and `restoreState`) around the question, so
+  the next message reads only itself. The same holds for the session summaries and project notes, which are asked at the
+  conversation's end since they are about it. A state that cannot be saved, for want of host memory, is a warning: the
+  answer is as good and the next message reads the chat again.
+- **The answer** is read by `chatName`, which takes off a label, quotes, emphasis or a full stop. Another chat's name takes
+  a number. It is stored and shown as a `name_chat` call, *Mila named this chat "..."*, though the model is offered no
+  such tool.
 
-struct AsideLimits
-{
-    dim_t reply_tokens{ 256 };   // reasoning and answer together
-};
-```
+Measured on Qwen 4 35B-A3B Q4_0 (5060 Ti, automatic context, 2026-12-22): the reply's end to the turn's end took 0.8 to
+1.0 s with the question and nothing without it, and the message after a chat was named had its first token in 0.38 s. In the same runs, driven
+through `mila-session`, every chat given something to be named for was named: ten on Qwen 4 and nine on Gemma 4 26B-A4B.
 
-- **What the model reads:** the conversation rendered as the next response would render it, the same system prompt,
-  tools and template variables, then `question` as a user turn, then the generation prompt. Nothing about the render
-  differs before the question, so the prefix the model's cache holds from the last response is reused
-  (`../PromptCaching.md`): only the question is prefilled.
-- **What it writes:** read with the template's own `ReplyReader`, as `writeSummary` reads a compaction summary
-  (`Compaction.md`). The answer is the reply's content. A tool call, an empty answer, or a reply that runs out of
-  `reply_tokens` is no answer: `std::nullopt`, with nothing run.
-- **What it leaves:** `Session::turns()` exactly as before. The model's cache then holds the conversation and the aside;
-  the next response shares the conversation's prefix with it and prefills from where they part, which is where its own
-  message begins. So the aside costs its own prefill and decode once, and nothing later.
-- **Thinking:** as the conversation has it. Turning it off would change a template variable, and with it, in some
-  templates, the text before the question, which would read the conversation again. A model that thinks spends part of
-  `reply_tokens` on it; 256 is a guess to be measured (section 5), not a rule.
-- **Stop:** a stop ends the aside with no answer.
-
-The agent knows nothing of chats or names. "One question, answered aside" is the whole of the library's part; what is
-asked, and what is done with the answer, is the program's.
-
-## 3. Mila Assistant's use
-
-When a chat's first reply ends and the chat has no name -- the model did not call `name_chat`, and the person did not
-name it -- the session asks, before it says the turn is over:
-
-> Give this chat a name of two to five words, from the user's own words for what they want in it, such as Lisbon Trip
-> Dates or Budget App in Python. Write only the name.
-
-The answer goes through `chatName` and the same checks as a `name_chat` call, and is kept as named by Mila. The window
-shows it as it shows a `name_chat` call: *Mila named this chat "..."*. No answer leaves the chat *New chat*, and the next
-reply's prompt still offers `name_chat`, so a later reply may name it.
-
-`name_chat` stays: a model that calls it names the chat in the reply itself, with no aside.
-
-## 4. What it does not do
+## 3. What it does not do
 
 - It is not a hidden turn. Nothing of it is stored with the chat, and the model never reads it again.
 - It does not run tools, and is not offered as a way to run them.
 - It is not compaction's summary, which replaces turns; it shares only the reading of the reply.
 
-## 5. Before it is kept
+## 4. Tests
 
-Measured on Gemma 4 26B-A4B Q4_0 and Gemma 4 12B Q4_0 at their defaults, thinking on:
-
-1. Of twenty first replies with no `name_chat`, how many asides give a name `chatName` accepts, and how many tokens
-   each spent.
-2. The time an aside adds at the end of a first reply, and that the next response's prefill is no longer than without
-   it (the cache's prefix held).
-
-`reply_tokens` is set from 1, not before.
-
-## 6. Tests
-
-- `Agent`: an aside leaves `Session::turns()` unchanged; its prompt is the next response's prompt up to the question; a
-  tool call, an empty reply and a reply cut short are each no answer.
-- Session: an unnamed first reply is followed by one aside; a chat named by `name_chat` or by the person is not; an
-  answer `chatName` refuses leaves the chat unnamed.
+`Apps/Assistant/Session/Tests/ChatNaming.cpp`: the question quotes only what the person wrote, a chat with nothing written
+is asked nothing, a long message is cut between characters, and a name is read without what a model puts around it. That the
+conversation comes back as it was is `saveState`'s own test; that the next message reads only itself was seen in real chats.

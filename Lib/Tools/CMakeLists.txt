@@ -36,3 +36,12 @@ if(MILA_ENABLE_CUDA)
     add_subdirectory( ExpertRouting )
 endif()
 
+# How far each weight format moves a model from BF16 (Specifications/Models/Qwen4-MoE.md 9.2).
+if(MILA_ENABLE_CUDA)
+    add_subdirectory( QuantizationDivergence )
+endif()
+
+# What a compressed KV cache would cost a model at depth (Specifications/Models/Qwen4-MoE.md 9.9).
+if(MILA_ENABLE_CUDA)
+    add_subdirectory( KvCacheDivergence )
+endif()

@@ -1,6 +1,7 @@
 # HTTP Client
 
-Status: **proposed**, 2026-08-05. Supersedes the transport half of the Build gating section in
+Status: **built** (proposed 2026-08-05): `Networking/HttpClient.ixx`, `HttpTransport.ixx` and the transports under
+`Networking/Transports/`. Sections 1 and 3 describe the code before it. Supersedes the transport half of the Build gating section in
 [ModelDistribution.md](ModelDistribution.md). The layer the client and its transports belong to, `Mila::Networking`, and
 the move out of `Distribution` are [Network/Network.md](Network/Network.md); the move is built (phase 1, 2026-11-15),
 so the module names below are `Networking.*` and the namespace `Mila::Networking`.

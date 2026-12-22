@@ -7,6 +7,7 @@ export module Dnn.ModelState;
 
 import std;
 import Dnn.ITensor;
+import Dnn.SavedPosition;
 import Dnn.TensorTypes;
 
 namespace Mila::Dnn
@@ -43,11 +44,16 @@ namespace Mila::Dnn
         {
             std::size_t bytes = 0;
 
-            for ( const auto* buffers : { &layers, &saved_position_layers } )
+            const auto count = [&]( const std::vector<std::unique_ptr<ITensor>>& buffers )
             {
-                for ( const auto& buffer : *buffers )
+                for ( const auto& buffer : buffers )
                     bytes += buffer ? buffer->getStorageSize() : 0;
-            }
+            };
+
+            count( layers );
+
+            for ( const auto& buffers : saved_position_layers )
+                count( buffers );
 
             return bytes;
         }
@@ -64,14 +70,16 @@ namespace Mila::Dnn
         /// save into this state where it fits.
         std::vector<std::unique_ptr<ITensor>> layers;
 
-        /// The position the network saved for a later rewind (LanguageModelNetwork::savePosition), -1 for none, and
-        /// what it kept for it, moved out of the network and back.
-        dim_t saved_position{ -1 };
-        std::vector<std::unique_ptr<ITensor>> saved_position_layers;
+        /// The positions the network saved for a later rewind (LanguageModelNetwork::savePosition), -1 for none, and
+        /// what it kept for each, moved out of the network and back. Indexed by SavedPosition.
+        std::array<dim_t, kSavedPositions.size()> saved_positions{ -1, -1 };
+        std::array<std::vector<std::unique_ptr<ITensor>>, kSavedPositions.size()> saved_position_layers;
 
-        /// The tokens the caches hold, and the prompt whose end the network saved: the model's prefix-reuse records.
+        /// The tokens the caches hold, the prompt whose end the network saved, and the shared prefix it saved: the
+        /// model's prefix-reuse records.
         std::vector<std::int32_t> cached_tokens;
         std::vector<std::int32_t> saved_prompt;
+        std::vector<std::int32_t> shared_prefix;
 
         /// The sampler's random stream, when the model has sampled.
         std::optional<std::mt19937> sampling_stream;

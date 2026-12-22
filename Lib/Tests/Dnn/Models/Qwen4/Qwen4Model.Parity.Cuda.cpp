@@ -380,9 +380,73 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             const DeviceShortfall& shortfall = fixed.error().shortfalls().front();
 
             std::cout << "[ Qwen 4 Q4_0 split ] fixed context " << kLong << ": " << shortfall.toString() << "\n";
-            EXPECT_EQ( shortfall.reason(), DeviceShortfall::Reason::HostMemoryDoesNotFit );
-            EXPECT_EQ( shortfall.pinnedBytes(), shortfall.footprint().totalHostBytes() + load_staging );
-            EXPECT_GT( shortfall.pinnedBytes(), shortfall.reading().pinnable_host_bytes );
+
+            // A smaller card, as the 12 GB one, has no room for this context even with every expert in host memory.
+            if ( shortfall.reason() == DeviceShortfall::Reason::FixedContextDoesNotFit )
+            {
+                EXPECT_GT( shortfall.footprint().totalDeviceBytes(), shortfall.reading().free_bytes );
+            }
+            else
+            {
+                EXPECT_EQ( shortfall.reason(), DeviceShortfall::Reason::HostMemoryDoesNotFit );
+                EXPECT_EQ( shortfall.pinnedBytes(), shortfall.footprint().totalHostBytes() + load_staging );
+                EXPECT_GT( shortfall.pinnedBytes(), shortfall.reading().pinnable_host_bytes );
+            }
+        }
+    }
+
+    // A context with room to spare is prefilled 2,048 rows at a time, its experts still pinned within what the system
+    // allows; an automatic context is as long as at 1,024 rows, which it falls back to where the longer chunk would pin
+    // too much.
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_TheLongerChunkCostsNoContext )
+    {
+        using ModelType = Qwen4Model<DeviceType::Cuda, P>;
+
+        const auto planOf = [&]( std::optional<dim_t> context ) -> std::optional<DeploymentPlan>
+        {
+            constexpr dim_t kLong = 262144;
+
+            Qwen4ModelConfig config( context.value_or( kLong ) );
+            config.withWeightQuantization( WeightQuantization::Q4_0 );
+
+            auto request = DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
+
+            if ( !context )
+                request.withAutomaticContextLength( DeploymentRequest::kContextStep, kLong );
+
+            const auto planned = ModelType::planDeployment( weights_, request );
+
+            if ( !planned )
+                return std::nullopt;
+
+            const DeploymentPlan plan = planned->best();
+
+            std::cout << std::format( "[ Qwen 4 Q4_0 split ] {}: context {}, chunk {}, {} experts a layer\n",
+                context ? "fixed" : "automatic", plan.contextLength(), plan.prefillChunkRows(), *plan.expertsOnDevice() );
+
+            return plan;
+        };
+
+        const auto automatic = planOf( std::nullopt );
+        ASSERT_TRUE( automatic.has_value() );
+        EXPECT_NE( automatic->contextLimitedBy(), DeploymentPlan::ContextLimit::FixedByCaller );
+
+        // A 12 GB card plans less than this at any chunk, and has only the automatic plan to check.
+        constexpr dim_t kShort = 32768;
+
+        if ( automatic->contextLength() > kShort )
+        {
+            const auto short_context = planOf( kShort );
+            ASSERT_TRUE( short_context.has_value() );
+            EXPECT_EQ( short_context->prefillChunkRows(), 2048 );
+            EXPECT_EQ( short_context->contextLimitedBy(), DeploymentPlan::ContextLimit::FixedByCaller );
+        }
+
+        // Held to host memory, no longer context is to be had at any chunk.
+        if ( automatic->contextLimitedBy() == DeploymentPlan::ContextLimit::HostMemory )
+        {
+            EXPECT_EQ( automatic->prefillChunkRows(), 1024 );
+            EXPECT_FALSE( planOf( automatic->contextLength() + DeploymentRequest::kContextStep ).has_value() );
         }
     }
 

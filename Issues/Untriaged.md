@@ -178,6 +178,8 @@ Found 2026-12-03 from the code, not measured: a loaded model keeps the cache of 
 
 Found 2026-12-03 from the code: the save lands after earlier rounds' thinking and calls, and Qwen's recurrent layers can return only to the saved position, so a next prompt that parts anywhere before it reads from 0. Qwen 3.8's template keeps past thinking by default (`preserve_thinking` true), so the next turn usually extends what is held and needs no return; whether the rendered history equals the generated tokens is not checked. Each reply logs "QwenModel: KV prefix reuse -- skipped N of M"; a Qwen run's log after a tool-calling turn would settle it.
 
+On Qwen 4 35B-A3B the cause seen 2026-12-22 was another one, a call's arguments rendered in another order than the model wrote them, since fixed; with it fixed, each of two such turns extends what is held. Since the same day a prompt that parts anywhere after the system prompt resumes at its end, so at worst the conversation is read again and not the tools and instructions.
+
 ## Asked for a "software project", Gemma 4 26B asks whether to make one in a third of replies, and after making one sometimes asks whether to plan
 
 `Apps/Assistant/Prompts/general.json` (the project and planning clauses) @ 0.21.0-dev+178
@@ -1012,12 +1014,6 @@ Measured 2026-12-02 with round recording on (Mac M1 Pro, Gemma 4 12B Q4_0, `mac\
 
 Found 2026-12-20 running the Qwen tests on the 4070 alone: the load is refused, WeightsExceedDevice, 14.6 GB at context 8192 against 11.6 GB free, and the test fails on the exception. It loads on `Device::Cuda( 0 )` whatever that card is, so it passes only where CUDA 0 is the 16 GB card.
 
-## Qwen 4's split-plan test expects the 16 GB card's refusal, and fails where CUDA 0 is the 12 GB card
-
-`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_PlanPinsNoMoreThanTheSystemWould`) @ 0.21.0-dev+208
-
-Found 2026-12-21 running the whole suite with both GPUs visible, where CUDA 0 is the RTX 4070: the fixed context of 262,144 is refused because the device does not fit (12.1 GB against 11.6 GB free), where the test expects the host-memory refusal the 5060 Ti gives. It passes with the 5060 Ti alone. Same cause as the saved-state test above: it plans on `Device::Cuda( 0 )` whatever that card is.
-
 ## A deployment plan made before Mila is initialized says the card is not present
 
 `Lib/Src/Deployment/Planning/DeploymentPlanner.ixx` (`AllowedDeviceAbsent`) @ 0.21.0-dev+208
@@ -1042,26 +1038,44 @@ Found 2026-12-21 running `AssistantSessionTests` on the PC: run alone three time
 
 Found 2026-12-21 packaging Qwen 4 35B-A3B Q4_0: 42 GB of files took 441 s and 451 s in two runs, nearly all of it SHA-256. A disk-bound hash on this drive should run several times faster; not yet known whether the hash is single-threaded, reads in small blocks, or reads each file twice.
 
-## The Qwen 4 35B-A3B package has no model card
+## A Qwen 4 plan close to the pinned-memory limit can be accepted and then fail its load
 
-`Lib/Tools/ExportArtifact/ModelCards/Qwen4-35B-A3B-q4_0/` @ 0.21.0-dev+208
+`Lib/Src/Dnn/Compute/Devices/Cuda/CudaDevice.ixx` (`readPinnableHostBytes`), `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`) @ 0.21.0-dev+210
 
-The folder has `sampling.json` and `LICENSE` but no `README.md`, so the package in `Data/Hub` warns of a missing card. Needed before the model is offered to anyone.
+Found 2026-12-22: the trial pins 256 MiB blocks and reads 14.75 GiB on the PC, and the load's own shapes, with its two staging buffers last, are refused at 14.745 and pin at 14.613. The automatic context on both cards plans 14.63 GiB and loads; another machine's could land in the gap, and the person would see an out-of-memory error at load. The fix proposed is a trial in the load's shapes and order (`Models/Qwen4-MoE.md` 6).
 
-## A second message in the Assistant started a new chat instead of continuing
+## The inference server and the bindings cannot name a shared prefix, so their new conversations read the system prompt again
+
+`Lib/Bindings`, `Apps/Server` @ 0.21.0-dev+210
+
+`GenerateParams::shared_prefix` (`PromptCaching.md` 4.8) is set by `Mila::Agents::Agent` alone. A request to MIS on Gemma, Qwen 3.8 or Qwen 4 whose system prompt matches the last one's still reads it from the start when its messages differ: 3.8 s to 0.49 s on Mila Assistant's prompt with Qwen 4. An app exposing what the library has.
+
+## An agent that leaves the model takes the kept system prompt with it
+
+`Lib/Src/Deployment` (`SharedModel::switchTo`) @ 0.21.0-dev+210
+
+The position kept at the end of an agent's system prompt moves out with its state, so an agent new to the cache with the same system prompt reads it from the start, where a new chat of the same agent does not. Found 2026-12-22 building it; no app starts two agents on one prompt today.
+
+## Qwen 4 35B-A3B's package has no model card, and no app has run the model on Linux
+
+`Lib/Tools/ExportArtifact/ModelCards/Qwen4-35B-A3B-q4_0/README.md` @ 0.21.0-dev+210
+
+The card is written, and the package in `Data/Hub` was assembled before it, so it is copied in before publishing (`Lib/Tools/Publishing/README.md`). It names Windows or Linux. The model loads, prefills and scores under WSL as on Windows (`Models/Qwen4-MoE.md`, phase C); a chat through `mila-chat` or `mila-session` there is still to be tried.
+
+## A message typed straight under a project chat's answer went to the workspace, as a new chat
 
 `Apps/Assistant` @ 0.21.0-dev+208
 
-Found 2026-12-21 with Qwen 4 35B-A3B as the master: the first message, about the Hello World project, became a chat in that project; the reply typed straight under its answer was saved as a new workspace chat (`New chat`, no project), so its prompt was read again from the start (5.1 s to the first token) instead of continuing from the saved position. Not yet known whether this is the intended split between a project's chats and the master conversation, or a defect.
-
-## A chat the model failed to name is called something else in the reply
-
-`Apps/Assistant/Session` @ 0.21.0-dev+208
-
-Same run: naming the second chat failed ("the model called another tool instead", 5.4 s), the chat stayed `New chat`, and the model's answer called it "Greetings", a name it had not been given. One occurrence, with Qwen 4; not tried with Gemma.
+Found 2026-12-21 with Qwen 4 35B-A3B as the master: the first message, about the Hello World project, became a chat in that project; the reply typed straight under its answer was saved as a new workspace chat (`New chat`, no project). A message written in another context begins a new chat by design (`AssistantMasterSession.md` 4.2), so the question left is why the window's context was the workspace while the project's answer was on screen. That its prompt was read again from the start (5.1 s to the first token) was another defect, a call's arguments rendered in another order than the model wrote them, since fixed.
 
 ## The tool-call arm's read requests name documents the conversation never read
 
 `Lib/Tools/ContextProfile` @ 0.21.0-dev+208
 
 `toolRequests` draws `read_document`'s document from all of PG-19, not from the books the history read, so nearly every such request names one the model has not seen. Qwen 4 called it anyway in 28 of 30; twice it answered that it had no such document, which is defensible and scored a miss. Drawing from the books read would make the right call unambiguous; any change to the requests invalidates the 2026-12-22 numbers for comparison.
+
+## Qwen 4 writes a yes or no argument as `True`, which is read as text and refused
+
+`Lib/Src/Dnn/Models/Qwen/Qwen.Protocol.ixx` (`typedParameterValue`) @ 0.21.0-dev+210
+
+Found 2026-12-22 in Mila Assistant: `make_project` was called twice with `works_on_files` as `True` and refused as a string, then without it. The value is read as JSON, where only `true` is a boolean. The app's descriptions said "True when"; they now say "true when". Qwen's own template writes `true` (the `configure` golden in `Qwen4.ChatProtocol.cpp`), so the capital form is the model echoing the description, not its trained form. Whether the reader should still take it for a parameter the schema makes a boolean is to be decided; the reader sees no schema today.

@@ -9,6 +9,7 @@ module Assistant.SessionProcess;
 import std;
 import nlohmann.json;
 import Assistant.SessionProcessDetail;
+import Assistant.ChatNaming;
 import Assistant.CommandShell;
 import Assistant.CommandTool;
 import Assistant.ConversationStore;
@@ -128,7 +129,6 @@ namespace Mila::Assistant
         commands_allowed_for_chat_ = false;
         conversation_project_.clear();
         conversation_context_.clear();
-        named_after_reply_ = false;
         conversation_messages_ = nlohmann::json::array();
         conversation_links_ = nlohmann::json::array();
         conversation_project_sessions_ = nlohmann::json::object();
@@ -194,11 +194,8 @@ namespace Mila::Assistant
         introduced_projects_.clear();
         commands_allowed_for_chat_ = false;
 
-        // Named by the question after its first reply, never by name_chat: offering the tool would change the prompt
-        // before the conversation, and the model would read it all again.
         conversation_title_ = unnamedTitle( context );
         conversation_named_ = false;
-        named_after_reply_ = true;
 
         Mila::Logging::Logger::info( std::format( "the chat went on as {} in {}", conversation_id_,
             context.empty() ? std::string( "the Workspace" ) : context ) );
@@ -215,7 +212,7 @@ namespace Mila::Assistant
         const nlohmann::json sessions = summarizeConversation( { { "messages", conversation_messages_ } } )[ "sessions" ];
         const bool exposed = !session().exposure().empty();
 
-        // Reasoning and the summary together, as the chat's name is asked (Agents/QuestionAside.md 5: a starting value).
+        // Reasoning and the summary together: a starting value, not measured.
         static constexpr int kReplyTokens = 1024;
 
         for ( const nlohmann::json& each : sessions )
@@ -368,8 +365,14 @@ namespace Mila::Assistant
     std::expected<Mila::Dnn::Conversation::Reply, std::string> SessionProcess::askAside( std::string_view question,
         int reply_tokens, std::stop_token stop )
     {
+        return generateAside( model_.agent().prompt( question ), reply_tokens, stop );
+    }
+
+    std::expected<Mila::Dnn::Conversation::Reply, std::string> SessionProcess::generateAside(
+        const Mila::Dnn::Conversation::Prompt& prompt, int reply_tokens, std::stop_token stop )
+    {
         Mila::Agents::Agent& agent = model_.agent();
-        const Mila::Dnn::Conversation::Prompt prompt = agent.prompt( question );
+        auto& model = agent.model().model();
         const auto tokens = agent.model().tokenizer().encode( prompt.text );
 
         if ( static_cast<dim_t>( tokens.size() ) + reply_tokens > agent.plan().contextLength() )
@@ -384,16 +387,34 @@ namespace Mila::Assistant
         std::vector<std::int32_t> written;
         GenerateStatus status = GenerateStatus::ClientCancelled;
 
-        memory_holder_.use( agent.model().model().getDeviceId() );
+        memory_holder_.use( model.getDeviceId() );
+
+        // The conversation is set aside and put back, so the person's next message is all the model reads: a model with
+        // recurrent layers resumes only where it stopped, and one question in between has it read the whole chat again.
+        Mila::Dnn::ModelState conversation;
 
         try
         {
-            status = agent.model().model().generate( tokens, [&written]( std::int32_t token ) { written.push_back( token ); },
-                params, stop );
+            model.saveState( conversation );
+        }
+        catch ( const std::exception& failure )
+        {
+            // The answer is as good without it; only the next message waits longer.
+            Mila::Logging::Logger::warning( std::format( "The conversation could not be set aside for a question: {}", failure.what() ) );
+        }
+
+        try
+        {
+            status = model.generate( tokens, [&written]( std::int32_t token ) { written.push_back( token ); }, params, stop );
         }
         catch ( const DeviceOutOfMemoryError& )
         {
             status = GenerateStatus::ClientCancelled;
+        }
+
+        if ( conversation.holdsConversation() )
+        {
+            model.restoreState( conversation );
         }
 
         memory_holder_.idle();
@@ -413,51 +434,42 @@ namespace Mila::Assistant
 
     std::expected<std::string, std::string> SessionProcess::askForChatName( std::stop_token stop )
     {
-        // A model that thinks thought 512 tokens over the first wording and wrote no name (Gemma 4 26B-A4B in Household
-        // spending, 2026-12-13), so the question says there is nothing to work out.
-        static constexpr std::string_view kQuestion = "Name this chat for the list of chats: two to five words from the user's "
-            "own words for what they want in it, such as Lisbon Trip Dates or Budget App in Python. There is nothing to work "
-            "out: write only the name, at once.";
+        // Room for a name of five words and a label before it.
+        static constexpr int kReplyTokens = 64;
 
-        // Reasoning and the name together; a model that thinks spends some of it first (Agents/QuestionAside.md 5: a
-        // starting value, to be measured, not a rule).
-        static constexpr int kReplyTokens = 1024;
+        const std::string question = chatNamingQuestion( conversation_messages_ );
 
-        const std::expected<Mila::Dnn::Conversation::Reply, std::string> asked = askAside( kQuestion, kReplyTokens, stop );
+        if ( question.empty() )
+        {
+            return std::string{};
+        }
+
+        // Thinking off, where the template has the choice: a title takes none.
+        Mila::Dnn::Conversation::PromptOptions options;
+
+        if ( templateVariable( "enable_thinking" ) != nullptr )
+        {
+            options.template_variables[ "enable_thinking" ] = "false";
+        }
+
+        const std::vector<Turn> turns{ { Role::System, std::string( kNamingSystemPrompt ) }, { Role::User, question } };
+        const std::expected<Mila::Dnn::Conversation::Reply, std::string> asked =
+            generateAside( model_.agent().model().protocol()->formatPrompt( turns, options ), kReplyTokens, stop );
 
         if ( !asked.has_value() )
         {
             return std::unexpected( asked.error() );
         }
 
-        const Mila::Dnn::Conversation::Reply& reply = *asked;
-
-        // A model offered name_chat may answer by calling it, which gives the name as well as writing it does
-        // (Gemma 4 26B-A4B, 2026-12-13); any other call is no name.
-        std::string name = reply.content;
-
-        if ( !reply.tool_calls.empty() || !reply.malformed_tool_calls.empty() )
-        {
-            const auto named = std::ranges::find( reply.tool_calls, kNameChatName, &Mila::Dnn::Conversation::ToolCall::name );
-
-            if ( named == reply.tool_calls.end() || !reply.malformed_tool_calls.empty() )
-            {
-                return std::unexpected( std::string( "the model called another tool instead" ) );
-            }
-
-            const nlohmann::json given = nlohmann::json::parse( named->arguments, nullptr, false );
-            name = given.is_object() ? given.value( "title", std::string{} ) : std::string{};
-        }
-
-        std::erase_if( name, []( char character ) { return character == '*' || character == '#' || character == '`'; } );
-        name = chatName( name );
+        const std::string name = chatName( asked->content );
 
         if ( name.empty() || name.size() > kMostChatNameCharacters )
         {
-            return std::unexpected( std::format( "the answer was no name: \"{}\"", reply.content.substr( 0, 120 ) ) );
+            return std::unexpected( std::format( "the answer was no name: \"{}\"", asked->content.substr( 0, 120 ) ) );
         }
 
-        return name;
+        // Nothing written yet says what the chat is about, as a greeting does not: asked again as the next reply ends.
+        return name == kNoNameYet ? std::string{} : name;
     }
 
     void SessionProcess::nameUnnamedChat( std::stop_token stop )
@@ -472,26 +484,28 @@ namespace Mila::Assistant
         const double took = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - began ).count();
 
         // A chat left unnamed is a defect the person sees, so why is a warning, not a note.
-        if ( name.has_value() )
-        {
-            Mila::Logging::Logger::info( std::format( "{}: the chat named {} in {:.0f} ms", turn_id_, *name, took ) );
-        }
-        else
+        if ( !name.has_value() )
         {
             Mila::Logging::Logger::warning( std::format( "{}: the chat's name could not be had in {:.0f} ms: {}", turn_id_, took,
                 name.error() ) );
-        }
 
-        if ( !name.has_value() )
-        {
             return;
         }
 
-        const std::string arguments = nlohmann::json{ { "title", *name } }.dump();
+        if ( name->empty() )
+        {
+            Mila::Logging::Logger::info( std::format( "{}: nothing to name the chat for yet, asked in {:.0f} ms", turn_id_, took ) );
 
-        // Shown and stored as this reply's name_chat call, as a name the model gave in its reply is.
-        announceCall( kNameChatName, arguments );
-        nameChat( arguments );
+            return;
+        }
+
+        nameChat( *name );
+        Mila::Logging::Logger::info( std::format( "{}: the chat named {} in {:.0f} ms", turn_id_, conversation_title_, took ) );
+
+        // Shown and stored as a call of this reply's, which is how the window says who named the chat.
+        const std::string arguments = nlohmann::json{ { "title", conversation_title_ } }.dump();
+
+        announceCall( kNameChatName, arguments, std::format( "Naming this chat {}", conversation_title_ ) );
         callAnswered( ToolCall{ std::string( kNameChatName ), arguments }, std::format( "Named this chat {}.", conversation_title_ ), false, false );
     }
 
@@ -770,24 +784,12 @@ namespace Mila::Assistant
             return;
         }
 
-        // The person's name for the open chat ends Mila's offer to name it (AssistantInterface.md 4.7).
+        // The person's name for the open chat stands: Mila names only a chat that has none (AssistantInterface.md 4.7).
         if ( store_.rename( id, title, "person" ) && id == conversation_id_ )
         {
             conversation_title_ = title;
             conversation_named_by_ = "person";
-
-            // name_chat leaves the prompt between turns, never in the middle of one (nameChat).
-            if ( !std::exchange( conversation_named_, true ) )
-            {
-                if ( work_ == Work::Turn )
-                {
-                    tools_changed_for_next_turn_ = true;
-                }
-                else
-                {
-                    offerTools();
-                }
-            }
+            conversation_named_ = true;
         }
 
         sendConversations();

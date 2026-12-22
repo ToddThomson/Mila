@@ -360,6 +360,14 @@ namespace Mila::Agents
 
         std::vector<std::int32_t> encode( const Conversation::Prompt& prompt ) const;
 
+        /**
+         * @brief How many of a prompt's first tokens every conversation of this session begins with: the system prompt
+         *        and the tools as the template writes them, up to the first message's own words.
+         *
+         * Compared in tokens, against the prompt of a message no person writes, so no template has to say where it ends.
+         */
+        [[nodiscard]] dim_t sharedPrefix( const RoundPrompt& round );
+
         // ---- Compaction (Specifications/Agents/Compaction.md) --------------------------------
 
         /// One response's compaction: what it answers, what stops it, and whether it has failed once already.
@@ -515,6 +523,10 @@ namespace Mila::Agents
 
         // While a round's calls are answered: its prompt and its reply as generated, which the results continue.
         std::optional<RoundPrompt> continued_;
+
+        // sharedPrefix()'s prompt, and the framing it was rendered with.
+        std::string shared_prefix_framing_;
+        std::vector<std::int32_t> shared_prefix_tokens_;
     };
 
     /// The agent every published model runs as: CUDA, computing in BF16 whatever its weights' format.

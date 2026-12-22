@@ -14,9 +14,13 @@ GQA buffers alone on Llama 3.2 3B Instruct at BF16. This is unacceptable given t
 VRAM budget — the model weights themselves are approximately 6 GB, leaving only ~800 MB
 of headroom before accounting for activations and future model growth.
 
+**Status, read 2026-12-22:** Phases 1 and 2 are complete and Phase 3 is deferred (`Issues/Future.md`). The buffers sections
+2 to 4 describe are gone from the grouped-query op; training's expanded layout is what is still open. The kernels it names
+were since replaced by the fused ones (`GqaFlashAttention.md`, `GqaDecodeAttention.md`).
+
 **Phase 1 is complete.** GQA state memory has been reduced from ~3.2 GB to ~1.38 GB
 across 28 layers by rebuilding cuBLASLt plans against the compact NKV layout and
-introducing a compact Q permute kernel. Phases 2 and 3 will recover the remaining ~1.18 GB.
+introducing a compact Q permute kernel. Phase 2 recovered most of the rest (section 6).
 
 ### Scope
 

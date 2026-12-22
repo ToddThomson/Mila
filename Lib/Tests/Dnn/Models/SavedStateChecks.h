@@ -11,6 +11,7 @@
 #pragma once
 
 #include <gtest/gtest.h>
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -144,6 +145,92 @@ namespace Mila::Tests::Dnn::Models::SavedStateChecks
         const ParkedRun run = runParked<TNetwork>( config, device, false, false );
 
         EXPECT_EQ( differingSteps( run.after, run.never_parked ), static_cast<std::size_t>( kAfter ) );
+    }
+
+    // The shared prefix, and a conversation after it long enough to wrap the tiny Gemma's ring past it.
+    inline constexpr dim_t kShared = 80;
+
+    /**
+     * One conversation, its shared prefix saved on the way and its prompt's end after it, then a reply past both; a
+     * second conversation returns to the shared prefix, and its steps are those of a network that read nothing else.
+     * The return discards the first prompt's end and keeps the prefix; `parked` saves and restores the state first.
+     */
+    template<typename TNetwork, typename TConfig>
+    void expectAnotherConversationResumesAtTheSharedPrefix( const TConfig& config, DeviceId device, bool replay, bool parked )
+    {
+        const auto shared = tokensTo( kShared, 7 );
+
+        const auto conversation = [&]( std::int32_t salt )
+        {
+            auto tokens = tokensTo( kPrompt, salt );
+            std::ranges::copy( shared, tokens.begin() );
+
+            return tokens;
+        };
+
+        const auto second = [&]( TNetwork& network, Common::DecodeInput<TNetwork>& input )
+        {
+            std::vector<std::vector<float>> logits;
+            logits.push_back( Measurement::hostLogits( network,
+                network.prefillFrom( Measurement::deviceTokens( network, conversation( 11 ) ), kShared ) ) );
+
+            for ( auto& step : decodeSteps( network, input, kPrompt, kAfter ) )
+                logits.push_back( std::move( step ) );
+
+            return logits;
+        };
+
+        const auto readShared = [&]( TNetwork& network )
+        {
+            ( void )Measurement::hostLogits( network, network.prefill( Measurement::deviceTokens( network, shared ) ) );
+        };
+
+        auto fresh = Common::buildTinyNetwork<TNetwork>( config, kContextLength, device );
+        fresh->setDecodeReplay( replay );
+        Common::DecodeInput<TNetwork> fresh_input( *fresh );
+        readShared( *fresh );
+        const auto expected = second( *fresh, fresh_input );
+
+        auto network = Common::buildTinyNetwork<TNetwork>( config, kContextLength, device );
+        network->setDecodeReplay( replay );
+        Common::DecodeInput<TNetwork> input( *network );
+        readShared( *network );
+        EXPECT_EQ( network->savePosition( SavedPosition::SharedPrefix ), kShared );
+
+        ( void )Measurement::hostLogits( *network,
+            network->prefillFrom( Measurement::deviceTokens( *network, conversation( 5 ) ), kShared ) );
+        EXPECT_EQ( network->savePosition(), kPrompt );
+        ( void )decodeSteps( *network, input, kPrompt, kBeforeSave );
+
+        if ( parked )
+        {
+            ModelState state;
+            network->saveState( state );
+            network->synchronize();
+            EXPECT_EQ( network->savedPosition( SavedPosition::SharedPrefix ), -1 ) << "the copies left with the state";
+
+            ( void )Measurement::hostLogits( *network,
+                network->prefill( Measurement::deviceTokens( *network, tokensTo( kPrompt + kBeforeSave, 3 ) ) ) );
+            network->restoreState( state );
+        }
+
+        ASSERT_EQ( network->savedPosition( SavedPosition::PromptEnd ), kPrompt );
+        ASSERT_EQ( network->savedPosition( SavedPosition::SharedPrefix ), kShared );
+        ASSERT_TRUE( network->rewindKvCache( kShared ) );
+
+        EXPECT_EQ( differingSteps( second( *network, input ), expected ), 0u ) << "the first conversation shows in the second";
+        EXPECT_EQ( network->savedPosition( SavedPosition::PromptEnd ), -1 ) << "written over by the second prompt";
+        EXPECT_EQ( network->savedPosition( SavedPosition::SharedPrefix ), kShared );
+
+        if ( replay )
+            EXPECT_TRUE( network->isDecodeReplayed() );
+    }
+
+    template<typename TNetwork, typename TConfig>
+    void expectConversationsShareThePrefix( const TConfig& config, DeviceId device, bool replay )
+    {
+        expectAnotherConversationResumesAtTheSharedPrefix<TNetwork>( config, device, replay, false );
+        expectAnotherConversationResumesAtTheSharedPrefix<TNetwork>( config, device, replay, true );
     }
 
     // ====================================================================

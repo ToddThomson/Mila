@@ -159,13 +159,13 @@ namespace Mila::Assistant
         static constexpr std::string_view kOpenPlaceName = "open_place";
 
         /// The app's own tool that finds what the person's past chats said (AssistantInterface.md 5.2).
-        static constexpr std::string_view kFindRecordsName = "find_records";
+        static constexpr std::string_view kSearchChatsName = "search_chats";
 
         /// The app's own tool that makes a project and turns the conversation to it, once the person has agreed in words
         /// (AssistantInterface.md 5.4 and 6, AssistantMasterSession.md 4.1).
         static constexpr std::string_view kMakeProjectName = "make_project";
 
-        /// The app's own tool that names the chat, offered while it has no name (AssistantInterface.md 4.7).
+        /// The call a chat's name is stored and shown as, never a tool the model is offered (AssistantInterface.md 4.7).
         static constexpr std::string_view kNameChatName = "name_chat";
 
         /// Mila changes the workspace as the person can in the window (AssistantWorkspaceNodes.md 5.2; 2026-12-10:
@@ -500,16 +500,15 @@ namespace Mila::Assistant
         /// shown, and what the model is told.
         std::string makeSuggestedProject( const std::string& arguments );
 
-        /// name_chat's work: the chat named once, the list told, and the tool taken away at the turn's end (4.7).
-        std::string nameChat( const std::string& arguments );
+        /// The chat given Mila's name for it, numbered when another chat has the name, and the list told (4.7).
+        void nameChat( const std::string& given );
 
         /**
-         * @brief The model's name for a chat its reply left unnamed, asked once the reply is over in one short question
-         *        that never joins the conversation, or nothing (Agents/QuestionAside.md; 2026-12-13: every chat
-         *        app provides it). The question follows the conversation as the next
-         *        reply's prompt would, so the model's cache keeps the conversation and only the question is read.
+         * @brief The model's name for a chat that has none, from what the person wrote in it, asked in a prompt of its
+         *        own: no tools, no thinking and none of the conversation, since a model asked within the conversation
+         *        called one of its tools instead (Agents/QuestionAside.md).
          *
-         * @return The name, or why there is none.
+         * @return The name, empty when nothing written yet says what the chat is about, or why there is none.
          */
         std::expected<std::string, std::string> askForChatName( std::stop_token stop );
 
@@ -520,11 +519,15 @@ namespace Mila::Assistant
         std::expected<Mila::Dnn::Conversation::Reply, std::string> askAside( std::string_view question, int reply_tokens,
             std::stop_token stop );
 
-        /// The name asked for once a reply has left a kept chat unnamed, shown as a name_chat call of that reply.
+        /// The reply to a prompt that never joins the conversation, which is set aside in the model for it and put back,
+        /// so the next message reads only itself.
+        std::expected<Mila::Dnn::Conversation::Reply, std::string> generateAside( const Mila::Dnn::Conversation::Prompt& prompt,
+            int reply_tokens, std::stop_token stop );
+
+        /// The chat named as its reply ends, while it has no name, shown as a name_chat call of that reply.
         void nameUnnamedChat( std::stop_token stop );
 
-        /// A new chat is *New chat*, in a project or none, until Mila or the person names it, and is offered name_chat
-        /// until then.
+        /// A new chat is *New chat*, in a project or none, until Mila or the person names it.
         void startUnnamed();
 
         /// change_project's work: the project the words name renamed, its purpose or instructions written, or placed
@@ -714,7 +717,7 @@ namespace Mila::Assistant
         /// The places open_place's words name, from the store as it stands.
         nlohmann::json placesFor( const std::string& arguments ) const;
 
-        /// find_records' work over every other stored chat; from outside when a match is from a chat that read from outside.
+        /// search_chats' work over every other stored chat; from outside when a match is from a chat that read from outside.
         Mila::Agents::ToolResult findRecordsIn( const std::string& arguments ) const;
 
         /// The prompt's passages and its tools, from the next response on; the model and conversation stay.
@@ -1239,8 +1242,6 @@ namespace Mila::Assistant
         // (2026-12-15: a chat's context is a project or the Workspace).
         std::string conversation_context_;
 
-        // A chat begun by beginChatIn: named by the question after its reply, name_chat never offered for it.
-        bool named_after_reply_ = false;
         nlohmann::json conversation_messages_ = nlohmann::json::array();
         nlohmann::json conversation_links_ = nlohmann::json::array();
 

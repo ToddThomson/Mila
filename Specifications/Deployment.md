@@ -268,7 +268,9 @@ Two consequences worth having:
 
 The chunk rungs are a family trait, `kPrefillChunkRungs` on each transformer, walked by one function,
 `choosePrefillChunk` (`Deployment/Planning/PrefillChunkRule.ixx`), which the planner calls; no transformer chooses its own
-chunk (Phase 2).
+chunk (Phase 2). A family may decide its context length at a shorter chunk than its longest and take the longer one only
+where that context leaves room: Qwen 4 does, at 1,024 of its 2,048 rows, since its longer chunk moves experts to host
+memory, the limit on its context (`Models/Qwen4-MoE.md`, *The 2,048-row chunk*).
 
 ---
 

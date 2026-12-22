@@ -208,7 +208,7 @@ namespace Mila::Tests::Apps::Assistant
     {
         nlohmann::json messages = nlohmann::json::array( {
             { { "role", "user" }, { "content", "garden" } },
-            assistant( nlohmann::json::array( { { { "call_id", "call-1" }, { "name", "find_records" } },
+            assistant( nlohmann::json::array( { { { "call_id", "call-1" }, { "name", "search_chats" } },
                 withOffer( "call-2", { { "kind", "project" }, { "state", "open" }, { "name", "Garden" } } ) } ) ) } );
 
         const nlohmann::json offers = offersIn( messages );

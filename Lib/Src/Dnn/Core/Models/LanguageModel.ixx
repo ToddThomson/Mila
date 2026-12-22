@@ -583,11 +583,21 @@ namespace Mila::Dnn
          * @param start  The first position to prefill; [0, start) is in the caches.
          * @param chunk  The prefill chunk the network was built with.
          * @param pause  Where the generation gives way to another conversation; none prefills the prompt whole.
+         * @param shared_prefix The prompt's first tokens other prompts begin with too (GenerateParams::shared_prefix):
+         *               when they are not in the caches yet, the prefill stops at their end for the network to save it.
          */
-        TensorType& prefillPausing( const TokenTensor& prompt, dim_t start, dim_t chunk, GenerationPause* pause )
+        TensorType& prefillPausing( const TokenTensor& prompt, dim_t start, dim_t chunk, GenerationPause* pause,
+            dim_t shared_prefix = 0 )
         {
             auto& network = this->getNetwork();
             const dim_t length = prompt.shape()[ 1 ];
+
+            if ( shared_prefix > start && shared_prefix < length && shared_prefix >= chunk )
+            {
+                ( void )prefillPausing( prompt.view( shape_t{ prompt.shape()[ 0 ], shared_prefix }, 0 ), start, chunk, pause );
+                network.savePosition( SavedPosition::SharedPrefix );
+                start = shared_prefix;
+            }
 
             if ( pause == nullptr || chunk <= 0 || length - start <= chunk )
                 return start > 0 ? network.prefillFrom( prompt, start ) : network.prefill( prompt );
@@ -651,6 +661,20 @@ namespace Mila::Dnn
             const GenerateParams& params,
             std::stop_token stop ) = 0;
 
+        /// The first tokens of a prompt just prefilled that the network keeps a shared prefix for: the record a later
+        /// prompt is compared against. Empty when it keeps none.
+        [[nodiscard]] std::vector<std::int32_t> keptSharedPrefix( std::span<const std::int32_t> prompt ) const
+        {
+            const dim_t kept = this->getNetwork().savedPosition( SavedPosition::SharedPrefix );
+
+            if ( kept <= 0 || kept > static_cast<dim_t>( prompt.size() ) )
+                return {};
+
+            const auto prefix = prompt.first( static_cast<std::size_t>( kept ) );
+
+            return { prefix.begin(), prefix.end() };
+        }
+
         /**
          * @brief Forget which tokens the caches hold, after a generation that threw.
          *
@@ -667,6 +691,7 @@ namespace Mila::Dnn
         {
             state.cached_tokens.clear();
             state.saved_prompt.clear();
+            state.shared_prefix.clear();
         }
 
         /// Take the records onSaveState kept back.

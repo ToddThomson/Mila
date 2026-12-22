@@ -39,6 +39,8 @@ import std;
 import Mila;
 import Profiling.NvtxRange;
 
+#include "../../Tools/Measurement/Qwen4MeasuredNetwork.h"
+
 namespace Mila::Profiling
 {
     using namespace Mila::Dnn;
@@ -67,6 +69,10 @@ namespace Mila::Profiling
         int measured_runs{ 5 };
         bool ignore_eos{ false };
         std::size_t context_length{ 4096 };
+
+        // Qwen 4 only: time prefills of these lengths at this chunk, which may be one no plan chooses.
+        std::size_t prefill_chunk{ 0 };
+        std::vector<std::size_t> prefill_lengths;
         KvCacheCompression kv_cache_compression{ KvCacheCompression::None };
     };
 
@@ -249,6 +255,9 @@ namespace Mila::Profiling
             << "  --warmup          Unmeasured priming runs before the measured runs. Default: 1.\n"
             << "  --runs            Measured runs. Default: 5.\n"
             << "  --context-length  Max sequence length allocated at load. Default: 4096.\n"
+            << "  --prefill-chunk   Rows of a prefill chunk, for qwen4 with q4_0: times --prefill-lengths at it, with\n"
+            << "                    the experts on the card that its memory leaves room for.\n"
+            << "  --prefill-lengths Prompt lengths to time, comma separated, of random tokens.\n"
             << "  --kv-cache        bf16 | fp8. fp8 = every Llama layer, Gemma's global layers; Qwen refuses it.\n"
             << "                                                  Default: bf16.\n";
     }
@@ -403,6 +412,15 @@ namespace Mila::Profiling
 
                 if ( options.context_length == 0 )
                     argError( "--context-length must be greater than zero" );
+            }
+            else if ( arg == "--prefill-chunk" )
+            {
+                options.prefill_chunk = parseSize( nextValue( "--prefill-chunk" ), "--prefill-chunk" );
+            }
+            else if ( arg == "--prefill-lengths" )
+            {
+                for ( const auto part : std::views::split( nextValue( "--prefill-lengths" ), ',' ) )
+                    options.prefill_lengths.push_back( parseSize( std::string_view( part ), "--prefill-lengths" ) );
             }
             else if ( arg == "--kv-cache" )
             {
@@ -872,12 +890,70 @@ namespace Mila::Profiling
         printGpuMemory( "after run (includes cuBLASLt workspace growth)" );
     }
 
+    /// Prefills timed at the network, where the chunk can be one the planner does not offer.
+    void timeQwen4PrefillChunk( const Options& options )
+    {
+        using Model = Qwen4Model<DeviceType::Cuda, TensorDataType::BF16>;
+        using Network = Qwen4Transformer<DeviceType::Cuda, TensorDataType::BF16, Quant::Weight::PerGroupInt4<32>, EmbeddingTableResidency::File>;
+
+        if ( options.quantization != Quantization::Q4_0 || options.prefill_lengths.empty() )
+            throw std::invalid_argument( "--prefill-chunk takes --quantization q4_0 and --prefill-lengths" );
+
+        Mila::Deployment::DeploymentRequest request;
+        request.withWeightQuantization( WeightQuantization::Q4_0 ).withContextLength( static_cast<dim_t>( options.context_length ) );
+
+        const DeviceId device{ DeviceType::Cuda, 0 };
+        Serialization::WeightsReader reader( options.model_path );
+        const auto config = Qwen4Config::fromModelSettings( reader.getModelSettings() );
+        const auto network = Measurement::buildQwen4MeasuredNetwork<Network, Model>( options.model_path, config, request,
+            static_cast<dim_t>( options.prefill_chunk ) );
+
+        printGpuMemory( "after load" );
+
+        for ( const std::size_t length : options.prefill_lengths )
+        {
+            const auto tokens = syntheticTokens( static_cast<std::size_t>( config.getVocabSize() ), length );
+            Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> input( device, shape_t{ 1, static_cast<dim_t>( length ) } );
+
+            if ( cudaMemcpy( input.rawData(), tokens.data(), tokens.size() * sizeof( std::int32_t ), cudaMemcpyHostToDevice ) != cudaSuccess )
+                throw std::runtime_error( "the prompt could not be copied to the device" );
+
+            std::string runs;
+            double fastest = std::numeric_limits<double>::max();
+
+            for ( int run = 0; run < options.warmup_runs + options.measured_runs; ++run )
+            {
+                cudaDeviceSynchronize();
+
+                // From position 0 the network starts over, so every run does the whole prompt.
+                const auto start = std::chrono::steady_clock::now();
+                network->prefill( input );
+                cudaDeviceSynchronize();
+                const double milliseconds = std::chrono::duration<double, std::milli>( std::chrono::steady_clock::now() - start ).count();
+
+                if ( run < options.warmup_runs )
+                    continue;
+
+                fastest = std::min( fastest, milliseconds );
+                runs += std::format( " {:.0f}", milliseconds );
+            }
+
+            std::cout << std::format( "[prefill] chunk={} tokens={} fastest_ms={:.0f} tokens/s={:.0f} runs:{}\n", options.prefill_chunk,
+                length, fastest, 1000.0 * static_cast<double>( length ) / fastest, runs ) << std::flush;
+        }
+
+        printGpuMemory( "after run" );
+    }
+
     /// Qwen 4 is planned, not fixed: with Q4_0 experts the plan holds as many on the card as its context leaves room
     /// for and the rest in pinned host memory, as Qwen4Model::load does for any caller.
     template<TensorDataType TPrecision>
     void runProfileQwen4( const Options& options )
     {
         using Model = Qwen4Model<DeviceType::Cuda, TPrecision>;
+
+        if ( options.prefill_chunk > 0 )
+            return timeQwen4PrefillChunk( options );
 
         if ( options.quantization != Quantization::None && options.quantization != Quantization::Q4_0 )
             throw std::invalid_argument( "--model qwen4 takes --quantization none or q4_0" );

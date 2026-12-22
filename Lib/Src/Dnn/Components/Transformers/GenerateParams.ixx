@@ -9,6 +9,7 @@ import std;
 import Data.Tokenizer;
 import Dnn.SamplingParams;
 import Dnn.GenerationPause;
+import Dnn.TensorTypes;
 
 namespace Mila::Dnn
 {
@@ -36,6 +37,14 @@ namespace Mila::Dnn
         SamplingParams sampling{};
         std::vector<TokenId> stop_tokens{};   // empty => model's default stop set
         bool reuse_kv_prefix{ true };
+
+        /**
+         * How many of the prompt's first tokens other prompts will begin with too, such as an agent's system prompt
+         * and tools; 0 for none. The model keeps its state at that point, so a later prompt that shares no more than
+         * this reads only what follows it. One such prefix is kept at a time, only with reuse_kv_prefix, and only when
+         * it is at least a prefill chunk long, since reading a shorter one again takes no more passes than resuming.
+         */
+        dim_t shared_prefix{ 0 };
 
         /**
          * A token the reply never draws among its first held_token_draws tokens; -1 holds nothing. An agent holds

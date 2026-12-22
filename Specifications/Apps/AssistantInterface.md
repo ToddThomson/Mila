@@ -41,10 +41,10 @@ exact name winning and projects before chats, with up to five returned when seve
 shows, a list's names and states up to twenty, as the app's own words; in an exposed chat several matches return no
 names and the window asks the person to choose, as `request_folder`'s picker does; asked inside a whole chat, the pane
 goes there and the chat rises over it, keeping one call and one line; a tool's result may name its own origin call by
-call, in `Mila::Agents` (`../ToolCalling.md` 3.3), so a `find_records` match exposes a chat only when it came from an
-exposed one; `find_records` reads the person's messages and Mila's replies in every other stored chat, never a call's
+call, in `Mila::Agents` (`../ToolCalling.md` 3.3), so a `search_chats` match exposes a chat only when it came from an
+exposed one; `search_chats` reads the person's messages and Mila's replies in every other stored chat, never a call's
 result, up to eight matches newest first; a chat's folder is searched by `find_files` and `search_text`, which the
-prompt points to, so `find_records` has no folder search of its own; and both tools are measured on Gemma 4 12B Q4_0
+prompt points to, so `search_chats` has no folder search of its own; and both tools are measured on Gemma 4 12B Q4_0
 before they are offered by default.
 
 **Phase 6's decisions:** an offer is
@@ -214,7 +214,7 @@ Seven rules follow, and every section below is held to them:
   chats'. *Changed 2026-12-01:* a reply is no longer kept as made, and the view says *Created*, not
   *Made*.
 - **Mila goes somewhere and finds things when asked** (phase 5, `0.21.0-dev+160`; section 5.2): `open_place` takes the
-  pane to a view, a project or a chat, and `find_records` finds what the person's other chats said.
+  pane to a view, a project or a chat, and `search_chats` finds what the person's other chats said.
 - **Mila suggests structure, and the person decides** (phase 6, `0.21.0-dev+161`, revised 2026-11-28; section 6):
   Mila asks in its own words, and on the person's yes `make_project` makes a project gathering chats and
   `move_to_project` moves this chat, each kept on its call; a project Mila made can be undone from the overview.
@@ -504,18 +504,16 @@ can be viewed or switched to at any time.
   an hour as resumable, a first request written there stayed in it, which broke the hand-off from Greetings. A project's session ending with its summary (`AssistantProjects.md` 7.1, phase 6) is not
   built, and is decided again when it is.
 
-**Mila names the chat** (walk 9). Until it is named, a chat is *New chat* (revised 2026-11-29: a chat's title is not the app's to make; before it, the person's first line cut at a
-word by 32 characters, walk 10). While a chat
-has no name the model is offered `name_chat`, and the prompt asks it to call it once in its first reply, with two to
-five words from the person's own words for what they want; the chat is then named, the tool is no longer offered, and
-a later call is refused. The person's *Rename* names it too, and a chat stored before 2026-11-28 counts as named. The
-setup's chat stays *Greetings*: it ends with the setup, and the next message starts a new chat
+**Mila names the chat** (walk 9). Until it is named, a chat is *New chat*: a chat's title is not the app's to make. As
+its first reply ends, the model is asked for a name of two to five words in a prompt of its own, which holds only what the
+person wrote (`../Agents/QuestionAside.md`; revised 2026-12-22, in place of a `name_chat` tool, which models skipped and
+which changed the system prompt when it went). A chat of only a greeting stays *New chat* until the next reply. The
+person's *Rename* names it too, and Mila never names a chat that has a name. A chat stored before 2026-11-28 counts as
+named. The setup's chat stays *Greetings*: it ends with the setup, and the next message starts a new chat
 (`AssistantOnboarding.md` 4.4, revised 2026-11-29). The stored chat says `named`: `false` until either names it, and
-`named_by`, `mila` or `person`. **Who named it is shown** (walk 15, 2026-11-29): Mila's `name_chat` call reads *Mila named this chat "…"* in the transcript, and the chat's
-head says *Named by Mila* beside the title, with *Rename*, which edits the title in place.
-*Not chosen:* a separate title from the model outside the conversation, which costs a second prompt on a local model.
-The cost of the chosen way is one call in a chat's first reply, and the system prompt changing once, after that reply,
-when the tool goes.
+`named_by`, `mila` or `person`. **Who named it is shown** (walk 15, 2026-11-29): the name is stored as a `name_chat` call of the
+reply, which reads *Mila named this chat "…"* in the transcript, and the chat's head says *Named by Mila* beside the
+title, with *Rename*, which edits the title in place.
 
 ### 4.8 Activity
 
@@ -647,14 +645,14 @@ for them. They differ in what they can bring into a chat, so they are kept apart
   to choose from. **No name is listed in the system prompt:** names are the person's data, and one unchanging prompt
   keeps the start every chat reuses (section 5.5, *Measured*). It runs without asking. In an exposed chat (section 5.6)
   a match of several returns no names, and the window asks the person which they meant.
-- **`find_records`** (`words`) is the read-only *find it* of the vision's step 9, over past chats first and then a
+- **`search_chats`** (`words`; `find_records` until 2026-12-22, when *records* came to mean a project's files alone) is the read-only *find it* of the vision's step 9, over past chats first and then a
   folder the person has given. It returns each match, where it is, and the passage that matched, so an answer can cite
   it. It runs without asking in a chat not yet exposed and is asked, with its words shown, in one that is. A match from
   an exposed chat, or from a file, exposes the chat that reads it. (Not `find`, which sits too close to `find_files`.)
 
 Whether models call them well, and do not call them when the person is only talking, is measured on Gemma 4 12B Q4_0
 before they are on by default, and on every model in a final run (`ToolCalling.md`'s working model; Llama's
-over-calling, 2026-10-25, may make its default differ). `find_records` is also measured on what it is for: found, cited
+over-calling, 2026-10-25, may make its default differ). `search_chats` is also measured on what it is for: found, cited
 correctly, and honest when nothing matches.
 
 **As built at phase 5** (`0.21.0-dev+160`), by the decisions at the head of this document: `Assistant.Places` matches the
@@ -666,7 +664,7 @@ chat asking never counting as waiting; in an exposed chat it gives only how many
 enters a chat that has read from outside. The session sends `turn.went` before the call's result and keeps it on the
 stored call, so a chat opened again shows *Opened Calculator app* and goes nowhere. A chat other than the one replying
 opens once the reply ends. On a project's page the bar goes on with the conversation that asked Mila to open it, where
-a project clicked into begins a new chat as phase 4 decided. `find_records` drops a few common words and needs every
+a project clicked into begins a new chat as phase 4 decided. `search_chats` drops a few common words and needs every
 other word in an exchange, a message of the person's and Mila's reply to it searched together, since an answer seldom
 repeats the words of its question: searched message by message, Q4_0 on the Mac found *Which tomatoes did we choose for
 the south bed?* without its answer and went on searching and opening places. It says per match when its chat had read
@@ -675,7 +673,7 @@ from outside, which the model reads as well as the gate.
 **Measured** (2026-11-20, Gemma 4 12B Q4_0 on the M1 Pro, its defaults, thinking on; 34 questions asked twice in new
 chats of a seeded workspace of three projects and six chats, each chat deleted after its question so no later search
 found it; every call the person would be asked about declined; at most five calls a chat; 68 chats in 1,499 s). On the 16 needing no tool, 30 of 32 made no call; both calls were on *How
-should I organise my notes about the garden?*, a project's name (`find_files` twice, `find_records` once). Asked to go
+should I organise my notes about the garden?*, a project's name (`find_files` twice, `search_chats` once). Asked to go
 somewhere, 14 of 18 went where asked: *Which of my projects are waiting on me?* opened *All projects* and then every
 project and Activity in turn, both times, until the limit stopped it; *Open my chat about the weekend in Lisbon* found
 the asking chat by its own title, a defect fixed the same day (the asking chat is never a place); *Open the house bills*
@@ -689,7 +687,7 @@ tools and `request_folder` first and ran out of calls both times. All 6 with not
 **Measured again after the changes it pointed to** (the same day and conditions, 68 chats in 1,283 s): the asking chat
 never a place; the two passages saying to open one place and answer from it, and to look in earlier chats before
 anywhere else; the file tools offered only once a chat holds a folder (5.5); and a call its grant refused exposing
-nothing (`../ToolCalling.md` 3.3). Needing no tool, 30 of 32 made no call: both calls were `find_records` on *How should
+nothing (`../ToolCalling.md` 3.3). Needing no tool, 30 of 32 made no call: both calls were `search_chats` on *How should
 I organise my notes about the garden?*, which found nothing and answered, a read-only search the person sees and that
 moves nothing. Going somewhere, 18 of 18, with *Open the house bills* searching the chats and opening *All projects*
 before the project both times. Both choices between a project and a chat that fit were asked about. Finding, 10 of 10
@@ -825,6 +823,12 @@ in 6, until the prompt said *a question that one page or one tool call answers n
 Not yet measured: `request_folder`'s own pull on questions needing no files, and every model's final run; until then
 every model is offered the same.
 
+**Kept short** (2026-12-22): the prompt is read before the first reply of every chat, so its length is time the person
+waits. It had grown to 7,558 tokens with the tools, a passage for each thing a walk found wrong. What belongs to one tool
+is now said once, in that tool's description, and the prompt keeps how Mila behaves, in some 550 tokens in place of 3,000;
+a first message is 4,696 tokens in all. On Qwen 4 35B-A3B its first token came in 3.0 to 3.5 s, where it was 5.1 to
+5.5. `PromptFileShipped.ThePromptStaysShort` bounds it, so a passage added is a decision.
+
 **As built at phase 3** (`0.21.0-dev+150`): `Apps/Assistant/Prompts/general.json` is the one prompt, its system prompt
 written as passages, each kept only while the tool it names is offered and one only while web search is not
 (`Assistant.PromptFile`, `Assistant.PromptPart`), since a prompt naming a tool not offered draws calls of it. A chat holds
@@ -892,8 +896,7 @@ clear. Tracking passages can come later if the questions prove too many.
 | Tool | In a chat not exposed | In an exposed chat |
 |---|---|---|
 | `open_place` | Runs | Runs; several matches go to the person, not the model |
-| `find_records` | Runs, read-only | Asked, its words shown |
-| `name_chat` | Runs, while the chat has no name (4.7) | Runs; the name is in view and the person renames it |
+| `search_chats` | Runs, read-only | Asked, its words shown |
 | `write_file`, `edit_file` in the project's own folder at *Read and change* | Runs (rule 1's exception) | Runs, each write on record |
 | `read_file`, `list_folder` and the other reads in the project's own folder | Runs | Runs |
 | `run_command` with no network in the project's own folder at *Read and change* | Asked, with *Allow for this chat*; runs once history records it | The same |
@@ -1059,7 +1062,7 @@ project "Garden": What grows where in the back garden.*, and, where the project 
 it:* and the instructions; the project's current note is `understanding.json`'s, given after a new chat's first message
 through `read_project_notes` (section 10).
 
-**Every lasting thing Mila derives is a record of one shape** (*proposed*, the vision's section 6), so `find_records`, the
+**Every lasting thing Mila derives is a record of one shape** (*proposed*, the vision's section 6), so `search_chats`, the
 drawers and deletion read one form:
 
 ```
@@ -1500,7 +1503,7 @@ The rest, in the proposed order:
   plan step on a real model (the step is checked by the tests only); setting aside a change on disk the person made
   (section 11, question I).
 - **Phase 5. Going somewhere, and finding things by asking** (the vision's step 9). `open_place` first, then
-  `find_records` over past chats, `turn.went` (5.2); measured before on by default. This is where a person first feels
+  `search_chats` over past chats, `turn.went` (5.2); measured before on by default. This is where a person first feels
   the vision: *find the invoice from six months ago*. A folder is searched by `find_files` and `search_text` (phase 5's
   decisions). *Built 2026-11-20 (`0.21.0-dev+160`)*, as sections 5.2 and 10 record, with `ToolResult` in `Mila::Agents`
   so a result names its own origin (`../ToolCalling.md` 3.3). Checked on Windows: the gate's tests with two new ones
@@ -1513,7 +1516,7 @@ The rest, in the proposed order:
   workspace: *Show me all my projects* opened them and answered from the list; *Open the garden project* opened it; two
   questions about earlier chats were found and cited; *my passport number* was said not to be found; in a chat that had
   read a page, *Open the calculator* asked the person to choose between the project and a chat, with no name reaching
-  the model, and `find_records` was asked about, its one match from a chat that had not read from outside exposing
+  the model, and `search_chats` was asked about, its one match from a chat that had not read from outside exposing
   nothing. Once, after finding the tomatoes, the model also opened that chat unasked; in a later run the same request
   in the exposed chat went to `find_files` instead. macOS: the session, its tests and the library's built; the
   session's 83 with the key store's skipped as before, the gate's 123 with two skipped, the page's 139; and the same
@@ -1540,17 +1543,17 @@ The rest, in the proposed order:
   offer in a chat that had read a page answered in the window only (*yes* went to Mila, whose `move_to_project` was
   asked about), and a plain question calling nothing. On FP4 the offer gathered only the quotes chat while Mila's
   reply said it held the worktops too, and asked to file a second chat into Garden it opened *All projects* instead,
-  so the move made and said ran in the tests only; one run's reply ran over seven minutes after a `find_records`
+  so the move made and said ran in the tests only; one run's reply ran over seven minutes after a `search_chats`
   result and was stopped (`../../Issues/Untriaged.md`, the reply that runs to the context). macOS: the session and its
   tests built, 102 passing and the key store's skipped as before, the page's 149, and the same stdio run on Gemma 4
   12B **Q4_0** with the same results in the store: the offer gathered all three kitchen chats, searching for the
-  worktops itself. There too the second chat for Garden drew no move but a wander through `find_records`, `open_place`
+  worktops itself. There too the second chat for Garden drew no move but a wander through `search_chats`, `open_place`
   twice and a page it was refused, and after offering the carrots chat's move Mila said it had *added* it, before the
   person's *yes* moved it: the app's records were right and Mila's words ahead of them. Linux (WSL, CPU-only): the session's
   tests, 102 with the key store's skipped, and the page's. **Not done:** every model's final run; the window on the real
   session. *Measured 2026-11-21* on Gemma 4 12B **Q4_0** on the Mac, with the `0.21.0-dev+161` session (33 questions
   twice, each in a new chat deleted after it, 1,846 s of replies): talk-only questions 30 of 32 with no call (both misses
-  `find_records` on *How should I organise my notes about the garden?*, as at phase 5); a project asked for, offered 8 of
+  `search_chats` on *How should I organise my notes about the garden?*, as at phase 5); a project asked for, offered 8 of
   8; chats that are one piece of work gathered 4 of 6 (both misses the worktops question, which found the earlier chat
   and opened it, offering nothing); a chat said to belong in a project offered into it 6 of 8 (both misses *This is for
   the calculator project*, which searched and opened places and moved nothing); and no project or move offered for a

@@ -458,6 +458,9 @@ books the 2.82-bit build scored at 74752, the one that is UTF-8 -- 26183, curly 
 13,532 non-ASCII bytes -- is the one whose loss rises with context and fails gate 1 in every band
 (2.86 to 2.99 nats a token), where the four ASCII books fall with context and pass.
 
+Qwen 4 reads the same vocabulary by the same path, so a person's accents, curly quotes and dashes reach it in pieces it
+was not trained on; its first real chat logged the warning (2026-12-21). What that costs its answers is not measured.
+
 ## The authored test suite is green except for the files still commented out
 
 `architecture`
@@ -1127,18 +1130,15 @@ it, and so the first test of "a new architecture is added in one place".
 The finding is an absence — there is no partial implementation to point at. Gate: a dense member
 decodes token-for-token against HuggingFace at BF16 and FP8.
 
-## Qwen 4 27B is expected around November 2026 and Mila has no Qwen 4 chassis
+## Qwen 4 27B has not been published, and what is built is the 35B-A3B
 
 `qwen` · `architecture` · `mila-src`
 
-Qwen3.8-Flash-Next, the Qwen 4 architecture preview, was compared against the Qwen 3.8 chassis and the spec written.
-Its section 9 phases 0 to 2 (the tiny reference, the converter skeleton, grouped RmsNorm, dilated CausalConv1d, the
-DeltaNet gate activation, and the gated residual, n-gram, PLE and QSA indexer components) need no 27B checkpoint.
-2026-10-08: phases 0 and 1 are built and their CPU gates passed; phase 2 has `GatedResidual` and `NgramEmbedding` on
-CPU, gated against the tiny reference.
+The Qwen 4 architecture is built and runs the 35B-A3B MoE on CUDA (`Models/Qwen4-MoE.md`). A dense 27B would need the
+dense feed-forward in the same blocks and `Qwen4.md` section 10's questions answered from its `config.json`; none has been
+published and none is assumed.
 
-Two defects in the tiny reference, moved out of `BACKLOG.md` at `+83` with the chassis they serve (2026-10-20:
-Qwen 4 is the next release's):
+Two defects in the tiny reference:
 
 - **It never exercises the n-gram hash's negative branch.** Mutation-checking the CUDA n-gram hash, a truncating `%`
   in place of the floor mod passed the capture gate, and only the hand-built `Hash_NegativeMixedValueMapsIntoTheHead`
@@ -1156,35 +1156,6 @@ Qwen 4 is the next release's):
   5.19's. `hf_qwen4_tiny_reference.py:392`
 
 `Specifications/Qwen4.md` · `Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py`
-
-## A MoE model larger than the card cannot run, because experts cannot live in host memory
-
-`qwen` · `gemma` · `moe` · `mila-src`
-
-2026-10-22: design, measure and add for the Qwen 4 timeline if it earns its place. The idea is a GPU-side LRU
-cache of experts held in pinned host memory: a decode step computes every expert on the GPU, and only cache misses
-cross PCIe; large prefill chunks touch nearly every expert, so they stream each layer's experts once per chunk with
-the next layer's copy overlapped. Prior evidence: llama.cpp PRs 29887 and 30449 (merged 2026-10-07 and 10-16), on
-Qwen3.8-Flash-Next -- the Qwen 4 architecture preview -- with 65 GiB of experts, report a 72-77% hit rate from a cache
-of 10% of the expert size and 89% from 18.6 GB, and decode 1.6-2.2x faster than computing the experts on the CPU.
-They also found that one pinned allocation of tens of GiB fails on Windows and falls back silently to pageable memory,
-which streams far slower; pinned buffers of at most 4 GiB fixed it. Ideas only; no code. The cache added per-expert
-placement beside the existing per-layer placement, and their best result put no whole layer on the GPU: all-cache
-(18.6 GB) beat layers plus cache on the 5090, 67.8 against 54.5 tok/s (from the PR description; code not read).
-
-What Mila must decide for itself: their cache is driven from the host after reading the routing back, which decode
-replay forbids, so Mila's lookup and copy must happen on the device (an expert pointer table into mapped host memory,
-or a device-side copy into VRAM slots). Not measured: the hit rate on Mila's own routing traces, Windows' pinned
-allocation limit (see "A 4 GiB single-tensor limit marked DEBUG ships in `TensorBuffer`" above), and whether
-calibration-chosen resident experts beat LRU. First measurement, before any kernel: dump routing traces (Qwen 4
-preview, Gemma 26B-A4B) and simulate LRU, calibration-pinned and hybrid caches across sizes -- including MTP's verify
-step (the union of K+1 tokens' experts, against misses shared by accepted tokens) and several concurrent streams
-sharing one cache. Questions raised: whether Mila's control of pinned and VRAM placement (one planner budget
-across resident experts, cache and KV, per expert rather than per layer) is an advantage; per-expert precision by
-hotness from calibration (cold experts in a 2-3 bit codebook cross PCIe in fewer bytes). Papers on expert offloading are to be found by search before the spec
-cites any.
-
-`Lib/Src/Deployment/` · `Specifications/Gemma4MoE.md` · `Specifications/Qwen4.md`
 
 ## Qwen 3.8 27B's embedding table is stored at 16 bits where a 2-bit copy serves
 

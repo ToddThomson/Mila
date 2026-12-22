@@ -4,7 +4,7 @@ One local service that executes the tool calls of every agent on a machine -- Mi
 people's -- under one set of rules, each tool in a process of its own, limited by the service's checks and, once
 section 6.3's sandbox arrives, by the operating system.
 
-**Status: replaced as the design of record by `ToolCalling.md` (2026-10-25).** Tool calling is `Mila::AI`'s
+**Status: archived 2026-12-22 (`README.md`, *Archive*); replaced as the design of record by `ToolCalling.md` (2026-10-25).** Tool calling is `Mila::AI`'s
 structure in the Mila library, every tool comes from the application, and MCP comes later; a broker is at most an
 application built on those pieces (`ToolCalling.md` section 7). This document records the broker as designed and
 built on 2026-10-24, and the code below is refit to `ToolCalling.md`. Its approval round trip (section 5) and its

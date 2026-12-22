@@ -4,8 +4,9 @@ How the inference server turns each API's request into one conversation, and one
 that API's response, with no knowledge of which model family it is serving. The family's grammar is the
 library's, behind the protocol interface of `ModelHandle.md` 3.4; this document is the server's half.
 
-Written 2026-10-13 at `0.21.0-dev+67`. **Draft.** It depends on `ModelHandle.md` Phase 2, which is itself a
-draft, and changes nothing in `Lib/Src` beyond what that phase proposes and the amendment in section 3.2.
+Written 2026-10-13 at `0.21.0-dev+67`. **Built** from `+68`: the protocol
+in the library, the binding's one protocol object, and the three endpoints over it with no family named (phases 1 to 3,
+section 7). Section 1 describes the server before it. `MilaISCodexAgent.md`'s bridge was deleted there.
 
 ---
 

@@ -27,6 +27,7 @@ import Dnn.Components.TokenEmbedding;
 import Dnn.Components.EmbeddingTableResidency;
 import Dnn.Components.PerLayerEmbedding;
 import Dnn.Components.GatedResidual;
+import Dnn.Components.MixtureOfExperts;
 import Dnn.Components.Linear;
 import Dnn.ActivationType;
 import Dnn.Quantization.Weight.Policies;
@@ -189,7 +190,7 @@ namespace Mila::Dnn
                     "Qwen4Transformer::prefillFrom: start_offset {} must lie inside the prompt (length {})", start_offset, T_prompt ) );
             }
 
-            discardSavedPositionAt( start_offset );
+            this->discardSavedPositionsAt( start_offset );
 
             TensorType* last_stream = nullptr;
             dim_t T_last = 0;
@@ -237,7 +238,7 @@ namespace Mila::Dnn
             if ( !this->isBuilt() )
                 throw std::runtime_error( "Qwen4Transformer must be built before calling decode()." );
 
-            discardSavedPositionAt( position );
+            this->discardSavedPositionsAt( position );
 
             const dim_t B = input.shape()[ 0 ];
             TensorType* stream = &embedStreams( input, B, 1 );
@@ -318,16 +319,21 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief Return to the saved position, all or nothing.
+         * @brief Return to a saved position, all or nothing.
          *
-         * Only the saved position is accepted: the DeltaNet layers and the per-layer embeddings carry summaries that
+         * Only a saved position is accepted: the DeltaNet layers and the per-layer embeddings carry summaries that
          * cannot drop a suffix, and the indexers reuse their open block's slots, so each puts back the copy
          * savePosition took. The attention caches are asked first, since their answer changes nothing.
          */
         bool onRewindKvCache( dim_t position, dim_t cached_length ) override
         {
-            if ( position != saved_position_ )
+            const auto which = std::ranges::find_if( kSavedPositions,
+                [&]( SavedPosition kept ) { return this->savedPosition( kept ) == position; } );
+
+            if ( position < 0 || which == kSavedPositions.end() )
                 return false;
+
+            const SavedCopies& copies = saved_[ indexOf( *which ) ];
 
             for ( auto* block : attention_blocks_ )
             {
@@ -337,7 +343,7 @@ namespace Mila::Dnn
 
             for ( std::size_t i = 0; i < attention_blocks_.size(); ++i )
             {
-                if ( !attention_blocks_[ i ]->rewindToSnapshot( position, cached_length, saved_.attention.at( i ) ) )
+                if ( !attention_blocks_[ i ]->rewindToSnapshot( position, cached_length, copies.attention.at( i ) ) )
                 {
                     throw std::logic_error( std::format(
                         "Qwen4Transformer: layer cache refused a rewind to {} it had accepted", position ) );
@@ -345,57 +351,59 @@ namespace Mila::Dnn
             }
 
             for ( std::size_t i = 0; i < deltanet_blocks_.size(); ++i )
-                deltanet_blocks_[ i ]->restoreState( saved_.deltanet.at( i ) );
+                deltanet_blocks_[ i ]->restoreState( copies.deltanet.at( i ) );
 
             std::size_t saved = 0;
 
             for ( auto* embedding : embeddings_ )
             {
                 if ( embedding )
-                    embedding->restoreState( saved_.embeddings.at( saved++ ) );
+                    embedding->restoreState( copies.embeddings.at( saved++ ) );
             }
 
             return true;
         }
 
-        /// Copy to the host what a return to @p position needs: each DeltaNet layer's state, each per-layer embedding's
+        /// Copy to the host what a return to the position needs: each DeltaNet layer's state, each per-layer embedding's
         /// history and window, and each indexer's open block.
-        void onSavePosition( dim_t position ) override
+        bool onSavePosition( dim_t, SavedPosition which ) override
         {
-            if ( saved_.empty() )
+            SavedCopies& copies = saved_[ indexOf( which ) ];
+
+            if ( copies.empty() )
             {
                 for ( auto* block : deltanet_blocks_ )
-                    saved_.deltanet.push_back( block->makeStateSnapshot() );
+                    copies.deltanet.push_back( block->makeStateSnapshot() );
 
                 for ( auto* block : attention_blocks_ )
-                    saved_.attention.push_back( block->makeStateSnapshot() );
+                    copies.attention.push_back( block->makeStateSnapshot() );
 
                 for ( auto* embedding : embeddings_ )
                 {
                     if ( embedding )
-                        saved_.embeddings.push_back( embedding->makeStateSnapshot() );
+                        copies.embeddings.push_back( embedding->makeStateSnapshot() );
                 }
             }
 
             for ( std::size_t i = 0; i < deltanet_blocks_.size(); ++i )
-                deltanet_blocks_[ i ]->snapshotState( saved_.deltanet[ i ] );
+                deltanet_blocks_[ i ]->snapshotState( copies.deltanet[ i ] );
 
             for ( std::size_t i = 0; i < attention_blocks_.size(); ++i )
-                attention_blocks_[ i ]->snapshotState( saved_.attention[ i ] );
+                attention_blocks_[ i ]->snapshotState( copies.attention[ i ] );
 
             std::size_t saved = 0;
 
             for ( auto* embedding : embeddings_ )
             {
                 if ( embedding )
-                    embedding->snapshotState( saved_.embeddings[ saved++ ] );
+                    embedding->snapshotState( copies.embeddings[ saved++ ] );
             }
 
-            saved_position_ = position;
+            return true;
         }
 
         /// Each layer's cache rows or carried state, its per-layer embedding's with it; the copies kept for a return to
-        /// the saved position move out with it.
+        /// the saved positions move out with them.
         void onSaveState( ModelState& state ) override
         {
             const dim_t length = this->cachedLength();
@@ -403,9 +411,8 @@ namespace Mila::Dnn
             for ( std::size_t i = 0; i < blocks_.size(); ++i )
                 blocks_[ i ]->copyStateOut( length, this->layerBuffer( state, i, blocks_[ i ]->stateBytes( length ) ) );
 
-            state.saved_position = saved_position_;
-            state.saved_position_layers = takeSavedPosition();
-            saved_position_ = kNoSavedPosition;
+            for ( const SavedPosition which : kSavedPositions )
+                state.saved_position_layers[ indexOf( which ) ] = takeSavedPosition( which );
         }
 
         void onRestoreState( ModelState& state ) override
@@ -416,10 +423,12 @@ namespace Mila::Dnn
                 blocks_[ i ]->copyStateIn( length, this->savedLayer( state, i, blocks_[ i ]->stateBytes( length ) ) );
 
             // The copies the network held for another conversation go to the state, spent.
-            auto held = takeSavedPosition();
-            giveSavedPosition( std::move( state.saved_position_layers ) );
-            state.saved_position_layers = std::move( held );
-            saved_position_ = state.saved_position;
+            for ( const SavedPosition which : kSavedPositions )
+            {
+                auto held = takeSavedPosition( which );
+                giveSavedPosition( which, std::move( state.saved_position_layers[ indexOf( which ) ] ) );
+                state.saved_position_layers[ indexOf( which ) ] = std::move( held );
+            }
         }
 
     public:
@@ -643,9 +652,11 @@ namespace Mila::Dnn
 
         /**
          * @brief The chunk rungs choosePrefillChunk() walks for this family, largest first: Qwen 3.8's, whose mixers
-         *        these are. Below 64 rows the GEMM M dimension is tensor-core-hostile, so the smallest rung is the floor.
+         *        these are, and one longer. A chunk copies the experts it uses from host memory once however long it
+         *        is, so 2,048 rows prefill 7,558 tokens in 2.4 s against 4.0 (Models/Qwen4-MoE.md 8). Below 64 rows the
+         *        GEMM M dimension is tensor-core-hostile, so the smallest rung is the floor.
          */
-        static constexpr dim_t kPrefillChunkRungs[] = { 1024, 512, 256, 128, 64 };
+        static constexpr dim_t kPrefillChunkRungs[] = { 2048, 1024, 512, 256, 128, 64 };
 
         /**
          * @brief Whether any layer prefills unfused where the planner gives it a block of score rows
@@ -724,8 +735,11 @@ namespace Mila::Dnn
             embeddings_.clear();
             deltanet_blocks_.clear();
             attention_blocks_.clear();
-            saved_.clear();
-            saved_position_ = kNoSavedPosition;
+
+            for ( SavedCopies& copies : saved_ )
+                copies.clear();
+
+            this->forgetSavedPositions();
 
             // One slot set serves every layer: one block is live at a time (Qwen4BlockWorkspace).
             const bool pooled = context.isInferenceMode();
@@ -869,12 +883,10 @@ namespace Mila::Dnn
         std::vector<DeltaNetBlockType*> deltanet_blocks_;
         std::vector<AttentionBlockType*> attention_blocks_;
 
-        static constexpr dim_t kNoSavedPosition = -1;
-
-        /// The host copies savePosition() takes, in the order of each list above: everything a return to the saved
+        /// The host copies savePosition() takes, in the order of each list above: everything a return to that
         /// position puts back. Separate from the self-check's copies, which a decode step takes and frees while a
         /// saved position stays valid.
-        struct SavedPosition
+        struct SavedCopies
         {
             std::vector<typename DeltaNetBlockType::StateSnapshot> deltanet;
             std::vector<typename AttentionBlockType::StateSnapshot> attention;
@@ -893,52 +905,46 @@ namespace Mila::Dnn
             }
         };
 
-        SavedPosition saved_;
-        dim_t saved_position_{ kNoSavedPosition };
+        std::array<SavedCopies, kSavedPositions.size()> saved_;
 
-        /// A write at @p position changes the saved prefix when it lands inside it; the copies then describe nothing.
-        void discardSavedPositionAt( dim_t position ) noexcept
-        {
-            if ( position < saved_position_ )
-                saved_position_ = kNoSavedPosition;
-        }
-
-        /// saved_'s pieces moved out for a ModelState, the network keeping none: each DeltaNet layer's three, each
+        /// One saved position's pieces moved out for a ModelState, the network keeping none: each DeltaNet layer's three, each
         /// indexer's open block, then each per-layer embedding's two.
-        std::vector<std::unique_ptr<ITensor>> takeSavedPosition()
+        std::vector<std::unique_ptr<ITensor>> takeSavedPosition( SavedPosition which )
         {
+            SavedCopies& copies = saved_[ indexOf( which ) ];
             std::vector<std::unique_ptr<ITensor>> pieces;
 
             const auto give = [&]<typename TPiece>( TPiece& piece ) { pieces.push_back( std::make_unique<TPiece>( std::move( piece ) ) ); };
 
-            for ( auto& snapshot : saved_.deltanet )
+            for ( auto& snapshot : copies.deltanet )
             {
                 give( snapshot.query_key_window );
                 give( snapshot.value_window );
                 give( snapshot.recurrent );
             }
 
-            for ( auto& snapshot : saved_.attention )
+            for ( auto& snapshot : copies.attention )
             {
                 if ( snapshot.open_block )
                     give( *snapshot.open_block );
             }
 
-            for ( auto& snapshot : saved_.embeddings )
+            for ( auto& snapshot : copies.embeddings )
             {
                 give( snapshot.ngram_history );
                 give( snapshot.conv_window );
             }
 
-            saved_.clear();
+            copies.clear();
 
             return pieces;
         }
 
         /// The reverse of takeSavedPosition. No pieces is no saved position.
-        void giveSavedPosition( std::vector<std::unique_ptr<ITensor>> pieces )
+        void giveSavedPosition( SavedPosition which, std::vector<std::unique_ptr<ITensor>> pieces )
         {
-            saved_.clear();
+            SavedCopies& copies = saved_[ indexOf( which ) ];
+            copies.clear();
 
             if ( pieces.empty() )
                 return;
@@ -973,7 +979,7 @@ namespace Mila::Dnn
                 auto value = take( std::type_identity<decltype( DeltaNetSnapshot::value_window )>{} );
                 auto recurrent = take( std::type_identity<decltype( DeltaNetSnapshot::recurrent )>{} );
 
-                saved_.deltanet.push_back( DeltaNetSnapshot{ std::move( query_key ), std::move( value ), std::move( recurrent ) } );
+                copies.deltanet.push_back( DeltaNetSnapshot{ std::move( query_key ), std::move( value ), std::move( recurrent ) } );
             }
 
             for ( auto* block : attention_blocks_ )
@@ -983,7 +989,7 @@ namespace Mila::Dnn
                 if ( block->indexer() )
                     snapshot.open_block.emplace( take( std::type_identity<OpenBlockSnapshot>{} ) );
 
-                saved_.attention.push_back( std::move( snapshot ) );
+                copies.attention.push_back( std::move( snapshot ) );
             }
 
             for ( std::size_t i = 0; i < embeddings; ++i )
@@ -991,7 +997,7 @@ namespace Mila::Dnn
                 auto history = take( std::type_identity<decltype( EmbeddingSnapshot::ngram_history )>{} );
                 auto window = take( std::type_identity<decltype( EmbeddingSnapshot::conv_window )>{} );
 
-                saved_.embeddings.push_back( EmbeddingSnapshot{ std::move( history ), std::move( window ) } );
+                copies.embeddings.push_back( EmbeddingSnapshot{ std::move( history ), std::move( window ) } );
             }
         }
 

@@ -349,6 +349,7 @@ namespace Mila::Dnn
         {
             live_tokens_.clear();
             saved_prompt_.clear();
+            shared_prefix_.clear();
         }
 
         /// The tokens the state holds, and the prompt whose end the network saved, which moved into the state with it.
@@ -357,12 +358,15 @@ namespace Mila::Dnn
             state.cached_tokens = live_tokens_;
             state.saved_prompt = std::move( saved_prompt_ );
             saved_prompt_.clear();
+            state.shared_prefix = std::move( shared_prefix_ );
+            shared_prefix_.clear();
         }
 
         void onRestoreState( const ModelState& state ) override
         {
             live_tokens_ = state.cached_tokens;
             saved_prompt_ = state.saved_prompt;
+            shared_prefix_ = state.shared_prefix;
         }
 
         GenerateStatus onGenerating(
@@ -397,27 +401,32 @@ namespace Mila::Dnn
             // returns to the position saved at the end of the previous prompt when this prompt extends
             // that. The saved position is at the end of the prompt rather than of the reply: a chat
             // template that drops a reply's reasoning from the history makes the next prompt diverge
-            // inside the reply. Otherwise, or when the caller turns reuse off for a reply independent
+            // inside the reply. A prompt that parts before that, another conversation's, returns to the end of
+            // the shared prefix kept (GenerateParams::shared_prefix) when it begins with it. Otherwise, or when the caller turns reuse off for a reply independent
             // of earlier calls, a full prefill from position 0, which zeroes the recurrent state and
             // starts the convolution windows cold, so nothing carries over from what ran before.
-            const std::int64_t held = static_cast<std::int64_t>( live_tokens_.size() );
-            const std::int64_t saved = static_cast<std::int64_t>( saved_prompt_.size() );
+            const auto extends = [&]( const std::vector<std::int32_t>& prefix )
+            {
+                return params.reuse_kv_prefix && !prefix.empty() && prefix.size() < prompt_tokens.size()
+                    && std::equal( prefix.begin(), prefix.end(), prompt_tokens.begin() );
+            };
 
-            const bool extends_held = params.reuse_kv_prefix && held > 0 && held < seq_len
-                && std::equal( live_tokens_.begin(), live_tokens_.end(), prompt_tokens.begin() );
-            const bool extends_saved = params.reuse_kv_prefix && !extends_held && saved > 0 && saved < seq_len
-                && std::equal( saved_prompt_.begin(), saved_prompt_.end(), prompt_tokens.begin() );
+            std::int64_t skipped = 0;
 
-            const bool reused = extends_held
-                || ( extends_saved && this->getNetwork().rewindKvCache( saved ) );
-            const std::int64_t skipped = extends_held ? held : saved;
+            if ( extends( live_tokens_ ) )
+                skipped = static_cast<std::int64_t>( live_tokens_.size() );
+            else if ( extends( saved_prompt_ ) && this->getNetwork().rewindKvCache( static_cast<dim_t>( saved_prompt_.size() ) ) )
+                skipped = static_cast<std::int64_t>( saved_prompt_.size() );
+            else if ( extends( shared_prefix_ ) && this->getNetwork().rewindKvCache( static_cast<dim_t>( shared_prefix_.size() ) ) )
+                skipped = static_cast<std::int64_t>( shared_prefix_.size() );
 
             // Cleared first, so a prefill that throws leaves no claim on the state it left.
             live_tokens_.clear();
 
-            auto& logits = this->prefillPausing( prefill_input, reused ? skipped : 0, plan_.prefillChunkRows(), params.pause );
+            auto& logits = this->prefillPausing( prefill_input, skipped, plan_.prefillChunkRows(), params.pause,
+                params.reuse_kv_prefix ? params.shared_prefix : 0 );
 
-            if ( reused )
+            if ( skipped > 0 )
                 Logging::Logger::info( std::format(
                     "QwenModel: KV prefix reuse -- skipped {} of {} prompt tokens", skipped, seq_len ) );
 
@@ -430,6 +439,7 @@ namespace Mila::Dnn
             // Stream-ordered after the prefill and before the first decode step changes the state.
             this->getNetwork().savePosition();
             saved_prompt_.assign( prompt_tokens.begin(), prompt_tokens.end() );
+            shared_prefix_ = this->keptSharedPrefix( prompt_tokens );
             live_tokens_.assign( prompt_tokens.begin(), prompt_tokens.end() );
 
             dim_t position = seq_len;
@@ -549,6 +559,10 @@ namespace Mila::Dnn
 
         // The prompt whose end the network saved (savePosition): the prefix the next generation may resume from.
         std::vector<std::int32_t> saved_prompt_;
+
+        // The first tokens of a prompt whose state the network saved for other prompts that begin with them too
+        // (GenerateParams::shared_prefix): where another conversation resumes.
+        std::vector<std::int32_t> shared_prefix_;
 
         // Every token the state has advanced by since its prefill: the prompt, and each token decoded after it.
         std::vector<std::int32_t> live_tokens_;

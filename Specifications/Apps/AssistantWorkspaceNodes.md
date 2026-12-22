@@ -172,7 +172,8 @@ section 12. The text below is the record of what was built.
 *Built 2026-12-10, first iteration, from a review in the window:* the window seemed to have two chats going on, and a
 request that only navigated from the Workspace always made a chat.
 
-- **A request leaves no chat.** A conversation whose one exchange so far only took the person somewhere or changed the
+- **A request leaves no chat.** *Replaced by the one master chat (`AssistantMasterSession.md`, 2026-12-15); `move_chat` and
+  `turnWasRequest` are gone.* A conversation whose one exchange so far only took the person somewhere or changed the
   workspace -- every call `open_place`, `change_project`, `move_chat` or `rename_chat` of another chat,
   `delete_from_workspace`, or `make_project` with `move_this_chat` false; `name_chat` ignored -- is removed from the store
   when its turn ends (`SessionProcess::turnWasRequest`). What it changed is in Activity. A reply makes it a chat, stored
@@ -238,17 +239,8 @@ request that only navigated from the Workspace always made a chat.
   name from coordinates is a network lookup on every platform (Bing Maps, Apple, a GeoClue or Nominatim server), which
   sends where the person is off the computer; coordinates alone keep it on it but leave Mila to guess the town. And when
   the person is asked: at first use, or in the setup.
-- **Open:** a kept chat Mila did not name in its first reply. Asking the model for a name outside the conversation would
-  replace what the model holds of it, and the conversation would be read again in full at the next turn; naming in one
-  extra round, dropped afterwards, needs an agent change in `Lib/Src`, to be agreed. An unnamed chat must be named from the person's
-  first message. Seen in the window as far as the panel; a request run in the window
-  not yet seen. *Decided 2026-12-12* (option B, after the first project-app runs, where Gemma 4 26B-A4B named
-  none of four chats): Mila names an unnamed chat in one extra model round when its first reply ends, which keeps "only
-  Mila or the person names a chat"; the agent change is designed before it is built. *Designed 2026-12-13*, for
-  review: a question aside after the first reply, which shares the conversation's cache and never joins it
-  (`../Agents/QuestionAside.md`); asking outside the conversation no longer means reading it again. **Decided the same
-  evening:** the first thing Mila does is name the chat, on the person's first message; taken up at the start of the next session. What is built until then asks after an unnamed
-  first reply, and is to be replaced (QuestionAside.md, *Status*).
+- **Mila names a chat as its first reply ends** (built 2026-12-22), in a question aside that never joins the
+  conversation (`../Agents/QuestionAside.md`).
 
 ## 6. What passes between nodes, and search
 

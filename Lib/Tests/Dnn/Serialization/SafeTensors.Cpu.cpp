@@ -30,6 +30,7 @@
 #include <vector>
 
 import Mila;
+import nlohmann.json;
 
 namespace Mila::Tests::Dnn::Serialization
 {

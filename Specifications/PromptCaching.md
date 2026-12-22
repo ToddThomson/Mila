@@ -144,6 +144,24 @@ lockstep immediately before each `decode()` call, so early returns (stop token,
 cancellation, context overflow) leave history == cache contents. A cache hit logs
 `"KV prefix reuse -- skipped N of M prompt tokens"`.
 
+### 4.8 Two saved positions: the prompt's end, and the shared prefix
+
+A family that cannot rewind anywhere -- Gemma once its rings wrap, Qwen 3.8 and Qwen 4 with their recurrent layers -- keeps
+a copy of what a rewind needs at a position it chose, and goes back to it. There are two (`Dnn.SavedPosition`):
+
+- **`PromptEnd`:** the end of the last prompt, moved on with every prompt, so a reply edited or dropped costs the reply.
+- **`SharedPrefix`** (2026-12-22): the end of what every conversation of an agent begins with, its system prompt and tools.
+  A new chat goes back to it and reads only its own words.
+
+The caller names the prefix, because the tokens of one prompt do not show where the shared part ends:
+`GenerateParams::shared_prefix`, a count of tokens at the head of the prompt, 0 for none. The prefill stops there
+once, saves, and goes on. A prefix shorter than one prefill chunk is not kept, since the extra stop costs about what it
+saves. `Agent` finds the count itself (`Agent::sharedPrefix`): it renders the same framing with another message and takes
+the tokens the two prompts have in common, so no family is named and no template is split by hand.
+
+Resuming tries, in order: what the cache holds, the prompt's end, the shared prefix. Both positions move out and back with
+a `ModelState`, so an agent that comes back to the cache finds its own. Llama rewinds anywhere and saves nothing.
+
 ---
 
 ## 5. Invariants
@@ -159,13 +177,20 @@ cancellation, context overflow) leave history == cache contents. A cache hit log
 | Reuse can change a reply | measured 2026-10-18, Llama 3.2 3B BF16, temperature 1.0, seed 42: the same prompt prefilled whole and from a reused prefix departs at the tenth token. A seeded caller turns reuse off (`reuse_kv_prefix`); the binding does whenever a seed is given. Pinned by `PrefixReuseCudaTests` |
 | Thread safety unchanged | the model is not thread-safe; MIS serializes per instance |
 
+**A reply read and rendered again is the text the model wrote** (2026-12-22). Reuse compares tokens, so a history
+rendered differently from what was generated ends the shared prefix there. A family that can rewind loses only what
+follows; one with recurrent layers (Qwen 3.8, Qwen 4) resumes only at a position it saved, so it
+reads everything after the shared prefix again, and read all of it before 4.8. Qwen's call reader kept a call's arguments in a sorted map: in Mila Assistant on Qwen 4 35B-A3B
+the message after a 13-round turn read all 16,801 tokens, 10.2 s to its first token. The arguments now keep the model's
+order (`QwenProtocolFormat.ACallReadAndRenderedKeepsTheModelsOrder`,
+`Qwen4ChatProtocolReply.AParsedCallKeepsTheOrderItWasWrittenIn`).
+
 ---
 
 ## 6. Scope and Follow-ups
 
-- **Shipped**: Gemma chain (CudaGqaOp both axes, CudaMhaOp parity, GQA component,
-  ITransformerBlock/GemmaBlock, GemmaTransformer, GemmaModel).
-- **Follow-up (BACKLOG)**: Llama chain mirror (`LlamaBlock`/`LlamaTransformer`/
-  `LlamaModel` — mechanical; the op layer is already done since Llama uses CudaGqaOp).
-- **Deferred**: multi-session paged caching; the harness-level `GenerateSession`
-  convenience (BACKLOG, Generation API section).
+- **Shipped**: every family, on CUDA and Metal but for Qwen 4, which is CUDA only until its Metal operations exist.
+- **Not exposed**: the inference server and the bindings do not pass `shared_prefix`; a new conversation there reads its
+  system prompt again on the families that cannot rewind.
+- **Deferred**: multi-session paged caching. Several agents take turns on one cache through `ModelState` instead
+  (`Apps/AssistantMasterSession.md` section 8).

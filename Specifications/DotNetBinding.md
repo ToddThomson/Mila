@@ -6,7 +6,8 @@ expects at the `AI` boundary.
 
 **Status:** draft, 2026-10-21. **Experimental until v0.22.0 or later**: the ABI and the
 C# API may change in any commit, and both say so to their callers (sections 3.1 and 4.1). Phase 1a is
-written to be built by a cloud session from this document alone. Decisions and open questions are in
+built (`Lib/Bindings/DotNet`, `Lib/Bindings/Native/mila.h`): the C# library runs against a mock. Phase 1b, `MilaNative`
+over the real library, is not, so no model runs from .NET yet. Decisions and open questions are in
 section 8.
 
 ---

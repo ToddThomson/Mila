@@ -1,6 +1,6 @@
 /**
  * @file Assistant.RecordSearch.ixx
- * @brief `find_records`' work: the passages of the person's past chats that hold their words, each with where it is
+ * @brief `search_chats`' work: the passages of the person's past chats that hold their words, each with where it is
  *        (Specifications/Apps/AssistantInterface.md 5.2).
  */
 

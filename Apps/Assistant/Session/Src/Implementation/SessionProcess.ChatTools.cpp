@@ -530,12 +530,6 @@ namespace Mila::Assistant
             // tool list that changed with the focus had the model read the whole chat again at each move
             // (AssistantMasterSession.md 4.1). What a call needs and the focus lacks, the call says (focusRefusal).
 
-            // Offered while the chat has no name, which a chat not yet begun has not either (4.7).
-            if ( described.name == kNameChatName && ( conversation_named_ || conversation_id_.empty() || named_after_reply_ ) )
-            {
-                continue;
-            }
-
             offered.insert( described.name );
 
             Mila::Agents::Tool tool{
@@ -631,11 +625,11 @@ namespace Mila::Assistant
             kept.insert( std::string( CommandShell::kPromptPart ) );
         }
 
-        // Commands come with a folder, so a chat without one yet is told whether they will, and a plan made before the
-        // folder is given counts on them, says where the person turns them on, or that this computer cannot run them.
-        if ( folders_enforced_ )
+        // Where the chat is offered no commands, it says where the person turns them on, or that this computer cannot run
+        // them.
+        if ( folders_enforced_ && !( settings_.run_commands && container_ ) )
         {
-            kept.insert( !settings_.run_commands ? "commands_off" : container_ ? "commands_on" : "commands_unavailable" );
+            kept.insert( settings_.run_commands ? "commands_unavailable" : "commands_off" );
         }
 
         std::string prompt = prompt_.systemPromptFor( kept );

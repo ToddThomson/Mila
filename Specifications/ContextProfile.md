@@ -1,10 +1,10 @@
 # Context Profile
 
 **Status:** Draft, 2026-10-03. Agreed the same day. Section 9 decided the same day. Phase 1 in
-progress from `+34`.
+progress from `+34`; the tool is `Lib/Tools/ContextProfile`, and section 8 holds what it has measured.
 Admitted to v0.21 the same day for every family in `ModelFamilyParity.md`: Phases 1 and 2, for every model the
-release publishes (`ROADMAP.md`, the family themes' success criteria; `Mila::Agents` moved to v0.22.0 on
-2026-10-10, and compaction there reads these profiles).
+release publishes (`ROADMAP.md`, the family themes' success criteria). Compaction in
+`Mila::Agents` is to read these profiles (`Agents/Compaction.md` decision 3).
 
 **Area:** measuring what a model configuration is worth to an agent at each context length it can hold, and what
 it costs there. Its uses: the reliable depth at which `Mila::Agents` compacts a conversation; choosing between Gemma 4

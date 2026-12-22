@@ -1,6 +1,8 @@
 # GQA Attention Extent: Attended Length vs Physical Stride
 
-Status: implemented (2026-07-07), pending on-GPU parity + tax-gone validation. Scope:
+Status: implemented (2026-07-07), and now the fallback's design alone: since `0.21.0-dev+13` BF16 prefill runs the fused
+kernel (`GqaFlashAttention.md`), so this governs only the cuBLASLt pipeline that FP32 builds and unserved head sizes take.
+It retires with that pipeline. Section 6's decode is replaced by `GqaDecodeAttention.md`. Scope:
 `CudaGroupedQueryAttentionOp` unbounded/global prefill path and its prefill softmax
 kernels. Interim optimization ahead of the post-0.20 flash-attention prefill rewrite,
 which subsumes it.

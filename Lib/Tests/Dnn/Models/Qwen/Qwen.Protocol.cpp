@@ -140,6 +140,23 @@ namespace Mila::Tests::Dnn::Models
             std::string::npos );
     }
 
+    // The next prompt has to hold the call as the model wrote it, or a model with recurrent layers reads the whole
+    // conversation again (Mila Assistant, 2026-12-22: 16,801 tokens after a turn that wrote a note's summary first).
+    TEST( QwenProtocolFormat, ACallReadAndRenderedKeepsTheModelsOrder )
+    {
+        const std::string written = "<tool_call>\n<function=note>\n"
+            "<parameter=summary>\nIt builds.\n</parameter>\n"
+            "<parameter=next>\nAdd tests.\n</parameter>\n"
+            "<parameter=limits>\n{\"seconds\":5,\"bytes\":10}\n</parameter>\n"
+            "</function>\n</tool_call>";
+
+        const auto call = parseToolCall( written );
+
+        ASSERT_TRUE( call.has_value() );
+        EXPECT_EQ( call->arguments, R"({"summary":"It builds.","next":"Add tests.","limits":{"seconds":5,"bytes":10}})" );
+        EXPECT_EQ( formatToolCall( call->name, call->arguments ), written );
+    }
+
     TEST( QwenProtocolFormat, RoundTripsThroughParse )
     {
         const auto call = parseToolCall( formatToolCall( "f", R"({"a":1,"b":"two"})" ) );

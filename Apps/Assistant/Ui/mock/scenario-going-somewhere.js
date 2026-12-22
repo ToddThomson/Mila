@@ -1,6 +1,6 @@
 // Scenario 18: going somewhere, and finding things, by asking (AssistantInterface.md 5.2). Scenario 16's workspace.
 // Asked to open the calculator project, Mila calls open_place and the pane goes there; asked for all projects, it
-// opens them and says which waits on the person; asked what an earlier chat said, it calls find_records and answers
+// opens them and says which waits on the person; asked what an earlier chat said, it calls search_chats and answers
 // from the passage it found, naming the chat.
 
 import { projectsWorkspace } from './scenario-projects.js';
@@ -15,7 +15,7 @@ const routes = [
     {
         heard: /\bfind\b|\bsaid\b|\bdecide|\bremember|\bearlier\b/i,
         thought: 'They are asking what an earlier chat said about Fushimi Inari, so I should look through their chats.',
-        name: 'find_records',
+        name: 'search_chats',
         summary: 'Looking through your chats for Fushimi Inari',
         arguments: { words: 'Fushimi Inari' },
         went: null,

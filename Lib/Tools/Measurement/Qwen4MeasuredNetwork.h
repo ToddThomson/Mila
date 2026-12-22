@@ -49,7 +49,8 @@ namespace Mila::Measurement
      * @param weights       The package's weights file; the ranking and the n-gram tables are read from beside it.
      * @param config        The network's configuration, its log-likelihood window included.
      * @param request       The deployment asked for, its context length fixed.
-     * @param prefill_chunk When given, this prefill chunk instead of the plan's.
+     * @param prefill_chunk When given, this prefill chunk instead of the plan's. A longer one gives up experts on the
+     *                      device until the network is no larger than the plan; a shorter one keeps the plan's experts.
      * @param chosen        When given, receives the plan's chunking, with the chunk built.
      * @throws std::runtime_error when the planner refuses the request.
      */
@@ -70,13 +71,21 @@ namespace Mila::Measurement
 
         auto network = std::make_unique<TNetwork>( reader.getWeightsMetadata().model_name, config, plan.device() );
 
-        if ( plan.expertsOnDevice() )
-            network->placeExpertsOnDevice( *plan.expertsOnDevice(), qwen4ExpertRanking<TNetwork>( weights.parent_path(), config ) );
-
         BuildContext context = plan.buildContext();
 
         if ( prefill_chunk )
             context = context.withPrefillSize( *prefill_chunk );
+
+        std::optional<dim_t> experts = plan.expertsOnDevice();
+
+        if ( experts )
+        {
+            const auto ranking = qwen4ExpertRanking<TNetwork>( weights.parent_path(), config );
+            network->placeExpertsOnDevice( *experts, ranking );
+
+            while ( *experts > 0 && network->getRequiredMemory( context ).totalDeviceBytes() > plan.footprint().totalDeviceBytes() )
+                network->placeExpertsOnDevice( --*experts, ranking );
+        }
 
         if ( chosen != nullptr )
         {
@@ -89,7 +98,7 @@ namespace Mila::Measurement
         network->mapNgramTables( Serialization::PackageFiles::besideWeights( weights ) );
 
         std::cout << std::format( "  Qwen 4 at context {}: {} experts a layer on the device, prefill chunk {}\n",
-            plan.contextLength(), plan.expertsOnDevice() ? std::to_string( *plan.expertsOnDevice() ) : std::string( "every" ),
+            plan.contextLength(), experts ? std::to_string( *experts ) : std::string( "every" ),
             context.getPrefillSize() ) << std::flush;
 
         return network;

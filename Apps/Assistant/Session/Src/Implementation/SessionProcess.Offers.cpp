@@ -9,6 +9,7 @@ module Assistant.SessionProcess;
 import std;
 import nlohmann.json;
 import Assistant.SessionProcessDetail;
+import Assistant.ChatNaming;
 import Assistant.CommandShell;
 import Assistant.CommandTool;
 import Assistant.ConversationStore;
@@ -68,29 +69,10 @@ namespace Mila::Assistant
         // or the app).
         conversation_title_ = unnamedTitle( conversation_project_ );
         conversation_named_ = false;
-
-        // Before the turn's first round, so its prompt offers name_chat.
-        if ( session().gate().find( kNameChatName ) == nullptr )
-        {
-            offerTools();
-        }
     }
 
-    std::string SessionProcess::nameChat( const std::string& arguments )
+    void SessionProcess::nameChat( const std::string& given )
     {
-        if ( conversation_id_.empty() || conversation_named_ )
-        {
-            return "This chat already has its name, so it was not changed. Go on with your reply.";
-        }
-
-        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
-        const std::string given = chatName( parsed.is_object() ? parsed.value( "title", std::string{} ) : std::string{} );
-
-        if ( given.empty() || given.size() > kMostChatNameCharacters )
-        {
-            return "The chat was not named: give it a name of two to five words.";
-        }
-
         // No two chats share a name: one Mila gives that another has takes the first number free.
         std::string name = given;
 
@@ -105,12 +87,6 @@ namespace Mila::Assistant
         conversation_named_ = true;
         conversation_named_by_ = "mila";
         sendConversations();
-
-        // Named once: the tool and its passage go when the turn ends, not after this call, so the turn's later rounds
-        // keep the prompt they share; a second call is told the chat has its name.
-        tools_changed_for_next_turn_ = true;
-
-        return std::format( "Named this chat {}. Now write your reply.", name );
     }
 
     std::string SessionProcess::makeSuggestedProject( const std::string& arguments )
@@ -378,12 +354,7 @@ namespace Mila::Assistant
         {
             conversation_title_ = name;
             conversation_named_by_ = "mila";
-
-            // name_chat leaves the prompt between turns, never in the middle of one (nameChat).
-            if ( !std::exchange( conversation_named_, true ) )
-            {
-                tools_changed_for_next_turn_ = true;
-            }
+            conversation_named_ = true;
         }
 
         sendConversations();

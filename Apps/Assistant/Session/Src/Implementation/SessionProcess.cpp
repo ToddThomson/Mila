@@ -152,14 +152,14 @@ namespace Mila::Assistant
                 return grantChosenFolder();
             }, Mila::Agents::ResultOrigin::Application );
 
-        // The workspace's own records: open_place answers in Mila's words, and find_records says per call whether a
+        // The workspace's own records: open_place answers in Mila's words, and search_chats says per call whether a
         // match came from a chat that read from outside (AssistantInterface.md 5.2 and 5.6).
         registerTool( std::string( kOpenPlaceName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return openPlace( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
-        registerTool( std::string( kFindRecordsName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( kSearchChatsName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return findRecordsIn( arguments );
             }, Mila::Agents::ResultOrigin::Application );
@@ -174,12 +174,6 @@ namespace Mila::Assistant
                 sendWorkspace();
 
                 return result;
-            }, Mila::Agents::ResultOrigin::Application );
-
-        // A chat is named by Mila in its first reply while nobody has named it (AssistantInterface.md 4.7).
-        registerTool( std::string( kNameChatName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
-            {
-                return nameChat( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
         // Mila changes the workspace as the person can in the window (AssistantWorkspaceNodes.md 5.2), and the window is

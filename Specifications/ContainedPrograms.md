@@ -5,12 +5,10 @@ and the first tool that does: Mila Assistant's `run_command`.
 
 **Status:** agreed 2026-10-27 (decisions 1 to 6 of section 9); phase 1 measured the same day; decisions 7
 to 11 agreed 2026-10-31, and phases 2 and 3, the library and the tool, built that day on Windows; phase 4 not begun.
-**The macOS half is built** (2026-12-02, section 11; decision 12). Decided before it: MXC goes into
-tool calling for v0.21.0 as an experiment, behind a switch that is off by default, as long as the grant
-(`ToolCalling.md` 3.4) remains v0.21.0's safe tool calling; the design works around the two accesses MXC's policy
-accepts that no grant gives; a file that gains a second name from outside while a run is going is accepted as a
-known gap. Evidence: `Notebooks/MxcConformance.md`. Decisions in section 9. **No longer an experiment** (decision 16): v0.21.0 is fully agentic, so running commands is on by default and is a feature of Windows,
-macOS and Linux alike.
+**The macOS half is built** (2026-12-02, section 11; decision 12). Running commands is on by default and is a feature of
+Windows, macOS and Linux alike (decision 16, which replaced the switch that was off by default). The design works around
+the two accesses MXC's policy accepts that no grant gives; a file that gains a second name from outside while a run is
+going is accepted as a known gap. Evidence: `Notebooks/MxcConformance.md`. Decisions in section 9.
 
 ---
 
