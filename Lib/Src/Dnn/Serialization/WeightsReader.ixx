@@ -1283,6 +1283,8 @@ namespace Mila::Dnn::Serialization
                 model_settings_ = nlohmann::json::object();
             }
 
+            metadata_.settings = model_settings_;
+
             auto extract_string = [&]( const std::string& key ) -> std::string
             {
                 auto pos = json.find( "\"" + key + "\"" );

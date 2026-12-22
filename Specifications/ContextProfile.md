@@ -127,8 +127,30 @@ rule.
 ### 4.5 Tool-call fidelity
 
 The band filled with tool history, then a request that needs a call to one of several declared tools. Scored on a
-well-formed call, the right tool and exact arguments, parsed by the family's grammar in `Lib/Src`. Gemma and Qwen
-have their grammar there; Llama's is in Chat and MIS (`ModelFamilyParity.md` 3.3), so Llama waits for it.
+well-formed call, the right tool and exact arguments, parsed by the family's grammar in `Lib/Src`.
+
+Built (`--arms tools`, 2026-12-21). Four tools declared in the system turn as OpenAI-style schemas:
+`read_document` (the tool the history used), `get_record`, `create_event` (title, date as YYYY-MM-DD, time as HH:MM)
+and `convert_currency` (amount, two ISO 4217 codes). The history is the task, then `read_document` calls whose results
+are PG-19 text, then a closing reply, filling the band less 8,192 tokens of room for the reply and 512 for the request;
+no system rule and no records (decision 2). Each conversation is asked eight requests, two a tool, each from the end
+of the conversation; identifiers, dates, times and amounts are drawn from a seed, so the right call is read from the
+request and the declarations, never from the weights. Every prompt is rendered and every reply parsed by the family's
+`Conversation::Protocol` in `Lib/Src`, the path Mila Assistant takes, and a reply stops where the template's own
+`stop_after` says. The model runs at its defaults: thinking as `--thinking` says, at the template's default effort, and
+the card's sampling, seeded per request (`Tools/Measurement/SampledContinuation.h`; Gemma 4 1.0 / 64 / 0.95, Qwen
+thinking 1.0 / 20 / 0.95). *Exact* is a well-formed call to the right tool with the same keys and values, strings
+exactly and numbers by value; reported beside it are the well-formed and right-tool counts, replies that ran out of
+room before calling, the mean thinking tokens and exact by tool. Three conversations a band by default, 24 trials,
+which bounds the interval near +-17 points at 75% (*arithmetic*, Wilson): enough to separate a model that calls well from one that does
+not, not to place it within a few points.
+
+First runs (2026-12-22, 5060 Ti, thinking on, the card's sampling): Gemma 4 26B-A4B Q4_0, from its hub package, 120
+of 120 exact at 16K, 32K, 64K, 74K and 128K (128K past the card's free memory), the reasoning 73 to 103 tokens a
+request on average; Qwen 4 35B-A3B 118 of 120 to 229K, its two misses the ambiguity below (`Models/Qwen4-MoE.md`).
+Neither reply ran out of room. At this sample size the two cannot be told apart; the arm separates a model that
+calls well from one that does not. Known flaw: `read_document`'s document is drawn from all of PG-19, not the books
+the history read, so the right reply to it is arguable (`Issues/Untriaged.md`).
 
 ### 4.6 Turn cost
 
@@ -245,6 +267,12 @@ The 26B at 128K keeps the start and end of the conversation (every record recall
 name other records' values. Its instruction retention, read on the older arm
 (`Gemma.InstructionRetention.Cuda.cpp`, `DISABLED_Fp8GlobalCache_26B_Q4_0_PastTheCard`), is 4 of 6 at 64K, 96K and
 128K alike, the same two misses each time -- a four-word reply on book 3608 and replies cut at the 256-token budget.
+That arm runs thinking off and greedy, not the model at its defaults. At its defaults (2026-12-22,
+`DISABLED_Fp8GlobalCache_26B_Q4_0_ThinkingAtTheModelsDefaults`, the Q4_0 package Mila Assistant installs, thinking on,
+Gemma 4's sampling seeded per prompt, 8,192 tokens of room, the network built at 138,304 past the card's free memory
+so no time is a rate): 6, 5, 5, 5 and 5 of 6 at 2K, 16K, 64K, 96K and 128K, none cut or out of room; three misses an
+answer that ended without OVER, one four words. It thinks 500 to 3,400 tokens, a mean of about 1,200 -- four times
+Qwen 4's -- and Qwen 4 at its defaults holds 25 of the same 30 (`Models/Qwen4-MoE.md`).
 **Thinking on, first runs, 2026-10-04** (`context_profile\thinking`, two conversations a band, the
 thinking-off runs' own questions). Gemma 4 12B Q4_0: planted records 79 of 80 at 64K and 78 of 80 at 128K, against
 80 and 77 thinking off -- no change beyond noise. A correct recall took a median of about 100 thinking tokens; the two

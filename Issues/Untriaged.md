@@ -1035,3 +1035,33 @@ Found 2026-12-20, the first time the test ran on the 4070 (earlier 4070 runs exc
 `Apps/Assistant/Session/Tests/ProjectExplorer.cpp` (`AChangeInAnOpenFolderIsSaidWhileTheRootIsWatched`) @ 0.21.0-dev+208
 
 Found 2026-12-21 running `AssistantSessionTests` on the PC: run alone three times it passed twice (about 2.2 s) and failed once (2.0 s), in a build whose changes touched no file watching. Looks like a timing bound on the watcher's notice; not looked into. Later the same day it failed twice running right after `MilaTests`, then passed six of six alone.
+
+## Packaging hashes a model at about 100 MB/s
+
+`Lib/Tools/ExportArtifact` (`--package`) @ 0.21.0-dev+208
+
+Found 2026-12-21 packaging Qwen 4 35B-A3B Q4_0: 42 GB of files took 441 s and 451 s in two runs, nearly all of it SHA-256. A disk-bound hash on this drive should run several times faster; not yet known whether the hash is single-threaded, reads in small blocks, or reads each file twice.
+
+## The Qwen 4 35B-A3B package has no model card
+
+`Lib/Tools/ExportArtifact/ModelCards/Qwen4-35B-A3B-q4_0/` @ 0.21.0-dev+208
+
+The folder has `sampling.json` and `LICENSE` but no `README.md`, so the package in `Data/Hub` warns of a missing card. Needed before the model is offered to anyone.
+
+## A second message in the Assistant started a new chat instead of continuing
+
+`Apps/Assistant` @ 0.21.0-dev+208
+
+Found 2026-12-21 with Qwen 4 35B-A3B as the master: the first message, about the Hello World project, became a chat in that project; the reply typed straight under its answer was saved as a new workspace chat (`New chat`, no project), so its prompt was read again from the start (5.1 s to the first token) instead of continuing from the saved position. Not yet known whether this is the intended split between a project's chats and the master conversation, or a defect.
+
+## A chat the model failed to name is called something else in the reply
+
+`Apps/Assistant/Session` @ 0.21.0-dev+208
+
+Same run: naming the second chat failed ("the model called another tool instead", 5.4 s), the chat stayed `New chat`, and the model's answer called it "Greetings", a name it had not been given. One occurrence, with Qwen 4; not tried with Gemma.
+
+## The tool-call arm's read requests name documents the conversation never read
+
+`Lib/Tools/ContextProfile` @ 0.21.0-dev+208
+
+`toolRequests` draws `read_document`'s document from all of PG-19, not from the books the history read, so nearly every such request names one the model has not seen. Qwen 4 called it anyway in 28 of 30; twice it answered that it had no such document, which is defensible and scored a miss. Drawing from the books read would make the right call unambiguous; any change to the requests invalidates the 2026-12-22 numbers for comparison.

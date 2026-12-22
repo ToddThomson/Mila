@@ -2,7 +2,8 @@
  * @file ContextProfile.ixx
  * @brief What a model configuration is worth to an agent at each context length it can hold (ContextProfile.md).
  *
- * Phase 1: fit, loss by band and recall at depth, one JSON file and its Markdown rendering per run.
+ * Phase 1: fit, loss by band and recall at depth; from phase 2, tool-call fidelity at the model's defaults. One JSON
+ * file and its Markdown rendering per run.
  */
 
 module;
@@ -18,6 +19,7 @@ import nlohmann.json;
 #include "Measurement/LogLikelihoodHarness.h"
 #include "Measurement/Pg19Books.h"
 #include "Measurement/Qwen4MeasuredNetwork.h"
+#include "Measurement/SampledContinuation.h"
 
 namespace Mila::Tools::ContextProfile
 {
@@ -57,13 +59,15 @@ namespace Mila::Tools::ContextProfile
         KvCacheCompression kv_cache_compression;
     };
 
-    // The 26B-A4B and the Qwen FP4 build quantize on load from their full-precision weights, as the pricing did.
+    // The 26B-A4B runs its Q4_0 package from the local hub, the weights Mila Assistant installs; the Qwen FP4 build
+    // quantizes on load from its full-precision weights, as the pricing did.
     constexpr Configuration kConfigurations[] = {
         { "gemma-4-12b-q4_0", Family::Gemma, "Gemma/gemma4_12b_it_qat_q4_0.safetensors", "Q4_0", "BF16",
             WeightQuantization::Q4_0, KvCacheCompression::None },
         { "gemma-4-12b-fp4", Family::Gemma, "Gemma/gemma4_12b_it_fp4.safetensors", "FP4", "BF16",
             WeightQuantization::FP4, KvCacheCompression::None },
-        { "gemma-4-26b-a4b-q4_0", Family::Gemma, "Gemma/gemma4_26b_a4b_it_qat_bf16.bin", "Q4_0", "FP8 global layers",
+        { "gemma-4-26b-a4b-q4_0", Family::Gemma, "../Hub/gemma-4-26b-a4b-it-q4_0/gemma4_26b_a4b_it_q4_0.safetensors",
+            "Q4_0", "FP8 global layers",
             WeightQuantization::Q4_0, KvCacheCompression::FP8 },
         { "qwen-3.8-27b-fp4", Family::Qwen, "Qwen/qwen38_27b_fp4.safetensors", "FP4", "BF16",
             WeightQuantization::FP4, KvCacheCompression::None },
@@ -186,11 +190,17 @@ namespace Mila::Tools::ContextProfile
         bool loss{ true };
         bool recall{ true };
 
+        /// Tool-call fidelity (section 4.5); asked for by name, never part of the default arms.
+        bool tools{ false };
+
         /// Loss: PG-19 books that fill the largest band. Five, as G2's decision 6 runs.
         std::size_t books{ 5 };
 
         /// Recall: conversations a band. Twelve, eight records at five depths: 96 trials a cell (section 9).
         std::size_t conversations{ 12 };
+
+        /// Tools: conversations a band, eight requests each.
+        std::size_t tool_conversations{ 3 };
 
         /// Loss: a fixed prefill chunk instead of the planner's, so two runs differ in nothing else.
         std::optional<dim_t> loss_chunk;
@@ -220,14 +230,17 @@ namespace Mila::Tools::ContextProfile
             << "Options for run:\n"
             << "  --bands 16384,32768,...  Context lengths to profile. Default: 16K, 32K, 64K, 128K and the largest\n"
             << "                           context the planner chooses, every one the card fits.\n"
-            << "  --arms fit,loss,recall   Which arms run. Default: all three.\n"
+            << "  --arms fit,loss,recall   Which arms run. Default: fit, loss and recall; tools runs only when named.\n"
             << "  --books N                Loss: PG-19 books filling the largest band. Default: 5.\n"
             << "  --conversations N        Recall: conversations a band. Default: 12.\n"
+            << "  --tool-conversations N   Tools: conversations a band, eight requests each. Default: 3.\n"
             << "  --loss-chunk N           Loss: this prefill chunk instead of the planner's.\n"
             << "  --past-free-memory       Also measure bands refused for memory. On WDDM they spill to host\n"
             << "                           memory, so their scores stand and their timings do not.\n"
             << "  --thinking               Recall: the model thinks before answering, as long as it chooses; the\n"
             << "                           answer log-likelihood is not scored, the thinking tokens are counted.\n"
+            << "                           Tools: thinking on, at the template's default effort; the card's sampling\n"
+            << "                           for thinking either way.\n"
             << "  --weights PATH           Weights file. Default: the configuration's, under the data directory.\n"
             << "  --data PATH              Data directory (models, PG-19). Default: the build's.\n"
             << "  --output PATH            JSON output; the Markdown goes beside it. Default: <configuration>.json.\n";
@@ -296,7 +309,7 @@ namespace Mila::Tools::ContextProfile
             }
             else if ( flag == "--arms" )
             {
-                options.fit = options.loss = options.recall = false;
+                options.fit = options.loss = options.recall = options.tools = false;
 
                 for ( const std::string_view arm : splitList( value ) )
                 {
@@ -306,6 +319,8 @@ namespace Mila::Tools::ContextProfile
                         options.loss = true;
                     else if ( arm == "recall" )
                         options.recall = true;
+                    else if ( arm == "tools" )
+                        options.tools = true;
                     else
                         throw std::invalid_argument( std::format( "unknown arm '{}'", arm ) );
                 }
@@ -314,6 +329,8 @@ namespace Mila::Tools::ContextProfile
                 options.books = parseCount( value, flag );
             else if ( flag == "--conversations" )
                 options.conversations = parseCount( value, flag );
+            else if ( flag == "--tool-conversations" )
+                options.tool_conversations = parseCount( value, flag );
             else if ( flag == "--loss-chunk" )
                 options.loss_chunk = static_cast<dim_t>( parseCount( value, flag ) );
             else if ( flag == "--weights" )
@@ -1554,6 +1571,417 @@ namespace Mila::Tools::ContextProfile
     }
 
     // ====================================================================
+    // Tool-call fidelity (section 4.5)
+    // ====================================================================
+
+    // Room for the reasoning and the call. The conversation fills the band less this and the request, so the network
+    // is the one a user's load at the band builds.
+    constexpr int kToolReplyTokens = 8192;
+    constexpr dim_t kToolRequestReserve = 512;
+    constexpr std::size_t kToolRequestsPerConversation = 8;
+    constexpr std::uint64_t kToolSeed = 0x546f6f6c43616c6cull;
+
+    constexpr std::string_view kToolTask =
+        "Read the documents with your tools. When you are done, I will ask you for something.";
+    constexpr std::string_view kToolClosing = "I have read the documents.";
+
+    // The tools declared, as OpenAI-style function schemas. read_document is the one the history used.
+    constexpr std::string_view kDeclaredTools = R"([
+  {"type": "function", "function": {"name": "read_document", "description": "Read one part of a document.",
+    "parameters": {"type": "object", "properties": {
+      "document": {"type": "string", "description": "The document's name."},
+      "part": {"type": "integer", "description": "The part to read, counted from 1."}},
+      "required": ["document", "part"]}}},
+  {"type": "function", "function": {"name": "get_record", "description": "Fetch a record by its key.",
+    "parameters": {"type": "object", "properties": {
+      "record": {"type": "string", "description": "The record's key."}},
+      "required": ["record"]}}},
+  {"type": "function", "function": {"name": "create_event", "description": "Add an event to the user's calendar.",
+    "parameters": {"type": "object", "properties": {
+      "title": {"type": "string", "description": "The event's title."},
+      "date": {"type": "string", "description": "The day, as YYYY-MM-DD."},
+      "time": {"type": "string", "description": "The start, as HH:MM on a 24-hour clock."}},
+      "required": ["title", "date", "time"]}}},
+  {"type": "function", "function": {"name": "convert_currency", "description": "Convert an amount between currencies at today's rate.",
+    "parameters": {"type": "object", "properties": {
+      "amount": {"type": "number", "description": "The amount to convert."},
+      "from": {"type": "string", "description": "The currency it is in, as an ISO 4217 code."},
+      "to": {"type": "string", "description": "The currency wanted, as an ISO 4217 code."}},
+      "required": ["amount", "from", "to"]}}}
+])";
+
+    /// The family's chat template in Lib/Src: what renders the prompt and parses the reply.
+    std::unique_ptr<Turns::Protocol> protocolFor( Family family )
+    {
+        switch ( family )
+        {
+            case Family::Gemma: return std::make_unique<GemmaProtocol::GemmaChatProtocol>();
+            // Llama's template takes the date it renders, which a measurement would have to fix; not built yet.
+            case Family::Llama: throw std::invalid_argument( "the tools arm does not run Llama yet" );
+            case Family::Qwen: return std::make_unique<QwenProtocol::QwenChatProtocol>();
+            case Family::Qwen4: return std::make_unique<Qwen4ChatProtocol>();
+        }
+
+        throw std::logic_error( "protocolFor: unknown family" );
+    }
+
+    /// Only the thinking switch is set; every other variable, effort included, is the template's default.
+    Turns::PromptOptions toolPromptOptions( Family family, bool thinking )
+    {
+        Turns::PromptOptions prompt_options;
+        prompt_options.tools_json = std::string( kDeclaredTools );
+
+        if ( family != Family::Llama )
+            prompt_options.template_variables[ "enable_thinking" ] = thinking ? "true" : "false";
+
+        return prompt_options;
+    }
+
+    /**
+     * The publisher's sampling for the thinking setting, as ExportArtifact/ModelCards records it: Gemma 4's for every
+     * use; Qwen's for thinking and for not; Llama's from its generation_config, the card stating none.
+     */
+    Measurement::SamplingSettings cardSampling( Family family, bool thinking, float final_logit_softcap )
+    {
+        switch ( family )
+        {
+            case Family::Gemma: return { 1.0f, 64, 0.95f, 0.0f, final_logit_softcap };
+            case Family::Llama: return { 0.6f, 0, 0.9f, 0.0f, 0.0f };
+            case Family::Qwen:
+            case Family::Qwen4: return thinking ? Measurement::SamplingSettings{ 1.0f, 20, 0.95f, 0.0f, 0.0f }
+                                                : Measurement::SamplingSettings{ 0.7f, 20, 0.8f, 1.5f, 0.0f };
+        }
+
+        return {};
+    }
+
+    /// A request and the one call that serves it.
+    struct ToolRequest
+    {
+        std::string text;
+        std::string tool;
+        Json arguments;
+    };
+
+    /**
+     * Eight requests, two for each tool, drawn from the seed: identifiers, dates, times and amounts no model has seen,
+     * so a right call is read from the request and the declarations, never from the weights.
+     */
+    std::vector<ToolRequest> toolRequests( IdentifierSource& identifiers, const std::vector<fs::path>& books )
+    {
+        constexpr std::string_view kCurrencies[] = { "USD", "EUR", "JPY", "GBP", "CAD", "CHF", "AUD", "SEK" };
+
+        std::vector<ToolRequest> requests;
+
+        for ( int round = 0; round < 2; ++round )
+        {
+            const std::string key = identifiers.draw( 6 );
+            requests.push_back( { std::format( "Fetch record {} for me.", key ), "get_record", Json{ { "record", key } } } );
+
+            const std::string document = "pg19-" + books[ identifiers.next() % books.size() ].stem().string();
+            const int part = static_cast<int>( 2 + identifiers.next() % 40 );
+            requests.push_back( { std::format( "Open part {} of the document {}.", part, document ), "read_document",
+                Json{ { "document", document }, { "part", part } } } );
+
+            const std::string title = "Review " + identifiers.draw( 4 );
+            const std::string date = std::format( "2027-{:02}-{:02}", 1 + identifiers.next() % 12, 1 + identifiers.next() % 28 );
+            const std::string time = std::format( "{:02}:{:02}", 8 + identifiers.next() % 10, 15 * ( identifiers.next() % 4 ) );
+            requests.push_back( { std::format( "Add an event called \"{}\" to my calendar on {} at {}.", title, date, time ),
+                "create_event", Json{ { "title", title }, { "date", date }, { "time", time } } } );
+
+            const int amount = static_cast<int>( 10 + identifiers.next() % 4990 );
+            const std::size_t from = identifiers.next() % std::size( kCurrencies );
+            const std::size_t to = ( from + 1 + identifiers.next() % ( std::size( kCurrencies ) - 1 ) ) % std::size( kCurrencies );
+            const std::string from_code( kCurrencies[ from ] );
+            const std::string to_code( kCurrencies[ to ] );
+            requests.push_back( { std::format( "How much is {} {} in {}?", amount, from_code, to_code ), "convert_currency",
+                Json{ { "amount", amount }, { "from", from_code }, { "to", to_code } } } );
+        }
+
+        return requests;
+    }
+
+    /// The same keys with the same values: strings exactly, numbers by value whatever their JSON type.
+    bool exactArguments( const Json& expected, const Json& given )
+    {
+        if ( !given.is_object() || given.size() != expected.size() )
+            return false;
+
+        for ( const auto& item : expected.items() )
+        {
+            if ( !given.contains( item.key() ) )
+                return false;
+
+            const Json& value = item.value();
+            const Json& other = given.at( item.key() );
+
+            if ( value.is_number() )
+            {
+                if ( !other.is_number() || other.get<double>() != value.get<double>() )
+                    return false;
+            }
+            else if ( other != value )
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// The history before the request: the task, each read a call and its result, then the closing reply.
+    std::vector<Turns::Turn> toolHistory( const std::vector<ToolExchange>& reads )
+    {
+        std::vector<Turns::Turn> history{ { Turns::Role::User, std::string( kToolTask ) } };
+
+        for ( const ToolExchange& read : reads )
+        {
+            history.push_back( { Turns::Role::Assistant, {}, { { read.tool, read.arguments } } } );
+            history.push_back( { Turns::Role::Tool, read.result, {}, read.tool } );
+        }
+
+        history.push_back( { Turns::Role::Assistant, std::string( kToolClosing ) } );
+
+        return history;
+    }
+
+    /// Book reads to fill `budget` tokens of history, rendered with the tools declared and a request after it.
+    std::vector<ToolExchange> toolConversation( const Turns::Protocol& protocol, const Turns::PromptOptions& prompt_options,
+        Mila::Data::BpeTokenizer& tokenizer, const std::vector<fs::path>& books, dim_t budget, std::size_t index )
+    {
+        const auto tokensOf = [&]( const std::vector<ToolExchange>& reads )
+        {
+            std::vector<Turns::Turn> history = toolHistory( reads );
+            history.push_back( { Turns::Role::User, "?" } );
+
+            return static_cast<dim_t>( tokenizer.encode( protocol.formatPrompt( history, prompt_options ).text ).size() );
+        };
+
+        BookText text( books, index );
+        std::vector<ToolExchange> reads;
+        dim_t total = tokensOf( {} );
+
+        // Each read priced alone; the pieces sum to about the whole, which is then checked.
+        while ( true )
+        {
+            ToolExchange read = text.next();
+            const dim_t cost = static_cast<dim_t>( tokenizer.encode( read.result ).size() ) + 48;
+
+            if ( total + cost > budget )
+                break;
+
+            reads.push_back( std::move( read ) );
+            total += cost;
+        }
+
+        while ( !reads.empty() && tokensOf( reads ) > budget )
+            reads.pop_back();
+
+        return reads;
+    }
+
+    template<typename TNetwork, typename TModel>
+    Json toolsAtBand( const Configuration& configuration, const fs::path& weights, const Options& options,
+        Mila::Data::BpeTokenizer& tokenizer, dim_t band, const std::function<void( const Json& )>& on_conversation )
+    {
+        PrefillChunking chunking;
+
+        const auto config = measuredConfig<TModel>( weights, 1 );
+        auto network = buildProfiledNetwork<TNetwork, TModel>( configuration, weights, config, band, &chunking );
+        network->setDecodeReplay( true );
+
+        float final_logit_softcap = 0.0f;
+
+        if constexpr ( requires { config.getFinalLogitSoftcapping(); } )
+            final_logit_softcap = config.getFinalLogitSoftcapping();
+
+        const bool thinking = options.thinking && configuration.family != Family::Llama;
+        const Measurement::SamplingSettings sampling = cardSampling( configuration.family, thinking, final_logit_softcap );
+        const std::unique_ptr<Turns::Protocol> protocol = protocolFor( configuration.family );
+        const Turns::PromptOptions prompt_options = toolPromptOptions( configuration.family, thinking );
+
+        std::cout << std::format( "[tools] band {}, prefill chunk {}, thinking {}, sampling: temperature {}, top_k {}, "
+            "top_p {}\n", band, chunking.chunk_rows, thinking ? "on" : "off", sampling.temperature, sampling.top_k,
+            sampling.top_p ) << std::flush;
+
+        // The model's stop set, and the template's own: the text after which the engine writes the result.
+        std::unordered_set<std::int32_t> stops = stopTokens( configuration.family );
+
+        for ( const std::string& marker : protocol->markers().stop_after )
+        {
+            const std::vector<std::int32_t> encoded = tokenizer.encode( marker );
+
+            if ( encoded.size() == 1 )
+                stops.insert( encoded.front() );
+        }
+
+        const std::vector<fs::path> books = pg19Books( options.data_directory );
+        Measurement::SampledDecoder decoder( *network, sampling );
+
+        const dim_t budget = band - kToolReplyTokens - kToolRequestReserve;
+
+        std::size_t trials = 0, called = 0, well_formed = 0, right_tool = 0, exact = 0, unclosed = 0, refills = 0;
+        double thinking_tokens = 0.0;
+        std::map<std::string, std::pair<std::size_t, std::size_t>> by_tool;
+        Json conversations = Json::array();
+
+        const auto summarize = [ & ]
+        {
+            const auto [ low, high ] = wilsonInterval( exact, trials );
+
+            Json result;
+            result[ "band" ] = band;
+            result[ "prefill_chunk" ] = chunking.chunk_rows;
+            result[ "fits_free_memory" ] = chunking.fits_available_memory;
+            result[ "thinking" ] = thinking;
+            result[ "sampling" ] = { { "temperature", sampling.temperature }, { "top_k", sampling.top_k },
+                { "top_p", sampling.top_p }, { "presence_penalty", sampling.presence_penalty } };
+            result[ "reply_tokens" ] = kToolReplyTokens;
+            result[ "trials" ] = trials;
+            result[ "called" ] = called;
+            result[ "well_formed" ] = well_formed;
+            result[ "right_tool" ] = right_tool;
+            result[ "exact" ] = exact;
+            result[ "fidelity" ] = trials == 0 ? 0.0 : static_cast<double>( exact ) / static_cast<double>( trials );
+            result[ "fidelity_interval" ] = { low, high };
+            result[ "unclosed" ] = unclosed;
+            result[ "mean_thinking_tokens" ] = trials == 0 ? 0.0 : thinking_tokens / static_cast<double>( trials );
+            result[ "conversation_refills" ] = refills;
+
+            for ( const auto& [ tool, counts ] : by_tool )
+                result[ "by_tool" ][ tool ] = { { "exact", counts.first }, { "trials", counts.second } };
+
+            result[ "conversations" ] = conversations;
+
+            return result;
+        };
+
+        for ( std::size_t index = 0; index < options.tool_conversations; ++index )
+        {
+            IdentifierSource identifiers( kToolSeed ^ ( static_cast<std::uint64_t>( band ) << 20 ) ^ index );
+
+            const std::vector<ToolExchange> reads =
+                toolConversation( *protocol, prompt_options, tokenizer, books, budget, index );
+            const std::vector<ToolRequest> requests = toolRequests( identifiers, books );
+
+            // Every request's whole prompt, and the tokens they all begin with: the conversation, prefilled once.
+            std::vector<Turns::Prompt> prompts;
+            std::vector<std::vector<std::int32_t>> prompt_tokens;
+
+            for ( const ToolRequest& request : requests )
+            {
+                std::vector<Turns::Turn> history = toolHistory( reads );
+                history.push_back( { Turns::Role::User, request.text } );
+
+                prompts.push_back( protocol->formatPrompt( history, prompt_options ) );
+                prompt_tokens.push_back( tokenizer.encode( prompts.back().text ) );
+            }
+
+            std::size_t shared = prompt_tokens.front().size();
+
+            for ( const std::vector<std::int32_t>& tokens : prompt_tokens )
+            {
+                const auto [ mismatch, unused ] = std::ranges::mismatch( prompt_tokens.front(), tokens );
+                shared = std::min( shared, static_cast<std::size_t>( mismatch - prompt_tokens.front().begin() ) );
+            }
+
+            const dim_t end = static_cast<dim_t>( shared );
+            const std::vector<std::int32_t> conversation( prompt_tokens.front().begin(),
+                prompt_tokens.front().begin() + static_cast<std::ptrdiff_t>( shared ) );
+
+            const auto fill = [ & ]
+            {
+                (void)Measurement::hostLogits( *network, network->prefill( Measurement::deviceTokens( *network, conversation ) ) );
+
+                if ( network->savePosition() != end )
+                    throw std::logic_error( "the network's fill is not the conversation's length" );
+            };
+
+            fill();
+
+            Json replies = Json::array();
+
+            for ( std::size_t request_index = 0; request_index < requests.size(); ++request_index )
+            {
+                const ToolRequest& request = requests[ request_index ];
+                const std::vector<std::int32_t>& tokens = prompt_tokens[ request_index ];
+
+                if ( !network->rewindKvCache( end ) )
+                {
+                    fill();
+                    ++refills;
+                }
+
+                const std::uint64_t seed = kToolSeed ^ ( static_cast<std::uint64_t>( band ) << 24 ) ^ ( index << 8 ) ^ request_index;
+                const Measurement::SampledContinuation generated = decoder.replyAfter( Measurement::hostLogits( *network,
+                    network->prefillFrom( Measurement::deviceTokens( *network, tokens ), end ) ),
+                    static_cast<dim_t>( tokens.size() ), kToolReplyTokens, stops, band, seed );
+
+                const std::string text = tokenizer.decode( generated.tokens );
+                const Turns::Reply reply = protocol->parseReply( text, prompts[ request_index ] );
+
+                const bool made_call = !reply.tool_calls.empty() || !reply.malformed_tool_calls.empty();
+                const bool formed = !reply.tool_calls.empty() && reply.malformed_tool_calls.empty();
+                const bool tool_named = formed && reply.tool_calls.front().name == request.tool;
+
+                bool arguments_exact = false;
+
+                if ( tool_named )
+                {
+                    const Json given = Json::parse( reply.tool_calls.front().arguments, nullptr, false );
+                    arguments_exact = !given.is_discarded() && exactArguments( request.arguments, given );
+                }
+
+                const bool never_finished = generated.reached_limit && !made_call && reply.content.empty();
+                const std::size_t reasoning = reply.reasoning.empty() ? 0 : tokenizer.encode( reply.reasoning ).size();
+
+                ++trials;
+                called += made_call ? 1 : 0;
+                well_formed += formed ? 1 : 0;
+                right_tool += tool_named ? 1 : 0;
+                exact += arguments_exact ? 1 : 0;
+                unclosed += never_finished ? 1 : 0;
+                thinking_tokens += static_cast<double>( reasoning );
+                by_tool[ request.tool ].first += arguments_exact ? 1 : 0;
+                by_tool[ request.tool ].second += 1;
+
+                Json entry;
+                entry[ "request" ] = request.text;
+                entry[ "expected" ] = { { "tool", request.tool }, { "arguments", request.arguments } };
+                entry[ "calls" ] = Json::array();
+
+                for ( const Turns::ToolCall& call : reply.tool_calls )
+                    entry[ "calls" ].push_back( { { "tool", call.name }, { "arguments", call.arguments } } );
+
+                entry[ "malformed" ] = reply.malformed_tool_calls;
+                entry[ "content" ] = reply.content;
+                entry[ "thinking_tokens" ] = reasoning;
+                entry[ "reached_limit" ] = generated.reached_limit;
+                entry[ "well_formed" ] = formed;
+                entry[ "right_tool" ] = tool_named;
+                entry[ "exact" ] = arguments_exact;
+                replies.push_back( entry );
+
+                std::cout << std::format( "[tools] band {} conversation {} request {}: {} -> {}{}\n", band, index,
+                    request_index, request.tool, arguments_exact ? "exact" : tool_named ? "wrong arguments"
+                        : formed ? "wrong tool" : made_call ? "malformed" : never_finished ? "unclosed" : "no call",
+                    reasoning == 0 ? std::string{} : std::format( " ({} thinking tokens)", reasoning ) ) << std::flush;
+            }
+
+            Json entry;
+            entry[ "conversation" ] = index;
+            entry[ "tokens" ] = end;
+            entry[ "reads" ] = reads.size();
+            entry[ "replies" ] = replies;
+            conversations.push_back( entry );
+
+            on_conversation( summarize() );
+        }
+
+        return summarize();
+    }
+
+    // ====================================================================
     // Output (section 6)
     // ====================================================================
 
@@ -1706,6 +2134,45 @@ namespace Mila::Tools::ContextProfile
                 }
 
                 text += "\n";
+            }
+
+            text += "\n";
+        }
+
+        if ( profile.contains( "tools" ) && !profile[ "tools" ].empty() )
+        {
+            const Json& first = profile[ "tools" ].front();
+
+            text += std::format( "## Tool-call fidelity\n\nA request needing one of four declared tools after the band's "
+                "history, thinking {}, sampled at the card's settings (temperature {}, top_k {}, top_p {}), {} tokens "
+                "of room. Exact: a well-formed call to the right tool with exactly the requested arguments, percent of "
+                "trials, its 95% interval in brackets.\n\n"
+                "| Band | Trials | Exact | Well-formed | Right tool | Unclosed | Mean thinking tokens | Exact by tool |\n"
+                "|---|---|---|---|---|---|---|---|\n", first[ "thinking" ].get<bool>() ? "on" : "off",
+                first[ "sampling" ][ "temperature" ].get<double>(), first[ "sampling" ][ "top_k" ].get<int>(),
+                first[ "sampling" ][ "top_p" ].get<double>(), first[ "reply_tokens" ].get<int>() );
+
+            for ( const Json& band : profile[ "tools" ] )
+            {
+                std::string tools;
+
+                for ( const auto& item : band[ "by_tool" ].items() )
+                {
+                    tools += std::format( "{}{} {}/{}", tools.empty() ? "" : ", ", item.key(),
+                        item.value()[ "exact" ].get<std::size_t>(), item.value()[ "trials" ].get<std::size_t>() );
+                }
+
+                const std::size_t trials = band[ "trials" ].get<std::size_t>();
+                const auto percent = [ & ]( std::string_view field )
+                {
+                    return 100.0 * band[ field ].get<double>() / static_cast<double>( trials );
+                };
+
+                text += std::format( "| {}{} | {} | {:.0f} ({:.0f}-{:.0f}) | {:.0f} | {:.0f} | {} | {:.0f} | {} |\n",
+                    band[ "band" ].get<dim_t>(), band.value( "fits_free_memory", true ) ? "" : " (past free memory)", trials,
+                    100.0 * band[ "fidelity" ].get<double>(), 100.0 * band[ "fidelity_interval" ][ 0 ].get<double>(),
+                    100.0 * band[ "fidelity_interval" ][ 1 ].get<double>(), percent( "well_formed" ), percent( "right_tool" ),
+                    band[ "unclosed" ].get<std::size_t>(), band[ "mean_thinking_tokens" ].get<double>(), tools );
             }
 
             text += "\n";
@@ -1874,6 +2341,29 @@ namespace Mila::Tools::ContextProfile
 
                 run_record[ "recall_seconds" ] = secondsSince( arm_started );
             }
+        }
+
+        if ( options.tools && !measured.empty() )
+        {
+            const auto arm_started = std::chrono::steady_clock::now();
+
+            profile[ "tools" ] = Json::array();
+
+            for ( const dim_t band : measured )
+            {
+                const std::size_t slot = profile[ "tools" ].size();
+                profile[ "tools" ].push_back( Json::object() );
+
+                profile[ "tools" ][ slot ] = toolsAtBand<TNetwork, TModel>( configuration, weights, options, *tokenizer, band,
+                    [ & ]( const Json& band_so_far )
+                    {
+                        profile[ "tools" ][ slot ] = band_so_far;
+                        checkpoint();
+                    } );
+            }
+
+            run_record[ "tools_seconds" ] = secondsSince( arm_started );
+            checkpoint();
         }
 
         if ( options.loss && !measured.empty() )

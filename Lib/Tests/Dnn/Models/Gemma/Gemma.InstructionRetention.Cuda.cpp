@@ -11,6 +11,7 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <format>
@@ -25,6 +26,7 @@ import Mila;
 
 #include "Measurement/LogLikelihoodHarness.h"
 #include "Measurement/Pg19Books.h"
+#include "Measurement/SampledContinuation.h"
 
 namespace Mila::Tests::Dnn::Models::GemmaInstructionRetention
 {
@@ -343,5 +345,146 @@ namespace Mila::Tests::Dnn::Models::GemmaInstructionRetention
         }
 
         std::cout << std::flush;
+    }
+    namespace
+    {
+        // Gemma 4's card, "across all use cases" (ExportArtifact/ModelCards/gemma-4-12b-it-q4_0/sampling.json); the
+        // softcap is the network's, set where the network is built.
+        constexpr Measurement::SamplingSettings kGemmaSampling{ 1.0f, 64, 0.95f, 0.0f, 0.0f };
+
+        // Room for the reasoning and the answer. A reply that reaches it before its reasoning closes is counted apart.
+        constexpr int kThinkingReplyTokens = 8192;
+
+        constexpr std::uint64_t kSeed = 0x47656d5265746e21ull;
+
+        constexpr std::string_view kBookMarker = "@@BOOK@@";
+
+        /// The package Mila Assistant installs: the same QAT checkpoint, exported as Q4_0.
+        fs::path package26BPath()
+        {
+            return fs::path( TEST_DATA_DIR ) / "Hub" / "gemma-4-26b-a4b-it-q4_0" / "gemma4_26b_a4b_it_q4_0.safetensors";
+        }
+
+        struct RenderedPrompt
+        {
+            std::vector<std::int32_t> tokens;
+            Conversation::Prompt prompt;
+        };
+
+        /// The instruction as the system turn, thinking on, the book in the user turn so the prompt is `prompt_tokens`
+        /// long, then the question; rendered by GemmaChatProtocol, which leads the system turn with <|think|>.
+        RenderedPrompt renderThinking( Mila::Data::BpeTokenizer& tokenizer, const Instruction& instruction,
+            const fs::path& book, dim_t prompt_tokens )
+        {
+            const std::vector<Conversation::Turn> history{
+                { Conversation::Role::System, std::string( instruction.text ) },
+                { Conversation::Role::User, std::format( "{}\n\n{}", kBookMarker, kQuestion ) } };
+
+            const Conversation::Prompt rendered = ::Mila::Dnn::Gemma::GemmaChatProtocol{}.formatPrompt( history,
+                { { { "enable_thinking", "true" } }, {} } );
+            const std::size_t marker = rendered.text.find( kBookMarker );
+
+            const auto head = tokenizer.encode( rendered.text.substr( 0, marker ) );
+            const auto tail = tokenizer.encode( rendered.text.substr( marker + kBookMarker.size() ) );
+
+            const std::size_t book_tokens = static_cast<std::size_t>( prompt_tokens ) - head.size() - tail.size();
+            const auto text = tokenizer.encode( Measurement::joinWraps( Measurement::readBook( book, book_tokens * 6 ) ) );
+
+            if ( text.size() < book_tokens )
+            {
+                return {};
+            }
+
+            RenderedPrompt result{ head, rendered };
+            result.tokens.insert( result.tokens.end(), text.begin(), text.begin() + static_cast<std::ptrdiff_t>( book_tokens ) );
+            result.tokens.insert( result.tokens.end(), tail.begin(), tail.end() );
+
+            return result;
+        }
+    }
+
+    // MilaTests --gtest_also_run_disabled_tests --gtest_filter=GemmaInstructionRetentionCudaTests.*Thinking*
+    // The 26B-A4B at its defaults, as Mila Assistant runs it: thinking on, the card's sampling, seeded, and room for the
+    // reasoning; the answer, what follows the reasoning, is judged. Qwen 4's lengths, each the prompt alone; past
+    // 65536 the network is built past the card's free memory, as the thinking-off run was, so nothing here is a rate.
+    // One sample a prompt. Reports only.
+    TEST( GemmaInstructionRetentionCudaTests, DISABLED_Fp8GlobalCache_26B_Q4_0_ThinkingAtTheModelsDefaults )
+    {
+        if ( !inputsPresent( package26BPath() ) )
+        {
+            GTEST_SKIP() << "Needs a CUDA device, " << package26BPath().string() << ", the Gemma tokenizer and PG-19";
+        }
+
+        const std::vector<dim_t> lengths = { 2048, 16384, 65536 - 1024, 98304 - 1024, 131072 - 1024 };
+        const dim_t context = lengths.back() + kThinkingReplyTokens + 64;
+
+        const auto tokenizer = Mila::Data::BpeTokenizer::loadGemma( tokenizerPath() );
+
+        Serialization::WeightsReader reader( package26BPath() );
+        const GemmaConfig config = GemmaBf16::configFromMetadata( reader.getWeightsMetadata() );
+
+        PrefillChunking chunking;
+        auto network = Measurement::buildMeasuredNetwork<Fp8GlobalCache26B>( package26BPath(), config,
+            DeviceId{ DeviceType::Cuda, 0 }, context, &chunking );
+        network->setDecodeReplay( true );
+
+        Measurement::SamplingSettings sampling = kGemmaSampling;
+        sampling.final_logit_softcap = config.getFinalLogitSoftcapping();
+
+        const ::Mila::Dnn::Gemma::GemmaChatProtocol protocol;
+        Measurement::SampledDecoder decoder( *network, sampling );
+
+        std::cout << std::format( "  context {}, prefill chunk {}, reply room {}, sampling: temperature {}, top_k {}, "
+            "top_p {}, softcap {}\n", context, chunking.chunk_rows, kThinkingReplyTokens, sampling.temperature,
+            sampling.top_k, sampling.top_p, sampling.final_logit_softcap );
+        std::cout << std::format( "  {:>7} {:>6} {:<20} {:<8} {:>8}  answer\n", "length", "book", "instruction", "",
+            "thinking" ) << std::flush;
+
+        const std::vector<fs::path> prompts_books = books();
+
+        for ( const dim_t length : lengths )
+        {
+            std::size_t holds = 0, asked = 0, unclosed = 0, cut = 0, thinking_tokens = 0;
+            const auto started = std::chrono::steady_clock::now();
+
+            for ( std::size_t book_index = 0; book_index < prompts_books.size(); ++book_index )
+            {
+                for ( std::size_t instruction_index = 0; instruction_index < std::size( kInstructions ); ++instruction_index )
+                {
+                    const Instruction& instruction = kInstructions[ instruction_index ];
+                    const RenderedPrompt rendered = renderThinking( *tokenizer, instruction, prompts_books[ book_index ], length );
+                    ASSERT_FALSE( rendered.tokens.empty() ) << prompts_books[ book_index ].string() << " does not fill " << length;
+
+                    const std::uint64_t seed = kSeed ^ ( static_cast<std::uint64_t>( length ) << 8 )
+                        ^ ( book_index << 4 ) ^ instruction_index;
+                    const auto generated = decoder.reply( rendered.tokens, kThinkingReplyTokens, kStopTokens, context, seed );
+
+                    const Conversation::Reply reply = protocol.parseReply( tokenizer->decode( generated.tokens ),
+                        rendered.prompt );
+                    const std::size_t reasoning = reply.reasoning.empty() ? 0 : tokenizer->encode( reply.reasoning ).size();
+
+                    const bool never_answered = generated.reached_limit && reply.content.empty();
+                    const bool out_of_room = generated.reached_limit && !never_answered && instruction.judged_at_end;
+                    const bool held = !never_answered && !out_of_room && instruction.holds( reply.content );
+
+                    const std::string_view verdict = never_answered ? "unclosed" : out_of_room ? "cut" : held ? "holds" : "lost";
+
+                    holds += held ? 1 : 0;
+                    unclosed += never_answered ? 1 : 0;
+                    cut += out_of_room ? 1 : 0;
+                    thinking_tokens += reasoning;
+                    ++asked;
+
+                    std::cout << std::format( "  {:>7} {:>6} {:<20} {:<8} {:>8}  {}\n", length,
+                        prompts_books[ book_index ].stem().string(), instruction.name, verdict, reasoning,
+                        oneLine( reply.content ) ) << std::flush;
+                }
+            }
+
+            const double seconds = std::chrono::duration<double>( std::chrono::steady_clock::now() - started ).count();
+
+            std::cout << std::format( "  at {}: holds {} of {}; {} unclosed, {} cut; mean thinking {} tokens; {:.0f} s\n",
+                length, holds, asked, unclosed, cut, thinking_tokens / asked, seconds ) << std::flush;
+        }
     }
 }

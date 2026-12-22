@@ -747,7 +747,8 @@ so replay is untouched.
   each; the dense layers' BF16 products 11.9 ms; everything else about 2.7 ms. *Arithmetic* from those: the fixed
   ranking gives about 50 tokens/s at 3K and 46 at 64K, the refreshed set about 52 and 50. Then the BF16 products are
   the largest cost. Held at FP8, as llama.cpp's Q8_0 holds them, they would read half the bytes and free more than
-  2 GB for experts; that is open decision 2, and quality decides it.
+  2 GB for experts; that is open decision 2, and quality decides it. The KV cache is the other device-memory lever
+  (open decision 9).
 - **MTP** is decode only, and whether it pays here is measured with it on and off at the same settings: its verify
   reads up to 8k experts a layer for k drafted tokens, many from host memory, and its own layer is one more bank.
 - **Against llama.cpp** (2026-12-21, 5060 Ti, b13579, ggml-org's `Qwen4-35B-A3B-GGUF` Q4_K_M; llama-bench fitted to
@@ -796,7 +797,53 @@ so replay is untouched.
   log-likelihood rises with depth, from 0.001 nats a token at 16K to 0.048 at the end of 229K. A key never planted
   is never answered with a value; in the 16K probe, 7 of 8 such replies were a call to a `get_record` tool the
   conversation never declared, which the tool-call arm will have to count. Reliable depth on recall alone is
-  131,072; instruction retention and tool-call fidelity are not yet measured.
+  131,072; tool-call fidelity is measured below.
+- **Instruction retention, thinking off** (2026-12-21, 5060 Ti, `Qwen4InstructionRetentionCudaTests.DISABLED_Q4_0_ToThePlannedContext`,
+  the protocol of `../ContextProfile.md` that Gemma ran: a system instruction, a PG-19 book to the length, one
+  question, thinking off, greedy, a 256-token reply; two books, three instructions; the same weights and BF16 cache as
+  recall; 42 minutes). Held of 6, with the cuts, replies that reached 256 tokens before an instruction judged at their
+  end:
+
+  | Length | 2,048 | 16,384 | 64,512 | 97,280 | 130,048 | 228,352 |
+  |---|---|---|---|---|---|---|
+  | Held | 2 | 2 | 4 | 4 | 2 | 3 |
+  | Cut | 2 | 2 | 0 | 2 | 2 | 2 |
+
+  *Begin with BANANA* held in all 12; *end with OVER* held in both replies that finished, the other 10 cut. Every
+  other miss is *three words, all capitals*: always a terse answer, but lowercase at 2K and 16K and from 64K capitals
+  of two or four words. No instruction fades with depth to 228,352; the misses are that rule's strictness and the
+  reply budget. Gemma 26B-A4B on the same protocol: 4 of 6 at 64K, 96K and 128K (`../ContextProfile.md`). Not the
+  model at its defaults (thinking on, the card's sampling and reply budget), so a comparison of the two on one
+  protocol, not a measure of either as the Assistant runs it.
+- **Instruction retention at the model's defaults** (2026-12-22, 5060 Ti,
+  `DISABLED_Q4_0_ThinkingAtTheModelsDefaults`): the same prompts, instructions and books, thinking on at the
+  template's default effort (`high`), the card's thinking sampling (1.0 / 20 / 0.95) seeded per prompt, one sample
+  a prompt, 8,192 tokens of room; each length is the prompt alone, and the answer after the reasoning is judged. 51
+  minutes.
+
+  | Length | 2,048 | 16,384 | 64,512 | 97,280 | 130,048 | 221,120 |
+  |---|---|---|---|---|---|---|
+  | Held of 6 | 6 | 6 | 4 | 5 | 4 | 6 |
+
+  31 of 36, none cut and none out of room: the reasoning took 57 to 651 tokens, a mean of about 300 at every
+  length. *BANANA* held in all 12; *OVER* in 10, its two misses answers that simply ended without it (64K and
+  128K, book 30312); *three capitals* in 9, its three misses four words on book 3608 ("FRANK OWEN SEEKS
+  SOCIALISM"). Thinking off read 17 of 36 on the same prompts, 10 of its misses replies cut at 256 tokens.
+  Gemma 26B-A4B at its defaults, the same protocol: 26 of 30 to 128K against Qwen 4's 25, thinking about four times
+  as long; it does not reach 221K on this card (`../ContextProfile.md`).
+- **Tool-call fidelity at the model's defaults** (2026-12-22, 5060 Ti, `ContextProfile run qwen-4-35b-a3b-q4_0
+  --arms fit,tools --thinking`, section 4.5): four tools declared, a history of `read_document` reads filling the
+  band, eight requests a conversation and three conversations a band; thinking on, the card's sampling, 8,192 tokens
+  of room. 25 minutes.
+
+  | Band | 16,384 | 32,768 | 65,536 | 131,072 | 229,376 |
+  |---|---|---|---|---|---|
+  | Exact of 24 | 23 | 24 | 24 | 24 | 23 |
+
+  118 of 120, every call well formed, none out of room, the reasoning 24 to 39 tokens a request on average. Both
+  misses are `read_document` for a document the history never read, answered by saying so; the arm draws that
+  document from all of PG-19, so the request is ambiguous rather than the reply wrong (`Issues/Untriaged.md`).
+  Gemma 26B-A4B, the same arm: 120 of 120 to 128K. 24 trials a band cannot tell the two apart.
 
 **Phase F -- the cache.** The model on one card, the bank in pinned host memory, slots sized from phase E.
 *Gate:* logits equal phase C's with every expert resident, then with the cache on (the cache changes where weights are
@@ -847,6 +894,26 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
    stands in for BF16 in the quality measurements.
 7. **MTP.** Out of scope as for 3.8; every published speed uses it, so it is a later question for decode rate.
 8. **Family placement**: `../Qwen4.md` 6 proposes a `Qwen4` family beside `Qwen`; unchanged.
+9. **The KV cache's format** (*open*; a lead, tested by measurement). vLLM's launch post says the model "is trained
+   for an NVFP4 KV cache", 3.6x smaller than BF16, and gives no source for it (*published*, vLLM Team and Inferact,
+   `vllm.ai/blog/2026-12-04-qwen4-35b-a3b`, read 2026-12-21). Qwen's card and both `config.json` files name no KV
+   format; Hugging Face's launch post sets an NVFP4 cache with FP8 indexer keys in its vLLM, SageMaker and Google
+   Cloud recipes, and its SGLang recipe sets none. Qwen's own blog and technical report were not readable. The NVFP4
+   builds quantize weights only: NVIDIA's and RadixArk's leave the cache unquantized, NVIDIA's scores run on a BF16
+   cache, and kenwaylabs' recommends an FP8 cache without saying which cache its quality table used. None reports
+   quality with a 4-bit cache (*published*, their cards and configs, read 2026-12-21).
+   - **What it would buy.** 20 KiB a token becomes about 5.6 KiB (*arithmetic*: 4 bits and an E4M3 scale per 16
+     values, 4.5 bits against 16), 4.4 GiB against 1.2 GiB at 229,376 tokens. The 3 GiB freed holds experts on the
+     card, which also lowers what is pinned, the limit that refuses 262,144 today (phase E, *Past 64K*).
+   - **How it is tested.** Three caches on the same Q4_0 weights, by the protocols already run on BF16: recall at
+     depth, instruction retention, and KL divergence against the BF16 cache at depth. BF16 is the reference;
+     `PerTokenKvFp8` is the control, since it serves head size 256 already. If the model holds its quality with an
+     NVFP4 cache as it does with BF16, the format is used whatever the training was; if NVFP4 loses where FP8 does
+     not, the claim is not borne out here. Only the 10 sparse-attention layers have a cache; the indexer's keys are a
+     separate choice, measured the same way.
+   - **What it needs.** Mila's KV formats are FP8 only (`PerTokenKvFp8`, `SlidingWindowKvFp8`). An NVFP4 policy, its
+     writes, and the sparse attention's selected prefill and decode reading it is `Lib/Src` work, agreed before it
+     starts, and Metal's part is named with it.
 
 ---
 
@@ -859,6 +926,8 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
   `RadixArk/Qwen4-35B-A3B-NVFP4`, `kenwaylabs/Qwen4-35B-A3B-NVFP4`, `mlx-community/Qwen4-35B-A3B-oQ4e-mtp`.
 - `nvidia/Qwen4-35B-A3B-NVFP4`: `README.md`, `config.json`, `hf_quant_config.json`, `model.safetensors.index.json`.
   Read 2026-12-20.
+- Launch posts: `vllm.ai/blog/2026-12-04-qwen4-35b-a3b`, `huggingface.co/blog/qwen4`. Read 2026-12-21; `qwen.ai/blog?id=qwen4-max`
+  returned only its title.
 - Serving recipes the model card links: `recipes.vllm.ai/Qwen/Qwen4-35B-A3B`,
   `docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B`. Read as published figures; no engine's source was read
   (CLAUDE.md, *Sources*).

@@ -73,13 +73,18 @@ namespace Mila::Dnn::Serialization
         std::uint32_t linear_num_value_heads = 0;
         std::uint32_t linear_head_dim = 0;
         std::uint32_t linear_conv_kernel_dim = 0;
+
+        // Every setting the file carried, the fields above included: a family whose settings these fields cannot hold
+        // reads its own keys from here (Qwen4Config::fromModelSettings), and a save writes them all back.
+        nlohmann::json settings = nlohmann::json::object();
     };
 
     /**
      * @brief Serialize WeightsMetadata to the JSON the reader parses back.
      *
-     * The inverse of WeightsReader's parser: every field it extracts is emitted, so a written model carries the same
-     * architecture description a converted one does.
+     * The inverse of WeightsReader's parser: every setting the file carried is emitted, the fields WeightsMetadata
+     * declares over them, so a written model carries the same architecture description a converted one does, a family's
+     * own keys included.
      *
      * Keys are quoted on both sides by the parser, so no key can match inside a longer one
      * ("rope_theta" does not match within "rope_theta_local"). Do not introduce a key that
@@ -87,7 +92,7 @@ namespace Mila::Dnn::Serialization
      */
     export inline std::string toMetadataJSON( const WeightsMetadata& metadata )
     {
-        nlohmann::json json;
+        nlohmann::json json = metadata.settings.is_object() ? metadata.settings : nlohmann::json::object();
 
         json[ "architecture" ] = metadata.architecture;
         json[ "model_name" ] = metadata.model_name;

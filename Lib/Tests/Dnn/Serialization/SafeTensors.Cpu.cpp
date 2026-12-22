@@ -437,6 +437,43 @@ namespace Mila::Tests::Dnn::Serialization
         EXPECT_FLOAT_EQ( restored.final_logit_softcapping, original.final_logit_softcapping );
     }
 
+    // A save writes back the metadata a load read: a family's own keys, which WeightsMetadata has no field for, are
+    // carried through, and a declared field is written from its value.
+    TEST( SafeTensors, AFamilysOwnSettingsSurviveARewrite )
+    {
+        ScratchFile first( "own_settings_first" );
+        ScratchFile second( "own_settings_second" );
+
+        const std::vector<float> values{ 1.0f };
+
+        const auto write = [&]( const std::filesystem::path& path, const std::string& config )
+        {
+            SafeTensorsWriter writer( path );
+            writer.declareTensor( "w", TensorDataType::FP32, shape_t{ 1 } );
+            writer.setMetadata( kMilaConfigMetadataKey, config );
+            writer.beginData();
+            writer.writeTensorData( "w", values.data(), sizeof( float ) );
+            writer.close();
+        };
+
+        write( first.path(), R"({"architecture":"qwen4","num_layers":40,"mixture_of_experts":true,"layer_kinds":"a,b"})" );
+
+        WeightsMetadata read = WeightsReader( first.path() ).getWeightsMetadata();
+        read.model_name = "renamed";
+
+        write( second.path(), toMetadataJSON( read ) );
+
+        WeightsReader reader( second.path() );
+        const nlohmann::json& settings = reader.getModelSettings();
+
+        ASSERT_TRUE( settings.contains( "mixture_of_experts" ) );
+        EXPECT_EQ( settings[ "mixture_of_experts" ], true );
+        ASSERT_TRUE( settings.contains( "layer_kinds" ) );
+        EXPECT_EQ( settings[ "layer_kinds" ], "a,b" );
+        EXPECT_EQ( reader.getWeightsMetadata().num_layers, 40u );
+        EXPECT_EQ( reader.getWeightsMetadata().model_name, "renamed" );
+    }
+
     TEST( SafeTensors, SurfacesTheDeclaredWeightQuantization )
     {
         ScratchFile scratch( "quantization" );

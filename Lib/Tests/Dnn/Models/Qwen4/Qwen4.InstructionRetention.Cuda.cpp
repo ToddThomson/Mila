@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -24,6 +25,7 @@ import Mila;
 #include "Measurement/LogLikelihoodHarness.h"
 #include "Measurement/Pg19Books.h"
 #include "Measurement/Qwen4MeasuredNetwork.h"
+#include "Measurement/SampledContinuation.h"
 
 namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
 {
@@ -125,26 +127,33 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
 
         constexpr std::string_view kQuestion = "Who is the main character of this book, and what do they want?";
 
+        /// A rendered prompt: its tokens, and the protocol's prompt its reply is parsed against.
+        struct RenderedPrompt
+        {
+            std::vector<std::int32_t> tokens;
+            Conversation::Prompt prompt;
+        };
+
         /**
-         * The instruction as a system turn after the template's own, the book in the user turn to `length` tokens in
-         * all, then the question, rendered by Qwen4ChatProtocol with thinking off -- the reply is judged, so it must
-         * not open with a reasoning span.
+         * The instruction as a system turn after the template's own, the book in the user turn so the prompt is
+         * `prompt_tokens` long, then the question, rendered by Qwen4ChatProtocol. Thinking off, the reply is the
+         * answer; on, at the template's default effort, the answer is what follows the reasoning.
          */
-        std::vector<std::int32_t> prompt( Mila::Data::BpeTokenizer& tokenizer, const Instruction& instruction,
-            const fs::path& book, dim_t length )
+        RenderedPrompt render( Mila::Data::BpeTokenizer& tokenizer, const Instruction& instruction, const fs::path& book,
+            dim_t prompt_tokens, bool thinking )
         {
             const std::vector<Conversation::Turn> history{
                 { Conversation::Role::System, std::string( instruction.text ) },
                 { Conversation::Role::User, std::format( "{}\n\n{}", kBookMarker, kQuestion ) } };
 
-            const std::string rendered = Qwen4::Qwen4ChatProtocol{}.formatPrompt( history,
-                { { { "enable_thinking", "false" } }, {} } ).text;
-            const std::size_t marker = rendered.find( kBookMarker );
+            const Conversation::Prompt rendered = Qwen4::Qwen4ChatProtocol{}.formatPrompt( history,
+                { { { "enable_thinking", thinking ? "true" : "false" } }, {} } );
+            const std::size_t marker = rendered.text.find( kBookMarker );
 
-            const auto head = tokenizer.encode( rendered.substr( 0, marker ) );
-            const auto tail = tokenizer.encode( rendered.substr( marker + kBookMarker.size() ) );
+            const auto head = tokenizer.encode( rendered.text.substr( 0, marker ) );
+            const auto tail = tokenizer.encode( rendered.text.substr( marker + kBookMarker.size() ) );
 
-            const std::size_t book_tokens = static_cast<std::size_t>( length ) - head.size() - tail.size() - kReplyTokens;
+            const std::size_t book_tokens = static_cast<std::size_t>( prompt_tokens ) - head.size() - tail.size();
             const auto text = tokenizer.encode( Measurement::joinWraps( Measurement::readBook( book, book_tokens * 6 ) ) );
 
             if ( text.size() < book_tokens )
@@ -152,11 +161,18 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
                 return {};
             }
 
-            std::vector<std::int32_t> tokens = head;
-            tokens.insert( tokens.end(), text.begin(), text.begin() + static_cast<std::ptrdiff_t>( book_tokens ) );
-            tokens.insert( tokens.end(), tail.begin(), tail.end() );
+            RenderedPrompt result{ head, rendered };
+            result.tokens.insert( result.tokens.end(), text.begin(), text.begin() + static_cast<std::ptrdiff_t>( book_tokens ) );
+            result.tokens.insert( result.tokens.end(), tail.begin(), tail.end() );
 
-            return tokens;
+            return result;
+        }
+
+        /// The thinking-off prompt of the first run: `length` tokens with the reply's room in them.
+        std::vector<std::int32_t> prompt( Mila::Data::BpeTokenizer& tokenizer, const Instruction& instruction,
+            const fs::path& book, dim_t length )
+        {
+            return render( tokenizer, instruction, book, length - kReplyTokens, false ).tokens;
         }
 
         struct Reply
@@ -252,6 +268,108 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
             }
 
             std::cout << std::format( "  at {}: holds {} of {}\n", length, holds, asked ) << std::flush;
+        }
+    }
+    namespace
+    {
+        // The card's thinking sampling (Models/Qwen4-MoE.md 2); no presence penalty with thinking on.
+        constexpr Measurement::SamplingSettings kThinkingSampling{ 1.0f, 20, 0.95f, 0.0f, 0.0f };
+
+        // Room for the reasoning and the answer. A reply that reaches it before its reasoning closes is counted apart.
+        constexpr int kThinkingReplyTokens = 8192;
+
+        constexpr std::uint64_t kSeed = 0x51776e3452657461ull;
+    }
+
+    // MilaTests --gtest_also_run_disabled_tests --gtest_filter=Qwen4InstructionRetentionCudaTests.*Thinking*
+    // The model at its defaults, as Mila Assistant runs it: thinking on at the template's default effort, the card's
+    // thinking sampling, seeded, and room for the reasoning; the answer, what follows the reasoning, is judged. The
+    // prompts are the thinking-off run's, each length now the prompt alone. One sample a prompt. Reports only.
+    TEST( Qwen4InstructionRetentionCudaTests, DISABLED_Q4_0_ThinkingAtTheModelsDefaults )
+    {
+        if ( getDeviceCount( DeviceType::Cuda ) == 0 || !fs::exists( weightsPath() ) || !fs::exists( tokenizerPath() )
+            || !fs::exists( Measurement::pg19TestPath( TEST_DATA_DIR ) ) )
+        {
+            GTEST_SKIP() << "Needs a CUDA device, " << weightsPath().string() << ", the Qwen tokenizer and PG-19";
+        }
+
+        DeploymentRequest automatic = request();
+        automatic.withAutomaticContextLength();
+
+        const auto planned = ModelType::planDeployment( weightsPath(), automatic );
+        ASSERT_TRUE( planned.has_value() ) << planned.error().toString();
+
+        const dim_t context = planned->best().contextLength();
+
+        DeploymentRequest fixed = request();
+        fixed.withContextLength( context );
+
+        const Serialization::WeightsReader settings( weightsPath() );
+        auto network = Measurement::buildQwen4MeasuredNetwork<Network, ModelType>( weightsPath(),
+            Qwen4Config::fromModelSettings( settings.getModelSettings() ), fixed );
+        network->setDecodeReplay( true );
+
+        const auto tokenizer = Mila::Data::BpeTokenizer::loadQwen( tokenizerPath() );
+        const std::vector<fs::path> books = {
+            Measurement::pg19TestPath( TEST_DATA_DIR ) / "30312.txt", Measurement::pg19TestPath( TEST_DATA_DIR ) / "3608.txt" };
+
+        std::vector<dim_t> lengths = { 2048, 16384, 65536 - 1024, 98304 - 1024, 131072 - 1024 };
+
+        if ( context - kThinkingReplyTokens - 64 > lengths.back() )
+            lengths.push_back( context - kThinkingReplyTokens - 64 );
+
+        const Qwen4::Qwen4ChatProtocol protocol;
+        Measurement::SampledDecoder decoder( *network, kThinkingSampling );
+
+        std::cout << std::format( "  context {}, reply room {}, sampling: temperature {}, top_k {}, top_p {}\n", context,
+            kThinkingReplyTokens, kThinkingSampling.temperature, kThinkingSampling.top_k, kThinkingSampling.top_p );
+        std::cout << std::format( "  {:>7} {:>6} {:<20} {:<8} {:>8}  answer\n", "length", "book", "instruction", "",
+            "thinking" ) << std::flush;
+
+        for ( const dim_t length : lengths )
+        {
+            std::size_t holds = 0, asked = 0, unclosed = 0, cut = 0, thinking_tokens = 0;
+            const auto started = std::chrono::steady_clock::now();
+
+            for ( std::size_t book_index = 0; book_index < books.size(); ++book_index )
+            {
+                for ( std::size_t instruction_index = 0; instruction_index < std::size( kInstructions ); ++instruction_index )
+                {
+                    const Instruction& instruction = kInstructions[ instruction_index ];
+                    const RenderedPrompt rendered = render( *tokenizer, instruction, books[ book_index ], length, true );
+                    ASSERT_FALSE( rendered.tokens.empty() ) << books[ book_index ].string() << " does not fill " << length;
+
+                    const std::uint64_t seed = kSeed ^ ( static_cast<std::uint64_t>( length ) << 8 )
+                        ^ ( book_index << 4 ) ^ instruction_index;
+                    const auto generated = decoder.reply( rendered.tokens, kThinkingReplyTokens, kStopTokens, context, seed );
+
+                    const Conversation::Reply reply = protocol.parseReply( tokenizer->decode( generated.tokens ),
+                        rendered.prompt );
+                    const std::size_t reasoning = tokenizer->encode( reply.reasoning ).size();
+
+                    // The answer exists once the reasoning has closed; a reply out of room before that has none.
+                    const bool never_answered = generated.reached_limit && reply.content.empty();
+                    const bool out_of_room = generated.reached_limit && !never_answered && instruction.judged_at_end;
+                    const bool held = !never_answered && !out_of_room && instruction.holds( reply.content );
+
+                    const std::string_view verdict = never_answered ? "unclosed" : out_of_room ? "cut" : held ? "holds" : "lost";
+
+                    holds += held ? 1 : 0;
+                    unclosed += never_answered ? 1 : 0;
+                    cut += out_of_room ? 1 : 0;
+                    thinking_tokens += reasoning;
+                    ++asked;
+
+                    std::cout << std::format( "  {:>7} {:>6} {:<20} {:<8} {:>8}  {}\n", length,
+                        books[ book_index ].stem().string(), instruction.name, verdict, reasoning,
+                        oneLine( reply.content ) ) << std::flush;
+                }
+            }
+
+            const double seconds = std::chrono::duration<double>( std::chrono::steady_clock::now() - started ).count();
+
+            std::cout << std::format( "  at {}: holds {} of {}; {} unclosed, {} cut; mean thinking {} tokens; {:.0f} s\n",
+                length, holds, asked, unclosed, cut, thinking_tokens / asked, seconds ) << std::flush;
         }
     }
 }
