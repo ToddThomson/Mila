@@ -74,7 +74,7 @@ Artificial Analysis's own (section 8, conflict 1).
 One request at a time, about 50 tokens a second (Qwen 4 Q4_0 on the 5060 Ti decodes at 47 to 53, `Models/Qwen4-MoE.md`),
 thinking at the model's default, and guessed reply lengths: 1.5K tokens for IFEval, 2K for MMLU-Pro, 15K for AIME
 and 10K for LiveCodeBench. BFCL's length is the 193-token median measured on Qwen 3.8 (`ModelEval.md` Phase 8).
-Batched decode or the drafter would shorten all of it (section 6).
+Batched decode or the drafter would shorten all of it; section 6 has the arithmetic for batching.
 
 ### 3.4 Left out
 
@@ -164,17 +164,89 @@ question by question.
 
 ## 6. Shortening the full run
 
-**Proposed, nothing measured:**
+**Proposed, nothing measured.** Everything in this section is arithmetic from `Models/Qwen4-MoE.md` (read at
+`0.21.0-dev+212`), for Qwen 4 35B-A3B Q4_0 with its experts split between the 5060 Ti and pinned host memory as it
+runs today.
 
-- **Batched decode.** The questions do not depend on each other, so the batched decode in
-  `Direction/DynamicDeployment.md` can run several at once. With Qwen 4's experts in pinned host memory, the gain
-  depends on how often sequences in a batch pick the same experts, which the routing trace
-  (`moe/expert-routing-trace`) could measure.
-- **The drafter.** Its decode gain applies to every set.
-- **Both cards.** Splitting the questions between the 5060 Ti and the 4070 roughly halves the wall time, if the 4070
-  runs Qwen 4 near the 5060 Ti's rate, which is not measured. The long-context bands may need to stay on the 5060 Ti.
-- **Together.** If batching gave three times the throughput, both cards with batching would bring the core seven from
-  about three days to about 12 hours. An illustration, not a measurement.
+### 6.1 Batched decode
+
+The questions do not depend on each other, so a batched decode can run several at once. It is the first step of
+`Direction/DynamicDeployment.md` 8's ladder, which is *proposed*; it is not in `ROADMAP.md` or `BACKLOG.md` for 0.21.
+
+**The step.** From the decode profile in `Models/Qwen4-MoE.md` 8 (124 experts a layer, the refreshed set):
+
+- the dense layers' BF16 products, about 11.9 ms, read once a step whatever the batch;
+- about 2.7 ms of everything else;
+- each sequence's KV cache (20 KiB a position) and DeltaNet state (60 MiB, read and written), about 250 MB a step at
+  a mean depth near 6K, about 0.56 ms;
+- the experts on the card that the batch is routed to, each read once a step, about 0.16 ms an expert a layer;
+- the experts not on the card, 0.073 ms each over the 5060 Ti's link (0.27 ms on the 4070's).
+
+**What makes a mixture of experts batch worse than a dense model:**
+
+- **Caches take expert room.** A sequence at a 16K cap holds about 380 MB (320 MB of KV, 60 MB of state), about five
+  experts a layer at 1.77 MB each. At eight sequences the card keeps about 86 experts a layer instead of 124.
+- **Rare experts are not shared.** The dense layers and the popular experts are read once for the batch, but an
+  expert off the card serves about 0.003 of a sequence's picks, so at these widths two sequences almost never miss the
+  same one, and every sequence pays its own misses.
+- **The miss rate below 104 experts a layer is extrapolated**, geometrically from the two measured points: 17 of 320
+  at 124 and 26 at 104, both with the refreshed set. The routing trace (`moe/expert-routing-trace`) on batches of
+  unrelated prompts would measure it.
+
+| Card, reply cap | Batch | Experts a layer on the card | Throughput against one at a time |
+|---|---|---|---|
+| 5060 Ti, 4K | 8 | About 110 | About 3.7x |
+| 5060 Ti, 4K | 16 | About 94 | About 4.2x, the peak |
+| 5060 Ti, 16K | 4 | About 108 | About 2.5x |
+| 5060 Ti, 16K | 8 | About 86 | About 2.9x, the peak |
+| 4070 alone, 4K | 4 | About 64 | About 1.4x |
+| Both cards, the bank resident, 16K | 10 | All 256 | About 5.7x |
+
+*Arithmetic*, assuming the step stays bandwidth-bound with batch 1's kernel efficiency. The batched step takes
+Linear's GEMM path and the grouped kernel's 64-row tiles (`Models/Qwen4-MoE.md` 8), which may not keep it.
+
+**The sets.** Section 3.1's 66 hours, by reply length:
+
+| Sets | Batch | Gain | Hours |
+|---|---|---|---|
+| IFEval, IFBench, MMLU-Pro, BFCL | 12 to 16 at 4K | About 4x | 26.5 to about 7 |
+| AIME, LiveCodeBench | About 8 at 16K to 32K | About 2.5 to 3x | 37 to about 13 to 15 |
+| RULER at 32K and 64K | 1 or 2 | About 1x | About 3 |
+| Core seven | | About 2.7x | 66 to about 22 to 25 |
+
+The quick tier goes from about five hours to about two.
+
+**The full tier refills slots:** the figures assume the runner starts the next question as soon as a reply ends,
+which needs a position per sequence (`Direction/DynamicDeployment.md` 6.2). A batch that waits on its longest reply
+loses most on AIME.
+
+**The quick tier runs fixed groups.** A batched reply does not match its batch-1 run bit for bit
+(`Direction/DynamicDeployment.md` 6.1), and it changes with which questions share its batch. Refilling slots in the
+order replies end would let one changed answer move others into new neighbours, so 4.2's flip count would count
+batching as well as the build. **Proposed:** the quick tier runs the same questions in the same fixed groups for both
+builds, and its lists name the groups; a group waits on its longest reply, which is why it lands near two hours
+rather than 1.5. Kernels whose result does not depend on the batch would remove the constraint.
+
+### 6.2 The 4070
+
+With Qwen 4 alone on it, the 4070 holds about 57 to 85 experts a layer (`Models/Qwen4-MoE.md` 4) behind a 6.5 GB/s
+link, so it waits on misses: about 35 tokens a second at batch 1 (*arithmetic*, not measured) and about 1.2 to 1.4x
+with a batch. Its use in a run is a share of the short questions at batch 1 or 2, about 15 to 20% off the wall time,
+or a smaller model. The long-context bands stay on the 5060 Ti.
+
+### 6.3 Both cards as one model
+
+The bank resident across both cards (`Models/Qwen4-MoE.md` 4, about 21 to 24 GB of the 28) removes the link reads
+and leaves about 4 GB for caches, about ten sequences at 16K: about 5 to 6x, the core seven in about 12 hours. The
+split is designed but not built, and `Models/Qwen4-MoE.md` 5.2 keeps it for when one card cannot do the work.
+
+### 6.4 Other levers
+
+- **The dense layers at FP8** (`Models/Qwen4-MoE.md` open decision 2) would free more than 2 GB for experts and halve
+  the 11.9 ms every step spends on them, which raises every figure in 6.1.
+- **The drafter and batching do not add.** A drafted verify reads up to eight experts a layer for each drafted token,
+  many over the link, and `Gemma4Mtp.md` 7 lists batch above 1 as a non-goal. Which gives more on each set is
+  measured.
 
 The quick tier's per-question timings are also what would size a separate evaluation machine, if one is wanted.
 
