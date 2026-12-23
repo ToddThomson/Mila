@@ -10,6 +10,7 @@ import Mila;
 
 namespace Mila::Assistant
 {
+    using Mila::Deployment::DeploymentPlan;
     using Mila::Deployment::DeploymentRequest;
 
     /**
@@ -76,11 +77,12 @@ namespace Mila::Assistant
         /**
          * @brief Open a model in place of the one resident, the session going with it.
          *
+         * @param plan The plan already made for the request with nothing resident; without it the load plans.
          * @throws Mila::Deployment::OpenRefusedError before anything is released: the resident model stays.
          * @throws std::exception for anything that fails after the release -- a model that does not fit the card, a
          *         file that will not read. Nothing is resident then, and the session is held.
          */
-        void open( std::string_view name, const DeploymentRequest& request )
+        void open( std::string_view name, const DeploymentRequest& request, const std::optional<DeploymentPlan>& plan = std::nullopt )
         {
             if ( auto refusal = Agent::check( name, request ) )
             {
@@ -90,7 +92,8 @@ namespace Mila::Assistant
             release();
 
             // The held session moves only once the model has opened, so a failure leaves it here.
-            agent_.emplace( Agent::create( name, request, std::move( held_ ) ) );
+            agent_.emplace( plan ? Agent::create( name, *plan, std::move( held_ ) )
+                : Agent::create( name, request, std::move( held_ ) ) );
             request_ = request;
         }
 

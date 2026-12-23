@@ -891,16 +891,19 @@ namespace Mila::Profiling
     }
 
     /// Prefills timed at the network, where the chunk can be one the planner does not offer.
+    template<Quant::KvCache::KvCachePolicy TKvCachePolicy>
     void timeQwen4PrefillChunk( const Options& options )
     {
         using Model = Qwen4Model<DeviceType::Cuda, TensorDataType::BF16>;
-        using Network = Qwen4Transformer<DeviceType::Cuda, TensorDataType::BF16, Quant::Weight::PerGroupInt4<32>, EmbeddingTableResidency::File>;
+        using Network = Qwen4Transformer<DeviceType::Cuda, TensorDataType::BF16, Quant::Weight::PerGroupInt4<32>, EmbeddingTableResidency::File, TKvCachePolicy>;
 
         if ( options.quantization != Quantization::Q4_0 || options.prefill_lengths.empty() )
             throw std::invalid_argument( "--prefill-chunk takes --quantization q4_0 and --prefill-lengths" );
 
         Mila::Deployment::DeploymentRequest request;
-        request.withWeightQuantization( WeightQuantization::Q4_0 ).withContextLength( static_cast<dim_t>( options.context_length ) );
+        request.withWeightQuantization( WeightQuantization::Q4_0 )
+            .withKvCacheCompression( options.kv_cache_compression )
+            .withContextLength( static_cast<dim_t>( options.context_length ) );
 
         const DeviceId device{ DeviceType::Cuda, 0 };
         Serialization::WeightsReader reader( options.model_path );
@@ -953,7 +956,11 @@ namespace Mila::Profiling
         using Model = Qwen4Model<DeviceType::Cuda, TPrecision>;
 
         if ( options.prefill_chunk > 0 )
-            return timeQwen4PrefillChunk( options );
+        {
+            return options.kv_cache_compression == KvCacheCompression::FP8
+                ? timeQwen4PrefillChunk<Quant::KvCache::PerTokenKvFp8<>>( options )
+                : timeQwen4PrefillChunk<Quant::KvCache::NoKvCompression>( options );
+        }
 
         if ( options.quantization != Quantization::None && options.quantization != Quantization::Q4_0 )
             throw std::invalid_argument( "--model qwen4 takes --quantization none or q4_0" );

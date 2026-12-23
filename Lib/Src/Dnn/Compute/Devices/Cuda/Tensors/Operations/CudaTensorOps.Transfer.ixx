@@ -90,7 +90,8 @@ namespace Mila::Dnn::Compute::Cuda
          * @throws std::runtime_error If CUDA device is invalid or operations fail
          *
          * @note exec_context must outlive this function call
-         * @note When exec_context provided, caller controls synchronization
+         * @note When exec_context provided, caller controls synchronization, but for a copy to pageable host memory,
+         *       which is complete on return
          * @note When exec_context is null, uses default stream and synchronizes before returning
          * @note For H2D/D2H with type conversion, uses temporary device staging buffers
          *
@@ -238,8 +239,11 @@ namespace Mila::Dnn::Compute::Cuda
                     );
                 }
 
-                // Always sync D2H transfers
-                needs_sync = true;
+                // Complete on return in pageable memory, whatever the context: a reader there has never had to wait.
+                // Pinned memory is the caller's to wait for when it gave a context, so a run of copies need not stop
+                // the stream at each.
+                if constexpr ( !TDstMemoryResource::is_device_accessible )
+                    needs_sync = true;
             }
             else
             {

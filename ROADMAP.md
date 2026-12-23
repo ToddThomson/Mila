@@ -14,18 +14,19 @@ The roadmap shows the **release in flight**, plus a **Future** tail. A release i
 
 ## v0.21.0 — The Model Families, Finished and Measured
 
-**Release Date:** _To be set_ (2026-12-04 was withdrawn on 2026-11-02, when the rest of the agents API came into
+**Release Date:** _To be set_; the cutoff for new work is hoped for in January 2027 (2026-12-04 was withdrawn on 2026-11-02, when the rest of the agents API came into
 this release; the date follows a sizing of that work)
 
 **The release makes one claim: every model Mila publishes is finished, and you can see how good it
-is.** Gemma 4, Qwen 3.8 and Llama 3 each run every capability their checkpoints carry that the
+is.** Gemma 4, Qwen 3.8, Qwen 4 and Llama 3 each run every capability their checkpoints carry that the
 release names, at the rates and the quality a reader can check against the original model and
 against llama.cpp, from packages that install with `pip` and keep loading when Mila is upgraded.
 
 **Finished means what v0.20 left over.** Qwen 3.8 and Gemma 4 shipped with parts missing — a KV cache left uncompressed on a card the weights already fill, a checkpoint
 whose image and audio weights the loader drops, a 26B-A4B that runs at a fraction of llama.cpp's rates
 and cannot load the weights Google trained it for. Most of that work is built or under way, and this
-release ships it rather than holding it for the API that will sit on top of it.
+release ships it rather than holding it for the API that will sit on top of it. Qwen 4 is the one family that is new
+here, and it is held to the same meaning of finished.
 
 **Measured means every family, by the same tools.** Each published model is scored on standard
 benchmarks against its original BF16 weights under one public harness, read against the noise floor
@@ -177,6 +178,27 @@ protocol the weight allocation used, priced exactly by the footprint the planner
 margin spent deliberately rather than absorbed; Qwen streams its reasoning and its answer as separate
 channels; `fp4-cb3` states its benchmark scores beside the original's, from the same harness,
 read against the floor Llama 3.2 3B measures; and it has a context profile on the 16 GB card.
+
+### Qwen 4, a General-Purpose Model
+
+*A 35-billion-parameter model that thinks, calls tools and holds a long conversation, on one 16 GB card.*
+
+Qwen 4's open release is a mixture of experts, `Qwen/Qwen4-35B-A3B`: 35 billion parameters of which a token uses about
+three, built for general work where Qwen 3.8 is built for code. Its weights are larger than any card Mila is measured
+on. What makes it run there is this release's: attention that reads the keys an indexer chooses, its experts split
+between the card and pinned host memory with the most used on the card, and its lookup table read from the SSD
+(`Models/Qwen4-MoE.md`). The KV cache at FP8 gives the memory it frees to the context and to experts.
+
+**It is built on CUDA first and on Metal in the same release.** How fast it should be is not known from Mila alone, so
+it is measured beside llama.cpp and Strata, an engine made for models larger than the card, and what that shows
+decides whether its draft head and NVFP4 experts are built here.
+
+**Success criteria:** a person installs Qwen 4 35B-A3B by name and talks to it in Mila Assistant, Chat and through the
+inference server, on Windows and Linux, on the 16 GB card, and a plan Mila accepts loads; its logits match HuggingFace's
+past the length where its sparse attention begins to choose, on both cards Mila measures on; its context profile is
+published to the longest context an automatic plan takes, with the KV cache it is planned with; its prefill, its first
+token and its generation on that card are measured beside llama.cpp and Strata, like for like, and a gap is closed or
+explained; and it runs whole on a Mac with the memory for it (*Mila on Apple Silicon*).
 
 ### Llama 3 Measured
 

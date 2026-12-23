@@ -87,7 +87,9 @@ using Mila::Bindings::GemmaSession;
 using Mila::Bindings::LlamaConfigInfo;
 using Mila::Bindings::LlamaSession;
 using Mila::Bindings::QwenConfigInfo;
+using Mila::Bindings::Qwen4ConfigInfo;
 using Mila::Bindings::QwenSession;
+using Mila::Bindings::Qwen4Session;
 using Mila::Bindings::Tokenizer;
 
 // ============================================================================
@@ -319,7 +321,7 @@ static void bind_distribution( py::module_& m )
         .def_readonly( "name", &Mila::Bindings::StoredModelInfo::name )
         .def_readonly( "architecture", &Mila::Bindings::StoredModelInfo::architecture )
         .def_readonly( "family", &Mila::Bindings::StoredModelInfo::family,
-            "The session that loads it: 'gemma', 'llama' or 'qwen'. Empty when this build loads none." )
+            "The session that loads it: 'gemma', 'llama', 'qwen' or 'qwen4'. Empty when this build loads none." )
         .def_readonly( "variant", &Mila::Bindings::StoredModelInfo::variant )
         .def_readonly( "weight_quantization",
             &Mila::Bindings::StoredModelInfo::weight_quantization )
@@ -972,6 +974,164 @@ static void bind_qwen_model( py::module_& m )
 }
 
 // ============================================================================
+// Qwen4Model bindings — Qwen 4 35B-A3B, CUDA BF16
+// ============================================================================
+
+static void bind_qwen4_model( py::module_& m )
+{
+    py::class_<Qwen4Session>( m, "Qwen4Model" )
+        .def_static( "load",
+            []( const std::string& path,
+                const ContextLengthArgument& context_length,
+                std::optional<int> device_index,
+                const std::string& quantization,
+                const std::string& kv_cache ) -> std::unique_ptr<Qwen4Session>
+            {
+                const std::optional<int64_t> length = parseContextLength( context_length );
+
+                py::gil_scoped_release _;
+
+                return Qwen4Session::load(
+                    path, length, device_index, quantization, kv_cache );
+            },
+            py::arg( "path" ),
+            py::arg( "context_length" ) = "auto",
+            py::arg( "device_index" ) = py::none(),
+            py::arg( "quantization" ) = "q4_0",
+            py::arg( "kv_cache" ) = "bf16",
+            "Load Qwen 4 weights from a Mila weights file, with the package's n-gram table\n"
+            "and expert ranking beside it.\n\n"
+            "Args:\n"
+            "    path:           Path to a Mila weights file.\n"
+            "    context_length: Tokens the model can hold, prompt and reply together,\n"
+            "                    or 'auto' (default) for the longest that fits the GPU.\n"
+            "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
+            "                    device: Mila chooses the one where the model gets the\n"
+            "                    longest context.\n"
+            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
+            "                    the memory, so more of it fits.\n"
+            "    quantization:   'q4_0' (default) or 'bf16'.\n\n"
+            "Prefer from_store(), which reads what the weights already are." )
+        .def_static( "from_store",
+            []( const std::string& name,
+                const ContextLengthArgument& context_length,
+                std::optional<int> device_index,
+                const std::string& kv_cache ) -> std::unique_ptr<Qwen4Session>
+            {
+                const std::optional<int64_t> length = parseContextLength( context_length );
+
+                py::gil_scoped_release _;
+
+                return Qwen4Session::fromStore( name, length, device_index, kv_cache );
+            },
+            py::arg( "name" ),
+            py::arg( "context_length" ) = "auto",
+            py::arg( "device_index" ) = py::none(),
+            py::arg( "kv_cache" ) = "bf16",
+            "Load an installed Qwen 4 model by store name, as its weights already are.\n\n"
+            "Args:\n"
+            "    name:           Store name, e.g. 'qwen4-35b-a3b-q4_0'.\n"
+            "    context_length: Tokens the model can hold, prompt and reply together,\n"
+            "                    or 'auto' (default) for the longest that fits the GPU.\n"
+            "                    The context_length property reports the one chosen.\n"
+            "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
+            "                    device: Mila chooses the one where the model gets the\n"
+            "                    longest context.\n"
+            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
+            "                    the memory, so more of it fits.\n\n"
+            "Raises RuntimeError if the model does not fit the GPU at that length, naming\n"
+            "what it needs and what is free." )
+        .def( "generate",
+            []( Qwen4Session& self,
+                const std::vector<int32_t>& prompt_tokens,
+                py::function on_token,
+                std::size_t max_new_tokens,
+                std::optional<float> temperature,
+                std::optional<int> top_k,
+                std::optional<float> top_p,
+                StopController* stop_ctrl,
+                std::optional<float> presence_penalty,
+                std::optional<bool> thinking,
+                std::optional<std::uint64_t> seed ) -> std::string
+            {
+                std::stop_token stop = stop_ctrl
+                    ? stop_ctrl->get_token()
+                    : std::stop_token{};
+
+                py::gil_scoped_release release;
+
+                return self.generate(
+                    prompt_tokens,
+                    [&on_token]( int32_t tok ) {
+                        py::gil_scoped_acquire acquire;
+                        on_token( tok );
+                    },
+                    max_new_tokens, temperature, top_k, top_p, presence_penalty, thinking, seed,
+                    std::move( stop ) );
+            },
+            py::arg( "prompt_tokens" ),
+            py::arg( "on_token" ),
+            py::arg( "max_new_tokens" ) = 64,
+            py::arg( "temperature" ) = py::none(),
+            py::arg( "top_k" ) = py::none(),
+            py::arg( "top_p" ) = py::none(),
+            py::arg( "stop_controller" ) = py::none(),
+            py::arg( "presence_penalty" ) = py::none(),
+            py::arg( "thinking" ) = py::none(),
+            py::arg( "seed" ) = py::none(),
+            "Generate token by token. on_token(id: int) is called for each generated\n"
+            "token (EOS excluded).\n\n"
+            "Sampling: temperature, top_k, top_p and presence_penalty each default to the\n"
+            "model's recommended setting for thinking -- whether the prompt was rendered\n"
+            "with thinking on. thinking defaults to the chat template's own default.\n"
+            "temperature=0.0 is greedy; top_k=0 and top_p=1.0 turn that filter off;\n"
+            "presence_penalty is subtracted from each token the reply has already used.\n\n"
+            "seed reseeds the sampler and prefills the whole prompt, so the same prompt,\n"
+            "settings and seed give the same reply whatever ran before. Left out,\n"
+            "sampling continues from the last reply and a prompt that repeats the last\n"
+            "one's start skips prefilling it.\n\n"
+            "Returns why generation stopped, which the token stream cannot tell you:\n"
+            "    'stop'           the model finished on its own (EOS)\n"
+            "    'length'         max_new_tokens was reached\n"
+            "    'context_limit'  the context window was exhausted\n"
+            "    'cancelled'      stop_controller.request_stop() was called" )
+        .def( "get_config",
+            []( const Qwen4Session& self ) {
+                const Qwen4ConfigInfo cfg = self.getConfig();
+                py::dict d;
+                d["vocab_size"] = cfg.vocab_size;
+                d["max_sequence_length"] = cfg.max_sequence_length;
+                d["model_dim"] = cfg.model_dim;
+                d["num_layers"] = cfg.num_layers;
+                d["num_heads"] = cfg.num_heads;
+                d["num_kv_heads"] = cfg.num_kv_heads;
+                d["head_dim"] = cfg.head_dim;
+                d["rope_theta"] = cfg.rope_theta;
+                d["partial_rotary_factor"] = cfg.partial_rotary_factor;
+                d["full_attention_layers"] = cfg.full_attention_layers;
+                d["linear_num_key_heads"] = cfg.linear_num_key_heads;
+                d["linear_num_value_heads"] = cfg.linear_num_value_heads;
+                d["linear_head_dim"] = cfg.linear_head_dim;
+                d["linear_conv_kernel_dim"] = cfg.linear_conv_kernel_dim;
+                d["num_experts"] = cfg.num_experts;
+                d["experts_per_token"] = cfg.experts_per_token;
+                d["expert_hidden_dim"] = cfg.expert_hidden_dim;
+                d["shared_expert_hidden_dim"] = cfg.shared_expert_hidden_dim;
+                return d;
+            } )
+        .def_property_readonly( "context_length",
+            []( const Qwen4Session& self ) { return self.contextLength(); },
+            "Tokens this model can hold, prompt and reply together: the number passed\n"
+            "to the load, or the one 'auto' chose." )
+        .def_property_readonly( "experts_on_device",
+            []( const Qwen4Session& self ) { return self.expertsOnDevice(); },
+            "Experts of each layer held on the GPU, the rest being in the computer's memory;\n"
+            "None when every one is on the GPU." )
+        .def( "__repr__",
+            []( const Qwen4Session& self ) { return self.repr(); } );
+}
+
+// ============================================================================
 // Chat protocol bindings — the model's grammar, projected from the runtime
 // ============================================================================
 
@@ -1212,13 +1372,14 @@ static void bind_chat_protocol_object( py::module_& m )
         "A model's chat template: turns a conversation into the prompt the model was published with, and\n"
         "its reply back into reasoning, text and tool calls.\n\n"
         "ChatProtocol.for_model(name) gives the one an installed model runs with. ChatProtocol.gemma(),\n"
-        ".qwen(), .llama31() and .llama32() give a template by name." )
+        ".qwen(), .qwen4(), .llama31() and .llama32() give a template by name." )
         .def_static( "for_model", &ChatProtocolHandle::forInstalledModel, py::arg( "name" ),
             "The chat template an installed model runs with, read from its manifest.\n\n"
             "Raises ValueError for a model that is not installed, a base model, or one whose manifest\n"
             "does not say which template it uses -- a Llama model must say 3.1 or 3.2." )
         .def_static( "gemma", &ChatProtocolHandle::gemma, "Gemma 4's chat template." )
         .def_static( "qwen", &ChatProtocolHandle::qwen, "Qwen 3.8's chat template." )
+        .def_static( "qwen4", &ChatProtocolHandle::qwen4, "Qwen 4's chat template." )
         .def_static( "llama31", &ChatProtocolHandle::llama31, "Llama 3.1's chat template." )
         .def_static( "llama32", &ChatProtocolHandle::llama32, "Llama 3.2's chat template." )
         .def( "format_prompt",
@@ -1306,7 +1467,8 @@ PYBIND11_MODULE( _mila, m )
         "Models:\n"
         "    GemmaModel  Gemma 4 Instruct, BF16 compute with FP4 weights.\n"
         "    LlamaModel  Llama 3.x Instruct, BF16 compute, optional FP8 or FP4 weights.\n"
-        "    QwenModel   Qwen 3.8, BF16 compute, FP4 or a 2/3-bit codebook.\n\n"
+        "    QwenModel   Qwen 3.8, BF16 compute, FP4 or a 2/3-bit codebook.\n"
+        "    Qwen4Model  Qwen 4 mixture of experts, BF16 compute, Q4_0 weights.\n\n"
         "Load an installed model by name with from_store(), which reads the store record\n"
         "and so knows what the weights already are -- a published model is pre-quantized,\n"
         "and only its record says to what. load() remains for a loose weights\n"
@@ -1340,4 +1502,5 @@ PYBIND11_MODULE( _mila, m )
     bind_llama_model( m );
     bind_gemma_model( m );
     bind_qwen_model( m );
+    bind_qwen4_model( m );
 }

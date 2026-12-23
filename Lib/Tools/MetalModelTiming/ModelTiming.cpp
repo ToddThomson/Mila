@@ -170,6 +170,8 @@ namespace
                 return "a longer context would shrink the prefill chunk";
             case DeploymentPlan::ContextLimit::DeviceMemory:
                 return "device memory";
+            case DeploymentPlan::ContextLimit::HostMemory:
+                return "host memory";
         }
 
         return "unknown";

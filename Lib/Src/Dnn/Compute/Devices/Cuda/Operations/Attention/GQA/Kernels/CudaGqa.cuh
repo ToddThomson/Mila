@@ -234,6 +234,20 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         int B, int NKV, int row_bytes, int cache_capacity, int width,
         cudaStream_t stream );
 
+    /**
+     * @brief cuda_gqa_gather_selected_kv over the FP8 cache (PerTokenKvFp8): the codes and each row's scales, unwidened.
+     *
+     * The compact copy is itself an FP8 cache of `width` rows, so cuda_gqa_decode_attention_fp8 attends it as it does
+     * the whole cache, and a selected decode reads the same values an ordinary one does. Scales past the selection's
+     * end are zero, as the codes are.
+     */
+    void cuda_gqa_gather_selected_kv_fp8(
+        __nv_fp8_e4m3* k_selected, __nv_fp8_e4m3* v_selected, float* k_scales_selected, float* v_scales_selected, int* key_end,
+        const __nv_fp8_e4m3* k_cache, const __nv_fp8_e4m3* v_cache, const float* k_scales, const float* v_scales,
+        const int* selected,
+        int B, int NKV, int HS, int cache_capacity, int width,
+        cudaStream_t stream );
+
     /// Whether cuda_gqa_selected_prefill serves a head size and a count of query heads per KV head.
     bool cuda_gqa_selected_prefill_supported( int head_size, int group_size );
 
@@ -263,7 +277,14 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         const MergedSelection& merged, int B, int chunk_len, int NH, int NKV, int HS, int cache_capacity, float scale,
         cudaStream_t stream );
 
-    /// Device scratch the BF16 cuda_gqa_selected_prefill needs for its merged selections; 0 where it needs none.
+    /// cuda_gqa_flash_selected_prefill_bf16 over the FP8 cache (PerTokenKvFp8); cuda_gqa_selected_prefill_fp8 calls it.
+    void cuda_gqa_flash_selected_prefill_fp8(
+        const __nv_bfloat16* Q, const __nv_fp8_e4m3* K, const __nv_fp8_e4m3* V,
+        const float* k_scales, const float* v_scales, __nv_bfloat16* Y,
+        const MergedSelection& merged, int B, int chunk_len, int NH, int NKV, int HS, int cache_capacity, float scale,
+        cudaStream_t stream );
+
+    /// Device scratch the BF16 and FP8-cache selected prefills need for their merged selections; 0 where they need none.
     std::size_t cuda_gqa_selected_prefill_scratch_bytes(
         int B, int chunk, int group_size, int head_size, int cache_capacity, int width );
 
@@ -286,6 +307,15 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
     void cuda_gqa_selected_prefill(
         const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* Y, const int* selected,
         void* scratch,
+        int B, int chunk, int NH, int NKV, int HS, int cache_capacity, int width, float scale, cudaStream_t stream );
+
+    /// Whether cuda_gqa_selected_prefill_fp8 serves this shape: only through the packed kernel, with no fallback.
+    bool cuda_gqa_selected_prefill_fp8_supported( int head_size, int group_size, int cache_capacity );
+
+    /// cuda_gqa_selected_prefill over the FP8 cache (PerTokenKvFp8), its codes and one scale a row of K and of V.
+    void cuda_gqa_selected_prefill_fp8(
+        const __nv_bfloat16* Q, const __nv_fp8_e4m3* K, const __nv_fp8_e4m3* V,
+        const float* k_scales, const float* v_scales, __nv_bfloat16* Y, const int* selected, void* scratch,
         int B, int chunk, int NH, int NKV, int HS, int cache_capacity, int width, float scale, cudaStream_t stream );
 
     /**

@@ -23,6 +23,7 @@ import std;
 export import :LlamaConfigInfo;
 export import :GemmaConfigInfo;
 export import :QwenConfigInfo;
+export import :Qwen4ConfigInfo;
 export import :ToolCallInfo;
 export import :TurnInfo;
 export import :ProtocolTokens;
@@ -37,6 +38,7 @@ export import :HttpResponseInfo;
 export import :ModelStoreHandle;
 export import :GemmaSession;
 export import :QwenSession;
+export import :Qwen4Session;
 export import :SamplingSettingsInfo;
 
 namespace Mila::Bindings

@@ -17,7 +17,8 @@
 //
 // With kSelected each query attends only the positions its own selection names (Gqa.Selected.cu). Its block takes a
 // few neighbouring queries, whose selections overlap, and its keys are their merged list: each entry a position and
-// the queries that chose it, and a query that did not scores that key -inf.
+// the queries that chose it, and a query that did not scores that key -inf. Over the FP8 cache a tile's codes and scales
+// load by the same entries and widen as any FP8 tile's do.
 //
 // m16n8k16 .f32.bf16.bf16.f32 fragment layout (PTX ISA), g = lane/4, tg = lane%4:
 //   A[16x16] a0..a3 (row-major): a0={A[g][2t],A[g][2t+1]} a1={A[g+8][2t],..}
@@ -93,7 +94,7 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
                 : 0;
 
             static constexpr bool kWidenAhead = kFp8
-                && kExchangeBytes + 4 * kStageBytes + 2 * kCodeStageBytes + kScaleBytes <= kBlockSharedLimit;
+                && kExchangeBytes + 4 * kStageBytes + 2 * kCodeStageBytes + kScaleBytes + kEntryBytes <= kBlockSharedLimit;
 
             static constexpr int kBf16Stages = kFp8 && !kWidenAhead ? 1 : 2;
             static constexpr int kCodeStages = kWidenAhead ? 1 : 2;
@@ -102,8 +103,9 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
             static constexpr std::size_t kCodeBytes = kFp8 ? 2 * kCodeStages * kCodeStageBytes : 0;
 
             // Exchange floats first (a multiple of 16 bytes), then the BF16 K stages and V stages, then the K codes,
-            // the V codes, the K scales and the V scales, codes unpadded; a selected prefill's entries follow the V stages.
-            static constexpr std::size_t kSharedBytes = kExchangeBytes + kBf16Bytes + kCodeBytes + kScaleBytes + kEntryBytes;
+            // the V codes, the K scales and the V scales, codes unpadded; a selected prefill's entries come last.
+            static constexpr std::size_t kEntryOffset = kExchangeBytes + kBf16Bytes + kCodeBytes + kScaleBytes;
+            static constexpr std::size_t kSharedBytes = kEntryOffset + kEntryBytes;
 
             static_assert( kSharedBytes <= kBlockSharedLimit, "a block holds at most 99 KB of shared memory" );
         };
@@ -267,8 +269,37 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
             }
         }
 
+        // The codes and row scales a staged tile of merged entries names, as load_selected_kv_tile finds them.
+        template<int kHeadSize, int kKeys>
+        __device__ __forceinline__ void load_selected_kv_tile_fp8(
+            uint8_t* k_codes, uint8_t* v_codes, float* k_scale_stage, float* v_scale_stage,
+            const uint8_t* K, const uint8_t* V, const float* k_scales, const float* v_scales,
+            std::size_t kv_base, std::size_t scale_base, const std::uint32_t* entry_stage, int tid )
+        {
+            constexpr int kChunksPerRow = kHeadSize / 16;
+
+            for ( int chunk = tid; chunk < kKeys * kChunksPerRow; chunk += kWarps * 32 )
+            {
+                const int key = chunk / kChunksPerRow;
+                const int column = ( chunk % kChunksPerRow ) * 16;
+                const std::size_t position = entry_stage[ key ] >> kSelectedQueryBits;
+                const std::size_t source = kv_base + position * kHeadSize + column;
+
+                __pipeline_memcpy_async( k_codes + key * kHeadSize + column, K + source, 16 );
+                __pipeline_memcpy_async( v_codes + key * kHeadSize + column, V + source, 16 );
+            }
+
+            for ( int key = tid; key < kKeys; key += kWarps * 32 )
+            {
+                const std::size_t position = entry_stage[ key ] >> kSelectedQueryBits;
+
+                __pipeline_memcpy_async( k_scale_stage + key, k_scales + scale_base + position, 4 );
+                __pipeline_memcpy_async( v_scale_stage + key, v_scales + scale_base + position, 4 );
+            }
+        }
+
         // Widen a staged tile of E4M3 codes into the padded BF16 stage the MMA reads, sixteen codes a thread a step.
-        // Chunks are walked exactly as load_kv_tile_fp8 walks them, so a thread widens only codes its own cp.async
+        // Chunks are walked exactly as the two FP8 loads walk them, so a thread widens only codes its own cp.async
         // wrote: its own pipeline wait makes them readable, and only the widened stage needs a block barrier.
         template<int kHeadSize, int kKeys>
         __device__ __forceinline__ void widen_kv_tile(
@@ -357,7 +388,7 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         float* s_v_scale = s_k_scale + 2 * Geometry::kKeys;
         const std::size_t scale_base = ( static_cast<std::size_t>( blockIdx.z ) * NKV + blockIdx.y ) * cache_capacity;
 
-        std::uint32_t* s_entries = reinterpret_cast<std::uint32_t*>( smem_raw + Geometry::kExchangeBytes + Geometry::kBf16Bytes );
+        std::uint32_t* s_entries = reinterpret_cast<std::uint32_t*>( smem_raw + Geometry::kEntryOffset );
         const int merged_block = kSelected ? b * merged.blocks_per_batch + blockIdx.x : 0;
         const std::uint32_t* entries = kSelected ? merged.entries + static_cast<std::size_t>( merged_block ) * merged.stride : nullptr;
         const int entry_count = kSelected ? merged.counts[ merged_block ] : 0;
@@ -382,8 +413,22 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         {
             if constexpr ( kSelected )
             {
-                load_selected_kv_tile<kHeadSize, Geometry::kKeys>(
-                    bf16Stage( s_k, tile ), bf16Stage( s_v, tile ), K, V, kv_base, entryStage( tile ), threadIdx.x );
+                if constexpr ( kFp8 )
+                {
+                    const int stage = tile & 1;
+
+                    load_selected_kv_tile_fp8<kHeadSize, Geometry::kKeys>(
+                        codeStage( s_k_codes, tile ), codeStage( s_v_codes, tile ),
+                        s_k_scale + stage * Geometry::kKeys, s_v_scale + stage * Geometry::kKeys,
+                        static_cast<const uint8_t*>( K_raw ), static_cast<const uint8_t*>( V_raw ), k_scales, v_scales,
+                        kv_base, scale_base, entryStage( tile ), threadIdx.x );
+                }
+                else
+                {
+                    load_selected_kv_tile<kHeadSize, Geometry::kKeys>(
+                        bf16Stage( s_k, tile ), bf16Stage( s_v, tile ), K, V, kv_base, entryStage( tile ), threadIdx.x );
+                }
+
                 load_entry_tile<Geometry::kKeys>( entryStage( tile + 1 ), entries, entry_count, tile + 1, threadIdx.x );
             }
             else if constexpr ( kFp8 )
@@ -777,23 +822,23 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
             cudaCheck( cudaGetLastError() );
         }
 
-        template<int kHeadSize>
+        template<int kHeadSize, bool kFp8>
         void launch_packed_selected_prefill(
-            const __nv_bfloat16* Q, const __nv_bfloat16* K, const __nv_bfloat16* V, __nv_bfloat16* Y,
+            const __nv_bfloat16* Q, const void* K, const void* V, const float* k_scales, const float* v_scales, __nv_bfloat16* Y,
             const MergedSelection& merged, int B, int chunk_len, int NH, int NKV, int cache_capacity, float scale,
             cudaStream_t stream )
         {
-            using Geometry = PackedGeometry<kHeadSize, false, true>;
+            using Geometry = PackedGeometry<kHeadSize, kFp8, true>;
 
             cudaCheck( cudaFuncSetAttribute(
-                gqa_flash_prefill_packed_bf16_kernel<kHeadSize, false, true>,
+                gqa_flash_prefill_packed_bf16_kernel<kHeadSize, kFp8, true>,
                 cudaFuncAttributeMaxDynamicSharedMemorySize,
                 static_cast<int>( Geometry::kSharedBytes ) ) );
 
             const dim3 grid( merged.blocks_per_batch, NKV, B );
 
-            gqa_flash_prefill_packed_bf16_kernel<kHeadSize, false, true> <<< grid, kWarps * 32, Geometry::kSharedBytes, stream >>> (
-                Q, K, V, nullptr, nullptr, Y, nullptr, merged, chunk_len, NH, NKV, cache_capacity, 0, 0, scale, false );
+            gqa_flash_prefill_packed_bf16_kernel<kHeadSize, kFp8, true> <<< grid, kWarps * 32, Geometry::kSharedBytes, stream >>> (
+                Q, K, V, k_scales, v_scales, Y, nullptr, merged, chunk_len, NH, NKV, cache_capacity, 0, 0, scale, false );
 
             cudaCheck( cudaGetLastError() );
         }
@@ -845,6 +890,39 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
                     break;
             }
         }
+
+        /// Head size, geometry and device checks, then the packed launch over merged selections for either cache.
+        template<bool kFp8>
+        void flashSelectedPrefill(
+            const char* caller,
+            const __nv_bfloat16* Q, const void* K, const void* V, const float* k_scales, const float* v_scales, __nv_bfloat16* Y,
+            const MergedSelection& merged, int B, int chunk_len, int NH, int NKV, int HS, int cache_capacity, float scale,
+            cudaStream_t stream )
+        {
+            requireLaunchable( caller, NH, NKV );
+
+            switch ( HS )
+            {
+                case 128:
+                    launch_packed_selected_prefill<128, kFp8>( Q, K, V, k_scales, v_scales, Y, merged, B, chunk_len, NH, NKV,
+                        cache_capacity, scale, stream );
+                    break;
+
+                case 256:
+                    launch_packed_selected_prefill<256, kFp8>( Q, K, V, k_scales, v_scales, Y, merged, B, chunk_len, NH, NKV,
+                        cache_capacity, scale, stream );
+                    break;
+
+                case 512:
+                    launch_packed_selected_prefill<512, kFp8>( Q, K, V, k_scales, v_scales, Y, merged, B, chunk_len, NH, NKV,
+                        cache_capacity, scale, stream );
+                    break;
+
+                default:
+                    throw std::runtime_error( std::string( caller ) + ": head size " + std::to_string( HS )
+                        + " is not supported; the packed kernel serves 128, 256 and 512" );
+            }
+        }
     }
 
     void cuda_gqa_flash_prefill_ring_bf16(
@@ -891,26 +969,18 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         const MergedSelection& merged, int B, int chunk_len, int NH, int NKV, int HS, int cache_capacity, float scale,
         cudaStream_t stream )
     {
-        requireLaunchable( "cuda_gqa_flash_selected_prefill_bf16", NH, NKV );
+        flashSelectedPrefill<false>( "cuda_gqa_flash_selected_prefill_bf16", Q, K, V, nullptr, nullptr, Y, merged,
+            B, chunk_len, NH, NKV, HS, cache_capacity, scale, stream );
+    }
 
-        switch ( HS )
-        {
-            case 128:
-                launch_packed_selected_prefill<128>( Q, K, V, Y, merged, B, chunk_len, NH, NKV, cache_capacity, scale, stream );
-                break;
-
-            case 256:
-                launch_packed_selected_prefill<256>( Q, K, V, Y, merged, B, chunk_len, NH, NKV, cache_capacity, scale, stream );
-                break;
-
-            case 512:
-                launch_packed_selected_prefill<512>( Q, K, V, Y, merged, B, chunk_len, NH, NKV, cache_capacity, scale, stream );
-                break;
-
-            default:
-                throw std::runtime_error( "cuda_gqa_flash_selected_prefill_bf16: head size " + std::to_string( HS )
-                    + " is not supported; the packed kernel serves 128, 256 and 512" );
-        }
+    void cuda_gqa_flash_selected_prefill_fp8(
+        const __nv_bfloat16* Q, const __nv_fp8_e4m3* K, const __nv_fp8_e4m3* V,
+        const float* k_scales, const float* v_scales, __nv_bfloat16* Y,
+        const MergedSelection& merged, int B, int chunk_len, int NH, int NKV, int HS, int cache_capacity, float scale,
+        cudaStream_t stream )
+    {
+        flashSelectedPrefill<true>( "cuda_gqa_flash_selected_prefill_fp8", Q, K, V, k_scales, v_scales, Y, merged,
+            B, chunk_len, NH, NKV, HS, cache_capacity, scale, stream );
     }
 
     bool cuda_gqa_flash_prefill_supported( int head_size )

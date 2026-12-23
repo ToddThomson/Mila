@@ -154,19 +154,21 @@ namespace Mila::Dnn
             operation_->copyStateIn( *compressed_keys_, *open_block_, built_batch_, cached_length, source );
         }
 
-        /// The open block's raw keys, on the host in FP32: what a return to a saved position needs of this indexer.
-        using OpenBlockSnapshot = Tensor<TensorDataType::FP32, CpuMemoryResource>;
+        /// The open block's raw keys, on the host in FP32 (pinned on CUDA): what a return to a saved position needs of
+        /// this indexer.
+        using OpenBlockSnapshot = Tensor<TensorDataType::FP32, HostReadableStagingMemoryResource<TDeviceType>>;
 
         /// A snapshot sized for the built geometry. Allocates; hold it and reuse it.
         OpenBlockSnapshot makeOpenBlockSnapshot() const
         {
             requireBuilt( "makeOpenBlockSnapshot" );
 
-            return OpenBlockSnapshot( Device::Cpu(), open_block_->shape(), this->getName() + ".open_block_snapshot" );
+            return OpenBlockSnapshot( this->hostReadableStagingDeviceId(), open_block_->shape(), this->getName() + ".open_block_snapshot" );
         }
 
         /**
-         * @brief Copy the open block out, for a later return to the current position.
+         * @brief Copy the open block out, for a later return to the current position. Ordered on the stream: the host
+         *        may read or free @p destination once it synchronizes.
          *
          * The complete blocks' compressed keys are positional and never rewritten below the position they reach, so
          * the open block is all a later write can take from a saved position: its slots are reused once the sequence
@@ -178,17 +180,16 @@ namespace Mila::Dnn
             requireMatchingSnapshot( destination, "snapshotOpenBlock" );
 
             copy( *open_block_, destination, this->getExecutionContext() );
-            this->getExecutionContext()->synchronize();
         }
 
-        /// Put back an open block snapshotOpenBlock took.
+        /// Put back an open block snapshotOpenBlock took. Ordered on the stream: @p source is the copy's until it
+        /// synchronizes.
         void restoreOpenBlock( const OpenBlockSnapshot& source )
         {
             requireBuilt( "restoreOpenBlock" );
             requireMatchingSnapshot( source, "restoreOpenBlock" );
 
             copy( source, *open_block_, this->getExecutionContext() );
-            this->getExecutionContext()->synchronize();
         }
 
         const QsaIndexerConfig& getConfig() const noexcept

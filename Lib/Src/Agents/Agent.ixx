@@ -18,6 +18,7 @@ import Dnn.GenerateStatus;
 import Dnn.TensorTypes;
 import Dnn.Models.Conversation.Protocol;
 import Data.BpeTokenizer;
+import Deployment.DeploymentPlan;
 import Deployment.DeploymentRequest;
 import Deployment.DeploymentPlan;
 import Deployment.InstalledModel;
@@ -91,6 +92,10 @@ namespace Mila::Agents
          * @throws DeploymentRefusedError as Handle::open.
          */
         static Agent create( std::string_view name, const DeploymentRequest& request = {}, Session&& session = {},
+            const ModelStore& store = ModelStore{} );
+
+        /// create, on a plan already made for the model (Handle::planFor), planning nothing.
+        static Agent create( std::string_view name, const DeploymentPlan& plan, Session&& session = {},
             const ModelStore& store = ModelStore{} );
 
         /**

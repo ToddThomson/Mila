@@ -30,11 +30,11 @@ class FakeRecord:
         self.name = name
         self.architecture = architecture
         # As the binding reports it: the library's family, empty for one no session loads.
-        self.family = architecture if architecture in ("gemma", "llama", "qwen") else ""
+        self.family = architecture if architecture in ("gemma", "llama", "qwen", "qwen4") else ""
         self.variant = variant
         self.instruct = instruct
         self.tools = True
-        self.thinking = architecture in ("gemma", "qwen")
+        self.thinking = architecture in ("gemma", "qwen", "qwen4")
         self.base_model = base_model
         self.license = license
 
@@ -92,6 +92,7 @@ def store(monkeypatch):
     monkeypatch.setattr(mila.GemmaModel, "from_store", staticmethod(make_session("gemma")))
     monkeypatch.setattr(mila.LlamaModel, "from_store", staticmethod(make_session("llama")))
     monkeypatch.setattr(mila.QwenModel, "from_store", staticmethod(make_session("qwen")))
+    monkeypatch.setattr(mila.Qwen4Model, "from_store", staticmethod(make_session("qwen4")))
 
     yield holder
 
@@ -142,6 +143,7 @@ def test_each_served_architecture_loads_into_its_own_session():
     assert _session_of(FakeRecord(architecture="gemma")) is mila.GemmaModel
     assert _session_of(FakeRecord(architecture="llama")) is mila.LlamaModel
     assert _session_of(FakeRecord(architecture="qwen")) is mila.QwenModel
+    assert _session_of(FakeRecord(architecture="qwen4")) is mila.Qwen4Model
 
 
 def test_every_session_named_exists():
@@ -212,6 +214,25 @@ def test_qwen_record_selects_the_qwen_session(store, monkeypatch):
 
     card = OpenAIModelsAdapter().format_models_response()["data"][0]
     assert card["capabilities"]["tools"] is True
+
+
+def test_qwen4_record_selects_its_own_session(store, monkeypatch):
+    # Its architecture begins with "qwen", and Qwen 3.8's session cannot load it.
+    record = FakeRecord(
+        name="qwen4-35b-a3b-q4_0",
+        architecture="qwen4",
+        variant="q4_0",
+        base_model="Qwen/Qwen4-35B-A3B",
+        license="apache-2.0",
+    )
+    store["store"] = FakeStore([record])
+    monkeypatch.setattr(settings, "model", "qwen4-35b-a3b-q4_0")
+
+    ModelWorker()._load()
+
+    assert store["session"] == "qwen4"
+    assert store["loaded_name"] == "qwen4-35b-a3b-q4_0"
+    assert loaded.variant == "q4_0"
 
 
 def test_qwen_codebook_variant_reaches_the_session_unchanged(store, monkeypatch):

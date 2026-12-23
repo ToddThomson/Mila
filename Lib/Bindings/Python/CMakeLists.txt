@@ -1,5 +1,5 @@
 # CMake configuration for the MilaPy pybind11 extension module (module name: mila).
-# Requires CUDA; binds the Gemma 4, Llama 3.x and Qwen 3.8 inference paths.
+# Requires CUDA; binds the Gemma 4, Llama 3.x, Qwen 3.8 and Qwen 4 inference paths.
 
 cmake_minimum_required(VERSION 4.0)
 
@@ -31,6 +31,7 @@ PUBLIC
         "Wrappers/Mila_py.Wrappers.LlamaConfigInfo.ixx"
         "Wrappers/Mila_py.Wrappers.GemmaConfigInfo.ixx"
         "Wrappers/Mila_py.Wrappers.QwenConfigInfo.ixx"
+        "Wrappers/Mila_py.Wrappers.Qwen4ConfigInfo.ixx"
         "Wrappers/Mila_py.Wrappers.ToolCallInfo.ixx"
         "Wrappers/Mila_py.Wrappers.TurnInfo.ixx"
         "Wrappers/Mila_py.Wrappers.ProtocolTokens.ixx"
@@ -45,6 +46,7 @@ PUBLIC
         "Wrappers/Mila_py.Wrappers.ModelStoreHandle.ixx"
         "Wrappers/Mila_py.Wrappers.GemmaSession.ixx"
         "Wrappers/Mila_py.Wrappers.QwenSession.ixx"
+        "Wrappers/Mila_py.Wrappers.Qwen4Session.ixx"
         "Wrappers/Mila_py.Wrappers.SamplingSettingsInfo.ixx"
         "Mila_py.Runtime.ixx"
         "Mila_py.Deployment.ixx"

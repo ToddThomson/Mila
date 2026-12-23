@@ -48,6 +48,19 @@ def test_template_variables_are_the_templates_own():
         template_variables={"enable_thinking": "false"})["reply_begins_in_reasoning"] is False
 
 
+def test_qwen4_has_its_own_template():
+    variables = {v["name"]: v for v in mila.ChatProtocol.qwen4().template_variables}
+
+    assert variables["enable_thinking"]["default"] == "true"
+    assert variables["reasoning_effort"]["values"] == ["xhigh", "high", "low"]
+
+    history = [{"role": "user", "content": "hi"}]
+    prompt = mila.ChatProtocol.qwen4().format_prompt(history)
+
+    assert prompt["reply_begins_in_reasoning"] is True
+    assert prompt["text"] != mila.ChatProtocol.qwen().format_prompt(history)["text"]
+
+
 def test_a_value_the_template_does_not_accept_is_refused():
     with pytest.raises(ValueError, match="xhigh"):
         mila.ChatProtocol.qwen().format_prompt(
@@ -83,7 +96,7 @@ def test_markers_carry_the_stops():
     assert mila.ChatProtocol.gemma().markers["stop_after"] == ["<|tool_response>"]
 
 
-@pytest.mark.parametrize("factory", ["gemma", "qwen", "llama31", "llama32"])
+@pytest.mark.parametrize("factory", ["gemma", "qwen", "qwen4", "llama31", "llama32"])
 def test_each_template_says_whether_it_renders_a_later_system_turn(factory):
     protocol = getattr(mila.ChatProtocol, factory)()
     history = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello."},

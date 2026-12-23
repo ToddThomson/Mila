@@ -203,18 +203,19 @@ namespace Mila::Dnn
             state_primed_ = false;
         }
 
-        /// Where a snapshot of the retained ids lives: host memory, [B, history length].
-        using StateSnapshot = Tensor<TensorDataType::INT32, CpuMemoryResource>;
+        /// Where a snapshot of the retained ids lives: host memory, pinned on CUDA, [B, history length].
+        using StateSnapshot = Tensor<TensorDataType::INT32, HostReadableStagingMemoryResource<TDeviceType>>;
 
         /// A snapshot sized for the built geometry. Allocates; hold it and reuse it.
         StateSnapshot makeStateSnapshot() const
         {
             requireBuilt( "makeStateSnapshot" );
 
-            return StateSnapshot( Device::Cpu(), history_->shape(), this->getName() + ".state_snapshot" );
+            return StateSnapshot( this->hostReadableStagingDeviceId(), history_->shape(), this->getName() + ".state_snapshot" );
         }
 
-        /// Copy the retained ids out. Refused before any chunk was seen, as CausalConv1d refuses it: there is no history.
+        /// Copy the retained ids out, ordered on the stream: the host may read or free @p destination once it
+        /// synchronizes. Refused before any chunk was seen, as CausalConv1d refuses it: there is no history.
         void snapshotState( StateSnapshot& destination ) const
         {
             requireBuilt( "snapshotState" );
@@ -227,17 +228,16 @@ namespace Mila::Dnn
             }
 
             copy( *history_, destination, this->getExecutionContext() );
-            this->getExecutionContext()->synchronize();
         }
 
-        /// Replace the retained ids, and with them the fact that there are retained ids.
+        /// Replace the retained ids, and with them the fact that there are retained ids. Ordered on the stream:
+        /// @p source is the copy's until it synchronizes.
         void restoreState( const StateSnapshot& source )
         {
             requireBuilt( "restoreState" );
             requireMatchingSnapshot( source, "restoreState" );
 
             copy( source, *history_, this->getExecutionContext() );
-            this->getExecutionContext()->synchronize();
 
             state_primed_ = true;
         }

@@ -57,19 +57,29 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         {
             static constexpr TensorDataType value = TensorDataType::FP32;
             static constexpr const char* name = "Fp32";
+            using KvCache = Quant::KvCache::NoKvCompression;
         };
 
         struct Bf16Precision
         {
             static constexpr TensorDataType value = TensorDataType::BF16;
             static constexpr const char* name = "Bf16";
+            using KvCache = Quant::KvCache::NoKvCompression;
+        };
+
+        // BF16 over the FP8 KV cache, the indexer's keys at BF16 (Models/Qwen4-MoE.md 9.9).
+        struct Fp8KvCachePrecision
+        {
+            static constexpr TensorDataType value = TensorDataType::BF16;
+            static constexpr const char* name = "Fp8KvCache";
+            using KvCache = Quant::KvCache::PerTokenKvFp8<>;
         };
 
         constexpr double kFp32Absolute = 1e-4;
         constexpr double kBf16Absolute = 1e-1;
         constexpr double kBf16RelativeL2 = 1e-1;
 
-        using NetworkPrecisions = ::testing::Types<Fp32Precision, Bf16Precision>;
+        using NetworkPrecisions = ::testing::Types<Fp32Precision, Bf16Precision, Fp8KvCachePrecision>;
 
         class PrecisionNames
         {
@@ -193,8 +203,10 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
     protected:
         static constexpr TensorDataType P = TPrecisionTag::value;
 
-        using NetworkType = Qwen4Transformer<DeviceType::Cuda, P>;
-        using FileTablesNetworkType = Qwen4Transformer<DeviceType::Cuda, P, Quant::Weight::NoWeightQuant, EmbeddingTableResidency::File>;
+        using NetworkType = Qwen4Transformer<DeviceType::Cuda, P, Quant::Weight::NoWeightQuant, EmbeddingTableResidency::Device,
+            typename TPrecisionTag::KvCache>;
+        using FileTablesNetworkType = Qwen4Transformer<DeviceType::Cuda, P, Quant::Weight::NoWeightQuant, EmbeddingTableResidency::File,
+            typename TPrecisionTag::KvCache>;
 
         void SetUp() override
         {

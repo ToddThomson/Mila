@@ -3,7 +3,7 @@ namespace Mila;
 /// <summary>One installed model.</summary>
 /// <param name="Name">The name the model is opened by.</param>
 /// <param name="Architecture">The architecture its manifest declares.</param>
-/// <param name="Family">The family Mila loads it as -- "gemma", "llama" or "qwen" -- or empty when this build has none.</param>
+/// <param name="Family">The family Mila loads it as -- "gemma", "llama", "qwen" or "qwen4" -- or empty when this build has none.</param>
 /// <param name="Variant">The variant, such as "it".</param>
 /// <param name="WeightQuantization">The format its weights are stored in.</param>
 /// <param name="Instruct">Instruction-tuned, so it has a chat template.</param>

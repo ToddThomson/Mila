@@ -98,6 +98,7 @@ add_executable( MilaTests
     # Covers both containers WeightsReader accepts, including a hand-built
     # MILA file that guards the legacy .bin path no fixture-free test could reach.
     "Dnn/Serialization/SafeTensors.Cpu.cpp"
+    "Dnn/Serialization/ParallelFileReader.cpp"
     "Dnn/Tensors/Tensor.Constructors.cpp"
     "Dnn/Tensors/Tensor.DataAccess.cpp"
     "Dnn/Tensors/Tensor.DataPointers.cpp"

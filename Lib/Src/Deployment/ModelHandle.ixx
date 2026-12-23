@@ -73,6 +73,18 @@ namespace Mila::Deployment
             std::string_view name, const DeploymentRequest& request, const ModelStore& store = ModelStore{} );
 
         /**
+         * @brief Open an installed model on a plan already made for it, planning nothing.
+         *
+         * For a caller that chose among plans (planFor). The plan was priced on the device as it was then, so nothing
+         * may have taken its memory since.
+         *
+         * @throws OpenRefusedError      for every refusal check gives, before anything is loaded.
+         * @throws std::invalid_argument when the model is not the one the plan was priced for.
+         * @throws std::runtime_error    when an allocation finds less memory free than the plan counted on.
+         */
+        static ModelHandle open( std::string_view name, const DeploymentPlan& plan, const ModelStore& store = ModelStore{} );
+
+        /**
          * @brief What open would load, without loading: the plans for the request, or why none fits.
          *
          * @throws OpenRefusedError as open, before any load.

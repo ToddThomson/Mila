@@ -21,8 +21,8 @@ namespace Mila::Distribution
      */
     export inline std::vector<SamplingRecommendation> familySampling( std::string_view architecture )
     {
-        // Qwen 3.8's card, Best Practices: one setting for thinking at every effort, one without it.
-        if ( architecture == "qwen" )
+        // Qwen 3.8's card, Best Practices: one setting for thinking at every effort, one without it. Qwen 4's gives the same.
+        if ( architecture == "qwen" || architecture == "qwen4" )
         {
             return {
                 { .thinking = true, .temperature = 1.0f, .top_p = 0.95f, .top_k = 20 },

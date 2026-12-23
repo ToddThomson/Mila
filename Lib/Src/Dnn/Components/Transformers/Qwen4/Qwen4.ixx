@@ -31,6 +31,7 @@ import Dnn.Components.MixtureOfExperts;
 import Dnn.Components.Linear;
 import Dnn.ActivationType;
 import Dnn.Quantization.Weight.Policies;
+import Dnn.Quantization.KvCache.Policy;
 import Compute.CpuMemoryResource;
 import Compute.Device;
 import Compute.DeviceAllocation;
@@ -55,6 +56,7 @@ namespace Mila::Dnn
     using namespace Mila::Dnn::Compute;
     using namespace Mila::Dnn::Serialization;
     using namespace Mila::Dnn::Quant::Weight;
+    using namespace Mila::Dnn::Quant::KvCache;
 
     /// Decode steps between two calls of Qwen4Transformer::refreshExpertPlacement() in a generation. Beside the class
     /// rather than in it, so a caller that holds the network type-erased reads it without naming an expert format.
@@ -84,9 +86,10 @@ namespace Mila::Dnn
      *         holds the activation precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
      * @tparam TTableResidency     Where the per-layer embeddings' n-gram tables are held: on the device, or each in its
      *         own file beside the weights (NgramEmbedding).
+     * @tparam TKvCachePolicy      How the full-attention layers' caches hold their keys and values (Qwen4AttentionBlock).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
-        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device>
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4Transformer : public LanguageModelNetwork<TDeviceType, TPrecision>
     {
@@ -104,7 +107,7 @@ namespace Mila::Dnn
         using TokenEmbeddingType = TokenEmbedding<TDeviceType, dtype_t::INT32, TPrecision, NoWeightQuant, kEmbeddingTableResidency>;
         using LmHeadLinearType = Linear<TDeviceType, TPrecision>;
         using ResidualType = GatedResidual<TDeviceType, TPrecision>;
-        using AttentionBlockType = Qwen4AttentionBlock<TDeviceType, TPrecision, TExpertQuantization, TTableResidency>;
+        using AttentionBlockType = Qwen4AttentionBlock<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy>;
         using DeltaNetBlockType = Qwen4DeltaNetBlock<TDeviceType, TPrecision, TExpertQuantization, ActivationType::Sigmoid,
             TTableResidency>;
         using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision, TTableResidency>;
@@ -312,6 +315,9 @@ namespace Mila::Dnn
 
         void releaseDecodeState() override
         {
+            // A copy back from these may still be on the stream.
+            exec_context_->synchronize();
+
             held_deltanet_state_.clear();
             held_deltanet_state_.shrink_to_fit();
             held_embedding_state_.clear();
@@ -365,7 +371,7 @@ namespace Mila::Dnn
         }
 
         /// Copy to the host what a return to the position needs: each DeltaNet layer's state, each per-layer embedding's
-        /// history and window, and each indexer's open block.
+        /// history and window, and each indexer's open block. Not waited for: a wait here is a wait for the first token.
         bool onSavePosition( dim_t, SavedPosition which ) override
         {
             SavedCopies& copies = saved_[ indexOf( which ) ];
@@ -735,6 +741,9 @@ namespace Mila::Dnn
             embeddings_.clear();
             deltanet_blocks_.clear();
             attention_blocks_.clear();
+
+            // A copy to or from these may still be on the stream.
+            exec_context_->synchronize();
 
             for ( SavedCopies& copies : saved_ )
                 copies.clear();

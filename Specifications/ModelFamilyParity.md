@@ -718,7 +718,7 @@ merging through a priority queue (a 74,700-character segment in 0.02 s), and
 `BpeTokenizer.Gemma.cpp` holds the ids to HuggingFace's on agentic text, each half mutation-checked. Qwen and Llama
 matched HuggingFace on the same kind of text the same day, as far as that text went: it was ASCII. Measured later
 that day, both match on every ASCII piece of the Qwen calibration corpus and differ on two thirds of the pieces
-holding any non-ASCII text (`Vnext.md`), and both loaders matched few of their checkpoint's added tokens whole --
+holding any non-ASCII text (`BACKLOG.md`), and both loaders matched few of their checkpoint's added tokens whole --
 Llama 7 of 256, Qwen 9 of 33 -- Gemma's defect again. The loaders now register every added token, and the suite
 holds both on ASCII agentic text and on every added token. Ruled out on the way: the FP8 cache, the softcap, the
 sampler.

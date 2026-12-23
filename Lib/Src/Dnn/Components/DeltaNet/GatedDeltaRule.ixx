@@ -155,16 +155,17 @@ namespace Mila::Dnn
          * @brief Where a snapshot of the carried state lives: host memory, FP32, state-shaped.
          *
          * Same type and shape as the state itself, so a snapshot is a copy rather than a
-         * re-derivation -- no conversion anywhere on the path, in either direction.
+         * re-derivation -- no conversion anywhere on the path, in either direction. Pinned on
+         * CUDA: a copy to pageable memory holds the caller until the device has done it.
          */
-        using StateSnapshot = Tensor<TensorDataType::FP32, CpuMemoryResource>;
+        using StateSnapshot = Tensor<TensorDataType::FP32, HostReadableStagingMemoryResource<TDeviceType>>;
 
         /// A snapshot sized for the built geometry. Allocates; hold it and reuse it.
         StateSnapshot makeStateSnapshot() const
         {
             requireBuilt( "makeStateSnapshot" );
 
-            return StateSnapshot( Device::Cpu(), state_->shape(),
+            return StateSnapshot( this->hostReadableStagingDeviceId(), state_->shape(),
                 this->getName() + ".state_snapshot" );
         }
 
@@ -178,9 +179,9 @@ namespace Mila::Dnn
          * seen: what it held at position n is not recoverable from position n+1 by any
          * amount of bookkeeping. Keeping a copy is the only mechanism there is.
          *
-         * Synchronizes before returning. The transfer dominates by orders of magnitude and
-         * a snapshot handed back before it lands is a defect this tree has already paid for
-         * once elsewhere.
+         * Ordered on the component's stream: after the work before it, before the work after it.
+         * The host may read @p destination, or free it, once the stream synchronizes. No wait
+         * here, because a network takes one snapshot a layer between a prompt and its first token.
          */
         void snapshotState( StateSnapshot& destination ) const
         {
@@ -188,7 +189,6 @@ namespace Mila::Dnn
             requireMatchingShape( destination, "snapshotState" );
 
             copy( *state_, destination, this->getExecutionContext() );
-            this->getExecutionContext()->synchronize();
         }
 
         /// Replace the carried state with a previously taken snapshot.
@@ -198,7 +198,6 @@ namespace Mila::Dnn
             requireMatchingShape( source, "restoreState" );
 
             copy( source, *state_, this->getExecutionContext() );
-            this->getExecutionContext()->synchronize();
         }
 
         std::vector<std::string> getParameterNames() const override

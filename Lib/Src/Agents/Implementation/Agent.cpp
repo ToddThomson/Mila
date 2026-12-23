@@ -172,6 +172,18 @@ namespace Mila::Agents
         return Agent( std::move( handle ), std::move( session ) );
     }
 
+    Agent Agent::create( std::string_view name, const DeploymentPlan& plan, Session&& session, const ModelStore& store )
+    {
+        if ( auto refusal = check( name, DeploymentRequest{}, store ) )
+        {
+            throw OpenRefusedError( std::move( *refusal ) );
+        }
+
+        Handle handle = Handle::open( name, plan, store );
+
+        return Agent( std::move( handle ), std::move( session ) );
+    }
+
     Agent::Agent( Handle handle, Session session )
         : Agent( std::make_shared<SharedModel>( std::move( handle ) ), std::move( session ), TurnPriority::First )
     {

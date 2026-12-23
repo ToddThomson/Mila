@@ -142,20 +142,22 @@ namespace Mila::Dnn
          * because BF16 is a truncated FP32, and narrowing back returns the identical value
          * because it is one the format holds. The cost is twice the bytes on a window of
          * `(kernel_width - 1) * dilation` rows, which is the small half of anything that carries one.
+         * Pinned on CUDA, so a copy does not hold the caller.
          */
-        using StateSnapshot = Tensor<TensorDataType::FP32, CpuMemoryResource>;
+        using StateSnapshot = Tensor<TensorDataType::FP32, HostReadableStagingMemoryResource<TDeviceType>>;
 
         /// A snapshot sized for the built geometry. Allocates; hold it and reuse it.
         StateSnapshot makeStateSnapshot() const
         {
             requireBuilt( "makeStateSnapshot" );
 
-            return StateSnapshot( Device::Cpu(), state_->shape(),
+            return StateSnapshot( this->hostReadableStagingDeviceId(), state_->shape(),
                 this->getName() + ".state_snapshot" );
         }
 
         /**
-         * @brief Copy the retained rows out.
+         * @brief Copy the retained rows out, ordered on the component's stream: the host may read or free
+         *        @p destination once the stream synchronizes.
          *
          * REFUSES AN UNPRIMED WINDOW, and that refusal is the whole reason the primed flag
          * does not need to appear in the snapshot. The rows are meaningless before a chunk
@@ -179,17 +181,16 @@ namespace Mila::Dnn
             }
 
             copy( *state_, destination, this->getExecutionContext() );
-            this->getExecutionContext()->synchronize();
         }
 
-        /// Replace the retained rows, and with them the fact that there ARE retained rows.
+        /// Replace the retained rows, and with them the fact that there ARE retained rows. Ordered on the stream:
+        /// @p source is the copy's until it synchronizes.
         void restoreState( const StateSnapshot& source )
         {
             requireBuilt( "restoreState" );
             requireMatchingShape( source, "restoreState" );
 
             copy( source, *state_, this->getExecutionContext() );
-            this->getExecutionContext()->synchronize();
 
             state_primed_ = true;
         }

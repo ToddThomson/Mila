@@ -59,7 +59,8 @@ namespace Mila::Dnn
      * @throws std::runtime_error If device-only tensors are on incompatible device types
      *
      * @note exec_context must outlive this function call
-     * @note When exec_context provided, caller controls synchronization
+     * @note When exec_context provided, caller controls synchronization, but for a copy to pageable host memory, which
+     *       is complete on return
      * @note When exec_context is null, uses default stream and synchronizes before returning
      * @note For CPU-only operations, exec_context parameter is ignored
      *

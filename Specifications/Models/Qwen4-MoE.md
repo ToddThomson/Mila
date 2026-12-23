@@ -1,8 +1,9 @@
 # Qwen 4 35B-A3B: a General-Purpose MoE and Expert Caching
 
-**Status:** design, draft, 2026-12-19. Phases A to C are built, and the model runs by its store name on the
-5060 Ti; phases D to G are in progress (section 8). It does not run on Metal yet. Each statement is marked **decided**, **proposed** (not yet taken
-up) or **open**.
+**Status:** 2026-12-22, a model of v0.21.0 (`ROADMAP.md`, *Qwen 4, a General-Purpose Model*). On CUDA phases A to F are
+built, and Mila Assistant runs the model by its store name; the checks still open are `BACKLOG.md`'s. No Metal operation
+of its own is built, so it does not run on a Mac. Each statement is marked **decided**, **proposed** (not yet taken up)
+or **open**. Section 8 is a record in the order it happened: a later entry replaces an earlier figure.
 Every figure is *measured* (with its source), *published* (another party's number, with its page) or *arithmetic*
 (with its inputs). The model's facts were read from Hugging Face on 2026-12-19.
 
@@ -21,7 +22,8 @@ belongs to one of them is carried to it in the same change.
 - **Its role is measured** (*open*). The master is the most responsive model for interactive use; the supervisor is
   larger and slower and runs on a schedule (`../Direction/DynamicDeployment.md` 13). Qwen 4 is the first candidate for
   the supervisor on the development machine, and a candidate for the master: with its Q4_0 experts split between the
-  card and pinned host memory it decodes about 32 tokens/s on the 5060 Ti (*measured* 2026-12-20, section 8 phase F).
+  card and pinned host memory, the most used on the card, it decodes at about 50 to 57 tokens/s on the 5060 Ti
+  (*measured* 2026-12-21, section 8 phase F).
 - **Gemma 4 26B-A4B stays whole on its card** (*decided*). It runs within 16 GB of VRAM with no offloading or expert
   caching. Expert caching is for a model too large for the card, Qwen 4 the first.
 - **Rate is measured, not assumed away** (*decided*). Latency and decode rate are measured, in each role considered,
@@ -47,7 +49,7 @@ with 128 x 128 block-scaled FP8.
 | Gated residual | 4 streams, rank 256 | `../Qwen4.md` 3.1 |
 | N-gram embedding | ~20.5B parameters, before layer index 2 (`ple_layer_ids` [2], 1-based) | `ngram_vocab_size_base` 10,000,000; 16 heads of 128; 128 shards |
 | Vocabulary; context | 248,320; 1,048,576 native | `tie_word_embeddings` false |
-| MTP | 1 layer, full attention, "trained with multi-steps" | Out of scope here, as in `../Qwen4.md` |
+| MTP | 1 layer, full attention, "trained with multi-steps" | Skipped by the converter today; in scope (open decision 7) |
 | Vision tower | 27 layers, width 1152 | Out of scope |
 | Parameters | "35B with 3B activated, plus 20B n-gram embedding and 2B MTP" | 56,823,261,843 in the files |
 | Released format | BF16 (113.6 GB); Qwen's own FP8 (60.2 GB) | No QAT. BF16 is the format it was trained in |
@@ -507,7 +509,7 @@ by name, Windows only so far: steps 1 and 2 on the 5060 Ti, steps 4 to 7 on both
     embedding the ratio is 36.6 and the test fails, while the top token is still 760, so the token alone
     catches nothing. The budget of 2,048 keys covers the prompt, so dense attention is Qwen's here.
 - **Not yet done in step 7.**
-  - *Opening it by name* (built 2026-12-21; no package installed yet, so not yet run from the store). The model
+  - *Opening it by name* (built 2026-12-21; run from the store by Mila Assistant, and by no other app yet). The model
     states `PromptPrefixReuse::SavedPosition`, since 30 of its 40 layers are linear attention. Its chat protocol is built (`Qwen4ChatProtocol`, 2026-12-21: the template's 17 recorded
     renderings byte for byte). The `qwen4` entry in the architecture list lists CUDA alone (`ModelHandle.md` 3.3)
     until the Metal operations below are built, and the store gives the load its tables and ranking by name
@@ -564,8 +566,38 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
   memory and the two staging buffers the load streams the weights through (`WeightsReader::getStreamStagingBytes`).
   An automatic context is bisected on the context grid down to the longest that pins (`ContextLimit::HostMemory`); a
   fixed one beyond it is refused, `DeviceShortfall::Reason::HostMemoryDoesNotFit`, and each adaptor says so in its own
-  words. The trial is read once a plan, only when experts are split. A pinned allocation that still fails names
+  words. The trial is read once a plan, only when experts are split, and takes about 2 s for 14 GB. A caller planning
+  the model several ways gives the first plan's reading to the next (`DeploymentRequest::withPinnableHostMemory`,
+  2026-12-22), and opens the plan it chose, so Mila Assistant reads it once a load. A pinned allocation that still fails names
   itself: pinned host memory, the CUDA error and the bytes asked for.
+- **What the trial found is kept between loads** (2026-12-22). `PinnableHostMemory` holds the bytes and whether the system stopped
+  the trial there. The second fact is the one that saves the time: on the PC the BF16 plan asks for more than the 14.75 GiB
+  the system pins, so the bytes alone never cover it and it would try again at every load. Mila Assistant keeps both in its
+  settings with the version of Mila that found them, and another version reads them again. The plan itself is not kept: it is
+  made anew against the card's free memory, in 0.03 s. An old reading cannot refuse a model, since a plan reads for itself before it refuses, and
+  a load that runs out of memory on one forgets it, plans again and loads once more (tried with the failure forced). Opening
+  Qwen 4 in the app, second launch: planning 0.05 s against 2.4 s, the same plan. Chat and the inference server keep nothing yet and read at each load.
+- **Where a load's 15 s go** (*measured* 2026-12-22, the PC, 5060 Ti, FP8 cache at 262,144, a CUDA trace of one load). Building
+  the network 2.8 s, of which pinning the experts' memory is 1.75; the weights 11.3 s; the rest, about 1 s, is the first run and
+  the app. The weights are held by the drive as they are read, one thread through the file cache: the 23.8 GB file read that
+  way alone takes 8.0 s (2.97 GB/s), and four threads take 3.7 s (6.5 GB/s), through the cache or around it. Another
+  3.0 s is inside the copy calls, most of it the host's experts, read into a staging buffer and then copied into their own
+  pinned memory, while the drive waited: a buffer held one tensor, and a layer alternates large and small ones.
+- **The weights read by several threads** (2026-12-22, built, CUDA on Windows and Linux). `ParallelFileReader` reads with four threads, 8 MiB a
+  request, and each staging buffer is filled with as many of the next tensors as it holds, so the drive works through the
+  copies. The staging is the same 512 MB. A tensor larger than a buffer (Qwen 4's token table and head) has its
+  pages asked for together (`prefetchMappedRanges`). The reads stay in the file cache, which is as fast cold and leaves a model
+  the system still holds quick to open. Seconds to load in Mila Assistant, 5060 Ti, two runs of each:
+
+  | Model | File cached | Before | After |
+  |---|---|---|---|
+  | Qwen 4 35B-A3B Q4_0, 23.8 GB | no | 14.5, 13.8 | 7.6, 7.6 |
+  | the same, opened again at once | in part | 14.6, 15.3 | 7.6, 7.2 |
+  | Gemma 4 26B-A4B Q4_0, 14.4 GB | no | 5.7, 5.6 | 3.3, 3.3 |
+  | the same, opened again at once | yes | 3.1, 3.2 | 1.7, 1.7 |
+
+  Metal reads one tensor at a time with the file cache off (`Metal/MetalBackend.md` 5) and is not changed; whether several
+  threads help there is not measured, nor is a hard disk or a Linux drive.
 - **The trial reads a little high** (*measured* 2026-12-22, the PC, both cards; the card's own memory makes no
   difference). It pins 256 MiB blocks; a load pins four stacks a layer, the token table, and its two staging buffers
   last. Of the same bytes, the trial pinned 14.745 GiB and the load's shapes were refused their last 256 MiB buffer
@@ -726,8 +758,8 @@ so replay is untouched.
   **Built** (2026-12-22): the context length is decided at 1,024 rows, and 2,048 is taken only when that same context
   still fits the card and what the system will pin with 256 MiB to spare (`Qwen4Model::withLongerChunk`), so the
   longer chunk never costs context. On the 5060 Ti a 32,768-token context plans 2,048 rows with 106 experts a layer on the card, and the
-  automatic one, 229,376 and held there by host memory, stays at 1,024. Mila Assistant plans the automatic context, so
-  it gains nothing from this until its cache or its context is smaller.
+  automatic one, 229,376 and held there by host memory, stays at 1,024. Mila Assistant plans the automatic context, and
+  gains the longer chunk with the FP8 cache it now takes (9.9).
 - **What a person waits for in Mila Assistant** (2026-12-21, its round records; automatic context, 229,376). The first
   message of a chat was a 7,558-token prompt, about 4,350 of them the tools and 3,000 the system prompt's words, and 5.5 s
   to the first token. A second chat, 7,769 tokens, took 5.1 s: this family resumes only at the end of the last prompt or
@@ -736,6 +768,77 @@ so replay is untouched.
   resumes there. Driven on `mila-session`, both models at their automatic context, the first message of the second chat:
   0.49 s to its first token on Qwen 4 against 3.8 s for the first chat, 0.09 s against 0.93 s on Gemma 26B-A4B. The
   first prompt is 4,696 tokens since the system prompt was rewritten the same day, 7,558 before.
+- **The wait deep in a conversation, protocol written before the run** (2026-12-22, `Lib/Tools/ReplyLatency`,
+  `mila-reply-latency`). Interactive use is judged on quality, then
+  latency, then rate, and the timings above are of prompts read from empty. Here a conversation of 3,072 or 65,536
+  tokens of text is on the device and a message of 16, 64 or 256 more is sent; the wait is from sending to the reply's
+  first token, the median of five after a warm-up. An engine compared is given the same text, lengths and an 8-bit
+  cache. One further message is divided among the components by the library's own observation (`../Observability.md`
+  6.3), the device made to finish at each, so its total is longer than the measured wait and is stated beside it: it
+  says where to look, and the unwatched median says whether a change helped. First question: the 130 ms of a 16-token
+  prompt that the expert copy does not explain.
+- **The wait, measured** (2026-12-22, 5060 Ti, Q4_0, FP8 cache, 262,144 context, chunk 2,048, 76 experts a layer on the
+  card; new text each message, median of five, milliseconds to the first token):
+
+  | Message | 3,072 deep | 65,536 deep | 3,072 deep, 131,072 context, 96 experts |
+  |---|---|---|---|
+  | 16 tokens | 177 to 188 | 158 | 178 |
+  | 64 tokens | 235 to 251 | 214 | 223 |
+  | 256 tokens | 388 | 402 | 368 |
+
+  Depth costs little, and 20 more experts a layer nothing at 16 tokens and about 5% at 64 and 256, inside the runs' own spread.
+  *Where 16 tokens go* (nsys, unwatched, three messages): the pass takes 90 to 119 ms, of which the routed
+  experts' copy 41 to 69, the expert kernels 12, DeltaNet 7.5. Then **75 to 84 ms go to keeping the position** the next message
+  resumes from: 63 MB in 31 copies to pageable host memory, a synchronize after each. The copies themselves take
+  2.3 ms, and the first token, already sampled, is returned only after them.
+- **The position kept without holding the first token** (2026-12-22, built). The copies go to pinned host memory in order on
+  the stream, and nothing waits for them before the token is returned, as Gemma's rings were already kept. Two things
+  held it: a synchronize in each component's `snapshotState`, and one in the CUDA `copy` itself after every copy to the
+  host, though its contract leaves that to a caller that gives a context. A wait cost
+  about 0.85 ms after each of the 62 small converted copies. The
+  first removed alone gained 5 ms, so the second was found by a profile. `copy` still waits when the host memory is pageable or no
+  context is given. Same card and settings as the table above, the build before and the build after run one after the other, 3,072 deep:
+
+  | Message | Before | After |
+  |---|---|---|
+  | 16 tokens | 190 | 116 |
+  | 64 tokens | 244 | 172 |
+  | 256 tokens | 399 | 325 |
+
+  Qwen 3.8 shares the components, so it has the change; its wait is not timed. The copies take 63 MB of pinned memory a
+  position, in the room of the load's two staging buffers (512 MB), which are freed before the first prompt.
+- **Beside llama.cpp** (2026-12-22, build b13579, 5060 Ti, 262,144 context, one slot, greedy; one text cut the same way by
+  `mila-reply-latency --reply 256` and a client that repeats its loop over HTTP). Mila runs Q4_0 with the FP8 cache; llama.cpp the
+  Q4_K_M GGUF with a `q8_0` cache, so the weights are alike and not equal. Its settings are the best of nine tried at 3K
+  (`--moe-cache-fit -ub 2048 -fitt 256 -lm dio`); its automatic ones are far slower (299 ms at 16 tokens). Its drafter is the
+  published MTP GGUF at three tokens, its default. Milliseconds to the first token, the median of five, and tokens a second:
+
+  | | Mila | llama.cpp | llama.cpp, drafting |
+  |---|---|---|---|
+  | 16 tokens, 3,072 deep | 115 | 100 to 110 | 116 |
+  | 64 tokens, 3,072 deep | 172 | 275 to 289 | 319 |
+  | 256 tokens, 3,072 deep | 325 | 439 to 459 | 545 |
+  | 16 tokens, 65,536 deep | 89 | 151 | 186 |
+  | 64 tokens, 65,536 deep | 147 | 341 | 419 |
+  | 256 tokens, 65,536 deep | 335 | 540 | 684 |
+  | Reading 3,072 | 2,020 tokens/s | 1,228 | 1,278 |
+  | Reading 65,536 | 2,103 tokens/s | 1,578 | 1,482 |
+  | Writing, 3,072 deep | 51 to 52 | 67 to 69 | 66 to 92 |
+  | Writing, 65,536 deep | 51 to 53 | 67 to 70 | 81 to 116 |
+
+  At `-ub 4096` llama.cpp reads faster, 1,816 and 2,019 tokens/s, and writes at 66 to 69. *Mila starts a reply sooner, but
+  for 16 tokens at 3K, and writes it more slowly:* about three quarters of llama.cpp's rate without its drafter, and about half
+  with it at 64K. Mila has no drafter for this model yet. *The first visible word*, eight short questions in new chats,
+  thinking at the template's default: llama.cpp 0.98 s, 0.76 s drafting, the median, of which the first token is 215 and 304 ms.
+  Mila's is not measured here: the inference server sends a reply whole once it ends (`../InferenceServerWire.md` phase 4).
+- **Read in the code first** (2026-12-22, before the run above, which refuted the first: all the expert kernels take 12 ms, not
+  33 to 66). *The grouped expert kernel works in tiles of 64 rows* and
+  computes all 64 for a segment holding fewer. Sixteen tokens reach at most about 100 experts a layer with one or two rows each
+  (*arithmetic*, even routing), so most of the work is on empty rows: about 1.6e12 operations over the layers, 33 to 66 ms at the 25
+  to 50 TOPS the 64K profile implies. A shorter tile for short segments does the same arithmetic on each row, so its
+  results should be equal bit for bit. *The 16 to 256-token timings above repeat one prompt*, so its n-gram rows were
+  already in the file cache; a new message reads its rows from the drive, about 0.1 s per 1,024 tokens at 64K. `mila-reply-latency`
+  sends new text each time.
 - **Which experts stay, from the traces** (2026-12-21, section 7's eight tasks, their decode steps replayed; a
   simulation, nothing built). Misses a token, of 320, the mean over the tasks and the worst task. A ranking is the mean
   decode use of the other seven tasks, never the task it is scored on. *Refreshed* starts there, counts the experts
@@ -971,19 +1074,30 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
 5. **An SSD tier for experts** (5.2), after phase E.
 6. **The reference on a 32 GB machine**: layer by layer (phase A progress); open is only whether the FP8 build
    stands in for BF16 in the quality measurements.
-7. **MTP.** Out of scope as for 3.8; every published speed uses it, so it is a later question for decode rate.
+7. **MTP** (*in scope, decided* 2026-12-22; when it is built follows phase F's comparison, which times the
+   comparators with their drafters off and on). The loop exists for Gemma 4 (`../Gemma4Mtp.md`): draft, verify, accept,
+   its sampler and its replay. What this model adds:
+   - **A rejected draft has to be undone.** Gemma drops cache rows; here 30 layers carry a DeltaNet and a convolution
+     state that cannot go back, 60 MiB a copy (section 4), so a verify keeps the state it may have to return to.
+   - **A verify of several rows**: a multi-token decode through the DeltaNet and through a selection a row.
+   - **The head**: one layer with a cache and experts of its own, about 2B parameters, which the converter skips.
+   - **No HuggingFace reference**: `transformers` ignores `mtp.*`. What can be held is that greedy output with drafts
+     equals greedy output without.
+   - **Whether it pays here** is not known: a verify's rows route to more experts, many of them in host memory. The
+     acceptance and the cost of one verify are measured before the whole of it is built.
 8. **Family placement**: `../Qwen4.md` 6 proposes a `Qwen4` family beside `Qwen`; unchanged.
-9. **The KV cache's format** (*open*; a lead, tested by measurement). vLLM's launch post says the model "is trained
+9. **The KV cache's format** (*decided* 2026-12-22: FP8 on request, BF16 unless asked for; NVFP4 waits for a use). vLLM's launch post says the model "is trained
    for an NVFP4 KV cache", 3.6x smaller than BF16, and gives no source for it (*published*, vLLM Team and Inferact,
-   `vllm.ai/blog/2026-12-04-qwen4-35b-a3b`, read 2026-12-21). Qwen's card and both `config.json` files name no KV
-   format; Hugging Face's launch post sets an NVFP4 cache with FP8 indexer keys in its vLLM, SageMaker and Google
+   `vllm.ai/blog/2026-12-04-qwen4-35b-a3b`, read 2026-12-21). It is given no weight here: nothing of Qwen's supports it,
+   and an NVFP4 default in a serving recipe is a choice for datacenter cards. Qwen's card and both `config.json` files
+   name no KV format; Hugging Face's launch post sets an NVFP4 cache with FP8 indexer keys in its vLLM, SageMaker and Google
    Cloud recipes, and its SGLang recipe sets none. Qwen's own blog and technical report were not readable. The NVFP4
    builds quantize weights only: NVIDIA's and RadixArk's leave the cache unquantized, NVIDIA's scores run on a BF16
    cache, and kenwaylabs' recommends an FP8 cache without saying which cache its quality table used. None reports
    quality with a 4-bit cache (*published*, their cards and configs, read 2026-12-21).
    - **What it would buy.** 20 KiB a token becomes about 5.6 KiB (*arithmetic*: 4 bits and an E4M3 scale per 16
      values, 4.5 bits against 16), 4.4 GiB against 1.2 GiB at 229,376 tokens. The 3 GiB freed holds experts on the
-     card, which also lowers what is pinned, the limit that refuses 262,144 today (phase E, *Past 64K*).
+     card, which also lowers what is pinned, the limit that refuses 262,144 on a BF16 cache (phase F, *Past 64K*).
    - **Divergence at depth, measured** (2026-12-22, 5060 Ti, `Lib/Tools/KvCacheDivergence`; the Q4_0 model, 65,536 tokens
      read and the text's next 512 fed one at a time, each arm against the same model on its BF16 cache). The cache stays
      BF16 in memory and its values are rounded to the format on the host: FP8 as `PerTokenKvFp8` holds them, NVFP4 as
@@ -1003,7 +1117,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      0.013 nats. The indexer's keys cost nothing seen here, and there is little to gain
      from them: a row of 128 values for every four tokens, 3% of the cache. Two limits: a chunk is read from its own unrounded keys and rounded only when it ends, where a built
      cache rounds before it reads; and two texts at one depth are no measure of recall or of a tool call.
-   - **Proposed: FP8, and the indexer's keys left at BF16.** It is the control the lead needed, its
+   - **FP8, and the indexer's keys left at BF16** (*decided*). It is the control the lead needed, its
      policy and its writes exist, and it buys what the longest context lacks (*arithmetic*, the pinned sizes from the
      plan of 2026-12-22, 68 MiB for one more expert on every layer):
 
@@ -1014,23 +1128,46 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      | More experts a layer on the card there | | about 32 | about 46 |
      | Pinned at 262,144, of the 15.8 GB the system allows | 16.4 GB, refused | about 13.8 GB | about 12.8 GB |
 
-     So at FP8 the model's whole 262,144 tokens fit, and the 2,048-row chunk with them, about 0.7 GB more pinned: Mila
-     Assistant's first prompt then reads at the longer chunk. NVFP4 adds a third of that again for a cost the
-     divergence can see, so it waits for a use that needs it.
-   - **What FP8 needs** (*proposed*, `Lib/Src`, agreed before it starts). The write, its scales and the fused reads
-     exist (`PerTokenKvFp8`, `Gqa.Cache.Fp8.cu`); what is missing is reading by a selection.
-     1. Decode: the gather of the selected rows (`Gqa.Gather.cu`) reads codes and scales and writes the BF16 rows it
-        writes today, so everything after it is unchanged.
-     2. Prefill: the packed kernel already reads an FP8 cache, and already reads by merged selections, never both at
-        once (`PackedGeometry<kHeadSize, kFp8, kSelected>`); the tile that loads a selection's rows widens them.
-     3. `Qwen4AttentionBlock` takes its cache policy as Gemma's and Qwen 3.8's do, its saved state holding codes and
-        scales, and the planner prices it. The KV format is a request's, BF16 unless asked for; whether the Assistant
-        asks for it is decided on the gates.
-     4. Metal: its FP8 cache write and read exist for the other families; the two selected reads are part of Qwen 4's
-        Metal operations, which are not built, and are written with them.
+     So at FP8 262,144 tokens fit, a quarter of the model's native 1,048,576, and the 2,048-row chunk with them, about
+     0.7 GB more pinned: Mila Assistant's first prompt then reads at the longer chunk. NVFP4 adds a third of that again
+     for a cost the divergence can see, so it waits for a use that needs it.
+   - **An automatic context stops at 262,144** (*decided* 2026-12-22, `Qwen4Model::kAutomaticContextCeiling`). The
+     planner otherwise takes the longest context that fits up to the trained maximum, and with an FP8 cache that spends on
+     context the memory that holds experts and the longer chunk. A request that fixes a longer context, or names a higher
+     ceiling, gets it where it fits.
+   - **Mila Assistant takes the FP8 cache where it holds more experts on the card** (*decided* 2026-12-22,
+     `Assistant.KvCacheChoice`), at no less context than the uncompressed cache plans. The rule reads the plan, not the
+     family: a model with every expert on the card is chosen for as before (`../Apps/AssistantOnboarding.md` 4.4).
+   - **FP8, built on CUDA** (2026-12-22). The write, its scales and the fused reads existed (`PerTokenKvFp8`,
+     `Gqa.Cache.Fp8.cu`); reading by a selection is new.
+     1. Decode: the gather (`Gqa.Gather.cu`) copies the selected rows' codes and scales as they are, and the FP8 decode
+        kernel attends the copy. Widening them to BF16 rows first, as first designed, would round a value a second time
+        and make decode read other values than prefill; the copy is also half the size.
+     2. Prefill: the packed kernel reads an FP8 cache by merged selections (`PackedGeometry<kHeadSize, kFp8,
+        kSelected>`), the tile that loads a selection's rows widening them. A head size it does not serve is refused
+        when the plan is priced and at build.
+     3. `Qwen4AttentionBlock`, `Qwen4Transformer` and `Qwen4Model` take the cache policy as Gemma's and Qwen 3.8's do;
+        the saved state holds codes and scales, and the planner prices both. FP8 needs BF16 activations.
+     4. Metal: missing. Its FP8 cache write and read exist for the other families; the two selected reads are part of
+        Qwen 4's Metal operations, which are not built, and are written with them.
      5. Gates: the tiny reference's logits at the FP8 policy's own bounds, replayed decode equal to called; then on the
         real weights recall at 131,072 and 229,376, tool calls and instruction retention, each against the BF16
         tables of section 8, and prefill and decode no slower at 64K.
+     6. Gates, passed (*measured* 2026-12-22, 5060 Ti, Q4_0, the protocols and settings of section 8's tables). The tiny
+        reference passes at the BF16 cache's bounds. On the real weights:
+
+        | | BF16 cache | FP8 cache |
+        |---|---|---|
+        | Recall of planted records, 131,072 | 468 of 480 | 465 of 480 |
+        | the same, 229,376 | 461 | 465 |
+        | the same, 262,144 | does not fit | 461 |
+        | Tool calls exact, 65,536 to the longest band | 71 of 72, to 229,376 | 94 of 96, to 262,144 |
+        | Instruction retention, thinking, to 221,120 | 31 of 36 | 32 of 36 |
+        | the same, 253,888 | does not fit | 6 of 6 |
+        | Prefill of 65,200 tokens, three runs | 26.8 s | 27.1 s |
+        | Decode there, tokens a second | 55.2, 96 experts a layer on the card | 55.7, 108 experts |
+
+        No difference here is larger than its sample can show. Prefill is 1% slower, with 12 more experts a layer on the card.
    - **After it, if a use needs the memory**: an NVFP4 policy, its write and the same two reads.
 
 ---

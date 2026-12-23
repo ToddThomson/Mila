@@ -36,6 +36,7 @@ SESSION_FOR = {
     "gemma": "GemmaModel",
     "llama": "LlamaModel",
     "qwen": "QwenModel",
+    "qwen4": "Qwen4Model",
 }
 
 

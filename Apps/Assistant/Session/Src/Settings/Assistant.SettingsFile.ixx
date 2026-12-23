@@ -176,6 +176,24 @@ namespace Mila::Assistant
                     passOver( "download_agreed" );
             }
 
+            if ( const auto* pinnable = find( stored, "pinnable_host" ) )
+            {
+                const auto* bytes = pinnable->is_object() ? find( *pinnable, "bytes" ) : nullptr;
+                const auto* is_limit = pinnable->is_object() ? find( *pinnable, "is_limit" ) : nullptr;
+                const auto* version = pinnable->is_object() ? find( *pinnable, "version" ) : nullptr;
+
+                if ( bytes != nullptr && bytes->is_number_unsigned() && is_limit != nullptr && is_limit->is_boolean()
+                    && version != nullptr && version->is_string() )
+                {
+                    settings.pinnable_host = { .bytes = bytes->get<std::size_t>(), .is_limit = is_limit->get<bool>() };
+                    settings.pinnable_host_version = version->get<std::string>();
+                }
+                else
+                {
+                    passOver( "pinnable_host" );
+                }
+            }
+
             return settings;
         }
 
@@ -219,6 +237,9 @@ namespace Mila::Assistant
                 stored[ "person_uses" ] = settings.person_uses;
             stored[ "download_agreed" ] = settings.download_agreed;
             stored[ "last_version" ] = textOrNull( settings.last_version );
+            stored[ "pinnable_host" ] = settings.pinnable_host.bytes == 0 ? nlohmann::ordered_json( nullptr )
+                : nlohmann::ordered_json{ { "bytes", settings.pinnable_host.bytes },
+                    { "is_limit", settings.pinnable_host.is_limit }, { "version", settings.pinnable_host_version } };
 
             std::filesystem::create_directories( path_.parent_path() );
 

@@ -458,9 +458,8 @@ namespace Mila::Dnn
         {
             using HostMR = HostReadableStagingMemoryResource<TDeviceType>;
 
-            const DeviceId device = HostMR::device_type == TDeviceType ? this->getDeviceId() : Device::Cpu();
-
-            return std::make_unique<Tensor<TensorDataType::UINT8, HostMR>>( device, shape_t{ static_cast<dim_t>( bytes ) } );
+            return std::make_unique<Tensor<TensorDataType::UINT8, HostMR>>(
+                this->hostReadableStagingDeviceId(), shape_t{ static_cast<dim_t>( bytes ) } );
         }
 
         /**

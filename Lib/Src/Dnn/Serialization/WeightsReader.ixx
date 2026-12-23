@@ -35,6 +35,8 @@ import Serialization.Serializer;
 import Serialization.OpenMode;
 import Serialization.Tensor;
 import Serialization.SafeTensors;
+import Serialization.MappedFilePrefetch;
+import Serialization.ParallelFileReader;
 import Dnn.Tensor;
 import Dnn.ITensor;
 import Dnn.TensorBuffer;
@@ -430,18 +432,20 @@ namespace Mila::Dnn::Serialization
          * read ahead, rather than 224+ random reads in hash-map order.
          *
          * When TStagingMemoryResource is CudaPinnedMemoryResource a background producer
-         * thread stages each blob mmap -> pinned host buffer (double-buffered) while the
-         * calling thread runs the consumer (H2D + quantize). All CUDA calls stay on the
-         * calling thread; the producer does only host memcpy, matching the safe split in
-         * TokenSequenceLoader. Blobs larger than the staging buffer (e.g. the token
-         * embedding) bypass staging and are consumed directly from the mapped view.
+         * thread fills one of two pinned buffers with as many of the next blobs as it holds,
+         * read by several threads (ParallelFileReader), while the calling thread runs the
+         * consumer (H2D + quantize) over the other's. Filling a buffer, not one blob, is what
+         * keeps the drive busy during the consumer's copies: a model alternates large and
+         * small tensors. All CUDA calls stay on the calling thread. Blobs larger than the
+         * staging buffer (e.g. the token embedding) bypass staging: their pages are asked for
+         * together and they are consumed directly from the mapped view.
          *
          * Contract: consume() MUST complete every device read of blob.data() before it
-         * returns, because the pinned slot is handed back to the producer for reuse the
-         * moment consume() returns. The non-quantized copyFromBlob path self-synchronizes
+         * returns, because the pinned buffer is handed back to the producer for reuse the
+         * moment consume() returns for the last blob in it. The non-quantized copyFromBlob path self-synchronizes
          * on the default stream, but the FP8/FP4 quantize path issues an async H2D on the
          * op stream and does NOT, so the model's consume callback must synchronize its
-         * execution context after loadParameter. The producer's next memcpy overlaps that
+         * execution context after loadParameter. The producer's next reads overlap that
          * synchronize, preserving the disk/H2D overlap.
          *
          * Any other staging resource is a device whose memory is the host's (the CPU, Metal).
@@ -531,52 +535,8 @@ namespace Mila::Dnn::Serialization
         const std::uint8_t* map_base_{ nullptr };
         std::size_t map_size_{ 0 };
 
-        // Positioned read of nbytes at file offset into dst. The pinned-staging producer
-        // uses this instead of a memcpy through the mapped view: blobs are visited in
-        // ascending file order, so these are sequential reads that stream off disk into
-        // pinned memory at full bandwidth. It avoids the 4 KB on-demand page-fault path,
-        // which throttles a large mmap once the whole file no longer fits resident (the
-        // model's own GPU staging is multi-GB) -- the measured cause of a load running
-        // ~5x below disk bandwidth.
-        void readAt( std::uint64_t offset, void* dst, std::size_t nbytes ) const
-        {
-#ifdef _WIN32
-            auto* out = static_cast<std::uint8_t*>( dst );
-            std::size_t done = 0;
-
-            while ( done < nbytes )
-            {
-                const std::size_t remaining = nbytes - done;
-
-                // A synchronous handle honors OVERLAPPED.Offset as the read position and
-                // completes synchronously; only the single producer thread touches the
-                // handle, so there is no shared-file-pointer race.
-                const std::uint64_t position = offset + done;
-                OVERLAPPED overlapped{};
-                overlapped.Offset = static_cast<DWORD>( position & 0xFFFFFFFFull );
-                overlapped.OffsetHigh = static_cast<DWORD>( position >> 32 );
-
-                const DWORD to_read = static_cast<DWORD>(
-                    std::min<std::size_t>( remaining, 0x40000000ull ) );  // 1 GiB per call
-                DWORD got = 0;
-
-                if ( !ReadFile( file_handle_, out + done, to_read, &got, &overlapped ) || got == 0 )
-                {
-                    throw std::runtime_error( std::format(
-                        "WeightsReader: read failed at offset {} ({}/{} bytes) for {}",
-                        offset, done, nbytes, filepath_.string() ) );
-                }
-
-                done += got;
-            }
-#else
-            readFromDescriptor( fd_, offset, dst, nbytes );
-#endif
-        }
-
-#ifndef _WIN32
-        // Positioned read of nbytes at file offset from the given descriptor. 1 GiB per call, as the Windows branch
-        // of readAt; the loop needs no larger call.
+#ifdef __APPLE__
+        // Positioned read of nbytes at file offset from the given descriptor, 1 GiB a call; the loop needs no larger one.
         void readFromDescriptor( int descriptor, std::uint64_t offset, void* dst, std::size_t nbytes ) const
         {
             auto* out = static_cast<std::uint8_t*>( dst );
@@ -686,7 +646,7 @@ namespace Mila::Dnn::Serialization
 
             map_base_ = static_cast<const std::uint8_t*>( view );
 
-            // No whole-file prefetch: the staged path (readAt) streams each blob straight
+            // No whole-file prefetch: the staged path streams the blobs straight
             // off disk into pinned memory in file order, so priming the page cache with
             // all 22 GB here only competes with the model's own multi-GB GPU staging for
             // RAM and is evicted before it helps -- the measured cause of the fault-bound
@@ -723,7 +683,7 @@ namespace Mila::Dnn::Serialization
             map_base_ = static_cast<const std::uint8_t*>( view );
 
             // MADV_SEQUENTIAL biases read-ahead for the oversized-blob mapped path; the
-            // staged reads use pread (see readAt), so there is no whole-file MADV_WILLNEED
+            // staged reads use pread (ParallelFileReader), so there is no whole-file MADV_WILLNEED
             // -- it would prime the page cache with the entire file only to be evicted
             // under the model's own multi-GB GPU staging before it helped.
             ::madvise( view, map_size_, MADV_SEQUENTIAL );
@@ -894,34 +854,37 @@ namespace Mila::Dnn::Serialization
 
             const std::size_t staging_bytes = std::min<std::size_t>( STAGING_BUFFER_CAPACITY_BYTES, getMaxTensorSizeBytes() );
 
-            // TensorBuffer's constructor is explicit, so direct-initialize the two slots
+            // TensorBuffer's constructor is explicit, so direct-initialize the two buffers
             // and index them through a pointer array.
             TensorBuffer<dtype_t::UINT8, Compute::CudaPinnedMemoryResource> staging_a( device_id, staging_bytes );
             TensorBuffer<dtype_t::UINT8, Compute::CudaPinnedMemoryResource> staging_b( device_id, staging_bytes );
             TensorBuffer<dtype_t::UINT8, Compute::CudaPinnedMemoryResource>* staging[ 2 ] = { &staging_a, &staging_b };
 
-            const TensorBlobMetadata* slot_meta[ 2 ] = { nullptr, nullptr };
-            const void* slot_ptr[ 2 ] = { nullptr, nullptr };
-            bool slot_ready[ 2 ] = { false, false };
-            bool slot_free[ 2 ] = { true, true };
+            // The blobs each buffer holds, in file order; empty while the producer may fill it.
+            using StagedBlob = std::pair<const TensorBlobMetadata*, const void*>;
+            std::vector<StagedBlob> staged[ 2 ];
+
+            ParallelFileReader file( filepath_ );
 
             std::mutex mutex;
             std::condition_variable cv_ready;
             std::condition_variable cv_free;
             std::exception_ptr producer_exception;
+            bool producer_done = false;
             bool aborted = false;
 
             std::thread producer( [&]
             {
                 try
                 {
-                    for ( std::size_t k = 0; k < count; ++k )
-                    {
-                        const int slot = static_cast<int>( k & 1 );
+                    std::vector<ParallelFileReader::Piece> pieces;
+                    std::size_t next = 0;
 
+                    for ( int slot = 0; next < count; slot ^= 1 )
+                    {
                         {
                             std::unique_lock<std::mutex> lock( mutex );
-                            cv_free.wait( lock, [&] { return slot_free[ slot ] || aborted; } );
+                            cv_free.wait( lock, [&] { return staged[ slot ].empty() || aborted; } );
 
                             if ( aborted )
                             {
@@ -929,33 +892,51 @@ namespace Mila::Dnn::Serialization
                             }
                         }
 
-                        const TensorBlobMetadata* meta = sorted_by_offset_[ k ];
-                        const std::uint8_t* src = map_base_ + meta->offset;
-                        const void* ptr;
+                        std::vector<StagedBlob> filled;
+                        pieces.clear();
 
-                        if ( static_cast<std::size_t>( meta->nbytes ) <= staging_bytes )
+                        if ( const TensorBlobMetadata* meta = sorted_by_offset_[ next ]; meta->nbytes > staging_bytes )
                         {
-                            readAt( static_cast<std::uint64_t>( meta->offset ),
-                                staging[ slot ]->data(), static_cast<std::size_t>( meta->nbytes ) );
-                            ptr = staging[ slot ]->data();
+                            const auto* mapped = reinterpret_cast<const std::byte*>( map_base_ + meta->offset );
+                            const std::span<const std::byte> range( mapped, static_cast<std::size_t>( meta->nbytes ) );
+
+                            prefetchMappedRanges( { &range, 1 } );
+                            filled.emplace_back( meta, mapped );
+                            ++next;
                         }
                         else
                         {
-                            // Oversized blob (e.g. token embedding): skip staging and let the
-                            // consumer copy straight from the mapped view (pageable H2D). Only
-                            // a couple of tensors hit this; it still uses the slot for ordering.
-                            ptr = src;
+                            auto* buffer = static_cast<std::byte*>( static_cast<void*>( staging[ slot ]->data() ) );
+                            std::size_t used = 0;
+
+                            for ( ; next < count; ++next )
+                            {
+                                meta = sorted_by_offset_[ next ];
+                                const auto bytes = static_cast<std::size_t>( meta->nbytes );
+
+                                if ( used + bytes > staging_bytes )
+                                {
+                                    break;
+                                }
+
+                                pieces.push_back( { .offset = meta->offset, .destination = buffer + used, .bytes = bytes } );
+                                filled.emplace_back( meta, buffer + used );
+
+                                // Each blob starts a cache line, so a consumer reading it on the host finds it aligned.
+                                used = std::min( staging_bytes, ( used + bytes + 63 ) / 64 * 64 );
+                            }
+
+                            file.read( pieces );
                         }
 
-                        {
-                            std::lock_guard<std::mutex> lock( mutex );
-                            slot_meta[ slot ] = meta;
-                            slot_ptr[ slot ] = ptr;
-                            slot_ready[ slot ] = true;
-                            slot_free[ slot ] = false;
-                            cv_ready.notify_one();
-                        }
+                        std::lock_guard<std::mutex> lock( mutex );
+                        staged[ slot ] = std::move( filled );
+                        cv_ready.notify_one();
                     }
+
+                    std::lock_guard<std::mutex> lock( mutex );
+                    producer_done = true;
+                    cv_ready.notify_one();
                 }
                 catch ( ... )
                 {
@@ -967,37 +948,40 @@ namespace Mila::Dnn::Serialization
 
             try
             {
-                for ( std::size_t k = 0; k < count; ++k )
+                for ( int slot = 0; ; slot ^= 1 )
                 {
-                    const int slot = static_cast<int>( k & 1 );
-
-                    std::unique_lock<std::mutex> lock( mutex );
-                    cv_ready.wait( lock, [&] { return slot_ready[ slot ] || producer_exception; } );
-
-                    if ( producer_exception )
                     {
-                        std::rethrow_exception( producer_exception );
+                        std::unique_lock<std::mutex> lock( mutex );
+                        cv_ready.wait( lock, [&] { return !staged[ slot ].empty() || producer_done || producer_exception; } );
+
+                        if ( producer_exception )
+                        {
+                            std::rethrow_exception( producer_exception );
+                        }
+
+                        if ( staged[ slot ].empty() )
+                        {
+                            break;
+                        }
                     }
 
-                    const TensorBlobMetadata* meta = slot_meta[ slot ];
-                    const void* ptr = slot_ptr[ slot ];
-                    slot_ready[ slot ] = false;
-                    lock.unlock();
+                    for ( const auto& [meta, bytes] : staged[ slot ] )
+                    {
+                        TensorMetadata tensor_meta{
+                            .dtype = dtypeToTensorDataType( meta->dtype ),
+                            .shape = meta->shape,
+                            .total_bytes = meta->nbytes
+                        };
 
-                    TensorMetadata tensor_meta{
-                        .dtype = dtypeToTensorDataType( meta->dtype ),
-                        .shape = meta->shape,
-                        .total_bytes = meta->nbytes
-                    };
+                        TensorBlobView view( tensor_meta, bytes, static_cast<std::size_t>( meta->nbytes ) );
 
-                    TensorBlobView view( tensor_meta, ptr, static_cast<std::size_t>( meta->nbytes ) );
+                        // consume() must complete its device read before returning (see the
+                        // contract on streamTensorBlobs); only then is the buffer safe to refill.
+                        consume( meta->name, view );
+                    }
 
-                    // consume() must complete its device read before returning (see the
-                    // contract on streamTensorBlobs); only then is the slot safe to overwrite.
-                    consume( meta->name, view );
-
-                    lock.lock();
-                    slot_free[ slot ] = true;
+                    std::lock_guard<std::mutex> lock( mutex );
+                    staged[ slot ].clear();
                     cv_free.notify_one();
                 }
             }

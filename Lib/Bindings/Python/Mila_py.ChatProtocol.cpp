@@ -143,6 +143,12 @@ namespace Mila::Bindings
             Implementation{ std::make_unique<const Dnn::Qwen::QwenChatProtocol>() } ) );
     }
 
+    ChatProtocolHandle ChatProtocolHandle::qwen4()
+    {
+        return ChatProtocolHandle( std::make_shared<const Implementation>(
+            Implementation{ std::make_unique<const Dnn::Qwen4::Qwen4ChatProtocol>() } ) );
+    }
+
     ChatProtocolHandle ChatProtocolHandle::llama31()
     {
         return ChatProtocolHandle( std::make_shared<const Implementation>(

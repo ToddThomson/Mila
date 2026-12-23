@@ -1,11 +1,12 @@
 /**
  * @file KvCacheDivergence.cpp
  * @brief How far an FP8 or NVFP4 KV cache moves Qwen 4 35B-A3B's next-token distribution from a BF16 cache's, by KL
- *        divergence at depth, before any kernel reads such a cache (Specifications/Models/Qwen4-MoE.md 9.9).
+ *        divergence at depth (Specifications/Models/Qwen4-MoE.md 9.9).
  *
- * The cache stays BF16 and its values are rounded to what the format would hold: after every prefill chunk, and every
- * few decode steps, the network's state is saved to the host, its new rows rounded there, and put back. A row is read at
- * BF16 only until then, by its own chunk or the decode steps just after it.
+ * A format is measured before any kernel reads it: the cache stays BF16 and its values are rounded to what the format
+ * would hold. After every prefill chunk, and every few decode steps, the network's state is saved to the host, its new
+ * rows rounded there, and put back. A row is read at BF16 only until then, by its own chunk or the decode steps just
+ * after it. The last arm is the network built with the FP8 cache, its codes read by the kernels.
  */
 
 #include <cuda_runtime.h>
@@ -47,6 +48,7 @@ namespace
 
     using Model = Qwen4Model<DeviceType::Cuda, TensorDataType::BF16>;
     using Network = Qwen4Transformer<DeviceType::Cuda, TensorDataType::BF16, Quant::Weight::PerGroupInt4<32>, EmbeddingTableResidency::File>;
+    using Fp8CacheNetwork = Qwen4Transformer<DeviceType::Cuda, TensorDataType::BF16, Quant::Weight::PerGroupInt4<32>, EmbeddingTableResidency::File, Quant::KvCache::PerTokenKvFp8<>>;
     using Tokens = Tensor<TensorDataType::INT32, CudaDeviceMemoryResource>;
 
     enum class Format
@@ -297,13 +299,6 @@ namespace
         explicit Measurement( const Options& options )
             : options_( options ), tokens_( readTokens( options ) ), config_( readConfig( options ) )
         {
-            Mila::Deployment::DeploymentRequest request;
-            request.withWeightQuantization( WeightQuantization::Q4_0 )
-                .withContextLength( ( options.depth + options.scored + 1023 ) / 1024 * 1024 );
-
-            PrefillChunking chunking;
-            network_ = Mila::Measurement::buildQwen4MeasuredNetwork<Network, Model>( options.weights, config_, request, dim_t{ 1024 }, &chunking );
-            chunk_ = chunking.chunk_rows;
         }
 
         void run()
@@ -311,26 +306,58 @@ namespace
             std::optional<Reply> reference;
             std::vector<Result> results;
 
-            for ( const Arm& arm : kArms )
             {
-                const auto start = Clock::now();
-                Reply reply = replyOf( arm );
+                const auto network = build<Network>( KvCacheCompression::None );
+                ModelState state;
 
-                if ( !reference )
-                    reference = std::move( reply );
+                for ( const Arm& arm : kArms )
+                {
+                    const auto start = Clock::now();
+                    Reply reply = replyOf( *network, arm.half_chunk ? chunk_ / 2 : chunk_,
+                        [&]( dim_t first ) { roundCache( *network, state, arm, first ); } );
 
-                results.push_back( compare( arm.name, *reference, &arm == &kArms.front() ? *reference : reply ) );
+                    if ( !reference )
+                        reference = std::move( reply );
 
-                const Result& result = results.back();
-                std::cout << std::format( "  {:<28} KL {:.5f} +- {:.5f}  largest {:.3f}  same top token {:.1f}%  NLL {:.4f}  ({:.0f} s)\n",
-                    result.arm, result.divergence, result.divergence_error, result.largest_divergence, 100.0 * result.same_top_token,
-                    result.negative_log_likelihood, std::chrono::duration<double>( Clock::now() - start ).count() ) << std::flush;
+                    results.push_back( compare( arm.name, *reference, &arm == &kArms.front() ? *reference : reply ) );
+                    report( results.back(), start );
+                }
             }
+
+            // The two networks do not fit the card together, so the first is gone by here.
+            const auto network = build<Fp8CacheNetwork>( KvCacheCompression::FP8 );
+            const auto start = Clock::now();
+            const Reply reply = replyOf( *network, chunk_, []( dim_t ) {} );
+
+            results.push_back( compare( "fp8, the network's own cache", *reference, reply ) );
+            report( results.back(), start );
 
             write( results );
         }
 
     private:
+        template<typename TNetwork>
+        std::unique_ptr<TNetwork> build( KvCacheCompression kv_cache )
+        {
+            Mila::Deployment::DeploymentRequest request;
+            request.withWeightQuantization( WeightQuantization::Q4_0 )
+                .withKvCacheCompression( kv_cache )
+                .withContextLength( ( options_.depth + options_.scored + 1023 ) / 1024 * 1024 );
+
+            PrefillChunking chunking;
+            auto network = Mila::Measurement::buildQwen4MeasuredNetwork<TNetwork, Model>( options_.weights, config_, request, dim_t{ 1024 }, &chunking );
+            chunk_ = chunking.chunk_rows;
+
+            return network;
+        }
+
+        static void report( const Result& result, Clock::time_point start )
+        {
+            std::cout << std::format( "  {:<28} KL {:.5f} +- {:.5f}  largest {:.3f}  same top token {:.1f}%  NLL {:.4f}  ({:.0f} s)\n",
+                result.arm, result.divergence, result.divergence_error, result.largest_divergence, 100.0 * result.same_top_token,
+                result.negative_log_likelihood, std::chrono::duration<double>( Clock::now() - start ).count() ) << std::flush;
+        }
+
         static std::vector<std::int32_t> readTokens( const Options& options )
         {
             std::ifstream in( options.text, std::ios::binary );
@@ -365,10 +392,11 @@ namespace
             return input;
         }
 
-        Reply replyOf( const Arm& arm )
+        /// The scored positions' logits, `round_from( first )` called whenever the rows from `first` on are due.
+        template<typename TNetwork, typename TRound>
+        Reply replyOf( TNetwork& network, dim_t chunk, TRound&& round_from )
         {
             const auto start = Clock::now();
-            const dim_t chunk = arm.half_chunk ? chunk_ / 2 : chunk_;
             dim_t held = 0;
 
             while ( held < options_.depth )
@@ -376,8 +404,8 @@ namespace
                 const dim_t end = std::min( held + chunk, options_.depth );
                 const auto input = onDevice( std::span( tokens_ ).first( static_cast<std::size_t>( end ) ) );
 
-                network_->prefillFrom( *input, held );
-                roundCache( arm, held );
+                network.prefillFrom( *input, held );
+                round_from( held );
                 held = end;
             }
 
@@ -391,7 +419,7 @@ namespace
             for ( dim_t step = 0; step < options_.scored; ++step )
             {
                 const auto input = onDevice( std::span( tokens_ ).subspan( static_cast<std::size_t>( held ), 1 ) );
-                auto& logits = network_->decode( *input, held );
+                auto& logits = network.decode( *input, held );
 
                 std::vector<std::uint16_t> row( static_cast<std::size_t>( config_.getVocabSize() ) );
                 check( cudaDeviceSynchronize() );
@@ -401,7 +429,7 @@ namespace
 
                 if ( held - rounded == options_.round_every )
                 {
-                    roundCache( arm, rounded );
+                    round_from( rounded );
                     rounded = held;
                 }
             }
@@ -410,11 +438,11 @@ namespace
         }
 
         /// Rounds the rows from `first` on, on the host. The BF16 arm makes the same round trip.
-        void roundCache( const Arm& arm, dim_t first )
+        void roundCache( Network& network, ModelState& state, const Arm& arm, dim_t first )
         {
-            network_->saveState( state_ );
+            network.saveState( state );
 
-            const auto rows = static_cast<std::size_t>( state_.cached_length );
+            const auto rows = static_cast<std::size_t>( state.cached_length );
             const auto width = static_cast<std::size_t>( config_.getHeadDim() );
             const auto planes = static_cast<std::size_t>( 2 * config_.getNumKVHeads() );
             const auto ratio = static_cast<std::size_t>( config_.getIndexerCompressRatio() );
@@ -425,7 +453,7 @@ namespace
                 if ( !config_.isFullAttentionLayer( layer ) )
                     continue;
 
-                ITensor& saved = *state_.layers[ static_cast<std::size_t>( layer ) ];
+                ITensor& saved = *state.layers[ static_cast<std::size_t>( layer ) ];
                 auto* data = static_cast<std::uint16_t*>( saved.rawData() );
                 const auto indexer_width = static_cast<std::size_t>( config_.getIndexerHeadDim() );
 
@@ -436,7 +464,7 @@ namespace
                 roundPlanes( arm.indexer_keys, data + planes * rows * width, 1, rows / ratio, from / ratio, indexer_width );
             }
 
-            network_->restoreState( state_ );
+            network.restoreState( state );
             check( cudaDeviceSynchronize() );
         }
 
@@ -497,8 +525,6 @@ namespace
         Options options_;
         std::vector<std::int32_t> tokens_;
         Qwen4Config config_;
-        std::unique_ptr<Network> network_;
-        ModelState state_;
         dim_t chunk_{ 0 };
     };
 

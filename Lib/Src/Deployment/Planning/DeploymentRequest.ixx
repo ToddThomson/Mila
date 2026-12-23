@@ -11,6 +11,7 @@ import std;
 export import Dnn.LanguageModelConfig;
 export import Deployment.SpeculativeDecode;
 export import Deployment.AllowedDevices;
+export import Deployment.PinnableHostMemory;
 import Dnn.TensorTypes;
 import Compute.DeviceId;
 
@@ -132,6 +133,27 @@ namespace Mila::Deployment
             return *this;
         }
 
+        /**
+         * @brief Host memory an earlier plan found the system to pin, so this one need not try it again.
+         *
+         * The reading is a trial of seconds (DeviceReading::withPinnableHostMemory). A caller pricing one model several
+         * ways passes the first plan's to the next: plan.reading().pinnable_host. A plan reads for itself when what it
+         * is given does not settle its need, and before it refuses. One kept from an earlier run may no longer hold:
+         * a load planned on it can then fail to allocate, and the caller plans again without it.
+         */
+        DeploymentRequest& withPinnableHostMemory( const PinnableHostMemory& found )
+        {
+            pinnable_host_ = found;
+
+            return *this;
+        }
+
+        /// Zero bytes when the caller has not read it.
+        [[nodiscard]] const PinnableHostMemory& getPinnableHostMemory() const noexcept
+        {
+            return pinnable_host_;
+        }
+
         /// The draft model selected, if any.
         [[nodiscard]] const std::optional<SpeculativeDecode>& getSpeculativeDecode() const noexcept
         {
@@ -224,6 +246,7 @@ namespace Mila::Deployment
         dim_t context_floor_{ kContextStep };
         dim_t context_ceiling_{ 0 };
         std::size_t headroom_bytes_{ 0 };
+        PinnableHostMemory pinnable_host_{};
         bool whole_device_memory_{ false };
         AllowedDevices allowed_devices_;
         std::optional<SpeculativeDecode> speculative_decode_;

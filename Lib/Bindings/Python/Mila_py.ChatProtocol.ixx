@@ -33,6 +33,7 @@ namespace Mila::Bindings
 
         static ChatProtocolHandle gemma();
         static ChatProtocolHandle qwen();
+        static ChatProtocolHandle qwen4();
         static ChatProtocolHandle llama31();
         static ChatProtocolHandle llama32();
 

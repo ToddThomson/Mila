@@ -1020,12 +1020,6 @@ Found 2026-12-20 running the Qwen tests on the 4070 alone: the load is refused, 
 
 Found 2026-12-20 writing `Lib/Tools/ExpertRouting`: a tool that called `Qwen4Model::planDeployment` without `Mila::initialize()` was refused with `AllowedDeviceAbsent: not present: CUDA:0` on a machine with the card free. Calling `initialize` first fixed it. The refusal reads as a hardware fault and names nothing about the missing call.
 
-## Qwen 4 35B-A3B's BF16 layer stream drifts at layer 11 on the RTX 4070 and not on the 5060 Ti
-
-`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`LayerStream_MatchesHuggingFaceReference`) @ 0.21.0-dev+208
-
-Found 2026-12-20, the first time the test ran on the 4070 (earlier 4070 runs excluded the parity tests). Same build: on the 5060 Ti the worst layer is 1.06x HuggingFace's BF16 error against FP32; on the 4070 layer 11 (attention, MoE) jumps to 7.99e-2 against HuggingFace's 3.75e-2, 2.13x, and the test's 1.25x bound fails. Layers 0 to 10 match on both; from layer 14 the two errors are alike again, and the top token is FP32's on both. Deterministic across runs. Not yet known whether it is a router choice flipping on a near tie or a kernel path that differs by architecture (sm_89 against sm_120).
-
 ## An Assistant file-watch test fails about one run in three
 
 `Apps/Assistant/Session/Tests/ProjectExplorer.cpp` (`AChangeInAnOpenFolderIsSaidWhileTheRootIsWatched`) @ 0.21.0-dev+208
@@ -1038,12 +1032,6 @@ Found 2026-12-21 running `AssistantSessionTests` on the PC: run alone three time
 
 Found 2026-12-21 packaging Qwen 4 35B-A3B Q4_0: 42 GB of files took 441 s and 451 s in two runs, nearly all of it SHA-256. A disk-bound hash on this drive should run several times faster; not yet known whether the hash is single-threaded, reads in small blocks, or reads each file twice.
 
-## A Qwen 4 plan close to the pinned-memory limit can be accepted and then fail its load
-
-`Lib/Src/Dnn/Compute/Devices/Cuda/CudaDevice.ixx` (`readPinnableHostBytes`), `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`) @ 0.21.0-dev+210
-
-Found 2026-12-22: the trial pins 256 MiB blocks and reads 14.75 GiB on the PC, and the load's own shapes, with its two staging buffers last, are refused at 14.745 and pin at 14.613. The automatic context on both cards plans 14.63 GiB and loads; another machine's could land in the gap, and the person would see an out-of-memory error at load. The fix proposed is a trial in the load's shapes and order (`Models/Qwen4-MoE.md` 6).
-
 ## The inference server and the bindings cannot name a shared prefix, so their new conversations read the system prompt again
 
 `Lib/Bindings`, `Apps/Server` @ 0.21.0-dev+210
@@ -1055,12 +1043,6 @@ Found 2026-12-22: the trial pins 256 MiB blocks and reads 14.75 GiB on the PC, a
 `Lib/Src/Deployment` (`SharedModel::switchTo`) @ 0.21.0-dev+210
 
 The position kept at the end of an agent's system prompt moves out with its state, so an agent new to the cache with the same system prompt reads it from the start, where a new chat of the same agent does not. Found 2026-12-22 building it; no app starts two agents on one prompt today.
-
-## Qwen 4 35B-A3B's package has no model card, and no app has run the model on Linux
-
-`Lib/Tools/ExportArtifact/ModelCards/Qwen4-35B-A3B-q4_0/README.md` @ 0.21.0-dev+210
-
-The card is written, and the package in `Data/Hub` was assembled before it, so it is copied in before publishing (`Lib/Tools/Publishing/README.md`). It names Windows or Linux. The model loads, prefills and scores under WSL as on Windows (`Models/Qwen4-MoE.md`, phase C); a chat through `mila-chat` or `mila-session` there is still to be tried.
 
 ## A message typed straight under a project chat's answer went to the workspace, as a new chat
 
@@ -1079,3 +1061,15 @@ Found 2026-12-21 with Qwen 4 35B-A3B as the master: the first message, about the
 `Lib/Src/Dnn/Models/Qwen/Qwen.Protocol.ixx` (`typedParameterValue`) @ 0.21.0-dev+210
 
 Found 2026-12-22 in Mila Assistant: `make_project` was called twice with `works_on_files` as `True` and refused as a string, then without it. The value is read as JSON, where only `true` is a boolean. The app's descriptions said "True when"; they now say "true when". Qwen's own template writes `true` (the `configure` golden in `Qwen4.ChatProtocol.cpp`), so the capital form is the model echoing the description, not its trained form. Whether the reader should still take it for a parameter the schema makes a boolean is to be decided; the reader sees no schema today.
+
+## Listing the installed models pins gigabytes of memory for a moment, and a model loading beside it can fail
+
+`Lib/Store/Store.ixx` (`fitOn`), `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`) @ 0.21.0-dev+211
+
+Found 2026-12-22: `mila-store models` and `mila-store show` plan each model for their GPU FIT column, and a Qwen 4 plan reads the pinned limit by pinning up to what the plan needs, about 15 GB. Run while another process was loading Qwen 4, that load and the two after it were refused pinned memory. Seen once and the cause is inferred from the timing; any app that lists models plans the same way.
+
+## The setup picks one model for the computer, and could pick one for each role and fetch the rest while the person works
+
+`Apps/Assistant/Session/Src/Assistant.Models.ixx`, `Specifications/Apps/AssistantOnboarding.md` 4.4 @ 0.21.0-dev+211
+
+Proposed 2026-12-22: read the computer once, choose the models for its roles (master, agents, supervisor), start on a suitable master, and download the rest in the background on a schedule. A fingerprint of the hardware says when to choose again. The roles beside the master and a machine profile measured at install and when the hardware changes are `Direction/DynamicDeployment.md` 13.3, open; `PinnableHostMemory`, kept in the settings by version, is a first piece of what the fingerprint would key.

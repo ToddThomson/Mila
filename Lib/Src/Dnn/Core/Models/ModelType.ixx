@@ -27,6 +27,7 @@ namespace Mila::Dnn
         Llama,      ///< LLaMA 3 style decoder network
         Gemma,      ///< Gemma 4 style decoder network
         Qwen,       ///< Qwen 3.8 style hybrid decoder network (full attention + Gated DeltaNet)
+        Qwen4,      ///< Qwen 4 style mixture-of-experts decoder network (sparse attention + Gated DeltaNet)
         Mistral,    ///< Mistral style decoder network
         Bert,       ///< BERT style encoder network
     };
@@ -49,6 +50,8 @@ namespace Mila::Dnn
                 return "Gemma";
             case ModelType::Qwen:
                 return "Qwen";
+            case ModelType::Qwen4:
+                return "Qwen4";
             case ModelType::Mistral:
                 return "Mistral";
             case ModelType::Bert:
@@ -79,6 +82,8 @@ namespace Mila::Dnn
             return ModelType::Gemma;
         if ( low == "qwen" )
             return ModelType::Qwen;
+        if ( low == "qwen4" )
+            return ModelType::Qwen4;
         if ( low == "mistral" )
             return ModelType::Mistral;
         if ( low == "bert" )

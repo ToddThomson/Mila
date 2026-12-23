@@ -129,6 +129,28 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( read.sampling.presence_penalty, settings.sampling.presence_penalty );
     }
 
+    TEST_F( SettingsFileTest, TheHostMemoryFoundIsReadBackAndIsNoneBeforeAModelLoads )
+    {
+        const SettingsFile file( path() );
+        std::vector<std::string> problems;
+
+        EXPECT_EQ( file.read( problems ).pinnable_host.bytes, 0u );
+
+        Settings settings;
+        settings.pinnable_host = { .bytes = 13'900'000'000, .is_limit = true };
+        settings.pinnable_host_version = "0.21.0";
+        file.write( settings );
+
+        EXPECT_EQ( file.read( problems ).pinnable_host, settings.pinnable_host );
+        EXPECT_EQ( file.read( problems ).pinnable_host_version, "0.21.0" );
+        EXPECT_TRUE( problems.empty() );
+
+        store( R"({ "pinnable_host": { "bytes": "plenty", "is_limit": true, "version": "0.21.0" } })" );
+
+        EXPECT_EQ( file.read( problems ).pinnable_host.bytes, 0u );
+        EXPECT_TRUE( mentions( problems, "pinnable_host" ) );
+    }
+
     TEST_F( SettingsFileTest, AnAutomaticContextIsWrittenAsAutoAndReadAsNone )
     {
         SettingsFile( path() ).write( Settings{} );

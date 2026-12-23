@@ -97,8 +97,9 @@ namespace Mila::Deployment
             }
         }
 
-        template<DeviceType TDeviceType>
-        LoadedModel loadOn( const InstalledModel& installed, const DeploymentRequest& request )
+        /// @tparam TDeployment DeploymentRequest, planned by the load, or DeploymentPlan, loaded as it is.
+        template<DeviceType TDeviceType, typename TDeployment>
+        LoadedModel loadOn( const InstalledModel& installed, const TDeployment& deployment )
         {
             constexpr TensorDataType kPrecision = DeviceTypeTraits<TDeviceType>::language_model_precision;
 
@@ -121,10 +122,10 @@ namespace Mila::Deployment
                         // A model that reads files of its package besides the weights is given the store's paths to them.
                         auto typed = [&]
                         {
-                            if constexpr ( requires { Model::load( installed.weightsPath(), installed.packageFiles(), request ); } )
-                                return Model::load( installed.weightsPath(), installed.packageFiles(), request );
+                            if constexpr ( requires { Model::load( installed.weightsPath(), installed.packageFiles(), deployment ); } )
+                                return Model::load( installed.weightsPath(), installed.packageFiles(), deployment );
                             else
-                                return Model::load( installed.weightsPath(), request );
+                                return Model::load( installed.weightsPath(), deployment );
                         }();
 
                         loaded.plan.emplace( typed->getDeploymentPlan() );
@@ -160,6 +161,14 @@ namespace Mila::Deployment
                 } );
 
             return std::move( *planned );
+        }
+
+        /// Null for a base model: it has no template to render, so it has no protocol (ModelHandle.md 3.5).
+        std::unique_ptr<Conversation::Protocol> protocolOf( const InstalledModel& installed )
+        {
+            return installed.capabilities().instruct
+                ? chatProtocolFor( installed.architecture(), installed.stored().record.architecture_version )
+                : nullptr;
         }
 
         void addOnce( std::vector<DeviceType>& types, DeviceType type )
@@ -323,12 +332,7 @@ namespace Mila::Deployment
     ModelHandle ModelHandle::open( std::string_view name, const DeploymentRequest& request, const ModelStore& store )
     {
         const InstalledModel installed = checkedNamed( name, request, store );
-
-        // A base model has no template to render, so it has no protocol (ModelHandle.md 3.5).
-        std::unique_ptr<Conversation::Protocol> protocol = installed.capabilities().instruct
-            ? chatProtocolFor( installed.architecture(), installed.stored().record.architecture_version )
-            : nullptr;
-
+        std::unique_ptr<Conversation::Protocol> protocol = protocolOf( installed );
         std::shared_ptr<Data::BpeTokenizer> tokenizer = installed.loadTokenizer();
 
         const std::expected<DeviceType, DeploymentRefusal> device_type = deviceTypeFor( request );
@@ -341,6 +345,21 @@ namespace Mila::Deployment
         LoadedModel loaded = onDeviceType<LoadedModel>( *device_type, [&]<DeviceType TDeviceType>()
             {
                 return loadOn<TDeviceType>( installed, request );
+            } );
+
+        return ModelHandle( installed, std::move( loaded.model ), std::move( tokenizer ), std::move( protocol ),
+            std::move( *loaded.plan ), loaded.prefix_reuse );
+    }
+
+    ModelHandle ModelHandle::open( std::string_view name, const DeploymentPlan& plan, const ModelStore& store )
+    {
+        const InstalledModel installed = checkedNamed( name, DeploymentRequest{}, store );
+        std::unique_ptr<Conversation::Protocol> protocol = protocolOf( installed );
+        std::shared_ptr<Data::BpeTokenizer> tokenizer = installed.loadTokenizer();
+
+        LoadedModel loaded = onDeviceType<LoadedModel>( plan.device().type, [&]<DeviceType TDeviceType>()
+            {
+                return loadOn<TDeviceType>( installed, plan );
             } );
 
         return ModelHandle( installed, std::move( loaded.model ), std::move( tokenizer ), std::move( protocol ),

@@ -71,9 +71,11 @@ namespace Mila::Dnn
      * @tparam TExpertQuantization The routed bank's weight policy. Every other projection holds the activation
      *         precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
      * @tparam TTableResidency     Where the per-layer embedding's n-gram table is held (NgramEmbedding).
+     * @tparam TKvCachePolicy      How the attention cache holds its keys and values. The indexer's keys stay at the
+     *         activation precision under every policy: 3% of the cache's bytes (Models/Qwen4-MoE.md 9.9).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
-        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device>
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4AttentionBlock : public CompositeComponent<TDeviceType, TPrecision>, public ITransformerBlock<TDeviceType, TPrecision>
     {
@@ -84,7 +86,7 @@ namespace Mila::Dnn
 
         using RmsNormType = RmsNorm<TDeviceType, TPrecision>;
         using RopeType = Rope<TDeviceType, TPrecision>;
-        using AttentionType = GroupedQueryAttention<TDeviceType, TPrecision, NoKvCompression>;
+        using AttentionType = GroupedQueryAttention<TDeviceType, TPrecision, TKvCachePolicy>;
         using IndexerType = QsaIndexer<TDeviceType, TPrecision>;
         using LinearType = Linear<TDeviceType, TPrecision>;
         using OutputGateType = AttentionOutputGate<TDeviceType, TPrecision, ActivationType::Sigmoid>;
@@ -207,6 +209,7 @@ namespace Mila::Dnn
             return StateSnapshot{ indexer_ ? std::optional( indexer_->makeOpenBlockSnapshot() ) : std::nullopt };
         }
 
+        /// Ordered on the stream: the host may read or free @p destination once it synchronizes.
         void snapshotState( StateSnapshot& destination ) const
         {
             if ( indexer_ )
@@ -221,7 +224,8 @@ namespace Mila::Dnn
 
         /**
          * @brief Return to @p position, where @p source was taken: the cache cut back, the indexer's open block put
-         *        back. Any position the snapshot was taken at, block-aligned or not.
+         *        back. Any position the snapshot was taken at, block-aligned or not. Ordered on the stream: @p source
+         *        is the copy's until it synchronizes.
          */
         bool rewindToSnapshot( dim_t position, dim_t cached_length, const StateSnapshot& source )
         {

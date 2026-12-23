@@ -260,8 +260,9 @@ See implementation notes.
 | Q4_0 | `Q4_0` | `PerGroupInt4<32>` |
 
 `KvCacheCompression` is set only by `withKvCacheCompression`: `None` is `NoKvCompression`; `FP8` is
-`PerTokenKvFp8<>` on every Llama layer and Gemma's global layers (`dispatchKvCacheCompression`), on CUDA BF16
-builds only, and Qwen refuses it.
+`PerTokenKvFp8<>` on every Llama layer, Gemma's global layers and the full-attention layers of Qwen 3.8 and Qwen 4
+(`dispatchKvCacheCompression`), and an FP32 build refuses it. Qwen 4's indexer keys stay BF16
+(`Models/Qwen4-MoE.md` 9).
 
 ---
 

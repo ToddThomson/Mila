@@ -17,6 +17,8 @@ import Assistant.Creations;
 import Assistant.Journal;
 import Assistant.IgnoreRules;
 import Assistant.KvCacheChoice;
+import Assistant.KvCachePrice;
+import Assistant.ChosenDeployment;
 import Assistant.ProjectApp;
 import Assistant.ProjectPlacement;
 import Assistant.ProjectStore;
@@ -53,6 +55,7 @@ namespace Mila::Assistant
     using Mila::Dnn::Conversation::Role;
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
+    using Mila::Deployment::DeploymentPlan;
     using Mila::Deployment::DeploymentRequest;
     using Mila::Deployment::DeploymentRefusedError;
     using Mila::Deployment::InstalledModel;
@@ -65,6 +68,11 @@ namespace Mila::Assistant
         DeploymentRequest request;
         request.withAllowedDevices( devices_ )
             .withKvCacheCompression( Mila::Dnn::KvCacheCompression::None );
+
+        if ( settings_.pinnable_host_version == Mila::getAPIVersion().toString() )
+        {
+            request.withPinnableHostMemory( settings_.pinnable_host );
+        }
 
         if ( quantization && *quantization != WeightQuantization::None )
         {
@@ -83,17 +91,17 @@ namespace Mila::Assistant
         return request;
     }
 
-    DeploymentRequest SessionProcess::requestForModel( const std::string& name, std::optional<WeightQuantization> quantization )
+    ChosenDeployment SessionProcess::requestForModel( const std::string& name, std::optional<WeightQuantization> quantization )
     {
         const DeploymentRequest uncompressed = requestFor( quantization );
         DeploymentRequest compressed = uncompressed;
         compressed.withKvCacheCompression( Mila::Dnn::KvCacheCompression::FP8 );
 
-        // The best context each format plans on the card as it is free now, which is what the load gets, so the caller
+        // What each format's best plan gives on the card as it is free now, which is what the load gets, so the caller
         // releases a resident model first; nothing when it fits nowhere, or the model cannot be priced, which its load
         // says. Planning on the whole card is no guide: it priced the 26B-A4B uncompressed at 95,232 where its load got
         // 37,888 (round 12's run).
-        const auto best = [this, &name]( const DeploymentRequest& request, std::string_view format ) -> std::optional<dim_t>
+        const auto best = [this, &name]( const DeploymentRequest& request, std::string_view format ) -> std::optional<DeploymentPlan>
             {
                 try
                 {
@@ -107,7 +115,7 @@ namespace Mila::Assistant
                         return std::nullopt;
                     }
 
-                    return planned->best().contextLength();
+                    return planned->best();
                 }
                 catch ( const std::exception& error )
                 {
@@ -116,6 +124,31 @@ namespace Mila::Assistant
 
                     return std::nullopt;
                 }
+            };
+
+        const auto described = []( const std::optional<DeploymentPlan>& plan ) -> std::string
+            {
+                if ( !plan )
+                    return "none";
+
+                return plan->expertsOnDevice()
+                    ? std::format( "{} with {} experts a layer on the device", plan->contextLength(), *plan->expertsOnDevice() )
+                    : std::to_string( plan->contextLength() );
+            };
+
+        const auto fp8Chosen = []( const std::optional<DeploymentPlan>& uncompressed_plan, const std::optional<DeploymentPlan>& fp8_plan )
+            {
+                const auto price = []( const std::optional<DeploymentPlan>& plan )
+                    { return plan ? std::optional<KvCachePrice>( KvCachePrice::of( *plan ) ) : std::nullopt; };
+
+                return chooseKvCache( price( uncompressed_plan ), price( fp8_plan ) ) == Mila::Dnn::KvCacheCompression::FP8;
+            };
+
+        // Host memory the first plan found the system to pin: the second, made at once, does not read it again.
+        const auto readBy = [&uncompressed]( const std::optional<DeploymentPlan>& plan )
+            {
+                return plan && plan->reading().pinnable_host.bytes != 0
+                    ? plan->reading().pinnable_host : uncompressed.getPinnableHostMemory();
             };
 
         // An automatic context is asked for at the agentic depth first, with each cache (Deployment.md 12.10): unasked,
@@ -129,49 +162,60 @@ namespace Mila::Assistant
             DeploymentRequest deep_fp8 = deep;
             deep_fp8.withKvCacheCompression( Mila::Dnn::KvCacheCompression::FP8 );
 
-            if ( const std::optional<dim_t> plain = best( deep, "uncompressed" ) )
-            {
-                send( "log", { { "level", "info" }, { "text", std::format( "{}: uncompressed cache {}; runs with it", name, *plain ) } } );
+            const std::optional<DeploymentPlan> plain = best( deep, "uncompressed" );
 
-                return deep;
+            // Only a model whose experts are split gains by a smaller cache here, so no other is priced twice.
+            if ( plain && !plain->expertsOnDevice() )
+            {
+                send( "log", { { "level", "info" }, { "text", std::format( "{}: uncompressed cache {}; runs with it", name,
+                    described( plain ) ) } } );
+
+                return { deep, plain };
             }
 
-            const std::optional<dim_t> fp8 = best( deep_fp8, "FP8" );
-            const bool chosen = chooseKvCache( std::nullopt, fp8 ) == Mila::Dnn::KvCacheCompression::FP8;
+            const std::optional<DeploymentPlan> fp8 = best(
+                DeploymentRequest( deep_fp8 ).withPinnableHostMemory( readBy( plain ) ), "FP8" );
+            const bool chosen = fp8Chosen( plain, fp8 );
 
-            send( "log", { { "level", "info" }, { "text", std::format( "{}: uncompressed cache short of {}, FP8 cache {}; runs with "
-                "the {} cache", name, Mila::Deployment::kAgenticContextLength,
-                fp8 ? std::to_string( *fp8 ) : std::format( "short of {}", Mila::Deployment::kAgenticContextLength ),
+            send( "log", { { "level", "info" }, { "text", std::format( "{}: at {} or more, uncompressed cache {}, FP8 cache {}; runs "
+                "with the {} cache", name, Mila::Deployment::kAgenticContextLength, described( plain ), described( fp8 ),
                 chosen ? "FP8" : "uncompressed" ) } } );
 
-            return chosen ? deep_fp8 : uncompressed;
+            if ( chosen )
+                return { deep_fp8, fp8 };
+
+            // Neither reaches the depth: the load plans the most that fits.
+            return plain ? ChosenDeployment{ deep, plain } : ChosenDeployment{ uncompressed, std::nullopt };
         }
 
-        const std::optional<dim_t> plain = best( uncompressed, "uncompressed" );
+        const std::optional<DeploymentPlan> plain = best( uncompressed, "uncompressed" );
 
-        // A model the uncompressed cache already takes to the agentic depth is not priced twice.
-        if ( plain && *plain >= Mila::Deployment::kAgenticContextLength )
+        // A model the uncompressed cache already takes to the agentic depth, no expert left off the device, is not priced
+        // twice.
+        if ( plain && plain->contextLength() >= Mila::Deployment::kAgenticContextLength && !plain->expertsOnDevice() )
         {
-            send( "log", { { "level", "info" }, { "text", std::format( "{}: uncompressed cache {}; runs with it", name, *plain ) } } );
+            send( "log", { { "level", "info" }, { "text", std::format( "{}: uncompressed cache {}; runs with it", name,
+                described( plain ) ) } } );
 
-            return uncompressed;
+            return { uncompressed, plain };
         }
 
-        const std::optional<dim_t> fp8 = best( compressed, "FP8" );
-        const bool chosen = chooseKvCache( plain, fp8 ) == Mila::Dnn::KvCacheCompression::FP8;
+        const std::optional<DeploymentPlan> fp8 = best(
+            DeploymentRequest( compressed ).withPinnableHostMemory( readBy( plain ) ), "FP8" );
+        const bool chosen = fp8Chosen( plain, fp8 );
 
         send( "log", { { "level", "info" }, { "text", std::format( "{}: uncompressed cache {}, FP8 cache {}; runs with the {} cache",
-            name, plain ? std::to_string( *plain ) : std::string( "none" ), fp8 ? std::to_string( *fp8 ) : std::string( "none" ),
+            name, described( plain ), described( fp8 ),
             chosen ? "FP8" : "uncompressed" ) } } );
 
-        return chosen ? compressed : uncompressed;
+        return chosen ? ChosenDeployment{ compressed, fp8 } : ChosenDeployment{ uncompressed, plain };
     }
 
     void SessionProcess::openRemembered()
     {
-        const DeploymentRequest request = requestForModel( settings_.model, std::nullopt );
+        const ChosenDeployment chosen = requestForModel( settings_.model, std::nullopt );
 
-        if ( auto refusal = Mila::Agents::Agent::check( settings_.model, request ) )
+        if ( auto refusal = Mila::Agents::Agent::check( settings_.model, chosen.request ) )
         {
             no_model_reason_ = refusalText( *refusal );
 
@@ -179,7 +223,7 @@ namespace Mila::Assistant
         }
 
         work_ = Work::Load;
-        open( settings_.model, std::nullopt, request );
+        open( settings_.model, std::nullopt, chosen.request, chosen.plan );
         work_ = Work::None;
     }
 
@@ -246,9 +290,9 @@ namespace Mila::Assistant
             model_.release();
         }
 
-        const DeploymentRequest request = requestForModel( name, quantization );
+        const ChosenDeployment chosen = requestForModel( name, quantization );
 
-        if ( !open( name, quantization, request ) )
+        if ( !open( name, quantization, chosen.request, chosen.plan ) )
         {
             if ( had_model && open( previous, previous_quantization, previous_request ) )
             {
@@ -271,7 +315,8 @@ namespace Mila::Assistant
         }
     }
 
-    bool SessionProcess::open( const std::string& name, std::optional<WeightQuantization> quantization, const DeploymentRequest& request )
+    bool SessionProcess::open( const std::string& name, std::optional<WeightQuantization> quantization, const DeploymentRequest& request,
+        const std::optional<DeploymentPlan>& plan )
     {
         const bool applied_at_load = quantization && *quantization != WeightQuantization::None;
 
@@ -290,7 +335,28 @@ namespace Mila::Assistant
 
         try
         {
-            model_.open( name, request );
+            try
+            {
+                model_.open( name, request, plan );
+            }
+            catch ( const std::bad_alloc& )
+            {
+                // The host memory it was planned on was read by an earlier load, and this computer may have less to pin
+                // now: read again, once, and planned on that.
+                if ( request.getPinnableHostMemory().bytes == 0 )
+                    throw;
+
+                settings_.pinnable_host = {};
+                send( "log", { { "level", "info" }, { "text", std::format( "{} ran out of memory on a plan from an earlier "
+                    "reading of host memory; planned again", name ) } } );
+                model_.open( name, DeploymentRequest( request ).withPinnableHostMemory( {} ) );
+            }
+
+            if ( const auto& found = model_.agent().plan().reading().pinnable_host; found.bytes != 0 )
+            {
+                settings_.pinnable_host = found;
+                settings_.pinnable_host_version = Mila::getAPIVersion().toString();
+            }
         }
         catch ( const Mila::Deployment::OpenRefusedError& error )
         {

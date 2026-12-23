@@ -20,7 +20,7 @@ namespace Mila::Bindings
         std::string name;
         std::string architecture;
 
-        /// The family the library loads it as -- "gemma", "llama" or "qwen" -- or empty when this build has none.
+        /// The family the library loads it as -- "gemma", "llama", "qwen" or "qwen4" -- or empty when this build has none.
         std::string family;
 
         std::string variant;

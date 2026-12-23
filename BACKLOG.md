@@ -259,6 +259,66 @@ installs and runs it at 64K on the 16 GB card.
 
 `ROADMAP.md`, Qwen 3.8 Complete success criteria · `Specifications/Qwen3.8.md` section 5
 
+### Qwen 4, a General-Purpose Model
+
+#### Qwen 4 35B-A3B has run in one app, from a package that lives on one machine
+
+`in progress` · `qwen` · `moe` · `distribution` · `apps`
+
+Mila Assistant holds conversations with it on Windows. The inference server loads it and answers, with no tool call
+tried, Chat has no recorded run of it, and
+under Linux it loads, prefills and scores but no app has held a chat with it. Work: a conversation with a tool call in
+each of the two, and one in `mila-chat` or `mila-session` under WSL; the package assembled again with its card
+(`Lib/Tools/ExportArtifact/ModelCards/Qwen4-35B-A3B-q4_0/README.md`), whose rates and context figures are then those of
+the cache it is planned with.
+
+A plan near the limit of pinned host memory can also be accepted and then fail its load. The trial pins 256 MiB blocks
+and reads 14.75 GiB on the PC; the load's own shapes, its two staging buffers last, are refused at 14.745 and pin at
+14.613. The fix proposed is a trial in the load's shapes and order.
+
+`Specifications/Models/Qwen4-MoE.md` section 8, phases F and G · `Lib/Src/Dnn/Compute/Devices/Cuda/CudaDevice.ixx`
+(`readPinnableHostBytes`) · `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`)
+
+#### Nobody knows whether Qwen 4 35B-A3B is as fast in Mila as this card allows
+
+`open` · `qwen` · `moe` · `perf`
+
+Beside llama.cpp on the RTX 5060 Ti, an 8-bit KV cache on both sides, Mila starts all but the shortest replies sooner and
+reads faster, and writes at about three quarters of its rate, half with its draft model at 64K. Work: the same for Strata with
+drafting off and on, and Mila's time to the first visible word.
+
+What it shows decides the next two. If a drafted reply is what separates them, the checkpoint's own draft head is built
+(`Models/Qwen4-MoE.md` decision 7); if the expert multiply is, NVFP4 is timed against Q4_0 for prefill and generation.
+
+`Specifications/Models/Qwen4-MoE.md` sections 6 and 8
+
+#### Nobody knows whether Qwen 4 35B-A3B codes as well as the Qwen 3.8 build it is to stand in for
+
+`open` · `qwen` · `moe` · `measured`
+
+Qwen 3.8's `fp4-cb3` passed the Hermes Agent short set (8 of 8) and the five-turn Codex and Claude Code sessions (7 of 7
+checks each) through the inference server on the RTX 5060 Ti, at its defaults (`Qwen3.8.md` section 8). Qwen 4 has passed
+tool calls, recall and instruction retention, and none of these. Work: the same three on it, same tasks, its own
+defaults, the FP8 cache it is planned with.
+
+`Specifications/Qwen3.8.md` · `Specifications/Models/Qwen4-MoE.md` section 8
+
+#### Qwen 4's answers on a long prompt have not been checked against the original model
+
+`open` · `qwen` · `moe` · `measured`
+
+Its logits match HuggingFace's on a 41-token prompt. Past 2,051 tokens the attention reads only the keys the indexer
+chooses, and there it has been checked against the tiny reference alone. Work: the layer stream on a longer prompt, its
+logits and the keys a sampled layer selects against `transformers` 5.27.1.
+
+The same test on the RTX 4070 departs at layer 11: its error is 7.99e-2 where HuggingFace's own BF16 has 3.75e-2, 2.13
+times it against a bound of 1.25, and the same build on the 5060 Ti stays within 1.06. The layers from 14 on agree
+again and the top token is right on both. It is deterministic. Not known: whether a router choice flips on a near tie,
+or a kernel path differs by architecture.
+
+`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`LayerStream_MatchesHuggingFaceReference`) ·
+`Specifications/Qwen4.md` section 9, phase 5
+
 ### Llama 3 Measured
 
 #### Nobody can say whether a published model scores like its original on standard benchmarks
@@ -836,6 +896,28 @@ the other marketing docs from it.
 
 ### Upgrades Keep Your Models
 
+#### Nobody can say which models Mila offers next, which it will drop, or when
+
+`open` · `distribution` · `models` · `docs`
+
+A model that another replaces has a rule (`ModelDistribution.md`, *A model replaced by another*), and nothing says when
+a model earns or loses its place, so each one added keeps its share of the parity, tuning and measuring work for good.
+Work: go through every model offered or in the tree -- Llama 3.2 3B, Llama 3.1 8B, Gemma 4 12B and 26B-A4B, Qwen 3.8 27B,
+Qwen 4 35B-A3B, GPT-2 -- and write down who each is for, on which card and host memory, what else serves them, and
+whether it stays, is superseded and by what, or goes, and at which release; the rule a new model is admitted by; and what
+a person with a dropped model on disk is told.
+
+Decided: Qwen 3.8 27B stays until Qwen 4 27B, the dense model, is published and runs here, and is then dropped. That
+model has been named by its publisher and is not out (2026-12-22); 0.21 is to include it if it comes in time, which
+`Vnext.md`'s entry on it then moves here for. Until then the work on Qwen 3.8 alone is paused: its
+loss on long texts, its first whole run on a Mac, its rates beside llama.cpp, its tuning. Not decided: whether its
+`fp4-cb3` is still published, which `ROADMAP.md`'s *Qwen 3.8 Complete* promises, and whether the hub keeps one build of
+each model.
+
+Gate: the plan is in `ModelDistribution.md`, and `ROADMAP.md`, this file and the model cards agree with it.
+
+`Specifications/ModelDistribution.md` · `Specifications/ModelFamilyParity.md` section 2
+
 #### A model installed under v0.20 stops loading when Mila is upgraded
 
 `open` · `distribution` · `gemma` · `quantization` · `mila-src`
@@ -913,7 +995,7 @@ help says Qwen refuses an FP8 cache, which the code no longer does. Run internal
 One script in the repository drives both engines and writes the data the site shows. The target, fixed 2026-09-29:
 
 - **Rows:** every model published at the tag -- Llama 3.2 3B, Llama 3.1 8B, Gemma 4 12B, Qwen 3.8 27B in FP4 and
-  `fp4-cb3`, and the Gemma 4 26B-A4B.
+  `fp4-cb3`, the Gemma 4 26B-A4B, and Qwen 4 35B-A3B.
 - **Prefill:** 512, 2K, 8K and 32K tokens, and the longest context both engines fit.
 - **Generation:** 128 tokens (llama-bench's `tg128`) with an empty context, at 8K and 32K, and at the longest.
 - **The longest cell** is the largest multiple of 8K that both engines load on the card with that cell's KV
@@ -1000,6 +1082,18 @@ Mac is available to the project today.
 
 `Specifications/Notebooks/Gemma4MoE.md`; `Specifications/Metal/MetalBackend.md` section 9, Phase 6
 
+#### Qwen 4 35B-A3B does not run on a Mac
+
+`open` · `qwen` · `moe` · `architecture` · `mila-src`
+
+Metal has no operation for the n-gram embedding, the per-layer embedding, the gated residual, the indexer, the selected
+attention, the shared expert's gate or the stream repeat, and multi-head attention at Qwen 4's shapes is not checked
+there. The architecture list names CUDA alone, so a Mac refuses the model by name. Work: each operation against the tiny
+reference, which the M1 Pro holds, then the whole model on a Mac with the memory for it. Its experts need no split
+there, since the memory is one.
+
+`Specifications/Models/Qwen4-MoE.md` section 8, phase C; `Specifications/Metal/MetalBackend.md`
+
 #### A Mac encodes every kernel of every token again, because Metal does not replay a decode step
 
 `open` · `architecture` · `perf` · `mila-src`
@@ -1067,6 +1161,34 @@ which bounds the host's share. `Specifications/Metal/MetalBackend.md` section 4.
 
 A model's own defects, and gaps between the families, the user admitted to this release with no ROADMAP criterion
 behind them.
+
+#### Accents, curly quotes and dashes reach Llama, Qwen and GPT-2 in pieces the models were not trained on
+
+`open` · `tokenizer` · `gpt` · `llama` · `qwen` · `mila-src`
+
+Mila tokenizes much text outside ASCII differently from HuggingFace. `\p{L}` and `\p{N}`
+(`BpePreTokenizationMode.ixx:33`, `:57`) compile in no standard `std::regex`, so
+`BpeTokenizer.ixx:344` throws and falls back to an ASCII scanner — in every build, the published
+Linux container included. The tokenizer fixtures were English-only, so no parity test caught it: the
+agentic-text tests (`BpeTokenizerLlama32` and `BpeTokenizerQwen`, `Encode_AgenticText_*`) are held to
+HuggingFace on ASCII alone for this reason, and gain a non-ASCII part with the fix.
+
+Measured 2026-10-20 on `Tools/Quantization/corpus/calibration_qwen38_code.txt` cut into 1,191 pieces of
+about 2,000 characters: every ASCII piece matches HuggingFace's ids for both families, and of the 368
+pieces holding any non-ASCII text 247 differ for Llama (token count off by 4,797 of 199,137) and 243 for
+Qwen (5,814 of 188,280). Qwen also has no NFC normalization stage (`Qwen3.8.md`), which may account for
+some of what remains once the pattern is exact; measure after, not before.
+
+The fix is PCRE2, RE2, or a hand-written Unicode scanner, which makes this a vendored-dependency
+decision as much as a tokenizer one — the same ground the curl pin sits on.
+
+Qwen 3.8 takes the same path (2026-10-03). It surfaced in ContextProfile's loss arm: of the five PG-19
+books the 2.82-bit build scored at 74752, the one that is UTF-8 -- 26183, curly quotes throughout,
+13,532 non-ASCII bytes -- is the one whose loss rises with context and fails gate 1 in every band
+(2.86 to 2.99 nats a token), where the four ASCII books fall with context and pass.
+
+Qwen 4 reads the same vocabulary by the same path, so a person's accents, curly quotes and dashes reach it in pieces it
+was not trained on; its first real chat logged the warning (2026-12-21). What that costs its answers is not measured.
 
 #### Qwen 3.8's loss on chat conversations rises with context, where on prose it falls
 

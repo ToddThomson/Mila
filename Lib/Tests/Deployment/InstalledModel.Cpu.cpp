@@ -272,6 +272,23 @@ namespace Mila::Tests::Deployment
         EXPECT_THROW( requirePlannable( *model ), std::runtime_error );
     }
 
+    TEST( InstalledModel, NamesEachFamilyThisBuildDeploysAsItsManifestDoes )
+    {
+        ScratchStore scratch;
+
+        for ( const std::string family : { "gemma", "llama", "qwen", "qwen4" } )
+        {
+            scratch.install( recordOf( "a-" + family, family, "none" ) );
+
+            const auto model = InstalledModel::find( "a-" + family, scratch.store() );
+
+            ASSERT_TRUE( model.has_value() ) << family;
+            EXPECT_NE( model->family(), ModelType::Unknown ) << family;
+            EXPECT_EQ( modelTypeFromString( toString( model->family() ) ), model->family() ) << family;
+            EXPECT_NO_THROW( requirePlannable( *model ) ) << family;
+        }
+    }
+
     TEST( InstalledModel, NamesTheAttributionALlamaLicenceRequires )
     {
         ScratchStore scratch;

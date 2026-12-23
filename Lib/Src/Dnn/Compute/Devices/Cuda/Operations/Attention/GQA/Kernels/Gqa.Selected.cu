@@ -4,16 +4,19 @@
  *
  * Neighbouring queries choose much the same keys: on Qwen 4 35B-A3B two need 1.35 times the keys of one, and eight
  * about 2.5 times, at 32K tokens. So BF16 merges the selections of each block of queries into one list, and the packed
- * flash kernel attends it (Gqa.Flash.Packed.cu); the other shapes walk each selection on its own.
+ * flash kernel attends it (Gqa.Flash.Packed.cu), over a BF16 or an FP8 cache; the other shapes walk each selection on
+ * its own.
  */
 
 #include <cuda_runtime.h>
 #include <device_launch_parameters.h>
 #include <cuda_bf16.h>
+#include <cuda_fp8.h>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
 #include "CudaUtils.h"
 #include "CudaGqa.cuh"
 
@@ -255,6 +258,31 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
 
             cudaCheck( cudaGetLastError() );
         }
+
+        /// Merges the chunk's selections into scratch and returns the lists, for a shape the packed kernel serves.
+        MergedSelection launchMerge( const char* caller, const int* selected, void* scratch, MergedSelection merged,
+            int B, int chunk, int width, cudaStream_t stream )
+        {
+            if ( scratch == nullptr )
+                throw std::invalid_argument( std::string( caller ) + ": the merged selections need scratch" );
+
+            std::uint32_t* entries = static_cast<std::uint32_t*>( scratch );
+            int* counts = reinterpret_cast<int*>( entries
+                + static_cast<std::size_t>( B ) * merged.blocks_per_batch * merged.stride );
+
+            const dim3 grid( merged.blocks_per_batch, B );
+            const std::size_t shared_bytes = kMergeWords * sizeof( std::uint32_t ) + kMergeThreads * sizeof( int );
+
+            merge_selections_kernel<<<grid, kMergeThreads, shared_bytes, stream>>>(
+                entries, counts, selected, chunk, width, merged.queries_per_block, merged.blocks_per_batch, merged.stride );
+
+            cudaCheck( cudaGetLastError() );
+
+            merged.entries = entries;
+            merged.counts = counts;
+
+            return merged;
+        }
     }
 
     bool cuda_gqa_selected_prefill_supported( int head_size, int group_size )
@@ -283,33 +311,41 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         void* scratch,
         int B, int chunk, int NH, int NKV, int HS, int cache_capacity, int width, float scale, cudaStream_t stream )
     {
-        MergedSelection merged = mergedShape( chunk, NH / NKV, HS, cache_capacity, width );
+        const MergedSelection shape = mergedShape( chunk, NH / NKV, HS, cache_capacity, width );
 
-        if ( merged.queries_per_block == 0 )
+        if ( shape.queries_per_block == 0 )
         {
             launchSelectedPrefill( Q, K, V, Y, selected, B, chunk, NH, NKV, HS, cache_capacity, width, scale, stream );
 
             return;
         }
 
-        if ( scratch == nullptr )
-            throw std::invalid_argument( "cuda_gqa_selected_prefill: the merged selections need scratch" );
-
-        std::uint32_t* entries = static_cast<std::uint32_t*>( scratch );
-        int* counts = reinterpret_cast<int*>( entries
-            + static_cast<std::size_t>( B ) * merged.blocks_per_batch * merged.stride );
-
-        const dim3 grid( merged.blocks_per_batch, B );
-        const std::size_t shared_bytes = kMergeWords * sizeof( std::uint32_t ) + kMergeThreads * sizeof( int );
-
-        merge_selections_kernel<<<grid, kMergeThreads, shared_bytes, stream>>>(
-            entries, counts, selected, chunk, width, merged.queries_per_block, merged.blocks_per_batch, merged.stride );
-
-        cudaCheck( cudaGetLastError() );
-
-        merged.entries = entries;
-        merged.counts = counts;
+        const MergedSelection merged =
+            launchMerge( "cuda_gqa_selected_prefill", selected, scratch, shape, B, chunk, width, stream );
 
         cuda_gqa_flash_selected_prefill_bf16( Q, K, V, Y, merged, B, chunk, NH, NKV, HS, cache_capacity, scale, stream );
+    }
+
+    bool cuda_gqa_selected_prefill_fp8_supported( int head_size, int group_size, int cache_capacity )
+    {
+        return mergedShape( 1, group_size, head_size, cache_capacity, 1 ).queries_per_block > 0;
+    }
+
+    void cuda_gqa_selected_prefill_fp8(
+        const __nv_bfloat16* Q, const __nv_fp8_e4m3* K, const __nv_fp8_e4m3* V,
+        const float* k_scales, const float* v_scales, __nv_bfloat16* Y, const int* selected, void* scratch,
+        int B, int chunk, int NH, int NKV, int HS, int cache_capacity, int width, float scale, cudaStream_t stream )
+    {
+        const MergedSelection shape = mergedShape( chunk, NH / NKV, HS, cache_capacity, width );
+
+        if ( shape.queries_per_block == 0 )
+            throw std::invalid_argument( "cuda_gqa_selected_prefill_fp8: only the packed kernel reads an FP8 cache by a "
+                "selection, and it does not serve this shape" );
+
+        const MergedSelection merged =
+            launchMerge( "cuda_gqa_selected_prefill_fp8", selected, scratch, shape, B, chunk, width, stream );
+
+        cuda_gqa_flash_selected_prefill_fp8( Q, K, V, k_scales, v_scales, Y, merged, B, chunk, NH, NKV, HS, cache_capacity,
+            scale, stream );
     }
 }

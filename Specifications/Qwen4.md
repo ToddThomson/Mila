@@ -8,11 +8,11 @@ general-purpose model; no 27B is published. Its facts, its fit and its plan are 
 section 10 questions 1-4 for that model. Its phase A diff (2026-12-19, `transformers` 5.27.1) found no formula
 change: `qwen4_moe` runs `qwen4_exp`'s modeling code, so the architecture and formulas below stand.
 
-*Status: draft, 2026-10-08; Phase 0 built and its gate passed (`Tools/Converters/Qwen4/`); Phase 1 built and its
-CPU gate passed; Phase 2's `GatedResidual` and `NgramEmbedding` built on CPU and CUDA (FP32 and BF16) and their gates
-passed. The CPU operations were retired 2026-10-11 (`Notebooks/CpuOperationsRetirement.md`); every gate now runs
-on CUDA. Written ahead of the Qwen 4 27B release, expected around November 2026.
-No Qwen 4 27B checkpoint exists yet. Everything here is read from the architecture's one
+*Status: 2026-12-22. Phases 0 to 5 are built on CUDA and pass the tiny reference's gates, on Windows and on Linux in
+WSL; phase 3's and phase 6's work is the 35B-A3B's, in `Models/Qwen4-MoE.md`. Open here: phase 5's comparison with
+HuggingFace past 2,051 tokens on the real checkpoint, and every Metal operation. The CPU operations were retired
+2026-10-11 (`Notebooks/CpuOperationsRetirement.md`); every gate now runs on CUDA. Written 2026-10-08, ahead of a
+Qwen 4 27B that has not been published. Everything here was read from the architecture's first
 open-weights release, `Qwen/Qwen3.8-Flash-Next`, which its model card calls "this experimental preview of the
 architecture that will underpin Qwen4", and from the reference implementation in `transformers` 5.16.0
 (`models/qwen4_exp/modeling_qwen4_exp.py`). Section 9 is the implementation plan; its phases 0 to 2 need no
@@ -671,7 +671,8 @@ Starts when `Qwen/Qwen4-27B`, or whatever the 27B is named, appears on the Hub.
 **Gate.** The 3.8 publishing bar: quality within the agreed band of the BF16 reference, a footprint report
 that matches what the load allocates, and Chat and MIS running the model by its store name.
 
-Out of scope throughout, as for 3.8: the vision tower and the MTP head.
+Out of scope in this document: the vision tower and the MTP head. The 35B-A3B's MTP head is `Models/Qwen4-MoE.md`
+open decision 7's.
 
 ---
 

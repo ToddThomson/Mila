@@ -26,6 +26,12 @@ if(MILA_ENABLE_CUDA OR MILA_HAS_METAL)
     add_subdirectory( SavedStateTiming )
 endif()
 
+# How long a reply takes to start deep in a conversation, and in which components (Specifications/Models/Qwen4-MoE.md 9),
+# on either device.
+if(MILA_ENABLE_CUDA OR MILA_HAS_METAL)
+    add_subdirectory( ReplyLatency )
+endif()
+
 # Whether a draft model pays on a target (Specifications/Gemma4Mtp.md section 5.1), timed on a real card.
 if(MILA_ENABLE_CUDA)
     add_subdirectory( Drafting )

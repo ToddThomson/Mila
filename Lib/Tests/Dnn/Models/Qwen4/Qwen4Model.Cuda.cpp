@@ -216,7 +216,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         EXPECT_EQ( plans->best().contextLength(), kContext );
     }
 
-    // Q4_0 experts compute at BF16 only, so at FP32 they are refused as a format Qwen 4 does not offer is.
+    // Q4_0 experts and an FP8 KV cache compute at BF16 only, so at FP32 they are refused as a format Qwen 4 does not offer is.
     TEST_F( Qwen4ModelCudaTests, PlanDeployment_RefusesWhatItDoesNotCarry )
     {
         EXPECT_THROW( (void)ModelType::planDeployment( deviceTablesPath(), DeploymentRequest::fromModelConfig(

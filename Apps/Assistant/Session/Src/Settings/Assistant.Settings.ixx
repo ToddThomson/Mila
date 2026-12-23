@@ -81,6 +81,15 @@ namespace Mila::Assistant
         /// differs. Empty before the first.
         std::string last_version;
 
+        /// Host memory this computer was found to pin for a model that keeps weights there; nothing before one has
+        /// loaded. Measured by a trial of seconds, so kept for the next load to plan with, and forgotten when a load
+        /// planned with it runs out of memory.
+        Mila::Deployment::PinnableHostMemory pinnable_host;
+
+        /// The version of Mila that found it. Another reads it again, so a computer given more memory is not planned on
+        /// its old limit for good.
+        std::string pinnable_host_version;
+
         Mila::Agents::SamplingOverride sampling;
     };
 

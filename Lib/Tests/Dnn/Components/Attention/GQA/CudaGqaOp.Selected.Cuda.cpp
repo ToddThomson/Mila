@@ -2,8 +2,9 @@
  * @file CudaGqaOp.Selected.Cuda.cpp
  * @brief The selected decode and prefill (Qwen4.md 3.3): attention over only the cache positions an indexer chose.
  *
- * The gate is a host attention over exactly the selected rows of the keys and values the op cached, at FP32 and at
- * BF16 through both the cuBLASLt pipeline and the fused decode kernel; a selection of every position must equal the
+ * The gate is a host attention over exactly the selected rows of the keys and values the op cached, at FP32, at
+ * BF16 through both the cuBLASLt pipeline and the fused decode kernel, and over an FP8 cache, whose reads must also
+ * equal the BF16 cache's bit for bit on values FP8 holds exactly; a selection of every position must equal the
  * ordinary decode; and a recorded step replayed with new positions and selections must equal the step called. The
  * prefill is held to the same host attention at each shape its two kernels serve, and past one pass of the merge.
  */
@@ -20,6 +21,7 @@
 #include <random>
 #include <string>
 #include <vector>
+#include "Fp8CacheRows.h"
 
 import Mila;
 import Compute.CudaGqaOp;
@@ -51,6 +53,7 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
         {
             static constexpr TensorDataType value = TensorDataType::FP32;
             static constexpr bool fused = false;
+            static constexpr bool fp8_cache = false;
             static constexpr float atol = 1e-4f;
         };
 
@@ -58,6 +61,7 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
         {
             static constexpr TensorDataType value = TensorDataType::BF16;
             static constexpr bool fused = false;
+            static constexpr bool fp8_cache = false;
             static constexpr float atol = 2e-2f;
         };
 
@@ -65,10 +69,30 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
         {
             static constexpr TensorDataType value = TensorDataType::BF16;
             static constexpr bool fused = true;
+            static constexpr bool fp8_cache = false;
             static constexpr float atol = 2e-2f;
         };
 
-        using Cases = ::testing::Types<Fp32Case, Bf16Case, Bf16FusedCase>;
+        // The FP8 cache (PerTokenKvFp8), held to the attention over the rows as the cache rounds them.
+        struct Fp8CacheCase
+        {
+            static constexpr TensorDataType value = TensorDataType::BF16;
+            static constexpr bool fused = true;
+            static constexpr bool fp8_cache = true;
+            static constexpr float atol = 2e-2f;
+        };
+
+        /// Every row of [.., head_dim] as the FP8 cache holds it.
+        void quantizeRows( float* values, std::size_t count, int head_dim )
+        {
+            for ( std::size_t row = 0; row < count; row += static_cast<std::size_t>( head_dim ) )
+            {
+                const std::vector<double> held = quantizedRow( values + row, head_dim );
+                std::transform( held.begin(), held.end(), values + row, []( double x ) { return static_cast<float>( x ); } );
+            }
+        }
+
+        using Cases = ::testing::Types<Fp32Case, Bf16Case, Bf16FusedCase, Fp8CacheCase>;
 
         class CaseNames
         {
@@ -80,8 +104,10 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
                     return "Fp32";
                 else if constexpr ( std::is_same_v<T, Bf16Case> )
                     return "Bf16";
-                else
+                else if constexpr ( std::is_same_v<T, Bf16FusedCase> )
                     return "Bf16Fused";
+                else
+                    return "Fp8Cache";
             }
         };
     }
@@ -96,7 +122,7 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
         using HostIds = Tensor<TensorDataType::INT32, CpuMemoryResource>;
         using DeviceTensor = Tensor<P, CudaDeviceMemoryResource>;
         using DeviceIds = Tensor<TensorDataType::INT32, CudaDeviceMemoryResource>;
-        using Op = Compute::Cuda::Gqa::CudaGqaOp<P, false>;
+        using Op = Compute::Cuda::Gqa::CudaGqaOp<P, false, TCase::fp8_cache>;
 
         void SetUp() override
         {
@@ -128,6 +154,7 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
             auto op = std::make_unique<Op>( context_.get(),
                 GqaConfig( kModelDim, kNumHeads, kNumKvHeads ).withSelectedKeys( selected_keys ) );
 
+            op->setUseFlashPrefill( TCase::fp8_cache );
             op->setUseFlashDecode( TCase::fused );
             op->build( BuildContext( shape_t{ kBatch, kContext, kPackedQkv }, RuntimeMode::Inference, false )
                 .withPrefillSize( kChunk ) );
@@ -220,6 +247,12 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
                         k.data() + ( b * tokens + t ) * kKvDim, kKvDim * sizeof( float ) );
                     std::memcpy( sequence.values.data() + ( b * kContext + offset + t ) * kKvDim,
                         v.data() + ( b * tokens + t ) * kKvDim, kKvDim * sizeof( float ) );
+
+                    if constexpr ( TCase::fp8_cache )
+                    {
+                        quantizeRows( sequence.keys.data() + ( b * kContext + offset + t ) * kKvDim, kKvDim, kHeadDim );
+                        quantizeRows( sequence.values.data() + ( b * kContext + offset + t ) * kKvDim, kKvDim, kHeadDim );
+                    }
                 }
             }
         }
@@ -532,7 +565,7 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
         using DeviceIds = Tensor<TensorDataType::INT32, CudaDeviceMemoryResource>;
         using HostFp32 = Tensor<TensorDataType::FP32, CpuMemoryResource>;
         using HostIds = Tensor<TensorDataType::INT32, CpuMemoryResource>;
-        using Op = Compute::Cuda::Gqa::CudaGqaOp<P, false>;
+        using Op = Compute::Cuda::Gqa::CudaGqaOp<P, false, TCase::fp8_cache>;
 
         struct Shape
         {
@@ -666,6 +699,12 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
                     const std::size_t from = static_cast<std::size_t>( b ) * tokens * kv_dim;
                     std::memcpy( keys.data() + to, k.data() + from, sizeof( float ) * tokens * kv_dim );
                     std::memcpy( values.data() + to, v.data() + from, sizeof( float ) * tokens * kv_dim );
+
+                    if constexpr ( TCase::fp8_cache )
+                    {
+                        quantizeRows( keys.data() + to, static_cast<std::size_t>( tokens ) * kv_dim, shape.head_dim );
+                        quantizeRows( values.data() + to, static_cast<std::size_t>( tokens ) * kv_dim, shape.head_dim );
+                    }
                 }
 
                 DeviceTensor q_device = toDevice( q );
@@ -760,7 +799,7 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
         std::unique_ptr<IExecutionContext> context_;
     };
 
-    using PrefillCases = ::testing::Types<Fp32Case, Bf16Case>;
+    using PrefillCases = ::testing::Types<Fp32Case, Bf16Case, Fp8CacheCase>;
     TYPED_TEST_SUITE( CudaGqaSelectedPrefillTests, PrefillCases, CaseNames );
 
     // Eight queries of eight heads fill a block of the packed kernel at Qwen 4's shape; the last chunk's 45 do not.
@@ -785,15 +824,137 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
         this->expectHostAttention( { 1, 10, 2, 256, 35, 64, 173 } );
     }
 
-    // A head size the packed kernel does not serve: each query walks its own selection.
+    // A head size the packed kernel does not serve: each query walks its own selection. An FP8 cache has no such walk,
+    // and is refused when priced and when built.
     TYPED_TEST( CudaGqaSelectedPrefillTests, HeadDim64_AttendsExactlyTheSelectedRows )
     {
-        this->expectHostAttention( { 2, 8, 2, 64, 35, 64, 173 } );
+        if constexpr ( TypeParam::fp8_cache )
+        {
+            typename TestFixture::Op op( this->context_.get(), GqaConfig( 8 * 64, 8, 2 ).withSelectedKeys( 35 ) );
+            const auto build = BuildContext( shape_t{ 2, 173, 12 * 64 }, RuntimeMode::Inference, false ).withPrefillSize( 64 );
+
+            EXPECT_THROW( (void)op.getRequiredStateMemorySize( build ), std::invalid_argument );
+            EXPECT_THROW( op.build( build ), std::invalid_argument );
+        }
+        else
+        {
+            this->expectHostAttention( { 2, 8, 2, 64, 35, 64, 173 } );
+        }
     }
 
     // Selections reach past the 32768 positions one pass of the merge covers.
     TYPED_TEST( CudaGqaSelectedPrefillTests, LongCache_AttendsExactlyTheSelectedRows )
     {
         this->expectHostAttention( { 1, 4, 2, 128, 131, 2048, 67633 } );
+    }
+
+    // Both selected reads of an FP8 cache against the BF16 cache's, on keys and values FP8 holds exactly.
+    class CudaGqaSelectedFp8CacheTests : public CudaGqaSelectedPrefillTests<Fp8CacheCase>
+    {
+    protected:
+        using Bf16Op = Compute::Cuda::Gqa::CudaGqaOp<TensorDataType::BF16, false>;
+
+        static constexpr int kDecodeSteps = 6;
+
+        /// Random rows of a power-of-two scale times E4M3 codes, one of them +-448, so the row's scale is that power of
+        /// two and every value is exact in BF16 too.
+        HostFp32 lossless( int batch, int tokens, int width, int head_dim, std::mt19937& rng )
+        {
+            HostFp32 host = random( batch, tokens, width, rng );
+
+            for ( dim_t i = 0; i < host.size(); ++i )
+            {
+                const double scale = std::ldexp( 1.0, -9 + static_cast<int>( ( i / head_dim ) % 4 ) );
+                const double code = i % head_dim == 0 ? 448.0 : roundE4m3( host.data()[ i ] * 300.0 );
+                host.data()[ i ] = static_cast<float>( code * scale );
+            }
+
+            return host;
+        }
+
+        /// The last prefill chunk's outputs, then each decode step's, drawn from one seed whatever the op.
+        template<typename TOp>
+        std::vector<float> run( const Shape& shape )
+        {
+            const int model_dim = shape.heads * shape.head_dim;
+            const int kv_dim = shape.kv_heads * shape.head_dim;
+            const int context = shape.tokens + kDecodeSteps;
+
+            TOp op( context_.get(), GqaConfig( model_dim, shape.heads, shape.kv_heads ).withSelectedKeys( shape.width ) );
+            op.setUseFlashPrefill( true );
+            op.setUseFlashDecode( true );
+            op.build( BuildContext( shape_t{ shape.batch, context, model_dim + 2 * kv_dim }, RuntimeMode::Inference, false )
+                .withPrefillSize( shape.chunk ) );
+            op.initializeKvCache( shape.batch, context );
+
+            std::mt19937 rng( 31u );
+            std::vector<float> outputs;
+
+            for ( int offset = 0; offset < context; )
+            {
+                const bool decode = offset >= shape.tokens;
+                const int tokens = decode ? 1 : std::min( shape.chunk, shape.tokens - offset );
+
+                DeviceTensor q = toDevice( random( shape.batch, tokens, model_dim, rng ) );
+                DeviceTensor k = toDevice( lossless( shape.batch, tokens, kv_dim, shape.head_dim, rng ) );
+                DeviceTensor v = toDevice( lossless( shape.batch, tokens, kv_dim, shape.head_dim, rng ) );
+                const HostIds ids = selections( shape, offset, tokens, rng );
+                DeviceIds ids_device( Device::Cuda( 0 ), ids.shape() );
+                copy( ids, ids_device, context_.get() );
+                DeviceTensor out( Device::Cuda( 0 ), shape_t{ shape.batch, tokens, model_dim } );
+
+                if ( decode )
+                {
+                    context_->setDecodePosition( offset );
+                    op.decodeSelected( q, k, v, out, offset, ids_device );
+                }
+                else
+                {
+                    op.prefillSelected( q, k, v, out, offset, ids_device );
+                }
+
+                const HostFp32 host = toFloat( out );
+
+                if ( offset + tokens >= shape.tokens )
+                    outputs.insert( outputs.end(), host.data(), host.data() + host.size() );
+
+                offset += tokens;
+            }
+
+            return outputs;
+        }
+
+        void expectBitForBit( const Shape& shape )
+        {
+            const std::vector<float> fp8 = run<Op>( shape );
+            const std::vector<float> bf16 = run<Bf16Op>( shape );
+
+            ASSERT_EQ( fp8.size(), bf16.size() );
+            EXPECT_TRUE( std::any_of( bf16.begin(), bf16.end(), []( float x ) { return x != 0.0f; } ) );
+            EXPECT_EQ( std::memcmp( fp8.data(), bf16.data(), bf16.size() * sizeof( float ) ), 0 ) << "head size " << shape.head_dim;
+        }
+    };
+
+    // Head sizes 128 and 512 widen each tile ahead of its MMAs, 256 between two barriers; selections pass many tiles.
+    TEST_F( CudaGqaSelectedFp8CacheTests, LosslessValues_MatchTheBf16CacheBitForBit )
+    {
+        expectBitForBit( { 2, 16, 2, 256, 35, 64, 173 } );
+        expectBitForBit( { 2, 8, 2, 128, 35, 64, 173 } );
+        expectBitForBit( { 1, 8, 1, 512, 35, 64, 173 } );
+        expectBitForBit( { 1, 16, 2, 256, 259, 512, 1200 } );
+    }
+
+    // The planner's price is the build's: the cache, the compact copy of a selection, and a scale a row of each.
+    TEST_F( CudaGqaSelectedFp8CacheTests, RequiredStateMemory_EqualsTheBuild )
+    {
+        Op op( context_.get(), GqaConfig( 16 * 256, 16, 2 ).withSelectedKeys( 35 ) );
+        const auto build = BuildContext( shape_t{ 1, 512, 20 * 256 }, RuntimeMode::Inference, false )
+            .withPrefillSize( 64 )
+            .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) );
+
+        const std::size_t required = op.getRequiredStateMemorySize( build );
+        op.build( build );
+
+        EXPECT_EQ( op.getStateMemorySize(), required );
     }
 }

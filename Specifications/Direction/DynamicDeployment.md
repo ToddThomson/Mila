@@ -254,6 +254,18 @@ Added in round 2 (2026-12-19, section 13):
 13. **The machine profile:** which inputs the deployment decision reads, how each is measured, and when it is
     measured again (13.3).
 
+14. **Whether an NVFP4 cache helps a card of workers** (added 2026-12-22, *proposed*). Both `PerTokenKvFp8` and NVFP4
+    keep a token's scales with its own rows, so either pages. What NVFP4 saves depends on the state that does not page
+    (6.3). One worker at 32,768 positions, *arithmetic*, nothing measured:
+
+    | Model | State that does not page | Paged cache, BF16 / FP8 / NVFP4 | Workers in the same memory, NVFP4 over FP8 |
+    |---|---|---|---|
+    | Gemma 4 12B | 335 MB ring | 268 / 134 / 75 MB | about 1.1x |
+    | Qwen 4 35B-A3B | 63 MB DeltaNet | 671 / 341 / 188 MB | about 1.6x |
+
+    To measure: its cost to quality (`../Models/Qwen4-MoE.md` 9.9 has the divergence at 64K), and a batched step's time
+    with each cache, which needs section 8's step 1 first.
+
 ## 10. Overlaps and conflicts with existing specs
 
 Read on `dev` at `ae6378e`. Nothing here is edited by this note; each row says what would change when they are brought

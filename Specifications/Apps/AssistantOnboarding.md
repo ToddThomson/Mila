@@ -706,6 +706,10 @@ Qwen 3.8 27B, in the local store, for coding and multi-step plans, on a 16 GB CU
   planner gives up context for a full prefill chunk, so `fp4-cb3`'s FP8 cache planned below 65,536 and the harness kept
   it uncompressed at 32,768; asked for the floor on the 5060 Ti it loaded at 79,872 (which cache was not read off the
   run). The published list is priced the same way.
+- **Experts (2026-12-22):** a model that reaches the agentic depth uncompressed takes the FP8 cache all the same when its
+  experts are split between the card and host memory and the FP8 plan holds more of them on the card at no less context.
+  Qwen 4 35B-A3B on the 5060 Ti plans 229,376 with 56 experts a layer uncompressed, 262,144 with 76 at FP8
+  (`../Models/Qwen4-MoE.md` 9.9). Only such a model is priced with both caches; the rest are as they were.
 
 ### One download, of the model that suits this computer (round 13, 2026-11-26)
 

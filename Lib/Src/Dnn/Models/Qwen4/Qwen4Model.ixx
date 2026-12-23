@@ -21,6 +21,8 @@ import Deployment.DeploymentRefusal;
 import Deployment.DeploymentRefusedError;
 import Deployment.DeploymentPlanner;
 import Dnn.Quantization.Weight.Policies;
+import Dnn.Quantization.KvCache.Policy;
+import Dnn.Models.QuantizationDispatch;
 import Dnn.Tensor;
 import Dnn.TensorOps;
 import Dnn.TensorTypes;
@@ -51,6 +53,7 @@ namespace Mila::Dnn
     using namespace Mila::Deployment;
     using namespace Mila::Dnn::Serialization;
     using namespace Mila::Dnn::Quant::Weight;
+    using namespace Mila::Dnn::Quant::KvCache;
 
     /**
      * @brief Qwen 4 inference model. Construction is only through load().
@@ -65,10 +68,12 @@ namespace Mila::Dnn
      * the weights when it is there, and is otherwise the lowest-numbered; it changes the decode rate, never a reply.
      * As a generation decodes, the experts it uses most move onto the device in exchange for ones it uses less.
      *
+     * The KV cache holds BF16, or FP8 codes with a scale a row when the request asks for it (KvCacheCompression::FP8),
+     * at half the memory; the indexer's keys stay at the activation precision (Models/Qwen4-MoE.md 9.9).
+     *
      * A generation reuses the prompt prefix the last one left, as Qwen 3.8's does: from the state as it stands when
      * the prompt extends every token it holds, or from the position saved at the end of the last prompt or of the prefix
-     * it shares with others (GenerateParams::shared_prefix). What this
-     * model does not do yet: the KV cache is uncompressed.
+     * it shares with others (GenerateParams::shared_prefix).
      *
      * Thread safety: not thread-safe; external synchronization required if shared.
      */
@@ -553,8 +558,9 @@ namespace Mila::Dnn
         static constexpr std::int32_t kEndOfTurnToken = 248046;  // <|im_end|>
         static constexpr std::int32_t kEndOfTextToken = 248044;  // <|endoftext|>
 
-        template<WeightQuantPolicy TExpertQuantization, EmbeddingTableResidency TTableResidency>
-        using NetworkFor = Qwen4Transformer<TDeviceType, TPrecision, TExpertQuantization, TTableResidency>;
+        template<WeightQuantPolicy TExpertQuantization, EmbeddingTableResidency TTableResidency,
+            KvCachePolicy TKvCachePolicy = NoKvCompression>
+        using NetworkFor = Qwen4Transformer<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy>;
 
         // Q4_0 experts, quantized on load from BF16 or read as stored; everything else stays at the activation precision.
         using Q4_0 = PerGroupInt4<32>;
@@ -563,7 +569,7 @@ namespace Mila::Dnn
          * @brief The one bridge from the package and the request to the network type, for planning and loading alike.
          *
          * The tables' residency is the package's; the routed experts load at the activation precision or as Q4_0 (BF16
-         * only), the KV cache uncompressed, and any other request is refused by name.
+         * only), the KV cache as the request names it, and any other request is refused by name.
          */
         template<typename TResult, typename TAction>
         static TResult dispatchChassis( const std::filesystem::path& path, const PackageFiles& files,
@@ -578,44 +584,60 @@ namespace Mila::Dnn
                     caller, tensorDataTypeToString( TPrecision ), weightQuantizationName( weight_quantization ) ) );
             }
 
-            if ( kv_cache_compression != KvCacheCompression::None )
-            {
-                throw std::runtime_error( std::format( "{}: Qwen 4's KV cache is not compressed", caller ) );
-            }
-
             const WeightsReader reader( path );
             const Qwen4Config config = Qwen4Config::fromModelSettings( reader.getModelSettings() );
             const bool tables_in_files = tableResidency( path, files, reader, config ) == EmbeddingTableResidency::File;
 
-            if ( q4_0 )
-            {
-                if constexpr ( TPrecision == TensorDataType::BF16 )
+            return dispatchKvCacheCompression<TDeviceType, TPrecision, TResult>( kv_cache_compression, caller,
+                [&]<KvCachePolicy TKvCachePolicy>() -> TResult
                 {
+                    if ( q4_0 )
+                    {
+                        if constexpr ( TPrecision == TensorDataType::BF16 )
+                        {
+                            if ( tables_in_files )
+                                return action.template operator()<NetworkFor<Q4_0, EmbeddingTableResidency::File, TKvCachePolicy>>();
+
+                            return action.template operator()<NetworkFor<Q4_0, EmbeddingTableResidency::Device, TKvCachePolicy>>();
+                        }
+                        else
+                        {
+                            throw std::runtime_error( std::format( "{}: Q4_0 experts run at BF16, not {}",
+                                caller, tensorDataTypeToString( TPrecision ) ) );
+                        }
+                    }
+
                     if ( tables_in_files )
-                        return action.template operator()<NetworkFor<Q4_0, EmbeddingTableResidency::File>>();
+                        return action.template operator()<NetworkFor<NoWeightQuant, EmbeddingTableResidency::File, TKvCachePolicy>>();
 
-                    return action.template operator()<NetworkFor<Q4_0, EmbeddingTableResidency::Device>>();
-                }
-                else
-                {
-                    throw std::runtime_error( std::format( "{}: Q4_0 experts run at BF16, not {}",
-                        caller, tensorDataTypeToString( TPrecision ) ) );
-                }
-            }
-
-            if ( tables_in_files )
-                return action.template operator()<NetworkFor<NoWeightQuant, EmbeddingTableResidency::File>>();
-
-            return action.template operator()<NetworkFor<NoWeightQuant, EmbeddingTableResidency::Device>>();
+                    return action.template operator()<NetworkFor<NoWeightQuant, EmbeddingTableResidency::Device, TKvCachePolicy>>();
+                } );
         }
 
         // The chunk a context length is decided at. The longer rung is taken only where that context leaves it room, since
         // its activations take memory from the experts, and so more of them are pinned.
         static constexpr dim_t kContextChunk = 1024;
 
+        // The longest context an automatic plan takes, a quarter of the trained 1,048,576. A longer one takes the memory
+        // that holds experts on the device and the longer prefill chunk; a caller that wants it names it, or a ceiling.
+        static constexpr dim_t kAutomaticContextCeiling = 262144;
+
         // What the trial must pin past the longer chunk's plan. The load pins in other sizes than the trial does, and gets
         // less near the limit: 14.745 GiB pinned by the trial's blocks was refused in the load's (Models/Qwen4-MoE.md 6).
         static constexpr std::size_t kPinnedRoomForLongerChunk = std::size_t{ 256 } << 20;
+
+        /// @p request with kAutomaticContextCeiling where it leaves the context to the planner and names no ceiling.
+        static DeploymentRequest withContextCeiling( DeploymentRequest request )
+        {
+            if ( request.isContextLengthAutomatic() && request.getContextCeiling() == 0 )
+            {
+                const dim_t floor = request.getContextFloor();
+
+                request.withAutomaticContextLength( floor, std::max( floor, kAutomaticContextCeiling ) );
+            }
+
+            return request;
+        }
 
         // Experts a bank of this format can hold in pinned host memory: Q4_0 on CUDA.
         template<typename TNetwork>
@@ -669,7 +691,7 @@ namespace Mila::Dnn
          *        than the system would pin, or a refusal saying so (Models/Qwen4-MoE.md 6).
          *
          * A system pins well below its free memory and reports no limit, so the limit is read by trial, once, up to
-         * what the request's own plan would pin. An automatic context is searched by bisection on the context grid: a
+         * what the request's own plan would pin, unless the request carries a reading that covers it. An automatic context is searched by bisection on the context grid: a
          * longer context leaves less device memory for experts, so its pinned bytes are never fewer.
          *
          * @param request      The request as the caller made it.
@@ -688,6 +710,8 @@ namespace Mila::Dnn
 
             const auto longer = withLongerChunk( request, *planned, planAt );
 
+            // The load's staging is freed before the first prompt, and its room is what the saved positions' host copies
+            // take afterwards: 63 MB each, against staging of up to 512 MB.
             const auto pinnedBy = [&]( const DeploymentPlan& plan )
             {
                 return plan.footprint().totalHostBytes() + load_staging;
@@ -697,16 +721,29 @@ namespace Mila::Dnn
 
             // One trial for both chunks: the longer one never pins fewer, and is taken only with room to spare.
             const std::size_t longer_wanted = longer ? pinnedBy( *longer ) + kPinnedRoomForLongerChunk : 0;
-            const DeviceReading host = reading.withPinnableHostMemory( std::max( wanted, longer_wanted ) );
+            const std::size_t most_wanted = std::max( wanted, longer_wanted );
+            DeviceReading host = reading;
+            host.pinnable_host = request.getPinnableHostMemory();
+            const bool given = host.pinnable_host.settles( most_wanted );
 
-            if ( longer && host.pinnable_host_bytes >= longer_wanted )
-                return *longer;
+            if ( !given )
+                host = reading.withPinnableHostMemory( most_wanted );
 
-            if ( host.pinnable_host_bytes >= wanted )
-                return planned;
+            if ( longer && host.pinnable_host.bytes >= longer_wanted )
+                return longer->withPinnableHostMemory( host.pinnable_host );
 
-            const auto refusal = [&]( const DeploymentPlan& plan )
+            if ( host.pinnable_host.bytes >= wanted )
+                return planned->withPinnableHostMemory( host.pinnable_host );
+
+            const auto refusal = [&]( const DeploymentPlan& plan ) -> std::expected<DeploymentPlan, DeviceShortfall>
             {
+                // Never on a reading the request brought, which may be an old one.
+                if ( given )
+                {
+                    return fitPinnedExperts( DeploymentRequest( request ).withPinnableHostMemory( {} ), reading,
+                        load_staging, planAt );
+                }
+
                 return std::unexpected( DeviceShortfall::hostMemoryDoesNotFit( host, request.getHeadroom(),
                     plan.contextLength(), plan.footprint(), pinnedBy( plan ) ) );
             };
@@ -727,7 +764,7 @@ namespace Mila::Dnn
 
             const auto pins = [&]( const std::expected<DeploymentPlan, DeviceShortfall>& plan )
             {
-                return plan && pinnedBy( *plan ) <= host.pinnable_host_bytes;
+                return plan && pinnedBy( *plan ) <= host.pinnable_host.bytes;
             };
 
             auto at_floor = planWithCeiling( floor );
@@ -759,7 +796,8 @@ namespace Mila::Dnn
                 }
             }
 
-            return best->withContextLimitedBy( DeploymentPlan::ContextLimit::HostMemory );
+            return best->withContextLimitedBy( DeploymentPlan::ContextLimit::HostMemory )
+                .withPinnableHostMemory( host.pinnable_host );
         }
 
         /// @p planned again at the longest chunk its context leaves room for; nothing when that is the one it has.
@@ -781,9 +819,10 @@ namespace Mila::Dnn
         template<typename TNetwork>
         static std::expected<DeploymentPlan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
-            const DeploymentRequest& request,
+            const DeploymentRequest& requested,
             DeviceId device_id )
         {
+            const DeploymentRequest request = withContextCeiling( requested );
             WeightsReader reader( path );
             const auto& metadata = reader.getWeightsMetadata();
 

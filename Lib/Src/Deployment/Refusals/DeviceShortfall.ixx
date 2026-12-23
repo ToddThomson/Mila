@@ -43,7 +43,7 @@ namespace Mila::Deployment
             DeviceDoesNotReportMemory,
 
             /// What the deployment keeps in host memory, with what its load pins beside it, is more than the system
-            /// would pin, at the fixed context or the floor: pinnedBytes() against the reading's pinnable_host_bytes.
+            /// would pin, at the fixed context or the floor: pinnedBytes() against the reading's pinnable_host.
             HostMemoryDoesNotFit
         };
 
@@ -58,7 +58,7 @@ namespace Mila::Deployment
         /**
          * @brief A shortfall of host memory: the deployment would pin @p pinned_bytes at its peak.
          *
-         * @param reading        Its pinnable_host_bytes is what the system would pin.
+         * @param reading        Its pinnable_host is what the system would pin.
          * @param headroom_bytes The request's device headroom.
          * @param context_length The context priced: the fixed one, or the floor.
          * @param footprint      What that context would allocate.
@@ -133,7 +133,7 @@ namespace Mila::Deployment
             {
                 return std::format( "{}: at context {} the deployment would pin {} bytes of host memory, and the system "
                     "would pin {} for {}", nameOf( reason_ ), context_length_, pinned_bytes_,
-                    reading_.pinnable_host_bytes, reading_.device.toString() );
+                    reading_.pinnable_host.bytes, reading_.device.toString() );
             }
 
             return std::format(

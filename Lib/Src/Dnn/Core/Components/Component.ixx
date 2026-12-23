@@ -170,6 +170,13 @@ namespace Mila::Dnn
          */
         using HostStagingMemoryResource = typename DeviceTypeTraits<TDeviceType>::host_staging_memory_resource;
 
+        /// The device a tensor in HostReadableStagingMemoryResource is made on: this component's where the staging
+        /// memory is its device's, the host where it is the host's own.
+        DeviceId hostReadableStagingDeviceId() const
+        {
+            return HostReadableStagingMemoryResource<TDeviceType>::device_type == TDeviceType ? this->getDeviceId() : Device::Cpu();
+        }
+
     public:
 
         /**

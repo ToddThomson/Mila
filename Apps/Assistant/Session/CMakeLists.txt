@@ -23,6 +23,8 @@ PUBLIC
         "Src/Tools/Assistant.PromptFile.ixx"
         "Src/Assistant.Models.ixx"
         "Src/Assistant.KvCacheChoice.ixx"
+        "Src/Assistant.KvCachePrice.ixx"
+        "Src/Assistant.ChosenDeployment.ixx"
         "Src/Assistant.RoundTimer.ixx"
         "Src/Assistant.MemoryHolder.ixx"
         "Src/Store/Assistant.ConversationStore.ixx"

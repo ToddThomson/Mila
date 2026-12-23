@@ -197,6 +197,7 @@ namespace Mila::Dnn
             return StateSnapshot{ conv_qk_->makeStateSnapshot(), conv_v_->makeStateSnapshot(), delta_rule_->makeStateSnapshot() };
         }
 
+        /// Ordered on the stream: the host may read or free @p destination once it synchronizes.
         void snapshotState( StateSnapshot& destination ) const
         {
             requireStatefulChildren( "snapshotState" );
@@ -206,6 +207,7 @@ namespace Mila::Dnn
             delta_rule_->snapshotState( destination.recurrent );
         }
 
+        /// Ordered on the stream: @p source is the copy's until it synchronizes.
         void restoreState( const StateSnapshot& source )
         {
             requireStatefulChildren( "restoreState" );
@@ -234,6 +236,7 @@ namespace Mila::Dnn
 
             StateSnapshot& transfer = transferSnapshot();
             snapshotState( transfer );
+            this->synchronize();
 
             std::byte* out = destination.data();
 
@@ -263,7 +266,9 @@ namespace Mila::Dnn
                 in += pieceBytes( *piece );
             }
 
+            // Waited for, since the next conversation's state is staged through the same memory.
             restoreState( transfer );
+            this->synchronize();
 
             if ( auto embedding = perLayerEmbedding() )
                 embedding->copyStateIn( cached_length, source.subspan( mixerStateBytes() ) );

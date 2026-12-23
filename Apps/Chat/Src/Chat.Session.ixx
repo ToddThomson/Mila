@@ -1695,7 +1695,7 @@ namespace Mila::ChatApp
                         "context {} needs {} of pinned system memory, and this computer pins {}. "
                         "An automatic context picks the longest that fits.",
                         shortfall.contextLength(), formatBytes( shortfall.pinnedBytes() ),
-                        formatBytes( shortfall.reading().pinnable_host_bytes ) );
+                        formatBytes( shortfall.reading().pinnable_host.bytes ) );
             }
 
             return refusal.toString();

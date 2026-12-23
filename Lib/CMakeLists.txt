@@ -494,6 +494,7 @@ PUBLIC
         "Src/Dnn/Serialization/SafeTensors.ixx"
         "Src/Dnn/Serialization/TensorSavePass.ixx"
         "Src/Dnn/Serialization/MappedFilePrefetch.ixx"
+        "Src/Dnn/Serialization/ParallelFileReader.ixx"
         "Src/Dnn/Serialization/WeightsMetadata.ixx"
         "Src/Dnn/Serialization/WeightsReader.ixx"
         "Src/Dnn/Serialization/PackageFiles.ixx"
@@ -507,6 +508,7 @@ PUBLIC
         "Src/Deployment/Planning/PrefillChunkRule.ixx"
         "Src/Deployment/Planning/PrefillScoreRowsRule.ixx"
         "Src/Deployment/Planning/DeviceReading.ixx"
+        "Src/Deployment/Planning/PinnableHostMemory.ixx"
         "Src/Deployment/Planning/SpeculativeDecode.ixx"
         "Src/Deployment/Planning/AllowedDevices.ixx"
         "Src/Deployment/Planning/DeploymentRequest.ixx"
@@ -1356,6 +1358,7 @@ endif()
 target_sources(Mila
     PRIVATE
         "Src/Dnn/Serialization/Implementation/MappedFilePrefetch.cpp"
+        "Src/Dnn/Serialization/Implementation/ParallelFileReader.cpp"
         "Src/Deployment/Implementation/ModelHandle.cpp"
         "Src/Deployment/Implementation/PublishedModelFit.cpp"
         "Src/Distribution/Implementation/PublishedModel.cpp"

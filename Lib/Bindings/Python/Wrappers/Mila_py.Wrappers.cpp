@@ -25,6 +25,7 @@ namespace Mila::Bindings
     using LlamaCudaBf16 = LlamaModel<DeviceType::Cuda, TensorDataType::BF16>;
     using GemmaCudaBf16 = GemmaModel<DeviceType::Cuda, TensorDataType::BF16>;
     using QwenCudaBf16 = QwenModel<DeviceType::Cuda, TensorDataType::BF16>;
+    using Qwen4CudaBf16 = Qwen4Model<DeviceType::Cuda, TensorDataType::BF16>;
 
     void initialize( const std::string& log_level )
     {
@@ -220,6 +221,7 @@ namespace Mila::Bindings
                 case ModelType::Gemma: return "gemma";
                 case ModelType::Llama: return "llama";
                 case ModelType::Qwen: return "qwen";
+                case ModelType::Qwen4: return "qwen4";
                 default: return {};
             }
         }
@@ -425,7 +427,7 @@ namespace Mila::Bindings
                         "that fits.",
                         subject, device_index, shortfall.contextLength(),
                         formatGigabytes( shortfall.pinnedBytes() ),
-                        formatGigabytes( shortfall.reading().pinnable_host_bytes ) );
+                        formatGigabytes( shortfall.reading().pinnable_host.bytes ) );
             }
 
             return std::format( "'{}' does not fit on CUDA device {}.", subject, device_index );
@@ -549,6 +551,22 @@ namespace Mila::Bindings
             try
             {
                 return TModel::load( weights, request );
+            }
+            catch ( const DeploymentRefusedError& error )
+            {
+                throw std::runtime_error( describeRefusal( subject, device_index, error.refusal() ) );
+            }
+        }
+
+        /// As above, for a model that reads more of its package than its weights.
+        template<typename TModel>
+        std::unique_ptr<TModel> loadDeployment(
+            const std::filesystem::path& weights, const Mila::Dnn::Serialization::PackageFiles& files,
+            const DeploymentRequest& request, const std::string& subject, std::optional<int> device_index )
+        {
+            try
+            {
+                return TModel::load( weights, files, request );
             }
             catch ( const DeploymentRefusedError& error )
             {
@@ -1185,6 +1203,121 @@ namespace Mila::Bindings
     }
 
     std::string QwenSession::repr() const
+    {
+        return impl_->model->toString();
+    }
+
+    // ---- Qwen4Session -------------------------------------------------------
+
+    struct Qwen4Session::Impl
+    {
+        std::unique_ptr<Qwen4CudaBf16> model;
+        SessionSampling sampling;
+    };
+
+    Qwen4Session::Qwen4Session( std::unique_ptr<Impl> impl ) : impl_( std::move( impl ) ) {}
+    Qwen4Session::~Qwen4Session() = default;
+
+    std::unique_ptr<Qwen4Session> Qwen4Session::load(
+        const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
+        const std::string& quantization, const std::string& kv_cache )
+    {
+        const std::filesystem::path weights( path );
+        DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, "Qwen4Model.load" );
+
+        applyQuantizationName( request, quantization, "Qwen4Model.load" );
+
+        auto impl = std::make_unique<Impl>();
+        impl->model = loadDeployment<Qwen4CudaBf16>(
+            weights, request, weights.filename().string(), device_index );
+        impl->sampling = familySessionSampling( "qwen4" );
+
+        return std::unique_ptr<Qwen4Session>( new Qwen4Session( std::move( impl ) ) );
+    }
+
+    std::unique_ptr<Qwen4Session> Qwen4Session::fromStore(
+        const std::string& name, std::optional<std::int64_t> context_length, std::optional<int> device_index,
+        const std::string& kv_cache )
+    {
+        const auto model = requireInstalledModel( name, ModelType::Qwen4 );
+
+        // Names no weight format, so the library loads the one the weights are stored in.
+        const DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, name );
+
+        auto impl = std::make_unique<Impl>();
+        impl->model = loadDeployment<Qwen4CudaBf16>(
+            model.weightsPath(), model.packageFiles(), request, model.name(), device_index );
+        impl->sampling = storedSampling( model );
+
+        return std::unique_ptr<Qwen4Session>( new Qwen4Session( std::move( impl ) ) );
+    }
+
+    std::string Qwen4Session::generate(
+        const std::vector<std::int32_t>& prompt_tokens,
+        const std::function<void( std::int32_t )>& on_token,
+        std::size_t max_new_tokens,
+        std::optional<float> temperature, std::optional<int> top_k, std::optional<float> top_p,
+        std::optional<float> presence_penalty, std::optional<bool> thinking,
+        std::optional<std::uint64_t> seed,
+        std::stop_token stop )
+    {
+        if ( seed )
+        {
+            impl_->model->seedSampler( *seed );
+        }
+
+        GenerateParams params;
+        params.max_new_tokens = static_cast<int>( max_new_tokens );
+        params.reuse_kv_prefix = !seed.has_value();
+        params.sampling = resolveSampling(
+            impl_->sampling, thinking, temperature, top_k, top_p, presence_penalty );
+
+        const auto status = impl_->model->generate(
+            prompt_tokens, on_token, params, std::move( stop ) );
+
+        return std::string( to_string( status ) );
+    }
+
+    Qwen4ConfigInfo Qwen4Session::getConfig() const
+    {
+        const auto& cfg = impl_->model->getNetworkConfig();
+        const auto& full_attention_layers = cfg.getFullAttentionLayers();
+
+        return Qwen4ConfigInfo{
+            .vocab_size               = static_cast<std::int64_t>( cfg.getVocabSize() ),
+            .max_sequence_length      = static_cast<std::int64_t>( cfg.getMaxSequenceLength() ),
+            .model_dim                = static_cast<std::int64_t>( cfg.getModelDim() ),
+            .num_layers               = static_cast<std::int64_t>( cfg.getNumLayers() ),
+            .num_heads                = static_cast<std::int64_t>( cfg.getNumHeads() ),
+            .num_kv_heads             = static_cast<std::int64_t>( cfg.getNumKVHeads() ),
+            .head_dim                 = static_cast<std::int64_t>( cfg.getHeadDim() ),
+            .rope_theta               = static_cast<double>( cfg.getRoPETheta() ),
+            .partial_rotary_factor    = static_cast<double>( cfg.getPartialRotaryFactor() ),
+            .full_attention_layers    = { full_attention_layers.begin(), full_attention_layers.end() },
+            .linear_num_key_heads     = static_cast<std::int64_t>( cfg.getLinearNumKeyHeads() ),
+            .linear_num_value_heads   = static_cast<std::int64_t>( cfg.getLinearNumValueHeads() ),
+            .linear_head_dim          = static_cast<std::int64_t>( cfg.getLinearHeadDim() ),
+            .linear_conv_kernel_dim   = static_cast<std::int64_t>( cfg.getLinearConvKernelDim() ),
+            .num_experts              = static_cast<std::int64_t>( cfg.getNumExperts() ),
+            .experts_per_token        = static_cast<std::int64_t>( cfg.getTopKExperts() ),
+            .expert_hidden_dim        = static_cast<std::int64_t>( cfg.getExpertHiddenDimension() ),
+            .shared_expert_hidden_dim = static_cast<std::int64_t>( cfg.getSharedExpertHiddenDimension() ),
+        };
+    }
+
+    std::int64_t Qwen4Session::contextLength() const
+    {
+        return static_cast<std::int64_t>( impl_->model->getDeploymentPlan().contextLength() );
+    }
+
+    std::optional<std::int64_t> Qwen4Session::expertsOnDevice() const
+    {
+        const auto experts = impl_->model->getDeploymentPlan().expertsOnDevice();
+
+        return experts ? std::optional( static_cast<std::int64_t>( *experts ) ) : std::nullopt;
+    }
+
+    std::string Qwen4Session::repr() const
     {
         return impl_->model->toString();
     }

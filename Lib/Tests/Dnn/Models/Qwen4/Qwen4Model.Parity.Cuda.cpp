@@ -22,6 +22,8 @@
 #include <format>
 #include <iostream>
 #include <memory>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -162,6 +164,9 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
             context_ = createExecutionContext( Device::Cuda( 0 ) );
         }
+
+        void keepsGenerating( KvCacheCompression kv_cache );
+        void returnsToASavedPromptAndASavedConversation( KvCacheCompression kv_cache );
 
         fs::path weights_;
         fs::path reference_;
@@ -343,7 +348,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         const auto pinnable = [&]( std::size_t bytes )
         {
-            return DeviceReading::take( Device::Cuda( 0 ) ).withPinnableHostMemory( bytes ).pinnable_host_bytes >= bytes;
+            return DeviceReading::take( Device::Cuda( 0 ) ).withPinnableHostMemory( bytes ).pinnable_host.bytes >= bytes;
         };
 
         auto automatic = DeploymentRequest::fromModelConfig( fixed_config ).withAllowedDevices( Device::Cuda( 0 ) );
@@ -390,7 +395,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             {
                 EXPECT_EQ( shortfall.reason(), DeviceShortfall::Reason::HostMemoryDoesNotFit );
                 EXPECT_EQ( shortfall.pinnedBytes(), shortfall.footprint().totalHostBytes() + load_staging );
-                EXPECT_GT( shortfall.pinnedBytes(), shortfall.reading().pinnable_host_bytes );
+                EXPECT_GT( shortfall.pinnedBytes(), shortfall.reading().pinnable_host.bytes );
             }
         }
     }
@@ -447,6 +452,125 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         {
             EXPECT_EQ( automatic->prefillChunkRows(), 1024 );
             EXPECT_FALSE( planOf( automatic->contextLength() + DeploymentRequest::kContextStep ).has_value() );
+        }
+    }
+
+    // The FP8 cache takes half the bytes a token, so a plan with it is never shorter, and at one context it leaves room
+    // for more experts on the card.
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_Fp8KvCache_PlansALongerContextOrMoreExperts )
+    {
+        using ModelType = Qwen4Model<DeviceType::Cuda, P>;
+
+        constexpr dim_t kLong = 262144;
+
+        const auto planOf = [&]( KvCacheCompression kv_cache, std::optional<dim_t> context )
+        {
+            Qwen4ModelConfig config( context.value_or( kLong ) );
+            config.withWeightQuantization( WeightQuantization::Q4_0 );
+            config.withKvCacheCompression( kv_cache );
+
+            auto request = DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
+
+            if ( !context )
+                request.withAutomaticContextLength( DeploymentRequest::kContextStep, kLong );
+
+            const auto planned = ModelType::planDeployment( weights_, request );
+
+            if ( !planned )
+                throw std::runtime_error( std::format( "the plan was refused: {}", planned.error().toString() ) );
+
+            const DeploymentPlan plan = planned->best();
+
+            std::cout << std::format( "[ Qwen 4 Q4_0 split ] {} KV cache, {}: context {}, chunk {}, {} experts a layer, "
+                "{:.2f} GiB pinned\n", kv_cache == KvCacheCompression::FP8 ? "FP8" : "BF16", context ? "fixed" : "automatic",
+                plan.contextLength(), plan.prefillChunkRows(), *plan.expertsOnDevice(),
+                plan.footprint().totalHostBytes() / double( 1ull << 30 ) ) << std::flush;
+
+            return plan;
+        };
+
+        const auto bf16 = planOf( KvCacheCompression::None, std::nullopt );
+        const auto fp8 = planOf( KvCacheCompression::FP8, std::nullopt );
+
+        // With no ceiling named, the model's own, the same one: the memory past it goes to experts and the chunk.
+        Qwen4ModelConfig unbounded_config( kLong );
+        unbounded_config.withWeightQuantization( WeightQuantization::Q4_0 );
+        unbounded_config.withKvCacheCompression( KvCacheCompression::FP8 );
+
+        auto unbounded = DeploymentRequest::fromModelConfig( unbounded_config ).withAllowedDevices( Device::Cuda( 0 ) );
+        unbounded.withAutomaticContextLength();
+
+        const auto planned = ModelType::planDeployment( weights_, unbounded );
+
+        ASSERT_TRUE( planned.has_value() ) << planned.error().toString();
+        EXPECT_EQ( planned->best().contextLength(), fp8.contextLength() );
+        EXPECT_EQ( planned->best().prefillChunkRows(), fp8.prefillChunkRows() );
+        EXPECT_EQ( *planned->best().expertsOnDevice(), *fp8.expertsOnDevice() );
+
+        EXPECT_GE( fp8.contextLength(), bf16.contextLength() );
+        EXPECT_GT( *planOf( KvCacheCompression::FP8, bf16.contextLength() ).expertsOnDevice(), *bf16.expertsOnDevice() );
+    }
+
+    // A plan says what the system was found to pin, and one made with that reading is the plan that reads for itself.
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_PlansOnTheHostMemoryAnotherPlanRead )
+    {
+        using ModelType = Qwen4Model<DeviceType::Cuda, P>;
+        using Clock = std::chrono::steady_clock;
+
+        const auto requestFor = [&]( KvCacheCompression kv_cache )
+        {
+            Qwen4ModelConfig config( 65536 );
+            config.withWeightQuantization( WeightQuantization::Q4_0 );
+            config.withKvCacheCompression( kv_cache );
+
+            return DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) )
+                .withAutomaticContextLength();
+        };
+
+        const auto planned = [&]( const DeploymentRequest& request, const char* what )
+        {
+            const auto start = Clock::now();
+            const auto plans = ModelType::planDeployment( weights_, request );
+
+            std::cout << std::format( "[ Qwen 4 Q4_0 split ] {}: planned in {:.2f} s\n", what,
+                std::chrono::duration<double>( Clock::now() - start ).count() ) << std::flush;
+
+            if ( !plans )
+                throw std::runtime_error( std::format( "the plan was refused: {}", plans.error().toString() ) );
+
+            return plans->best();
+        };
+
+        const DeploymentPlan bf16 = planned( requestFor( KvCacheCompression::None ), "BF16 KV cache" );
+        const PinnableHostMemory read = bf16.reading().pinnable_host;
+
+        EXPECT_GE( read.bytes, bf16.footprint().totalHostBytes() + WeightsReader( weights_ ).getStreamStagingBytes() );
+
+        const DeploymentPlan alone = planned( requestFor( KvCacheCompression::FP8 ), "FP8, reading for itself" );
+        const DeploymentPlan given = planned(
+            requestFor( KvCacheCompression::FP8 ).withPinnableHostMemory( read ), "FP8, on the first plan's reading" );
+        const DeploymentPlan too_little = planned(
+            requestFor( KvCacheCompression::FP8 ).withPinnableHostMemory( { .bytes = 1 } ), "FP8, given less than it needs" );
+        const DeploymentPlan bf16_given = planned(
+            requestFor( KvCacheCompression::None ).withPinnableHostMemory( read ), "BF16, on its own earlier reading" );
+
+        // A limit so low that no context fits is not refused on: read again, as one an earlier run left may be old.
+        const DeploymentPlan old_limit = planned( requestFor( KvCacheCompression::FP8 ).withPinnableHostMemory(
+            { .bytes = 1, .is_limit = true } ), "FP8, given a limit nothing fits" );
+
+        // Its reading is the one it was given, so it made none of its own.
+        EXPECT_EQ( given.reading().pinnable_host, read );
+        EXPECT_EQ( bf16_given.reading().pinnable_host, read );
+        EXPECT_EQ( bf16_given.contextLength(), bf16.contextLength() );
+        EXPECT_EQ( *bf16_given.expertsOnDevice(), *bf16.expertsOnDevice() );
+        EXPECT_GT( old_limit.reading().pinnable_host.bytes, std::size_t{ 1 } );
+        EXPECT_GT( too_little.reading().pinnable_host.bytes, std::size_t{ 1 } );
+
+        for ( const DeploymentPlan* plan : { &given, &too_little, &old_limit } )
+        {
+            EXPECT_EQ( plan->contextLength(), alone.contextLength() );
+            EXPECT_EQ( plan->prefillChunkRows(), alone.prefillChunkRows() );
+            EXPECT_EQ( *plan->expertsOnDevice(), *alone.expertsOnDevice() );
         }
     }
 
@@ -564,7 +688,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     // The same plan, generating: a greedy reply of kReplyTokens, its decode replayed, then the same reply with every step
     // called. Replay must survive its self-check on the 35B (DecodeGraph.md) and change no token. The reply's ids are
     // printed for reading with the checkpoint's tokenizer; its decode rate is reported, not bounded.
-    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_KeepsGenerating )
+    void Qwen4ParityCudaTests::keepsGenerating( KvCacheCompression kv_cache )
     {
         using ModelType = Qwen4Model<DeviceType::Cuda, P>;
         using Clock = std::chrono::steady_clock;
@@ -580,6 +704,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         Qwen4ModelConfig config( kContext );
         config.withWeightQuantization( WeightQuantization::Q4_0 );
+        config.withKvCacheCompression( kv_cache );
 
         const auto plans = ModelType::planDeployment( weights_,
             DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
@@ -649,6 +774,16 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         EXPECT_EQ( replayed.tokens, called.tokens ) << "replay changed the reply";
     }
 
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_KeepsGenerating )
+    {
+        keepsGenerating( KvCacheCompression::None );
+    }
+
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_Fp8KvCache_KeepsGenerating )
+    {
+        keepsGenerating( KvCacheCompression::FP8 );
+    }
+
     // The same plan reusing a prompt prefix past the indexer's budget, so every full-attention layer selects, and ending
     // inside one of its blocks. Each path is compared with a reference that prefills the same chunks without the detour,
     // so the replies are equal token for token:
@@ -657,7 +792,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     //   - the conversation saved after a reply and restored after another, then a prompt extending every token it held.
     // A path that fell back to prefilling the whole prompt would also be equal, so each must take its first token in
     // under half the time the whole prefix takes.
-    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_ReturnsToASavedPromptAndASavedConversation )
+    void Qwen4ParityCudaTests::returnsToASavedPromptAndASavedConversation( KvCacheCompression kv_cache )
     {
         using ModelType = Qwen4Model<DeviceType::Cuda, P>;
         using Clock = std::chrono::steady_clock;
@@ -696,6 +831,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         Qwen4ModelConfig config( kContext );
         config.withWeightQuantization( WeightQuantization::Q4_0 );
+        config.withKvCacheCompression( kv_cache );
 
         const auto plans = ModelType::planDeployment( weights_,
             DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
@@ -785,5 +921,15 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         EXPECT_LT( continued.first_token_seconds, prefix_alone.first_token_seconds / 2 ) << "the prompt was prefilled whole";
 
         EXPECT_TRUE( model->isDecodeReplayed() ) << "the replay self-check turned replay off";
+    }
+
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_ReturnsToASavedPromptAndASavedConversation )
+    {
+        returnsToASavedPromptAndASavedConversation( KvCacheCompression::None );
+    }
+
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_Fp8KvCache_ReturnsToASavedPromptAndASavedConversation )
+    {
+        returnsToASavedPromptAndASavedConversation( KvCacheCompression::FP8 );
     }
 }

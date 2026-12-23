@@ -61,7 +61,7 @@ public sealed unsafe class Model : IDisposable
         }
     }
 
-    /// <summary>"gemma", "llama" or "qwen".</summary>
+    /// <summary>"gemma", "llama", "qwen" or "qwen4".</summary>
     public string Family
     {
         get

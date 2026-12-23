@@ -7,6 +7,8 @@
  */
 
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -185,8 +187,9 @@ namespace Mila::Tests::AI
             for ( int device = 0; device < getDeviceCount( DeviceType::Cuda ); ++device )
             {
                 const DeploymentRequest request = requestOn( device );
+                const auto planned = Handle::planFor( *name, request );
 
-                if ( !Handle::planFor( *name, request ).has_value() )
+                if ( !planned.has_value() )
                 {
                     continue;
                 }
@@ -201,7 +204,10 @@ namespace Mila::Tests::AI
                     EXPECT_NE( handle.as<TModel>(), nullptr ) << *name;
                     EXPECT_EQ( handle.as<TOtherFamily>(), nullptr ) << *name << ": as<>() reached another family's type";
                     EXPECT_EQ( handle.plan().contextLength(), kContextLength ) << *name;
-                    EXPECT_EQ( handle.name(), *name );
+                    // An older store may spell the name in capitals, and finds a model whatever its case.
+                    EXPECT_TRUE( std::equal( handle.name().begin(), handle.name().end(), name->begin(), name->end(),
+                        []( unsigned char a, unsigned char b ) { return std::tolower( a ) == std::tolower( b ); } ) )
+                        << handle.name() << " against " << *name;
 
                     if ( handle.protocol() == nullptr )
                     {
@@ -219,10 +225,20 @@ namespace Mila::Tests::AI
                     through_handle = greedy( handle.model(), prompt );
                 }
 
+                // The plan already made, opened as it is.
+                {
+                    Handle handle = Handle::open( *name, planned->best() );
+
+                    EXPECT_EQ( handle.plan().contextLength(), planned->best().contextLength() ) << *name;
+                    EXPECT_EQ( handle.plan().prefillChunkRows(), planned->best().prefillChunkRows() ) << *name;
+                    EXPECT_EQ( greedy( handle.model(), prompt ), through_handle ) << *name << " opened on its plan";
+                }
+
                 const auto typed = TModel::load( installed.weightsPath(), request );
 
                 EXPECT_EQ( greedy( *typed, prompt ), through_handle ) << *name << " on CUDA device " << device;
-                EXPECT_EQ( through_handle.size(), 24u ) << *name;
+                // Fewer than the 24 asked for where the model ends its answer.
+                EXPECT_FALSE( through_handle.empty() ) << *name;
 
                 compared += std::format( "{}{}", compared.empty() ? "" : ",", device );
             }
@@ -307,6 +323,12 @@ namespace Mila::Tests::AI
         ScratchStore scratch;
 
         EXPECT_THROW( (void)Handle::open( "not-installed", requestOn( 0 ), scratch.store() ), std::runtime_error );
+
+        const DeploymentPlan plan( DeviceReading{ .device = DeviceId{ DeviceType::Cuda, 0 } }, kContextLength,
+            DeploymentPlan::ContextLimit::FixedByCaller, PrefillChunking{}, MemoryStats{}, WeightQuantization::None,
+            KvCacheCompression::None, Mila::Dnn::Serialization::WeightsMetadata{}, "" );
+
+        EXPECT_THROW( (void)Handle::open( "not-installed", plan, scratch.store() ), OpenRefusedError );
     }
 
     TEST( ModelHandle, RefusesAnInstructModelWithNoChatTemplateBeforeReadingItsFiles )

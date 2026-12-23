@@ -434,33 +434,6 @@ each op is touched.
 when each op's supported-precision set would be made explicit anyway — but FP16 is not used in Mila,
 so this needs its own pass or a new pairing.
 
-## Llama, Qwen and GPT-2 tokenize non-ASCII text differently from HuggingFace
-
-`tokenizer` · `gpt` · `llama` · `qwen` · `mila-src`
-
-`\p{L}` and `\p{N}` (`BpePreTokenizationMode.ixx:33`, `:57`) compile in no standard `std::regex`, so
-`BpeTokenizer.ixx:344` throws and falls back to an ASCII scanner — in every build, the published
-Linux container included. The tokenizer fixtures were English-only, so no parity test caught it: the
-agentic-text tests (`BpeTokenizerLlama32` and `BpeTokenizerQwen`, `Encode_AgenticText_*`) are held to
-HuggingFace on ASCII alone for this reason, and gain a non-ASCII part with the fix.
-
-Measured 2026-10-20 on `Tools/Quantization/corpus/calibration_qwen38_code.txt` cut into 1,191 pieces of
-about 2,000 characters: every ASCII piece matches HuggingFace's ids for both families, and of the 368
-pieces holding any non-ASCII text 247 differ for Llama (token count off by 4,797 of 199,137) and 243 for
-Qwen (5,814 of 188,280). Qwen also has no NFC normalization stage (`Qwen3.8.md`), which may account for
-some of what remains once the pattern is exact; measure after, not before.
-
-The fix is PCRE2, RE2, or a hand-written Unicode scanner, which makes this a vendored-dependency
-decision as much as a tokenizer one — the same ground the curl pin sits on.
-
-Qwen 3.8 takes the same path (2026-10-03). It surfaced in ContextProfile's loss arm: of the five PG-19
-books the 2.82-bit build scored at 74752, the one that is UTF-8 -- 26183, curly quotes throughout,
-13,532 non-ASCII bytes -- is the one whose loss rises with context and fails gate 1 in every band
-(2.86 to 2.99 nats a token), where the four ASCII books fall with context and pass.
-
-Qwen 4 reads the same vocabulary by the same path, so a person's accents, curly quotes and dashes reach it in pieces it
-was not trained on; its first real chat logged the warning (2026-12-21). What that costs its answers is not measured.
-
 ## The authored test suite is green except for the files still commented out
 
 `architecture`

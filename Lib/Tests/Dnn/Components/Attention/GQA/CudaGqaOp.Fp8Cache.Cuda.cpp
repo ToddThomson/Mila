@@ -17,6 +17,7 @@
 #include <random>
 #include <stdexcept>
 #include <vector>
+#include "Fp8CacheRows.h"
 
 import Mila;
 import Compute.CudaGqaOp;
@@ -43,45 +44,6 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Fp8Cache
         // attention over what its cache holds as exactly as the BF16 op computes it over its own: mean error against
         // each op's exact reference within this factor. Measured 1.13 to 1.14 at the three geometries below.
         constexpr double kMeanErrorRatioBound = 1.25;
-
-        /// E4M3 round to nearest even, saturating at 448; subnormals below 2^-6 in steps of 2^-9.
-        double roundE4m3( double x )
-        {
-            const double magnitude = std::min( std::fabs( x ), 448.0 );
-
-            if ( magnitude == 0.0 )
-            {
-                return 0.0;
-            }
-
-            const int exponent = std::max( static_cast<int>( std::floor( std::log2( magnitude ) ) ), -6 );
-            const double step = std::ldexp( 1.0, exponent - 3 );
-            const double rounded = std::min( std::nearbyint( magnitude / step ) * step, 448.0 );
-
-            return std::copysign( rounded, x );
-        }
-
-        /// A row as the cache holds it: codes times the row's scale.
-        std::vector<double> quantizedRow( const float* row, int length )
-        {
-            float absmax = 0.0f;
-
-            for ( int i = 0; i < length; ++i )
-            {
-                absmax = std::max( absmax, std::fabs( row[ i ] ) );
-            }
-
-            const float scale = absmax / 448.0f;
-            const float inverse = absmax > 0.0f ? 1.0f / scale : 0.0f;
-            std::vector<double> values( static_cast<std::size_t>( length ) );
-
-            for ( int i = 0; i < length; ++i )
-            {
-                values[ static_cast<std::size_t>( i ) ] = roundE4m3( row[ i ] * inverse ) * scale;
-            }
-
-            return values;
-        }
 
         struct Geometry
         {

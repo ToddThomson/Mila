@@ -104,6 +104,7 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.ProgramTool.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.TaskPlan.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Assistant.KvCacheChoice.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Assistant.KvCachePrice.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Assistant.ConversationSummary.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Assistant.Creations.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Assistant.ExposureRecord.ixx"

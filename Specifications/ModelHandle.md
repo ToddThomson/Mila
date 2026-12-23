@@ -369,6 +369,7 @@ class ModelHandle
 public:
     static ModelHandle open( std::string_view name, const DeploymentRequest& request,
                              const ModelStore& store = ModelStore{} );                       // section 3.6
+    static ModelHandle open( std::string_view name, const DeploymentPlan& plan, store );     // section 3.6
     static std::expected<DeploymentPlans, DeploymentRefusal> planFor( name, request, store );
     static std::expected<DeviceType, DeploymentRefusal> deviceTypeFor( const DeploymentRequest& );  // 10.7
 
@@ -415,6 +416,11 @@ client, built to the design `ToolCalling.md` replaced, was deleted with the brok
 The factory takes a `DeploymentRequest` rather than a device from the first commit (`ROADMAP.md`), so the
 planner is the handle's entry point and not a signature change later. `planFor( name, request )` is steps 1
 and 2 and the family's `planDeployment`, allocating nothing.
+
+`open( name, plan )` (2026-12-22) is steps 1 to 4 and the family's `load( weights, plan )`: it loads a plan the caller
+already holds and plans nothing. A caller that plans to choose, as Mila Assistant does between KV caches, opens the plan
+it chose; planned again by the load, a model with experts in host memory costs seconds more. `Agent::create` takes
+a plan the same way.
 
 ### 3.7 A composed network meets the same handle
 

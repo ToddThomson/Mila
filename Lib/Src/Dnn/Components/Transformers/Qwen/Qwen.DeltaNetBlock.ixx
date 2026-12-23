@@ -283,7 +283,8 @@ namespace Mila::Dnn
          *
          * The mechanism prompt caching needs on this layer kind, and the reason
          * `rewindKvCache` above can only ever return false. See PromptCaching.md section 2
-         * for what an attention layer does instead, and why it costs nothing there.
+         * for what an attention layer does instead, and why it costs nothing there. Ordered on
+         * the stream: the host may read or free @p destination once it synchronizes.
          */
         void snapshotState( StateSnapshot& destination ) const
         {
@@ -294,7 +295,8 @@ namespace Mila::Dnn
             delta_rule_->snapshotState( destination.recurrent );
         }
 
-        /// Replace everything the block carries. All three pieces, or the block is torn.
+        /// Replace everything the block carries. All three pieces, or the block is torn. Ordered on the stream:
+        /// @p source is the copy's until it synchronizes.
         void restoreState( const StateSnapshot& source )
         {
             requireStatefulChildren( "restoreState" );
@@ -328,6 +330,7 @@ namespace Mila::Dnn
 
             StateSnapshot& transfer = transferSnapshot();
             snapshotState( transfer );
+            this->synchronize();
 
             std::byte* out = destination.data();
 
@@ -354,7 +357,9 @@ namespace Mila::Dnn
                 in += pieceBytes( *piece );
             }
 
+            // Waited for, since the next conversation's state is staged through the same memory.
             restoreState( transfer );
+            this->synchronize();
         }
 
         /**

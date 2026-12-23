@@ -4,7 +4,7 @@ A FastAPI-based HTTP inference server for [Mila](https://github.com/ToddT/Mila).
 `mila` Python binding and serves a model over HTTP under a selectable API protocol (OpenAI or
 Anthropic Messages).
 
-The default model is **`gemma-4-12b-it-fp4`**; any installed Llama 3.x or Qwen 3.8 model is served
+The default model is **`gemma-4-12b-it-fp4`**; any installed Llama 3.x, Qwen 3.8 or Qwen 4 model is served
 too. MIS loads by store name, so what it can serve is whatever is installed — not a list compiled
 into it. The record's architecture chooses the session and the prompt template, so nothing has to
 be configured to match it.

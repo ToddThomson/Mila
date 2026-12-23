@@ -325,7 +325,7 @@ never phrases it.
 | Enum | Value | Meaning |
 |---|---|---|
 | `ContextLimit` (`plan.contextLimitedBy()`) | `FixedByCaller` | the request fixed it |
-| | `TrainedMaximum` | the model's trained maximum, or the request's ceiling |
+| | `TrainedMaximum` | the model's trained maximum, or the request's ceiling, or the family's own where the request names none (Qwen 4, 262,144 of 1,048,576) |
 | | `FullPrefillChunk` | a longer context would reduce the chunk (section 5, rule 3) |
 | | `DeviceMemory` | a longer context fits at no chunk (rule 4) |
 | | `HostMemory` | a longer context leaves more in host memory than the system would pin (`Models/Qwen4-MoE.md` 6) |
@@ -338,7 +338,7 @@ never phrases it.
 | | `FixedContextDoesNotFit` | the context the request fixed fits at no chunk |
 | | `NothingAboveTheFloorFits` | no automatic context at or above the request's floor fits |
 | | `DeviceDoesNotReportMemory` | an automatic context has no memory reading to be chosen against |
-| | `HostMemoryDoesNotFit` | what the deployment and its load would pin exceeds what the system pins, read by trial (`pinnedBytes()` against the reading's `pinnable_host_bytes`) |
+| | `HostMemoryDoesNotFit` | what the deployment and its load would pin exceeds what the system pins, read by trial (`pinnedBytes()` against the reading's `pinnable_host`) |
 
 A plan never carries "even the smallest chunk does not fit", which Phase 2's `fits_available_memory == false`
 expresses: under section 12.2 that deployment is a refusal. Phase 5 adds limits for devices and placement

@@ -482,6 +482,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen
 
         auto retaken = block->makeStateSnapshot();
         block->snapshotState( retaken );
+        block->synchronize();
 
         auto expectIdentical = [] ( const auto& left, const auto& right, const char* piece )
             {
@@ -617,6 +618,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen
         // Build a deliberately partial snapshot: the dirty windows, the clean mixer.
         auto partial = block->makeStateSnapshot();
         block->snapshotState( partial );
+        block->synchronize();
         copy( clean.recurrent, partial.recurrent );
 
         block->restoreState( partial );
@@ -636,6 +638,46 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen
         EXPECT_GT( max_divergence, 1e-4f )
             << "the convolution windows made no difference to the continuation -- either "
                "they are not being carried at all, or this test has stopped exercising them";
+    }
+
+    /**
+     * @brief A snapshot is ordered, not waited for: the chunk enqueued straight after it advances the state, and the
+     *        snapshot still holds the state from before that chunk.
+     */
+    TEST_F( QwenDeltaNetBlockCudaTests, SnapshotFollowedByAChunk_HoldsTheStateBeforeIt )
+    {
+        const shape_t shape{ batch_, seq_, kModelDim };
+
+        auto first_chunk = toDevice( rampHost( shape, -0.4f, 0.013f ) );
+        auto second_chunk = toDevice( rampHost( shape, 0.2f, -0.009f ) );
+
+        auto waited_block = builtBlock( seq_ );
+        (void)waited_block->prefill( first_chunk, 0 );
+        auto waited = waited_block->makeStateSnapshot();
+        waited_block->snapshotState( waited );
+        waited_block->synchronize();
+
+        auto block = builtBlock( seq_ );
+        (void)block->prefill( first_chunk, 0 );
+        auto taken = block->makeStateSnapshot();
+        block->snapshotState( taken );
+        (void)block->prefill( second_chunk, seq_ );
+        auto after = block->makeStateSnapshot();
+        block->snapshotState( after );
+        block->synchronize();
+
+        dim_t moved = 0;
+
+        for ( dim_t i = 0; i < taken.recurrent.size(); ++i )
+        {
+            ASSERT_EQ( taken.recurrent.data()[ i ], waited.recurrent.data()[ i ] ) << "at index " << i;
+            moved += taken.recurrent.data()[ i ] != after.recurrent.data()[ i ] ? 1 : 0;
+        }
+
+        for ( dim_t i = 0; i < taken.query_key_window.size(); ++i )
+            ASSERT_EQ( taken.query_key_window.data()[ i ], waited.query_key_window.data()[ i ] ) << "at index " << i;
+
+        EXPECT_GT( moved, 0 ) << "the second chunk changed nothing, so the order was not tested";
     }
 
     TEST_F( QwenDeltaNetBlockCudaTests, SnapshotBeforeAnyChunkIsRefused )

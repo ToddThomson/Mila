@@ -740,6 +740,7 @@ namespace Mila::Tests::Dnn::Components::Convolutions
 
         auto snapshot = source->makeStateSnapshot();
         source->snapshotState( snapshot );
+        source->synchronize();
 
         auto restored = this->builtDilatedConv( 1, kPrompt );
         restored->restoreState( snapshot );

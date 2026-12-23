@@ -171,7 +171,7 @@ MILA_API mila_status mila_model_from_store( const char* name, const mila_load_op
 
 MILA_API mila_status mila_model_context_length( mila_model* model, int64_t* out_context_length );
 
-/* "gemma", "llama" or "qwen". Free with mila_string_free. */
+/* "gemma", "llama", "qwen" or "qwen4". Free with mila_string_free. */
 MILA_API mila_status mila_model_family( mila_model* model, char** out_family );
 
 /* options must not be null; stop may be. */

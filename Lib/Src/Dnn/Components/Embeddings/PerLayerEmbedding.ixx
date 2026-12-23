@@ -178,6 +178,7 @@ namespace Mila::Dnn
             return StateSnapshot{ ngram_->makeStateSnapshot(), conv_->makeStateSnapshot() };
         }
 
+        /// Ordered on the stream: the host may read or free @p destination once it synchronizes.
         void snapshotState( StateSnapshot& destination ) const
         {
             requireBuilt( "snapshotState" );
@@ -186,6 +187,7 @@ namespace Mila::Dnn
             conv_->snapshotState( destination.conv_window );
         }
 
+        /// Ordered on the stream: @p source is the copy's until it synchronizes.
         void restoreState( const StateSnapshot& source )
         {
             requireBuilt( "restoreState" );
@@ -216,6 +218,7 @@ namespace Mila::Dnn
 
             StateSnapshot& transfer = transferSnapshot();
             snapshotState( transfer );
+            this->getExecutionContext()->synchronize();
 
             std::memcpy( destination.data(), transfer.ngram_history.rawData(), historyBytes( transfer ) );
             std::memcpy( destination.data() + historyBytes( transfer ), transfer.conv_window.rawData(), windowBytes( transfer ) );
@@ -234,7 +237,9 @@ namespace Mila::Dnn
             std::memcpy( transfer.ngram_history.rawData(), source.data(), historyBytes( transfer ) );
             std::memcpy( transfer.conv_window.rawData(), source.data() + historyBytes( transfer ), windowBytes( transfer ) );
 
+            // Waited for, since the next conversation's state is staged through the same memory.
             restoreState( transfer );
+            this->getExecutionContext()->synchronize();
         }
 
         NgramEmbeddingType& ngram() const

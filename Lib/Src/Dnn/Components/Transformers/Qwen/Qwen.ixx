@@ -421,6 +421,9 @@ namespace Mila::Dnn
 
         void releaseDecodeState() override
         {
+            // A copy back from these may still be on the stream.
+            exec_context_->synchronize();
+
             held_decode_state_.clear();
             held_decode_state_.shrink_to_fit();
         }
@@ -458,7 +461,8 @@ namespace Mila::Dnn
             return true;
         }
 
-        /// Copy every DeltaNet layer's recurrent state and convolution windows to the host, for a later return.
+        /// Copy every DeltaNet layer's recurrent state and convolution windows to the host, for a later return. Not
+        /// waited for: a wait here is a wait for the first token.
         bool onSavePosition( dim_t, SavedPosition which ) override
         {
             auto& snapshots = saved_state_[ indexOf( which ) ];
@@ -829,7 +833,7 @@ namespace Mila::Dnn
         // self-check's copies, which a decode step takes and frees while a saved position stays valid.
         std::array<std::vector<typename DeltaNetBlockType::StateSnapshot>, kSavedPositions.size()> saved_state_;
 
-        using SnapshotPiece = Tensor<TensorDataType::FP32, CpuMemoryResource>;
+        using SnapshotPiece = Tensor<TensorDataType::FP32, HostReadableStagingMemoryResource<TDeviceType>>;
 
         /// One saved position's pieces moved out, three a DeltaNet layer, for a ModelState; the network keeps none.
         std::vector<std::unique_ptr<ITensor>> takeSavedState( SavedPosition which )

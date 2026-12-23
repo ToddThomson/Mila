@@ -15,6 +15,7 @@ import Dnn.LanguageModelConfig;
 import Dnn.RuntimeMode;
 import Dnn.TensorTypes;
 import Deployment.DeviceReading;
+import Deployment.PinnableHostMemory;
 export import Deployment.SpeculativeDecode;
 import Serialization.WeightsReader;
 import Compute.DeviceId;
@@ -176,6 +177,15 @@ namespace Mila::Deployment
             return plan;
         }
 
+        /// This plan, its reading holding the host memory the system was found to pin, which it was fitted to.
+        [[nodiscard]] DeploymentPlan withPinnableHostMemory( const PinnableHostMemory& found ) const
+        {
+            DeploymentPlan plan = *this;
+            plan.reading_.pinnable_host = found;
+
+            return plan;
+        }
+
         /**
          * @brief This plan with @p count experts a layer on the device, which its family priced at @p footprint
          *        from the memory this plan left.
@@ -256,6 +266,7 @@ namespace Mila::Deployment
                 case ContextLimit::TrainedMaximum: return "TrainedMaximum";
                 case ContextLimit::FullPrefillChunk: return "FullPrefillChunk";
                 case ContextLimit::DeviceMemory: return "DeviceMemory";
+                case ContextLimit::HostMemory: return "HostMemory";
             }
 
             return "Unknown";

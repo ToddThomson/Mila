@@ -38,6 +38,8 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         using Q4_0 = Quant::Weight::PerGroupInt4<32>;
         using ModelType = Qwen4Model<DeviceType::Cuda, P>;
         using Q4Network = Qwen4Transformer<DeviceType::Cuda, P, Q4_0>;
+        using Q4Fp8CacheNetwork = Qwen4Transformer<DeviceType::Cuda, P, Q4_0, EmbeddingTableResidency::Device,
+            Quant::KvCache::PerTokenKvFp8<>>;
 
         constexpr dim_t kContext = 32;
         constexpr dim_t kPrompt = 24;
@@ -119,11 +121,12 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         /// @p ranking orders the experts of each layer when it is not empty. With @p refresh_every, the placement is
         /// refreshed before every that many decode steps, and refreshed_ counts the experts moved; with @p replay the
         /// decode steps are replayed, and replayed_ says whether replay survived.
+        template<typename TNetwork = Q4Network>
         std::vector<std::vector<float>> handBuiltLogits( std::optional<dim_t> on_device, std::span<const std::int32_t> ranking = {},
             int refresh_every = 0, bool replay = false )
         {
             const Serialization::WeightsReader settings( weightsPath() );
-            Q4Network network( "qwen4", Qwen4Config::fromModelSettings( settings.getModelSettings() ), Device::Cuda( 0 ) );
+            TNetwork network( "qwen4", Qwen4Config::fromModelSettings( settings.getModelSettings() ), Device::Cuda( 0 ) );
 
             if ( on_device )
                 network.placeExpertsOnDevice( *on_device, ranking );
@@ -205,7 +208,8 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             return reply;
         }
 
-        std::vector<float> hostLogits( Q4Network& network, const typename Q4Network::TensorType& logits )
+        template<typename TNetwork>
+        std::vector<float> hostLogits( TNetwork& network, const typename TNetwork::TensorType& logits )
         {
             network.synchronize();
 
@@ -362,6 +366,30 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         auto model = ModelType::load( weightsPath(), q4ModelConfig(), Device::Cuda( 0 ) );
 
         EXPECT_EQ( greedyReply( *model ), greedyTokens( handBuiltLogits( std::nullopt ) ) );
+    }
+
+    // A request for the FP8 KV cache is planned at less state than the BF16 cache, and loads the network that holds it:
+    // the greedy reply, decode replayed, is the hand-built one's.
+    TEST_F( Qwen4ModelQ4CudaTests, Fp8KvCache_IsPlannedAndGeneratesAsTheHandBuiltNetwork )
+    {
+        const auto config = q4ModelConfig().withKvCacheCompression( KvCacheCompression::FP8 );
+        const auto planOf = [&]( const Qwen4ModelConfig& asked )
+        {
+            return ModelType::planDeployment( weightsPath(),
+                DeploymentRequest::fromModelConfig( asked ).withAllowedDevices( Device::Cuda( 0 ) ) );
+        };
+
+        const auto fp8 = planOf( config );
+        const auto bf16 = planOf( q4ModelConfig() );
+
+        ASSERT_TRUE( fp8.has_value() );
+        ASSERT_TRUE( bf16.has_value() );
+        EXPECT_EQ( fp8->best().kvCacheCompression(), KvCacheCompression::FP8 );
+        EXPECT_LE( fp8->best().footprint().device_state_bytes, bf16->best().footprint().device_state_bytes );
+
+        auto model = ModelType::load( weightsPath(), config, Device::Cuda( 0 ) );
+
+        EXPECT_EQ( greedyReply( *model ), greedyTokens( handBuiltLogits<Q4Fp8CacheNetwork>( std::nullopt ) ) );
     }
 
     TEST_F( Qwen4ModelQ4CudaTests, PlaceExpertsOnDevice_RefusesACountPastTheExperts )

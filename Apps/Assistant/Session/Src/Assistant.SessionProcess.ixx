@@ -33,6 +33,7 @@ import Assistant.ProgramSetup;
 import Assistant.PromptTool;
 import Assistant.RecordSearch;
 import Assistant.ResidentAgent;
+import Assistant.ChosenDeployment;
 import Assistant.RoundRecord;
 import Assistant.RoundTimer;
 import Assistant.SearchKeyFile;
@@ -770,8 +771,8 @@ namespace Mila::Assistant
 
         /// requestFor's request for one installed model, with the KV cache the harness chooses for it from the
         /// planner's prices of both formats (Assistant.KvCacheChoice); the uncompressed cache when it cannot be priced.
-        /// What each priced at is said as a `log` event.
-        DeploymentRequest requestForModel( const std::string& name, std::optional<WeightQuantization> quantization );
+        /// What each priced at is said as a `log` event. The plan it was chosen on comes with it, for the load to run.
+        ChosenDeployment requestForModel( const std::string& name, std::optional<WeightQuantization> quantization );
 
         /// The model the settings remember, opened once the page's first `ready` is answered; one that will not open is
         /// said in the page's no-model state, where the person chooses another.
@@ -790,10 +791,12 @@ namespace Mila::Assistant
         /**
          * @brief Open a model on a request, saying how it goes: a load from start to end, and why it failed if it did.
          *
+         * @param plan The plan already made for the request with the card as it is now, if one was.
          * @return False, having said why, when nothing could be opened; nothing is resident then, and the session is
          *         held.
          */
-        bool open( const std::string& name, std::optional<WeightQuantization> quantization, const DeploymentRequest& request );
+        bool open( const std::string& name, std::optional<WeightQuantization> quantization, const DeploymentRequest& request,
+            const std::optional<Mila::Deployment::DeploymentPlan>& plan = std::nullopt );
 
         void installModel( const std::string& name );
 

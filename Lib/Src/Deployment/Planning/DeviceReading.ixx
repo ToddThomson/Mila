@@ -12,6 +12,7 @@ import std;
 import Compute.Device;
 import Compute.DeviceId;
 import Compute.DeviceRegistry;
+import Deployment.PinnableHostMemory;
 
 namespace Mila::Deployment
 {
@@ -45,8 +46,8 @@ namespace Mila::Deployment
         DevicePerformance performance{};
 
         /// Host memory the device could map, read only for a plan that keeps weights there, and only up to what that
-        /// plan pins (withPinnableHostMemory); zero when not read.
-        std::size_t pinnable_host_bytes{ 0 };
+        /// plan pins (withPinnableHostMemory).
+        PinnableHostMemory pinnable_host{};
 
         /// True when the device reported its memory, so a plan can be priced against it.
         [[nodiscard]] bool reportsMemory() const noexcept
@@ -99,14 +100,17 @@ namespace Mila::Deployment
         [[nodiscard]] DeviceReading withPinnableHostMemory( std::size_t wanted ) const noexcept
         {
             DeviceReading reading = *this;
-            reading.pinnable_host_bytes = 0;
+            reading.pinnable_host = {};
 
             try
             {
                 const std::shared_ptr<Device> instance = DeviceRegistry::instance().getDevice( device );
 
                 if ( instance )
-                    reading.pinnable_host_bytes = instance->readPinnableHostBytes( wanted );
+                {
+                    const std::size_t pinned = instance->readPinnableHostBytes( wanted );
+                    reading.pinnable_host = { .bytes = pinned, .is_limit = pinned < wanted };
+                }
             } catch ( const std::exception& )
             {
             }
