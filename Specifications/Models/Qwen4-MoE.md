@@ -149,6 +149,12 @@ So, on this machine:
 
   The threads' last 23 ms would need a pool of them, and are not taken. On Linux (WSL, ext4, 4,096 rows of a 512 MB
   file) faults took 375 ms and `MADV_WILLNEED` 29 ms; not measured on a Mac.
+- **The next chunk's rows are read while the device computes this one** (built 2026-12-23). Prefetched or not, a chunk
+  whose pages were not in the file cache waited for the drive with the device idle: 4.1 s of a 62,000-token prompt's
+  21.0 s the first time its text was seen, and a person's prompt is nearly always new. The hash of the next chunk needs
+  only its tokens and the last three before it, so once a chunk's rows are staged, `NgramEmbedding::readAhead` hashes the
+  next one and a thread asks for its pages and copies its rows into a second staging buffer (8 MB at 4,096 rows). A
+  first read of new text then takes 16.6 s against 16.3 warm. The first chunk of a prompt still waits for its own rows.
 - **The page cache does the caching.** The OS keeps hot pages; Mila does not build a cache over the table until a
   measurement shows the page cache falls short.
 - **On the Mac and Linux** the same file is memory-mapped the same way (`mmap`); on Windows, a file mapping. On the Mac
@@ -505,9 +511,21 @@ by name, Windows only so far: steps 1 and 2 on the 5060 Ti, steps 4 to 7 on both
     same FP8 values at FP32 (`hf_qwen4_layer_stream.py --dtype float32`, `transformers` 5.27.1) is the yardstick.
     Against it, Mila's BF16 error at every layer is within 1.06 times HuggingFace's own BF16 run's; both reach
     about 0.19 by layer 39 and 0.20 at the final mixer, so that drift is BF16's on this model, not Mila's. The
-    top token is FP32's (760). The gate bounds the ratio at 1.25. Mutation-checked: without the per-layer
+    top token is FP32's (760). Mutation-checked: without the per-layer
     embedding the ratio is 36.6 and the test fails, while the top token is still 760, so the token alone
     catches nothing. The budget of 2,048 keys covers the prompt, so dense attention is Qwen's here.
+  - *That gate measured luck, and is replaced* (2026-12-23). One BF16 run's ratio was bounded at 1.25 at every layer. The
+    4070 read 2.1 at layer 11, and the 5060 Ti 2.3 once the DeltaNet's prefill moved to the tensor cores. Sixteen runs of
+    each kernel on the 5060 Ti, one embedding value in 64 moved by one BF16 step, say why: at layers 10 to 13 rounding
+    decides between two outcomes far apart. The earlier kernel exceeds 1.25 in 14 of its 16 runs and the new one in 15,
+    their medians at layer 11 are 2.5 and 2.3, and at layer 39 0.90 and 0.92. Two tests stand in its place:
+    - *FP32 against FP32, every layer.* The same weights widened. 4.4e-3 at worst to layer 35, then 1.6e-2, the same on
+      both cards; bounds 5e-3 and 2e-2. No jump at layer 11. The weights file's rounding to BF16 is the likely source of
+      what is left, since HuggingFace's FP32 run reads the FP8 values unrounded; that was not isolated. Mutation-checked:
+      5% on layer 23's `fc_qkv_proj` or on layer 20's shared expert `fc_down` exceeds them. 5% on layer 20's `A_log`
+      does not (4.8e-3): a fault that small is the tiny reference's to catch.
+    - *BF16, the median of eight such runs* where the layers end: final mixer 0.183 on the 5060 Ti and 0.173 on the 4070,
+      HuggingFace's BF16 0.200; bound 1.25 times.
 - **Not yet done in step 7.**
   - *Opening it by name* (built 2026-12-21; run from the store by Mila Assistant, and by no other app yet). The model
     states `PromptPrefixReuse::SavedPosition`, since 30 of its 40 layers are linear attention. Its chat protocol is built (`Qwen4ChatProtocol`, 2026-12-21: the template's 17 recorded
@@ -618,8 +636,8 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
   exceeded what Windows pins.
 - **Shared activations.** As in Llama, Gemma and Qwen 3.8, the
   network owns one workspace (`Qwen4.Block.Workspace.ixx`) that every block takes its activations from, one block
-  being live at a time; the per-layer embeddings keep their own. Both residuals of a block share its slots but their
-  outputs. Measured (2026-12-20, 5060 Ti): the plan's activations are 0.52 GiB at the 1,024-row chunk, 148 experts a
+  being live at a time; the per-layer embeddings and the indexers kept their own until 2026-12-23 (*Working memory laid
+  over itself*, phase F). Both residuals of a block share its slots but their outputs. Measured (2026-12-20, 5060 Ti): the plan's activations are 0.52 GiB at the 1,024-row chunk, 148 experts a
   layer fit (14.66 GiB device, 8.07 GiB pinned), the load takes 54 s and leaves 0.13 GiB free, and the top token on
   step 7's prompt is FP32's, 760; logit error against FP32 3.4e-1, HuggingFace's BF16 1.9e-1. The tiny network's
   logits are unchanged at every step; 318 Qwen, MoE and residual tests pass on the 5060 Ti and all but one on the
@@ -756,10 +774,44 @@ so replay is untouched.
   The experts given up move to pinned host memory, whose limit sets the longest context: at 229,376 and at 196,608 the
   2,048-row network could not pin its load staging, where 1,024 rows loads at 229,376 (7,558 tokens in 4.58 s).
   **Built** (2026-12-22): the context length is decided at 1,024 rows, and 2,048 is taken only when that same context
-  still fits the card and what the system will pin with 256 MiB to spare (`Qwen4Model::withLongerChunk`), so the
+  still fits the card and what the system will pin with 256 MiB to spare (`Qwen4Model::withLongerChunks`), so the
   longer chunk never costs context. On the 5060 Ti a 32,768-token context plans 2,048 rows with 106 experts a layer on the card, and the
   automatic one, 229,376 and held there by host memory, stays at 1,024. Mila Assistant plans the automatic context, and
   gains the longer chunk with the FP8 cache it now takes (9.9).
+- **The 64K read, profiled again and shortened** (2026-12-23, 5060 Ti, 65,408 random tokens, warm, FP8 cache, 262,144
+  context, `ProfileModel` at the network). At the FP8 cache's context the 64K read stood at 27.2 s with 2,048 rows and
+  26.2 with 4,096. Kernels and copies overlap, and at 2,048 rows the copies are 18.7 s of it, at 4,096 about 10. The
+  kernels were 26 s: the indexer's scoring 6.8, the dense GEMMs 5.4, DeltaNet 5.1, the experts 4.1, the selected
+  attention 3.2. Each change measured alone, in this order, seconds:
+
+  | | 2,048 rows | 4,096 rows | Experts a layer on the card |
+  |---|---|---|---|
+  | Before | 27.16 | 26.20 | 76, 58 |
+  | The indexer's scoring on the tensor cores | 21.88 | 20.85 | 76, 58 |
+  | The delta rule's prefill on the tensor cores | 19.00 | 17.79 | 76, 58 |
+  | Working memory laid over itself | 18.76 | 17.72 | 92, 82 |
+
+  3,072 tokens went from 1.12 and 0.94 s to 1.00 and 0.79.
+  - *Scoring* (`score_tiles_kernel`): 16 queries against 16 compressed keys a tile, a head at a time, 0.64 s against 6.8. It
+    chooses the same keys as the scalar kernel, which decode and FP32 keep.
+  - *The delta rule* (`GatedDeltaRule.Mma.cu`): the chunked form of `../Qwen3.8.md` with its products on the tensor cores.
+    They multiply BF16 and accumulate FP32, so the FP32 state, solution and triangles are each the sum of two BF16 values, about
+    17 bits. 4,096 steps of 32 heads take 2.7 ms against 9.7, within 1.2e-4 of the recurrence in double precision at the published geometry.
+    Qwen 3.8 runs it too; its prefill is not timed.
+- **Working memory laid over itself** (built 2026-12-23). The ten indexers each held their own scores, queries, keys and
+  selections, and the per-layer embedding its own activations: 1.2 and 0.24 GiB at 2,048 rows. All but what crosses
+  calls (the compressed keys, the open block, the embedding's output) are now slots of the one workspace, and the slots of the
+  attention, the DeltaNet, the feed-forward and the embedding, never live together, lie over one another in one arena
+  (`DeviceArena::restart`). It returns 16 experts a layer at 2,048 rows and 24 at 4,096.
+- **The 4,096-row chunk** (built 2026-12-23). It now leaves 82 experts a layer on the card at 262,144 tokens, more than 2,048
+  rows did before, and 10 fewer than 2,048 does now. It reads 3,072 tokens in 0.79 s against 1.00, and 64K in 17.7
+  against 18.8, so it is offered first; the planner falls to 2,048, then 1,024, where the context would not fit beside it or
+  the system would not pin its experts with 256 MiB to spare.
+- **What a written token costs** (2026-12-23, 5060 Ti, 84 experts a layer, 200 greedy tokens after 3,000; nsys). 18.0 ms at the
+  median. The dense layers' BF16 products are 11.9 of the 17.4 ms of kernels and run at the card's memory speed: the head reads
+  its 1,017 MB at 427 GB/s of the card's 448. The experts are 2.6 ms, DeltaNet 0.75, the router 0.4, a greedy choice 0.37. So
+  what is left without storing a weight in fewer bits is small; a faster reply is a drafted one, or open decision 2's
+  FP8. One lossless piece was taken: a matrix of four rows waited on each load in turn, 6.9 us and now 4.3, 0.2 ms a token.
 - **What a person waits for in Mila Assistant** (2026-12-21, its round records; automatic context, 229,376). The first
   message of a chat was a 7,558-token prompt, about 4,350 of them the tools and 3,000 the system prompt's words, and 5.5 s
   to the first token. A second chat, 7,769 tokens, took 5.1 s: this family resumes only at the end of the last prompt or
@@ -830,7 +882,43 @@ so replay is untouched.
   for 16 tokens at 3K, and writes it more slowly:* about three quarters of llama.cpp's rate without its drafter, and about half
   with it at 64K. Mila has no drafter for this model yet. *The first visible word*, eight short questions in new chats,
   thinking at the template's default: llama.cpp 0.98 s, 0.76 s drafting, the median, of which the first token is 215 and 304 ms.
-  Mila's is not measured here: the inference server sends a reply whole once it ends (`../InferenceServerWire.md` phase 4).
+  Mila's is in the next entry.
+- **Beside Strata** (2026-12-23, Strata 0.1.89, the 5060 Ti alone, 262,144 context, an INT8 cache, its Balanced build, its
+  own tuning). One text cut the same way for both; Mila through the Python binding, since the inference server sends a
+  reply whole once it ends (`../InferenceServerWire.md` phase 4), Strata over HTTP. Strata drafts here: with `--mtp off
+  --drafting off` its log still counts accepted drafts, so it has no undrafted figure. Milliseconds to the first token,
+  the median of five; writing, three replies each:
+
+  | | Mila | Mila, a day earlier | Strata, drafting |
+  |---|---|---|---|
+  | 16 tokens, 3,072 deep | 182 | 191 | 251 |
+  | 64 tokens, 3,072 deep | 234 | 251 | 243 |
+  | 256 tokens, 3,072 deep | 369 | 404 | 368 |
+  | 16 tokens, 65,536 deep | 202 | 222 | 278 |
+  | 64 tokens, 65,536 deep | 242 | 270 | 267 |
+  | 256 tokens, 65,536 deep | 363 | 436 | 383 |
+  | Reading 3,151 | 2,740 tokens/s | 2,121 | 2,476 |
+  | Reading 63,214 | 3,711 tokens/s | 2,062 | 3,509 |
+  | Writing, 3,072 deep | 47 to 53 | 45 to 52 | 63 to 70 |
+  | Writing, 65,536 deep | 51 to 52 | 47 to 50 | 66 to 72 |
+
+  *The first visible word*, the same eight questions: Mila 1.77 s and Strata 0.85, the medians, of which the first token
+  is 177 and 277 ms. The rest is thinking, which writing speed decides, and how much of it a sampled reply does: 222 and
+  156 characters at the median. *Mila reads faster and starts as soon or sooner; it writes at about three quarters of the rate.*
+- **Coding through the inference server** (2026-12-23, 5060 Ti, 262,144 context, the FP8 cache, the model at its defaults). The
+  three tests of `../Qwen3.8.md` section 8, the same tasks and checks; there `fp4-cb3` ran at 65,792 tokens:
+
+  | | Qwen 4 35B-A3B | Qwen 3.8 27B `fp4-cb3` |
+  |---|---|---|
+  | Hermes Agent short set | 8 of 8, 14.2 min, 0 of 12 edits broken | 8 of 8, 18.1 min, 0 of 10 |
+  | Codex CLI, five turns | 7 of 7 checks, 356 s, longest prompt 30,028 tokens | 7 of 7, 600 s, 23,797 |
+  | Claude Code, five turns | 7 of 7 checks, 177 s, longest prompt 21,003 tokens | 7 of 7, 501 s, 29,938 |
+
+  One run each, so the times are not a comparison of speed alone: the replies differ in length. In the first Hermes run its
+  config named the effort `high`, the template's default: unasked it sends `medium`, which this template lacks, and it did
+  not recognise the server's refusal. With the refusal reworded (`../InferenceServerWire.md` 3.6) and Hermes at its own
+  settings it is refused once a session, goes on without a level, and passed 8 of 8 again, 11.7 min, 0 of 11 edits broken.
+  No session here is long enough to test the context.
 - **Read in the code first** (2026-12-22, before the run above, which refuted the first: all the expert kernels take 12 ms, not
   33 to 66). *The grouped expert kernel works in tiles of 64 rows* and
   computes all 64 for a segment holding fewer. Sixteen tokens reach at most about 100 experts a layer with one or two rows each

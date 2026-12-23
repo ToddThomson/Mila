@@ -279,29 +279,19 @@ and reads 14.75 GiB on the PC; the load's own shapes, its two staging buffers la
 `Specifications/Models/Qwen4-MoE.md` section 8, phases F and G · `Lib/Src/Dnn/Compute/Devices/Cuda/CudaDevice.ixx`
 (`readPinnableHostBytes`) · `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`)
 
-#### Nobody knows whether Qwen 4 35B-A3B is as fast in Mila as this card allows
+#### Qwen 4 35B-A3B writes its replies more slowly in Mila than in the engines it is compared with
 
 `open` · `qwen` · `moe` · `perf`
 
-Beside llama.cpp on the RTX 5060 Ti, an 8-bit KV cache on both sides, Mila starts all but the shortest replies sooner and
-reads faster, and writes at about three quarters of its rate, half with its draft model at 64K. Work: the same for Strata with
-drafting off and on, and Mila's time to the first visible word.
+On the RTX 5060 Ti with an 8-bit KV cache, Mila reads a prompt faster than llama.cpp and Strata and starts most replies as
+soon or sooner, and writes about 50 tokens a second against their 63 to 72, up to 116 with llama.cpp's draft model. Its first visible word
+comes 1.8 s after a short question, against Strata's 0.85: the model thinks first, so writing speed decides it.
 
-What it shows decides the next two. If a drafted reply is what separates them, the checkpoint's own draft head is built
-(`Models/Qwen4-MoE.md` decision 7); if the expert multiply is, NVFP4 is timed against Q4_0 for prefill and generation.
+Two thirds of a written token is the BF16 dense products, held to the card's memory speed, and the experts are a seventh, so
+the way on is a drafted reply. Work: the checkpoint's own draft head (`Models/Qwen4-MoE.md` decision 7), its acceptance and
+the cost of one verify measured first.
 
 `Specifications/Models/Qwen4-MoE.md` sections 6 and 8
-
-#### Nobody knows whether Qwen 4 35B-A3B codes as well as the Qwen 3.8 build it is to stand in for
-
-`open` · `qwen` · `moe` · `measured`
-
-Qwen 3.8's `fp4-cb3` passed the Hermes Agent short set (8 of 8) and the five-turn Codex and Claude Code sessions (7 of 7
-checks each) through the inference server on the RTX 5060 Ti, at its defaults (`Qwen3.8.md` section 8). Qwen 4 has passed
-tool calls, recall and instruction retention, and none of these. Work: the same three on it, same tasks, its own
-defaults, the FP8 cache it is planned with.
-
-`Specifications/Qwen3.8.md` · `Specifications/Models/Qwen4-MoE.md` section 8
 
 #### Qwen 4's answers on a long prompt have not been checked against the original model
 
@@ -311,12 +301,7 @@ Its logits match HuggingFace's on a 41-token prompt. Past 2,051 tokens the atten
 chooses, and there it has been checked against the tiny reference alone. Work: the layer stream on a longer prompt, its
 logits and the keys a sampled layer selects against `transformers` 5.27.1.
 
-The same test on the RTX 4070 departs at layer 11: its error is 7.99e-2 where HuggingFace's own BF16 has 3.75e-2, 2.13
-times it against a bound of 1.25, and the same build on the 5060 Ti stays within 1.06. The layers from 14 on agree
-again and the top token is right on both. It is deterministic. Not known: whether a router choice flips on a near tie,
-or a kernel path differs by architecture.
-
-`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`LayerStream_MatchesHuggingFaceReference`) ·
+`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`LayerStream_Fp32_MatchesHuggingFacesFp32`) ·
 `Specifications/Qwen4.md` section 9, phase 5
 
 ### Llama 3 Measured

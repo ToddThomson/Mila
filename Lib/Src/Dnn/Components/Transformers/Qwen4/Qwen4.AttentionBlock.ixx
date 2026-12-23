@@ -291,7 +291,7 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief Take every activation but the per-layer embedding's from the transformer's workspace (pooling); before
+         * @brief Take every activation but the per-layer embedding's output from the transformer's workspace (pooling); before
          *        build(). A block without one allocates its own, as a harness that builds blocks itself does.
          */
         void installSharedWorkspace( const Qwen4BlockWorkspace<TDeviceType, TPrecision>& workspace )
@@ -345,7 +345,7 @@ namespace Mila::Dnn
             MemoryStats stats;
 
             if ( config_.hasPerLayerEmbedding( layer_ ) )
-                stats += perLayerEmbedding()->getRequiredMemory( contexts.stream.withInstalledOutput( false ) );
+                stats += required( perLayerEmbedding(), contexts.stream );
 
             stats += required( residual( "attn_residual" ), contexts.stream );
             stats += required( this->template getComponentAs<LinearType>( n + ".fc_qkv_proj" ), contexts.hidden );
@@ -354,9 +354,8 @@ namespace Mila::Dnn
             stats += required( this->template getComponentAs<RopeType>( n + ".rope" ), contexts.rope );
             stats += required( this->template getComponentAs<AttentionType>( n + ".gqa" ), contexts.qkv );
 
-            // The indexer's outputs are its own: no workspace slot holds them.
             if ( config_.hasIndexer() )
-                stats += indexer()->getRequiredMemory( contexts.hidden.withInstalledOutput( false ) );
+                stats += required( indexer(), contexts.hidden );
 
             stats += required( this->template getComponentAs<OutputGateType>( n + ".output_gate" ), contexts.query );
             stats += required( this->template getComponentAs<LinearType>( n + ".fc_o_proj" ), contexts.query );
@@ -466,7 +465,15 @@ namespace Mila::Dnn
             };
 
             if ( auto embedding = perLayerEmbedding() )
+            {
+                if ( workspace_installed_ )
+                {
+                    embedding->installSharedOutputs( w.embedding_key, w.embedding_value, w.embedding_key_normed, w.embedding_query_normed,
+                        w.embedding_gated, w.embedding_gated_normed, w.embedding_convolved );
+                }
+
                 embedding->build( contexts.stream );
+            }
 
             attn_residual_ = residual( "attn_residual" );
             installResidual( attn_residual_, w.after_mixer );
@@ -494,7 +501,14 @@ namespace Mila::Dnn
             if ( config_.hasIndexer() )
             {
                 indexer_ = indexer();
-                indexer_->build( contexts.hidden.withInstalledOutput( false ) );
+
+                if ( workspace_installed_ )
+                {
+                    indexer_->installSharedOutputs( w.indexer_projected, w.indexer_query_normed, w.indexer_query, w.indexer_keys,
+                        w.indexer_scores, w.indexer_selected );
+                }
+
+                indexer_->build( contexts.hidden );
             }
 
             output_gate_ = this->template getComponentAs<OutputGateType>( n + ".output_gate" );

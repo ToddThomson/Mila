@@ -99,6 +99,17 @@ namespace Mila::Dnn::Compute
             return address;
         }
 
+        /**
+         * @brief Place the next tensor at the front again, over what is there.
+         *
+         * For groups of tensors that are never live together, such as one kind of layer's activations and another's
+         * (Qwen4BlockWorkspace). Parameters never overlay.
+         */
+        void restart() noexcept
+        {
+            used_ = 0;
+        }
+
         std::size_t capacity() const noexcept
         {
             return capacity_;

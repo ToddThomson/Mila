@@ -630,6 +630,62 @@ namespace Mila::Tests::Dnn::Components::Embeddings
         }
     }
 
+    // A chunk whose rows were read ahead equals one whose rows were not, over full chunks, a last short one and the decode
+    // after them, and so does a new prompt after a read whose chunk never came.
+    TYPED_TEST( NgramEmbeddingCudaTests, FileTable_ReadingAheadChangesNothing )
+    {
+        ScratchDirectory directory;
+        const std::vector<std::vector<int32_t>> chunks{ { 2, 3, 4, 0 }, { 6, 2, 9, 4 }, { 4, 0, 1, 3 }, { 7, 5 } };
+
+        auto on_device = this->builtWithDequantizedTable( 4 );
+        auto from_file = this->builtFromFile( directory.path(), 4 );
+
+        const auto same = [&]( const auto& actual, const auto& expected )
+        {
+            return std::memcmp( actual.data(), expected.data(), static_cast<size_t>( expected.size() ) * sizeof( float ) ) == 0;
+        };
+
+        for ( const std::size_t prefilled : { std::size_t{ 2 }, chunks.size() } )
+        {
+            dim_t position = 0;
+
+            for ( std::size_t chunk = 0; chunk < prefilled; ++chunk )
+            {
+                const auto ids = this->idTensor( chunks[ chunk ] );
+                const auto expected = this->toFloat( on_device->prefill( ids, position ) );
+                const auto& output = from_file->prefill( ids, position );
+
+                // Before the output is read, as the network does it.
+                if ( chunk + 1 < chunks.size() )
+                    from_file->readAhead( this->idTensor( chunks[ chunk + 1 ] ) );
+
+                EXPECT_TRUE( same( this->toFloat( output ), expected ) ) << "chunk " << chunk;
+                position += static_cast<dim_t>( chunks[ chunk ].size() );
+            }
+
+            if ( prefilled == chunks.size() )
+            {
+                const auto ids = this->idTensor( { 6 } );
+                from_file->prepareDecode( ids );
+
+                const auto expected = this->toFloat( on_device->decode( ids, position ) );
+                EXPECT_TRUE( same( this->toFloat( from_file->decode( ids, position ) ), expected ) );
+            }
+        }
+    }
+
+    // A read-ahead is for one chunk: another length after it is a caller's mistake, not rows read at the wrong tokens.
+    TYPED_TEST( NgramEmbeddingCudaTests, FileTable_AChunkOfAnotherLengthThanReadAheadIsRefused )
+    {
+        ScratchDirectory directory;
+        auto embedding = this->builtFromFile( directory.path(), 4 );
+
+        ( void )embedding->prefill( this->idTensor( { 2, 3, 4, 0 } ), 0 );
+        embedding->readAhead( this->idTensor( { 6, 2, 9, 4 } ) );
+
+        EXPECT_THROW( ( void )embedding->prefill( this->idTensor( { 6, 2 } ), 4 ), std::logic_error );
+    }
+
     // prepareDecode() leaves the history alone, so calling it twice for one token -- as the replay self-check does --
     // changes nothing the decode then computes.
     TYPED_TEST( NgramEmbeddingCudaTests, FileTable_PreparingTwiceChangesNothing )

@@ -216,10 +216,10 @@ namespace Mila::Dnn
                 stats += child->getMemoryStats();
             }
 
-            const ITensor* owned[] = { query_.get(), keys_.get(), compressed_keys_.get(), open_block_.get(), scores_.get(),
-                selected_.get() };
+            const ITensor* state[] = { compressed_keys_.get(), open_block_.get() };
+            const ITensor* activations[] = { query_.get(), keys_.get(), scores_.get(), selected_.get() };
 
-            for ( const ITensor* tensor : owned )
+            for ( const ITensor* tensor : state )
             {
                 if ( tensor )
                 {
@@ -227,7 +227,49 @@ namespace Mila::Dnn
                 }
             }
 
+            // Installed slots are the installer's to count.
+            for ( const ITensor* tensor : activations )
+            {
+                if ( tensor && !activations_installed_ )
+                {
+                    stats.device_state_bytes += occupiedTensorBytes( *tensor );
+                }
+            }
+
             return stats;
+        }
+
+        /**
+         * @brief Take every activation from the caller's slots (pooling); before build(). What crosses calls, the
+         *        compressed keys and the open block, stays this indexer's own.
+         *
+         * @param projected    .fc_qk_proj's output, [B, T, ( heads + 1 ) * head_dim].
+         * @param query_normed .q_norm's output, [B, T, heads * head_dim].
+         * @param query        The split queries, the same shape.
+         * @param keys         The split raw keys, [B, T, head_dim].
+         * @param scores       QsaIndexerConfig::getScoreElements( B, T ) elements.
+         * @param selected     [B, T, getSelectionWidth()].
+         */
+        void installSharedOutputs( std::shared_ptr<TensorType> projected, std::shared_ptr<TensorType> query_normed,
+            std::shared_ptr<TensorType> query, std::shared_ptr<TensorType> keys, std::shared_ptr<ScoreTensorType> scores,
+            std::shared_ptr<IndexTensorType> selected )
+        {
+            if ( this->isBuilt() )
+                throw std::logic_error( std::format( "QsaIndexer '{}': installSharedOutputs must be called before build()", this->getName() ) );
+
+            if ( !query || !keys || !scores || !selected )
+                throw std::invalid_argument( std::format( "QsaIndexer '{}': installSharedOutputs was given a null slot", this->getName() ) );
+
+            const std::string n = this->getName();
+
+            this->template getComponentAs<LinearType>( n + ".fc_qk_proj" )->installSharedOutput( std::move( projected ) );
+            this->template getComponentAs<RmsNormType>( n + ".q_norm" )->installSharedOutput( std::move( query_normed ) );
+
+            query_ = std::move( query );
+            keys_ = std::move( keys );
+            scores_ = std::move( scores );
+            selected_ = std::move( selected );
+            activations_installed_ = true;
         }
 
         /// What onBuilding() would allocate for this context, without allocating: the children and the owned buffers.
@@ -247,15 +289,21 @@ namespace Mila::Dnn
             stats += this->template getComponentAs<RmsNormType>( n + ".q_norm" )->getRequiredMemory(
                 context.withShape( queryNormShape( batch, tokens ) ) );
             stats += this->template getComponentAs<RmsNormType>( n + ".k_norm" )->getRequiredMemory(
-                context.withShape( keyNormShape() ) );
+                context.withShape( keyNormShape() ).withInstalledOutput( false ) );
 
             const std::size_t granularity = context.getAllocationGranularity();
             const Buffers buffers = buffersFor( batch, tokens );
 
+            stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TPrecision>( buffers.compressed_keys ), granularity )
+                + occupiedDeviceBytes( storageBytes<TPrecision>( buffers.open_block ), granularity );
+
+            if ( activations_installed_ || context.hasInstalledOutput() )
+            {
+                return stats;
+            }
+
             stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TPrecision>( buffers.query ), granularity )
                 + occupiedDeviceBytes( storageBytes<TPrecision>( buffers.keys ), granularity )
-                + occupiedDeviceBytes( storageBytes<TPrecision>( buffers.compressed_keys ), granularity )
-                + occupiedDeviceBytes( storageBytes<TPrecision>( buffers.open_block ), granularity )
                 + occupiedDeviceBytes( storageBytes<TensorDataType::FP32>( buffers.scores ), granularity )
                 + occupiedDeviceBytes( storageBytes<TensorDataType::INT32>( buffers.selected ), granularity );
 
@@ -299,18 +347,22 @@ namespace Mila::Dnn
             q_norm_->build( context.withShape( queryNormShape( batch, tokens ) ) );
 
             k_norm_ = this->template getComponentAs<RmsNormType>( n + ".k_norm" );
-            k_norm_->build( context.withShape( keyNormShape() ) );
+            k_norm_->build( context.withShape( keyNormShape() ).withInstalledOutput( false ) );
 
             operation_->build( context );
 
             const Buffers buffers = buffersFor( batch, tokens );
 
-            query_ = std::make_shared<TensorType>( device, shape_t{ batch, tokens, config_.getNumHeads() * d }, n + ".query" );
-            keys_ = std::make_shared<TensorType>( device, shape_t{ batch, tokens, d }, n + ".keys" );
             compressed_keys_ = std::make_shared<TensorType>( device, shape_t{ batch, config_.getMaxBlocks(), d }, n + ".compressed_keys" );
             open_block_ = std::make_shared<TensorType>( device, shape_t{ batch, config_.getCompressRatio(), d }, n + ".open_block" );
-            scores_ = std::make_shared<ScoreTensorType>( device, shape_t{ buffers.scores }, n + ".scores" );
-            selected_ = std::make_shared<IndexTensorType>( device, shape_t{ batch, tokens, config_.getSelectionWidth() }, n + ".selected" );
+
+            if ( !activations_installed_ )
+            {
+                query_ = std::make_shared<TensorType>( device, shape_t{ batch, tokens, config_.getNumHeads() * d }, n + ".query" );
+                keys_ = std::make_shared<TensorType>( device, shape_t{ batch, tokens, d }, n + ".keys" );
+                scores_ = std::make_shared<ScoreTensorType>( device, shape_t{ buffers.scores }, n + ".scores" );
+                selected_ = std::make_shared<IndexTensorType>( device, shape_t{ batch, tokens, config_.getSelectionWidth() }, n + ".selected" );
+            }
 
             built_batch_ = batch;
             built_tokens_ = tokens;
@@ -327,9 +379,6 @@ namespace Mila::Dnn
 
     private:
         using OpType = typename OperationTraits<OperationType::QsaIndexerOp, TDeviceType, TPrecision>::type;
-
-        // The score scratch a prefill fills per pass; a chunk whose queries see more blocks is scored in runs of queries.
-        static constexpr std::size_t kScoreScratchBytes = std::size_t{ 32 } << 20;
 
         struct Buffers
         {
@@ -350,6 +399,8 @@ namespace Mila::Dnn
         std::shared_ptr<RmsNormType> q_norm_{ nullptr };
         std::shared_ptr<RmsNormType> k_norm_{ nullptr };
 
+        // Allocated at build, or installed slots (installSharedOutputs).
+        bool activations_installed_{ false };
         std::shared_ptr<TensorType> query_{ nullptr };
         std::shared_ptr<TensorType> keys_{ nullptr };
         std::shared_ptr<TensorType> compressed_keys_{ nullptr };
@@ -443,15 +494,13 @@ namespace Mila::Dnn
         {
             const dim_t d = config_.getHeadDim();
             const dim_t max_blocks = config_.getMaxBlocks();
-            const dim_t row_bytes = static_cast<dim_t>( sizeof( float ) ) * batch * max_blocks;
-            const dim_t score_rows = std::clamp<dim_t>( static_cast<dim_t>( kScoreScratchBytes ) / row_bytes, 1, tokens );
 
             return Buffers{
                 batch * tokens * config_.getNumHeads() * d,
                 batch * tokens * d,
                 batch * max_blocks * d,
                 batch * config_.getCompressRatio() * d,
-                batch * max_blocks * score_rows,
+                config_.getScoreElements( batch, tokens ),
                 batch * tokens * config_.getSelectionWidth() };
         }
 

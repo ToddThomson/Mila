@@ -57,7 +57,8 @@ class ChatEndpoint(ABC):
         told the model finished cannot tell a server fault from the model choosing to stop.
         """
 
-    def error(self, message: str) -> dict:
+    def error(self, message: str, parameter: str | None = None) -> dict:
+        """A refused request's body. `parameter` is the field at fault, for an API whose error names one."""
         return {"type": "error", "error": {"type": "invalid_request_error", "message": message}}
 
 

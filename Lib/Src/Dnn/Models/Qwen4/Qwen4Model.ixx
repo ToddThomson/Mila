@@ -614,7 +614,7 @@ namespace Mila::Dnn
                 } );
         }
 
-        // The chunk a context length is decided at. The longer rung is taken only where that context leaves it room, since
+        // The chunk a context length is decided at. A longer rung is taken only where that context leaves it room, since
         // its activations take memory from the experts, and so more of them are pinned.
         static constexpr dim_t kContextChunk = 1024;
 
@@ -708,7 +708,7 @@ namespace Mila::Dnn
             if ( !planned || !reading.reportsMemory() )
                 return planned;
 
-            const auto longer = withLongerChunk( request, *planned, planAt );
+            const std::vector<DeploymentPlan> longer = withLongerChunks( request, *planned, planAt );
 
             // The load's staging is freed before the first prompt, and its room is what the saved positions' host copies
             // take afterwards: 63 MB each, against staging of up to 512 MB.
@@ -719,9 +719,9 @@ namespace Mila::Dnn
 
             const std::size_t wanted = pinnedBy( *planned );
 
-            // One trial for both chunks: the longer one never pins fewer, and is taken only with room to spare.
-            const std::size_t longer_wanted = longer ? pinnedBy( *longer ) + kPinnedRoomForLongerChunk : 0;
-            const std::size_t most_wanted = std::max( wanted, longer_wanted );
+            // One trial for every chunk: a longer one never pins fewer, and is taken only with room to spare.
+            const std::size_t most_wanted = longer.empty() ? wanted
+                : std::max( wanted, pinnedBy( longer.front() ) + kPinnedRoomForLongerChunk );
             DeviceReading host = reading;
             host.pinnable_host = request.getPinnableHostMemory();
             const bool given = host.pinnable_host.settles( most_wanted );
@@ -729,8 +729,11 @@ namespace Mila::Dnn
             if ( !given )
                 host = reading.withPinnableHostMemory( most_wanted );
 
-            if ( longer && host.pinnable_host.bytes >= longer_wanted )
-                return longer->withPinnableHostMemory( host.pinnable_host );
+            for ( const DeploymentPlan& plan : longer )
+            {
+                if ( host.pinnable_host.bytes >= pinnedBy( plan ) + kPinnedRoomForLongerChunk )
+                    return plan.withPinnableHostMemory( host.pinnable_host );
+            }
 
             if ( host.pinnable_host.bytes >= wanted )
                 return planned->withPinnableHostMemory( host.pinnable_host );
@@ -800,20 +803,27 @@ namespace Mila::Dnn
                 .withPinnableHostMemory( host.pinnable_host );
         }
 
-        /// @p planned again at the longest chunk its context leaves room for; nothing when that is the one it has.
+        /// @p planned again at each longer chunk its context leaves room for, the longest first.
         template<typename TPlanAt>
-        static std::optional<DeploymentPlan> withLongerChunk( const DeploymentRequest& request, const DeploymentPlan& planned,
+        static std::vector<DeploymentPlan> withLongerChunks( const DeploymentRequest& request, const DeploymentPlan& planned,
             const TPlanAt& planAt )
         {
             DeploymentRequest asked = request;
             asked.withContextLength( planned.contextLength() );
 
-            const auto longer = planAt( asked, 0 );
+            std::vector<DeploymentPlan> plans;
+            dim_t longest = 0;
 
-            if ( !longer || longer->prefillChunkRows() <= planned.prefillChunkRows() )
-                return std::nullopt;
+            while ( true )
+            {
+                const auto longer = planAt( asked, longest );
 
-            return longer->withContextLimitedBy( planned.contextLimitedBy() );
+                if ( !longer || longer->prefillChunkRows() <= planned.prefillChunkRows() )
+                    return plans;
+
+                plans.push_back( longer->withContextLimitedBy( planned.contextLimitedBy() ) );
+                longest = longer->prefillChunkRows() - 1;
+            }
         }
 
         template<typename TNetwork>
@@ -870,8 +880,8 @@ namespace Mila::Dnn
                 if ( !planned || !reading.reportsMemory() )
                     return planned;
 
-                if ( const auto longer = withLongerChunk( request, *planned, planAt ) )
-                    return *longer;
+                if ( const auto longer = withLongerChunks( request, *planned, planAt ); !longer.empty() )
+                    return longer.front();
 
                 return planned;
             }

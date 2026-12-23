@@ -2472,9 +2472,10 @@ address arithmetic and mask predicates, not mathematics.
 
 **What this settles.** "The 27B is not shippable at prefill without the chunked kernel"
 (item 5) is not supported by any measurement and should not be repeated. Prefill is dominated
-by the quantized projections, not by the mixer. The one remaining lever on this path is tensor
-cores for the triangles and the state update, which is reachable only from the chunked form --
-**price it against 13% of prefill before building it.**
+by the quantized projections, not by the mixer. The one remaining lever on this path was tensor
+cores for the triangles and the state update, reachable only from the chunked form. Built
+2026-12-23 for BF16, where Qwen 4 35B-A3B's prefill needed it (`Models/Qwen4-MoE.md`): 2.7 ms against
+9.7 at that model's published geometry. This model runs it too, and its prefill has not been timed with it.
 
 The exit criterion is met and is a test rather than a claim: chunked prefill and token-by-token
 decode agree at 32, 33, 89 and 128 steps in both precisions, and a chunked prefill leaves a

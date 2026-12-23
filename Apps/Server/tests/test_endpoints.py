@@ -308,6 +308,31 @@ def test_a_template_that_cannot_reason_takes_none_and_refuses_a_level(serve):
     assert refused.status_code == 400 and "does not reason" in refused.text
 
 
+@pytest.mark.parametrize("path, body, parameter", [
+    ("/v1/chat/completions", {"messages": [{"role": "user", "content": "Hi"}], "reasoning_effort": "medium"}, "reasoning_effort"),
+    ("/v1/responses", {"input": "Hi", "reasoning": {"effort": "medium"}}, "reasoning.effort"),
+])
+def test_a_level_the_model_lacks_is_refused_naming_the_field_and_the_levels(serve, path, body, parameter):
+    # Hermes Agent sends medium unasked and, told by `param` or by the wording, tries again without a level.
+    http, fake = serve(OpenAIAdapter(), mila.ChatProtocol.qwen4(), "Hi.")
+
+    response = http.post(path, json=body)
+    error = response.json()["error"]
+
+    assert response.status_code == 400 and fake.prompts == []
+    assert error["param"] == parameter
+    assert f"{parameter} 'medium' is not supported by this model" in error["message"]
+    assert "xhigh, high, low" in error["message"]
+
+
+def test_a_refusal_that_is_not_one_fields_names_no_field(serve):
+    http, _ = serve(OpenAIAdapter(), mila.ChatProtocol.qwen(), "Hi.")
+
+    error = http.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": "Hi"}], "n": 2}).json()["error"]
+
+    assert error["param"] is None
+
+
 def test_responses_reasoning_effort_turns_gemmas_thinking_on(serve):
     http, fake = serve(OpenAIAdapter(), mila.ChatProtocol.gemma(), "Hi.")
 
@@ -366,7 +391,7 @@ def test_chat_template_kwargs_takes_free_text_where_the_template_does(serve):
 
 
 @pytest.mark.parametrize("kwargs, refused", [
-    ({"tools_in_user_message": "sometimes"}, "chat_template_kwargs.tools_in_user_message 'sometimes' is not one"),
+    ({"tools_in_user_message": "sometimes"}, "chat_template_kwargs.tools_in_user_message 'sometimes' is not supported"),
     ({"preserve_thinking": True}, "Its settings: tools_in_user_message, date_string"),
     ({"enable_thinking": True}, "chat_template_kwargs.enable_thinking is not a setting"),
     ({"tools_in_user_message": None}, "chat_template_kwargs.tools_in_user_message must be"),

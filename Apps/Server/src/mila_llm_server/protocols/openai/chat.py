@@ -226,8 +226,8 @@ class OpenAIChatCompletions(ChatEndpoint):
         # A chunk carrying `error` is what OpenAI's clients raise on mid-stream.
         return f"data: {json.dumps({'error': {'type': 'server_error', 'message': message}})}\n\ndata: [DONE]\n\n"
 
-    def error(self, message: str) -> dict:
-        return {"error": {"type": "invalid_request_error", "message": message}}
+    def error(self, message: str, parameter: str | None = None) -> dict:
+        return {"error": {"type": "invalid_request_error", "message": message, "param": parameter}}
 
 
 class OpenAICompletions(CompletionsCapable):

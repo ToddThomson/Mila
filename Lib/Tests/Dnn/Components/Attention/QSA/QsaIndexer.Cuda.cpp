@@ -18,6 +18,7 @@
 #include <format>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <set>
 #include <string>
 #include <vector>
@@ -375,6 +376,104 @@ namespace Mila::Tests::Dnn::Components::Attention
                 EXPECT_TRUE( fault.empty() ) << fault;
             }
         }
+    }
+
+    // At the 35B-A3B's own indexer (4 heads of 128, a budget of 2,048 in blocks of 4) a prefill scores its queries against
+    // over a thousand blocks a tile at a time, and a decode step scores one query against them all: both choose the same
+    // keys. Random keys score close together, so rounding moves a few at the budget's edge.
+    TYPED_TEST( QsaIndexerCudaTests, PublishedGeometry_ALongPrefillSelectsAsDecodeDoes )
+    {
+        using IndexerType = typename TestFixture::IndexerType;
+
+        constexpr dim_t kBefore = 4099;
+        constexpr dim_t kCompared = 37;
+        constexpr dim_t kChunk = 2048;
+
+        const auto config = QsaIndexerConfig( kModelDim, 4, 128, 2048, kRatio, 8192 ).withRotation( 32, kTheta ).withEpsilon( 1e-6f );
+        const dim_t width = config.getSelectionWidth();
+
+        std::mt19937 generator( 7 );
+        std::normal_distribution<float> normal( 0.0f, 1.0f );
+
+        const auto random = [&]( const shape_t& shape, float scale )
+        {
+            HostFp32 values( Device::Cpu(), shape );
+
+            for ( dim_t i = 0; i < values.size(); ++i )
+                values.data()[ i ] = scale * normal( generator );
+
+            return values;
+        };
+
+        const HostFp32 projection = random( shape_t{ 5 * 128, kModelDim }, 0.06f );
+        HostFp32 norm_weight( Device::Cpu(), shape_t{ 128 } );
+        std::fill_n( norm_weight.data(), norm_weight.size(), 0.0f );
+
+        const HostFp32 input = random( shape_t{ 1, kBefore + kCompared, kModelDim }, 1.0f );
+
+        const auto build = [&]()
+        {
+            auto indexer = std::make_unique<IndexerType>( "indexer", config, Device::Cuda( 0 ) );
+            indexer->build( BuildContext( shape_t{ 1, kChunk, kModelDim }, RuntimeMode::Inference, false ) );
+            this->loadInto( *indexer->findComponent( "indexer.fc_qk_proj" ), projection );
+            this->loadInto( *indexer->findComponent( "indexer.q_norm" ), norm_weight );
+            this->loadInto( *indexer->findComponent( "indexer.k_norm" ), norm_weight );
+
+            return indexer;
+        };
+
+        const auto rows = [&]( dim_t first, dim_t length )
+        {
+            return this->toDevice( input.view( shape_t{ 1, length, kModelDim }, first * kModelDim ) );
+        };
+
+        const auto prefillTo = [&]( IndexerType& indexer, dim_t first, dim_t end )
+        {
+            for ( dim_t at = first; at < end; at += kChunk )
+                ( void )indexer.prefill( rows( at, std::min( kChunk, end - at ) ), at );
+        };
+
+        auto prefilled = build();
+        auto decoded = build();
+
+        prefillTo( *prefilled, 0, kBefore );
+        prefillTo( *decoded, 0, kBefore );
+
+        const auto together = this->toHostIds( prefilled->prefill( rows( kBefore, kCompared ), kBefore ) );
+        dim_t fewest_shared = width;
+
+        for ( dim_t t = 0; t < kCompared; ++t )
+        {
+            const dim_t position = kBefore + t;
+            decoded->getExecutionContext()->setDecodePosition( position );
+
+            const auto alone = this->toHostIds( decoded->decode( rows( position, 1 ), position ) );
+            const auto named = [&]( const HostInt32& ids, dim_t row )
+            {
+                std::set<int> tokens( ids.data() + row * width, ids.data() + ( row + 1 ) * width );
+                tokens.erase( -1 );
+
+                return tokens;
+            };
+
+            const auto mine = named( together, t );
+            const auto reference = named( alone, 0 );
+
+            ASSERT_EQ( mine.size(), reference.size() ) << "position " << position;
+            ASSERT_GE( static_cast<dim_t>( mine.size() ), config.getBudget() );
+
+            // A block still open is the tail, which every query keeps.
+            if ( ( position + 1 ) % kRatio != 0 )
+            {
+                EXPECT_EQ( *mine.rbegin(), position );
+            }
+
+            const auto shared = std::ranges::count_if( mine, [&]( int token ) { return reference.contains( token ); } );
+            fewest_shared = std::min<dim_t>( fewest_shared, shared + width - static_cast<dim_t>( mine.size() ) );
+        }
+
+        std::cout << std::format( "[ QSA prefill against decode ] at least {} of {} keys shared\n", fewest_shared, width );
+        EXPECT_GE( fewest_shared, width * 98 / 100 );
     }
 
     // ====================================================================

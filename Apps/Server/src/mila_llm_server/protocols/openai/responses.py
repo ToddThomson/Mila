@@ -231,6 +231,9 @@ class OpenAIResponses(ChatEndpoint):
 
         return _event("response.failed", {"response": failed})
 
+    def error(self, message: str, parameter: str | None = None) -> dict:
+        return {"error": {"type": "invalid_request_error", "message": message, "param": parameter}}
+
     def stream_reply(self, reply: ServedReply, context: ReplyContext) -> str:
         output = self._output(reply, context)
         events = []

@@ -1,44 +1,29 @@
 /**
  * @file GatedDeltaRule.cu
- * @brief Gated delta rule -- two kernels, recurrent and chunked, both precisions.
+ * @brief Gated delta rule -- the recurrent and the chunked kernel, both precisions; a third is in GatedDeltaRule.Mma.cu.
  *
  * Written as one file rather than the Fp32/Bf16 pair used elsewhere because the kernels are
  * long and identical in both, differing only in the load/store conversion. Duplicating a
  * recurrence to change two casts is how the two copies drift.
  *
- * The recurrent kernel is the definition and the oracle; the chunked one is what prefill
- * runs. `launch` picks between them on the step count alone -- see the threshold below.
+ * The recurrent kernel is the definition and the oracle; the chunked ones are what prefill
+ * runs, at BF16 on the tensor cores. `launch` picks -- see the threshold below.
  */
 
 #include <cuda_runtime.h>
 #include <cuda_bf16.h>
 #include "device_launch_parameters.h"
 #include "CudaUtils.h"
+#include "GatedDeltaRule.Gates.cuh"
+#include "GatedDeltaRule.Mma.cuh"
+#include <type_traits>
 
 namespace Mila::Dnn::Compute::Cuda::DeltaNet
 {
     namespace
     {
-        __device__ __forceinline__ float toFloat( float x ) { return x; }
-        __device__ __forceinline__ float toFloat( __nv_bfloat16 x ) { return __bfloat162float( x ); }
-
         __device__ __forceinline__ void fromFloat( float v, float& out ) { out = v; }
         __device__ __forceinline__ void fromFloat( float v, __nv_bfloat16& out ) { out = __float2bfloat16( v ); }
-
-        // Matches torch.nn.functional.softplus, including its beta=1 threshold=20 cutover:
-        // past 20 the exp overflows long before log1p could matter, and x IS the answer.
-        // Precise expf, not __expf: this kernel is latency-bound on a sequential
-        // recurrence, not on transcendental throughput, and the FP32 arm is checked against
-        // a float32 oracle at 1e-5. The fast intrinsics buy nothing here and cost parity.
-        __device__ __forceinline__ float softplus( float x )
-        {
-            return x > 20.0f ? x : log1pf( expf( x ) );
-        }
-
-        __device__ __forceinline__ float sigmoid( float x )
-        {
-            return 1.0f / (1.0f + expf( -x ) );
-        }
 
         /**
          * @brief Which key row a thread's state slot holds.
@@ -380,10 +365,9 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
      * gap. What is left is the ALU pipe outrunning the FMA pipe (24% against 14%): address
      * arithmetic and mask predicates, not the mathematics.
      *
-     * WHERE A REAL WIN WOULD COME FROM, if one is ever wanted: the triangles and the state
-     * update are matmul-shaped and could go to tensor cores, which is reachable ONLY from
-     * this form. Price it before building it -- and price it against the 13% of prefill the
-     * whole mixer costs, not against the 68% Qwen3.8.md once claimed for it.
+     * The triangles and the state update are products of matrices, which only this form has:
+     * GatedDeltaRule.Mma.cu runs them on the tensor cores for BF16, 2.7 ms against 9.7 for
+     * 4,096 steps of 32 heads. This kernel stays for FP32 and for head sizes that one declines.
      *
      * A three-pass form that runs whole chunks concurrently was priced and rejected: its
      * middle pass is the same sequential scan at two thirds the work, so it can win at most
@@ -812,6 +796,18 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         {
             const int blocks = batch * num_v_heads;
             const int threads = head_v_dim;
+
+            if constexpr ( std::is_same_v<TElement, __nv_bfloat16> )
+            {
+                if ( steps >= kChunkedThreshold && gatedDeltaRuleMmaTakes( head_k_dim, head_v_dim )
+                    && deviceAllowsSharedBytes( gatedDeltaRuleMmaSharedBytes( head_k_dim, head_v_dim ) ) )
+                {
+                    launchGatedDeltaRuleMma( out, q, k, v, a, b, A_log, dt_bias, state,
+                        batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, stream );
+
+                    return;
+                }
+            }
 
             const size_t chunked_bytes = chunkedSharedBytes( head_k_dim, head_v_dim );
             const bool chunked = (steps >= kChunkedThreshold)

@@ -343,7 +343,7 @@ namespace Mila::Dnn
             MemoryStats stats;
 
             if ( config_.hasPerLayerEmbedding( layer_ ) )
-                stats += perLayerEmbedding()->getRequiredMemory( contexts.stream.withInstalledOutput( false ) );
+                stats += required( perLayerEmbedding(), contexts.stream );
 
             stats += required( residual( "attn_residual" ), contexts.stream );
 
@@ -450,7 +450,15 @@ namespace Mila::Dnn
             };
 
             if ( auto embedding = perLayerEmbedding() )
+            {
+                if ( workspace_installed_ )
+                {
+                    embedding->installSharedOutputs( w.embedding_key, w.embedding_value, w.embedding_key_normed, w.embedding_query_normed,
+                        w.embedding_gated, w.embedding_gated_normed, w.embedding_convolved );
+                }
+
                 embedding->build( contexts.stream );
+            }
 
             attn_residual_ = residual( "attn_residual" );
             installResidual( attn_residual_, w.after_mixer );

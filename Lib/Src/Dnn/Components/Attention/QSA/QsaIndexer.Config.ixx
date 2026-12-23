@@ -77,6 +77,16 @@ namespace Mila::Dnn
         /// Blocks the compressed-key cache holds.
         dim_t getMaxBlocks() const noexcept { return max_sequence_length_ / compress_ratio_; }
 
+        /// The FP32 scratch a pass of scores takes for @p tokens queries a sequence: a row of getMaxBlocks() scores a
+        /// query, for as many queries as 32 MB holds. A longer chunk is scored in runs of queries.
+        dim_t getScoreElements( dim_t batch, dim_t tokens ) const noexcept
+        {
+            constexpr dim_t kScoreScratchBytes = dim_t{ 32 } << 20;
+            const dim_t row_bytes = static_cast<dim_t>( sizeof( float ) ) * batch * getMaxBlocks();
+
+            return batch * getMaxBlocks() * std::clamp<dim_t>( kScoreScratchBytes / row_bytes, 1, tokens );
+        }
+
         void validate() const override
         {
             if ( model_dim_ <= 0 || num_heads_ <= 0 || head_dim_ <= 0 || max_sequence_length_ <= 0 )

@@ -108,7 +108,7 @@ async def _serve_chat(endpoint: ChatEndpoint, body: dict, http_req: Request) -> 
     except ValueError as error:
         # RequestError for what the endpoint refuses, ValueError for what the template refuses -- both name it.
         logger.warning("refused %s: %s; request shape: %s", endpoint.path, error, _shape(body))
-        return JSONResponse(status_code=400, content=endpoint.error(str(error)))
+        return JSONResponse(status_code=400, content=endpoint.error(str(error), getattr(error, "parameter", None)))
 
     prompt_ids = await worker.encode(prompt["text"])
     remaining = loaded.context_length - len(prompt_ids)

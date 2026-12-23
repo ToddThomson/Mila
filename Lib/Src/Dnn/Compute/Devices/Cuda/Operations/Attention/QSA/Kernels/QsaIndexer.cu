@@ -6,6 +6,7 @@
 
 #include <cuda_runtime.h>
 #include <cuda_bf16.h>
+#include <mma.h>
 #include "device_launch_parameters.h"
 #include "CudaUtils.h"
 #include "QsaIndexer.cuh"
@@ -20,8 +21,17 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
         constexpr int kScoreWarps = 8;
         constexpr int kScoreBlocksPerWarp = 8;
         constexpr int kScoreBlocksPerCta = kScoreWarps * kScoreBlocksPerWarp;
+        constexpr int kTileEdge = 16;
+        constexpr int kTileWarps = 8;
+        constexpr int kTileRun = 16;
         constexpr int kSelectBlockSize = 256;
         constexpr int kRadixBins = 256;
+
+        /// A warp's shared memory in BF16 elements: kTileEdge keys, or the FP32 scores written over them.
+        __host__ __device__ constexpr int tileElements( int head_dim )
+        {
+            return kTileEdge * ( head_dim > 2 * kTileEdge ? head_dim : 2 * kTileEdge );
+        }
 
         __device__ __forceinline__ float load( float value ) { return value; }
         __device__ __forceinline__ float load( __nv_bfloat16 value ) { return __bfloat162float( value ); }
@@ -78,6 +88,14 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
                 head[ pair ] = store<T>( x * cos_value - y * sin_value );
                 head[ pair + half ] = store<T>( y * cos_value + x * sin_value );
             }
+        }
+
+        /// Whether score_tiles_kernel's staging is within the shared memory a launch may ask for without opting in to more.
+        bool tilesFit( const QsaIndexerShape& shape )
+        {
+            constexpr int kDefaultSharedBytes = 48 * 1024;
+
+            return ( kTileEdge * shape.heads * shape.head_dim + kTileWarps * tileElements( shape.head_dim ) ) * 2 <= kDefaultSharedBytes;
         }
 
         // One CTA per (sequence, candidate block); a candidate that does not complete inside the call returns.
@@ -259,6 +277,102 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
                 {
                     row_scores[ b ] = total * scale;
                 }
+            }
+        }
+
+        // score_kernel for a prefill chunk, on the tensor cores: one CTA per (sequence, kTileEdge queries, kTileRun runs of
+        // blocks). The queries are staged in shared memory once, and each warp then scores kTileEdge blocks at a time,
+        // its keys staged there too; both are zero past the ends, so no tile needs the caches padded.
+        __global__ void score_tiles_kernel( float* __restrict__ scores, const __nv_bfloat16* __restrict__ query,
+            const __nv_bfloat16* __restrict__ cache, QsaIndexerShape shape, int row_begin, int rows, int score_stride,
+            int grid_blocks )
+        {
+            using namespace nvcuda;
+            using QueryFragment = wmma::fragment<wmma::matrix_a, kTileEdge, kTileEdge, kTileEdge, __nv_bfloat16, wmma::row_major>;
+            using KeyFragment = wmma::fragment<wmma::matrix_b, kTileEdge, kTileEdge, kTileEdge, __nv_bfloat16, wmma::col_major>;
+            using ScoreFragment = wmma::fragment<wmma::accumulator, kTileEdge, kTileEdge, kTileEdge, float>;
+
+            extern __shared__ __align__( 32 ) __nv_bfloat16 staged[];
+
+            const int d = shape.head_dim;
+            const int width = shape.heads * d;
+            const int sequence = blockIdx.x;
+            const int first_row = static_cast<int>( blockIdx.y ) * kTileEdge;
+            const int warp = threadIdx.x / 32;
+            const int lane = threadIdx.x & 31;
+
+            // The scores of a tile are written over its keys, which are read by then.
+            __nv_bfloat16* keys = staged + kTileEdge * width + warp * tileElements( d );
+            auto* tile = reinterpret_cast<float*>( keys );
+
+            const __nv_bfloat16 zero = __float2bfloat16( 0.0f );
+            const __nv_bfloat16* query_rows = query
+                + ( static_cast<long long>( sequence ) * shape.tokens + row_begin + first_row ) * width;
+            const __nv_bfloat16* key_rows = cache + static_cast<long long>( sequence ) * shape.max_blocks * d;
+            float* score_rows = scores + ( static_cast<long long>( sequence ) * rows + first_row ) * score_stride;
+
+            for ( int i = threadIdx.x; i < kTileEdge * width; i += blockDim.x )
+            {
+                staged[ i ] = first_row + i / width < rows ? query_rows[ i ] : zero;
+            }
+
+            __syncthreads();
+
+            const float scale = rsqrtf( static_cast<float>( d ) );
+            const int first_block = static_cast<int>( blockIdx.z ) * kTileRun * kTileWarps * kTileEdge + warp * kTileEdge;
+            const int end_block = min( grid_blocks, first_block + kTileRun * kTileWarps * kTileEdge );
+
+            for ( int b = first_block; b < end_block; b += kTileWarps * kTileEdge )
+            {
+                const __nv_bfloat16* tile_keys = key_rows + static_cast<long long>( b ) * d;
+
+                for ( int i = lane; i < kTileEdge * d; i += 32 )
+                {
+                    keys[ i ] = b + i / d < grid_blocks ? tile_keys[ i ] : zero;
+                }
+
+                __syncwarp();
+
+                ScoreFragment total;
+                wmma::fill_fragment( total, 0.0f );
+
+                for ( int h = 0; h < shape.heads; ++h )
+                {
+                    ScoreFragment dot;
+                    wmma::fill_fragment( dot, 0.0f );
+
+                    for ( int k = 0; k < d; k += kTileEdge )
+                    {
+                        QueryFragment query_tile;
+                        KeyFragment key_tile;
+
+                        wmma::load_matrix_sync( query_tile, staged + h * d + k, width );
+                        wmma::load_matrix_sync( key_tile, keys + k, d );
+                        wmma::mma_sync( dot, query_tile, key_tile, dot );
+                    }
+
+                    for ( int i = 0; i < static_cast<int>( total.num_elements ); ++i )
+                    {
+                        total.x[ i ] += fmaxf( dot.x[ i ], 0.0f );
+                    }
+                }
+
+                __syncwarp();
+                wmma::store_matrix_sync( tile, total, kTileEdge, wmma::mem_row_major );
+                __syncwarp();
+
+                for ( int i = lane; i < kTileEdge * kTileEdge; i += 32 )
+                {
+                    const int row = i / kTileEdge;
+                    const int block = b + i % kTileEdge;
+
+                    if ( first_row + row < rows && block < grid_blocks )
+                    {
+                        score_rows[ static_cast<long long>( row ) * score_stride + block ] = tile[ i ] * scale;
+                    }
+                }
+
+                __syncwarp();
             }
         }
 
@@ -538,6 +652,21 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
         const QsaIndexerShape& shape, QsaPosition position, int row_begin, int rows, int score_stride, int grid_blocks,
         cudaStream_t stream )
     {
+        // A decode step has one query and learns how many blocks it sees on the device, so it stays on the scalar kernel.
+        if ( position.device == nullptr && shape.head_dim % kTileEdge == 0 && tilesFit( shape ) && grid_blocks > 0 )
+        {
+            constexpr int kRunBlocks = kTileRun * kTileWarps * kTileEdge;
+            const dim3 grid( shape.batch, ( rows + kTileEdge - 1 ) / kTileEdge, ( grid_blocks + kRunBlocks - 1 ) / kRunBlocks );
+            const size_t shared = static_cast<size_t>( kTileEdge * shape.heads * shape.head_dim + kTileWarps * tileElements( shape.head_dim ) )
+                * sizeof( __nv_bfloat16 );
+
+            score_tiles_kernel<<<grid, kTileWarps * 32, shared, stream>>>(
+                scores, query, cache, shape, row_begin, rows, score_stride, grid_blocks );
+            cudaCheck( cudaGetLastError() );
+
+            return;
+        }
+
         score( scores, query, cache, shape, position, row_begin, rows, score_stride, grid_blocks, stream );
     }
 

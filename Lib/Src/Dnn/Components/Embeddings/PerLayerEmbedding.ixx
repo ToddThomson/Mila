@@ -128,6 +128,22 @@ namespace Mila::Dnn
             return *output_view_;
         }
 
+        /// Start reading the next chunk's n-gram rows (NgramEmbedding::readAhead); nothing with the table on the device.
+        void readAhead( const IndexTensorType& token_ids )
+        {
+            requireBuilt( "readAhead" );
+
+            ngram_->readAhead( token_ids );
+        }
+
+        /// Forget a readAhead() whose chunk is not coming (NgramEmbedding::dropReadAhead).
+        void dropReadAhead()
+        {
+            requireBuilt( "dropReadAhead" );
+
+            ngram_->dropReadAhead();
+        }
+
         /// Host work for the next decode() (NgramEmbedding::prepareDecode); nothing with the table on the device.
         void prepareDecode( const IndexTensorType& token_ids )
         {
@@ -266,18 +282,49 @@ namespace Mila::Dnn
                 stats += child->getMemoryStats();
             }
 
-            for ( const ITensor* tensor : { static_cast<const ITensor*>( gated_.get() ), static_cast<const ITensor*>( output_.get() ) } )
+            if ( output_ )
             {
-                if ( tensor )
-                {
-                    stats.device_state_bytes += occupiedTensorBytes( *tensor );
-                }
+                stats.device_state_bytes += occupiedTensorBytes( *output_ );
+            }
+
+            if ( gated_ && !activations_installed_ )
+            {
+                stats.device_state_bytes += occupiedTensorBytes( *gated_ );
             }
 
             return stats;
         }
 
-        /// What onBuilding() would allocate for this context, without allocating: the children and two owned buffers.
+        /**
+         * @brief Take every activation but the output, and the n-gram features, from the caller's slots (pooling); before
+         *        build(). The output is read by the block this embedding runs before, so it stays its own.
+         *
+         * @p value is [B, T, H]; the others are [B, T, n * H].
+         */
+        void installSharedOutputs( std::shared_ptr<TensorType> key, std::shared_ptr<TensorType> value,
+            std::shared_ptr<TensorType> key_normed, std::shared_ptr<TensorType> query_normed, std::shared_ptr<TensorType> gated,
+            std::shared_ptr<TensorType> gated_normed, std::shared_ptr<TensorType> convolved )
+        {
+            if ( this->isBuilt() )
+                throw std::logic_error( std::format( "PerLayerEmbedding '{}': installSharedOutputs must be called before build()", this->getName() ) );
+
+            if ( !gated )
+                throw std::invalid_argument( std::format( "PerLayerEmbedding '{}': installSharedOutputs was given a null slot", this->getName() ) );
+
+            const std::string n = this->getName();
+
+            this->template getComponentAs<LinearType>( n + ".fc_key_proj" )->installSharedOutput( std::move( key ) );
+            this->template getComponentAs<LinearType>( n + ".fc_value_proj" )->installSharedOutput( std::move( value ) );
+            this->template getComponentAs<RmsNormType>( n + ".norm_key" )->installSharedOutput( std::move( key_normed ) );
+            this->template getComponentAs<RmsNormType>( n + ".norm_query" )->installSharedOutput( std::move( query_normed ) );
+            this->template getComponentAs<RmsNormType>( n + ".norm_conv" )->installSharedOutput( std::move( gated_normed ) );
+            this->template getComponentAs<CausalConv1dType>( n + ".conv" )->installSharedOutput( std::move( convolved ) );
+
+            gated_ = std::move( gated );
+            activations_installed_ = true;
+        }
+
+        /// What onBuilding() would allocate for this context, without allocating: the children and the owned buffers.
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {
             const auto& stream_shape = context.inputShape();
@@ -289,7 +336,7 @@ namespace Mila::Dnn
             MemoryStats stats;
 
             stats += this->template getComponentAs<NgramEmbeddingType>( n + ".ngram" )->getRequiredMemory(
-                context.withShape( tokenShape( stream_shape ) ) );
+                context.withShape( tokenShape( stream_shape ) ).withInstalledOutput( false ) );
             stats += this->template getComponentAs<LinearType>( n + ".fc_key_proj" )->getRequiredMemory(
                 context.withShape( widthShape( stream_shape, config_.getEmbeddingDim() ) ) );
             stats += this->template getComponentAs<LinearType>( n + ".fc_value_proj" )->getRequiredMemory(
@@ -304,7 +351,10 @@ namespace Mila::Dnn
 
             const std::size_t granularity = context.getAllocationGranularity();
 
-            stats.device_state_bytes += 2 * occupiedDeviceBytes( storageBytes<TPrecision>( elementCount( stream_shape ) ), granularity );
+            const bool pooled = activations_installed_ || context.hasInstalledOutput();
+
+            stats.device_state_bytes += ( pooled ? 1 : 2 )
+                * occupiedDeviceBytes( storageBytes<TPrecision>( elementCount( stream_shape ) ), granularity );
 
             return stats;
         }
@@ -339,7 +389,7 @@ namespace Mila::Dnn
             auto device = this->getExecutionContext()->getDeviceId();
 
             ngram_ = this->template getComponentAs<NgramEmbeddingType>( n + ".ngram" );
-            ngram_->build( context.withShape( tokenShape( stream_shape ) ) );
+            ngram_->build( context.withShape( tokenShape( stream_shape ) ).withInstalledOutput( false ) );
 
             key_proj_ = this->template getComponentAs<LinearType>( n + ".fc_key_proj" );
             key_proj_->build( context.withShape( widthShape( stream_shape, config_.getEmbeddingDim() ) ) );
@@ -361,7 +411,11 @@ namespace Mila::Dnn
 
             operation_->build( context );
 
-            gated_ = std::make_shared<TensorType>( device, stream_shape, n + ".gated" );
+            if ( !activations_installed_ )
+            {
+                gated_ = std::make_shared<TensorType>( device, stream_shape, n + ".gated" );
+            }
+
             output_ = std::make_shared<TensorType>( device, stream_shape, n + ".output" );
 
             built_stream_shape_ = stream_shape;
@@ -392,6 +446,8 @@ namespace Mila::Dnn
         std::shared_ptr<RmsNormType> norm_conv_{ nullptr };
         std::shared_ptr<CausalConv1dType> conv_{ nullptr };
 
+        // Allocated at build, or an installed slot (installSharedOutputs).
+        bool activations_installed_{ false };
         std::shared_ptr<TensorType> gated_{ nullptr };
         std::shared_ptr<TensorType> output_{ nullptr };
         std::optional<TensorType> gated_view_;

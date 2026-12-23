@@ -117,6 +117,9 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         const int c_start = threadIdx.x * 4;
         const int c_step = kMatvecThreadsPerOC * 4;
 
+        // Unrolled so that a thread has several loads in flight: a matrix of few rows waits on each load in turn, not on
+        // the memory's bandwidth.
+#pragma unroll 8
         for ( int c = c_start; c < C; c += c_step )
         {
             __nv_bfloat162 x_lo, x_hi, w_lo, w_hi;

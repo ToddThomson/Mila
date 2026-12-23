@@ -23,6 +23,7 @@
 #include <format>
 #include <iostream>
 #include <memory>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -705,6 +706,125 @@ namespace Mila::Tests::Dnn::Components::DeltaNet
 
         std::unique_ptr<IExecutionContext> cuda_context_;
     };
+
+    // The tensor-core form runs only at heads of whole 16 x 16 tiles, which the tests above, at heads of 4, never reach.
+    // One prefill of three chunks and a ragged tail, then decode steps from the state it left, against the recurrence:
+    // the same sequence in prefills of 16, below the chunked form's threshold.
+    TEST_F( GatedDeltaRulePublishedGeometryTests, TensorCorePrefillAndItsStateMatchTheRecurrence )
+    {
+        constexpr dim_t kPrefill = 3 * 32 + 9;
+        constexpr dim_t kDecodes = 7;
+        constexpr dim_t kTotal = kPrefill + kDecodes;
+        constexpr dim_t kRecurrentRun = 16;
+        const dim_t key_width = kKeyHeadCount * kHeadDim;
+        const dim_t value_width = kValueHeadCount * kHeadDim;
+
+        std::mt19937 generator( 7 );
+        std::normal_distribution<float> normal( 0.0f, 1.0f );
+
+        auto random = [&]( dim_t width, float mean )
+        {
+            HostFp32 host( Device::Cpu(), shape_t{ 1, kTotal, width } );
+
+            for ( dim_t i = 0; i < host.size(); ++i )
+            {
+                host.data()[ i ] = mean + normal( generator );
+            }
+
+            return host;
+        };
+
+        // The decay's input is centred where a step keeps most of the state, so the chunks depend on one another.
+        const HostFp32 q = random( key_width, 0.0f );
+        const HostFp32 k = random( key_width, 0.0f );
+        const HostFp32 v = random( value_width, 0.0f );
+        const HostFp32 a = random( kValueHeadCount, -4.0f );
+        const HostFp32 b = random( kValueHeadCount, 0.0f );
+
+        auto run = [&]( dim_t prefill_run )
+        {
+            RuleType rule( "delta_rule", GatedDeltaRuleConfig( kKeyHeadCount, kValueHeadCount, kHeadDim, kHeadDim ), Device::Cuda( 0 ) );
+            rule.build( BuildContext( shape_t{ 1, prefill_run, value_width }, RuntimeMode::Inference, false ) );
+
+            // A tensor's memory is not cleared when it is made.
+            HostFp32 zeros( Device::Cpu(), shape_t{ kValueHeadCount } );
+            std::fill_n( zeros.data(), zeros.size(), 0.0f );
+
+            for ( ITensor* parameter : rule.getParameters() )
+            {
+                copy( zeros, *static_cast<DeviceTensor*>( parameter ), cuda_context_.get() );
+            }
+
+            auto part = [&]( const HostFp32& whole, dim_t first, dim_t steps )
+            {
+                const dim_t width = whole.shape().back();
+                HostFp32 host( Device::Cpu(), shape_t{ 1, steps, width } );
+                std::copy_n( whole.data() + first * width, steps * width, host.data() );
+
+                DeviceTensor device( Device::Cuda( 0 ), host.shape() );
+                copy( host, device, cuda_context_.get() );
+                cuda_context_->synchronize();
+
+                return device;
+            };
+
+            std::vector<float> outputs;
+
+            for ( dim_t first = 0; first < kTotal; )
+            {
+                const dim_t steps = first < kPrefill ? std::min( prefill_run, kPrefill - first ) : 1;
+                const auto step_q = part( q, first, steps );
+                const auto step_k = part( k, first, steps );
+                const auto step_v = part( v, first, steps );
+                const auto step_a = part( a, first, steps );
+                const auto step_b = part( b, first, steps );
+
+                auto& output = first < kPrefill ? rule.prefill( step_q, step_k, step_v, step_a, step_b, first )
+                    : rule.decode( step_q, step_k, step_v, step_a, step_b, first );
+                rule.synchronize();
+
+                HostFp32 host( Device::Cpu(), output.shape() );
+                copy( output, host, cuda_context_.get() );
+                cuda_context_->synchronize();
+                outputs.insert( outputs.end(), host.data(), host.data() + host.size() );
+
+                first += steps;
+            }
+
+            return outputs;
+        };
+
+        const auto chunked = run( kPrefill );
+        const auto recurrent = run( kRecurrentRun );
+
+        ASSERT_EQ( chunked.size(), recurrent.size() );
+
+        const auto relativeError = [&]( dim_t first, dim_t steps )
+        {
+            double difference = 0.0;
+            double total = 0.0;
+
+            for ( dim_t i = first * value_width; i < ( first + steps ) * value_width; ++i )
+            {
+                difference += std::pow( static_cast<double>( chunked[ i ] ) - recurrent[ i ], 2.0 );
+                total += std::pow( static_cast<double>( recurrent[ i ] ), 2.0 );
+            }
+
+            return std::sqrt( difference / total );
+        };
+
+        // Both arms round their outputs to BF16, whose own rounding is about 1.7e-3 of a value.
+        constexpr double kBar = 5e-4;
+
+        for ( dim_t first = 0; first < kPrefill; first += 32 )
+        {
+            EXPECT_LT( relativeError( first, std::min<dim_t>( 32, kPrefill - first ) ), kBar ) << "prefill from step " << first;
+        }
+
+        EXPECT_LT( relativeError( kPrefill, kDecodes ), kBar ) << "the decode steps after it";
+        std::cout << std::format( "[ DeltaNet tensor cores ] relative error: prefill {:.2e}, decode after it {:.2e}\n",
+            relativeError( 0, kPrefill ), relativeError( kPrefill, kDecodes ) );
+    }
 
     TEST_F( GatedDeltaRulePublishedGeometryTests, DISABLED_ChunkedAgainstRecurrentAtPublishedGeometry )
     {

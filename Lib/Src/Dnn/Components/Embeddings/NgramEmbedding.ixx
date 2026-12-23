@@ -106,6 +106,8 @@ namespace Mila::Dnn
          */
         void mapTable( const std::filesystem::path& file ) requires kTableInFile
         {
+            dropReadAhead();
+
             auto reader = std::make_unique<WeightsReader>( file );
 
             const shape_t expected{ config_.getTableRows(), config_.getRowWidth() };
@@ -158,6 +160,46 @@ namespace Mila::Dnn
         }
 
         /**
+         * @brief Start reading the rows of the chunk after the last one, while the device computes the last one.
+         *
+         * With the table in its file, a chunk whose pages are not in the system's cache waits for the drive with the
+         * device idle: a quarter of a 64K prompt's prefill the first time its text is seen (Models/Qwen4-MoE.md 5.1).
+         * The next prefill() must be of these tokens, at the position after the last chunk's; anything else that moves the
+         * history drops the read. Waits for the work already on the stream, to read the ids back. Nothing with the table
+         * on the device.
+         *
+         * @param token_ids The next chunk, [B, T].
+         */
+        void readAhead( const IndexTensorType& token_ids )
+        {
+            if constexpr ( kTableInFile )
+            {
+                requireReady( token_ids, true );
+                dropReadAhead();
+
+                auto ids = ngram_ids_->view( shape_t{ token_ids.shape()[ 0 ], token_ids.shape()[ 1 ], config_.getHeads() } );
+                operation_->hash( token_ids, *history_, ids, false );
+
+                const dim_t entries = locateRows( ids );
+                HostRowTensorType& staging = *host_rows_[ 1 - staged_ ];
+
+                // The other staging buffer: the last chunk's rows have left it, since locateRows() waited for the stream.
+                read_ahead_entries_ = entries;
+                read_ahead_ = std::async( std::launch::async, [this, &staging]() { stageRows( staging ); } );
+            }
+        }
+
+        /// Forget a readAhead() whose chunk is not coming; waits for a read under way.
+        void dropReadAhead()
+        {
+            if ( read_ahead_.valid() )
+            {
+                read_ahead_.wait();
+                read_ahead_ = {};
+            }
+        }
+
+        /**
          * @brief Host work for the next decode(): with the table in its file, hash @p token_ids without advancing
          * the history and copy the rows they name to the device. Nothing with the table on the device.
          *
@@ -170,9 +212,10 @@ namespace Mila::Dnn
             {
                 requireReady( token_ids, true );
                 resizeViews( token_ids.shape() );
+                dropReadAhead();
 
                 operation_->hash( token_ids, *history_, *ngram_ids_view_, false );
-                readRowsFromFile( token_ids.shape() );
+                readRowsFromFile();
             }
         }
 
@@ -186,7 +229,7 @@ namespace Mila::Dnn
             return output;
         }
 
-        /// The table rows of the last call, [B, T, heads].
+        /// The table rows of the last prefill or decode, [B, T, heads]; not after a readAhead(), which hashes over them.
         const IndexTensorType& ngramIds() const
         {
             requireBuilt( "ngramIds" );
@@ -199,6 +242,7 @@ namespace Mila::Dnn
         {
             requireBuilt( "resetState" );
 
+            dropReadAhead();
             fill( *history_, static_cast<std::int32_t>( config_.getEosTokenId() ), this->getExecutionContext() );
             state_primed_ = false;
         }
@@ -236,6 +280,7 @@ namespace Mila::Dnn
         {
             requireBuilt( "restoreState" );
             requireMatchingSnapshot( source, "restoreState" );
+            dropReadAhead();
 
             copy( source, *history_, this->getExecutionContext() );
 
@@ -362,7 +407,8 @@ namespace Mila::Dnn
                 }
             }
 
-            for ( const ITensor* tensor : { static_cast<const ITensor*>( host_ids_.get() ), static_cast<const ITensor*>( host_rows_.get() ) } )
+            for ( const ITensor* tensor : { static_cast<const ITensor*>( host_ids_.get() ), static_cast<const ITensor*>( host_rows_[ 0 ].get() ),
+                                            static_cast<const ITensor*>( host_rows_[ 1 ].get() ) } )
             {
                 if ( tensor )
                 {
@@ -402,7 +448,7 @@ namespace Mila::Dnn
                 const dim_t row_bytes = entries * config_.getRowWidth();
 
                 stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TensorDataType::UINT8>( row_bytes ), granularity );
-                stats.host_state_bytes += storageBytes<TensorDataType::INT32>( entries ) + storageBytes<TensorDataType::UINT8>( row_bytes );
+                stats.host_state_bytes += storageBytes<TensorDataType::INT32>( entries ) + 2 * storageBytes<TensorDataType::UINT8>( row_bytes );
             }
 
             return stats;
@@ -431,6 +477,7 @@ namespace Mila::Dnn
             const auto& input_shape = context.inputShape();
 
             validateInputShape( input_shape );
+            dropReadAhead();
 
             auto device = this->getExecutionContext()->getDeviceId();
             const std::string n = this->getName();
@@ -440,7 +487,10 @@ namespace Mila::Dnn
             {
                 rows_ = std::make_shared<RowTensorType>( device, shape_t{ entries * config_.getRowWidth() }, n + ".rows" );
                 host_ids_ = std::make_shared<HostIndexTensorType>( device, shape_t{ entries }, n + ".host_ids" );
-                host_rows_ = std::make_shared<HostRowTensorType>( device, shape_t{ entries * config_.getRowWidth() }, n + ".host_rows" );
+
+                for ( auto& staging : host_rows_ )
+                    staging = std::make_shared<HostRowTensorType>( device, shape_t{ entries * config_.getRowWidth() }, n + ".host_rows" );
+
                 mapped_rows_.reserve( static_cast<std::size_t>( entries ) );
             }
             else
@@ -495,13 +545,19 @@ namespace Mila::Dnn
         std::span<const std::byte> table_bytes_{};
         float table_scale_{ 0.0f };
 
-        // FP8 rows on the device, and their host staging: [entries * row_width] bytes, ids [entries].
+        // FP8 rows on the device, and their host staging: [entries * row_width] bytes, ids [entries]. Two stagings, so that
+        // the next chunk's rows are read into one while the last chunk's leave the other; staged_ is the last one copied.
         std::shared_ptr<RowTensorType> rows_{ nullptr };
         std::shared_ptr<HostIndexTensorType> host_ids_{ nullptr };
-        std::shared_ptr<HostRowTensorType> host_rows_{ nullptr };
+        std::array<std::shared_ptr<HostRowTensorType>, 2> host_rows_{};
+        std::size_t staged_{ 0 };
 
-        // Where the last call's rows are in the mapped file.
+        // Where the rows last located are in the mapped file; the read-ahead's while it runs.
         std::vector<std::span<const std::byte>> mapped_rows_{};
+        dim_t read_ahead_entries_{ 0 };
+
+        // Declared after everything its thread touches: destroying it waits for the read.
+        std::future<void> read_ahead_{};
 
         // The last ngram_size - 1 token ids, [B, ngram_size - 1]: the hash's whole memory.
         std::shared_ptr<IndexTensorType> history_{ nullptr };
@@ -526,9 +582,12 @@ namespace Mila::Dnn
                 // advance the history, writing the same ids.
                 operation_->hash( token_ids, *history_, *ngram_ids_view_ );
 
-                if ( read_rows )
+                if ( read_rows && read_ahead_.valid() )
                 {
-                    readRowsFromFile( token_ids.shape() );
+                    takeReadAhead( token_ids.shape() );
+                } else if ( read_rows )
+                {
+                    readRowsFromFile();
                 }
 
                 operation_->dequantizeRows( *rows_, table_scale_, *output_view_ );
@@ -545,19 +604,45 @@ namespace Mila::Dnn
         }
 
         // The rows the last hash named, from the mapped file into the device's row buffer.
-        void readRowsFromFile( const shape_t& input_shape )
+        void readRowsFromFile()
+        {
+            const dim_t entries = locateRows( *ngram_ids_view_ );
+
+            stageRows( *host_rows_[ staged_ ] );
+            uploadRows( entries );
+        }
+
+        // The rows readAhead() staged for this chunk.
+        void takeReadAhead( const shape_t& input_shape )
+        {
+            read_ahead_.get();
+
+            const dim_t entries = input_shape[ 0 ] * input_shape[ 1 ] * config_.getHeads();
+
+            if ( entries != read_ahead_entries_ )
+            {
+                throw std::logic_error( std::format( "NgramEmbedding '{}': readAhead() was given {} tokens and the chunk has {}",
+                    this->getName(), read_ahead_entries_ / config_.getHeads(), entries / config_.getHeads() ) );
+            }
+
+            staged_ = 1 - staged_;
+            uploadRows( entries );
+        }
+
+        // The file's bytes of every row the ids name, into mapped_rows_. Waits for the stream.
+        dim_t locateRows( const IndexTensorType& row_ids )
         {
             if ( !table_file_ )
             {
                 throw std::logic_error( std::format( "NgramEmbedding '{}': no table file mapped -- call mapTable() first", this->getName() ) );
             }
 
-            const dim_t entries = input_shape[ 0 ] * input_shape[ 1 ] * config_.getHeads();
+            const dim_t entries = row_ids.size();
             const dim_t row_width = config_.getRowWidth();
             const dim_t table_rows = config_.getTableRows();
 
             auto host_ids = host_ids_->view( shape_t{ entries } );
-            auto device_ids = ngram_ids_view_->view( shape_t{ entries } );
+            auto device_ids = row_ids.view( shape_t{ entries } );
 
             copy( device_ids, host_ids, this->getExecutionContext() );
             this->getExecutionContext()->synchronize();
@@ -579,19 +664,29 @@ namespace Mila::Dnn
                     static_cast<std::size_t>( row * row_width ), static_cast<std::size_t>( row_width ) ) );
             }
 
+            return entries;
+        }
+
+        // The located rows into @p staging. Touches host memory alone, so readAhead() runs it on its own thread.
+        void stageRows( HostRowTensorType& staging ) const
+        {
             // The rows are scattered over the whole table, so the drive is given all of them before the first is read.
             prefetchMappedRanges( mapped_rows_ );
 
-            std::byte* staged = reinterpret_cast<std::byte*>( host_rows_->data() );
+            std::byte* staged = reinterpret_cast<std::byte*>( staging.data() );
 
             for ( const auto& row : mapped_rows_ )
             {
                 std::memcpy( staged, row.data(), row.size() );
                 staged += row.size();
             }
+        }
 
-            auto host_rows = host_rows_->view( shape_t{ entries * row_width } );
-            auto device_rows = rows_->view( shape_t{ entries * row_width } );
+        void uploadRows( dim_t entries )
+        {
+            const dim_t bytes = entries * config_.getRowWidth();
+            auto host_rows = host_rows_[ staged_ ]->view( shape_t{ bytes } );
+            auto device_rows = rows_->view( shape_t{ bytes } );
 
             copy( host_rows, device_rows, this->getExecutionContext() );
         }

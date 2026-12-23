@@ -1073,3 +1073,9 @@ Found 2026-12-22: `mila-store models` and `mila-store show` plan each model for 
 `Apps/Assistant/Session/Src/Assistant.Models.ixx`, `Specifications/Apps/AssistantOnboarding.md` 4.4 @ 0.21.0-dev+211
 
 Proposed 2026-12-22: read the computer once, choose the models for its roles (master, agents, supervisor), start on a suitable master, and download the rest in the background on a schedule. A fingerprint of the hardware says when to choose again. The roles beside the master and a machine profile measured at install and when the hardware changes are `Direction/DynamicDeployment.md` 13.3, open; `PinnableHostMemory`, kept in the settings by version, is a first piece of what the fingerprint would key.
+
+## A reply written at temperature 0 spends 0.37 ms a token choosing the largest logit
+
+`Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Sampling/Kernels/Sampling.cu` (`argmax_kernel`) @ 0.21.0-dev+212
+
+Found 2026-12-23 profiling Qwen 4: one thread block walks the whole vocabulary, 248,320 logits, on one of the card's processors. About 2% of a token on Qwen 4; the sampled path already spreads over many blocks. Every model written at temperature 0 pays it.

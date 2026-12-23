@@ -21,7 +21,14 @@ _CLIENT_SIDE_TOOLS = {
 
 
 class RequestError(ValueError):
-    """A request the server refuses, answered with a 400 that names what it refused."""
+    """
+    A request the server refuses, answered with a 400 that names what it refused. `parameter` is the request field at
+    fault, which OpenAI's error carries as `param`; a client reads it to send the request again without the field.
+    """
+
+    def __init__(self, message: str, *, parameter: str | None = None):
+        super().__init__(message)
+        self.parameter = parameter
 
 
 @dataclass
@@ -196,11 +203,12 @@ def template_variable(protocol, name: str, value: str, *, field_name: str) -> tu
 
         if variable["values"] and value not in variable["values"]:
             raise RequestError(
-                f"{field_name} '{value}' is not one this model's template accepts: {', '.join(variable['values'])}")
+                f"{field_name} '{value}' is not supported by this model. Supported values: {', '.join(variable['values'])}",
+                parameter=field_name)
 
         return name, value
 
-    raise RequestError(f"{field_name} is not a setting this model's template has")
+    raise RequestError(f"{field_name} is not supported by this model: its template has no such setting", parameter=field_name)
 
 
 def has_template_variable(protocol, name: str) -> bool:
@@ -295,7 +303,8 @@ def reasoning_effort_variables(protocol, effort: str, *, field_name: str) -> dic
 
         return {name: value}
 
-    raise RequestError(f"{field_name} '{effort}' is not supported: this model does not reason. Send 'none' or omit it")
+    raise RequestError(
+        f"{field_name} '{effort}' is not supported: this model does not reason. Send 'none' or omit it", parameter=field_name)
 
 
 def with_thinking_by_default(protocol, variables: dict[str, str]) -> dict[str, str]:

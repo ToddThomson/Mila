@@ -1,6 +1,6 @@
 /**
  * @file Qwen4Model.Parity.Cuda.cpp
- * @brief HuggingFace parity for Qwen 4 35B-A3B: layer-streamed at BF16 (Specifications/Models/Qwen4-MoE.md 8, step 7),
+ * @brief HuggingFace parity for Qwen 4 35B-A3B: layer-streamed at FP32 and BF16 (Specifications/Models/Qwen4-MoE.md 8, step 7),
  * and whole on one card with Q4_0 experts split between it and pinned host memory (phase F, step 1), first to its top
  * token, then generating, replayed and called, and returning to a saved prompt and a saved conversation (Qwen4.md
  * phase 5).
@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 #include <cuda_runtime.h>
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -23,6 +24,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -42,25 +44,23 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         constexpr auto P = TensorDataType::BF16;
 
-        using NetworkType = Qwen4Transformer<DeviceType::Cuda, P, Quant::Weight::NoWeightQuant, EmbeddingTableResidency::File>;
-        using DeltaNetBlockType = NetworkType::DeltaNetBlockType;
-        using AttentionBlockType = NetworkType::AttentionBlockType;
-        using TokenEmbeddingType = NetworkType::TokenEmbeddingType;
-        using ResidualType = NetworkType::ResidualType;
-        using HeadType = NetworkType::LmHeadLinearType;
-        using BlockType = ITransformerBlock<DeviceType::Cuda, P>;
-        using LoadableComponent = Component<DeviceType::Cuda, P>;
-        using CompositeType = CompositeComponent<DeviceType::Cuda, P>;
+        template<TensorDataType TPrecision>
+        using NetworkOf = Qwen4Transformer<DeviceType::Cuda, TPrecision, Quant::Weight::NoWeightQuant, EmbeddingTableResidency::File>;
 
-        using DeviceTensor = Tensor<P, CudaDeviceMemoryResource>;
+        using NetworkType = NetworkOf<P>;
         using HostFp32 = Tensor<TensorDataType::FP32, CpuMemoryResource>;
         using TokenTensor = Tensor<TensorDataType::INT32, CudaDeviceMemoryResource>;
         using HostTokenTensor = Tensor<TensorDataType::INT32, CpuMemoryResource>;
 
-        // Mila's error against HuggingFace's FP32 run, as a multiple of HuggingFace's own BF16 run's, at each layer. The
-        // two BF16 runs drift from FP32 alike, to about 20% by the last layer, so the bound is on the ratio: 1.06 at
-        // worst, measured 2026-12-20 on the 5060 Ti.
-        constexpr double kErrorRatio = 1.25;
+        // Mila's FP32 error against HuggingFace's FP32 run. What is left is the weights file's rounding to BF16, which
+        // HuggingFace's run does not have; at layer 36 it decides a near tie, so the last four layers have a bound of their
+        // own. 4.4e-3 and 1.6e-2 at worst, the same on the 5060 Ti and the 4070, measured 2026-12-23.
+        constexpr std::size_t kNearTieLayer = 36;
+        constexpr double kFp32Error = 5e-3;
+        constexpr double kFp32ErrorPastTie = 2e-2;
+
+        // Mila's BF16 error against HuggingFace's FP32 run, as a multiple of HuggingFace's own BF16 run's.
+        constexpr double kBf16ErrorRatio = 1.25;
 
         fs::path modelDirectory()
         {
@@ -96,8 +96,9 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             return std::max_element( values, values + count ) - values;
         }
 
-        /// Every weight under @p prefix into @p component; returns how many.
-        std::size_t loadParameters( WeightsReader& reader, LoadableComponent& component, const std::string& prefix )
+        /// Every weight under @p prefix into @p component, a BF16 one widened where it computes in FP32; returns how many.
+        template<TensorDataType TPrecision>
+        std::size_t loadParameters( WeightsReader& reader, Component<DeviceType::Cuda, TPrecision>& component, const std::string& prefix )
         {
             std::size_t loaded = 0;
 
@@ -109,19 +110,36 @@ namespace Mila::Tests::Dnn::Models::Qwen4
                 const auto dot = name.rfind( '.' );
                 const std::string path = name.substr( 0, dot );
                 const auto blob = reader.readTensorBlob<CpuMemoryResource>( name );
+                Component<DeviceType::Cuda, TPrecision>* target = &component;
 
-                if ( path == component.getName() )
+                if ( path != component.getName() )
                 {
-                    component.loadParameter( name.substr( dot + 1 ), blob );
-                }
-                else
-                {
-                    auto* composite = dynamic_cast<CompositeType*>( &component );
+                    auto* composite = dynamic_cast<CompositeComponent<DeviceType::Cuda, TPrecision>*>( &component );
 
                     if ( composite == nullptr )
                         throw std::runtime_error( "a nested weight on a leaf component: " + name );
 
-                    composite->findComponent( path )->loadParameter( name.substr( dot + 1 ), blob );
+                    target = composite->findComponent( path ).get();
+                }
+
+                if ( TPrecision == TensorDataType::FP32 && blob.getMetadata().dtype == TensorDataType::BF16 )
+                {
+                    std::vector<std::uint16_t> bits( blob.sizeBytes() / sizeof( std::uint16_t ) );
+                    std::memcpy( bits.data(), blob.data(), blob.sizeBytes() );
+
+                    std::vector<float> values( bits.size() );
+                    std::ranges::transform( bits, values.begin(),
+                        []( std::uint16_t b ) { return std::bit_cast<float>( static_cast<std::uint32_t>( b ) << 16 ); } );
+
+                    const std::size_t bytes = values.size() * sizeof( float );
+                    const TensorMetadata metadata{ TensorDataType::FP32, blob.getMetadata().shape, bytes };
+                    const TensorBlobView widened( metadata, values.data(), bytes );
+                    target->loadParameter( name.substr( dot + 1 ), widened );
+                    component.getExecutionContext()->synchronize();
+                }
+                else
+                {
+                    target->loadParameter( name.substr( dot + 1 ), blob );
                 }
 
                 ++loaded;
@@ -133,7 +151,8 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         }
 
         // Each component computes on its own stream, so the device is drained before a copy reads an output.
-        HostFp32 toFloat( const DeviceTensor& device, IExecutionContext* context )
+        template<TensorDataType TPrecision>
+        HostFp32 toFloat( const Tensor<TPrecision, CudaDeviceMemoryResource>& device, IExecutionContext* context )
         {
             cudaDeviceSynchronize();
 
@@ -165,6 +184,21 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             context_ = createExecutionContext( Device::Cuda( 0 ) );
         }
 
+        /// What a run through the 40 layers left: its error against HuggingFace's FP32 run after each, and its top token.
+        struct StreamedRun
+        {
+            std::vector<double> layer_errors;
+            double mixer_error = 0.0;
+            double logits_error = 0.0;
+            std::int64_t top_token = 0;
+        };
+
+        template<TensorDataType TPrecision>
+        void streamLayers( int run_count, std::vector<StreamedRun>& runs );
+
+        /// The same errors of HuggingFace's own BF16 run.
+        StreamedRun huggingFaceBf16();
+
         void keepsGenerating( KvCacheCompression kv_cache );
         void returnsToASavedPromptAndASavedConversation( KvCacheCompression kv_cache );
 
@@ -175,17 +209,21 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     };
 
     // Each layer is built, loaded, run over the whole prompt as one chunk and destroyed in turn; its four streams cross
-    // the host to the next. Both references read the same FP8 values; Mila's state is never replaced by theirs, so the
-    // 40 layers carry BF16's rounding forward, as HuggingFace's own BF16 run carries it.
-    TEST_F( Qwen4ParityCudaTests, LayerStream_MatchesHuggingFaceReference )
+    // the host to the next. Both references read the same FP8 values, and Mila's state is never replaced by theirs.
+    // The first run is the prompt's; each other starts from its embedding with one value in 64 moved by one BF16 step.
+    template<TensorDataType TPrecision>
+    void Qwen4ParityCudaTests::streamLayers( int run_count, std::vector<StreamedRun>& runs )
     {
+        using Network = NetworkOf<TPrecision>;
+        using LoadableComponent = Component<DeviceType::Cuda, TPrecision>;
+        using DeviceTensor = Tensor<TPrecision, CudaDeviceMemoryResource>;
+
         WeightsReader weights( weights_ );
-        WeightsReader reference( reference_ );
         WeightsReader truth( truth_ );
 
         const Qwen4Config config = Qwen4Config::fromModelSettings( weights.getModelSettings() );
 
-        const auto prompt_blob = reference.readTensorBlob<CpuMemoryResource>( "prompt_ids" );
+        const auto prompt_blob = truth.readTensorBlob<CpuMemoryResource>( "prompt_ids" );
         const dim_t T = static_cast<dim_t>( prompt_blob.sizeBytes() / sizeof( std::int32_t ) );
         const dim_t H = config.getModelDim();
         const dim_t W = config.getStreamWidth();
@@ -193,7 +231,6 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         const DeviceId device = Device::Cuda( 0 );
 
         ASSERT_GT( T, 1 );
-        ASSERT_EQ( readVector( truth, "prompt_ids" ).size(), static_cast<std::size_t>( T ) ) << "the two references ran different prompts";
         ASSERT_LT( T, config.getIndexerBudget() ) << "past the indexer's budget, dense attention is not Qwen's";
 
         HostTokenTensor host_tokens( Device::Cpu(), shape_t{ 1, T } );
@@ -206,44 +243,57 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         const BuildContext block_context = BuildContext( shape_t{ 1, T, W }, RuntimeMode::Inference, false ).withPrefillSize( T );
 
         // ---- The token embedding, repeated into the streams -----------------
-        HostFp32 streams( Device::Cpu(), shape_t{ 1, T, W } );
+        runs.assign( static_cast<std::size_t>( run_count ), StreamedRun{} );
+        std::vector<HostFp32> streams;
         {
             TokenEmbeddingConfig embedding_config;
             embedding_config.withVocabSize( V ).withEmbeddingDim( static_cast<std::size_t>( H ) );
 
-            TokenEmbeddingType embedding( "temb", embedding_config, device );
+            typename Network::TokenEmbeddingType embedding( "temb", embedding_config, device );
             embedding.build( BuildContext( shape_t{ 1, T }, RuntimeMode::Inference, false ) );
-            ASSERT_GT( loadParameters( weights, embedding, "temb." ), 0u );
+            ASSERT_GT( loadParameters<TPrecision>( weights, embedding, "temb." ), 0u );
 
             const auto embedded = toFloat( embedding.forward( tokens ), context_.get() );
 
-            for ( dim_t t = 0; t < T; ++t )
+            for ( int run = 0; run < run_count; ++run )
             {
-                for ( dim_t s = 0; s < W / H; ++s )
-                    std::memcpy( streams.data() + t * W + s * H, embedded.data() + t * H, static_cast<std::size_t>( H ) * sizeof( float ) );
+                HostFp32 stream( Device::Cpu(), shape_t{ 1, T, W } );
+
+                for ( dim_t t = 0; t < T; ++t )
+                {
+                    for ( dim_t s = 0; s < W / H; ++s )
+                        std::memcpy( stream.data() + t * W + s * H, embedded.data() + t * H, static_cast<std::size_t>( H ) * sizeof( float ) );
+                }
+
+                std::mt19937 generator( static_cast<std::uint32_t>( run ) );
+
+                for ( dim_t i = 0; run > 0 && i < T * W; ++i )
+                {
+                    if ( generator() % 64 == 0 )
+                        stream.data()[ i ] *= generator() % 2 == 0 ? 1.0f + 0x1p-7f : 1.0f - 0x1p-7f;
+                }
+
+                streams.push_back( std::move( stream ) );
             }
         }
 
         // ---- Layers, one resident at a time ---------------------------------
-        double worst = 0.0;
-
         for ( dim_t i = 0; i < config.getNumLayers(); ++i )
         {
             const std::string name = std::format( "tf_layer_{}", i );
-            const bool attention = config.isFullAttentionLayer( i );
 
-            std::unique_ptr<BlockType> block;
+            std::unique_ptr<ITransformerBlock<DeviceType::Cuda, TPrecision>> block;
             LoadableComponent* loadable = nullptr;
-            NetworkType::PerLayerEmbeddingType* per_layer = nullptr;
-            std::unique_ptr<GqaWorkspace<DeviceType::Cuda, P>> workspace;
+            typename Network::PerLayerEmbeddingType* per_layer = nullptr;
+            std::unique_ptr<GqaWorkspace<DeviceType::Cuda, TPrecision>> workspace;
 
-            if ( attention )
+            if ( config.isFullAttentionLayer( i ) )
             {
-                auto made = std::make_unique<AttentionBlockType>( name, config, i, device );
+                auto made = std::make_unique<typename Network::AttentionBlockType>( name, config, i, device );
                 made->build( block_context );
                 made->setUseFlashPrefill( false );
 
-                workspace = std::make_unique<GqaWorkspace<DeviceType::Cuda, P>>( makeGqaWorkspace<DeviceType::Cuda, P>(
+                workspace = std::make_unique<GqaWorkspace<DeviceType::Cuda, TPrecision>>( makeGqaWorkspace<DeviceType::Cuda, TPrecision>(
                     device, 1, config.getNumHeads(), config.getHeadDim(), T, T, T, T, name + ".gqa_ws." ) );
                 made->setState( workspace->state() );
 
@@ -253,7 +303,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             }
             else
             {
-                auto made = std::make_unique<DeltaNetBlockType>( name, config, i, device );
+                auto made = std::make_unique<typename Network::DeltaNetBlockType>( name, config, i, device );
                 made->build( block_context );
 
                 per_layer = made->perLayerEmbedding().get();
@@ -261,72 +311,157 @@ namespace Mila::Tests::Dnn::Models::Qwen4
                 block = std::move( made );
             }
 
-            ASSERT_GT( loadParameters( weights, *loadable, name + "." ), 0u ) << name;
-
-            DeviceTensor input( device, shape_t{ 1, T, W } );
-            copy( streams, input, context_.get() );
-            context_->synchronize();
-
-            const DeviceTensor* stream = &input;
+            ASSERT_GT( loadParameters<TPrecision>( weights, *loadable, name + "." ), 0u ) << name;
 
             if ( per_layer )
-            {
-                per_layer->mapTable( modelDirectory() / NetworkType::ngramTableFileName( i ) );
-                stream = &per_layer->prefill( *stream, tokens, 0 );
-            }
+                per_layer->mapTable( modelDirectory() / Network::ngramTableFileName( i ) );
 
-            streams = toFloat( block->prefill( *stream, 0 ), context_.get() );
-
-            const auto want = readVector( reference, std::format( "streams_layer_{}", i ) );
             const auto exact = readVector( truth, std::format( "streams_layer_{}", i ) );
             ASSERT_EQ( static_cast<dim_t>( exact.size() ), W ) << name;
 
-            const float* got = streams.data() + ( T - 1 ) * W;
-            const double mila_error = relativeError( got, exact );
-            const double hf_error = relativeError( want.data(), exact );
-            worst = std::max( worst, mila_error / hf_error );
+            for ( int run = 0; run < run_count; ++run )
+            {
+                DeviceTensor input( device, shape_t{ 1, T, W } );
+                copy( streams[ run ], input, context_.get() );
+                context_->synchronize();
 
-            std::cout << std::format( "[ Qwen 4 BF16 ] layer {:02d} {:<9} {} mila_vs_fp32={:.3e} hf_vs_fp32={:.3e} mila_vs_hf={:.3e}\n", i,
-                attention ? "attention" : "deltanet", per_layer ? "ple" : "   ", mila_error, hf_error, relativeError( got, want ) ) << std::flush;
+                const DeviceTensor* stream = &input;
+
+                if ( per_layer )
+                    stream = &per_layer->prefill( *stream, tokens, 0 );
+
+                streams[ run ] = toFloat( block->prefill( *stream, 0 ), context_.get() );
+                runs[ run ].layer_errors.push_back( relativeError( streams[ run ].data() + ( T - 1 ) * W, exact ) );
+            }
         }
 
         // ---- The final mixer and the head -----------------------------------
-        DeviceTensor last( device, shape_t{ 1, 1, W } );
-        copy( streams.view( shape_t{ 1, 1, W }, ( T - 1 ) * W ), last, context_.get() );
-        context_->synchronize();
-
         const BuildContext final_context = BuildContext( shape_t{ 1, 1, H }, RuntimeMode::Inference, false );
 
-        ResidualType mixer( "final_mixer", config.getFinalMixerConfig(), device );
+        typename Network::ResidualType mixer( "final_mixer", config.getFinalMixerConfig(), device );
         mixer.build( final_context.withShape( shape_t{ 1, 1, W } ) );
-        ASSERT_GT( loadParameters( weights, mixer, "final_mixer." ), 0u );
+        ASSERT_GT( loadParameters<TPrecision>( weights, mixer, "final_mixer." ), 0u );
 
-        const auto mixed = toFloat( mixer.read( last ), context_.get() );
-        const double mixer_error = relativeError( mixed.data(), readVector( truth, "hidden_final" ) );
-        const double hf_mixer_error = relativeError( readVector( reference, "hidden_final" ).data(), readVector( truth, "hidden_final" ) );
-
-        HeadType head( "lm_head", LinearConfig( H, V ).withBias( false ), device );
+        typename Network::LmHeadLinearType head( "lm_head", LinearConfig( H, V ).withBias( false ), device );
         head.build( final_context );
-        ASSERT_GT( loadParameters( weights, head, "lm_head." ), 0u );
+        ASSERT_GT( loadParameters<TPrecision>( weights, head, "lm_head." ), 0u );
 
-        DeviceTensor mixed_device( device, shape_t{ 1, 1, H } );
-        copy( mixed, mixed_device, context_.get() );
-        context_->synchronize();
-
-        const auto logits = toFloat( head.forward( mixed_device ), context_.get() );
+        const auto exact_hidden = readVector( truth, "hidden_final" );
         const auto exact_logits = readVector( truth, "logits_last" );
-        const double logits_error = relativeError( logits.data(), exact_logits );
-        const double hf_logits_error = relativeError( readVector( reference, "logits_last" ).data(), exact_logits );
 
-        const auto top = argmax( logits.data(), static_cast<std::size_t>( V ) );
-        const auto exact_top = argmax( exact_logits.data(), exact_logits.size() );
+        for ( int run = 0; run < run_count; ++run )
+        {
+            DeviceTensor last( device, shape_t{ 1, 1, W } );
+            copy( streams[ run ].view( shape_t{ 1, 1, W }, ( T - 1 ) * W ), last, context_.get() );
+            context_->synchronize();
 
-        std::cout << std::format( "[ Qwen 4 BF16 ] against FP32: worst layer {:.2f}x HuggingFace's BF16 error; final mixer "
-            "mila {:.3e} hf {:.3e}; logits mila {:.3e} hf {:.3e}; top token {} (FP32 {})\n",
-            worst, mixer_error, hf_mixer_error, logits_error, hf_logits_error, top, exact_top );
+            const auto mixed = toFloat( mixer.read( last ), context_.get() );
+            runs[ run ].mixer_error = relativeError( mixed.data(), exact_hidden );
 
-        EXPECT_LE( worst, kErrorRatio );
-        EXPECT_EQ( top, exact_top );
+            DeviceTensor mixed_device( device, shape_t{ 1, 1, H } );
+            copy( mixed, mixed_device, context_.get() );
+            context_->synchronize();
+
+            const auto logits = toFloat( head.forward( mixed_device ), context_.get() );
+            runs[ run ].logits_error = relativeError( logits.data(), exact_logits );
+            runs[ run ].top_token = argmax( logits.data(), static_cast<std::size_t>( V ) );
+        }
+    }
+
+    Qwen4ParityCudaTests::StreamedRun Qwen4ParityCudaTests::huggingFaceBf16()
+    {
+        WeightsReader reference( reference_ );
+        WeightsReader truth( truth_ );
+
+        if ( readVector( truth, "prompt_ids" ) != readVector( reference, "prompt_ids" ) )
+            throw std::runtime_error( "the two references ran different prompts" );
+
+        const auto error = [&]( const std::string& name )
+        {
+            return relativeError( readVector( reference, name ).data(), readVector( truth, name ) );
+        };
+
+        StreamedRun run;
+
+        for ( const auto& name : truth.getTensorNames() )
+        {
+            if ( name.starts_with( "streams_layer_" ) )
+                run.layer_errors.push_back( error( std::format( "streams_layer_{}", run.layer_errors.size() ) ) );
+        }
+
+        const auto logits = readVector( truth, "logits_last" );
+        run.mixer_error = error( "hidden_final" );
+        run.logits_error = error( "logits_last" );
+        run.top_token = argmax( logits.data(), logits.size() );
+
+        return run;
+    }
+
+    // Every layer's arithmetic at the published size, with little rounding to hide a fault behind.
+    TEST_F( Qwen4ParityCudaTests, LayerStream_Fp32_MatchesHuggingFacesFp32 )
+    {
+        const auto hugging_face = huggingFaceBf16();
+        std::vector<StreamedRun> runs;
+        ASSERT_NO_FATAL_FAILURE( streamLayers<TensorDataType::FP32>( 1, runs ) );
+
+        const auto& run = runs[ 0 ];
+        ASSERT_EQ( run.layer_errors.size(), hugging_face.layer_errors.size() );
+
+        for ( std::size_t i = 0; i < run.layer_errors.size(); ++i )
+        {
+            std::cout << std::format( "[ Qwen 4 FP32 ] layer {:02d} {:.3e}\n", i, run.layer_errors[ i ] );
+            EXPECT_LE( run.layer_errors[ i ], i < kNearTieLayer ? kFp32Error : kFp32ErrorPastTie ) << "layer " << i;
+        }
+
+        std::cout << std::format( "[ Qwen 4 FP32 ] final mixer {:.3e}, logits {:.3e}\n", run.mixer_error, run.logits_error );
+        EXPECT_LE( run.mixer_error, kFp32ErrorPastTie );
+        EXPECT_LE( run.logits_error, kFp32ErrorPastTie );
+        EXPECT_EQ( run.top_token, hugging_face.top_token );
+    }
+
+    // In BF16 the 40 layers carry rounding forward, and at some of them (11 for this prompt) it decides between two
+    // outcomes far apart, whichever correct kernel rounded: one run's error there says little. The median of several runs,
+    // each moved by less than BF16's own rounding, is held to HuggingFace's BF16 error where the 40 layers end.
+    TEST_F( Qwen4ParityCudaTests, LayerStream_Bf16_EndsAsCloseToFp32AsHuggingFacesBf16 )
+    {
+        constexpr int kRuns = 8;
+
+        const auto hugging_face = huggingFaceBf16();
+        std::vector<StreamedRun> runs;
+        ASSERT_NO_FATAL_FAILURE( streamLayers<P>( kRuns, runs ) );
+        ASSERT_EQ( runs[ 0 ].layer_errors.size(), hugging_face.layer_errors.size() );
+
+        const auto median = [&]( auto&& error )
+        {
+            std::vector<double> errors;
+
+            for ( const auto& run : runs )
+                errors.push_back( error( run ) );
+
+            std::ranges::sort( errors );
+
+            return ( errors[ kRuns / 2 - 1 ] + errors[ kRuns / 2 ] ) / 2.0;
+        };
+
+        for ( std::size_t i = 0; i < hugging_face.layer_errors.size(); ++i )
+        {
+            const double error = median( [&]( const StreamedRun& run ) { return run.layer_errors[ i ]; } );
+            std::cout << std::format( "[ Qwen 4 BF16 ] layer {:02d} median {:.3e}, HuggingFace {:.3e}\n", i, error, hugging_face.layer_errors[ i ] );
+        }
+
+        const double last = median( []( const StreamedRun& run ) { return run.layer_errors.back(); } );
+        const double mixer = median( []( const StreamedRun& run ) { return run.mixer_error; } );
+        const double logits = median( []( const StreamedRun& run ) { return run.logits_error; } );
+
+        std::cout << std::format( "[ Qwen 4 BF16 ] final mixer {:.3e}, HuggingFace {:.3e}; logits {:.3e}, HuggingFace {:.3e}\n",
+            mixer, hugging_face.mixer_error, logits, hugging_face.logits_error );
+
+        EXPECT_LE( last, kBf16ErrorRatio * hugging_face.layer_errors.back() );
+        EXPECT_LE( mixer, kBf16ErrorRatio * hugging_face.mixer_error );
+        EXPECT_LE( logits, kBf16ErrorRatio * hugging_face.logits_error );
+
+        for ( const auto& run : runs )
+            EXPECT_EQ( run.top_token, hugging_face.top_token );
     }
 
     // The whole model on one card, planned and loaded by Qwen4Model with Q4_0 experts: those the card has room for on it,
@@ -400,7 +535,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         }
     }
 
-    // A context with room to spare is prefilled 2,048 rows at a time, its experts still pinned within what the system
+    // A context with room to spare is prefilled 4,096 rows at a time, its experts still pinned within what the system
     // allows; an automatic context is as long as at 1,024 rows, which it falls back to where the longer chunk would pin
     // too much.
     TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_TheLongerChunkCostsNoContext )
@@ -443,7 +578,12 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         {
             const auto short_context = planOf( kShort );
             ASSERT_TRUE( short_context.has_value() );
-            EXPECT_EQ( short_context->prefillChunkRows(), 2048 );
+            EXPECT_GE( short_context->prefillChunkRows(), automatic->prefillChunkRows() );
+
+            // A 12 GB card has no room for the longer chunk's working memory beside its experts.
+            if ( DeviceReading::take( Device::Cuda( 0 ) ).total_bytes > 15ull << 30 )
+                EXPECT_EQ( short_context->prefillChunkRows(), 4096 );
+
             EXPECT_EQ( short_context->contextLimitedBy(), DeploymentPlan::ContextLimit::FixedByCaller );
         }
 

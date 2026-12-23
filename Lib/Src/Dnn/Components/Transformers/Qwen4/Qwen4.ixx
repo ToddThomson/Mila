@@ -195,6 +195,13 @@ namespace Mila::Dnn
 
             this->discardSavedPositionsAt( start_offset );
 
+            // One that a prefill ended by an exception left behind.
+            for ( auto* embedding : embeddings_ )
+            {
+                if ( embedding )
+                    embedding->dropReadAhead();
+            }
+
             TensorType* last_stream = nullptr;
             dim_t T_last = 0;
 
@@ -216,7 +223,16 @@ namespace Mila::Dnn
                 for ( std::size_t i = 0; i < blocks_.size(); ++i )
                 {
                     if ( embeddings_[ i ] )
+                    {
                         stream = &embeddings_[ i ]->prefill( *stream, chunk_input, offset );
+
+                        // The next chunk's rows come off the drive while the device computes this one.
+                        if ( const dim_t next = offset + T_last; next < T_prompt )
+                        {
+                            embeddings_[ i ]->readAhead(
+                                input.view( shape_t{ B, std::min<dim_t>( prefill_chunk_size_, T_prompt - next ) }, next ) );
+                        }
+                    }
 
                     stream = &blocks_[ i ]->prefill( *stream, offset );
                 }
@@ -658,11 +674,12 @@ namespace Mila::Dnn
 
         /**
          * @brief The chunk rungs choosePrefillChunk() walks for this family, largest first: Qwen 3.8's, whose mixers
-         *        these are, and one longer. A chunk copies the experts it uses from host memory once however long it
-         *        is, so 2,048 rows prefill 7,558 tokens in 2.4 s against 4.0 (Models/Qwen4-MoE.md 8). Below 64 rows the
-         *        GEMM M dimension is tensor-core-hostile, so the smallest rung is the floor.
+         *        these are, and two longer. A chunk copies the experts it uses from host memory once however long it
+         *        is, so 2,048 rows prefill 7,558 tokens in 2.4 s against 4.0, and 4,096 rows 3,072 tokens in 0.79 s
+         *        against 1.00 (Models/Qwen4-MoE.md 8). Below 64 rows the GEMM M dimension is tensor-core-hostile, so the
+         *        smallest rung is the floor.
          */
-        static constexpr dim_t kPrefillChunkRungs[] = { 2048, 1024, 512, 256, 128, 64 };
+        static constexpr dim_t kPrefillChunkRungs[] = { 4096, 2048, 1024, 512, 256, 128, 64 };
 
         /**
          * @brief Whether any layer prefills unfused where the planner gives it a block of score rows
