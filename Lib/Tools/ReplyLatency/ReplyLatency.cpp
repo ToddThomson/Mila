@@ -51,6 +51,12 @@ namespace
         std::string text;
         std::optional<int> device;
         std::optional<dim_t> context;
+        std::string draft_model;
+        dim_t draft_tokens{ 6 };
+
+        /// Device memory left free, in MiB, the planner's own where unset. It takes experts off the device, so a run with
+        /// as many as a drafted one tells the draft model's work from the memory it takes.
+        std::optional<std::size_t> headroom_mebibytes;
         std::vector<dim_t> depths{ 3072, 65536 };
         std::vector<dim_t> messages{ 16, 64, 256 };
         int runs{ 5 };
@@ -374,6 +380,15 @@ namespace
             } else if ( argument == "--context" )
             {
                 options.context = std::stoll( next() );
+            } else if ( argument == "--draft-model" )
+            {
+                options.draft_model = next();
+            } else if ( argument == "--drafts" )
+            {
+                options.draft_tokens = std::stoll( next() );
+            } else if ( argument == "--headroom" )
+            {
+                options.headroom_mebibytes = std::stoull( next() );
             } else if ( argument == "--depths" )
             {
                 options.depths = lengthsOf( next() );
@@ -406,7 +421,8 @@ namespace
         if ( options.model.empty() || options.text.empty() )
         {
             throw std::invalid_argument( "usage: mila-reply-latency --model <store name> --text <file> [--device N] "
-                "[--context N] [--depths 3072,65536] [--messages 16,64,256] [--runs 5] [--reply 256] [--kv-cache bf16|fp8] "
+                "[--context N] [--draft-model <weights>] [--drafts 6] [--headroom <MiB>] "
+                "[--depths 3072,65536] [--messages 16,64,256] [--runs 5] [--reply 256] [--kv-cache bf16|fp8] "
                 "[--no-breakdown]" );
         }
 
@@ -428,6 +444,12 @@ namespace
 
         if ( options.context )
             request.withContextLength( *options.context );
+
+        if ( !options.draft_model.empty() )
+            request.withSpeculativeDecode( options.draft_model, options.draft_tokens );
+
+        if ( options.headroom_mebibytes )
+            request.withHeadroom( *options.headroom_mebibytes << 20 );
 
         if ( options.fp8_cache )
             request.withKvCacheCompression( KvCacheCompression::FP8 );

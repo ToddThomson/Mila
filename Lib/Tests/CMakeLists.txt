@@ -357,6 +357,7 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Transformers/Qwen4/Qwen4.Block.Cuda.cpp"
         "Dnn/Components/Transformers/Qwen4/Qwen4.Transformer.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4Model.Cuda.cpp"
+        "Dnn/Models/Qwen4/Qwen4Model.DraftHead.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4Model.Q4_0.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4.InstructionRetention.Cuda.cpp"

@@ -154,6 +154,27 @@ namespace Mila::Dnn
         }
 
         /**
+         * @brief Take a run of tokens' keys as prefill() does, selecting nothing: tokens later queries see and whose own
+         *        attention nothing reads.
+         *
+         * @param input    [B, T, H], the attention's input.
+         * @param position The position of the run's first token.
+         */
+        void takeKeys( const TensorType& input, dim_t position )
+        {
+            requireBuilt( "takeKeys" );
+            requireFits( input.shape() );
+
+            const dim_t batch = input.shape()[ 0 ];
+            const dim_t tokens = input.shape()[ 1 ];
+
+            resizeViews( tokens );
+            split( qk_proj_->forward( input ), *query_view_, *keys_view_, this->getExecutionContext() );
+
+            operation_->compress( *compressed_keys_, *open_block_, *keys_view_, keyNormWeight(), batch, tokens, position, false );
+        }
+
+        /**
          * @brief Whether the indexer's state is valid at @p position after holding @p cached_length positions.
          *
          * Complete blocks before the position stay; the open block holds the raw keys of the last block only, so the
@@ -496,17 +517,10 @@ namespace Mila::Dnn
                     is_decode ? "decode" : "prefill" ) );
             }
 
-            validateInputShape( input.shape() );
+            requireFits( input.shape() );
 
             const dim_t batch = input.shape()[ 0 ];
             const dim_t tokens = input.shape()[ 1 ];
-
-            if ( batch != built_batch_ || tokens > built_tokens_ )
-            {
-                throw std::invalid_argument( std::format(
-                    "QsaIndexer '{}': input [{}, {}] does not fit the built [{}, {}]", this->getName(), batch, tokens,
-                    built_batch_, built_tokens_ ) );
-            }
 
             resizeViews( tokens );
 
@@ -528,6 +542,18 @@ namespace Mila::Dnn
         {
             if ( !this->isBuilt() )
                 throw std::runtime_error( std::format( "QsaIndexer '{}': {} before build", this->getName(), caller ) );
+        }
+
+        void requireFits( const shape_t& input_shape ) const
+        {
+            validateInputShape( input_shape );
+
+            if ( input_shape[ 0 ] != built_batch_ || input_shape[ 1 ] > built_tokens_ )
+            {
+                throw std::invalid_argument( std::format(
+                    "QsaIndexer '{}': input [{}, {}] does not fit the built [{}, {}]", this->getName(), input_shape[ 0 ],
+                    input_shape[ 1 ], built_batch_, built_tokens_ ) );
+            }
         }
 
         void requireKeptTokens( dim_t batch, dim_t tokens, const char* caller ) const

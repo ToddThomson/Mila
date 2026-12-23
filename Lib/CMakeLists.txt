@@ -466,6 +466,7 @@ PUBLIC
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.Block.Workspace.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.AttentionBlock.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.DeltaNetBlock.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.DraftHead.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.ixx"
 
         "Src/Data/Tokenizers/Tokenizer.ixx"

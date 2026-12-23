@@ -340,6 +340,36 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         }
 
         /**
+         * @brief Write a run of tokens' K/V to the cache as a prefill writes them, attending nothing: rows a later token
+         *        attends and whose own output nothing reads.
+         *
+         * @throws std::logic_error      On a sliding window's cache.
+         * @throws std::invalid_argument When the run passes the cache's end.
+         */
+        void writeKeysValues( const ITensor& k, const ITensor& v, dim_t position )
+        {
+            ensureKvCacheEnabled();
+
+            if constexpr ( kBounded )
+            {
+                throw std::logic_error( "CudaGqaOp::writeKeysValues: a sliding window's cache is written by its prefill" );
+            }
+            else
+            {
+                const dim_t rows = k.shape()[ 1 ];
+
+                if ( position < 0 || position + rows > active_max_seq_len_ )
+                {
+                    throw std::invalid_argument( std::format(
+                        "CudaGqaOp::writeKeysValues: {} tokens from position {} exceed the cache's {}", rows, position,
+                        active_max_seq_len_ ) );
+                }
+
+                writeCacheRows( k, v, narrowToKernelIndex( rows ), narrowToKernelIndex( position ), nullptr );
+            }
+        }
+
+        /**
          * @brief A prefill chunk in which each query attends only the cache positions its row of `selected` names.
          *
          * The chunk's K/V are written to the cache as prefill() writes them. While every query of the chunk sees no

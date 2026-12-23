@@ -50,3 +50,17 @@ target_link_libraries( mila-qwen4-verify-cost PRIVATE Mila )
 if(MSVC)
     target_compile_options( mila-qwen4-verify-cost PRIVATE /bigobj )
 endif()
+
+# Qwen 4's replies with and without its draft head, through the model's own loop (the same decision).
+add_executable( mila-qwen4-draft-rate
+    "Qwen4DraftRate.cpp" )
+
+set_target_properties( mila-qwen4-draft-rate PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+
+target_link_libraries( mila-qwen4-draft-rate PRIVATE Mila )
+
+if(MSVC)
+    target_compile_options( mila-qwen4-draft-rate PRIVATE /bigobj )
+endif()

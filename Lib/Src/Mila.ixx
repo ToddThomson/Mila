@@ -308,6 +308,7 @@ export import Dnn.Components.Qwen4FeedForward;
 export import Dnn.Components.Qwen4BlockWorkspace;
 export import Dnn.Components.Qwen4AttentionBlock;
 export import Dnn.Components.Qwen4DeltaNetBlock;
+export import Dnn.Components.Qwen4DraftHead;
 export import Dnn.Components.Qwen4Transformer;
 
 // ============================================================================

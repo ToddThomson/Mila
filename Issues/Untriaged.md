@@ -1091,3 +1091,15 @@ Proposed 2026-12-22: read the computer once, choose the models for its roles (ma
 `Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Sampling/Kernels/Sampling.cu` (`argmax_kernel`) @ 0.21.0-dev+212
 
 Found 2026-12-23 profiling Qwen 4: one thread block walks the whole vocabulary, 248,320 logits, on one of the card's processors. About 2% of a token on Qwen 4; the sampled path already spreads over many blocks. Every model written at temperature 0 pays it.
+
+## A Qwen 4 reply stops for about 70 ms every 32 tokens while experts change places
+
+`Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`refreshExpertsAfter`) @ 0.21.0-dev+214
+
+Found 2026-12-23 in a trace of the 35B on the 5060 Ti, with the draft head and without: the refresh waits for the stream, reads the counts and swaps up to 8 experts a layer at once. Leaving it out writes at about the same rate, so it is kept for replies that change subject; spreading the swaps over the tokens between would take the pause away.
+
+## Loading Qwen 4 once failed with the device out of memory, late in a long test run
+
+`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_KeepsGenerating`) @ 0.21.0-dev+214
+
+Found 2026-12-23 on the 5060 Ti: `CudaMoeOp::build: writing the expert table: out of memory`, and every CUDA test after it in the process failed too, since the context does not recover. The same sequence passed when repeated, and the test passes alone. The cause is not known. In the repeat the plan left 0.05 GiB of the card free and the host had 0.1 GB of physical memory left while the BF16 weights were packed as they loaded; an installed model is packed already.

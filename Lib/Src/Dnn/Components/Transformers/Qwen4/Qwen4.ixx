@@ -11,6 +11,7 @@ import std;
 import Dnn.Components.Qwen4Config;
 import Dnn.Components.Qwen4AttentionBlock;
 import Dnn.Components.Qwen4DeltaNetBlock;
+import Dnn.Components.Qwen4DraftHead;
 import Dnn.Components.ITransformerBlock;
 
 import Dnn.Tensor;
@@ -83,6 +84,9 @@ namespace Mila::Dnn
      * position savePosition() kept: the DeltaNet layers, the per-layer embeddings and the indexers' open blocks put back
      * their host copies, and the attention caches rewind positionally.
      *
+     * With a draft head (addDraftHead), every pass hands the head its rows, and draftTokensWhileSure() proposes the next
+     * tokens for decodeTokens() to check (Models/Qwen4-MoE.md 9, decision 7).
+     *
      * @tparam TExpertQuantization The routed banks' weight policy. Every other weight, the tables and the head included,
      *         holds the activation precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
      * @tparam TTableResidency     Where the per-layer embeddings' n-gram tables are held: on the device, or each in its
@@ -113,9 +117,13 @@ namespace Mila::Dnn
             TTableResidency>;
         using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision, TTableResidency>;
         using ExpertBankType = typename DeltaNetBlockType::FeedForwardType::ExpertsType;
+        using DraftHeadType = Qwen4DraftHead<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy>;
 
         /// Whether a prefill can copy split banks' host experts to the device: Q4_0 on CUDA.
         static constexpr bool kStagesExperts = ExpertBankType::kStagesExperts;
+
+        /// Where a draft head runs: its rows go into its cache alone, which CUDA's attention does.
+        static constexpr bool kDraftHeadRuns = TDeviceType == DeviceType::Cuda;
 
         /// The fewest tokens a prefill chunk copies every host expert at, by the copy engine; a shorter chunk copies only
         /// the experts it is routed to (Models/Qwen4-MoE.md 8, phase F step 2). One token is a decode step.
@@ -242,6 +250,9 @@ namespace Mila::Dnn
                     stream = &blocks_[ i ]->prefill( *stream, offset );
                 }
 
+                if ( draft_head_ )
+                    draft_head_->prefill( *stream, *embedded_ptr_, offset );
+
                 last_stream = stream;
             }
 
@@ -274,6 +285,9 @@ namespace Mila::Dnn
 
                 stream = &blocks_[ i ]->decode( *stream, position );
             }
+
+            if ( draft_head_ )
+                draft_head_->keepDecoded( *stream, *embedded_ptr_ );
 
             logits_ptr_ = &lm_head_->forward( final_mixer_->read( *stream ) );
 
@@ -312,6 +326,9 @@ namespace Mila::Dnn
                 stream = &blocks_[ i ]->decodeTokens( *stream, position );
             }
 
+            if ( draft_head_ )
+                draft_head_->keepDecoded( *stream, *embedded_ptr_ );
+
             logits_ptr_ = &lm_head_->decode( final_mixer_->decodeTokens( *stream ) );
 
             return *logits_ptr_;
@@ -337,7 +354,7 @@ namespace Mila::Dnn
 
             takeDecodedTokens( position );
 
-            if ( tokens > 1 )
+            if ( tokens > 1 || draft_head_ )
                 undecided_ = UndecidedTokens{ position, tokens };
 
             // One bank's call takes the slots for every layer's.
@@ -355,6 +372,51 @@ namespace Mila::Dnn
                         embedding->prepareDecode( input );
                 }
             }
+        }
+
+        dim_t onDraftWhileSure( TokenIndexType& tokens, dim_t position, float minimum_probability ) override
+        {
+            if ( !draft_head_ || !this->isBuilt() )
+                throw std::logic_error( "Qwen4Transformer::draftTokensWhileSure: this network has no draft head" );
+
+            const dim_t length = tokens.shape()[ 1 ];
+
+            if ( tokens.shape()[ 0 ] != 1 || length < 2 || length > config_.getDecodeTokens() || position < 1 )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4Transformer::draftTokensWhileSure: tokens [{}, {}] at position {}; one sequence of 2 to {} tokens, "
+                    "the decode tokens this network was built for, after at least one token", tokens.shape()[ 0 ], length,
+                    position, config_.getDecodeTokens() ) );
+            }
+
+            takeDecodedTokens( position );
+            draft_head_->startDraft( tokens.view( shape_t{ 1, 1 }, 0 ) );
+
+            dim_t drafted = 0;
+
+            while ( drafted + 1 < length )
+            {
+                // The head's row for a token is the one before the token's own.
+                const dim_t row = position - 1 + drafted;
+
+                ( void )this->draftStep( draft_head_->draftToken(), row, [ & ]() -> TokenIndexType&
+                {
+                    return draft_head_->decode( token_embedding_->forward( draft_head_->draftToken() ), row );
+                } );
+
+                exec_context_->synchronize();
+
+                // Not a number is unsure as well.
+                if ( !( draft_head_->draftProbability() >= minimum_probability ) )
+                    break;
+
+                TokenIndexType slot = tokens.view( shape_t{ 1, 1 }, ++drafted );
+                draft_head_->acceptDraft( slot );
+            }
+
+            draft_head_->endDraft();
+
+            return drafted;
         }
 
         /// Copy every state a decode step advances in place: the DeltaNet layers' and the per-layer embeddings'.
@@ -466,6 +528,9 @@ namespace Mila::Dnn
                     embedding->restoreState( copies.embeddings.at( saved++ ) );
             }
 
+            if ( draft_head_ )
+                draft_head_->restoreState( copies.draft_head.value() );
+
             undecided_ = {};
 
             return true;
@@ -492,6 +557,9 @@ namespace Mila::Dnn
                     if ( embedding )
                         copies.embeddings.push_back( embedding->makeStateSnapshot() );
                 }
+
+                if ( draft_head_ )
+                    copies.draft_head.emplace( draft_head_->makeStateSnapshot() );
             }
 
             for ( std::size_t i = 0; i < deltanet_blocks_.size(); ++i )
@@ -508,11 +576,14 @@ namespace Mila::Dnn
                     embedding->snapshotState( copies.embeddings[ saved++ ] );
             }
 
+            if ( draft_head_ )
+                draft_head_->snapshotState( *copies.draft_head );
+
             return true;
         }
 
-        /// Each layer's cache rows or carried state, its per-layer embedding's with it; the copies kept for a return to
-        /// the saved positions move out with them.
+        /// Each layer's cache rows or carried state, its per-layer embedding's with it, and the draft head's after them; the
+        /// copies kept for a return to the saved positions move out with them.
         void onSaveState( ModelState& state ) override
         {
             const dim_t length = this->cachedLength();
@@ -520,6 +591,9 @@ namespace Mila::Dnn
 
             for ( std::size_t i = 0; i < blocks_.size(); ++i )
                 blocks_[ i ]->copyStateOut( length, this->layerBuffer( state, i, blocks_[ i ]->stateBytes( length ) ) );
+
+            if ( draft_head_ )
+                draft_head_->copyStateOut( length, this->layerBuffer( state, blocks_.size(), draft_head_->stateBytes( length ) ) );
 
             for ( const SavedPosition which : kSavedPositions )
                 state.saved_position_layers[ indexOf( which ) ] = takeSavedPosition( which );
@@ -533,6 +607,9 @@ namespace Mila::Dnn
             for ( std::size_t i = 0; i < blocks_.size(); ++i )
                 blocks_[ i ]->copyStateIn( length, this->savedLayer( state, i, blocks_[ i ]->stateBytes( length ) ) );
 
+            if ( draft_head_ )
+                draft_head_->copyStateIn( length, this->savedLayer( state, blocks_.size(), draft_head_->stateBytes( length ) ) );
+
             // The copies the network held for another conversation go to the state, spent.
             for ( const SavedPosition which : kSavedPositions )
             {
@@ -543,6 +620,52 @@ namespace Mila::Dnn
         }
 
     public:
+
+        // ====================================================================
+        // The draft head (Models/Qwen4-MoE.md 9, decision 7)
+        // ====================================================================
+
+        /**
+         * @brief Build the checkpoint's draft head beside the layers: a child of this network, priced and built with it.
+         *
+         * Before build(), and before placeExpertsOnDevice(), which places the head's experts with the layers'. The
+         * network's configuration must allow decodeTokens() of the draft plus the token before it
+         * (Qwen4Config::withDecodeTokens), since that is how a draft is checked.
+         *
+         * @throws std::logic_error      when built already, or a head was added before.
+         * @throws std::invalid_argument when the configuration allows fewer than two decode tokens.
+         */
+        void addDraftHead() requires ( kDraftHeadRuns )
+        {
+            if ( this->isBuilt() || draft_head_ != nullptr )
+                throw std::logic_error( "Qwen4Transformer::addDraftHead: before build(), once" );
+
+            if ( config_.getDecodeTokens() < 2 )
+            {
+                throw std::invalid_argument(
+                    "Qwen4Transformer::addDraftHead: the network decodes one token at a time (Qwen4Config::withDecodeTokens), "
+                    "so it cannot check a draft" );
+            }
+
+            draft_head_ = std::make_shared<DraftHeadType>( this->getName() + ".drafter", config_ );
+
+            this->addComponent( draft_head_ );
+        }
+
+        /// Whether a draft head was added.
+        [[nodiscard]] bool hasDraftHead() const noexcept
+        {
+            return draft_head_ != nullptr;
+        }
+
+        /// Load the draft head's own weights file. Its output head is the network's, taken in loadParameters().
+        void loadDraftHeadParameters( WeightsReader& reader )
+        {
+            if ( draft_head_ == nullptr )
+                throw std::logic_error( "Qwen4Transformer::loadDraftHeadParameters: no draft head was added" );
+
+            draft_head_->loadParameters( reader );
+        }
 
         // ====================================================================
         // KV-cache and carried state
@@ -586,7 +709,8 @@ namespace Mila::Dnn
          *
          * @param count   Experts a layer on the device, the same number in every layer.
          * @param ranking Every layer's experts, the first to be held first: [layers, experts], row by row. The device
-         *                holds the first @p count of each row. Empty holds the lowest-numbered.
+         *                holds the first @p count of each row. Empty holds the lowest-numbered. A draft head's bank,
+         *                which no ranking covers, holds its lowest-numbered until refreshExpertPlacement() moves them.
          * @throws std::invalid_argument for a count past the experts a layer has, a ranking of another size or with an
          *         expert out of range or repeated among those held, or an expert format whose bank holds every expert on
          *         the device.
@@ -619,6 +743,12 @@ namespace Mila::Dnn
 
                 expertBank( layer )->placeOnDevice( experts );
             }
+
+            if ( draft_head_ )
+            {
+                std::iota( experts.begin(), experts.end(), dim_t{ 0 } );
+                draft_head_->experts()->placeOnDevice( experts );
+            }
         }
 
         /**
@@ -640,6 +770,9 @@ namespace Mila::Dnn
 
                 for ( dim_t layer = 0; layer < config_.getNumLayers(); ++layer )
                     moved += expertBank( layer )->refreshPlacement( exchange );
+
+                if ( draft_head_ )
+                    moved += draft_head_->experts()->refreshPlacement( exchange );
 
                 return moved;
             }
@@ -675,6 +808,9 @@ namespace Mila::Dnn
                 if ( embedding )
                     embedding->resetState();
             }
+
+            if ( draft_head_ )
+                draft_head_->resetKvCache();
 
             undecided_ = {};
             this->setCachedLength( 0 );
@@ -737,6 +873,9 @@ namespace Mila::Dnn
                 else
                     stats += this->template getComponentAs<DeltaNetBlockType>( blockName( i ) )->getRequiredMemory( block_context );
             }
+
+            if ( draft_head_ )
+                stats += draft_head_->getRequiredMemory( block_context );
 
             const BuildContext final_context = finalContext( context );
 
@@ -814,6 +953,9 @@ namespace Mila::Dnn
                     throw std::runtime_error( std::format( "Qwen4Transformer: invalid parameter path: {}", full_name ) );
 
                 this->findComponent( full_name.substr( 0, last_dot ) )->loadParameter( full_name.substr( last_dot + 1 ), blob );
+
+                if ( draft_head_ && full_name == "lm_head.weight" )
+                    draft_head_->loadLmHead( blob );
 
                 // The reader reuses its staging slot as soon as this returns.
                 this->getExecutionContext()->synchronize();
@@ -929,6 +1071,13 @@ namespace Mila::Dnn
             streams_ = std::make_shared<TensorType>( exec_context_->getDeviceId(),
                 shape_t{ B, prefill_chunk_size_, config_.getStreamWidth() }, n + ".streams" );
 
+            if ( draft_head_ )
+            {
+                draft_head_->installSharedWorkspace( block_workspace_, streams_ );
+                draft_head_->build( block_context );
+                draft_head_->setUseFlashPrefill( usesFlashPrefill() );
+            }
+
             if ( context.isInferenceMode() )
             {
                 // score_width MUST match the flash decision set on each attention block above.
@@ -939,6 +1088,9 @@ namespace Mila::Dnn
 
                 for ( auto* block : blocks_ )
                     block->setState( gqa_state );
+
+                if ( draft_head_ )
+                    draft_head_->setState( gqa_state );
             }
 
             // Every operation shares the context's one scratch buffer; reserving it at the largest request puts it in the
@@ -993,6 +1145,9 @@ namespace Mila::Dnn
         std::shared_ptr<ResidualType> final_mixer_{ nullptr };
         std::shared_ptr<LmHeadLinearType> lm_head_{ nullptr };
 
+        // When addDraftHead() added one; owned by the component tree as well.
+        std::shared_ptr<DraftHeadType> draft_head_{ nullptr };
+
         // Non-owning views of the layer list, valid after build; the component tree owns the blocks. embeddings_ holds
         // each layer's per-layer embedding, null where it has none.
         std::vector<TransformerBlockType*> blocks_;
@@ -1000,15 +1155,20 @@ namespace Mila::Dnn
         std::vector<DeltaNetBlockType*> deltanet_blocks_;
         std::vector<AttentionBlockType*> attention_blocks_;
 
-        /// The tokens of a decode of several that no carried state holds yet: how many stay is for the caller to say.
+        /// The tokens of a decode of several that no carried state holds yet: how many stay is for the caller to say. With
+        /// a draft head, one token's as well: the layers hold it, and the head takes it before the next pass.
         struct UndecidedTokens
         {
             dim_t position{ 0 };
             dim_t count{ 0 };
 
-            /// Whether @p at is before one of them, or just past the last.
+            /// Whether a rewind to @p at drops some of them or none: before one, or just past the last, which is the only
+            /// place where one token's layers already hold it.
             [[nodiscard]] bool reaches( dim_t at ) const noexcept
             {
+                if ( count == 1 )
+                    return at == position + 1;
+
                 return count > 0 && at >= position && at <= position + count;
             }
         };
@@ -1021,9 +1181,16 @@ namespace Mila::Dnn
         {
             const dim_t first = undecided_.position;
             const dim_t tokens = position - first;
+            const bool layers_hold_them = undecided_.count == 1;
             undecided_ = {};
 
             if ( tokens == 0 )
+                return;
+
+            if ( draft_head_ )
+                draft_head_->takeDecoded( tokens, first );
+
+            if ( layers_hold_them )
                 return;
 
             for ( auto* block : deltanet_blocks_ )
@@ -1078,6 +1245,7 @@ namespace Mila::Dnn
             std::vector<typename DeltaNetBlockType::StateSnapshot> deltanet;
             std::vector<typename AttentionBlockType::StateSnapshot> attention;
             std::vector<typename PerLayerEmbeddingType::StateSnapshot> embeddings;
+            std::optional<typename DraftHeadType::StateSnapshot> draft_head;
 
             bool empty() const noexcept
             {
@@ -1089,13 +1257,14 @@ namespace Mila::Dnn
                 deltanet.clear();
                 attention.clear();
                 embeddings.clear();
+                draft_head.reset();
             }
         };
 
         std::array<SavedCopies, kSavedPositions.size()> saved_;
 
         /// One saved position's pieces moved out for a ModelState, the network keeping none: each DeltaNet layer's three, each
-        /// indexer's open block, then each per-layer embedding's two.
+        /// indexer's open block, each per-layer embedding's two, then a draft head's open block and kept state.
         std::vector<std::unique_ptr<ITensor>> takeSavedPosition( SavedPosition which )
         {
             SavedCopies& copies = saved_[ indexOf( which ) ];
@@ -1122,6 +1291,14 @@ namespace Mila::Dnn
                 give( snapshot.conv_window );
             }
 
+            if ( copies.draft_head )
+            {
+                if ( copies.draft_head->layer.open_block )
+                    give( *copies.draft_head->layer.open_block );
+
+                give( copies.draft_head->stream );
+            }
+
             copies.clear();
 
             return pieces;
@@ -1141,7 +1318,9 @@ namespace Mila::Dnn
             const std::size_t embeddings = static_cast<std::size_t>( std::ranges::count_if( embeddings_,
                 []( const auto* embedding ) { return embedding != nullptr; } ) );
 
-            if ( pieces.size() != 3 * deltanet_blocks_.size() + indexers + 2 * embeddings )
+            const std::size_t draft_head = draft_head_ ? ( config_.hasIndexer() ? 2 : 1 ) : 0;
+
+            if ( pieces.size() != 3 * deltanet_blocks_.size() + indexers + 2 * embeddings + draft_head )
                 throw std::invalid_argument( "Qwen4Transformer::restoreState: a saved position of another network" );
 
             std::size_t next = 0;
@@ -1186,6 +1365,20 @@ namespace Mila::Dnn
 
                 copies.embeddings.push_back( EmbeddingSnapshot{ std::move( history ), std::move( window ) } );
             }
+
+            if ( draft_head_ )
+            {
+                using DraftHeadSnapshot = typename DraftHeadType::StateSnapshot;
+
+                typename AttentionBlockType::StateSnapshot layer;
+
+                if ( config_.hasIndexer() )
+                    layer.open_block.emplace( take( std::type_identity<OpenBlockSnapshot>{} ) );
+
+                auto stream = take( std::type_identity<decltype( DraftHeadSnapshot::stream )>{} );
+
+                copies.draft_head.emplace( DraftHeadSnapshot{ std::move( layer ), std::move( stream ) } );
+            }
         }
 
         // The embedding repeated into the streams, [B, chunk, n * H]; a pass views its rows.
@@ -1211,18 +1404,21 @@ namespace Mila::Dnn
             return this->getName() + ".tf_layer_" + std::to_string( layer );
         }
 
-        /// The token embedding of @p tokens, repeated into the n streams: S_0 = [e, e, ..., e] (Qwen4.md 3.1).
+        /// The token embedding of @p tokens, repeated into the n streams: S_0 = [e, e, ..., e] (Qwen4.md 3.1). The
+        /// embedding itself stays in its own output, where a draft head reads it after the layers.
         TensorType& embedStreams( const TokenIndexType& tokens, dim_t B, dim_t T )
         {
             auto& embedded = token_embedding_->forward( tokens );
 
             streams_view_.emplace( streams_->view( shape_t{ B, T, config_.getStreamWidth() } ) );
             repeat( embedded, *streams_view_, this->getExecutionContext() );
+            embedded_ptr_ = &embedded;
 
             return *streams_view_;
         }
 
         std::optional<TensorType> streams_view_;
+        TensorType* embedded_ptr_{ nullptr };
 
         void createGraph()
         {

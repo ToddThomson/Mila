@@ -20,6 +20,7 @@ import Deployment.DeploymentPlans;
 import Deployment.DeploymentRefusal;
 import Deployment.DeploymentRefusedError;
 import Deployment.DeploymentPlanner;
+import Deployment.SpeculativeDecode;
 import Dnn.Quantization.Weight.Policies;
 import Dnn.Quantization.KvCache.Policy;
 import Dnn.Models.QuantizationDispatch;
@@ -32,6 +33,7 @@ import Dnn.RuntimeMode;
 import Dnn.Components.Qwen4Transformer;
 import Dnn.Components.Qwen4Config;
 import Dnn.Components.EmbeddingTableResidency;
+import Dnn.SamplingParams;
 import Dnn.GenerateParams;
 import Dnn.GenerateStatus;
 import Dnn.GenerationPause;
@@ -43,6 +45,7 @@ import Compute.DeviceType;
 import Compute.DeviceTypeTraits;
 import Compute.CpuMemoryResource;
 import Compute.OperationTraits;
+import Compute.IExecutionContext;
 import Serialization.WeightsReader;
 import Serialization.PackageFiles;
 import Logging.Logger;
@@ -75,6 +78,10 @@ namespace Mila::Dnn
      * the prompt extends every token it holds, or from the position saved at the end of the last prompt or of the prefix
      * it shares with others (GenerateParams::shared_prefix).
      *
+     * With the checkpoint's draft head (DeploymentRequest::withSpeculativeDecode, Models/Qwen4-MoE.md 9, decision 7) a
+     * reply is written several tokens a pass: the head proposes tokens for as long as it is sure of them, one pass checks
+     * them, and the ones the model would have chosen itself stay. The reply is drawn from the model's own distribution.
+     *
      * Thread safety: not thread-safe; external synchronization required if shared.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision>
@@ -100,8 +107,8 @@ namespace Mila::Dnn
          * Reads the weights' header and, for each allowed device, constructs the graph there, takes one reading and
          * plans against it (Specifications/Deployment.md). Nothing fitting is an answer, not an error.
          *
-         * @throws std::invalid_argument on a device type mismatch, a speculative decode, or a context length past the
-         *                               trained maximum.
+         * @throws std::invalid_argument on a device type mismatch, a speculative decode this device does not run, or a
+         *                               context length past the trained maximum.
          * @throws std::runtime_error    on an unreadable package, settings this network does not build, or a weight
          *                               or KV-cache setting this model does not carry.
          */
@@ -124,9 +131,6 @@ namespace Mila::Dnn
             const PackageFiles& files,
             const DeploymentRequest& requested )
         {
-            if ( requested.getSpeculativeDecode() )
-                throw std::invalid_argument( "Qwen4Model::planDeployment: Qwen 4 has no draft model to decode with" );
-
             const DeploymentRequest request =
                 requested.resolveWeightQuantization( WeightsReader( path ).getWeightQuantization() );
 
@@ -429,13 +433,17 @@ namespace Mila::Dnn
 
             // Decode ahead: the sampler writes the next token into decode_token_device_ in place, so the next step is
             // enqueued before the host has read the token back.
-            this->enqueueSampleNext( logits, decode_token_device_, params.sampling );
+            if ( !plan_.speculativeDecode() )
+                this->enqueueSampleNext( logits, decode_token_device_, params.sampling );
 
             // Ordered on the stream after the prefill and before the first decode step changes the state.
             this->getNetwork().savePosition();
             saved_prompt_.assign( prompt_tokens.begin(), prompt_tokens.end() );
             shared_prefix_ = this->keptSharedPrefix( prompt_tokens );
             live_tokens_.assign( prompt_tokens.begin(), prompt_tokens.end() );
+
+            if ( plan_.speculativeDecode() )
+                return generateWithDraft( logits, static_cast<dim_t>( seq_len ), stop_ids, on_token, params, stop );
 
             dim_t position = static_cast<dim_t>( seq_len );
             int emitted = 0;
@@ -464,8 +472,7 @@ namespace Mila::Dnn
                 if ( more_steps_allowed && cache_has_room )
                 {
                     // Between two steps, so the experts the reply uses move onto the device as it goes.
-                    if ( refresh_experts_ && ++decode_steps_ % kQwen4ExpertRefreshInterval == 0 )
-                        refresh_experts_();
+                    refreshExpertsAfter( 1 );
 
                     decode_logits = &this->getNetwork().decode( decode_token_device_, position );
                 }
@@ -498,6 +505,135 @@ namespace Mila::Dnn
             }
         }
 
+        /**
+         * @brief Generation with the draft head (Models/Qwen4-MoE.md 9, decision 7): each round the head proposes tokens
+         *        after the one at `position` until it is unsure of one, one decodeTokens() checks them, and the round keeps
+         *        the drafts the model agrees with and the model's own token after them.
+         *
+         * GemmaModel's loop and acceptance rule (Gemma4Mtp.md 4.4), with a draft whose length the head decides: the model
+         * chooses at every checked row with the caller's sampling, and a draft stays while it is the token chosen, so
+         * sampled output is distributed as it is without the head. A round the head is unsure of from the start is one
+         * token's decode. The carried states hold exactly the tokens kept, which live_tokens_ records.
+         */
+        GenerateStatus generateWithDraft(
+            const TensorType& prompt_logits,
+            dim_t prompt_length,
+            const std::unordered_set<std::int32_t>& stop_ids,
+            const std::function<void( std::int32_t )>& on_token,
+            const GenerateParams& params,
+            std::stop_token stop )
+        {
+            auto& network = this->getNetwork();
+            IExecutionContext* context = network.getExecutionContext();
+            const dim_t draft = plan_.speculativeDecode()->draft_tokens;
+            const SamplingParams& sampling = params.sampling;
+            const int max_new = params.max_new_tokens.value_or( static_cast<int>( contextLength() ) );
+
+            this->reserveSpeculativeSampler( draft + 1 );
+
+            Tensor<dtype_t::INT32, CpuMemoryResource> first_on_host( Device::Cpu(), shape_t{ 1, 1 } );
+
+            auto first = draft_tokens_device_.view( shape_t{ 1, 1 }, 0 );
+            this->enqueueSampleNextOnDevice( prompt_logits, first, sampling );
+
+            copy( first, first_on_host, context );
+            context->synchronize();
+
+            // The token at `position`: chosen, not yet in the carried states.
+            std::int32_t pending = first_on_host.data()[ 0 ];
+            dim_t position = prompt_length;
+            int emitted = 0;
+
+            // Emits one token; false when generation ends at it.
+            GenerateStatus ended = GenerateStatus::Success;
+
+            const auto emit = [&]( std::int32_t token ) -> bool
+            {
+                if ( stop_ids.contains( token ) )
+                {
+                    ended = GenerateStatus::Success;
+                    return false;
+                }
+
+                on_token( token );
+
+                if ( ++emitted >= max_new )
+                {
+                    ended = GenerateStatus::MaxNewTokensReached;
+                    return false;
+                }
+
+                return true;
+            };
+
+            if ( !emit( pending ) )
+                return ended;
+
+            while ( true )
+            {
+                // The token at `position` is in slot 0, which another conversation's rounds write; what the head continues
+                // from is in the network's saved state.
+                if ( params.pause && params.pause->asked() )
+                    this->giveWay( *params.pause, [&] { this->putToken( pending, first ); } );
+
+                if ( stop.stop_requested() )
+                {
+                    context->synchronize();
+
+                    return GenerateStatus::ClientCancelled;
+                }
+
+                if ( position >= contextLength() )
+                {
+                    context->synchronize();
+
+                    return GenerateStatus::ContextOverflow;
+                }
+
+                // Never a draft past the context or past the tokens asked for.
+                const dim_t most = std::min<dim_t>( { draft, contextLength() - 1 - position, static_cast<dim_t>( max_new - emitted ) - 1 } );
+                dim_t drafted = 0;
+
+                if ( most > 0 )
+                {
+                    auto slots = draft_tokens_device_.view( shape_t{ 1, most + 1 }, 0 );
+                    drafted = network.draftTokensWhileSure( slots, position, kMinimumDraftProbability );
+                }
+
+                const dim_t rows = drafted + 1;
+                auto checked = draft_tokens_device_.view( shape_t{ 1, rows }, 0 );
+                const TensorType& logits = network.decodeTokens( checked, position );
+
+                // Writes the model's token after the last one kept into slot 0, for the next round.
+                this->enqueueSpeculativeRound( logits, checked, rows, sampling );
+
+                const std::span<const std::int32_t> kept = this->awaitSpeculativeRound();
+                const dim_t accepted = static_cast<dim_t>( kept.size() ) - 1;
+
+                live_tokens_.push_back( pending );
+                live_tokens_.insert( live_tokens_.end(), kept.begin(), kept.begin() + accepted );
+                position += accepted + 1;
+
+                if ( accepted < drafted && !network.rewindKvCache( position ) )
+                {
+                    throw std::logic_error( std::format(
+                        "Qwen4Model::generate: the network refused to drop {} drafted tokens", drafted - accepted ) );
+                }
+
+                pending = kept[ accepted ];
+
+                bool more = true;
+
+                for ( dim_t i = 0; more && i < accepted; ++i )
+                    more = emit( kept[ i ] );
+
+                if ( !more || !emit( pending ) )
+                    return ended;
+
+                refreshExpertsAfter( accepted + 1 );
+            }
+        }
+
         void onTraining() override
         {
             throw std::runtime_error( "Qwen4Model::onTraining: Qwen 4 is inference-only" );
@@ -526,6 +662,8 @@ namespace Mila::Dnn
             , plan_( plan )
             , tables_in_files_( tables_in_files )
             , decode_token_device_( this->getDeviceId(), shape_t{ 1, 1 } )
+            , draft_tokens_device_( this->getDeviceId(),
+                shape_t{ 1, plan.speculativeDecode() ? plan.speculativeDecode()->draft_tokens + 1 : 1 } )
         {
             // Every load path builds the model here; a network built directly stays off (DecodeGraph.md 4.6).
             this->setDecodeReplay( true );
@@ -538,10 +676,27 @@ namespace Mila::Dnn
         // The sampler writes the next token here and decode() reads it, with no host round trip.
         TokenIndexType decode_token_device_;
 
+        // A round's tokens with a draft head: the one the round starts at, then the drafts after it.
+        TokenIndexType draft_tokens_device_;
+
+        // The least probability the head gives a token it proposes: the best of those priced on recorded replies
+        // (Models/Qwen4-MoE.md 9, decision 7).
+        static constexpr float kMinimumDraftProbability = 0.8f;
+
         // A split bank's refresh (Qwen4Transformer::refreshExpertPlacement), empty when every expert is on the device; and
-        // the decode steps taken since load, which time it. The placement carries from one generation to the next.
+        // the tokens decoded since load, which time it. The placement carries from one generation to the next.
         std::function<dim_t()> refresh_experts_;
-        dim_t decode_steps_{ 0 };
+        dim_t decoded_tokens_{ 0 };
+
+        /// Count @p tokens decoded, and move experts when they complete an interval; between two passes.
+        void refreshExpertsAfter( dim_t tokens )
+        {
+            const dim_t before = decoded_tokens_ / kQwen4ExpertRefreshInterval;
+            decoded_tokens_ += tokens;
+
+            if ( refresh_experts_ && decoded_tokens_ / kQwen4ExpertRefreshInterval != before )
+                refresh_experts_();
+        }
 
         // The prompt whose end the network saved (savePosition): the prefix the next generation may resume from.
         std::vector<std::int32_t> saved_prompt_;
@@ -826,6 +981,35 @@ namespace Mila::Dnn
             }
         }
 
+        /**
+         * @brief The network a plan prices and a load builds: the package's, with the request's draft head beside it.
+         *
+         * One construction for both, so what the planner priced is what the load builds (Deployment.md 2.1). A draft is
+         * checked by a multi-token decode, so a head raises the network's decode tokens to the draft and the token before.
+         */
+        template<typename TNetwork>
+        static std::unique_ptr<TNetwork> constructNetwork( std::string_view caller, const std::string& name, Qwen4Config config,
+            DeviceId device_id, const std::optional<SpeculativeDecode>& speculative_decode )
+        {
+            if ( !speculative_decode )
+                return std::make_unique<TNetwork>( name, config, device_id );
+
+            if constexpr ( !TNetwork::kDraftHeadRuns )
+            {
+                throw std::invalid_argument( std::format( "{}: Qwen 4's draft head runs on CUDA, not on {}", caller,
+                    deviceTypeToString( TDeviceType ) ) );
+            }
+            else
+            {
+                speculative_decode->validate();
+
+                auto network = std::make_unique<TNetwork>( name, config.withDecodeTokens( speculative_decode->draft_tokens + 1 ), device_id );
+                network->addDraftHead();
+
+                return network;
+            }
+        }
+
         template<typename TNetwork>
         static std::expected<DeploymentPlan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
@@ -845,7 +1029,18 @@ namespace Mila::Dnn
 
             // Construction commits no device memory, but creates the execution context, which holds some; the reading
             // is taken after it, as the load's build will find the device (Deployment.md 9).
-            TNetwork network( metadata.model_name, config, device_id );
+            const auto constructed = constructNetwork<TNetwork>( "Qwen4Model::planDeployment", metadata.model_name, config, device_id,
+                request.getSpeculativeDecode() );
+            TNetwork& network = *constructed;
+
+            // The two files are streamed one after the other.
+            std::size_t load_staging = reader.getStreamStagingBytes();
+
+            if ( request.getSpeculativeDecode() )
+            {
+                load_staging = std::max( load_staging,
+                    WeightsReader( request.getSpeculativeDecode()->draft_model ).getStreamStagingBytes() );
+            }
 
             const DeviceReading reading = DeviceReading::take( device_id );
 
@@ -865,7 +1060,7 @@ namespace Mila::Dnn
                     return placeExperts( network, *planned, asked, config );
                 };
 
-                return fitPinnedExperts( request, reading, reader.getStreamStagingBytes(), planAt );
+                return fitPinnedExperts( request, reading, load_staging, planAt );
             }
             else
             {
@@ -904,7 +1099,8 @@ namespace Mila::Dnn
                 plan.weightQuantization() );
             requireContextFits( "Qwen4Model::load", plan.contextLength(), config );
 
-            auto network = std::make_unique<TNetwork>( metadata.model_name, config, plan.device() );
+            auto network = constructNetwork<TNetwork>( "Qwen4Model::load", metadata.model_name, config, plan.device(),
+                plan.speculativeDecode() );
 
             if ( plan.expertsOnDevice() )
             {
@@ -923,6 +1119,12 @@ namespace Mila::Dnn
             Logging::Logger::info( network->toString() );
 
             network->loadParameters( reader );
+
+            if ( network->hasDraftHead() )
+            {
+                WeightsReader head( plan.speculativeDecode()->draft_model );
+                network->loadDraftHeadParameters( head );
+            }
 
             if constexpr ( TNetwork::kTablesInFiles )
                 network->mapNgramTables( files );

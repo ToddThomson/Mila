@@ -298,7 +298,32 @@ namespace Mila::Dnn
             }
         }
 
-                /**
+        /**
+         * @brief Put a run of tokens' keys and values in the cache as prefill() does, attending nothing: rows later
+         *        tokens attend and whose own output nothing reads.
+         *
+         * @param k        Key tensor [B, T, KV * head_dim], rotated.
+         * @param v        Value tensor [B, T, KV * head_dim].
+         * @param position Absolute position of the first token.
+         * @throws std::logic_error When this backend cannot write the cache alone, or the cache is a sliding window's.
+         */
+        void writeKeysValues( const TensorType& k, const TensorType& v, dim_t position )
+        {
+            if ( !this->isBuilt() || !cache_initialized_ )
+                throw std::runtime_error( "GroupedQueryAttention: the KV cache must be initialized before writeKeysValues()." );
+
+            if constexpr ( requires { operation_->writeKeysValues( k, v, position ); } )
+            {
+                operation_->writeKeysValues( k, v, position );
+            }
+            else
+            {
+                throw std::logic_error( std::format(
+                    "GroupedQueryAttention '{}': this backend writes its cache only as it attends", this->getName() ) );
+            }
+        }
+
+        /**
          * @brief Inference-only single-token decode pass.
          *
          * When the backend implements IPositionalUnaryOp and the cache has been

@@ -284,13 +284,15 @@ and reads 14.75 GiB on the PC; the load's own shapes, its two staging buffers la
 `open` · `qwen` · `moe` · `perf`
 
 On the RTX 5060 Ti with an 8-bit KV cache, Mila reads a prompt faster than llama.cpp and Strata and starts most replies as
-soon or sooner, and writes about 50 tokens a second against their 63 to 72, up to 116 with llama.cpp's draft model. Its first visible word
+soon or sooner, and writes about 47 to 52 tokens a second against their 63 to 72, up to 116 with llama.cpp's draft model. Its first visible word
 comes 1.8 s after a short question, against Strata's 0.85: the model thinks first, so writing speed decides it.
 
 Two thirds of a written token is the BF16 dense products, held to the card's memory speed, and the experts are a seventh, so
-the way on is a drafted reply. The checkpoint's own draft head is measured and pays (`Models/Qwen4-MoE.md` decision 7): predicted
-70 to 80 tokens a second against 52. The model checks several tokens in one pass and drops the ones that are rejected. Work: the
-head in the converter, the package and the plan, and drafting that stops when the head is unsure.
+the way on is a drafted reply. The checkpoint's own draft head runs on CUDA (`Models/Qwen4-MoE.md` decision 7): 54 tokens a
+second against 47 over seven kinds of reply, 71 against 45 where a tool's output is repeated, a story no faster. What is
+left: the package built again with the head in it; a load that uses it unasked, which is the Gemma 4 drafters' item above and
+serves both; and the head on Metal, with Qwen 4's other operations there. A quarter of a drafted reply is spent copying
+experts from host memory, so what frees device memory for experts is the next gain.
 
 `Specifications/Models/Qwen4-MoE.md` sections 6 and 8
 

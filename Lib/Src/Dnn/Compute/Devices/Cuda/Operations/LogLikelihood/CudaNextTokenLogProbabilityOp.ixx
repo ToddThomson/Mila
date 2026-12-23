@@ -24,6 +24,7 @@ import Compute.DeviceType;
 import Compute.IExecutionContext;
 import Compute.ExecutionContext;
 import Compute.OperationType;
+import Compute.CudaDeviceMemoryResource;
 import Compute.CudaPinnedMemoryResource;
 import Compute.CudaTensorDataType;
 
@@ -56,7 +57,9 @@ namespace Mila::Dnn::Compute::Cuda::LogLikelihood
          */
         CudaNextTokenLogProbabilityOp( IExecutionContext* context, float final_logit_softcap )
             : context_( validateExecutionContext_<DeviceType::Cuda>( context, "CudaNextTokenLogProbabilityOp" ) ),
-              final_logit_softcap_( final_logit_softcap )
+              final_logit_softcap_( final_logit_softcap ),
+              parts_( std::make_unique<PartsType>( context_->getDeviceId(), shape_t{ static_cast<dim_t>(
+                  kMostRowsInParts * kMostPartsARow * sizeof( LogitsPart ) / sizeof( float ) ) } ) )
         {
         }
 
@@ -96,6 +99,7 @@ namespace Mila::Dnn::Compute::Cuda::LogLikelihood
                 static_cast<const NativeType*>( logits.rawData() ),
                 static_cast<const std::int32_t*>( tokens.rawData() ) + first_position,
                 static_cast<float*>( store_->rawData() ) + first_position,
+                static_cast<LogitsPart*>( parts_->rawData() ),
                 static_cast<int>( rows ), static_cast<int>( vocab ), final_logit_softcap_, context_->getStream() );
 
             const cudaError_t status = cudaGetLastError();
@@ -134,7 +138,12 @@ namespace Mila::Dnn::Compute::Cuda::LogLikelihood
 
         using StoreType = Tensor<TensorDataType::FP32, CudaPinnedMemoryResource>;
 
-        // Host memory, so the reduction adds nothing to the device footprint the planner prices.
+        using PartsType = Tensor<TensorDataType::FP32, CudaDeviceMemoryResource>;
+
+        // A few rows' parts, 8 KiB; each window's launches write and read them in stream order.
+        std::unique_ptr<PartsType> parts_;
+
+        // Host memory, so a long sequence adds nothing to the device footprint the planner prices.
         std::unique_ptr<StoreType> store_;
         dim_t capacity_{ 0 };
     };

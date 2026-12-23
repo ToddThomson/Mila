@@ -112,7 +112,8 @@ namespace Mila::Tests::Dnn::Core
 
     TEST_F( NextTokenLogProbabilityCudaTests, Fp32_MatchesHost )
     {
-        for ( const Case& shape : { Case{ 128256, 64, 0.0f }, Case{ 262144, 7, 30.0f }, Case{ 1001, 3, 0.0f } } )
+        for ( const Case& shape : { Case{ 128256, 64, 0.0f }, Case{ 262144, 7, 30.0f }, Case{ 1001, 3, 0.0f },
+            Case{ 248320, 1, 0.0f }, Case{ 8193, 8, 0.0f }, Case{ 600000, 2, 0.0f }, Case{ 128256, 9, 0.0f } } )
         {
             expectDeviceMatchesHost<TensorDataType::FP32>( context_.get(), shape, 5 );
         }
@@ -120,7 +121,8 @@ namespace Mila::Tests::Dnn::Core
 
     TEST_F( NextTokenLogProbabilityCudaTests, Bf16_MatchesHost )
     {
-        for ( const Case& shape : { Case{ 128256, 64, 0.0f }, Case{ 262144, 7, 30.0f }, Case{ 1001, 3, 0.0f } } )
+        for ( const Case& shape : { Case{ 128256, 64, 0.0f }, Case{ 262144, 7, 30.0f }, Case{ 1001, 3, 0.0f },
+            Case{ 248320, 1, 0.0f }, Case{ 8193, 8, 0.0f }, Case{ 600000, 2, 0.0f }, Case{ 128256, 9, 0.0f } } )
         {
             expectDeviceMatchesHost<TensorDataType::BF16>( context_.get(), shape, 5 );
         }

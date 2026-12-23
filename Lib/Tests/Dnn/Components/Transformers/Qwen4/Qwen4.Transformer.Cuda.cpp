@@ -101,6 +101,18 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             return captureDirectory() / "qwen4_tiny_moe_reference.safetensors";
         }
 
+        /// The tiny draft head and what it drafts, written by Tools/Converters/Qwen4/tiny_draft_head_reference.py.
+        fs::path draftHeadWeightsPath( TensorDataType precision )
+        {
+            return captureDirectory() / ( precision == TensorDataType::BF16
+                ? "qwen4_tiny_moe_drafter_bf16.bin" : "qwen4_tiny_moe_drafter_fp32.bin" );
+        }
+
+        fs::path draftReferencePath()
+        {
+            return captureDirectory() / "qwen4_tiny_moe_drafter_reference.safetensors";
+        }
+
         fs::path weightsPath( TensorDataType precision )
         {
             return captureDirectory() / ( precision == TensorDataType::BF16 ? "qwen4_tiny_moe_bf16.bin" : "qwen4_tiny_moe_fp32.bin" );
@@ -513,6 +525,101 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
                     << what << ", decoded token " << i;
             }
         }
+
+        /// The drafts after each position's token, as PyTorch makes them: [position - 1][draft].
+        struct DraftReference
+        {
+            static constexpr dim_t kDrafts = 3;
+
+            std::vector<std::int32_t> tokens;
+            std::vector<float> probability;
+            std::vector<float> margin;
+
+            dim_t positions() const
+            {
+                return std::ssize( tokens ) / kDrafts;
+            }
+        };
+
+        static bool hasDraftReference()
+        {
+            return fs::exists( draftReferencePath() ) && fs::exists( draftHeadWeightsPath( P ) );
+        }
+
+        static DraftReference draftReference()
+        {
+            Serialization::WeightsReader reader( draftReferencePath() );
+            DraftReference reference;
+
+            const auto read = [ & ]( const char* name, auto& values )
+            {
+                const auto blob = reader.readTensorBlob<CpuMemoryResource>( name );
+                values.resize( blob.sizeBytes() / sizeof( values[ 0 ] ) );
+                std::memcpy( values.data(), blob.data(), blob.sizeBytes() );
+            };
+
+            read( "draft.tokens", reference.tokens );
+            read( "draft.probability", reference.probability );
+            read( "draft.margin", reference.margin );
+
+            return reference;
+        }
+
+        std::unique_ptr<NetworkType> loadedDraftingNetwork( dim_t chunk, bool replay = false )
+        {
+            auto network = std::make_unique<NetworkType>( "qwen4", tinyConfig( DraftReference::kDrafts + 1 ), Device::Cuda( 0 ) );
+            network->addDraftHead();
+            network->build( networkContext( chunk ) );
+
+            Serialization::WeightsReader weights( weightsPath( P ) );
+            network->loadParameters( weights );
+
+            Serialization::WeightsReader head( draftHeadWeightsPath( P ) );
+            network->loadDraftHeadParameters( head );
+            network->setDecodeReplay( replay );
+
+            return network;
+        }
+
+        /// The tokens @p network drafts after the sequence's token at @p position, up to the reference's number.
+        std::vector<std::int32_t> draftAt( NetworkType& network, dim_t position, float minimum_probability = 0.0f )
+        {
+            DeviceTokens tokens( Device::Cuda( 0 ), shape_t{ 1, DraftReference::kDrafts + 1 } );
+            auto first = tokens.view( shape_t{ 1, 1 }, 0 );
+            copy( deviceTokens( position, 1 ), first, context_.get() );
+            context_->synchronize();
+
+            const dim_t drafted = network.draftTokensWhileSure( tokens, position, minimum_probability );
+            network.synchronize();
+
+            const auto host = toHost<TensorDataType::INT32>( tokens, context_.get() );
+            context_->synchronize();
+
+            return std::vector<std::int32_t>( host.data() + 1, host.data() + 1 + drafted );
+        }
+
+        /// The drafts at @p position against the reference's, each until one whose top two logits are closer than this
+        /// precision tells apart. At BF16 the head's logits go through Q4_0 as well.
+        void expectDrafts( NetworkType& network, const DraftReference& reference, dim_t position, const char* path )
+        {
+            const float resolved = P == TensorDataType::FP32 ? 1e-3f : 0.15f;
+            const auto drafts = draftAt( network, position );
+
+            ASSERT_EQ( std::ssize( drafts ), DraftReference::kDrafts ) << path << " position " << position;
+
+            for ( dim_t draft = 0; draft < DraftReference::kDrafts; ++draft )
+            {
+                const std::size_t at = static_cast<std::size_t>( ( position - 1 ) * DraftReference::kDrafts + draft );
+
+                if ( reference.margin[ at ] < resolved )
+                    return;
+
+                EXPECT_EQ( drafts[ static_cast<std::size_t>( draft ) ], reference.tokens[ at ] ) << path << " position " << position << " draft " << draft;
+                ++drafts_compared_;
+            }
+        }
+
+        dim_t drafts_compared_{ 0 };
 
         std::unique_ptr<IExecutionContext> context_;
         std::vector<std::int32_t> tokens_;
@@ -1009,16 +1116,184 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
     }
 
     // ====================================================================
-    // E. Memory prediction agrees with the allocation
+    // E. The draft head (Models/Qwen4-MoE.md 9, decision 7)
+    // ====================================================================
+
+    // Every prefix prefilled, in chunks of 13 that end inside an indexer block, then drafted from: the tokens PyTorch's
+    // run of the same head gives, and at FP32 its probability for the first, held between two bounds around it.
+    TYPED_TEST( Qwen4TransformerCudaTests, Draft_AfterAPrefill_EqualsTheReference )
+    {
+        if ( !TestFixture::hasDraftReference() )
+            GTEST_SKIP() << "Qwen 4 tiny draft head not present at: " << draftReferencePath().string();
+
+        const auto reference = TestFixture::draftReference();
+        auto network = this->loadedDraftingNetwork( kCaptureChunk );
+
+        for ( dim_t position = 1; position <= reference.positions(); ++position )
+        {
+            ( void )network->prefill( this->deviceTokens( 0, position ) );
+            this->expectDrafts( *network, reference, position, "after a prefill" );
+
+            if constexpr ( TestFixture::P == TensorDataType::FP32 )
+            {
+                const float expected = reference.probability[ static_cast<std::size_t>( ( position - 1 ) * TestFixture::DraftReference::kDrafts ) ];
+
+                EXPECT_FALSE( this->draftAt( *network, position, expected * 0.999f ).empty() ) << "position " << position;
+                EXPECT_TRUE( this->draftAt( *network, position, expected * 1.001f ).empty() ) << "position " << position;
+            }
+        }
+
+        std::cout << std::format( "[ {} drafts ] {} compared\n", TypeParam::name, this->drafts_compared_ );
+        EXPECT_GT( this->drafts_compared_, TestFixture::P == TensorDataType::FP32 ? 60 : 5 );
+    }
+
+    // A token at a time, and a draft before each that no pass checks: the head's rows come from the decode steps, and what
+    // a draft wrote does not reach the next. Called, then replayed.
+    TYPED_TEST( Qwen4TransformerCudaTests, Draft_BetweenDecodeSteps_EqualsTheReference )
+    {
+        if ( !TestFixture::hasDraftReference() )
+            GTEST_SKIP() << "Qwen 4 tiny draft head not present at: " << draftReferencePath().string();
+
+        const auto reference = TestFixture::draftReference();
+
+        for ( const bool replay : { false, true } )
+        {
+            auto network = this->loadedDraftingNetwork( kCaptureChunk, replay );
+            ( void )network->prefill( this->deviceTokens( 0, 2 ) );
+
+            DeviceTokens input( Device::Cuda( 0 ), shape_t{ 1, 1 } );
+
+            for ( dim_t position = 2; position <= reference.positions(); ++position )
+            {
+                this->expectDrafts( *network, reference, position, replay ? "replayed" : "called" );
+
+                copy( this->deviceTokens( position, 1 ), input, this->context_.get() );
+                this->context_->synchronize();
+                this->expectPosition( this->hostLogits( *network, network->decode( input, position ) ), position, "beside drafts" );
+            }
+
+            EXPECT_EQ( network->isDecodeReplayed(), replay );
+        }
+    }
+
+    // Rounds as a drafter's: a draft, then four tokens checked of which the first one to four stay. The head takes in the
+    // ones that stay and nothing of the others.
+    TYPED_TEST( Qwen4TransformerCudaTests, Draft_BetweenRoundsWithRejections_EqualsTheReference )
+    {
+        if ( !TestFixture::hasDraftReference() )
+            GTEST_SKIP() << "Qwen 4 tiny draft head not present at: " << draftReferencePath().string();
+
+        constexpr dim_t kRow = 4;
+        constexpr std::array<dim_t, 7> kAccepted{ 1, 3, 4, 2, 1, 4, 3 };
+
+        const auto reference = TestFixture::draftReference();
+        auto network = this->loadedDraftingNetwork( kCaptureChunk, true );
+        ( void )network->prefill( this->deviceTokens( 0, 3 ) );
+
+        DeviceTokens input( Device::Cuda( 0 ), shape_t{ 1, kRow } );
+        dim_t position = 3;
+
+        for ( std::size_t round = 0; position <= reference.positions(); ++round )
+        {
+            const dim_t accepted = kAccepted[ round % kAccepted.size() ];
+            this->expectDrafts( *network, reference, position, "between rounds" );
+
+            copy( this->otherTokens( position, kRow, accepted ), input, this->context_.get() );
+            this->context_->synchronize();
+
+            const auto rows = this->hostLogits( *network, network->decodeTokens( input, position ) );
+
+            for ( dim_t row = 0; row < accepted; ++row )
+            {
+                this->expectPosition( std::vector<float>( rows.begin() + row * kVocabulary, rows.begin() + ( row + 1 ) * kVocabulary ),
+                    position + row, "checked beside drafts" );
+            }
+
+            position += accepted;
+            ASSERT_TRUE( network->rewindKvCache( position ) );
+        }
+
+        EXPECT_TRUE( network->isDecodeReplayed() );
+    }
+
+    // The head beside the layers changes none of their logits, bit for bit, drafts between the steps or not.
+    TYPED_TEST( Qwen4TransformerCudaTests, Draft_LeavesTheNetworksLogitsAsTheyWere )
+    {
+        if ( !TestFixture::hasDraftReference() )
+            GTEST_SKIP() << "Qwen 4 tiny draft head not present at: " << draftReferencePath().string();
+
+        auto without = this->loadedNetwork( kCaptureChunk, 4 );
+        auto with = this->loadedDraftingNetwork( kCaptureChunk );
+
+        const auto expected = this->captureSteps( *without );
+        const auto actual = this->captureSteps( *with );
+
+        this->expectBitIdentical( actual, expected, "beside a draft head" );
+    }
+
+    // A return to a saved position, and a conversation put away and brought back with it, give the head its state back
+    // with the layers': the drafts after each are the reference's.
+    TYPED_TEST( Qwen4TransformerCudaTests, Draft_AfterAReturnAndARestore_EqualsTheReference )
+    {
+        if ( !TestFixture::hasDraftReference() )
+            GTEST_SKIP() << "Qwen 4 tiny draft head not present at: " << draftReferencePath().string();
+
+        const auto reference = TestFixture::draftReference();
+        auto network = this->loadedDraftingNetwork( kCaptureChunk, true );
+        this->saveThenDecodeAnotherReply( *network );
+
+        ASSERT_TRUE( network->rewindKvCache( kSavedPosition ) );
+        this->expectDrafts( *network, reference, kSavedPosition, "after a return" );
+
+        ( void )network->prefillFrom( this->deviceTokens( 0, kFirstDecode ), kSavedPosition );
+        this->expectDrafts( *network, reference, kFirstDecode, "after a return and a prefill" );
+
+        ModelState state;
+        network->saveState( state );
+        network->synchronize();
+
+        ( void )network->prefill( this->otherTokens( 0, kOtherEnd ) );
+        ( void )this->draftAt( *network, kOtherEnd );
+        network->restoreState( state );
+
+        this->expectDrafts( *network, reference, kFirstDecode, "after a restore" );
+        EXPECT_EQ( network->savedPosition( SavedPosition::PromptEnd ), kSavedPosition );
+        ASSERT_TRUE( network->rewindKvCache( kSavedPosition ) );
+        this->expectDrafts( *network, reference, kSavedPosition, "after a restore and a return" );
+    }
+
+    TYPED_TEST( Qwen4TransformerCudaTests, Draft_IsRefusedWithoutAHeadOrAToken )
+    {
+        auto plain = this->loadedNetwork( kCaptureChunk, 4 );
+        ( void )plain->prefill( this->deviceTokens( 0, 4 ) );
+        EXPECT_THROW( ( void )this->draftAt( *plain, 4 ), std::logic_error );
+        EXPECT_THROW( plain->addDraftHead(), std::logic_error );
+
+        typename TestFixture::NetworkType one_token( "qwen4", tinyConfig( 1 ), Device::Cuda( 0 ) );
+        EXPECT_THROW( one_token.addDraftHead(), std::invalid_argument );
+
+        typename TestFixture::NetworkType drafting( "qwen4", tinyConfig( 4 ), Device::Cuda( 0 ) );
+        drafting.addDraftHead();
+        EXPECT_THROW( drafting.addDraftHead(), std::logic_error );
+        drafting.build( networkContext( kCaptureChunk ) );
+        EXPECT_THROW( ( void )this->draftAt( drafting, 0 ), std::invalid_argument );
+    }
+
+    // ====================================================================
+    // F. Memory prediction agrees with the allocation
     // ====================================================================
 
     TYPED_TEST( Qwen4TransformerCudaTests, GetRequiredMemory_CoversWhatBuildAllocates )
     {
         const BuildContext context = networkContext( kCaptureChunk ).withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) );
 
-        for ( const dim_t decode_tokens : { 1, 8 } )
+        for ( const auto& [ decode_tokens, draft_head ] : { std::pair{ 1, false }, std::pair{ 8, false }, std::pair{ 7, true } } )
         {
             typename TestFixture::NetworkType network( "qwen4", tinyConfig( decode_tokens ), Device::Cuda( 0 ) );
+
+            if ( draft_head )
+                network.addDraftHead();
+
             const MemoryStats predicted = network.getRequiredMemory( context );
 
             network.build( context );

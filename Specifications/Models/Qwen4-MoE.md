@@ -49,7 +49,7 @@ with 128 x 128 block-scaled FP8.
 | Gated residual | 4 streams, rank 256 | `../Qwen4.md` 3.1 |
 | N-gram embedding | ~20.5B parameters, before layer index 2 (`ple_layer_ids` [2], 1-based) | `ngram_vocab_size_base` 10,000,000; 16 heads of 128; 128 shards |
 | Vocabulary; context | 248,320; 1,048,576 native | `tie_word_embeddings` false |
-| MTP | 1 layer, full attention, "trained with multi-steps" | Skipped by the converter today; in scope (open decision 7) |
+| MTP | 1 layer, full attention, "trained with multi-steps" | Converted to a file of its own by `convert_drafter.py`; drafts on CUDA (decision 7) |
 | Vision tower | 27 layers, width 1152 | Out of scope |
 | Parameters | "35B with 3B activated, plus 20B n-gram embedding and 2B MTP" | 56,823,261,843 in the files |
 | Released format | BF16 (113.6 GB); Qwen's own FP8 (60.2 GB) | No QAT. BF16 is the format it was trained in |
@@ -213,7 +213,7 @@ breaks replay, and the self-check turns replay off. So no host decision happens 
   traces (section 7), and is refreshed between decode steps:
   - The decode gather kernel counts each expert it is routed to in device memory, so the step stays a pure function
     of device memory and replays.
-  - Every 32 decode steps (`Qwen4Transformer::kExpertRefreshInterval`), each bank reads its counts, decays the earlier
+  - Every 32 decoded tokens (`Qwen4Transformer::kExpertRefreshInterval`), each bank reads its counts, decays the earlier
     ones by 0.8 and adds the new. It then exchanges a host expert with a device expert while the first's count leads by
     more than 2, at most 8 a layer.
   - An exchange swaps the two experts' bytes between a device row and a host row, through the prefill staging slots,
@@ -880,7 +880,7 @@ tokens copies the ones it is routed to into the slots (decision 7).
 
   At `-ub 4096` llama.cpp reads faster, 1,816 and 2,019 tokens/s, and writes at 66 to 69. *Mila starts a reply sooner, but
   for 16 tokens at 3K, and writes it more slowly:* about three quarters of llama.cpp's rate without its drafter, and about half
-  with it at 64K. Mila has no drafter for this model yet. *The first visible word*, eight short questions in new chats,
+  with it at 64K. Mila drafts since 2026-12-23 (decision 7), not timed beside llama.cpp yet. *The first visible word*, eight short questions in new chats,
   thinking at the template's default: llama.cpp 0.98 s, 0.76 s drafting, the median, of which the first token is 215 and 304 ms.
   Mila's is in the next entry.
 - **Beside Strata** (2026-12-23, Strata 0.1.89, the 5060 Ti alone, 262,144 context, an INT8 cache, its Balanced build, its
@@ -1162,14 +1162,14 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
 5. **An SSD tier for experts** (5.2), after phase E.
 6. **The reference on a 32 GB machine**: layer by layer (phase A progress); open is only whether the FP8 build
    stands in for BF16 in the quality measurements.
-7. **MTP** (*in scope, decided* 2026-12-22; when it is built follows phase F's comparison, which times the
-   comparators with their drafters off and on). The loop exists for Gemma 4 (`../Gemma4Mtp.md`): draft, verify, accept,
+7. **MTP** (*in scope, decided* 2026-12-22; *built* on CUDA 2026-12-23; Metal's follows Qwen 4's operations there).
+   The loop exists for Gemma 4 (`../Gemma4Mtp.md`): draft, verify, accept,
    its sampler and its replay. What this model adds:
    - **A rejected draft has to be undone.** Gemma drops cache rows; here 30 layers carry a DeltaNet and a convolution
      state that cannot go back, 60 MiB a copy (section 4). A verify leaves that state as it was and takes in only the
      tokens that stay, so nothing is copied (below).
    - **A verify of several rows**: a multi-token decode through the DeltaNet and through a selection a row.
-   - **The head**: one layer with a cache and experts of its own, about 2B parameters, which the converter skips.
+   - **The head**: one layer with a cache and experts of its own, 859M parameters in the checkpoint.
    - **No HuggingFace reference**: `transformers` ignores `mtp.*`. What can be held is that greedy output with drafts
      equals greedy output without.
    - **How the head is wired**, found by measurement, since nothing published runs it: each residual stream is
@@ -1181,8 +1181,8 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
    - **Acceptance** (2026-12-23, `mila-qwen4-draft-recorder` and `qwen4_draft_acceptance.py`; twelve sampled replies of
      512 tokens at the published thinking sampling, eight agentic and four chat, prompts to 1,084 tokens). Accepted of K
      drafts, the mean: 0.73, 1.25, 1.64, 1.93, 2.16, 2.34 for K = 1 to 6; a tool-output listing 0.91 to 4.44, a story
-     0.60 to 1.38. The head's experts at Q4_0 accept as many as at BF16. Deeper contexts, where the indexer chooses
-     keys, are not measured.
+     0.60 to 1.38. The head's experts at Q4_0 accept as many as at BF16. At 60,000 tokens, where the indexer
+     chooses keys, only the loop's rate is measured, below.
    - **The several-token decode** (built 2026-12-23): `Qwen4Config::withDecodeTokens( n )`, 1 to 8 and 1 by default, and
      `decodeTokens`, replayed with one recording for each number of tokens. Every projection runs at decode's arithmetic
      (`Linear::decode`); the selected attention writes every token's keys and values, then attends a token at a time over
@@ -1224,8 +1224,71 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      round costs of one, seven rows interpolated, 3.2 ms a draft step). Undrafted 52 tokens a second; a fixed number of
      drafts gains at most a fifth, 61 at two. Stopping when the head's own probability for its guess is under 0.8, six
      drafts at most: 70; with a Q4_0 copy of the output head for the drafts, a draft step taken as 1.5 ms, about 80. Not in
-     these: the head's own bank, which at Q4_0 takes the room of about six experts a layer; and reading the head's
-     probability back at each draft step.
+     these: the device memory the head takes from the experts, sampling, and reading the head's probability back at each
+     draft step. Built, it gains less; the measurement is below.
+   - **The head, built** (2026-12-23): `Qwen4DraftHead`, a child of the network (`Qwen4Transformer::addDraftHead`), so it is
+     planned, built, saved and rewound with it. Its cache is one row behind the target's: a prefill chunk and each pass
+     hand it their last layer's streams and embeddings, the rows of a pass wait in the head until the caller says how
+     many tokens stay, and only the keys and values of a kept row are written, since nothing reads the layer's output there.
+     A draft step reads the last kept row, writes the cache past the end and the indexer's open block, and puts the
+     block back. Its experts are split as a layer's are, starting from the lowest-numbered, and refreshed with them. It
+     drafts through a Q4_0 copy of `lm_head`. The weights are a second file, which `convert_drafter.py` writes and a package
+     carries as its `drafter`.
+     **Gates**, on the tiny model against PyTorch (`tiny_draft_head_reference.py`: the published parts, the wiring above):
+     at FP32 all 84 drafts equal and the first of each its probability within 0.1%, after a prefill, between
+     decode steps, between rounds with rejections and after a return and a restore, called and replayed; the
+     target's logits as they were.
+   - **The loop** (2026-12-23): `DeploymentRequest::withSpeculativeDecode( head, drafts )` and `Qwen4Model::generateWithDraft`,
+     Gemma's loop and acceptance rule. The head proposes until it gives a token less than 0.8, `drafts` at most; a round it
+     is unsure of from the start is a one-token pass. **Gates**, with a tiny head fitted to be sure and sometimes wrong: at
+     FP32 greedy replies equal the ones without the head for 1, 3 and 7 drafts a round, called and replayed, at every
+     length and stop token tried, on a second turn wherever the first ended, and with another conversation at the
+     pause points. With Q4_0 experts, BF16 and FP8 cache, the same but for one token, whose top two logits are closer
+     than BF16 tells apart.
+   - **What it gains** (2026-12-23, `mila-qwen4-draft-rate`, 5060 Ti, context 262,144, FP8 cache, six drafts, the published
+     thinking sampling, seed 1, one reply of 512 tokens a prompt):
+
+     | Reply | Without, tokens/s | With | Tokens a round |
+     |---|---|---|---|
+     | Tool output listed | 45.0 | 70.5 | 4.15 |
+     | Code, two prompts | 46.4 | 53.6 | 2.00 |
+     | Summary | 44.4 | 53.5 | 2.08 |
+     | A long read | 48.8 | 52.9 | 2.08 |
+     | Chat | 49.4 | 53.3 | 1.73 |
+     | Story | 47.3 | 48.2 | 1.51 |
+     | All seven | 46.8 | 54.4 | 2.03 |
+
+     After 60,000 tokens, 320-token replies: code 46.2 to 50.5, tool output 41.4 to 66, one run of three 58. Sampled replies part, so a row
+     compares the rate and not the text. Stopping under 0.9 gives 53.8 over all seven, and under 0.6, on 160-token
+     replies, 50.6 against 0.8's 51.3.
+     Greedy replies of 256 tokens to the same seven prompts part from the ones without the head after 4 to 70 tokens.
+     Where they part, the text so far read as a prompt scores the two tokens 0 to 0.375 apart (`--partings`), where
+     HuggingFace's own BF16 logits are 0.19 from its FP32: rounding's choice, as the tiny model at FP32 has it.
+   - **What it costs the prefill** (the same day and card). 60,812 and 59,712 tokens took 17.0 and 16.2 s with the head, one run
+     of three at 17.0 for the second, against 16.7 to 16.9 and 16.0. A short message in a conversation, the first token's
+     wait in milliseconds, the median of 15 (`mila-reply-latency`):
+
+     | | 84 experts a layer | The head, 70 | No head, 68 |
+     |---|---|---|---|
+     | 16 tokens after 3,000 | 97 | 105 | 106 |
+     | 64 | 131 | 142 | 142 |
+     | 256 | 272 | 294 | 299 |
+     | 16 tokens after 60,000 | 86 | 90 | 93 |
+     | 64 | 125 | 137 | 140 |
+     | 256 | 263 | 293 | 296 |
+
+     So the cost is 4 to 29 ms, and it is the memory: without the head and with as few experts the wait is the same, the
+     head's own pass over the prompt being below what these runs tell apart. Device memory the head gives back is returned to
+     the prefill and the reply both.
+   - **The memory it takes**: 1.06 GB, so 70 experts a layer on the card in place of 84: about 330 MB for the cache and indexer keys at this context, 286 for the copy of `lm_head`, 124 for the bank, 107 for
+     the dense weights and 54 for larger prefill slots.
+   - **Why it is under the prediction**, over 1,600 of those rounds: a check of 1, 2, 3, 4, 5, 6 and 7 rows takes 20.7, 27.5,
+     32.1, 39.2, 44.1, 49.9 and 60.9 ms with its sampling, where the prices above are 19.3 to 52.7 for 1 to 8, with fewer
+     experts on the card and replies on a new subject each. A drafted round's first step takes 3.1 ms with taking in the
+     pass before, and each further one about 1.5; 765 of the rounds drafted nothing and paid the first. Copying host
+     experts to the card is a quarter of the time (a CUDA trace of the tool listing), at the link's rate.
+     The next-token log-probability had one block walk the whole vocabulary, 0.83 ms a draft step, more than the output head;
+     a window of a few rows is now reduced in parts, and a draft step went from 2.3 to 1.6 ms.
 8. **Family placement**: `../Qwen4.md` 6 proposes a `Qwen4` family beside `Qwen`; unchanged.
 9. **The KV cache's format** (*decided* 2026-12-22: FP8 on request, BF16 unless asked for; NVFP4 waits for a use). vLLM's launch post says the model "is trained
    for an NVFP4 KV cache", 3.6x smaller than BF16, and gives no source for it (*published*, vLLM Team and Inferact,

@@ -174,6 +174,26 @@ namespace Mila::Dnn
             return output;
         }
 
+        /**
+         * @brief Put a run of tokens in the KV cache and the indexer as prefill() does, and stop there: tokens later ones
+         *        attend and whose own output nothing reads, as a draft model's are once the target has decided them.
+         *
+         * @param input    [B, T, n * H], the residual state.
+         * @param position Position of the first row.
+         */
+        void takeIntoCache( const TensorType& input, dim_t position )
+        {
+            if ( !this->isBuilt() )
+                throw std::runtime_error( "Qwen4AttentionBlock::takeIntoCache: must be built before takeIntoCache()." );
+
+            const MixerInput mixer = mixerInput( input, input.shape()[ 0 ], input.shape()[ 1 ], position, false );
+
+            if ( indexer_ )
+                indexer_->takeKeys( *mixer.x, position );
+
+            attn_->writeKeysValues( mixer.key, mixer.value, position );
+        }
+
         /// Take the first @p tokens of the last decodeTokens() of several, from @p position, into the indexer's open
         /// block. The cache needs nothing: its rows are positional.
         void advanceState( dim_t tokens, dim_t position )
@@ -240,6 +260,13 @@ namespace Mila::Dnn
                 indexer_->snapshotOpenBlock( requireOpenBlock( destination ) );
         }
 
+        /// Put a snapshot back where every row the cache has gained since is to be written again. Ordered on the stream.
+        void restoreState( const StateSnapshot& source )
+        {
+            if ( indexer_ )
+                indexer_->restoreOpenBlock( requireOpenBlock( source ) );
+        }
+
         /// Whether the cache accepts a rewind to @p position, the position @p source was taken at. Changes nothing.
         [[nodiscard]] bool canRewindTo( dim_t position, dim_t cached_length ) const
         {
@@ -256,8 +283,7 @@ namespace Mila::Dnn
             if ( !canRewindTo( position, cached_length ) || !attn_->rewindKvCache( position, cached_length ) )
                 return false;
 
-            if ( indexer_ )
-                indexer_->restoreOpenBlock( requireOpenBlock( source ) );
+            restoreState( source );
 
             return true;
         }
@@ -685,13 +711,23 @@ namespace Mila::Dnn
             return is_decode ? residual.decodeTokens( stream ) : residual.read( stream );
         }
 
-        TensorType& run( const TensorType& input, dim_t B, dim_t T, dim_t position, bool is_decode, bool advance_state = true )
+        /// What the attention of a run of tokens reads: the sublayer's input, and its split projection, the query and key
+        /// normed and rotated. Views of the block's slots, valid until its next pass.
+        struct MixerInput
+        {
+            const TensorType* x;
+            TensorType query;
+            TensorType gate;
+            TensorType key;
+            TensorType value;
+        };
+
+        MixerInput mixerInput( const TensorType& input, dim_t B, dim_t T, dim_t position, bool is_decode )
         {
             const dim_t heads = config_.getNumHeads();
             const dim_t kv_heads = config_.getNumKVHeads();
             const dim_t head_dim = config_.getHeadDim();
 
-            // --- Attention sublayer -------------------------------------------
             auto& x = read( *attn_residual_, input, is_decode );
             auto& qkv = project( *qkv_proj_, x, is_decode );
 
@@ -719,6 +755,15 @@ namespace Mila::Dnn
             else
                 rope_->prefill( q_roped, k_roped, position );
 
+            return MixerInput{ &x, std::move( q_roped ), std::move( gate ), std::move( k_roped ), std::move( v ) };
+        }
+
+        TensorType& run( const TensorType& input, dim_t B, dim_t T, dim_t position, bool is_decode, bool advance_state = true )
+        {
+            // --- Attention sublayer -------------------------------------------
+            const MixerInput mixer = mixerInput( input, B, T, position, is_decode );
+            const TensorType& x = *mixer.x;
+
             TensorType* attended = nullptr;
 
             if ( indexer_ )
@@ -728,17 +773,17 @@ namespace Mila::Dnn
                     : indexer_->prefill( x, position );
 
                 attended = is_decode
-                    ? &attn_->decode( q_roped, k_roped, v, position, selected )
-                    : &attn_->prefill( q_roped, k_roped, v, position, selected );
+                    ? &attn_->decode( mixer.query, mixer.key, mixer.value, position, selected )
+                    : &attn_->prefill( mixer.query, mixer.key, mixer.value, position, selected );
             }
             else
             {
                 attended = is_decode
-                    ? &attn_->decode( q_roped, k_roped, v, position )
-                    : &attn_->prefill( q_roped, k_roped, v, position );
+                    ? &attn_->decode( mixer.query, mixer.key, mixer.value, position )
+                    : &attn_->prefill( mixer.query, mixer.key, mixer.value, position );
             }
 
-            auto& gated = output_gate_->forward( gate, *attended );
+            auto& gated = output_gate_->forward( mixer.gate, *attended );
             auto& mixed = project( *o_proj_, gated, is_decode );
             auto& after_attention = attn_residual_->inject( input, mixed );
 

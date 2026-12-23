@@ -26,7 +26,7 @@ namespace Mila::Dnn
         /// The chat templates this build renders, as a manifest's `architecture_version` names them.
         static constexpr std::array<std::string_view, 1> template_versions{ "4" };
 
-        static constexpr bool drafts = false;
+        static constexpr bool drafts = true;
 
         /// CUDA alone: the n-gram and per-layer embeddings and the indexer have no Metal operation yet
         /// (Models/Qwen4-MoE.md 8, step 7), so the model type is not instantiated for any other device.

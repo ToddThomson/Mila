@@ -206,6 +206,25 @@ namespace Mila::Dnn
         }
 
         /**
+         * @brief Propose the tokens after a known one, stopping at the first the draft model is unsure of.
+         *
+         * draftTokens() for a draft model that is one step at a time and says how likely each of its tokens is: slot 0 of
+         * `tokens` holds the token at `position`, not yet in the caches, and slots 1 on are filled while each token's
+         * probability is at least `minimum_probability`. It continues from what the network kept of its last pass, so
+         * no row is named, and waits for the device after each step. The draft leaves nothing behind but its tokens.
+         * Implemented by Qwen4Transformer built with a draft head; any other network throws.
+         *
+         * @param tokens              Token indices [1, T], T up to the decode tokens the network was built for.
+         * @param position            Position of slot 0's token (0-based), at least 1.
+         * @param minimum_probability The least probability a drafted token is kept at.
+         * @return The tokens drafted, 0 to T - 1.
+         */
+        dim_t draftTokensWhileSure( TokenIndexType& tokens, dim_t position, float minimum_probability )
+        {
+            return onDraftWhileSure( tokens, position, minimum_probability );
+        }
+
+        /**
          * @brief A copy of the row the next draftTokens() continues from (its `hidden_row`), on the device in memory
          *        no pass writes, so a draft can go on after another conversation's passes wrote over the row.
          *
@@ -231,7 +250,7 @@ namespace Mila::Dnn
         /**
          * @brief Replay each decode pass from a recording instead of calling it (DecodeGraph.md).
          *
-         * Covers decode(), decodeTokens() and draftTokens(), each kind with its own recordings: one for each number of
+         * Covers decode(), decodeTokens() and a draft, each kind with its own recordings: one for each number of
          * tokens, made from the first call with that input tensor. Off for a network built directly; a model turns it
          * on at load. With it on, a recording's first pass is called, the second is recorded and replayed, the third
          * checks a replay against the called pass bit for bit, and every later pass is one replay. A pass that cannot
@@ -551,6 +570,26 @@ namespace Mila::Dnn
             ( void )position;
 
             throw std::logic_error( "LanguageModelNetwork::draftTokens: this network has no draft model" );
+        }
+
+        /// The family's draft, the one draftTokensWhileSure() runs, each of its steps through draftStep().
+        virtual dim_t onDraftWhileSure( TokenIndexType& tokens, dim_t position, float minimum_probability )
+        {
+            ( void )tokens;
+            ( void )position;
+            ( void )minimum_probability;
+
+            throw std::logic_error( "LanguageModelNetwork::draftTokensWhileSure: this network has no draft model that says how sure it is" );
+        }
+
+        /// One step of a draft at `position`, reading `input`: called, or replayed as a decode step is. Returns the token
+        /// `step` writes.
+        template<typename TStep>
+        TokenIndexType& draftStep( const TokenIndexType& input, dim_t position, TStep&& step )
+        {
+            this->getExecutionContext()->setDecodePosition( position );
+
+            return replayed( draft_replay_, input, [] {}, step );
         }
 
         /**
