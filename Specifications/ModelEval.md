@@ -419,6 +419,9 @@ Each was excluded from the comparison on purpose and is worth measuring on its o
 - **Sampling.** Phases 1 to 4 are greedy, because they compare two engines on the same weights. A model measured as
   a user runs it samples at its publisher's recommendation (Phase 8 does), which needs repeats and
   a different statistic, and a seed the server does not yet take (`Issues/Untriaged.md`).
+- **A public baseline across engines and models.** How a model does on a shared, rule-scored yardstick that anyone
+  reruns on their own engine, published reply by reply, is `Evaluation/OpenLocalBaseline.md` (draft); its section 8
+  lists where it conflicts with this spec.
 
 ## 10. Open decisions
 

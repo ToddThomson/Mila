@@ -148,6 +148,7 @@ means a status line or target is out of date and the rest has not been re-read.
 |---|---|---|---|
 | [ContextProfile.md](ContextProfile.md) | Design | Measuring a model configuration at each context length it holds: fit, loss by band, recall, instruction retention, tool calls, turn cost | Phase 1's tool built (`Lib/Tools/ContextProfile`) and run; section 8 holds the results |
 | [ModelEval.md](ModelEval.md) | Design | Standard task benchmarks run paired against a reference engine: arms, controls, statistics, the noise floor, and the model card's quality claim | Draft; the tools for Phases 1 to 4 built (`Tools/Evaluation`: IFEval, GSM8K, RULER, BFCL; transformers, MIS and llama.cpp arms), only a smoke run on real weights so far; Phase 8 (Qwen 3.8 for agentic work) planned, its BFCL handler built 2026-10-18 and run at the model's defaults |
+| [Evaluation/OpenLocalBaseline.md](Evaluation/OpenLocalBaseline.md) | Design | A public, rule-scored set of evaluations anyone can run on a local model on any OpenAI-compatible server and publish reply by reply, a five-hour quick tier for checking each build, and how results are published | Draft 2026-12-23, every statement proposed or open; nothing built or run. Section 8 lists its conflicts with `ModelEval.md` |
 
 ### Distribution and serialization
 
