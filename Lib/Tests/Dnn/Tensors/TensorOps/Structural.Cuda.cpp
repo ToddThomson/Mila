@@ -19,6 +19,8 @@
 #include <gtest/gtest.h>
 #include <cuda_runtime.h>   // cudaDeviceSynchronize -- the default-stream case below
 #include <memory>
+#include <stdexcept>
+#include <type_traits>
 #include <vector>
 
 import Mila;
@@ -305,6 +307,35 @@ namespace Mila::Tests::Dnn::Tensors::TensorOps
         Tensor<TensorDataType::BF16, CudaDeviceMemoryResource> out1( Device::Cuda( 0 ), shape_t{ 2, 3, 4 } );
 
         EXPECT_THROW( split( input, out0, out1, context_.get() ), std::invalid_argument );
+    }
+
+    // A 16-byte access off a 16-byte boundary would end the device's context, so a view that starts there is refused.
+    TEST_F( TensorOpsStructuralCudaTests, Split_ViewsOffASixteenByteBoundary_Throw )
+    {
+        SKIP_WITHOUT_CUDA();
+
+        const auto check = [&]<TensorDataType TDataType>( std::integral_constant<TensorDataType, TDataType>, dim_t aligned )
+        {
+            using DeviceTensor = Tensor<TDataType, CudaDeviceMemoryResource>;
+
+            const shape_t whole{ 2, 3, 16 };
+            const shape_t half{ 2, 3, 8 };
+            DeviceTensor source( Device::Cuda( 0 ), shape_t{ 128 } );
+            DeviceTensor target( Device::Cuda( 0 ), shape_t{ 128 } );
+            DeviceTensor out0( Device::Cuda( 0 ), half );
+            DeviceTensor out1( Device::Cuda( 0 ), half );
+
+            EXPECT_NO_THROW( split( source.view( whole, aligned ), out0, out1, context_.get() ) );
+            EXPECT_THROW( split( source.view( whole, 1 ), out0, out1, context_.get() ), std::invalid_argument );
+
+            auto unaligned = target.view( half, 2 );
+            EXPECT_THROW( split( source.view( whole, 0 ), unaligned, out1, context_.get() ), std::invalid_argument );
+
+            context_->synchronize();
+        };
+
+        check( std::integral_constant<TensorDataType, TensorDataType::FP32>{}, 4 );
+        check( std::integral_constant<TensorDataType, TensorDataType::BF16>{}, 8 );
     }
 
 #undef SKIP_WITHOUT_CUDA

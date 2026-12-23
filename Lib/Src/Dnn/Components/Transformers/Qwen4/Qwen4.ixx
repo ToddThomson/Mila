@@ -76,7 +76,8 @@ namespace Mila::Dnn
      *
      * With routed experts in pinned host memory, a prefill chunk of at least kMinimumStreamedTokens copies each layer's
      * host experts to one of two device slots, the next layer but one copying while the next computes
-     * (Models/Qwen4-MoE.md 6, *Prefill streams*); a shorter one, and every decode step, reads them in place.
+     * (Models/Qwen4-MoE.md 6, *Prefill streams*); a shorter one, and a decode of several tokens, copies only the
+     * experts it is routed to, each once, and a decode step reads them in place.
      *
      * Each full-attention layer attends the keys its indexer selects (Qwen4.md 3.3). Prefix reuse is a return to the
      * position savePosition() kept: the DeltaNet layers, the per-layer embeddings and the indexers' open blocks put back
@@ -193,6 +194,10 @@ namespace Mila::Dnn
                     "Qwen4Transformer::prefillFrom: start_offset {} must lie inside the prompt (length {})", start_offset, T_prompt ) );
             }
 
+            if ( start_offset == 0 )
+                undecided_ = {};
+
+            takeDecodedTokens( start_offset );
             this->discardSavedPositionsAt( start_offset );
 
             // One that a prefill ended by an exception left behind.
@@ -275,9 +280,73 @@ namespace Mila::Dnn
             return *logits_ptr_;
         }
 
-        /// Each per-layer embedding's host work for the step: the n-gram rows of a table in its file. Nothing otherwise.
-        void onPrepareDecode( const TokenIndexType& input, dim_t /*position*/ ) override
+        /**
+         * @brief decode() for T tokens in a row (Gemma4Mtp.md 4.7): every block's multi-token decode, then the final
+         *        mixer and the head through Linear::decode, so each row is a decode's.
+         *
+         * No carried state takes several tokens in: they are undecided until a rewind, or the next pass, says how many
+         * stay (takeDecodedTokens). Called or replayed, onPrepareDecode notes them.
+         */
+        TensorType& onDecodeTokens( const TokenIndexType& input, dim_t position ) override
         {
+            if ( !this->isBuilt() )
+                throw std::runtime_error( "Qwen4Transformer must be built before calling decodeTokens()." );
+
+            // The number of tokens is checked before the pass, in onPrepareDecode.
+            requireOneSequence( input );
+
+            const dim_t tokens = input.shape()[ 1 ];
+
+            this->discardSavedPositionsAt( position );
+
+            TensorType* stream = &embedStreams( input, 1, tokens );
+
+            for ( std::size_t i = 0; i < blocks_.size(); ++i )
+            {
+                if ( embeddings_[ i ] )
+                {
+                    stream = tokens > 1 ? &embeddings_[ i ]->decodeTokens( *stream, input, position )
+                        : &embeddings_[ i ]->decode( *stream, input, position );
+                }
+
+                stream = &blocks_[ i ]->decodeTokens( *stream, position );
+            }
+
+            logits_ptr_ = &lm_head_->decode( final_mixer_->decodeTokens( *stream ) );
+
+            return *logits_ptr_;
+        }
+
+        /// What a decode of one token or several needs first: the carried state brought to its position, each per-layer
+        /// embedding's n-gram rows, of a table in its file, and for several tokens the staging slots their host experts
+        /// are copied into. The self-check calls it twice for one pass, and the second finds its own tokens undecided
+        /// from that position, none of them taken.
+        void onPrepareDecode( const TokenIndexType& input, dim_t position ) override
+        {
+            const dim_t tokens = input.shape()[ 1 ];
+
+            if ( tokens > config_.getDecodeTokens() )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4Transformer::decodeTokens: {} tokens, and this network was built for at most {} "
+                    "(Qwen4Config::withDecodeTokens)", tokens, config_.getDecodeTokens() ) );
+            }
+
+            if ( tokens > 1 )
+                requireOneSequence( input );
+
+            takeDecodedTokens( position );
+
+            if ( tokens > 1 )
+                undecided_ = UndecidedTokens{ position, tokens };
+
+            // One bank's call takes the slots for every layer's.
+            if constexpr ( kStagesExperts )
+            {
+                if ( tokens > 1 && expert_staging_ )
+                    expertBank( 0 )->prepareDecodeTokens();
+            }
+
             if constexpr ( kTablesInFiles )
             {
                 for ( auto* embedding : embeddings_ )
@@ -341,14 +410,28 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief Return to a saved position, all or nothing.
+         * @brief Return to a position inside the last decode of several tokens, or to a saved one, all or nothing.
          *
-         * Only a saved position is accepted: the DeltaNet layers and the per-layer embeddings carry summaries that
-         * cannot drop a suffix, and the indexers reuse their open block's slots, so each puts back the copy
+         * No other position is accepted: the DeltaNet layers and the per-layer embeddings carry summaries that cannot
+         * drop a suffix, and the indexers reuse their open block's slots. Tokens still undecided are in none of them, so
+         * the ones before the position are taken in and the rest forgotten; at a saved position each puts back the copy
          * savePosition took. The attention caches are asked first, since their answer changes nothing.
          */
         bool onRewindKvCache( dim_t position, dim_t cached_length ) override
         {
+            if ( undecided_.reaches( position ) )
+            {
+                for ( auto* block : attention_blocks_ )
+                {
+                    if ( !block->canRewindTo( position, cached_length ) )
+                        return false;
+                }
+
+                advanceStateTo( position );
+
+                return true;
+            }
+
             const auto which = std::ranges::find_if( kSavedPositions,
                 [&]( SavedPosition kept ) { return this->savedPosition( kept ) == position; } );
 
@@ -383,13 +466,17 @@ namespace Mila::Dnn
                     embedding->restoreState( copies.embeddings.at( saved++ ) );
             }
 
+            undecided_ = {};
+
             return true;
         }
 
         /// Copy to the host what a return to the position needs: each DeltaNet layer's state, each per-layer embedding's
         /// history and window, and each indexer's open block. Not waited for: a wait here is a wait for the first token.
-        bool onSavePosition( dim_t, SavedPosition which ) override
+        bool onSavePosition( dim_t position, SavedPosition which ) override
         {
+            takeDecodedTokens( position );
+
             SavedCopies& copies = saved_[ indexOf( which ) ];
 
             if ( copies.empty() )
@@ -429,6 +516,7 @@ namespace Mila::Dnn
         void onSaveState( ModelState& state ) override
         {
             const dim_t length = this->cachedLength();
+            takeDecodedTokens( length );
 
             for ( std::size_t i = 0; i < blocks_.size(); ++i )
                 blocks_[ i ]->copyStateOut( length, this->layerBuffer( state, i, blocks_[ i ]->stateBytes( length ) ) );
@@ -440,6 +528,7 @@ namespace Mila::Dnn
         void onRestoreState( ModelState& state ) override
         {
             const dim_t length = state.cached_length;
+            undecided_ = {};
 
             for ( std::size_t i = 0; i < blocks_.size(); ++i )
                 blocks_[ i ]->copyStateIn( length, this->savedLayer( state, i, blocks_[ i ]->stateBytes( length ) ) );
@@ -587,6 +676,7 @@ namespace Mila::Dnn
                     embedding->resetState();
             }
 
+            undecided_ = {};
             this->setCachedLength( 0 );
             this->discardDecodeRecordings();
         }
@@ -651,7 +741,7 @@ namespace Mila::Dnn
             const BuildContext final_context = finalContext( context );
 
             stats += this->template getComponentAs<ResidualType>( n + ".final_mixer" )->getRequiredMemory( final_context.withShape(
-                shape_t{ B, 1, config_.getStreamWidth() } ) );
+                shape_t{ B, config_.getDecodeTokens(), config_.getStreamWidth() } ) );
             stats += this->template getComponentAs<LmHeadLinearType>( n + ".lm_head" )->getRequiredMemory( final_context );
 
             const std::size_t granularity = context.getAllocationGranularity();
@@ -766,6 +856,7 @@ namespace Mila::Dnn
                 copies.clear();
 
             this->forgetSavedPositions();
+            undecided_ = {};
 
             // One slot set serves every layer: one block is live at a time (Qwen4BlockWorkspace).
             const bool pooled = context.isInferenceMode();
@@ -830,7 +921,7 @@ namespace Mila::Dnn
             const BuildContext final_context = finalContext( context );
 
             final_mixer_ = this->template getComponentAs<ResidualType>( n + ".final_mixer" );
-            final_mixer_->build( final_context.withShape( shape_t{ B, 1, config_.getStreamWidth() } ) );
+            final_mixer_->build( final_context.withShape( shape_t{ B, config_.getDecodeTokens(), config_.getStreamWidth() } ) );
 
             lm_head_ = this->template getComponentAs<LmHeadLinearType>( n + ".lm_head" );
             lm_head_->build( final_context );
@@ -908,6 +999,76 @@ namespace Mila::Dnn
         std::vector<PerLayerEmbeddingType*> embeddings_;
         std::vector<DeltaNetBlockType*> deltanet_blocks_;
         std::vector<AttentionBlockType*> attention_blocks_;
+
+        /// The tokens of a decode of several that no carried state holds yet: how many stay is for the caller to say.
+        struct UndecidedTokens
+        {
+            dim_t position{ 0 };
+            dim_t count{ 0 };
+
+            /// Whether @p at is before one of them, or just past the last.
+            [[nodiscard]] bool reaches( dim_t at ) const noexcept
+            {
+                return count > 0 && at >= position && at <= position + count;
+            }
+        };
+
+        UndecidedTokens undecided_;
+
+        /// Take the undecided tokens before @p position into every carried state, and forget the rest. Launches, so
+        /// never inside a recorded pass.
+        void advanceStateTo( dim_t position )
+        {
+            const dim_t first = undecided_.position;
+            const dim_t tokens = position - first;
+            undecided_ = {};
+
+            if ( tokens == 0 )
+                return;
+
+            for ( auto* block : deltanet_blocks_ )
+                block->advanceState( tokens );
+
+            for ( auto* block : attention_blocks_ )
+                block->advanceState( tokens, first );
+
+            for ( auto* embedding : embeddings_ )
+            {
+                if ( embedding )
+                    embedding->advanceState( tokens );
+            }
+        }
+
+        /**
+         * @brief Bring the carried state to @p position, where the next pass begins or a copy is taken: past every
+         *        undecided token, or before the first, which runs them again.
+         *
+         * @throws std::logic_error between the two, or past them: the cached length still counts the rejected tokens
+         *         until rewindKvCache() is given where they stop.
+         */
+        void takeDecodedTokens( dim_t position )
+        {
+            if ( undecided_.count == 0 )
+                return;
+
+            if ( position != undecided_.position && position != undecided_.position + undecided_.count )
+            {
+                throw std::logic_error( std::format(
+                    "Qwen4Transformer: position {} after a decode of {} tokens from {}; rewindKvCache() to where the "
+                    "accepted ones end first", position, undecided_.count, undecided_.position ) );
+            }
+
+            advanceStateTo( position );
+        }
+
+        static void requireOneSequence( const TokenIndexType& input )
+        {
+            if ( input.shape()[ 0 ] != 1 )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4Transformer::decodeTokens: a batch of {}; several tokens are decoded for one sequence", input.shape()[ 0 ] ) );
+            }
+        }
 
         /// The host copies savePosition() takes, in the order of each list above: everything a return to that
         /// position puts back. Separate from the self-check's copies, which a decode step takes and frees while a
@@ -1095,13 +1256,14 @@ namespace Mila::Dnn
 
             return context.forChild( shape_t{ input_shape[ 0 ], input_shape[ 1 ], config_.getStreamWidth() } )
                 .withPrefillSize( chunk )
-                .withFusedDecode( context.isInferenceMode() );
+                .withFusedDecode( context.isInferenceMode() )
+                .withDecodeTokens( config_.getDecodeTokens() );
         }
 
-        /// The final mixer and the head read one position, the last.
+        /// The final mixer and the head read one position, the last, or every token of a multi-token decode.
         BuildContext finalContext( const BuildContext& context ) const
         {
-            return context.forChild( shape_t{ context.inputShape()[ 0 ], 1, config_.getModelDim() } );
+            return context.forChild( shape_t{ context.inputShape()[ 0 ], config_.getDecodeTokens(), config_.getModelDim() } );
         }
 
         /// One prefill chunk wide in inference: every pass embeds at most a chunk at a time.

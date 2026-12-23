@@ -12,6 +12,7 @@
  */
 
 #include <gtest/gtest.h>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <memory>
@@ -596,11 +597,13 @@ namespace Mila::Tests::Dnn::Components::Convolutions
     protected:
         using Base = CausalConv1dCudaTests<TPrecisionTag>;
 
-        std::unique_ptr<typename Base::ConvType> builtDilatedConv( dim_t batch, dim_t seq_len, dim_t dilation = kDilation )
+        std::unique_ptr<typename Base::ConvType> builtDilatedConv( dim_t batch, dim_t seq_len, dim_t dilation = kDilation,
+            dim_t decode_tokens = 1 )
         {
             auto config = CausalConv1dConfig( Base::kChannels, Base::kKernelWidth ).withDilation( dilation );
             auto conv = std::make_unique<typename Base::ConvType>( "conv", config, Device::Cuda( 0 ) );
-            conv->build( BuildContext( shape_t{ batch, seq_len, Base::kChannels }, RuntimeMode::Inference, false ) );
+            conv->build( BuildContext( shape_t{ batch, seq_len, Base::kChannels }, RuntimeMode::Inference, false )
+                .withDecodeTokens( decode_tokens ) );
 
             auto parameters = conv->getParameters();
             copy( this->weightHost(), *static_cast<typename Base::DeviceTensor*>( parameters[ 0 ] ), this->cuda_context_.get() );
@@ -749,5 +752,79 @@ namespace Mila::Tests::Dnn::Components::Convolutions
         {
             this->expectRowsMatch( *restored, host_x, whole_out, t, 1 );
         }
+    }
+
+    // Several tokens that may be rejected: their rows are a decode's bit for bit, the window is left as it was, and
+    // advancing it over the first of them leaves the window a decode of those alone leaves.
+    TYPED_TEST( CausalConv1dDilatedCudaTests, DecodeTokens_TakesInOnlyTheTokensThatStay )
+    {
+        constexpr dim_t kPrompt = 5;
+        constexpr dim_t kTokens = kReferenceLength - kPrompt;
+
+        const auto host_x = this->sineHost( shape_t{ 1, kReferenceLength, TestFixture::kChannels } );
+
+        const auto rows = [&]( dim_t first, dim_t count )
+        {
+            typename TestFixture::HostFp32 host( Device::Cpu(), shape_t{ 1, count, TestFixture::kChannels } );
+            std::copy( host_x.data() + first * TestFixture::kChannels, host_x.data() + ( first + count ) * TestFixture::kChannels, host.data() );
+
+            return this->toDevice( host );
+        };
+
+        const auto windowOf = [&]( typename TestFixture::ConvType& conv )
+        {
+            auto snapshot = conv.makeStateSnapshot();
+            conv.snapshotState( snapshot );
+            conv.synchronize();
+
+            return std::vector<float>( snapshot.data(), snapshot.data() + snapshot.size() );
+        };
+
+        // The convolution runs on its own stream, so its output is waited for before the test's stream reads it.
+        const auto rowsOf = [&]( typename TestFixture::ConvType& conv, const typename TestFixture::DeviceTensor& output )
+        {
+            conv.synchronize();
+
+            return this->toFloat( output );
+        };
+
+        const auto prompt = rows( 0, kPrompt );
+        const auto several = rows( kPrompt, kTokens );
+
+        for ( dim_t accepted = 0; accepted <= kTokens; ++accepted )
+        {
+            auto undecided = this->builtDilatedConv( 1, kReferenceLength, kDilation, kTokens );
+            auto expected = this->builtDilatedConv( 1, kReferenceLength );
+
+            for ( auto* conv : { undecided.get(), expected.get() } )
+                ( void )conv->prefill( prompt, 0 );
+
+            const auto before = windowOf( *undecided );
+            const auto output = rowsOf( *undecided, undecided->decodeTokens( several, kPrompt ) );
+            EXPECT_EQ( windowOf( *undecided ), before );
+
+            if ( accepted > 0 )
+            {
+                undecided->advanceState( accepted );
+
+                const auto stay = rows( kPrompt, accepted );
+                const auto decoded = rowsOf( *expected, expected->decode( stay, kPrompt ) );
+
+                for ( dim_t i = 0; i < decoded.size(); ++i )
+                {
+                    ASSERT_EQ( std::bit_cast<std::uint32_t>( output.data()[ i ] ), std::bit_cast<std::uint32_t>( decoded.data()[ i ] ) )
+                        << output.data()[ i ] << " against " << decoded.data()[ i ] << ", token " << i / TestFixture::kChannels << ", channel "
+                        << i % TestFixture::kChannels << ", " << accepted << " tokens stay";
+                }
+            }
+
+            EXPECT_EQ( windowOf( *undecided ), windowOf( *expected ) ) << accepted << " of " << kTokens << " tokens stay";
+        }
+
+        auto conv = this->builtDilatedConv( 1, kReferenceLength, kDilation, 2 );
+        ( void )conv->prefill( prompt, 0 );
+        EXPECT_THROW( ( void )conv->decodeTokens( rows( kPrompt, 3 ), kPrompt ), std::invalid_argument );
+        EXPECT_THROW( conv->advanceState( 3 ), std::invalid_argument );
+        EXPECT_THROW( this->builtDilatedConv( 1, kReferenceLength )->advanceState( 1 ), std::invalid_argument );
     }
 }

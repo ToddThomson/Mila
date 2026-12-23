@@ -179,12 +179,13 @@ namespace Mila::Dnn::Compute::Cuda
     {
         size_t idx = blockIdx.x * blockDim.x + threadIdx.x;
 
-        // Use vectorized loads/stores for supported types
         if constexpr ( sizeof( T ) == 4 )
         {
-            // 4-byte types (float, int32_t) - use float4 vectorization
-            size_t vec_idx = idx * 4;
-            if ( vec_idx + 3 < n )
+            // A float4 access faults off a 16-byte boundary, and a view starts wherever its first element lies.
+            const bool aligned = ( ( reinterpret_cast<uintptr_t>( src ) | reinterpret_cast<uintptr_t>( dst ) ) % sizeof( float4 ) ) == 0;
+            const size_t vec_idx = idx * 4;
+
+            if ( aligned && vec_idx + 3 < n )
             {
                 float4 data = reinterpret_cast<const float4*>(src)[idx];
                 reinterpret_cast<float4*>(dst)[idx] = data;
@@ -192,7 +193,7 @@ namespace Mila::Dnn::Compute::Cuda
             }
         }
 
-        // Fallback to scalar copy for boundary elements or unsupported types
+        // The elements past the last whole float4, unaligned views, and every other type
         if ( idx < n )
         {
             dst[idx] = src[idx];

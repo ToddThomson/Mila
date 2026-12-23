@@ -129,10 +129,11 @@ namespace Mila::Tests::Dnn::Components::DeltaNet
             return GatedDeltaRuleConfig( kKeyHeads, kValueHeads, kHeadKeyDim, kHeadValueDim );
         }
 
-        std::unique_ptr<RuleType> builtRule( dim_t steps )
+        std::unique_ptr<RuleType> builtRule( dim_t steps, dim_t decode_tokens = 1 )
         {
             auto rule = std::make_unique<RuleType>( "delta_rule", config(), Device::Cuda( 0 ) );
-            rule->build( BuildContext( shape_t{ kBatch, steps, kValueWidth }, RuntimeMode::Inference, false ) );
+            rule->build( BuildContext( shape_t{ kBatch, steps, kValueWidth }, RuntimeMode::Inference, false )
+                .withDecodeTokens( decode_tokens ) );
 
             auto parameters = rule->getParameters();
             copy( hostFrom( kALog, shape_t{ kValueHeads } ),
@@ -328,6 +329,71 @@ namespace Mila::Tests::Dnn::Components::DeltaNet
      * from the whole-sequence answer -- if it ever stops diverging, the equivalences have
      * stopped distinguishing a carried state from a discarded one.
      */
+    // Several tokens that may be rejected: their outputs are a decode's bit for bit, the state is left as it was, and
+    // advancing it over the first of them leaves what a decode of those alone leaves, bit for bit.
+    TYPED_TEST( GatedDeltaRuleCudaTests, DecodeTokens_TakesInOnlyTheTokensThatStay )
+    {
+        constexpr dim_t kPrompt = 1;
+        constexpr dim_t kTokens = kSteps - kPrompt;
+
+        const auto inputs = [&]( dim_t first, dim_t count )
+        {
+            return std::array{
+                this->toDevice( this->hostSlice( kQ, kKeyWidth, first, count ) ), this->toDevice( this->hostSlice( kK, kKeyWidth, first, count ) ),
+                this->toDevice( this->hostSlice( kV, kValueWidth, first, count ) ), this->toDevice( this->hostSlice( kA, kValueHeads, first, count ) ),
+                this->toDevice( this->hostSlice( kB, kValueHeads, first, count ) ) };
+        };
+
+        const auto stateOf = [&]( typename TestFixture::RuleType& rule )
+        {
+            auto snapshot = rule.makeStateSnapshot();
+            rule.snapshotState( snapshot );
+            rule.synchronize();
+
+            return std::vector<float>( snapshot.data(), snapshot.data() + snapshot.size() );
+        };
+
+        // The rule runs on its own stream, so its output is waited for before the test's stream reads it.
+        const auto rowsOf = [&]( typename TestFixture::RuleType& rule, const typename TestFixture::DeviceTensor& output )
+        {
+            rule.synchronize();
+
+            return this->toFloat( output );
+        };
+
+        const auto prompt = inputs( 0, kPrompt );
+        const auto several = inputs( kPrompt, kTokens );
+
+        for ( dim_t accepted = 0; accepted <= kTokens; ++accepted )
+        {
+            auto undecided = this->builtRule( kSteps, kTokens );
+            auto expected = this->builtRule( kSteps, kTokens );
+
+            for ( auto* rule : { undecided.get(), expected.get() } )
+                ( void )rule->prefill( prompt[ 0 ], prompt[ 1 ], prompt[ 2 ], prompt[ 3 ], prompt[ 4 ], 0 );
+
+            const auto before = stateOf( *undecided );
+            const auto output = rowsOf( *undecided, undecided->decodeTokens( several[ 0 ], several[ 1 ], several[ 2 ], several[ 3 ], several[ 4 ], kPrompt ) );
+            EXPECT_EQ( stateOf( *undecided ), before );
+
+            if ( accepted > 0 )
+            {
+                undecided->advanceState( accepted );
+
+                const auto stay = inputs( kPrompt, accepted );
+                const auto decoded = rowsOf( *expected, expected->decode( stay[ 0 ], stay[ 1 ], stay[ 2 ], stay[ 3 ], stay[ 4 ], kPrompt ) );
+                EXPECT_EQ( std::memcmp( output.data(), decoded.data(), static_cast<std::size_t>( decoded.size() ) * sizeof( float ) ), 0 ) << accepted;
+            }
+
+            EXPECT_EQ( stateOf( *undecided ), stateOf( *expected ) ) << accepted << " of " << kTokens << " tokens stay";
+        }
+
+        auto rule = this->builtRule( kSteps, kTokens - 1 );
+        EXPECT_THROW( ( void )rule->decodeTokens( several[ 0 ], several[ 1 ], several[ 2 ], several[ 3 ], several[ 4 ], kPrompt ), std::invalid_argument );
+        EXPECT_THROW( rule->advanceState( kTokens ), std::invalid_argument );
+        EXPECT_THROW( this->builtRule( kSteps )->advanceState( 1 ), std::invalid_argument );
+    }
+
     TYPED_TEST( GatedDeltaRuleCudaTests, DiscardingTheStateChangesTheContinuation )
     {
         constexpr dim_t kFirst = 2;

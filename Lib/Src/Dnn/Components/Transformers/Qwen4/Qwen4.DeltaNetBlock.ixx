@@ -147,6 +147,37 @@ namespace Mila::Dnn
             return output;
         }
 
+        /**
+         * @brief decode() for T tokens in a row from @p position (Gemma4Mtp.md 4.7), T up to 8: every projection through
+         *        Linear::decode, the convolutions and the recurrence over the tokens in order.
+         *
+         * More than one may yet be rejected, so they leave the convolutions' rows and the recurrent state as they were,
+         * and advanceState() takes in the ones that stay. One token advances them as decode() does.
+         */
+        TensorType& decodeTokens( const TensorType& input, dim_t position ) override
+        {
+            if ( !this->isBuilt() )
+                throw std::runtime_error( "Qwen4DeltaNetBlock::decodeTokens: must be built before decodeTokens()." );
+
+            const dim_t tokens = input.shape()[ 1 ];
+            auto& output = run( input, input.shape()[ 0 ], tokens, position, true, tokens == 1 );
+
+            this->publish( ComputePass::Decode, "output", output );
+
+            return output;
+        }
+
+        /// Advance the convolutions' rows and the recurrent state over the first @p tokens of the last decodeTokens()
+        /// of several. The per-layer embedding's state is the network's to advance, as the embedding is its to run.
+        void advanceState( dim_t tokens )
+        {
+            requireStatefulChildren( "advanceState" );
+
+            conv_qk_->advanceState( tokens );
+            conv_v_->advanceState( tokens );
+            delta_rule_->advanceState( tokens );
+        }
+
         /// No-op: the block has no grouped-query attention.
         void setState( const GqaState& ) override
         {
@@ -640,23 +671,42 @@ namespace Mila::Dnn
             }
         }
 
-        TensorType& run( const TensorType& input, dim_t B, dim_t T, dim_t position, bool is_decode )
+        // A decode of several tokens runs each projection at one token's arithmetic, where forward() would run a prefill's.
+        static TensorType& project( LinearType& projection, const TensorType& input, bool is_decode )
+        {
+            return is_decode ? projection.decode( input ) : projection.forward( input );
+        }
+
+        static TensorType& read( ResidualType& residual, const TensorType& stream, bool is_decode )
+        {
+            return is_decode ? residual.decodeTokens( stream ) : residual.read( stream );
+        }
+
+        TensorType& run( const TensorType& input, dim_t B, dim_t T, dim_t position, bool is_decode, bool advance_state = true )
         {
             const dim_t key_width = config_.getDeltaNetKeyWidth();
             const dim_t heads = config_.getLinearNumValueHeads();
             const dim_t head_dim = config_.getLinearHeadDim();
 
             // --- DeltaNet sublayer --------------------------------------------
-            auto& x = attn_residual_->read( input );
+            auto& x = read( *attn_residual_, input, is_decode );
 
-            auto& qk = qk_proj_->forward( x );
-            auto& v_projected = v_proj_->forward( x );
-            auto& z = z_proj_->forward( x );
-            auto& a = a_proj_->forward( x );
-            auto& b = b_proj_->forward( x );
+            auto& qk = project( *qk_proj_, x, is_decode );
+            auto& v_projected = project( *v_proj_, x, is_decode );
+            auto& z = project( *z_proj_, x, is_decode );
+            auto& a = project( *a_proj_, x, is_decode );
+            auto& b = project( *b_proj_, x, is_decode );
 
-            auto& conv_qk_out = is_decode ? conv_qk_->decode( qk, position ) : conv_qk_->prefill( qk, position );
-            auto& conv_v_out = is_decode ? conv_v_->decode( v_projected, position ) : conv_v_->prefill( v_projected, position );
+            auto convolve = [&]( ConvType& convolution, const TensorType& projected ) -> TensorType&
+            {
+                if ( !advance_state )
+                    return convolution.decodeTokens( projected, position );
+
+                return is_decode ? convolution.decode( projected, position ) : convolution.prefill( projected, position );
+            };
+
+            auto& conv_qk_out = convolve( *conv_qk_, qk );
+            auto& conv_v_out = convolve( *conv_v_, v_projected );
 
             auto& qk_activated = conv_act_qk_->forward( conv_qk_out );
             auto& v_activated = conv_act_v_->forward( conv_v_out );
@@ -666,19 +716,19 @@ namespace Mila::Dnn
 
             split( qk_activated, q, k, this->getExecutionContext() );
 
-            auto& core = is_decode
-                ? delta_rule_->decode( q, k, v_activated, a, b, position )
+            auto& core = !advance_state ? delta_rule_->decodeTokens( q, k, v_activated, a, b, position )
+                : is_decode ? delta_rule_->decode( q, k, v_activated, a, b, position )
                 : delta_rule_->prefill( q, k, v_activated, a, b, position );
 
             auto& core_normed = norm_gate_->forward( core.view( shape_t{ B, T * heads, head_dim }, 0 ) );
             auto& gated = output_gate_->forward( z, core_normed.view( shape_t{ B, T, heads * head_dim }, 0 ) );
 
-            auto& mixed = out_proj_->forward( gated );
+            auto& mixed = project( *out_proj_, gated, is_decode );
             auto& after_mixer = attn_residual_->inject( input, mixed );
 
             // --- Feed-forward sublayer ----------------------------------------
-            auto& ffn_input = mlp_residual_->read( after_mixer );
-            auto& ffn_output = ffn_->forward( ffn_input );
+            auto& ffn_input = read( *mlp_residual_, after_mixer, is_decode );
+            auto& ffn_output = is_decode ? ffn_->decodeTokens( ffn_input ) : ffn_->forward( ffn_input );
 
             return mlp_residual_->inject( after_mixer, ffn_output );
         }

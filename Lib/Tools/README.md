@@ -133,6 +133,14 @@ step's inputs, both caches and its logits; `Converters/Gemma/hf_gemma_drafter_re
 HuggingFace's drafter on the same inputs and gates the two. Stage 1 of `Specifications/Gemma4Mtp.md`, section 5.1.
 CUDA-only.
 
+Three more price Qwen 4 35B-A3B's own draft head (`Specifications/Models/Qwen4-MoE.md`, decision 7).
+`mila-qwen4-draft-recorder` generates replies and writes the last layer's streams, every layer's routings and the
+tokens, a row a token. `qwen4_draft_acceptance.py`, run in Evaluation's virtual environment, runs the head over those
+records and reports how many of K drafts the reply accepts; given `--pass-ms`, `--draft-ms` and `--undo-ms` it turns
+that into tokens a second for each number of drafts and each probability to stop at. `mila-qwen4-verify-cost` times
+`decodeTokens` over several tokens along a record, called and replayed, checks its logits against decodes, and times
+the rewind that drops a rejected token and one expert bank with its experts shared and not. CUDA-only.
+
 ## Evaluation
 
 Paired benchmark evaluations: one engine against another on the same token ids, compared by document.

@@ -26,3 +26,27 @@ target_link_libraries( Drafting PRIVATE
 if(MSVC)
     target_compile_options( Drafting PRIVATE /bigobj )
 endif()
+
+# What Qwen 4's draft head reads, recorded for qwen4_draft_acceptance.py (Specifications/Models/Qwen4-MoE.md, decision 7).
+add_executable( mila-qwen4-draft-recorder
+    "Qwen4DraftRecorder.cpp" )
+
+set_target_properties( mila-qwen4-draft-recorder PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+
+target_link_libraries( mila-qwen4-draft-recorder PRIVATE Mila )
+
+# What checking several drafted tokens in one Qwen 4 pass costs, along a recorded reply (the same decision).
+add_executable( mila-qwen4-verify-cost
+    "Qwen4VerifyCost.cpp" )
+
+set_target_properties( mila-qwen4-verify-cost PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+)
+
+target_link_libraries( mila-qwen4-verify-cost PRIVATE Mila )
+
+if(MSVC)
+    target_compile_options( mila-qwen4-verify-cost PRIVATE /bigobj )
+endif()

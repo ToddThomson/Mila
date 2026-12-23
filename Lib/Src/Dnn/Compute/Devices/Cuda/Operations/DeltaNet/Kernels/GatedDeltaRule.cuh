@@ -50,6 +50,10 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
      * cores (GatedDeltaRule.Mma.cu), otherwise the scalar one. Semantics are identical and the
      * recurrent form is the oracle -- the difference is rounding and summation order, not
      * definition. See GatedDeltaRule.cu for the derivation and the parallelism argument.
+     *
+     * @param out           Null to advance the state alone; q is then not read and may be null.
+     * @param advance_state False leaves the state as it was: the outputs of tokens that may yet be rejected. With
+     *                      either, the recurrence runs a step at a time however many there are.
      */
     void cuda_gated_delta_rule_fp32(
         float* out,
@@ -63,7 +67,7 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         float* state,
         int batch, int steps,
         int num_k_heads, int num_v_heads,
-        int head_k_dim, int head_v_dim,
+        int head_k_dim, int head_v_dim, bool advance_state,
         cudaStream_t stream );
 
     void cuda_gated_delta_rule_bf16(
@@ -78,6 +82,6 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         float* state,
         int batch, int steps,
         int num_k_heads, int num_v_heads,
-        int head_k_dim, int head_v_dim,
+        int head_k_dim, int head_v_dim, bool advance_state,
         cudaStream_t stream );
 }

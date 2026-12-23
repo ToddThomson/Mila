@@ -423,7 +423,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
                 // section 6). Every other count still runs the two-pass kernel.
                 if ( tokens == 1 )
                 {
-                    gatherInt4( input, weights, indices, gated, output, tokens );
+                    gatherInt4( input, weights, indices, gated, output, tokens, false );
 
                     return;
                 }
@@ -495,10 +495,11 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         /**
          * @brief Route each of up to 8 tokens through its experts at a one-token forward's arithmetic, bit for bit.
          *
-         * A multi-token decode (Gemma4Mtp.md 4.7). A Q4_0 bank runs its gather kernels over every token, each chosen
-         * expert read from memory once for all the tokens that chose it, where forward() would run the prefill's
-         * grouped GEMMs; an FP4 or unquantized bank's forward() already computes each token as it computes one.
-         * Arguments as forward().
+         * A multi-token decode (Gemma4Mtp.md 4.7). A Q4_0 bank runs its gather kernels over every token, where forward()
+         * would run the prefill's grouped GEMMs, and reads each chosen expert from memory once for all the tokens that
+         * chose it: one on the device through the cache, and one in host memory, which the cache does not serve, from
+         * a copy this makes in the bank's staging slot, where it has one. An FP4 or unquantized bank's forward() already
+         * computes each token as it computes one. Arguments as forward().
          *
          * @throws std::invalid_argument for more than kMaximumDecodeTokens tokens.
          */
@@ -515,12 +516,35 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
             if constexpr ( kIsInt4 )
             {
-                gatherInt4( input, weights, indices, gated, output, tokens );
+                const bool staged = staged_ && tokens > 1;
+
+                if ( staged )
+                {
+                    prepareDecodeTokens();
+                    launch_moe_stage_routed_int4( static_cast<const std::int32_t*>( indices.rawData() ),
+                        narrowToKernelIndex( tokens * config_.getTopK() ), hostRowsTable(), routedCopyRegions(),
+                        narrowToKernelIndex( config_.getNumExperts() ), context_->getStream() );
+                }
+
+                gatherInt4( input, weights, indices, gated, output, tokens, staged );
             }
             else
             {
                 forward( input, weights, indices, gated, output );
             }
+        }
+
+        /**
+         * @brief Take the staging slots a multi-token decode() copies host experts into; nothing for a bank without them.
+         *
+         * decode() does this itself. Call it before a decode() that is recorded or replayed, outside the recording: it
+         * orders the pass after a prefill's copies, which a recording cannot hold (DecodeGraph.md). It serves every
+         * bank of the same staging.
+         */
+        void prepareDecodeTokens() const
+        {
+            if ( staged_ )
+                staging_->lendSlots( context_->getStream() );
         }
 
         OperationType getOperationType() const override
@@ -612,9 +636,10 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             return tokens;
         }
 
-        // The gather kernels over every token: one token is the decode step, several a multi-token decode.
+        // The gather kernels over every token: one token is the decode step, several a multi-token decode. staged: the
+        // host experts are read from their copies in the staging slot.
         void gatherInt4( const ITensor& input, const ITensor& weights, const ITensor& indices, ITensor& gated,
-            ITensor& output, dim_t tokens ) const requires kIsInt4
+            ITensor& output, dim_t tokens, bool staged ) const requires kIsInt4
         {
             const cudaStream_t stream = context_->getStream();
             auto* gated_data = static_cast<float*>( gated.rawData() );
@@ -622,7 +647,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
             launch_moe_gated_gather_int4<TFunctor>(
                 static_cast<const __nv_bfloat16*>( input.rawData() ),
-                gateUpTable(),
+                staged ? stagedGateUpTable() : gateUpTable(),
                 index_data, gated_data,
                 narrowToKernelIndex( tokens ), narrowToKernelIndex( config_.getHiddenSize() ),
                 narrowToKernelIndex( config_.getExpertIntermediateSize() ),
@@ -631,7 +656,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
             launch_moe_combine_gather_int4(
                 gated_data,
-                downTable(),
+                staged ? stagedDownTable() : downTable(),
                 static_cast<const __nv_bfloat16*>( weights.rawData() ),
                 index_data,
                 static_cast<__nv_bfloat16*>( output.rawData() ),

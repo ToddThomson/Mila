@@ -194,6 +194,22 @@ namespace Mila::Dnn
         }
 
         /**
+         * @brief Host work before a decodeTokens() that is recorded or replayed, outside the recording
+         *        (DecodeGraph.md): a bank with host experts takes the staging slots it copies them into. decodeTokens()
+         *        does it itself when called, and one bank's call serves every bank of the same staging.
+         */
+        void prepareDecodeTokens()
+        {
+            if ( !this->isBuilt() )
+            {
+                throw std::runtime_error( "MixtureOfExperts::prepareDecodeTokens: must be built before use." );
+            }
+
+            if constexpr ( kStagesExperts )
+                operation_->prepareDecodeTokens();
+        }
+
+        /**
          * @brief Install shared slots for the output and the FP32 gated activations (pooling); before build().
          *
          * onBuilding() then allocates neither, after checking each covers the build shape. The slots are owned and

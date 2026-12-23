@@ -201,10 +201,11 @@ namespace Mila::Tests::Dnn::Components::Attention
 
         /// Built for the widest capture step, its weights loaded from the reference; with @p zero_projection every
         /// query and key is zero, so every block scores the same.
-        std::unique_ptr<IndexerType> loaded( bool zero_projection = false )
+        std::unique_ptr<IndexerType> loaded( bool zero_projection = false, dim_t decode_tokens = 1 )
         {
             auto indexer = std::make_unique<IndexerType>( "indexer", captureConfig(), Device::Cuda( 0 ) );
-            indexer->build( BuildContext( shape_t{ 1, kWidestStep, kModelDim }, RuntimeMode::Inference, false ) );
+            indexer->build( BuildContext( shape_t{ 1, kWidestStep, kModelDim }, RuntimeMode::Inference, false )
+                .withDecodeTokens( decode_tokens ) );
 
             const std::string source = "model.layers.3.self_attn.indexer.";
             auto projection = readFp32( *weights_, source + "index_qk_proj.weight" );
@@ -341,6 +342,121 @@ namespace Mila::Tests::Dnn::Components::Attention
 
         std::cout << "[ QsaIndexer CUDA " << TypeParam::name << " gate ] " << binding << " queries past the budget, "
             << differing << " differ from the reference" << std::endl;
+    }
+
+    // Eight tokens that may be rejected, over blocks that complete inside the call: they select what a decode of them
+    // selects and leave the open block as it was, and after the first of them are taken in the state is, byte for byte,
+    // the one a decode of those alone leaves.
+    TYPED_TEST( QsaIndexerCudaTests, DecodeTokens_TakesInOnlyTheTokensThatStay )
+    {
+        constexpr std::size_t kTokens = 8;
+        const auto steps = captureSteps();
+        const dim_t position = steps[ 2 ].first;
+
+        HostFp32 input( Device::Cpu(), shape_t{ 1, static_cast<dim_t>( kTokens ), kModelDim } );
+
+        for ( std::size_t t = 0; t < kTokens; ++t )
+        {
+            const auto row = this->readFp32( *this->capture_, steps[ 2 + t ].name + ".layer3.attn_residual.mixed" );
+            std::copy( row.data(), row.data() + kModelDim, input.data() + t * kModelDim );
+        }
+
+        const auto stateOf = [&]( auto& indexer, dim_t length )
+        {
+            std::vector<std::byte> state( indexer.stateBytes( length ) );
+            indexer.copyStateOut( length, state );
+            indexer.getExecutionContext()->synchronize();
+
+            return state;
+        };
+
+        const auto device_input = this->toDevice( input );
+
+        for ( dim_t accepted = 0; accepted <= static_cast<dim_t>( kTokens ); ++accepted )
+        {
+            auto undecided = this->loaded( false, static_cast<dim_t>( kTokens ) );
+            auto expected = this->loaded();
+
+            for ( std::size_t i = 0; i < 2; ++i )
+            {
+                ( void )this->runStep( *undecided, steps[ i ] );
+                ( void )this->runStep( *expected, steps[ i ] );
+            }
+
+            const auto before = stateOf( *undecided, position );
+
+            for ( auto* indexer : { undecided.get(), expected.get() } )
+                indexer->getExecutionContext()->setDecodePosition( position );
+
+            const auto selected = this->toHostIds( undecided->decodeTokens( device_input, position ) );
+            EXPECT_EQ( stateOf( *undecided, position ), before );
+
+            if ( accepted > 0 )
+            {
+                undecided->advanceState( accepted, position );
+
+                const auto decoded = this->toHostIds( expected->decode( device_input.view( shape_t{ 1, accepted, kModelDim } ), position ) );
+                EXPECT_EQ( std::memcmp( selected.data(), decoded.data(), static_cast<std::size_t>( decoded.size() ) * sizeof( std::int32_t ) ), 0 ) << accepted;
+            }
+
+            EXPECT_EQ( stateOf( *undecided, position + accepted ), stateOf( *expected, position + accepted ) )
+                << accepted << " of " << kTokens << " tokens stay";
+        }
+
+        EXPECT_THROW( this->loaded()->advanceState( 1, position ), std::invalid_argument );
+    }
+
+    // The capture's decode steps, several in one call: every query still selects the reference's tokens, a block that
+    // completes inside the call included, whatever the runs the eight steps are cut into.
+    TYPED_TEST( QsaIndexerCudaTests, ADecodeOfSeveralTokens_SelectsTheCapturesTokens )
+    {
+        const auto steps = captureSteps();
+
+        for ( const std::vector<std::size_t>& runs : { std::vector<std::size_t>{ 8 }, { 3, 5 }, { 1, 2, 4, 1 }, { 6, 2 } } )
+        {
+            auto indexer = this->loaded();
+
+            for ( std::size_t i = 0; i < 2; ++i )
+                ( void )this->runStep( *indexer, steps[ i ] );
+
+            std::size_t next = 2;
+
+            for ( const std::size_t tokens : runs )
+            {
+                HostFp32 input( Device::Cpu(), shape_t{ 1, static_cast<dim_t>( tokens ), kModelDim } );
+
+                for ( std::size_t t = 0; t < tokens; ++t )
+                {
+                    const auto row = this->readFp32( *this->capture_, steps[ next + t ].name + ".layer3.attn_residual.mixed" );
+                    std::copy( row.data(), row.data() + kModelDim, input.data() + t * kModelDim );
+                }
+
+                const dim_t position = steps[ next ].first;
+                const auto device_input = this->toDevice( input );
+                indexer->getExecutionContext()->setDecodePosition( position );
+                const auto actual = this->toHostIds( indexer->decode( device_input, position ) );
+
+                for ( std::size_t t = 0; t < tokens; ++t )
+                {
+                    const auto expected = this->capturedSelection( steps[ next + t ] );
+                    std::set<int> reference;
+
+                    for ( dim_t k = 0; k < expected.shape().back(); ++k )
+                    {
+                        if ( expected.data()[ k ] != 0 )
+                            reference.insert( static_cast<int>( k ) );
+                    }
+
+                    std::string fault;
+                    const auto mine = selectedTokens( actual, static_cast<dim_t>( t ), fault );
+
+                    EXPECT_TRUE( fault.empty() ) << fault;
+                    EXPECT_EQ( mine, reference ) << "position " << position + static_cast<dim_t>( t ) << ", " << tokens << " tokens in the call";
+                }
+
+                next += tokens;
+            }
+        }
     }
 
     // ====================================================================

@@ -40,6 +40,21 @@ namespace Mila::Dnn::Compute::Cuda
         template<typename T>
         inline constexpr int kVectorElements = 16 / static_cast<int>( sizeof( T ) );
 
+        /// Refuse a tensor the split kernels cannot load or store a vector at a time: a view may start at any element,
+        /// and a 16-byte access off a 16-byte boundary is a device fault that ends the CUDA context.
+        inline void requireSplitAlignment( std::initializer_list<const void*> tensors )
+        {
+            for ( const void* tensor : tensors )
+            {
+                if ( reinterpret_cast<std::uintptr_t>( tensor ) % 16 != 0 )
+                {
+                    throw std::invalid_argument(
+                        "SplitOps::split: a tensor starts off a 16-byte boundary; split whole tensors, or views that start "
+                        "a multiple of 16 bytes in" );
+                }
+            }
+        }
+
         template<typename T>
         struct cuda_structural_kernels;
 
@@ -162,6 +177,8 @@ namespace Mila::Dnn::Compute::Cuda
             NativeType* dst0 = static_cast<NativeType*>(out0.rawData());
             NativeType* dst1 = static_cast<NativeType*>(out1.rawData());
 
+            Detail::requireSplitAlignment( { src, dst0, dst1 } );
+
             // Third output aliases dst1 with width 0: the branch that would write
             // it is unreachable (col < D0+D1 == D for every column).
             Detail::cuda_structural_kernels<NativeType>::split(
@@ -180,6 +197,7 @@ namespace Mila::Dnn::Compute::Cuda
          *   - Input last dim must equal sum of output last dims.
          *   - D0, D1, D2 must be multiples of the kernel's 16-byte vector width:
          *     4 for FP32 (float4), 8 for BF16 (uint4). See kVectorElements.
+         *   - Every tensor starts on a 16-byte boundary, which a view into the middle of one may not.
          *   - Input and outputs must be rank-3 tensors.
          *
          * @tparam TDataType Tensor element type -- drives vectorization width.
@@ -251,6 +269,8 @@ namespace Mila::Dnn::Compute::Cuda
             NativeType* dst0 = static_cast<NativeType*>(out0.rawData());
             NativeType* dst1 = static_cast<NativeType*>(out1.rawData());
             NativeType* dst2 = static_cast<NativeType*>(out2.rawData());
+
+            Detail::requireSplitAlignment( { src, dst0, dst1, dst2 } );
 
             Detail::cuda_structural_kernels<NativeType>::split(
                 src,

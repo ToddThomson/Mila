@@ -684,9 +684,9 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
 the size of one layer's host experts, and a copy stream. Before each layer's grouped GEMM the bank waits for its copy;
 after it, the slot is freed and the copy of the layer two on starts in it, so a layer's copy runs while the layer
 before it computes. The bank has a second address table pointing its host experts at the slot, so the kernels and
-their arithmetic are the in-place read's, bit for bit. A slot that already holds a bank is not copied again. Decode,
-the multi-token decode an MTP verify would be among it, reads host experts in place and never waits on the copy stream,
-so replay is untouched.
+their arithmetic are the in-place read's, bit for bit. A slot that already holds a bank is not copied again. A
+decode step reads host experts in place and never waits on the copy stream, so replay is untouched; a decode of several
+tokens copies the ones it is routed to into the slots (decision 7).
 
 - **Gate.** The staged bank is bit-identical to the bank held whole on the device, three banks through two slots, in
   and out of order (`Q4_0_StagedSplitBanks_BitIdenticalToTheBankOnTheDevice`); every Qwen 4 test passes with every
@@ -1166,13 +1166,66 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
    comparators with their drafters off and on). The loop exists for Gemma 4 (`../Gemma4Mtp.md`): draft, verify, accept,
    its sampler and its replay. What this model adds:
    - **A rejected draft has to be undone.** Gemma drops cache rows; here 30 layers carry a DeltaNet and a convolution
-     state that cannot go back, 60 MiB a copy (section 4), so a verify keeps the state it may have to return to.
+     state that cannot go back, 60 MiB a copy (section 4). A verify leaves that state as it was and takes in only the
+     tokens that stay, so nothing is copied (below).
    - **A verify of several rows**: a multi-token decode through the DeltaNet and through a selection a row.
    - **The head**: one layer with a cache and experts of its own, about 2B parameters, which the converter skips.
    - **No HuggingFace reference**: `transformers` ignores `mtp.*`. What can be held is that greedy output with drafts
      equals greedy output without.
-   - **Whether it pays here** is not known: a verify's rows route to more experts, many of them in host memory. The
-     acceptance and the cost of one verify are measured before the whole of it is built.
+   - **How the head is wired**, found by measurement, since nothing published runs it: each residual stream is
+     `fc_hidden( norm_hidden( S_t ) ) + fc_embedding( norm_embedding( e( token t+1 ) ) )`, then the layer, its own mixer
+     and the target's `lm_head`, for token t+2. A further draft reads the layer's own output streams and the draft's
+     embedding. `norm_hidden` is taken a stream at a time; taken over the whole state it accepts slightly fewer (0.72
+     first drafts against 0.73). On one reply, reading one stream, swapping the two inputs or leaving either out
+     accepts under a quarter as many.
+   - **Acceptance** (2026-12-23, `mila-qwen4-draft-recorder` and `qwen4_draft_acceptance.py`; twelve sampled replies of
+     512 tokens at the published thinking sampling, eight agentic and four chat, prompts to 1,084 tokens). Accepted of K
+     drafts, the mean: 0.73, 1.25, 1.64, 1.93, 2.16, 2.34 for K = 1 to 6; a tool-output listing 0.91 to 4.44, a story
+     0.60 to 1.38. The head's experts at Q4_0 accept as many as at BF16. Deeper contexts, where the indexer chooses
+     keys, are not measured.
+   - **The several-token decode** (built 2026-12-23): `Qwen4Config::withDecodeTokens( n )`, 1 to 8 and 1 by default, and
+     `decodeTokens`, replayed with one recording for each number of tokens. Every projection runs at decode's arithmetic
+     (`Linear::decode`); the selected attention writes every token's keys and values, then attends a token at a time over
+     that token's own selection, so it is the one-token decode's bit for bit. CUDA only until Qwen 4's Metal operations
+     are written.
+     **Gates**: on the tiny reference, every row for 1 to 8 tokens a call at FP32, BF16 and over the FP8 cache, FP32
+     within 1.5e-6 of HuggingFace's logits; replayed equal to called, and split banks equal to a bank on the device, bit
+     for bit. On the 35B, 128 tokens: KL against a decode 5.8e-3, where the prefill's is 4.4e-3, and 5.2e-3
+     between the two, so the three paths are about equally far apart; the same for every number of rows, called and
+     replayed.
+   - **Rejected tokens** (built 2026-12-23). A pass over several tokens reads the state it cannot take back -- the
+     DeltaNet's, the convolution windows, the n-gram ids and the indexers' open blocks -- and does not write it; each
+     layer keeps the inputs of those few rows instead, in a buffer sized by `withDecodeTokens` and counted by the plan. The
+     caller says how many tokens stay as Gemma's loop does, by `rewindKvCache( position )` to where they end, or by going on
+     past the last when all of them do, and the same kernels then take in those rows alone. Until then a pass from a
+     position among them is refused. The network holds the count of undecided tokens, not the layers, since a
+     replayed pass makes no call to them. A one-token decode advances the state in place, as before.
+     **Gates**: in the DeltaNet rule, the convolution and the indexer, 0 to all of the tokens kept leave the state a decode
+     of those alone leaves, bit for bit. On the tiny network, embeddings included, for 0 to 8 kept of 8, everything a saved conversation holds is byte for byte the same whichever
+     tokens were rejected, called and replayed; rounds of four with 1 to 4 kept are within 1.7e-6 of HuggingFace's
+     logits at FP32, and replayed equal to called bit for bit, the n-gram table on the device and in its file.
+   - **A host expert is read once a pass.** The cache that lets a second token share an expert on the device does not
+     serve host memory: over 2, 4 and 8 tokens on the same eight host experts one bank took 2.3, 6.3 and 14.5 ms. A pass over
+     several tokens now copies each host expert it is routed to into the bank's staging slot, with the short prefill's
+     kernel, and gathers from there: 0.64, 0.68 and 0.75 ms, and 1.2, 2.5 and 5.0 on different experts, where one token
+     is 0.60. The slots are the prefill's. `CudaExpertStaging::lendSlots` gives them to the decode before the recorded
+     pass, and the next prefill's first copy waits for whatever the decode stream has by then, since a replayed pass
+     makes no call to hand them back.
+   - **The cost of one verify** (the same day, `mila-qwen4-verify-cost`, 5060 Ti, context 262,144, FP8 KV cache, 84 experts a
+     layer on the device, 200 tokens of one coding reply). Milliseconds a pass over 1, 2, 3, 4, 5, 6 and 8 rows: called
+     23.7, 28.3, 32.2, 36.2, 39.6, 42.9, 50.9; replayed 19.3, 24.8, 29.4, 33.6, 37.0, 40.3, 49.4. About 29 choices a token are in
+     host memory, 230 over eight rows and 195 of them distinct, and reading them is most of what a further row costs. A
+     draft step's parts are 0.8 for the layer, with its experts split as a layer's are, and 2.4 for the output head.
+     With the state left alone until the tokens are decided, a replayed pass that also takes in the tokens of the pass before
+     it, which is a whole round, is 19.3, 26.1, 30.4, 34.7, 38.8, 42.8 and 52.7. Taking them in is about 0.4 of that a token:
+     1.1, 1.5, 2.0, 2.4, 2.8 and 3.7 timed alone for 1, 2, 3, 4, 5 and 7 tokens. Copying the state to the host and back
+     would be 12.
+   - **It pays, by these prices** (arithmetic on the measurements above, the acceptance of all twelve replies against the
+     round costs of one, seven rows interpolated, 3.2 ms a draft step). Undrafted 52 tokens a second; a fixed number of
+     drafts gains at most a fifth, 61 at two. Stopping when the head's own probability for its guess is under 0.8, six
+     drafts at most: 70; with a Q4_0 copy of the output head for the drafts, a draft step taken as 1.5 ms, about 80. Not in
+     these: the head's own bank, which at Q4_0 takes the room of about six experts a layer; and reading the head's
+     probability back at each draft step.
 8. **Family placement**: `../Qwen4.md` 6 proposes a `Qwen4` family beside `Qwen`; unchanged.
 9. **The KV cache's format** (*decided* 2026-12-22: FP8 on request, BF16 unless asked for; NVFP4 waits for a use). vLLM's launch post says the model "is trained
    for an NVFP4 KV cache", 3.6x smaller than BF16, and gives no source for it (*published*, vLLM Team and Inferact,

@@ -278,16 +278,20 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
         }
 
         /**
-         * @brief One decode token that attends only the cache positions `selected` names (Qwen4.md 3.3).
+         * @brief A decode that attends only the cache positions `selected` names (Qwen4.md 3.3): one token, or a few in a
+         *        row from the decode position (Gemma4Mtp.md 4.7), up to BuildContext::withDecodeTokens.
          *
-         * The token's K/V are written to the cache as decode() writes them; the selected rows are then copied into a
+         * The tokens' K/V are written to the cache as decode() writes them; each token's selected rows are then copied into a
          * compact buffer of GqaConfig::getSelectedKeys() rows, in the cache's own format, and attended there, by the
-         * fused kernel where decode() would use it and by the cuBLASLt pipeline otherwise. `selected` is [B, 1, selected_keys] INT32, ascending
-         * cache positions then -1, as QsaIndexer writes it, and must name the token's own position. When the cache
-         * holds no more positions than a selection, every selection names them all and this is decode().
+         * fused kernel where decode() would use it and by the cuBLASLt pipeline otherwise. Several tokens are attended one at a
+         * time, so each output is its one-token decode's bit for bit. `selected` is [B, T, selected_keys] INT32, a row a
+         * token: ascending cache positions then -1, as QsaIndexer writes it, naming the token's own position and none
+         * past it. When the cache holds no more positions than a selection, every selection names them all and this is
+         * decode().
          *
          * @throws std::logic_error When the config declared no selected keys.
-         * @throws std::invalid_argument When `selected` is not [B, 1, selected_keys] INT32, or q holds several tokens.
+         * @throws std::invalid_argument When `selected` is not [B, T, selected_keys] INT32, q holds more tokens than the
+         *         op was built for, or several over more than one sequence.
          */
         void decodeSelected(
             const ITensor& q, const ITensor& k, const ITensor& v,
@@ -303,18 +307,19 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
                     "CudaGqaOp::decodeSelected: this op was built without selected keys (GqaConfig::withSelectedKeys)" );
             }
 
-            const shape_t expected{ B_, 1, selected_keys_ };
+            const shape_t expected{ B_, q.shape()[ 1 ], selected_keys_ };
 
             if ( selected.getDataType() != TensorDataType::INT32 || selected.shape() != expected )
             {
                 throw std::invalid_argument( std::format(
-                    "CudaGqaOp::decodeSelected: the selection must be INT32 [{}, 1, {}]", B_, selected_keys_ ) );
+                    "CudaGqaOp::decodeSelected: the selection must be INT32 [{}, {}, {}]", B_, q.shape()[ 1 ], selected_keys_ ) );
             }
 
-            if ( q.shape()[ 1 ] != 1 )
+            if ( q.shape()[ 1 ] != 1 && B_ != 1 )
             {
                 throw std::invalid_argument( std::format(
-                    "CudaGqaOp::decodeSelected: one token per selected decode, and q holds {}", q.shape()[ 1 ] ) );
+                    "CudaGqaOp::decodeSelected: {} tokens of {} sequences; several tokens are decoded for one sequence",
+                    q.shape()[ 1 ], B_ ) );
             }
 
             if constexpr ( !kBounded )
@@ -1471,11 +1476,7 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
                 v_out_decode_opt_, Y, B_, 1, NH_, HS_, stream );
         }
 
-        /**
-         * One token over the selected rows: write its K/V, copy the rows `selected` names into the compact buffer, and
-         * attend that buffer as a cache of selected_keys_ rows whose last valid row the copy wrote on the device. The
-         * rows hold no absolute positions any more; RoPE is already in the keys and there is no window to apply.
-         */
+        /// Every token's K/V into the cache, then each token over its own selected rows, which name none past it.
         void decodeSelectedRows(
             const ITensor& q, const ITensor& k, const ITensor& v,
             ITensor& output,
@@ -1487,9 +1488,22 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
 
             const NativeType* Xq = static_cast<const NativeType*>( q.rawData() );
             NativeType* Y = static_cast<NativeType*>( output.rawData() );
-            cudaStream_t stream = context_->getStream();
+            const std::ptrdiff_t row_width = static_cast<std::ptrdiff_t>( NH_ ) * HS_;
 
             writeCacheRows( k, v, rows, 0, device_position );
+
+            for ( int row = 0; row < rows; ++row )
+                attendSelectedRows( Xq + row * row_width, Y + row * row_width, selected + static_cast<std::ptrdiff_t>( row ) * selected_keys_ );
+        }
+
+        /**
+         * One token over the selected rows: copy the rows `selected` names into the compact buffer, and attend that
+         * buffer as a cache of selected_keys_ rows whose last valid row the copy wrote on the device. The rows hold no
+         * absolute positions any more; RoPE is already in the keys and there is no window to apply.
+         */
+        void attendSelectedRows( const NativeType* Xq, NativeType* Y, const int* selected )
+        {
+            cudaStream_t stream = context_->getStream();
 
             if constexpr ( kFp8Cache )
             {
@@ -1501,8 +1515,8 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
 
                 Detail::cuda_gqa_kernels<NativeType>::decode_attention_fp8(
                     Xq, k_selected_opt_, v_selected_opt_, k_selected_scale_opt_, v_selected_scale_opt_, Y,
-                    fusedDecodeScratch( rows ),
-                    B_, NH_, NKV_, HS_, selected_keys_, selected_end_opt_, rows, selected_keys_, 0,
+                    fusedDecodeScratch( 1 ),
+                    B_, NH_, NKV_, HS_, selected_keys_, selected_end_opt_, 1, selected_keys_, 0,
                     attention_scale_, stream );
             }
             else
@@ -1516,8 +1530,8 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
                     if ( fusedDecodeRuns() )
                     {
                         Detail::cuda_gqa_kernels<NativeType>::decode_attention(
-                            Xq, k_selected_opt_, v_selected_opt_, Y, fusedDecodeScratch( rows ),
-                            B_, NH_, NKV_, HS_, selected_keys_, selected_end_opt_, rows, selected_keys_, 0,
+                            Xq, k_selected_opt_, v_selected_opt_, Y, fusedDecodeScratch( 1 ),
+                            B_, NH_, NKV_, HS_, selected_keys_, selected_end_opt_, 1, selected_keys_, 0,
                             attention_scale_, stream );
 
                         return;

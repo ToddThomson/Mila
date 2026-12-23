@@ -225,6 +225,43 @@ namespace Mila::Tests::Dnn::Components::Connections
         }
     }
 
+    // A multi-token decode's read: each row is a one-token read's, bit for bit at FP32, whose rows take the one-token
+    // product, and to FP32 rounding of a BF16 value at BF16. The injection that follows uses its weights.
+    TYPED_TEST( GatedResidualCudaTests, DecodeTokens_EachRowIsAOneTokenRead )
+    {
+        constexpr dim_t kRows = 8;
+        constexpr dim_t kWidth = kStreams * kModelDim;
+
+        auto residual = this->builtResidual( config(), kRows );
+        const auto host = sineHost( shape_t{ kRows, kWidth }, 0.3 );
+        const auto stream = this->toDevice( host );
+
+        const auto mixed = this->toFloat( residual->decodeTokens( stream ) );
+        const auto weights = this->toFloat( residual->injectionWeights() );
+        ASSERT_EQ( mixed.shape(), ( shape_t{ kRows, kModelDim } ) );
+
+        double worst = 0.0;
+
+        for ( dim_t row = 0; row < kRows; ++row )
+        {
+            HostFp32 one( Device::Cpu(), shape_t{ 1, kWidth } );
+            std::copy( host.data() + row * kWidth, host.data() + ( row + 1 ) * kWidth, one.data() );
+            const auto one_stream = this->toDevice( one );
+
+            const auto expected = this->toFloat( residual->read( one_stream ) );
+            const auto expected_weights = this->toFloat( residual->injectionWeights() );
+
+            for ( dim_t i = 0; i < kModelDim; ++i )
+                worst = std::max( worst, std::abs( static_cast<double>( mixed.data()[ row * kModelDim + i ] ) - expected.data()[ i ] ) );
+
+            for ( dim_t i = 0; i < kStreams; ++i )
+                worst = std::max( worst, std::abs( static_cast<double>( weights.data()[ row * kStreams + i ] ) - expected_weights.data()[ i ] ) );
+        }
+
+        std::cout << "[ GatedResidual CUDA " << TypeParam::name << " ] a decode of 8 tokens, worst difference " << worst << std::endl;
+        EXPECT_LE( worst, TypeParam::value == TensorDataType::FP32 ? 0.0 : static_cast<double>( TypeParam::absolute ) );
+    }
+
     // Write gates are 2 * sigmoid, so they lie in (0, 2) whatever the weights.
     TYPED_TEST( GatedResidualCudaTests, InjectionWeightsLieBetweenZeroAndTwo )
     {

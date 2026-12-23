@@ -119,9 +119,10 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         }
 
         /// The tiny reference's geometry, as a load reads it from the weights' settings.
-        Qwen4Config tinyConfig()
+        Qwen4Config tinyConfig( dim_t decode_tokens = 1 )
         {
-            return Qwen4Config::fromModelSettings( Serialization::WeightsReader( weightsPath( TensorDataType::FP32 ) ).getModelSettings() );
+            return Qwen4Config::fromModelSettings( Serialization::WeightsReader( weightsPath( TensorDataType::FP32 ) ).getModelSettings() )
+                .withDecodeTokens( decode_tokens );
         }
 
         /// FP8 E4M3 (the fn variant: no infinities, one NaN pattern) to float, exactly.
@@ -236,9 +237,9 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             ASSERT_EQ( static_cast<dim_t>( reference_logits_.size() ), kContext * kVocabulary );
         }
 
-        std::unique_ptr<NetworkType> loadedNetwork( dim_t chunk )
+        std::unique_ptr<NetworkType> loadedNetwork( dim_t chunk, dim_t decode_tokens = 1 )
         {
-            auto network = std::make_unique<NetworkType>( "qwen4", tinyConfig(), Device::Cuda( 0 ) );
+            auto network = std::make_unique<NetworkType>( "qwen4", tinyConfig( decode_tokens ), Device::Cuda( 0 ) );
             network->build( networkContext( chunk ) );
 
             Serialization::WeightsReader weights( weightsPath( P ) );
@@ -248,9 +249,9 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         }
 
         /// The network with its n-gram table in the table file, the rest from the weights converted without it.
-        std::unique_ptr<FileTablesNetworkType> loadedFileTablesNetwork( dim_t chunk )
+        std::unique_ptr<FileTablesNetworkType> loadedFileTablesNetwork( dim_t chunk, dim_t decode_tokens = 1 )
         {
-            auto network = std::make_unique<FileTablesNetworkType>( "qwen4", tinyConfig(), Device::Cuda( 0 ) );
+            auto network = std::make_unique<FileTablesNetworkType>( "qwen4", tinyConfig( decode_tokens ), Device::Cuda( 0 ) );
             network->build( networkContext( chunk ) );
 
             Serialization::WeightsReader weights( tableFilesWeightsPath( P ) );
@@ -261,9 +262,9 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         }
 
         /// The network with its table on the device holding the table file's values, dequantized on the host.
-        std::unique_ptr<NetworkType> loadedNetworkWithTheFileTable( dim_t chunk )
+        std::unique_ptr<NetworkType> loadedNetworkWithTheFileTable( dim_t chunk, dim_t decode_tokens = 1 )
         {
-            auto network = loadedNetwork( chunk );
+            auto network = loadedNetwork( chunk, decode_tokens );
 
             auto* table = static_cast<Tensor<P, CudaDeviceMemoryResource>*>(
                 network->findComponent( "tf_layer_1.ple.ngram" )->getParameters().at( 0 ) );
@@ -291,13 +292,14 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             return device;
         }
 
-        /// Tokens other than the sequence's at the same positions: what another reply would have written.
-        DeviceTokens otherTokens( dim_t first, dim_t count )
+        /// Tokens other than the sequence's at the same positions, after @p kept of its own: what another reply would have
+        /// written, or a draft that went wrong there.
+        DeviceTokens otherTokens( dim_t first, dim_t count, dim_t kept = 0, std::int32_t shift = 101 )
         {
             HostTokens host( Device::Cpu(), shape_t{ 1, count } );
 
             for ( dim_t i = 0; i < count; ++i )
-                host.data()[ i ] = ( tokens_[ first + i ] + 101 ) % static_cast<std::int32_t>( kVocabulary );
+                host.data()[ i ] = ( tokens_[ first + i ] + ( i < kept ? 0 : shift ) ) % static_cast<std::int32_t>( kVocabulary );
 
             DeviceTokens device( Device::Cuda( 0 ), shape_t{ 1, count } );
             copy( host, device );
@@ -439,6 +441,79 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             return logits;
         }
 
+        /// The sequence's first @p prompt tokens prefilled, then every later one decoded @p rows at a time, written into
+        /// one input tensor; a run that does not fill the last call is left out. Each decoded position's logits, in order.
+        template<typename TNetwork>
+        std::vector<std::vector<float>> decodeRuns( TNetwork& network, dim_t prompt, dim_t rows )
+        {
+            std::vector<std::vector<float>> logits;
+            ( void )network.prefill( deviceTokens( 0, prompt ) );
+
+            DeviceTokens input( Device::Cuda( 0 ), shape_t{ 1, rows } );
+
+            for ( dim_t position = prompt; position + rows <= kContext; position += rows )
+            {
+                copy( deviceTokens( position, rows ), input, context_.get() );
+                context_->synchronize();
+
+                const auto run = hostLogits( network, network.decodeTokens( input, position ) );
+                EXPECT_EQ( static_cast<dim_t>( run.size() ), rows * kVocabulary );
+
+                for ( dim_t row = 0; row < rows; ++row )
+                    logits.emplace_back( run.begin() + row * kVocabulary, run.begin() + ( row + 1 ) * kVocabulary );
+            }
+
+            return logits;
+        }
+
+        /// The sequence as a drafter decodes it, four tokens checked a round: each round's first ones are the sequence's,
+        /// the rest are not and are dropped by a rewind to where they start. The logits of every token kept, in order.
+        template<typename TNetwork>
+        std::vector<std::vector<float>> draftedRounds( TNetwork& network, dim_t prompt )
+        {
+            constexpr dim_t kRow = 4;
+            constexpr std::array<dim_t, 7> kAccepted{ 1, 3, 4, 2, 1, 4, 3 };
+
+            std::vector<std::vector<float>> logits;
+            ( void )network.prefill( deviceTokens( 0, prompt ) );
+
+            DeviceTokens input( Device::Cuda( 0 ), shape_t{ 1, kRow } );
+            dim_t position = prompt;
+
+            for ( std::size_t round = 0; position + kRow <= kContext; ++round )
+            {
+                const dim_t accepted = kAccepted[ round % kAccepted.size() ];
+
+                copy( otherTokens( position, kRow, accepted ), input, context_.get() );
+                context_->synchronize();
+
+                const auto rows = hostLogits( network, network.decodeTokens( input, position ) );
+
+                for ( dim_t row = 0; row < accepted; ++row )
+                    logits.emplace_back( rows.begin() + row * kVocabulary, rows.begin() + ( row + 1 ) * kVocabulary );
+
+                position += accepted;
+
+                if ( accepted < kRow )
+                    EXPECT_TRUE( network.rewindKvCache( position ) );
+            }
+
+            return logits;
+        }
+
+        static void expectBitIdentical( const std::vector<std::vector<float>>& actual, const std::vector<std::vector<float>>& expected,
+            const std::string& what )
+        {
+            ASSERT_EQ( actual.size(), expected.size() ) << what;
+
+            for ( std::size_t i = 0; i < actual.size(); ++i )
+            {
+                ASSERT_EQ( actual[ i ].size(), expected[ i ].size() ) << what;
+                EXPECT_EQ( std::memcmp( actual[ i ].data(), expected[ i ].data(), actual[ i ].size() * sizeof( float ) ), 0 )
+                    << what << ", decoded token " << i;
+            }
+        }
+
         std::unique_ptr<IExecutionContext> context_;
         std::vector<std::int32_t> tokens_;
         std::vector<float> reference_logits_;
@@ -515,6 +590,226 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             EXPECT_EQ( std::memcmp( actual[ i ].data(), expected[ i ].data(), actual[ i ].size() * sizeof( float ) ), 0 )
                 << "position " << kFirstDecode - 1 + static_cast<dim_t>( i );
         }
+    }
+
+    // Several tokens a call (Gemma4Mtp.md 4.7): each row equals the reference, for every count, from a prompt that ends
+    // inside a block of the indexer, with blocks completing inside a call.
+    TYPED_TEST( Qwen4TransformerCudaTests, DecodeTokens_EveryRowMatchesTheReference )
+    {
+        constexpr dim_t kPrompt = 13;
+        auto network = this->loadedNetwork( kCaptureChunk, 8 );
+
+        for ( dim_t rows = 1; rows <= 8; ++rows )
+        {
+            const auto logits = this->decodeRuns( *network, kPrompt, rows );
+
+            for ( std::size_t i = 0; i < logits.size(); ++i )
+                this->expectPosition( logits[ i ], kPrompt + static_cast<dim_t>( i ), std::format( "{} tokens a call", rows ).c_str() );
+        }
+
+        this->report( "decode of several tokens" );
+    }
+
+    // A call of one token is a decode, bit for bit, and a decode carries on from a call of several.
+    TYPED_TEST( Qwen4TransformerCudaTests, DecodeTokens_MixedWithDecode )
+    {
+        auto several = this->loadedNetwork( kCaptureChunk, 8 );
+        auto single = this->loadedNetwork( kCaptureChunk );
+
+        const auto decoded = this->captureSteps( *single );
+        this->expectBitIdentical( this->decodeRuns( *several, kFirstDecode, 1 ),
+            { decoded.begin() + 1, decoded.end() }, "one token a call" );
+
+        ( void )several->prefill( this->deviceTokens( 0, kFirstDecode ) );
+        const auto run = this->hostLogits( *several, several->decodeTokens( this->deviceTokens( kFirstDecode, 5 ), kFirstDecode ) );
+
+        for ( dim_t row = 0; row < 5; ++row )
+            this->expectPosition( { run.begin() + row * kVocabulary, run.begin() + ( row + 1 ) * kVocabulary }, kFirstDecode + row, "five tokens" );
+
+        for ( dim_t position = kFirstDecode + 5; position < kContext; ++position )
+            this->expectPosition( this->hostLogits( *several, several->decode( this->deviceTokens( position, 1 ), position ) ), position, "a decode after them" );
+    }
+
+    // With replay on, the third call of a count checks a replay against the called pass from the same state. Replay stays
+    // on and every call equals the called network's bit for bit.
+    TYPED_TEST( Qwen4TransformerCudaTests, DecodeTokens_ReplayedEqualsCalled )
+    {
+        for ( const dim_t rows : { 2, 3, 4, 5 } )
+        {
+            const dim_t prompt = kContext - 5 * rows;
+            auto called = this->loadedNetwork( kCaptureChunk, 8 );
+            auto replayed = this->loadedNetwork( kCaptureChunk, 8 );
+            replayed->setDecodeReplay( true );
+
+            this->expectBitIdentical( this->decodeRuns( *replayed, prompt, rows ), this->decodeRuns( *called, prompt, rows ),
+                std::format( "{} tokens a call", rows ) );
+            EXPECT_TRUE( replayed->isDecodeReplayed() ) << rows << " tokens a call";
+        }
+    }
+
+    // The table's rows are read before the pass, for every token of it, called or replayed.
+    TYPED_TEST( Qwen4TransformerCudaTests, DecodeTokens_FileTablesEqualTheSameValuesOnTheDevice )
+    {
+        if ( !fs::exists( tableFilesWeightsPath( TestFixture::P ) ) || !fs::exists( tableFilePath() ) )
+        {
+            GTEST_SKIP() << "Qwen 4 tiny table-file weights not present at: " << tableFilesWeightsPath( TestFixture::P ).string();
+        }
+
+        for ( const bool replay : { false, true } )
+        {
+            auto on_device = this->loadedNetworkWithTheFileTable( kCaptureChunk, 4 );
+            auto from_file = this->loadedFileTablesNetwork( kCaptureChunk, 4 );
+            from_file->setDecodeReplay( replay );
+
+            this->expectBitIdentical( this->decodeRuns( *from_file, 12, 4 ), this->decodeRuns( *on_device, 12, 4 ),
+                replay ? "replayed" : "called" );
+            EXPECT_EQ( from_file->isDecodeReplayed(), replay );
+        }
+    }
+
+    // A call of several tokens leaves a saved position before it to return to.
+    TYPED_TEST( Qwen4TransformerCudaTests, DecodeTokens_ThenRewindToSavedPosition_ContinuesAsTheReference )
+    {
+        auto network = this->loadedNetwork( kCaptureChunk, 8 );
+
+        ( void )network->prefill( this->deviceTokens( 0, kSavedPosition ) );
+        ASSERT_EQ( network->savePosition(), kSavedPosition );
+        ( void )network->decodeTokens( this->otherTokens( kSavedPosition, 6 ), kSavedPosition );
+        network->synchronize();
+
+        ASSERT_TRUE( network->rewindKvCache( kSavedPosition ) );
+        this->expectSteps( this->continueFrom( *network, kSavedPosition ), "rewind after several tokens" );
+    }
+
+    // Tokens rejected leave nothing behind: after a rewind to where the kept ones end, everything the network carries is
+    // byte for byte the same whichever tokens were rejected, and the sequence goes on as the reference. Every number kept
+    // of eight, over blocks of the indexer that complete among them.
+    TYPED_TEST( Qwen4TransformerCudaTests, DecodeTokens_RejectedTokensLeaveNothingBehind )
+    {
+        constexpr dim_t kPrompt = 13;
+        constexpr dim_t kRows = 8;
+
+        for ( const bool replay : { false, true } )
+        {
+            auto network = this->loadedNetwork( kCaptureChunk, kRows );
+            network->setDecodeReplay( replay );
+
+            DeviceTokens several( Device::Cuda( 0 ), shape_t{ 1, kRows } );
+            DeviceTokens single( Device::Cuda( 0 ), shape_t{ 1, 1 } );
+
+            for ( dim_t kept = 0; kept <= kRows; ++kept )
+            {
+                std::array<ModelState, 2> states;
+
+                for ( std::size_t draft = 0; draft < states.size(); ++draft )
+                {
+                    ( void )network->prefill( this->deviceTokens( 0, kPrompt ) );
+                    copy( this->otherTokens( kPrompt, kRows, kept, draft == 0 ? 57 : 101 ), several, this->context_.get() );
+                    this->context_->synchronize();
+
+                    ( void )network->decodeTokens( several, kPrompt );
+                    ASSERT_TRUE( network->rewindKvCache( kPrompt + kept ) );
+
+                    network->saveState( states[ draft ] );
+                    network->synchronize();
+                    EXPECT_EQ( states[ draft ].cached_length, kPrompt + kept );
+                }
+
+                ASSERT_EQ( states[ 0 ].layers.size(), states[ 1 ].layers.size() );
+
+                for ( std::size_t layer = 0; layer < states[ 0 ].layers.size(); ++layer )
+                {
+                    const ITensor& first = *states[ 0 ].layers[ layer ];
+                    const ITensor& second = *states[ 1 ].layers[ layer ];
+
+                    ASSERT_EQ( first.size(), second.size() );
+                    EXPECT_EQ( std::memcmp( first.rawData(), second.rawData(), static_cast<std::size_t>( first.size() ) ), 0 )
+                        << kept << " of " << kRows << " kept, layer " << layer;
+                }
+
+                for ( dim_t position = kPrompt + kept; position < kContext; ++position )
+                {
+                    copy( this->deviceTokens( position, 1 ), single, this->context_.get() );
+                    this->context_->synchronize();
+                    this->expectPosition( this->hostLogits( *network, network->decode( single, position ) ), position,
+                        std::format( "{} of {} kept", kept, kRows ).c_str() );
+                }
+            }
+
+            EXPECT_EQ( network->isDecodeReplayed(), replay );
+            this->report( replay ? "after rejected tokens, replayed" : "after rejected tokens" );
+        }
+    }
+
+    // Rounds as a drafter runs them, each going on from the last one's kept tokens: every kept token is the reference's,
+    // a replayed round equals a called one bit for bit, and so do rounds that read the n-gram table from its file.
+    TYPED_TEST( Qwen4TransformerCudaTests, DecodeTokens_DraftedRoundsAreTheReference )
+    {
+        constexpr dim_t kPrompt = 5;
+
+        auto called = this->loadedNetwork( kCaptureChunk, 4 );
+        auto replayed = this->loadedNetwork( kCaptureChunk, 4 );
+        replayed->setDecodeReplay( true );
+
+        const auto expected = this->draftedRounds( *called, kPrompt );
+
+        for ( std::size_t i = 0; i < expected.size(); ++i )
+            this->expectPosition( expected[ i ], kPrompt + static_cast<dim_t>( i ), "drafted rounds" );
+
+        this->expectBitIdentical( this->draftedRounds( *replayed, kPrompt ), expected, "replayed rounds" );
+        EXPECT_TRUE( replayed->isDecodeReplayed() );
+        this->report( "drafted rounds" );
+
+        if ( !fs::exists( tableFilesWeightsPath( TestFixture::P ) ) || !fs::exists( tableFilePath() ) )
+        {
+            GTEST_SKIP() << "Qwen 4 tiny table-file weights not present at: " << tableFilesWeightsPath( TestFixture::P ).string();
+        }
+
+        auto on_device = this->loadedNetworkWithTheFileTable( kCaptureChunk, 4 );
+        auto from_file = this->loadedFileTablesNetwork( kCaptureChunk, 4 );
+        from_file->setDecodeReplay( true );
+
+        this->expectBitIdentical( this->draftedRounds( *from_file, kPrompt ), this->draftedRounds( *on_device, kPrompt ), "rounds from the table file" );
+        EXPECT_TRUE( from_file->isDecodeReplayed() );
+    }
+
+    // Until a rewind says where the kept tokens end, a pass or a copy from inside them is refused and changes nothing. A
+    // position saved after the rewind is one to come back to.
+    TYPED_TEST( Qwen4TransformerCudaTests, DecodeTokens_AreDecidedByARewind )
+    {
+        constexpr dim_t kPrompt = 13;
+        constexpr dim_t kKept = 3;
+        auto network = this->loadedNetwork( kCaptureChunk, 8 );
+
+        ( void )network->prefill( this->deviceTokens( 0, kPrompt ) );
+        ( void )network->decodeTokens( this->otherTokens( kPrompt, 8, kKept ), kPrompt );
+
+        EXPECT_THROW( ( void )network->decode( this->deviceTokens( kPrompt + kKept, 1 ), kPrompt + kKept ), std::logic_error );
+        EXPECT_THROW( ( void )network->prefillFrom( this->deviceTokens( 0, kFirstDecode ), kPrompt + kKept ), std::logic_error );
+        EXPECT_FALSE( network->rewindKvCache( kPrompt - 1 ) );
+
+        ASSERT_TRUE( network->rewindKvCache( kPrompt + kKept ) );
+        ASSERT_EQ( network->savePosition(), kPrompt + kKept );
+
+        ( void )network->decodeTokens( this->otherTokens( kPrompt + kKept, 5 ), kPrompt + kKept );
+        ASSERT_TRUE( network->rewindKvCache( kPrompt + kKept + 2 ) );
+        ( void )network->decodeTokens( this->otherTokens( kPrompt + kKept + 2, 5 ), kPrompt + kKept + 2 );
+        ASSERT_TRUE( network->rewindKvCache( kPrompt + kKept ) );
+
+        this->expectSteps( this->continueFrom( *network, kPrompt + kKept ), "saved after a rewind" );
+    }
+
+    TYPED_TEST( Qwen4TransformerCudaTests, DecodeTokens_MoreThanItWasBuiltForAreRefused )
+    {
+        auto network = this->loadedNetwork( kCaptureChunk, 3 );
+        ( void )network->prefill( this->deviceTokens( 0, 16 ) );
+
+        EXPECT_THROW( ( void )network->decodeTokens( this->deviceTokens( 16, 4 ), 16 ), std::invalid_argument );
+        this->expectPosition( [ & ] { auto run = this->hostLogits( *network, network->decodeTokens( this->deviceTokens( 16, 3 ), 16 ) );
+            return std::vector<float>( run.end() - kVocabulary, run.end() ); }(), 18, "after a refusal" );
+
+        EXPECT_THROW( ( void )tinyConfig( 9 ), std::invalid_argument );
+        EXPECT_THROW( ( void )tinyConfig( 0 ), std::invalid_argument );
     }
 
     // ====================================================================
@@ -721,15 +1016,18 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
     {
         const BuildContext context = networkContext( kCaptureChunk ).withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) );
 
-        typename TestFixture::NetworkType network( "qwen4", tinyConfig(), Device::Cuda( 0 ) );
-        const MemoryStats predicted = network.getRequiredMemory( context );
+        for ( const dim_t decode_tokens : { 1, 8 } )
+        {
+            typename TestFixture::NetworkType network( "qwen4", tinyConfig( decode_tokens ), Device::Cuda( 0 ) );
+            const MemoryStats predicted = network.getRequiredMemory( context );
 
-        network.build( context );
-        const MemoryStats built = network.getMemoryStats();
+            network.build( context );
+            const MemoryStats built = network.getMemoryStats();
 
-        EXPECT_EQ( predicted.device_parameter_bytes, built.device_parameter_bytes );
-        EXPECT_EQ( predicted.host_parameter_bytes, built.host_parameter_bytes );
-        EXPECT_EQ( predicted.device_state_bytes, built.device_state_bytes );
+            EXPECT_EQ( predicted.device_parameter_bytes, built.device_parameter_bytes ) << decode_tokens << " decode tokens";
+            EXPECT_EQ( predicted.host_parameter_bytes, built.host_parameter_bytes ) << decode_tokens << " decode tokens";
+            EXPECT_EQ( predicted.device_state_bytes, built.device_state_bytes ) << decode_tokens << " decode tokens";
+        }
     }
 
     // One slot set serves every layer (Qwen4BlockWorkspace): every block, of either kind, writes its output to the same

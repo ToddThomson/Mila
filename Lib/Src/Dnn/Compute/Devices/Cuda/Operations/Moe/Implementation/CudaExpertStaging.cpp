@@ -145,6 +145,18 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         cudaCheckStatus( cudaEventRecord( consumed_[ bank % kSlots ], compute ) );
     }
 
+    void CudaExpertStaging::lendSlots( cudaStream_t compute )
+    {
+        if ( lent_to_ == compute )
+            return;
+
+        for ( const cudaEvent_t copied : copied_ )
+            cudaCheckStatus( cudaStreamWaitEvent( compute, copied, 0 ) );
+
+        held_.fill( kNoBank );
+        lent_to_ = compute;
+    }
+
     void CudaExpertStaging::prefetch( std::size_t bank )
     {
         if ( bank >= banks_.size() || banks_[ bank ].empty() )
@@ -154,6 +166,15 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
         if ( held_[ index ] == bank )
             return;
+
+        // The decode passes that had the slots end here: replayed ones make no call to say so.
+        if ( lent_to_ )
+        {
+            for ( const cudaEvent_t consumed : consumed_ )
+                cudaCheckStatus( cudaEventRecord( consumed, *lent_to_ ) );
+
+            lent_to_.reset();
+        }
 
         // The slot's last reader finishes before it is overwritten; an event never recorded is already complete.
         cudaCheckStatus( cudaStreamWaitEvent( copy_stream_, consumed_[ index ], 0 ) );

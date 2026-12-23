@@ -158,8 +158,12 @@ namespace Mila::Dnn
          * decode()'s to FP32 rounding, not bit for bit (the sums run in another order).
          *
          * Replayed as decode() is (setDecodeReplay), with one recording for each number of tokens. Implemented by
-         * GemmaTransformer (dense layers); any other network throws, as does one whose configuration declares fewer
-         * decode tokens.
+         * GemmaTransformer and Qwen4Transformer; any other network throws, as does one whose configuration declares
+         * fewer decode tokens.
+         *
+         * Tokens to be rejected are dropped by rewindKvCache() to where the accepted ones end, before the next pass. That
+         * holds for a network with recurrent state (Qwen 4) too: its state takes none of several tokens in until the
+         * rewind, or a pass that goes on after the last of them, says which stay.
          *
          * @param input    Token indices [1, T], T up to the decode tokens the network was built for.
          * @param position Position of the first token (0-based).
@@ -169,7 +173,7 @@ namespace Mila::Dnn
         {
             this->getExecutionContext()->setDecodePosition( position );
 
-            TensorType& logits = replayed( decode_tokens_replay_, input, [] {},
+            TensorType& logits = replayed( decode_tokens_replay_, input, [ & ] { onPrepareDecode( input, position ); },
                 [ & ]() -> TensorType& { return onDecodeTokens( input, position ); } );
 
             cached_length_ = std::max( cached_length_, position + input.shape()[ 1 ] );
@@ -353,7 +357,8 @@ namespace Mila::Dnn
          * (PromptCaching.md). Positions [0, position) stay valid; device contents
          * are untouched.
          *
-         * A network with recurrent layers accepts only a position it saved (savePosition).
+         * A network with recurrent layers accepts only a position it saved (savePosition), or, for Qwen 4, one inside
+         * its last decodeTokens().
          *
          * @return true when every layer accepted the rewind, which then sets the cached
          * length to `position`. False on a network with no reuse capability; a full
@@ -503,7 +508,8 @@ namespace Mila::Dnn
         virtual TensorType& onDecode( const TokenIndexType& input, dim_t position ) = 0;
 
         /**
-         * @brief Host work the decode step reads, put in place before every run of it, called or replayed.
+         * @brief Host work a decode step, or a decode of several tokens, reads, put in place before every run of it,
+         *        called or replayed.
          *
          * Never recorded, and run again before each of the self-check's two runs, so it must leave the same device
          * memory however often it runs for one step. Qwen 4 reads the n-gram rows of a table kept in its file here

@@ -10,6 +10,18 @@ GitHub issue rather than a copy. Triage flow, categories and the entry format ar
 
 ---
 
+## A program that watches two parts of a model at once has both sent to its second callback, and nothing says so
+
+`Lib/Src/Dnn/Core/Components/CompositeComponent.ixx` (`observe`), `Lib/Src/Dnn/Compute/ExecutionContext/IExecutionContext.ixx` (`setActivationObserver`), `Lib/Src/Dnn/Core/Models/ILanguageModel.ixx` (`observe`) @ 0.21.0-dev+212
+
+Found 2026-12-23 recording Qwen 4's routings and its last layer with a callback each: the execution context holds one sink, so a second `observe()` replaces it while the first call's components go on publishing, and every activation reached the last callback. The recording had the right number of files with the wrong contents. `CompositeComponent::observe` documents it; `LanguageModel` and `ILanguageModel`, the calls a program makes, do not. Likely fix: each `observe()` keeps its own sink and its own matches, and `stopObserving()` clears them all; the alternative is a second call that throws until `stopObserving()`. `Gemma.LogLikelihood.Cuda.cpp:492` calls it twice with one sink and works under the first.
+
+## A program can find a component inside a network by its path, but gets it back without its type
+
+`Lib/Src/Dnn/Core/Components/CompositeComponent.ixx` (`findComponent`, `getComponentAs`) @ 0.21.0-dev+212
+
+Found 2026-12-23 pricing a several-token Qwen 4 pass from outside the library: `findComponent` is public, reaches any depth and returns the base type, while the typed `getComponentAs` is protected and reaches direct children only. A caller has to `dynamic_pointer_cast` and write its own error, though `Direction.md` 1 has every component reachable from the model. Likely fix: a public `findComponentAs<T>( path )` that throws naming the path and the type asked for.
+
 ## Two model files are kept twice in Data, 20 GB in all, and each belongs in one place
 
 `Data/Models/Gemma/gemma4_12b_it_qat_q4_0.safetensors` and `Data/Hub/gemma-4-12b-it-q4_0/` (6.5 GB); `Data/Hub/gemma-4-26b-a4b-it-q4_0/` and `Data/TestUser/Mila/Store/blobs/sha256-f43c3945...` (13.4 GB) @ 0.21.0-dev+208

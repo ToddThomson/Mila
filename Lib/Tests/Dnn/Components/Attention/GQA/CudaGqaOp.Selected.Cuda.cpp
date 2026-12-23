@@ -472,6 +472,121 @@ namespace Mila::Tests::Dnn::Components::Attention::GQA::Selected
         }
     }
 
+    // Several tokens of one sequence in one call, each over its own selection, which may name the call's earlier tokens:
+    // every output and every cache row is bit for bit what one call a token gives.
+    TYPED_TEST( CudaGqaSelectedDecodeTests, SeveralTokens_EqualOneTokenCalls )
+    {
+        using DeviceTensor = typename TestFixture::DeviceTensor;
+        using HostIds = typename TestFixture::HostIds;
+
+        constexpr int kTokens = 5;
+        constexpr int kFirst = 32;
+
+        const auto oneSequence = [&]
+        {
+            auto op = std::make_unique<typename TestFixture::Op>( this->context_.get(),
+                GqaConfig( kModelDim, kNumHeads, kNumKvHeads ).withSelectedKeys( kSelectedKeys ) );
+
+            op->setUseFlashPrefill( TypeParam::fp8_cache );
+            op->setUseFlashDecode( TypeParam::fused );
+            op->build( BuildContext( shape_t{ 1, kContext, kPackedQkv }, RuntimeMode::Inference, false )
+                .withPrefillSize( kChunk ).withDecodeTokens( kTokens ) );
+            op->initializeKvCache( 1, kContext );
+
+            GqaState state;
+            state.q_permute = this->q_permute_.get();
+            state.preatt = this->preatt_.get();
+            state.att = this->att_.get();
+            state.v_out = this->v_out_.get();
+            state.preatt_decode = this->preatt_decode_.get();
+            state.att_decode = this->att_decode_.get();
+            state.v_out_decode = this->v_out_decode_.get();
+            op->setState( state );
+
+            return op;
+        };
+
+        std::mt19937 rng( 23u );
+        const auto random = [&]( dim_t tokens, dim_t width )
+        {
+            const auto host = this->random( tokens, width, rng );
+            typename TestFixture::HostFp32 one( Device::Cpu(), shape_t{ 1, tokens, width } );
+            std::copy( host.data(), host.data() + one.size(), one.data() );
+
+            return one;
+        };
+
+        auto together = oneSequence();
+        auto apart = oneSequence();
+
+        for ( int offset = 0; offset < kFirst; offset += kChunk )
+        {
+            const DeviceTensor q = this->toDevice( random( kChunk, kModelDim ) );
+            const DeviceTensor k = this->toDevice( random( kChunk, kKvDim ) );
+            const DeviceTensor v = this->toDevice( random( kChunk, kKvDim ) );
+            DeviceTensor out( Device::Cuda( 0 ), shape_t{ 1, kChunk, kModelDim } );
+
+            together->prefill( q, k, v, out, offset );
+            apart->prefill( q, k, v, out, offset );
+        }
+
+        // The second run reads the rows the first wrote.
+        for ( const int position : { kFirst, kFirst + kTokens } )
+        {
+            const auto q = random( kTokens, kModelDim );
+            const auto k = random( kTokens, kKvDim );
+            const auto v = random( kTokens, kKvDim );
+            HostIds ids( Device::Cpu(), shape_t{ 1, kTokens, kSelectedKeys } );
+
+            // The last positions before each token and its own, one row in two leaving slots unused.
+            for ( int t = 0; t < kTokens; ++t )
+            {
+                const int count = t % 2 == 0 ? kSelectedKeys : 6;
+
+                for ( int j = 0; j < kSelectedKeys; ++j )
+                    ids.data()[ t * kSelectedKeys + j ] = j < count ? position + t - count + 1 + j : -1;
+            }
+
+            DeviceTensor out( Device::Cuda( 0 ), shape_t{ 1, kTokens, kModelDim } );
+            this->context_->setDecodePosition( position );
+            together->decodeSelected( this->toDevice( q ), this->toDevice( k ), this->toDevice( v ), out, position, this->toDevice( ids ) );
+            const auto actual = this->toFloat( out );
+
+            for ( int t = 0; t < kTokens; ++t )
+            {
+                const auto row = [&]<typename THost>( const THost& host )
+                {
+                    const dim_t width = host.shape()[ 2 ];
+                    THost one( Device::Cpu(), shape_t{ 1, 1, width } );
+                    std::copy( host.data() + t * width, host.data() + ( t + 1 ) * width, one.data() );
+
+                    return this->toDevice( one );
+                };
+
+                DeviceTensor one_out( Device::Cuda( 0 ), shape_t{ 1, 1, kModelDim } );
+                this->context_->setDecodePosition( position + t );
+                apart->decodeSelected( row( q ), row( k ), row( v ), one_out, position + t, row( ids ) );
+                const auto expected = this->toFloat( one_out );
+
+                EXPECT_EQ( std::memcmp( actual.data() + t * kModelDim, expected.data(), kModelDim * sizeof( float ) ), 0 )
+                    << "token " << t << " from position " << position;
+            }
+        }
+    }
+
+    // Several tokens are decoded for one sequence; a batch of them is refused.
+    TYPED_TEST( CudaGqaSelectedDecodeTests, SeveralTokens_RefusesABatch )
+    {
+        auto op = this->makeOp( kSelectedKeys );
+
+        typename TestFixture::DeviceTensor q( Device::Cuda( 0 ), shape_t{ kBatch, 2, kModelDim } );
+        typename TestFixture::DeviceTensor kv( Device::Cuda( 0 ), shape_t{ kBatch, 2, kKvDim } );
+        typename TestFixture::DeviceTensor out( Device::Cuda( 0 ), shape_t{ kBatch, 2, kModelDim } );
+        typename TestFixture::DeviceIds ids( Device::Cuda( 0 ), shape_t{ kBatch, 2, kSelectedKeys } );
+
+        EXPECT_THROW( op->decodeSelected( q, kv, kv, out, 8, ids ), std::invalid_argument );
+    }
+
     // A recorded selected decode, replayed with each step's position and selection written into device memory,
     // equals the step called.
     TYPED_TEST( CudaGqaSelectedDecodeTests, ReplayedEqualsCalled )

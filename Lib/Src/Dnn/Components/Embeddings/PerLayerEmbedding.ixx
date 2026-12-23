@@ -118,7 +118,7 @@ namespace Mila::Dnn
 
             // At offset 0 both children start a fresh sequence: the history all eos, the convolution's left context zero.
             auto& embeddings = ngram_->prefill( token_ids, position_offset );
-            auto& normed_gated = gateAndNormalize( stream, embeddings );
+            auto& normed_gated = gateAndNormalize( stream, embeddings, false );
             auto& conv = conv_->prefill( normed_gated, position_offset );
 
             operation_->combine( stream, *gated_view_, conv, *output_view_ );
@@ -152,14 +152,14 @@ namespace Mila::Dnn
             ngram_->prepareDecode( token_ids );
         }
 
-        /// One token: @p stream [B, 1, n * H], @p token_ids [B, 1].
+        /// One token, or a few in a row (Gemma4Mtp.md 4.7): @p stream [B, T, n * H], @p token_ids [B, T].
         TensorType& decode( const TensorType& stream, const IndexTensorType& token_ids, dim_t position )
         {
             requireBuilt( "decode" );
             requireMatchingShapes( stream, token_ids );
 
             auto& embeddings = ngram_->decode( token_ids, position );
-            auto& normed_gated = gateAndNormalize( stream, embeddings );
+            auto& normed_gated = gateAndNormalize( stream, embeddings, true );
             auto& conv = conv_->decode( normed_gated, position );
 
             operation_->combine( stream, *gated_view_, conv, *output_view_ );
@@ -167,6 +167,33 @@ namespace Mila::Dnn
             this->publish( ComputePass::Decode, "output", *output_view_ );
 
             return *output_view_;
+        }
+
+        /// decode() of several tokens that may yet be rejected: the id history and the convolution's rows are left as
+        /// they were until advanceState(). One sequence, up to the decode tokens the component was built for.
+        TensorType& decodeTokens( const TensorType& stream, const IndexTensorType& token_ids, dim_t position )
+        {
+            requireBuilt( "decodeTokens" );
+            requireMatchingShapes( stream, token_ids );
+
+            auto& embeddings = ngram_->decodeTokens( token_ids, position );
+            auto& normed_gated = gateAndNormalize( stream, embeddings, true );
+            auto& conv = conv_->decodeTokens( normed_gated, position );
+
+            operation_->combine( stream, *gated_view_, conv, *output_view_ );
+
+            this->publish( ComputePass::Decode, "output", *output_view_ );
+
+            return *output_view_;
+        }
+
+        /// Advance both pieces of state over the first @p tokens of the last decodeTokens(), the ones that stay.
+        void advanceState( dim_t tokens )
+        {
+            requireBuilt( "advanceState" );
+
+            ngram_->advanceState( tokens );
+            conv_->advanceState( tokens );
         }
 
         /// The next prefill starts a fresh sequence: the id history to eos, the convolution's rows to zero.
@@ -516,12 +543,12 @@ namespace Mila::Dnn
         }
 
         // G into gated_view_, and GroupedRmsNorm( G ), the convolution's input.
-        TensorType& gateAndNormalize( const TensorType& stream, const TensorType& embeddings )
+        TensorType& gateAndNormalize( const TensorType& stream, const TensorType& embeddings, bool is_decode )
         {
             resizeViews( stream.shape() );
 
-            auto& key = norm_key_->forward( key_proj_->forward( embeddings ) );
-            auto& value = value_proj_->forward( embeddings );
+            auto& key = norm_key_->forward( is_decode ? key_proj_->decode( embeddings ) : key_proj_->forward( embeddings ) );
+            auto& value = is_decode ? value_proj_->decode( embeddings ) : value_proj_->forward( embeddings );
             auto& query = norm_query_->forward( stream );
 
             operation_->gate( key, query, value, *gated_view_ );

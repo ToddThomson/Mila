@@ -265,10 +265,10 @@ installs and runs it at 64K on the 16 GB card.
 
 `in progress` · `qwen` · `moe` · `distribution` · `apps`
 
-Mila Assistant holds conversations with it on Windows. The inference server loads it and answers, with no tool call
-tried, Chat has no recorded run of it, and
+Mila Assistant holds conversations with it on Windows, and coding agents work through the inference server with it, tool
+calls included. Chat has no recorded run of it, and
 under Linux it loads, prefills and scores but no app has held a chat with it. Work: a conversation with a tool call in
-each of the two, and one in `mila-chat` or `mila-session` under WSL; the package assembled again with its card
+Chat, and one in `mila-chat` or `mila-session` under WSL; the package assembled again with its card
 (`Lib/Tools/ExportArtifact/ModelCards/Qwen4-35B-A3B-q4_0/README.md`), whose rates and context figures are then those of
 the cache it is planned with.
 
@@ -288,8 +288,9 @@ soon or sooner, and writes about 50 tokens a second against their 63 to 72, up t
 comes 1.8 s after a short question, against Strata's 0.85: the model thinks first, so writing speed decides it.
 
 Two thirds of a written token is the BF16 dense products, held to the card's memory speed, and the experts are a seventh, so
-the way on is a drafted reply. Work: the checkpoint's own draft head (`Models/Qwen4-MoE.md` decision 7), its acceptance and
-the cost of one verify measured first.
+the way on is a drafted reply. The checkpoint's own draft head is measured and pays (`Models/Qwen4-MoE.md` decision 7): predicted
+70 to 80 tokens a second against 52. The model checks several tokens in one pass and drops the ones that are rejected. Work: the
+head in the converter, the package and the plan, and drafting that stops when the head is unsure.
 
 `Specifications/Models/Qwen4-MoE.md` sections 6 and 8
 

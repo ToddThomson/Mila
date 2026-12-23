@@ -99,6 +99,23 @@ namespace Mila::Dnn
             return std::forward<Self>( self );
         }
 
+        /**
+         * @brief The most tokens one decodeTokens() call takes, 1 to 8. Default 1: no multi-token decode.
+         *
+         * A draft of K tokens is checked by one call over K + 1 (Gemma4Mtp.md 4.7). It sizes the final mixer, the
+         * head's logit rows and the attention's decode output. A run capacity, not geometry, and not serialized.
+         */
+        template<typename Self>
+        decltype(auto) withDecodeTokens( this Self&& self, dim_t tokens )
+        {
+            if ( tokens < 1 || tokens > 8 )
+                throw std::invalid_argument( std::format( "Qwen4Config: decode_tokens must be 1 to 8, got {}", tokens ) );
+
+            self.decode_tokens_ = tokens;
+
+            return std::forward<Self>( self );
+        }
+
         // ---- Attention layers ------------------------------------------------------------------------------------------
 
         template<typename Self>
@@ -376,6 +393,7 @@ namespace Mila::Dnn
         bool getTieWordEmbeddings() const noexcept { return tie_word_embeddings_; }
         std::int64_t getEosTokenId() const noexcept { return eos_token_id_; }
         dim_t getLogLikelihoodWindow() const noexcept { return log_likelihood_window_; }
+        dim_t getDecodeTokens() const noexcept { return decode_tokens_; }
 
         dim_t getNumHeads() const noexcept { return num_heads_; }
         dim_t getNumKVHeads() const noexcept { return num_kv_heads_; }
@@ -686,6 +704,7 @@ namespace Mila::Dnn
         bool tie_word_embeddings_{ false };
         std::int64_t eos_token_id_{ -1 };
         dim_t log_likelihood_window_{ 1 };
+        dim_t decode_tokens_{ 1 };
 
         dim_t num_heads_{ 0 };
         dim_t num_kv_heads_{ 0 };

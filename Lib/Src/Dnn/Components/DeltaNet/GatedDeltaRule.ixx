@@ -142,6 +142,47 @@ namespace Mila::Dnn
             return output;
         }
 
+        /**
+         * @brief The outputs of several tokens that may yet be rejected (Gemma4Mtp.md 4.7), the state left as it was
+         *        and k, v, a and b kept for advanceState().
+         *
+         * Rejected tokens cannot be taken out of the state, so it does not take a token in until the caller says how
+         * many stay. The kernel holds the state in registers for the whole call, so leaving it costs nothing.
+         *
+         * @param q,k,v,a,b forward()'s, for one sequence of up to the decode tokens the component was built for.
+         */
+        TensorType& decodeTokens( const TensorType& q, const TensorType& k, const TensorType& v,
+            const TensorType& a, const TensorType& b, dim_t /*position*/ )
+        {
+            requireBuilt( "decodeTokens" );
+            requireKeptTokens( k.shape()[ 0 ], k.shape()[ 1 ], "decodeTokens" );
+
+            resizeOutput( v.shape() );
+            operation_->forward( q, k, v, a, b, *state_, *output_view_, false );
+
+            KeptInputs kept = keptInputs( k.shape()[ 1 ] );
+            copy( k, kept.k, this->getExecutionContext() );
+            copy( v, kept.v, this->getExecutionContext() );
+            copy( a, kept.a, this->getExecutionContext() );
+            copy( b, kept.b, this->getExecutionContext() );
+
+            this->publish( ComputePass::Decode, "output", *output_view_ );
+
+            return *output_view_;
+        }
+
+        /// Advance the state over the first @p tokens of the last decodeTokens(), the ones that stay: bit for bit the
+        /// state decode() of them together leaves. The caller knows how many it was given: a replayed pass leaves
+        /// nothing on the host.
+        void advanceState( dim_t tokens )
+        {
+            requireBuilt( "advanceState" );
+            requireKeptTokens( 1, tokens, "advanceState" );
+
+            const KeptInputs kept = keptInputs( tokens );
+            operation_->advance( kept.k, kept.v, kept.a, kept.b, *state_ );
+        }
+
         /// Zero the recurrent state. The next chunk starts a fresh sequence.
         void resetState()
         {
@@ -361,6 +402,11 @@ namespace Mila::Dnn
                 stats.device_state_bytes += occupiedTensorBytes( *state_ );
             }
 
+            if ( kept_inputs_ )
+            {
+                stats.device_state_bytes += occupiedTensorBytes( *kept_inputs_ );
+            }
+
             if ( output_ && !output_installed_ )
             {
                 stats.device_state_bytes += occupiedTensorBytes( *output_ );
@@ -390,6 +436,12 @@ namespace Mila::Dnn
             {
                 stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TensorDataType::FP32>(
                     input_shape[ 0 ] * config_.getStateElementsPerBatch() ), granularity );
+            }
+
+            if ( context.getDecodeTokens() > 1 )
+            {
+                stats.device_state_bytes += occupiedDeviceBytes(
+                    storageBytes<TPrecision>( context.getDecodeTokens() * keptWidth() ), granularity );
             }
 
             if ( !output_installed_ && !context.hasInstalledOutput() )
@@ -463,6 +515,16 @@ namespace Mila::Dnn
                 this->getName() + ".state" );
             zero( *state_, this->getExecutionContext() );
 
+            kept_inputs_.reset();
+            kept_tokens_ = 0;
+
+            if ( build_context.getDecodeTokens() > 1 )
+            {
+                kept_tokens_ = build_context.getDecodeTokens();
+                kept_inputs_ = std::make_shared<TensorType>(
+                    device, shape_t{ kept_tokens_ * keptWidth() }, this->getName() + ".kept_inputs" );
+            }
+
             const shape_t output_shape{ batch_, input_shape[ 1 ], config_.getValueWidth() };
 
             if ( output_installed_ )
@@ -501,16 +563,57 @@ namespace Mila::Dnn
                 throw std::runtime_error( "GatedDeltaRule: must be built before use." );
             }
 
-            const auto& v_shape = v.shape();
-
-            if ( output_view_->shape() != v_shape )
-            {
-                output_view_.emplace( output_->view( v_shape ) );
-            }
+            resizeOutput( v.shape() );
 
             operation_->forward( q, k, v, a, b, *state_, *output_view_ );
 
             return *output_view_;
+        }
+
+        void resizeOutput( const shape_t& shape )
+        {
+            if ( output_view_->shape() != shape )
+            {
+                output_view_.emplace( output_->view( shape ) );
+            }
+        }
+
+        /// The last decodeTokens()'s k, v, a and b, cut to a number of tokens.
+        struct KeptInputs
+        {
+            TensorType k;
+            TensorType v;
+            TensorType a;
+            TensorType b;
+        };
+
+        /// Elements of k, v, a and b for one token.
+        dim_t keptWidth() const noexcept
+        {
+            return config_.getKeyWidth() + config_.getValueWidth() + 2 * config_.getNumValueHeads();
+        }
+
+        KeptInputs keptInputs( dim_t tokens ) const
+        {
+            const dim_t key_width = config_.getKeyWidth();
+            const dim_t value_width = config_.getValueWidth();
+            const dim_t heads = config_.getNumValueHeads();
+
+            return KeptInputs{
+                kept_inputs_->view( shape_t{ 1, tokens, key_width }, 0 ),
+                kept_inputs_->view( shape_t{ 1, tokens, value_width }, kept_tokens_ * key_width ),
+                kept_inputs_->view( shape_t{ 1, tokens, heads }, kept_tokens_ * ( key_width + value_width ) ),
+                kept_inputs_->view( shape_t{ 1, tokens, heads }, kept_tokens_ * ( key_width + value_width + heads ) ) };
+        }
+
+        void requireKeptTokens( dim_t batch, dim_t tokens, const char* caller ) const
+        {
+            if ( batch != 1 || tokens < 1 || tokens > kept_tokens_ )
+            {
+                throw std::invalid_argument( std::format(
+                    "GatedDeltaRule '{}': {} of [{}, {}] tokens; one sequence of up to {}, the decode tokens it was built for",
+                    this->getName(), caller, batch, tokens, kept_tokens_ ) );
+            }
         }
 
         using OpType = typename OperationTraits<OperationType::GatedDeltaRuleOp, TDeviceType, TPrecision>::type;
@@ -525,6 +628,11 @@ namespace Mila::Dnn
 
         std::shared_ptr<StateTensorType> state_{ nullptr };
         dim_t batch_{ 0 };
+
+        // The last decodeTokens()'s inputs, one block of kept_tokens_ rows after another (keptInputs); null, and 0,
+        // where one token is decoded at a time.
+        std::shared_ptr<TensorType> kept_inputs_{ nullptr };
+        dim_t kept_tokens_{ 0 };
 
         std::shared_ptr<TensorType> output_{ nullptr };
         bool output_installed_{ false };

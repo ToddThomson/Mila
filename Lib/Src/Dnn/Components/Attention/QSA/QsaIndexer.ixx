@@ -105,7 +105,8 @@ namespace Mila::Dnn
             return *selected_view_;
         }
 
-        /// One token, @p input [B, 1, H]; the position is read from the execution context on the device.
+        /// One token, or a few in a row (Gemma4Mtp.md 4.7), @p input [B, T, H]; the position of the first is read from
+        /// the execution context on the device.
         IndexTensorType& decode( const TensorType& input, dim_t position )
         {
             run( input, position, true );
@@ -113,6 +114,43 @@ namespace Mila::Dnn
             this->publish( ComputePass::Decode, "selected", *selected_view_ );
 
             return *selected_view_;
+        }
+
+        /**
+         * @brief decode() of several tokens that may yet be rejected: the open block is left as it was, and their raw
+         *        keys kept for advanceState().
+         *
+         * A block they complete is compressed as decode() compresses it: its key is positional, and written again when
+         * the sequence reaches the block's end once more. The open block's slots are not: a call that passes a block's
+         * end reuses the ones a rejected token would need back.
+         *
+         * @param input [1, T, H], T up to the decode tokens the component was built for.
+         * @param position The first token's; the kernels read it from the execution context on the device.
+         */
+        IndexTensorType& decodeTokens( const TensorType& input, dim_t position )
+        {
+            requireBuilt( "decodeTokens" );
+            validateInputShape( input.shape() );
+            requireKeptTokens( input.shape()[ 0 ], input.shape()[ 1 ], "decodeTokens" );
+
+            run( input, position, true, false );
+
+            auto kept = kept_keys_->view( keys_view_->shape() );
+            copy( *keys_view_, kept, this->getExecutionContext() );
+
+            this->publish( ComputePass::Decode, "selected", *selected_view_ );
+
+            return *selected_view_;
+        }
+
+        /// Put the raw keys of the first @p tokens of the last decodeTokens(), the ones that stay, in the open block;
+        /// @p position is the first one's.
+        void advanceState( dim_t tokens, dim_t position )
+        {
+            requireBuilt( "advanceState" );
+            requireKeptTokens( 1, tokens, "advanceState" );
+
+            operation_->storeOpenBlock( *open_block_, kept_keys_->view( shape_t{ 1, tokens, config_.getHeadDim() } ), 1, tokens, position );
         }
 
         /**
@@ -216,7 +254,7 @@ namespace Mila::Dnn
                 stats += child->getMemoryStats();
             }
 
-            const ITensor* state[] = { compressed_keys_.get(), open_block_.get() };
+            const ITensor* state[] = { compressed_keys_.get(), open_block_.get(), kept_keys_.get() };
             const ITensor* activations[] = { query_.get(), keys_.get(), scores_.get(), selected_.get() };
 
             for ( const ITensor* tensor : state )
@@ -297,6 +335,12 @@ namespace Mila::Dnn
             stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TPrecision>( buffers.compressed_keys ), granularity )
                 + occupiedDeviceBytes( storageBytes<TPrecision>( buffers.open_block ), granularity );
 
+            if ( context.getDecodeTokens() > 1 )
+            {
+                stats.device_state_bytes += occupiedDeviceBytes(
+                    storageBytes<TPrecision>( context.getDecodeTokens() * config_.getHeadDim() ), granularity );
+            }
+
             if ( activations_installed_ || context.hasInstalledOutput() )
             {
                 return stats;
@@ -356,6 +400,13 @@ namespace Mila::Dnn
             compressed_keys_ = std::make_shared<TensorType>( device, shape_t{ batch, config_.getMaxBlocks(), d }, n + ".compressed_keys" );
             open_block_ = std::make_shared<TensorType>( device, shape_t{ batch, config_.getCompressRatio(), d }, n + ".open_block" );
 
+            kept_keys_.reset();
+
+            if ( context.getDecodeTokens() > 1 )
+            {
+                kept_keys_ = std::make_shared<TensorType>( device, shape_t{ 1, context.getDecodeTokens(), d }, n + ".kept_keys" );
+            }
+
             if ( !activations_installed_ )
             {
                 query_ = std::make_shared<TensorType>( device, shape_t{ batch, tokens, config_.getNumHeads() * d }, n + ".query" );
@@ -405,6 +456,9 @@ namespace Mila::Dnn
         std::shared_ptr<TensorType> keys_{ nullptr };
         std::shared_ptr<TensorType> compressed_keys_{ nullptr };
         std::shared_ptr<TensorType> open_block_{ nullptr };
+
+        // The last decodeTokens()'s raw keys, [1, decode tokens, head_dim]; null where one token is decoded at a time.
+        std::shared_ptr<TensorType> kept_keys_{ nullptr };
         std::shared_ptr<ScoreTensorType> scores_{ nullptr };
         std::shared_ptr<IndexTensorType> selected_{ nullptr };
 
@@ -434,7 +488,7 @@ namespace Mila::Dnn
             }
         }
 
-        void run( const TensorType& input, dim_t position, bool is_decode )
+        void run( const TensorType& input, dim_t position, bool is_decode, bool store_open_block = true )
         {
             if ( !this->isBuilt() )
             {
@@ -447,16 +501,16 @@ namespace Mila::Dnn
             const dim_t batch = input.shape()[ 0 ];
             const dim_t tokens = input.shape()[ 1 ];
 
-            if ( batch != built_batch_ || tokens > built_tokens_ || ( is_decode && tokens != 1 ) )
+            if ( batch != built_batch_ || tokens > built_tokens_ )
             {
                 throw std::invalid_argument( std::format(
-                    "QsaIndexer '{}': input [{}, {}] does not fit the built [{}, {}]{}", this->getName(), batch, tokens,
-                    built_batch_, built_tokens_, is_decode ? ", or a decode step is not one token" : "" ) );
+                    "QsaIndexer '{}': input [{}, {}] does not fit the built [{}, {}]", this->getName(), batch, tokens,
+                    built_batch_, built_tokens_ ) );
             }
 
             resizeViews( tokens );
 
-            auto& qk = qk_proj_->forward( input );
+            auto& qk = is_decode ? qk_proj_->decode( input ) : qk_proj_->forward( input );
 
             split( qk, *query_view_, *keys_view_, this->getExecutionContext() );
 
@@ -465,7 +519,8 @@ namespace Mila::Dnn
             auto query = normed.view( shape_t{ batch, tokens, config_.getNumHeads() * d } );
 
             operation_->rotateQueries( query, batch, tokens, position, is_decode );
-            operation_->compress( *compressed_keys_, *open_block_, *keys_view_, keyNormWeight(), batch, tokens, position, is_decode );
+            operation_->compress( *compressed_keys_, *open_block_, *keys_view_, keyNormWeight(), batch, tokens, position, is_decode,
+                store_open_block );
             operation_->select( *selected_view_, query, *compressed_keys_, *scores_, batch, tokens, position, is_decode );
         }
 
@@ -473,6 +528,18 @@ namespace Mila::Dnn
         {
             if ( !this->isBuilt() )
                 throw std::runtime_error( std::format( "QsaIndexer '{}': {} before build", this->getName(), caller ) );
+        }
+
+        void requireKeptTokens( dim_t batch, dim_t tokens, const char* caller ) const
+        {
+            const dim_t capacity = kept_keys_ ? kept_keys_->shape()[ 1 ] : 0;
+
+            if ( batch != 1 || tokens < 1 || tokens > capacity )
+            {
+                throw std::invalid_argument( std::format(
+                    "QsaIndexer '{}': {} of [{}, {}] tokens; one sequence of up to {}, the decode tokens it was built for",
+                    this->getName(), caller, batch, tokens, capacity ) );
+            }
         }
 
         void requireMatchingSnapshot( const OpenBlockSnapshot& snapshot, const char* caller ) const

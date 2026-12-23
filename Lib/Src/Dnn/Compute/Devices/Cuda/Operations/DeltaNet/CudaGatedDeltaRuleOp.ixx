@@ -68,72 +68,39 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         }
 
         /**
-         * @brief Advance the recurrence over a chunk, updating @p state in place.
+         * @brief Run the recurrence over a chunk, updating @p state in place unless @p advance_state is false.
          *
          * @param q,k   [B, T, num_key_heads * head_key_dim] -- NOT expanded to value heads.
          * @param v     [B, T, num_value_heads * head_value_dim].
          * @param a,b   [B, T, num_value_heads] -- the raw projections, not g and beta.
          * @param state [B, num_value_heads, head_key_dim, head_value_dim], FP32.
          * @param out   [B, T, num_value_heads * head_value_dim].
+         * @param advance_state False leaves @p state as it was, for tokens that may yet be rejected.
          */
         void forward(
             const ITensor& q, const ITensor& k, const ITensor& v,
             const ITensor& a, const ITensor& b,
-            ITensor& state, ITensor& out ) const
+            ITensor& state, ITensor& out, bool advance_state = true ) const
         {
-            if ( !A_log_ || !dt_bias_ )
-            {
-                throw std::runtime_error( "CudaGatedDeltaRuleOp::forward - parameters not set" );
-            }
-
-            const auto& q_shape = q.shape();
-
-            if ( q_shape.size() != 3 )
-            {
-                throw std::runtime_error(
-                    "CudaGatedDeltaRuleOp::forward - q must be rank 3 [B, T, key_width]" );
-            }
-
-            const int batch = static_cast<int>( q_shape[ 0 ] );
-            const int steps = static_cast<int>( q_shape[ 1 ] );
-
-            if ( q_shape[ 2 ] != config_.getKeyWidth() || k.shape() != q_shape )
+            if ( q.shape() != k.shape() )
             {
                 throw std::runtime_error(
                     "CudaGatedDeltaRuleOp::forward - q/k must both be [B, T, key_width]" );
             }
 
-            if ( v.shape()[ 2 ] != config_.getValueWidth() || out.shape() != v.shape() )
+            if ( out.shape() != v.shape() )
             {
                 throw std::runtime_error(
                     "CudaGatedDeltaRuleOp::forward - v/out must be [B, T, value_width]" );
             }
 
-            if ( a.shape()[ 2 ] != config_.getNumValueHeads() || b.shape() != a.shape() )
-            {
-                throw std::runtime_error(
-                    "CudaGatedDeltaRuleOp::forward - a/b must be [B, T, num_value_heads]" );
-            }
+            launch( &q, k, v, a, b, state, &out, advance_state );
+        }
 
-            if ( state.size() != batch * config_.getStateElementsPerBatch() )
-            {
-                throw std::runtime_error(
-                    "CudaGatedDeltaRuleOp::forward - state does not match the built geometry" );
-            }
-
-            Detail::cuda_gated_delta_rule_impl<NativeType>::forward(
-                static_cast<NativeType*>( out.rawData() ),
-                static_cast<const NativeType*>( q.rawData() ),
-                static_cast<const NativeType*>( k.rawData() ),
-                static_cast<const NativeType*>( v.rawData() ),
-                static_cast<const NativeType*>( a.rawData() ),
-                static_cast<const NativeType*>( b.rawData() ),
-                static_cast<const NativeType*>( A_log_->rawData() ),
-                static_cast<const NativeType*>( dt_bias_->rawData() ),
-                static_cast<float*>( state.rawData() ),
-                batch, steps, num_key_heads_, num_value_heads_,
-                head_key_dim_, head_value_dim_,
-                context_->getStream() );
+        /// Advance @p state over a chunk without its outputs: the state forward() leaves, bit for bit below 32 steps.
+        void advance( const ITensor& k, const ITensor& v, const ITensor& a, const ITensor& b, ITensor& state ) const
+        {
+            launch( nullptr, k, v, a, b, state, nullptr, true );
         }
 
         void build( const BuildContext& /*context*/ ) override
@@ -151,6 +118,58 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         }
 
     private:
+        void launch( const ITensor* q, const ITensor& k, const ITensor& v, const ITensor& a, const ITensor& b,
+            ITensor& state, ITensor* out, bool advance_state ) const
+        {
+            if ( !A_log_ || !dt_bias_ )
+            {
+                throw std::runtime_error( "CudaGatedDeltaRuleOp::forward - parameters not set" );
+            }
+
+            const auto& k_shape = k.shape();
+
+            if ( k_shape.size() != 3 || k_shape[ 2 ] != config_.getKeyWidth() )
+            {
+                throw std::runtime_error(
+                    "CudaGatedDeltaRuleOp::forward - k must be rank 3 [B, T, key_width]" );
+            }
+
+            const int batch = static_cast<int>( k_shape[ 0 ] );
+            const int steps = static_cast<int>( k_shape[ 1 ] );
+
+            if ( v.shape().size() != 3 || v.shape()[ 1 ] != steps || v.shape()[ 2 ] != config_.getValueWidth() )
+            {
+                throw std::runtime_error(
+                    "CudaGatedDeltaRuleOp::forward - v must be [B, T, value_width]" );
+            }
+
+            if ( a.shape()[ 2 ] != config_.getNumValueHeads() || b.shape() != a.shape() )
+            {
+                throw std::runtime_error(
+                    "CudaGatedDeltaRuleOp::forward - a/b must be [B, T, num_value_heads]" );
+            }
+
+            if ( state.size() != batch * config_.getStateElementsPerBatch() )
+            {
+                throw std::runtime_error(
+                    "CudaGatedDeltaRuleOp::forward - state does not match the built geometry" );
+            }
+
+            Detail::cuda_gated_delta_rule_impl<NativeType>::forward(
+                out ? static_cast<NativeType*>( out->rawData() ) : nullptr,
+                q ? static_cast<const NativeType*>( q->rawData() ) : nullptr,
+                static_cast<const NativeType*>( k.rawData() ),
+                static_cast<const NativeType*>( v.rawData() ),
+                static_cast<const NativeType*>( a.rawData() ),
+                static_cast<const NativeType*>( b.rawData() ),
+                static_cast<const NativeType*>( A_log_->rawData() ),
+                static_cast<const NativeType*>( dt_bias_->rawData() ),
+                static_cast<float*>( state.rawData() ),
+                batch, steps, num_key_heads_, num_value_heads_,
+                head_key_dim_, head_value_dim_, advance_state,
+                context_->getStream() );
+        }
+
         CudaExecutionContext* context_{ nullptr };
         GatedDeltaRuleConfig config_;
 

@@ -76,9 +76,11 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
          * @param open_block  [B, compress_ratio, head_dim], the raw keys of the block not yet complete.
          * @param keys        [B, T, head_dim], the call's raw keys: no norm, no rotation.
          * @param norm_weight [head_dim], the key norm's weight.
+         * @param store_open_block False leaves @p open_block as it was, for tokens that may yet be rejected; the ones
+         *        that stay are stored by storeOpenBlock().
          */
         void compress( ITensor& cache, ITensor& open_block, const ITensor& keys, const ITensor& norm_weight,
-            dim_t batch, dim_t tokens, dim_t position, bool is_decode ) const
+            dim_t batch, dim_t tokens, dim_t position, bool is_decode, bool store_open_block = true ) const
         {
             const dim_t d = config_.getHeadDim();
 
@@ -94,13 +96,25 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
             if constexpr ( TPrecision == TensorDataType::FP32 )
             {
                 cuda_qsa_compress_fp32( data( cache ), data( open_block ), data( keys ), data( norm_weight ), angles_, shape, at, stream );
-                cuda_qsa_store_open_block_fp32( data( open_block ), data( keys ), shape, at, stream );
             }
             else
             {
                 cuda_qsa_compress_bf16( data( cache ), data( open_block ), data( keys ), data( norm_weight ), angles_, shape, at, stream );
-                cuda_qsa_store_open_block_bf16( data( open_block ), data( keys ), shape, at, stream );
             }
+
+            if ( store_open_block )
+                storeOpenBlockAt( open_block, keys, shape, at );
+        }
+
+        /// Keep the raw keys of the block left open after @p tokens tokens from @p position, a position the host knows.
+        void storeOpenBlock( ITensor& open_block, const ITensor& keys, dim_t batch, dim_t tokens, dim_t position ) const
+        {
+            const dim_t d = config_.getHeadDim();
+
+            requireSize( open_block, batch * config_.getCompressRatio() * d, "storeOpenBlock", "open_block" );
+            requireSize( keys, batch * tokens * d, "storeOpenBlock", "keys" );
+
+            storeOpenBlockAt( open_block, keys, shapeOf( batch, tokens ), positionOf( position, false ) );
         }
 
         /**
@@ -237,6 +251,14 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
                 throw std::runtime_error( std::format( "CudaQsaIndexerOp::{} - {} holds {} elements, expected {}",
                     caller, operand, tensor.size(), expected ) );
             }
+        }
+
+        void storeOpenBlockAt( ITensor& open_block, const ITensor& keys, const QsaIndexerShape& shape, QsaPosition at ) const
+        {
+            if constexpr ( TPrecision == TensorDataType::FP32 )
+                cuda_qsa_store_open_block_fp32( data( open_block ), data( keys ), shape, at, context_->getStream() );
+            else
+                cuda_qsa_store_open_block_bf16( data( open_block ), data( keys ), shape, at, context_->getStream() );
         }
 
         void score( float* scores, const ITensor& query, const ITensor& cache, const QsaIndexerShape& shape,

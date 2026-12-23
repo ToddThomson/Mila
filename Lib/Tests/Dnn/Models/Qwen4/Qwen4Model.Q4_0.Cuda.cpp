@@ -301,6 +301,78 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         }
     }
 
+    // Several tokens a call over split banks: the pass copies its host experts into the staging slots a prefill also uses.
+    // Three conversations, so a prefill writes the slots between passes replayed from one recording. Bit for bit the
+    // network on the device.
+    TEST_F( Qwen4ModelQ4CudaTests, SplitNetwork_DecodeTokensBitIdenticalAcrossPrefills )
+    {
+        constexpr dim_t kRows = 3;
+        constexpr dim_t kStart = 14;
+
+        const auto conversations = [&]( std::optional<dim_t> on_device, bool replay )
+        {
+            Q4Network network( "qwen4", Qwen4Config::fromModelSettings( Serialization::WeightsReader( weightsPath() ).getModelSettings() )
+                .withDecodeTokens( kRows ), Device::Cuda( 0 ) );
+
+            if ( on_device )
+                network.placeExpertsOnDevice( *on_device );
+
+            network.build( BuildContext( shape_t{ 1, kContext }, RuntimeMode::Inference ).withPrefillSize( kContext ) );
+            network.setDecodeReplay( replay );
+
+            Serialization::WeightsReader reader( weightsPath() );
+            network.loadParameters( reader );
+
+            Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> input( Device::Cuda( 0 ), shape_t{ 1, kRows } );
+            std::vector<std::vector<float>> passes;
+
+            for ( const int conversation : { 0, 1, 2 } )
+            {
+                const auto hostTokens = [&]( dim_t first, dim_t count )
+                {
+                    Tensor<TensorDataType::INT32, CpuMemoryResource> host( Device::Cpu(), shape_t{ 1, count } );
+
+                    for ( dim_t i = 0; i < count; ++i )
+                        host.data()[ i ] = ( tokens_[ first + i ] + 37 * conversation ) % static_cast<std::int32_t>( kVocabulary );
+
+                    return host;
+                };
+
+                Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> prompt( Device::Cuda( 0 ), shape_t{ 1, kStart } );
+                copy( hostTokens( 0, kStart ), prompt );
+                passes.push_back( hostLogits( network, network.prefill( prompt ) ) );
+
+                for ( dim_t position = kStart; position + kRows <= kContext; position += kRows )
+                {
+                    copy( hostTokens( position, kRows ), input, context_.get() );
+                    context_->synchronize();
+                    passes.push_back( hostLogits( network, network.decodeTokens( input, position ) ) );
+                }
+            }
+
+            EXPECT_EQ( network.isDecodeReplayed(), replay );
+
+            return passes;
+        };
+
+        const auto whole = conversations( std::nullopt, false );
+
+        for ( const dim_t on_device : { dim_t{ 0 }, dim_t{ 3 } } )
+        {
+            for ( const bool replay : { false, true } )
+            {
+                const auto split = conversations( on_device, replay );
+                ASSERT_EQ( split.size(), whole.size() );
+
+                for ( std::size_t pass = 0; pass < whole.size(); ++pass )
+                {
+                    EXPECT_EQ( bitMismatches( split[ pass ], whole[ pass ] ), 0 ) << std::format( "{} experts a layer on the device, {}, pass {}",
+                        on_device, replay ? "replayed" : "called", pass );
+                }
+            }
+        }
+    }
+
     // The model takes the ranking beside its weights: one for this model loads and replies the same, and one that ranks
     // another number of experts, or repeats one, is refused.
     TEST_F( Qwen4ModelQ4CudaTests, Load_ReadsTheRankingBesideTheWeights )

@@ -1397,6 +1397,109 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         }
     }
 
+    // A decode of several tokens copies the host experts it is routed to into the staging slot, each once, and reads them
+    // there. Every token equals its one-token decode on the bank held whole, over runs of 1 to 8 tokens that share experts,
+    // with long and short prefills between them: a prefill must not find a slot it thinks it still holds, nor write one
+    // a decode is reading. Its choices are counted as an unstaged bank counts them.
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_StagedSplitBanks_DecodesOfSeveralTokensBetweenPrefills )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+        using Staging = typename Bank::ExpertStagingType;
+
+        const MixtureOfExpertsConfig config( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK );
+        std::vector<PackedCase> cases{ sharingExperts( q4Case() ), q4Case(), sharingExperts( q4Case() ) };
+        cases[ 1 ].gate_up = q4ExactWeights( kPackedExperts * 2 * kPackedIntermediate, kPackedHidden, 31 );
+        cases[ 2 ].down = q4ExactWeights( kPackedExperts * kPackedHidden, kPackedIntermediate, 32 );
+
+        std::vector<std::vector<float>> prefilled;
+        std::vector<std::vector<float>> decoded;
+
+        for ( const PackedCase& routed : cases )
+        {
+            auto whole = makePackedCaseBank<Bank>( routed );
+            prefilled.push_back( runPackedCase( *whole, routed ) );
+            decoded.push_back( runPackedCaseOneTokenAtATime( *whole, routed ) );
+        }
+
+        Bank sizing( "experts", config, Device::Cuda( 0 ) );
+        sizing.placeOnDevice( kPlacements[ 1 ] );
+
+        const auto splitBank = [&]( const PackedCase& routed, std::shared_ptr<Staging> staging, std::size_t index )
+        {
+            auto bank = std::make_unique<Bank>( "experts", config, Device::Cuda( 0 ) );
+            bank->placeOnDevice( kPlacements[ 1 ] );
+
+            if ( staging )
+                bank->installExpertStaging( staging, index );
+
+            bank->build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+
+            loadValues( *bank, "gate_up_proj", TensorDataType::BF16, routed.gate_up.data(), routed.gate_up.size(),
+                shape_t{ kPackedExperts, 2 * kPackedIntermediate, kPackedHidden } );
+            loadValues( *bank, "down_proj", TensorDataType::BF16, routed.down.data(), routed.down.size(),
+                shape_t{ kPackedExperts, kPackedHidden, kPackedIntermediate } );
+
+            return bank;
+        };
+
+        for ( const auto minimum_tokens : { dim_t{ 2 }, dim_t{ kPackedTokens + 1 } } )
+        {
+            const std::string kind = minimum_tokens <= kPackedTokens ? "streamed" : "routed";
+            auto staging = std::make_shared<Staging>( Device::Cuda( 0 ), sizing.stagingSlotBytes(), minimum_tokens );
+            std::vector<std::unique_ptr<Bank>> banks;
+
+            for ( std::size_t index = 0; index < cases.size(); ++index )
+                banks.push_back( splitBank( cases[ index ], staging, index ) );
+
+            for ( const int64_t rows : { 2, 8, 3, 1, 5, 4 } )
+            {
+                for ( int64_t first = 0; first + rows <= kPackedTokens; first += rows )
+                {
+                    for ( std::size_t index = 0; index < cases.size(); ++index )
+                    {
+                        const PackedCase& routed = cases[ index ];
+                        const std::vector<float> actual = run( *banks[ index ],
+                            routed.input.data() + first * kPackedHidden, routed.combine.data() + first * kPackedTopK,
+                            routed.selections.data() + first * kPackedTopK,
+                            shape_t{ 1, rows, kPackedHidden }, shape_t{ 1, rows, kPackedTopK }, true );
+                        const std::vector<float> expected( decoded[ index ].begin() + first * kPackedHidden,
+                            decoded[ index ].begin() + ( first + rows ) * kPackedHidden );
+
+                        EXPECT_EQ( countBitMismatches( actual, expected ), 0 )
+                            << kind << ", " << rows << " tokens from " << first << ", bank " << index;
+                    }
+                }
+
+                staging->begin();
+
+                for ( std::size_t index = 0; index < cases.size(); ++index )
+                {
+                    EXPECT_EQ( countBitMismatches( runPackedCase( *banks[ index ], cases[ index ] ), prefilled[ index ] ), 0 )
+                        << kind << " prefill after decodes of " << rows << " tokens, bank " << index;
+                }
+            }
+        }
+
+        // The same decode on a bank with staging and on one without: the refresh moves the same experts.
+        const PackedCase& routed = cases[ 0 ];
+        auto staging = std::make_shared<Staging>( Device::Cuda( 0 ), sizing.stagingSlotBytes(), 2 );
+        auto staged = splitBank( routed, staging, 0 );
+        auto in_place = splitBank( routed, nullptr, 0 );
+
+        Tensor<TensorDataType::UINT8, CudaDeviceMemoryResource> exchange( Device::Cuda( 0 ), shape_t{ static_cast<int64_t>( kQ4ExpertBytes ) } );
+        const std::span<std::byte> exchange_bytes( static_cast<std::byte*>( exchange.rawData() ), kQ4ExpertBytes );
+
+        for ( Bank* bank : { staged.get(), in_place.get() } )
+        {
+            ( void )run( *bank, routed.input.data(), routed.combine.data(), routed.selections.data(),
+                shape_t{ 1, 8, kPackedHidden }, shape_t{ 1, 8, kPackedTopK }, true );
+            EXPECT_GT( bank->refreshPlacement( exchange_bytes ), 0 );
+        }
+
+        for ( int64_t expert = 0; expert < kPackedExperts; ++expert )
+            EXPECT_EQ( staged->isExpertOnDevice( expert ), in_place->isExpertOnDevice( expert ) ) << "expert " << expert;
+    }
+
     // A refresh moves the host experts decode used most onto the device, in exchange for device experts it did not use,
     // and the bank still computes what the bank held whole computes. A prefill is not counted; a refresh with nothing new
     // to count moves nothing.

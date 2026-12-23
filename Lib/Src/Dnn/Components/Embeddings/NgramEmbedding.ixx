@@ -219,7 +219,8 @@ namespace Mila::Dnn
             }
         }
 
-        /// Embed one token against the retained ids; with the table in its file, after prepareDecode() of it.
+        /// Embed one token, or a few in a row, against the retained ids; with the table in its file, after
+        /// prepareDecode() of them.
         TensorType& decode( const IndexTensorType& token_ids, dim_t /*position*/ )
         {
             auto& output = run( token_ids, true, false );
@@ -229,7 +230,43 @@ namespace Mila::Dnn
             return output;
         }
 
-        /// The table rows of the last prefill or decode, [B, T, heads]; not after a readAhead(), which hashes over them.
+        /**
+         * @brief decode() of several tokens that may yet be rejected (Gemma4Mtp.md 4.7): the retained ids are left as
+         *        they were, and @p token_ids kept for advanceState().
+         *
+         * @param token_ids [1, T], T up to the decode tokens the component was built for.
+         */
+        TensorType& decodeTokens( const IndexTensorType& token_ids, dim_t /*position*/ )
+        {
+            requireBuilt( "decodeTokens" );
+            requireKeptTokens( token_ids.shape(), "decodeTokens" );
+
+            auto& output = run( token_ids, true, false, false );
+
+            auto kept = kept_ids_->view( token_ids.shape() );
+            copy( token_ids, kept, this->getExecutionContext() );
+
+            this->publish( ComputePass::Decode, "output", output );
+
+            return output;
+        }
+
+        /// Advance the retained ids over the first @p tokens of the last decodeTokens(), the ones that stay. Before the
+        /// prepareDecode() of the tokens after them: it hashes over the row numbers that left.
+        void advanceState( dim_t tokens )
+        {
+            const shape_t kept_shape{ 1, tokens };
+
+            requireBuilt( "advanceState" );
+            requireKeptTokens( kept_shape, "advanceState" );
+            dropReadAhead();
+
+            auto ids = ngram_ids_->view( shape_t{ 1, tokens, config_.getHeads() } );
+            operation_->hash( kept_ids_->view( kept_shape ), *history_, ids );
+        }
+
+        /// The table rows of the last prefill or decode, [B, T, heads]; not after a readAhead() or an advanceState(), which
+        /// hash over them.
         const IndexTensorType& ngramIds() const
         {
             requireBuilt( "ngramIds" );
@@ -399,7 +436,8 @@ namespace Mila::Dnn
             }
 
             for ( const ITensor* tensor : { static_cast<const ITensor*>( history_.get() ), static_cast<const ITensor*>( ngram_ids_.get() ),
-                                            static_cast<const ITensor*>( output_.get() ), static_cast<const ITensor*>( rows_.get() ) } )
+                                            static_cast<const ITensor*>( output_.get() ), static_cast<const ITensor*>( rows_.get() ),
+                                            static_cast<const ITensor*>( kept_ids_.get() ) } )
             {
                 if ( tensor )
                 {
@@ -442,6 +480,12 @@ namespace Mila::Dnn
             stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TensorDataType::INT32>( entries ), granularity );
             stats.device_state_bytes += occupiedDeviceBytes(
                 storageBytes<TPrecision>( tokens * config_.getEmbeddingDim() ), granularity );
+
+            if ( context.getDecodeTokens() > 1 )
+            {
+                stats.device_state_bytes += occupiedDeviceBytes(
+                    storageBytes<TensorDataType::INT32>( context.getDecodeTokens() ), granularity );
+            }
 
             if constexpr ( kTableInFile )
             {
@@ -516,6 +560,13 @@ namespace Mila::Dnn
             ngram_ids_ = std::make_shared<IndexTensorType>( device, shape_t{ input_shape[ 0 ], input_shape[ 1 ], config_.getHeads() }, n + ".ngram_ids" );
             output_ = std::make_shared<TensorType>( device, shape_t{ input_shape[ 0 ], input_shape[ 1 ], config_.getEmbeddingDim() }, n + ".output" );
 
+            kept_ids_.reset();
+
+            if ( context.getDecodeTokens() > 1 )
+            {
+                kept_ids_ = std::make_shared<IndexTensorType>( device, shape_t{ 1, context.getDecodeTokens() }, n + ".kept_ids" );
+            }
+
             built_tokens_ = input_shape[ 0 ] * input_shape[ 1 ];
             view_shape_ = shape_t{};
 
@@ -564,6 +615,9 @@ namespace Mila::Dnn
         bool state_primed_{ false };
         dim_t batch_{ 0 };
 
+        // The last decodeTokens()'s ids, [1, decode tokens]; null where one token is decoded at a time.
+        std::shared_ptr<IndexTensorType> kept_ids_{ nullptr };
+
         std::shared_ptr<IndexTensorType> ngram_ids_{ nullptr };
         std::shared_ptr<TensorType> output_{ nullptr };
         std::optional<IndexTensorType> ngram_ids_view_;
@@ -571,7 +625,21 @@ namespace Mila::Dnn
         dim_t built_tokens_{ 0 };
         shape_t view_shape_{};
 
-        TensorType& run( const IndexTensorType& token_ids, bool use_state, bool read_rows )
+        void requireKeptTokens( const shape_t& input_shape, const char* caller ) const
+        {
+            validateInputShape( input_shape );
+
+            const dim_t capacity = kept_ids_ ? kept_ids_->shape()[ 1 ] : 0;
+
+            if ( input_shape[ 0 ] != 1 || input_shape[ 1 ] < 1 || input_shape[ 1 ] > capacity )
+            {
+                throw std::invalid_argument( std::format(
+                    "NgramEmbedding '{}': {} of [{}, {}] tokens; one sequence of up to {}, the decode tokens it was built for",
+                    this->getName(), caller, input_shape[ 0 ], input_shape[ 1 ], capacity ) );
+            }
+        }
+
+        TensorType& run( const IndexTensorType& token_ids, bool use_state, bool read_rows, bool advance_history = true )
         {
             requireReady( token_ids, use_state );
             resizeViews( token_ids.shape() );
@@ -580,7 +648,7 @@ namespace Mila::Dnn
             {
                 // A prefill reads its rows here; a decode reads them in prepareDecode(), and hashes again only to
                 // advance the history, writing the same ids.
-                operation_->hash( token_ids, *history_, *ngram_ids_view_ );
+                operation_->hash( token_ids, *history_, *ngram_ids_view_, advance_history );
 
                 if ( read_rows && read_ahead_.valid() )
                 {
@@ -594,7 +662,7 @@ namespace Mila::Dnn
             }
             else
             {
-                operation_->hash( token_ids, *history_, *ngram_ids_view_ );
+                operation_->hash( token_ids, *history_, *ngram_ids_view_, advance_history );
                 operation_->gather( *ngram_ids_view_, *output_view_ );
             }
 

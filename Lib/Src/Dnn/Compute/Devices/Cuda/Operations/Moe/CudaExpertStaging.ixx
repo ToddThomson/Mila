@@ -1,7 +1,8 @@
 /**
  * @file CudaExpertStaging.ixx
  * @brief Two device slots a prefill copies split expert banks into: a long one by the copy engine, the next bank but
- *        one copying while the next computes; a short one by its own kernel, only the experts it is routed to.
+ *        one copying while the next computes; a short one, or a multi-token decode, by its own kernel, only the experts
+ *        it is routed to.
  */
 
 module;
@@ -100,6 +101,16 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         /// Mark the end of @p compute's use of bank @p bank's slot, so a later copy into it waits for that.
         void returnSlot( std::size_t bank, cudaStream_t compute );
 
+        /**
+         * @brief Give both slots to the decode passes of @p compute, for the copies their own kernels make: after any
+         *        copy into a slot, and forgetting the banks they held.
+         *
+         * Nothing hands them back: the next copy the prefill starts waits for the work @p compute has by then. A call
+         * while they are lent does nothing, so a pass that calls it can be recorded once it was called before the
+         * recording (DecodeGraph.md).
+         */
+        void lendSlots( cudaStream_t compute );
+
     private:
         static constexpr std::size_t kSlots = 2;
         static constexpr std::size_t kNoBank = std::numeric_limits<std::size_t>::max();
@@ -117,6 +128,9 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
         // The bank each slot holds or is receiving.
         std::array<std::size_t, kSlots> held_{ kNoBank, kNoBank };
+
+        // The compute stream whose decode passes have both slots (lendSlots), until the next copy.
+        std::optional<cudaStream_t> lent_to_;
 
         std::vector<std::vector<Region>> banks_;
 

@@ -367,10 +367,11 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief One decode token that attends only the cache positions an indexer selected (Qwen4.md 3.3).
+         * @brief A decode that attends only the cache positions an indexer selected (Qwen4.md 3.3).
          *
-         * As decode() for one token, except that attention reads only the positions `selected` names: [B, 1,
-         * GqaConfig::getSelectedKeys()] INT32, ascending, then -1, as QsaIndexer writes it.
+         * As decode(), except that token t reads only the positions row t of `selected` names: [B, T,
+         * GqaConfig::getSelectedKeys()] INT32, ascending, then -1, as QsaIndexer writes it. Several tokens are one
+         * sequence's.
          *
          * @throws std::logic_error When this backend has no selected decode, or the config declared no selected keys.
          */
@@ -383,16 +384,18 @@ namespace Mila::Dnn
 
             if constexpr ( requires { operation_->decodeSelected( q, k, v, *decode_output_, position_offset, selected ); } )
             {
-                if ( q.shape()[ 1 ] != 1 )
+                const dim_t tokens = q.shape()[ 1 ];
+
+                if ( tokens > decode_output_->shape()[ 1 ] )
                 {
                     throw std::invalid_argument( std::format(
-                        "GroupedQueryAttention '{}': a selected decode takes one token, and q holds {}",
-                        this->getName(), q.shape()[ 1 ] ) );
+                        "GroupedQueryAttention '{}': {} tokens in one decode call, and it was built for at most {}",
+                        this->getName(), tokens, decode_output_->shape()[ 1 ] ) );
                 }
 
-                TensorType& output = decode_output_->shape()[ 1 ] == 1
+                TensorType& output = tokens == decode_output_->shape()[ 1 ]
                     ? *decode_output_
-                    : stableView( decode_output_view_, *decode_output_, shape_t{ q.shape()[ 0 ], 1, config_.getModelDim() } );
+                    : stableView( decode_output_view_, *decode_output_, shape_t{ q.shape()[ 0 ], tokens, config_.getModelDim() } );
 
                 operation_->decodeSelected( q, k, v, output, position_offset, selected );
                 decode_active_ = true;

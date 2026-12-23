@@ -90,6 +90,22 @@ namespace Mila::Dnn
         }
 
         /**
+         * @brief forward() for the few tokens of a multi-token decode, each at a one-token forward()'s arithmetic
+         *        (Gemma4Mtp.md 4.7).
+         *
+         * @param input [..., H] of at most 8 tokens.
+         */
+        TensorType& decodeTokens( const TensorType& input )
+        {
+            auto& shared = shared_->decodeTokens( input );
+
+            auto routing = router_->decodeTokens( input );
+            auto& routed = experts_->decodeTokens( input, routing.weights, routing.indices );
+
+            return shared_gate_->forward( input, routed, shared );
+        }
+
+        /**
          * @brief Take every output of the router, the bank, the shared expert and its gate from the transformer's
          *        workspace (pooling); before build(). The router is Qwen's bare chain, so it has no norm slot.
          */

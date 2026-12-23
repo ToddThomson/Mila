@@ -99,7 +99,7 @@ namespace Mila::Dnn
          */
         TensorType& prefill( const TensorType& input, dim_t position_offset )
         {
-            auto& output = run( input, position_offset > 0 );
+            auto& output = run( input, position_offset > 0, true );
 
             this->publish( ComputePass::Prefill, "output", output );
 
@@ -116,11 +116,42 @@ namespace Mila::Dnn
          */
         TensorType& decode( const TensorType& input, dim_t /*position*/ )
         {
-            auto& output = run( input, /*use_state*/ true );
+            auto& output = run( input, /*use_state*/ true, true );
 
             this->publish( ComputePass::Decode, "output", output );
 
             return output;
+        }
+
+        /**
+         * @brief Convolve several tokens that may yet be rejected (Gemma4Mtp.md 4.7): each row a decode()'s, the
+         *        retained rows left as they were and the input kept for advanceState().
+         *
+         * @param input [1, T, C], T up to the decode tokens the component was built for.
+         */
+        TensorType& decodeTokens( const TensorType& input, dim_t /*position*/ )
+        {
+            requireKeptRows( input.shape(), "decodeTokens" );
+
+            auto& output = run( input, /*use_state*/ true, false );
+
+            auto kept = kept_input_->view( input.shape() );
+            copy( input, kept, this->getExecutionContext() );
+
+            this->publish( ComputePass::Decode, "output", output );
+
+            return output;
+        }
+
+        /// Advance the retained rows over the first @p tokens of the last decodeTokens(), the ones that stay. The
+        /// caller knows how many it was given: a replayed pass leaves nothing on the host.
+        void advanceState( dim_t tokens )
+        {
+            const shape_t kept_shape{ 1, tokens, config_.getChannels() };
+
+            requireKeptRows( kept_shape, "advanceState" );
+
+            operation_->updateState( kept_input_->view( kept_shape ), *state_ );
         }
 
         /// Drop the retained rows. The next prefill starts a fresh sequence.
@@ -371,6 +402,11 @@ namespace Mila::Dnn
                 stats.device_state_bytes += occupiedTensorBytes( *state_ );
             }
 
+            if ( kept_input_ )
+            {
+                stats.device_state_bytes += occupiedTensorBytes( *kept_input_ );
+            }
+
             if ( output_ && !output_installed_ )
             {
                 stats.device_state_bytes += occupiedTensorBytes( *output_ );
@@ -407,6 +443,12 @@ namespace Mila::Dnn
             {
                 stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TPrecision>(
                     input_shape[ 0 ] * config_.getStateRows() * config_.getChannels() ), granularity );
+            }
+
+            if ( context.getDecodeTokens() > 1 )
+            {
+                stats.device_state_bytes += occupiedDeviceBytes(
+                    storageBytes<TPrecision>( context.getDecodeTokens() * config_.getChannels() ), granularity );
             }
 
             if ( !output_installed_ && !context.hasInstalledOutput() )
@@ -492,6 +534,14 @@ namespace Mila::Dnn
             zero( *state_, this->getExecutionContext() );
             state_primed_ = false;
 
+            kept_input_.reset();
+
+            if ( build_context.getDecodeTokens() > 1 )
+            {
+                kept_input_ = std::make_shared<TensorType>(
+                    device, shape_t{ 1, build_context.getDecodeTokens(), channels }, this->getName() + ".kept_input" );
+            }
+
             if ( output_installed_ )
             {
                 if ( !output_ || output_->size() < elementCount( input_shape ) )
@@ -529,6 +579,9 @@ namespace Mila::Dnn
         bool state_primed_{ false };
         dim_t batch_{ 0 };
 
+        // The last decodeTokens()'s input, [1, decode tokens, C]; null where one token is decoded at a time.
+        std::shared_ptr<TensorType> kept_input_{ nullptr };
+
         std::shared_ptr<TensorType> output_{ nullptr };
         bool output_installed_{ false };
         std::optional<TensorType> output_view_;
@@ -555,7 +608,21 @@ namespace Mila::Dnn
             }
         }
 
-        TensorType& run( const TensorType& input, bool use_state )
+        void requireKeptRows( const shape_t& input_shape, const char* caller ) const
+        {
+            validateInputShape( input_shape );
+
+            const dim_t capacity = kept_input_ ? kept_input_->shape()[ 1 ] : 0;
+
+            if ( input_shape[ 0 ] != 1 || input_shape[ 1 ] < 1 || input_shape[ 1 ] > capacity )
+            {
+                throw std::invalid_argument( std::format(
+                    "CausalConv1d '{}': {} of [{}, {}] tokens; one sequence of up to {}, the decode tokens it was built for",
+                    this->getName(), caller, input_shape[ 0 ], input_shape[ 1 ], capacity ) );
+            }
+        }
+
+        TensorType& run( const TensorType& input, bool use_state, bool advance_state )
         {
             if ( !this->isBuilt() )
             {
@@ -590,9 +657,12 @@ namespace Mila::Dnn
             }
 
             operation_->forward( input, use_state ? state_.get() : nullptr, *output_view_ );
-            operation_->updateState( input, *state_ );
 
-            state_primed_ = true;
+            if ( advance_state )
+            {
+                operation_->updateState( input, *state_ );
+                state_primed_ = true;
+            }
 
             return *output_view_;
         }

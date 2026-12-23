@@ -427,6 +427,69 @@ namespace Mila::Tests::Dnn::Tensors::TensorOps
         EXPECT_TRUE( dst.is_device_accessible() );
     }
 
+    // A view starts wherever its first element lies. The kernel moves 4-byte types 16 bytes at a time where it can, so
+    // every offset of source and destination within 16 bytes is copied, and nothing around the destination is written.
+    TEST_F( TensorOpsTransferTest, Copy_CudaToCuda_BetweenViewsAtAnyOffset )
+    {
+        if ( getDeviceCount( DeviceType::Cuda ) == 0 )
+        {
+            GTEST_SKIP() << "CUDA not available for testing";
+        }
+
+        const auto check = []<TensorDataType TDataType>( std::integral_constant<TensorDataType, TDataType>, const char* type )
+        {
+            using HostTensor = Tensor<TDataType, CpuMemoryResource>;
+            using DeviceTensor = Tensor<TDataType, CudaDeviceMemoryResource>;
+            using Value = std::remove_cvref_t<decltype( std::declval<HostTensor&>().data()[ 0 ] )>;
+
+            constexpr dim_t kLength = 1100;
+            constexpr Value kUntouched = static_cast<Value>( -1 );
+
+            HostTensor source( Device::Cpu(), shape_t{ kLength } );
+            HostTensor untouched( Device::Cpu(), shape_t{ kLength } );
+
+            for ( dim_t i = 0; i < kLength; ++i )
+            {
+                source.data()[ i ] = static_cast<Value>( i + 1 );
+                untouched.data()[ i ] = kUntouched;
+            }
+
+            DeviceTensor device_source( Device::Cuda( 0 ), shape_t{ kLength } );
+            copy( source, device_source );
+
+            for ( const dim_t count : { 1, 3, 4, 5, 8, 1037 } )
+            {
+                for ( dim_t from = 0; from < 4; ++from )
+                {
+                    for ( dim_t to = 0; to < 4; ++to )
+                    {
+                        DeviceTensor device_target( Device::Cuda( 0 ), shape_t{ kLength } );
+                        copy( untouched, device_target );
+
+                        auto destination = device_target.view( shape_t{ count }, to );
+                        copy( device_source.view( shape_t{ count }, from ), destination );
+
+                        HostTensor target( Device::Cpu(), shape_t{ kLength } );
+                        copy( device_target, target );
+
+                        dim_t wrong = 0;
+
+                        for ( dim_t i = 0; i < kLength; ++i )
+                        {
+                            const bool copied = i >= to && i < to + count;
+                            wrong += target.data()[ i ] != ( copied ? static_cast<Value>( i - to + from + 1 ) : kUntouched );
+                        }
+
+                        ASSERT_EQ( wrong, 0 ) << type << ", " << count << " elements from offset " << from << " to offset " << to;
+                    }
+                }
+            }
+        };
+
+        check( std::integral_constant<TensorDataType, TensorDataType::FP32>{}, "FP32" );
+        check( std::integral_constant<TensorDataType, TensorDataType::INT32>{}, "INT32" );
+    }
+
     TEST_F( TensorOpsTransferTest, Copy_CudaToCuda_FP32_to_FP16 ) {
         if (!cuda_exec_context_)
         {

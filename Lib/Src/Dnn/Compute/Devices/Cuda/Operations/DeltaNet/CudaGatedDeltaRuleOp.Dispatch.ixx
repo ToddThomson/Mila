@@ -22,10 +22,10 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
                 const float* A_log, const float* dt_bias,
                 float* state,
                 int batch, int steps, int num_k_heads, int num_v_heads,
-                int head_k_dim, int head_v_dim, cudaStream_t stream )
+                int head_k_dim, int head_v_dim, bool advance_state, cudaStream_t stream )
             {
                 cuda_gated_delta_rule_fp32( out, q, k, v, a, b, A_log, dt_bias, state,
-                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, stream );
+                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, advance_state, stream );
             }
         };
 
@@ -38,10 +38,10 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
                 const nv_bfloat16* A_log, const nv_bfloat16* dt_bias,
                 float* state,
                 int batch, int steps, int num_k_heads, int num_v_heads,
-                int head_k_dim, int head_v_dim, cudaStream_t stream )
+                int head_k_dim, int head_v_dim, bool advance_state, cudaStream_t stream )
             {
                 cuda_gated_delta_rule_bf16( out, q, k, v, a, b, A_log, dt_bias, state,
-                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, stream );
+                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, advance_state, stream );
             }
         };
     }

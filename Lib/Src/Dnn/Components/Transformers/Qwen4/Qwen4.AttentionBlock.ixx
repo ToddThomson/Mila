@@ -158,6 +158,30 @@ namespace Mila::Dnn
             return output;
         }
 
+        /// decode() for T tokens in a row from @p position (Gemma4Mtp.md 4.7), T up to 8: every projection through
+        /// Linear::decode, RoPE, the selection and attention at each token's own position. More than one may yet be
+        /// rejected, so they leave the indexer's open block as it was until advanceState().
+        TensorType& decodeTokens( const TensorType& input, dim_t position ) override
+        {
+            if ( !this->isBuilt() )
+                throw std::runtime_error( "Qwen4AttentionBlock::decodeTokens: must be built before decodeTokens()." );
+
+            const dim_t tokens = input.shape()[ 1 ];
+            auto& output = run( input, input.shape()[ 0 ], tokens, position, true, tokens == 1 );
+
+            this->publish( ComputePass::Decode, "output", output );
+
+            return output;
+        }
+
+        /// Take the first @p tokens of the last decodeTokens() of several, from @p position, into the indexer's open
+        /// block. The cache needs nothing: its rows are positional.
+        void advanceState( dim_t tokens, dim_t position )
+        {
+            if ( indexer_ )
+                indexer_->advanceState( tokens, position );
+        }
+
         void setState( const GqaState& state ) override
         {
             if ( attn_ )
@@ -650,15 +674,26 @@ namespace Mila::Dnn
             return this->template getComponentAs<ResidualType>( this->getName() + "." + suffix );
         }
 
-        TensorType& run( const TensorType& input, dim_t B, dim_t T, dim_t position, bool is_decode )
+        // A decode of several tokens runs each projection at one token's arithmetic, where forward() would run a prefill's.
+        static TensorType& project( LinearType& projection, const TensorType& input, bool is_decode )
+        {
+            return is_decode ? projection.decode( input ) : projection.forward( input );
+        }
+
+        static TensorType& read( ResidualType& residual, const TensorType& stream, bool is_decode )
+        {
+            return is_decode ? residual.decodeTokens( stream ) : residual.read( stream );
+        }
+
+        TensorType& run( const TensorType& input, dim_t B, dim_t T, dim_t position, bool is_decode, bool advance_state = true )
         {
             const dim_t heads = config_.getNumHeads();
             const dim_t kv_heads = config_.getNumKVHeads();
             const dim_t head_dim = config_.getHeadDim();
 
             // --- Attention sublayer -------------------------------------------
-            auto& x = attn_residual_->read( input );
-            auto& qkv = qkv_proj_->forward( x );
+            auto& x = read( *attn_residual_, input, is_decode );
+            auto& qkv = project( *qkv_proj_, x, is_decode );
 
             // [query | gate | key | value]: a row of query_gate is [query row | gate row], so the halves are split
             // apart rather than viewed.
@@ -688,7 +723,9 @@ namespace Mila::Dnn
 
             if ( indexer_ )
             {
-                const auto& selected = is_decode ? indexer_->decode( x, position ) : indexer_->prefill( x, position );
+                const auto& selected = !advance_state ? indexer_->decodeTokens( x, position )
+                    : is_decode ? indexer_->decode( x, position )
+                    : indexer_->prefill( x, position );
 
                 attended = is_decode
                     ? &attn_->decode( q_roped, k_roped, v, position, selected )
@@ -702,12 +739,12 @@ namespace Mila::Dnn
             }
 
             auto& gated = output_gate_->forward( gate, *attended );
-            auto& mixed = o_proj_->forward( gated );
+            auto& mixed = project( *o_proj_, gated, is_decode );
             auto& after_attention = attn_residual_->inject( input, mixed );
 
             // --- Feed-forward sublayer ----------------------------------------
-            auto& ffn_input = mlp_residual_->read( after_attention );
-            auto& ffn_output = ffn_->forward( ffn_input );
+            auto& ffn_input = read( *mlp_residual_, after_attention, is_decode );
+            auto& ffn_output = is_decode ? ffn_->decodeTokens( ffn_input ) : ffn_->forward( ffn_input );
 
             return mlp_residual_->inject( after_attention, ffn_output );
         }

@@ -92,32 +92,20 @@ namespace Mila::Dnn
          */
         TensorType& read( const TensorType& stream )
         {
-            requireBuilt( "read" );
+            return readThrough( stream, []( LinearType& projection, const TensorType& input ) -> TensorType&
+                { return projection.forward( input ); } );
+        }
 
-            const auto& stream_shape = stream.shape();
-
-            validateStreamShape( stream_shape );
-            resizeViews( stream_shape );
-
-            auto& normed = norm_->forward( stream );
-            auto& down = down_->forward( normed );
-
-            operation_->activateDown( down, *activated_view_ );
-
-            auto& up = up_->forward( *activated_view_ );
-
-            operation_->mix( normed, up, *mixed_view_ );
-
-            if ( inject_ )
-            {
-                auto& raw_weights = inject_->forward( normed );
-
-                operation_->injectionWeights( raw_weights, *weights_view_ );
-            }
-
-            this->publish( ComputePass::Forward, "mixed", *mixed_view_ );
-
-            return *mixed_view_;
+        /**
+         * @brief read() for the few tokens of a multi-token decode, each at a one-token read()'s arithmetic
+         *        (Linear::decode, Gemma4Mtp.md 4.7); inject() follows it as it follows read().
+         *
+         * @param stream [..., n * H] of at most 8 tokens.
+         */
+        TensorType& decodeTokens( const TensorType& stream ) requires ( TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal )
+        {
+            return readThrough( stream, []( LinearType& projection, const TensorType& input ) -> TensorType&
+                { return projection.decode( input ); } );
         }
 
         /**
@@ -405,6 +393,34 @@ namespace Mila::Dnn
                 throw std::invalid_argument( std::format(
                     "GatedResidual '{}': the installed {} slot is smaller than the build shape requires", this->getName(), role ) );
             }
+        }
+
+        /// read(), each projection run by @p project.
+        template<typename TProject>
+        TensorType& readThrough( const TensorType& stream, TProject&& project )
+        {
+            requireBuilt( "read" );
+
+            const auto& stream_shape = stream.shape();
+
+            validateStreamShape( stream_shape );
+            resizeViews( stream_shape );
+
+            auto& normed = norm_->forward( stream );
+            auto& down = project( *down_, normed );
+
+            operation_->activateDown( down, *activated_view_ );
+
+            auto& up = project( *up_, *activated_view_ );
+
+            operation_->mix( normed, up, *mixed_view_ );
+
+            if ( inject_ )
+                operation_->injectionWeights( project( *inject_, normed ), *weights_view_ );
+
+            this->publish( ComputePass::Forward, "mixed", *mixed_view_ );
+
+            return *mixed_view_;
         }
 
         void createGraph()

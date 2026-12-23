@@ -169,6 +169,9 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
      * @tparam TMaxHeadK Compile-time bound on head_k_dim. The per-thread state array must
      *         be indexed by constants to live in registers, so the loops unroll to this
      *         bound and mask on the runtime width. Instantiated at the sizes actually used.
+     *
+     * A null @p out writes no output and reads no q. The state is written once, after the last step, so
+     * @p advance_state false leaves it as it was.
      */
     template<typename TElement, int TMaxHeadK>
     __global__ void gated_delta_rule_kernel(
@@ -183,7 +186,7 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         float* __restrict__          state,
         int batch, int steps,
         int num_k_heads, int num_v_heads,
-        int head_k_dim, int head_v_dim )
+        int head_k_dim, int head_v_dim, bool advance_state )
     {
         extern __shared__ float shared[];
         float* q_shared = shared;                 // [head_k_dim]
@@ -231,7 +234,7 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
             // Every thread walks the same bound, so the syncs below are block-uniform.
             for ( int d = threadIdx.x; d < head_k_dim; d += blockDim.x )
             {
-                q_shared[ d ] = toFloat( q[ qk_offset + d ] );
+                q_shared[ d ] = out ? toFloat( q[ qk_offset + d ] ) : 0.0f;
                 k_shared[ d ] = toFloat( k[ qk_offset + d ] );
             }
 
@@ -291,13 +294,18 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
                 }
             }
 
-            if ( active )
+            if ( active && out )
             {
                 fromFloat( result, out[ v_offset ] );
             }
 
             // The next iteration overwrites q_shared/k_shared.
             __syncthreads();
+        }
+
+        if ( !advance_state )
+        {
+            return;
         }
 
         #pragma unroll
@@ -791,15 +799,17 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
             float* state,
             int batch, int steps,
             int num_k_heads, int num_v_heads,
-            int head_k_dim, int head_v_dim,
+            int head_k_dim, int head_v_dim, bool advance_state,
             cudaStream_t stream )
         {
+            // The recurrent kernel alone leaves the state as it was, or advances it without an output.
+            const bool may_chunk = steps >= kChunkedThreshold && advance_state && out;
             const int blocks = batch * num_v_heads;
             const int threads = head_v_dim;
 
             if constexpr ( std::is_same_v<TElement, __nv_bfloat16> )
             {
-                if ( steps >= kChunkedThreshold && gatedDeltaRuleMmaTakes( head_k_dim, head_v_dim )
+                if ( may_chunk && gatedDeltaRuleMmaTakes( head_k_dim, head_v_dim )
                     && deviceAllowsSharedBytes( gatedDeltaRuleMmaSharedBytes( head_k_dim, head_v_dim ) ) )
                 {
                     launchGatedDeltaRuleMma( out, q, k, v, a, b, A_log, dt_bias, state,
@@ -810,7 +820,7 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
             }
 
             const size_t chunked_bytes = chunkedSharedBytes( head_k_dim, head_v_dim );
-            const bool chunked = (steps >= kChunkedThreshold)
+            const bool chunked = may_chunk
                 && (head_v_dim * kKeySplit <= kChunkedBlockThreads)
                 && deviceAllowsSharedBytes( chunked_bytes );
 
@@ -846,19 +856,19 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
             {
                 gated_delta_rule_kernel<TElement, 8> << <blocks, threads, shared_bytes, stream >> > (
                     out, q, k, v, a, b, A_log, dt_bias, state,
-                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim );
+                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, advance_state );
             }
             else if ( head_k_dim <= 64 )
             {
                 gated_delta_rule_kernel<TElement, 64> << <blocks, threads, shared_bytes, stream >> > (
                     out, q, k, v, a, b, A_log, dt_bias, state,
-                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim );
+                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, advance_state );
             }
             else
             {
                 gated_delta_rule_kernel<TElement, 128> << <blocks, threads, shared_bytes, stream >> > (
                     out, q, k, v, a, b, A_log, dt_bias, state,
-                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim );
+                    batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, advance_state );
             }
 
             cudaCheck( cudaGetLastError() );
@@ -870,10 +880,10 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         const float* a, const float* b, const float* A_log, const float* dt_bias,
         float* state,
         int batch, int steps, int num_k_heads, int num_v_heads,
-        int head_k_dim, int head_v_dim, cudaStream_t stream )
+        int head_k_dim, int head_v_dim, bool advance_state, cudaStream_t stream )
     {
         launch<float>( out, q, k, v, a, b, A_log, dt_bias, state,
-            batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, stream );
+            batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, advance_state, stream );
     }
 
     void cuda_gated_delta_rule_bf16(
@@ -882,9 +892,9 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         const __nv_bfloat16* A_log, const __nv_bfloat16* dt_bias,
         float* state,
         int batch, int steps, int num_k_heads, int num_v_heads,
-        int head_k_dim, int head_v_dim, cudaStream_t stream )
+        int head_k_dim, int head_v_dim, bool advance_state, cudaStream_t stream )
     {
         launch<__nv_bfloat16>( out, q, k, v, a, b, A_log, dt_bias, state,
-            batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, stream );
+            batch, steps, num_k_heads, num_v_heads, head_k_dim, head_v_dim, advance_state, stream );
     }
 }
