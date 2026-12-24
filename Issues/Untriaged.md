@@ -1096,7 +1096,7 @@ Found 2026-12-23 profiling Qwen 4: one thread block walks the whole vocabulary, 
 
 `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`refreshExpertsAfter`) @ 0.21.0-dev+214
 
-Found 2026-12-23 in a trace of the 35B on the 5060 Ti, with the draft head and without: the refresh waits for the stream, reads the counts and swaps up to 8 experts a layer at once. It took about 70 ms until a layer's copies were grouped by direction (`CudaMoeOp::exchangeExperts`); what is left is the bytes crossing the link, one way at a time. Leaving it out writes at about the same rate, so it is kept for replies that change subject; spreading the swaps over the tokens between would take the pause away.
+Found 2026-12-23 in a trace of the 35B on the 5060 Ti, with the draft head and without: the refresh waits for the stream, reads the counts and swaps up to 8 experts a layer at once. It took about 70 ms until a layer's copies were grouped by direction (`CudaMoeOp::exchangeExperts`); what is left is the bytes crossing the link, one way at a time. Leaving it out writes at about the same rate, so it is kept for replies that change subject; spreading the swaps over the tokens between would take the pause away. That is designed and not built: `Specifications/Models/Qwen4-MoE.md` 6.1, decision D.
 
 ## Loading Qwen 4 once failed with the device out of memory, late in a long test run
 

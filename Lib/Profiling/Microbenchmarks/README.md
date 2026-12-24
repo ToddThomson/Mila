@@ -141,6 +141,22 @@ MiB; one block 13,044; a mapped range 13,044 at 2 MiB chunks (twice the placemen
 allocation went to system memory instead. On this driver the allocation made when the card is full is the one that
 spills, whatever the layout.
 
+## `ExpertCopies.cu`
+
+What it costs to keep experts on the card that live in host memory, and to change which are there while a reply is
+written (`Models/Qwen4-MoE.md` 6.1). It links the library's gather kernels unchanged and replays a recorded token of 40
+layers: `choose` prices the card choosing and copying missing experts in the step, `trade` the time between tokens with
+experts changing places, and `check` compares every arm's outputs and every expert's bytes.
+
+```
+nvcc -O3 -std=c++20 -Xcompiler /Zc:preprocessor -gencode=arch=compute_120,code=sm_120 -gencode=arch=compute_89,code=sm_89 -I<Moe kernels> -I<Cuda Helpers> ExpertCopies.cu <Moe kernels>/MoeGather.cu -o ExpertCopies.exe
+ExpertCopies.exe 96 choose | trade | check
+```
+
+It pins 4.7 GB of host memory and takes one to three minutes a part. Run one card at a time: both read the same host memory.
+Measured 2026-12-24, the tables are in the specification: with 200 trades every 32 tokens the longest token on the RTX 5060
+Ti is 60 ms as the library does it and 14 ms in the background.
+
 ## `VerifyRows.cu`
 
 What a speculative verify of R rows costs against one decode, on the Gemma 4 12B's Q4_0 Linear shapes

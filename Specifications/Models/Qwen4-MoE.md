@@ -220,7 +220,8 @@ breaks replay, and the self-check turns replay off. So no host decision happens 
     which are idle between prefills (`CudaExpertStaging::reclaim`). It rewrites the expert table in place, so a
     recorded step reads the new placement.
   - The placement carries from one reply to the next, and a prefill neither counts nor refreshes.
-  - The three numbers were chosen by replaying the traces through this rule, not by timing.
+  - The three numbers come from replaying the traces through this rule at ten settings that varied several of them at
+    once, not from timing. The interval was later replayed by itself (6.1, *The exchange's interval*).
 - **Prefill streams.** A long chunk touches nearly every expert, so it copies each layer's host experts to the device
   by the copy engine, double-buffered, as `../TieredKvCache.md` streams its host tier. A chunk under 512 tokens, a
   conversation's turn, copies into the same slot only the host experts it is routed to, by a kernel reading pinned
@@ -233,6 +234,253 @@ breaks replay, and the self-check turns replay off. So no host decision happens 
 - **Metal.** No link and no copy: the bank is in unified memory and the grouped kernel reads it in place. The design
   reduces to the bank fitting in memory (5.2).
 - **Linux** is CUDA's design, built and tested in WSL.
+
+### 6.1 Copies of experts in the cache's empty rows (*proposed*, 2026-12-24; timed outside the library, nothing built)
+
+**The idea.** The KV cache is reserved whole at load, for the longest context the plan allows, and a conversation fills
+it from the first row. Until then the rest is card memory nothing reads. Copies of experts that live in host memory go
+there, and leave as the conversation reaches them. A short conversation then decodes as if the plan had a short context,
+and a long one still gets the long context.
+
+It takes the place of a cache that grows (`../KvCache/KvCacheGrowth.md`) on CUDA: no memory is allocated, freed or mapped
+after the load, no address changes, and the plan is unchanged.
+
+**What it is worth.** A context planned shorter shows it (decision 7, *What a reserved context costs*; Q8_0 dense, FP8
+cache, with the head): 72.0 tokens a second at 262,144 with 96 experts a layer on the card, 80.7 with 128, 82.5 with 136.
+
+#### Terms
+
+- **Permanent expert**: one whose only weights are in the bank's device stack. Today every expert on the card is one.
+- **Host expert**: one whose weights are in the bank's pinned host stack.
+- **Copy**: a host expert's weights, also in a slot. The host stack keeps the original, unchanged, while the copy exists.
+- **Slot**: room for one copy in a cache plane, 1,769,472 bytes, the expert's four regions end to end.
+- **Plane**: one KV head's rows of K or of V in one attention layer, contiguous from row 0 to the context.
+
+#### The room (*arithmetic*)
+
+At 262,144 tokens an FP8 plane is 64 MiB and holds 37 slots. The ten attention layers have two KV heads each and the draft head's
+layer two, so 44 planes, 1,628 slots over 41 banks. A slot spans 6,912 rows of an FP8 cache and 3,456 of a BF16 one.
+
+| Tokens held | Copies a layer | On the card with 96 permanent |
+|---|---|---|
+| 8,192 | 38 | 134 |
+| 32,768 | 35 | 131 |
+| 65,536 | 30 | 126 |
+| 131,072 | 19 | 115 |
+| 200,000 | 8 | 104 |
+| 262,144 | 0 | 96 |
+
+Slots are numbered from the end of their plane. Depth by depth, the slots of all planes are dealt to the banks in turn, so
+every layer has the same number to within one and loses them at the same rate, about one for every 7,000 tokens.
+
+**What is not lent.** The FP8 cache's row scales, which are small, and the indexer's keys, because a recorded decode scores
+them to the cache's capacity (`CudaQsaIndexerOp::select`).
+
+#### Decision A: the host chooses the copies (*proposed*)
+
+At each exchange the host compares a layer's busiest host experts with the least used on the card, permanent or copy, by today's
+rule. Where the least used is a permanent expert the two trade. Where it is a copy, the busier expert is copied over it, one way,
+and nothing is written back; an empty slot counts as never used. Both run in the background (decision D).
+
+**The alternative was the card choosing**: in each decode step a kernel gives every missing expert the least recently used slot, and
+it is copied there and then read. SGLang does this (*Paged Experts*, LMSYS, 2026-12-02; the post was read, not the source). It misses less
+and was timed first, on expert reads alone, 40 layers replayed, ms a token
+(*measured 2026-12-24*, `Lib/Profiling/Microbenchmarks/ExpertCopies.cu`):
+
+| Missing, of 320 | 5060 Ti: read in place | Chosen and copied, one kernel | 4070: read in place | Chosen and copied, one kernel |
+|---|---|---|---|---|
+| 0 | 1.60 | 1.67 | 1.46 | 1.53 |
+| 10 | 2.14 | 2.41 | 3.95 | 4.26 |
+| 13 | 2.31 | 2.63 | 4.71 | 5.08 |
+| 30 | 3.33 | 3.88 | 9.02 | 9.68 |
+
+Choosing costs 0.07 ms a token with nothing missing, and a missing expert costs more to keep than to read: read in place, it
+crosses the link while the layer's other experts are read; copied, it is waited for. Two kernels cost 0.02 to 0.04 ms more than one.
+
+Both rules were then replayed over section 7's eight traces, each task on a ranking from the other seven, the changes landing three
+tokens late. *Priced* with the 5060 Ti's figures: 0.056 ms a miss in place, 0.074 copied, 0.066 to choose, 0.021 a background copy:
+
+| Copies a layer | Rule | Misses a token, of 320 | ms a token | Worst task |
+|---|---|---|---|---|
+| 0 | the host, every 32 tokens | 30.1 | 1.82 | 2.40 |
+| 19 | the host, every 32 | 20.1 | 1.22 | 1.72 |
+| 19 | the host, every 8 | 19.0 | 1.16 | 1.62 |
+| 19 | the card, trades every 32 | 14.9 | 1.26 | 2.02 |
+| 38 | the host, every 32 | 13.4 | 0.81 | 1.21 |
+| 38 | the host, every 8 | 12.6 | 0.77 | 1.13 |
+| 38 | the card, trades every 32 | 9.6 | 0.82 | 1.28 |
+
+On the 5060 Ti the two are level and the host's worst task is better. It is also the smaller design: no new kernel in the decode step, no state of the
+card's that the host must follow, and one mechanism for copies and trades. On the 4070, whose link is a quarter as fast, the card's way would be about 0.5 ms a token
+ahead with 38 copies (*arithmetic*), 3% of the timed token. A gather that kept what it read as it read it might cost less than either;
+it was not timed, and by arithmetic is worth 0.1 ms on the 5060 Ti.
+
+#### Decision B: an expert with a copy is never traded (*proposed*)
+
+The exchange of section 6 stays, between permanent experts and host experts, because the permanent set must still follow
+the conversation as slots run out. A trade overwrites the host row of the expert it promotes. If that expert had a copy, the copy
+would outlive its original, and dropping it later would point the table at another expert's weights: wrong
+replies and no error. So:
+
+- An expert with a copy is not a candidate. The host made every copy, so it knows which they are.
+- A permanent expert has no copy, and a promoted one had none, so every copy's original is in place whenever it exists.
+- A busy expert whose copy is dropped is an ordinary host expert again, and the next exchange may promote it.
+
+#### Decision C: slots are given up by position (*proposed*)
+
+The cache reaches a plane's nearest slot first, so that slot goes, however busy its expert. Moving the expert to a further
+slot would keep it, at the cost of a second kind of move to get right; its next use brings it back instead, for one miss.
+
+**One call claims rows before anything writes them.** `claimCacheRows( n )` on the network says rows `[0, n)` are the
+cache's. It enqueues one kernel that points the experts of every slot reaching below `n` back at their host rows, and closes the
+slots. Stream order puts that after the last step that read a slot and before the write. A copy still on its way into such a slot is
+waited for by the decode stream, not the host, and is never pointed at.
+
+- **Who calls it:** `prefillFrom` for the whole prompt; `onPrepareDecode`, which runs before a decode called or
+  replayed, for one token or several; and the restore of a saved conversation. Each claims 256 rows past what it
+  writes, which covers the draft steps' writes past the end and makes most calls a comparison on the host.
+- **The guard:** the network keeps the rows claimed, and refuses a pass that would write past them with an error. It is
+  in the network and not the attention operation, since a replayed pass calls no operation.
+- **When the conversation shortens** -- a new one, a rewind, a shorter one restored -- the claim falls to the new length and
+  the slots past it open, empty. The host fills them in the background, the highest scores first.
+
+#### Decision D: a trade never stops the reply (*decided*; how, *proposed*)
+
+Today an exchange waits for the stream, reads the counts and moves up to 8 experts a layer at once, and the reply stops. Instead the counts
+come back and the weights move while the model writes, and only table entries change between two tokens. Each
+layer has one spare host row (69 MiB more pinned over 41 banks, *arithmetic*). To put host expert X in the place of permanent expert Y:
+
+1. **Copy Y out** to the spare host row, by the copy engine. Y is still read from the card.
+2. **Point the table at the spare row** for Y, on the decode stream. The copy engine waits for that point, after which no step
+   reads Y's old place.
+3. **Copy X in** to Y's old place. X is still read from host memory.
+4. **Point the table at the card** for X. X's host row is the next spare.
+
+A copy into a slot is the last two of these, after the table is pointed at the original of the expert the slot held. At every moment each expert
+has a whole copy where the table points, so a step may fall between any two. The host asks whether a copy is done and never waits for it.
+
+**Measured** (2026-12-24, the same bench): the library's gather kernels with 30 experts a token read across the link, padded with device reads to
+about the model's own token, 320 tokens, trades every 32. ms between tokens; *today* is `refreshPlacement`'s sequence of calls:
+
+| Card | Trades every 32 tokens | No trades: mean, longest | Today | In the background, spread |
+|---|---|---|---|---|
+| 5060 Ti | 100 | 12.82, 12.95 | 13.48, 40.3 | 12.96, 13.2 |
+| 5060 Ti | 200 | 12.82, 12.94 | 14.16, 60.0 | 13.13, 14.4 |
+| 5060 Ti | 320 | 12.82, 12.95 | 14.77, 81.4 | 13.28, 15.2 |
+| 4070 | 100 | 17.55, 17.7 | 19.46, 79.9 | 17.78, 18.3 |
+| 4070 | 200 | 17.54, 17.7 | 21.31, 139 | 17.99, 18.8 |
+
+The stop goes, and with 100 to 200 trades the mean token is 4 to 7% shorter on the 5060 Ti. As many one-way copies cost 0.08 and 0.15 ms a token there. Every
+layer output equalled the run without trades bit for bit, and every expert kept its bytes; a trade made wrong on purpose was
+caught by both. The bench is not the model: the pause and the gain in a reply are measured again when this is built.
+
+What the bench settled:
+
+- **Copies are spread** over the tokens to the next exchange. Started all at once, the first tokens after an exchange took up to 16 ms on the 5060 Ti.
+- **An exchange is chosen only when the last has finished.** Chosen early, one expert was put in two trades and 813 of 5,120 lost their
+  bytes. This is a rule of the design, with a test.
+- **Layers take turns**: every layer's first trade before any layer's second, since a layer makes one at a time. 320 trades then finish in 24 tokens.
+
+The rest:
+
+- **A prefill** finishes the trades under way before it starts, since it copies the host stacks to the staging slots, and forgets what
+  those held, as an exchange makes it do now (`CudaExpertStaging::reclaim`).
+- **It needs no copies in the cache**, and helps at every length, a full cache included, so it is built first.
+
+#### Prefill
+
+A prefill reads a copy where it finds one and chooses none, since a prompt is routed unlike a reply (section 7). A chunk
+under 512 tokens copies fewer host experts to the staging slot; a longer one streams every host expert, as now.
+
+#### At load
+
+The slots are filled from the package's ranking, the highest first, from the ends of the planes: 2.9 GB, about 0.12 s at the
+link's 24 GB/s (*arithmetic*). The draft head's bank has no ranking and starts from its lowest-numbered experts.
+Recording its routing and ranking it is part of this work.
+
+**The prompt's own use as a start** gains little (*replayed*, 96 permanent experts, the ranking alone against the ranking
+plus half the prompt's use): 53.9 to 47.0 misses over the first 32 tokens, 42.8 to 39.4 over the first 256, 30.3 to 29.4
+over 960. The prompt alone starts worse, 115.1 over the first 32. It is left out: the exchanges
+follow the reply's own use from its first 32 tokens.
+
+#### The rule everything rests on: no unwritten row is read
+
+Slots put weights where the cache has no rows yet. *Read in the kernels, 2026-12-24*: the fused decode stages rows only
+to its band's end (`Gqa.Decode.Mma.cu`); the selected decode and prefill read the rows a selection names
+(`Gqa.Gather.cu`, `Gqa.Flash.Packed.cu`); the dense packed prefill fills keys past its last row with zeros and reads none of them; and the
+cache's write touches the call's own rows (`Gqa.Cache.Fp8.cu`). The unfused cuBLASLt decode reads the whole capacity, so
+**an attention operation lends its rows only when its prefill and its decode are both the fused kernels**, which
+Qwen 4's are at BF16; at FP32 there are no copies. No test holds this rule today; the first gate below does.
+
+#### The host's part
+
+- **Moving the weights is not work for the processor.** The card or its copy engine reads pinned memory at the
+  link's 24 GB/s, and host threads make that no faster.
+- **Its part is to schedule**: which experts trade, and when each copy starts and each entry changes (decision D).
+- **Computing missed experts on the processor** (*decided against*). It saves the link and costs a hand-over in the middle of
+  every layer. Published systems gain by it: Fiddler (arXiv 2402.07033) picks the device for each expert, and a
+  system of October (arXiv 2610.23006) reports decode up to 39.5% faster across batch sizes. Here it can win little and
+  costs much: with 38 copies the misses are 0.7 ms of a 14 ms token, all it could ever save; the hand-over cannot be
+  recorded, so decode would lose replay; and two devices round differently, so a reply would depend on where an expert
+  was, which IsoMoE (arXiv 2611.27604) had to write a card kernel to undo. It would be looked at again for a model whose
+  misses are a large part of its token. (Abstracts read, not the papers.)
+- **Bringing experts in before they are asked for.** The next layer's can be predicted from this layer's (arXiv 2603.19289
+  reports up to 14% off a token against loading on demand), and SGLang's post reports 2.4% to 12.4%. *Open*, once the misses left are measured.
+
+#### The exchange's interval
+
+Nothing recorded why it is 32. Replayed at every interval from 1 to 96 (96 permanent experts, no copies, priced as above),
+the best is 38, at 2.745 ms a token against 32's 2.757, and everything from 30 to 56 is within 0.02 ms of it. It moves between 38
+and 54 when one task is left out, and with the fixed cost of a pause: 2 at none, 38 at 1 or 2 ms, 54 at 3. With no pause
+there is no fixed cost, and shorter is better, by little: priced as decision A's table, every 8 tokens is 0.04 ms a token under every 32 with 38 copies
+and 0.08 with none. It is chosen when decision D is built, among intervals the spread copies finish in.
+
+#### Platforms
+
+Windows and Linux run the same CUDA code. On a Mac the bank is in the one memory and every expert is read in place, so there is
+no slower memory for a copy to save it from; the Mac has what this gives without it.
+
+#### Steps
+
+1. **Time it outside the library**: done, 2026-12-24 (decisions A and D).
+2. **Trades that never stop the reply**, decision D, on today's exchange.
+3. **The rows**: the gate that no unwritten row is read or written, in the library's tests.
+4. **The slots and the claim**: slots filled at load and closed as rows are claimed.
+5. **The host's choice of copies**, decisions A and B, in the exchange.
+6. **The draft head's ranking.**
+7. **Measure**, then the interval.
+
+#### Gates
+
+- **Unwritten rows.** Every row past those held set to NaN before each call, both cache formats, Qwen 4's head size: dense
+  and selected prefill, decode of one token and of several. Outputs equal a clean cache's bit for bit, and the rows past
+  the call's own still hold the NaN. A NaN in a row that is held must change the output.
+- **The tiny network, bit for bit**, with copies against without: called and replayed, with the draft head, in every order of filling, copying,
+  trading, dropping and refilling a schedule of forced moves gives.
+- **The original is in place.** After every move in that test, each host expert's bytes equal the package's. Decision B
+  reversed on purpose must fail it.
+- **Every way in claims.** A prefill, a decode of one and of several, called and replayed, a draft step and a restore, each
+  across a slot's edge; a claim left out on purpose is refused by the guard.
+- **The 35B**: replay kept; logits equal with copies and without; the plan's footprint and what the device reports unchanged.
+- **No pause.** The time between tokens over 1,024-token replies, with trades and with none: the longest gap with them is no
+  longer than without, past what two runs of the same differ by. A step forced between each two of D's moves gives the same bits.
+- **Speed**, `mila-qwen4-draft-rate` at Q8_0 and at BF16, with the head and without, at 262,144: short conversations
+  against the 16,384 plan's 82.5, and at 32K, 64K, 128K and full against today's; no slower when full. The first token, and
+  reading 60,000 tokens, no slower.
+
+#### What it edits when built
+
+`CudaMoeOp` (the exchange, the slots, the table's edits), `CudaGqaOp` (the rows it lends),
+`Qwen4Transformer` (the claim, the slots, the load), `make_expert_ranking.py` and the recorder (the head's bank);
+`../DecodeGraph.md` (a step that updates the expert table) and `../MixtureOfExperts.md` 7.6. The planner does not change.
+
+#### Questions for review
+
+1. **Does the host choose the copies (A)?** Recommended: level with the card choosing on the 5060 Ti, and simpler.
+2. **Is an expert with a copy left out of trades (B)?** Recommended: the simplest rule that cannot leave a copy without its original.
+3. **Are slots given up by position (C), even a busy one?** Recommended: its next use brings it back, for one miss.
+4. **Are trades without a pause built first (D)**, before copies? Recommended: they help at every length and stand alone.
+5. **Is the draft head's ranking part of this?** Recommended: its bank gets slots like any other.
 
 ---
 
