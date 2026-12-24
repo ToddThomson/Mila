@@ -53,51 +53,33 @@ Browse the tree for what is where. What the tree does not tell you:
 - **`Data/`** holds weights, packages and corpora, all gitignored; only directory READMEs are tracked.
 - **`Dev/`** is gitignored and is **not part of the project**. Never read from it or reference it.
 
-`Linear` (`Components/Linear/Linear.ixx`) is the reference implementation of every dispatch pattern below — read it first when touching a component or operation.
+`Linear` (`Components/Linear/Linear.ixx`) is the reference implementation of every dispatch pattern — read it first when touching a component or operation.
 
 ---
 
 ## Architecture
 
+The detail is in [`Lib/Src/CLAUDE.md`](Lib/Src/CLAUDE.md). **Read it before working on the library.** In short:
+
 ### Compile-Time Type Axes
 
-Every component and operation is templated on independent axes:
-
-- **`TDeviceType`** (`DeviceType::Cuda` and `DeviceType::Metal`, the two compute backends; `DeviceType::Cpu` is the host, with memory and tensor ops but no compute operations since 2026-10-11; `DeviceType::Rocm` is a device scaffold with no operations) — determines memory resource and kernel dispatch.
-- **`TPrecision`** (`TensorDataType::FP32`, `BF16`, etc.) — activation input and compute type. BF16 is CUDA's reduced-precision target, and FP16 is not used there. **Metal runs FP16 on every chip**, until a measurement shows which chips have native BF16; there is no FP32 model path on Metal (`Specifications/Metal/MetalBackend.md` 3.2).
-- **`TWeightQuantization`** (on `Linear` only) — compile-time weight quantization policy. Defaults to `NoWeightQuant`. Setting `PerChannelFp8<>`, `PerGroupFp4<128>` or a codebook policy selects the storage format the weights must already carry — no runtime config object.
+Every component and operation is templated on its device and precision, and `Linear` on its weight quantization too. BF16 is CUDA's reduced precision; Metal runs FP16 on every chip.
 
 ### Operation Dispatch — OperationTraits
 
-Components resolve their concrete operation type at compile time via:
-
-```cpp
-using OpType = typename Compute::OperationTraits<
-    Compute::OperationType::LinearOp,
-    TDeviceType, TComputePrecision, TWeightQuantization>::type;
-```
-
-The `OperationTraits` primary template is in `Compute/Operations/OperationTraits.Template.ixx`. Specializations live in `Devices/Cuda/Operations/OperationTraits.Cuda.ixx` (`:Cuda` partition) and `Devices/Metal/Operations/OperationTraits.Metal.ixx` (`:Metal`), both under `Compute/`. **Metal has every weight and cache format CUDA's components use** (`MetalBackend.md` 1, with its short list of exceptions), and in v0.21.0 the Mac has full parity with Windows, not labelled experimental: Llama and Gemma 4 12B (with its drafter) run whole today; Qwen 3.8 whole, the Gemma 26B-A4B and decode replay on Metal are `BACKLOG.md` work, the first two needing a Mac with more than 16 GB to test. `MetalBackend.md`'s status line is the current word. A missing specialization is a **hard compile error**, not a runtime miss. The old `OperationRegistry` string-keyed runtime dispatch is retired (`Mila.ixx`); a few components' doc comments still describe it, and are wrong.
-
-`Linear` is the canonical reference implementation of the full dispatch pattern.
+`OperationTraits` resolves a component's operation at compile time. A missing specialization is a **hard compile error**; there is no runtime registry.
 
 ### Component Lifecycle
 
-Each component owns its parameters and gradients. Composition is explicit with no shared global state, and `IExecutionContext*` is passed at construction.
-
-Operations derive directly from `Operation`. The `UnaryOperation` / `BinaryOperation` / `PairedOperation` intermediate bases are gone; doc comments that still name them are stale.
+Each component owns its parameters and gradients, with no shared global state. Operations derive directly from `Operation`.
 
 ### Model Entry Points
 
-- `<Family>Model::planDeployment(path, request)` decides how the model runs on a device -- context length, prefill chunk -- from one reading of it, returning ranked plans or a refusal; `load(path, plan)` executes exactly that plan, and `load(path, config, device_id)` is the fully fixed request, refused when it does not fit. The planner lives in `Lib/Src/Deployment/` (`Mila::Deployment`), beside `Dnn/` rather than in it: a deployment is not a model. See `Specifications/Deployment.md`. One per family: Gemma, Llama, Qwen (Gpt keeps its own `load`).
-- The dispatch is `Models/QuantizationDispatch.ixx`. It keys on `LanguageModelConfig`'s own enum — **never on an app's type.** `ChatConfig` lives in Chat and `Lib/Src` must not know it exists.
-- All use a two-phase KV-cache: prefill (full sequence) + decode (one token at a time, outer_size == 1).
+`<Family>Model::planDeployment(path, request)` plans, and `load(path, plan)` executes exactly that plan. Dispatch **never keys on an app's type**: `Lib/Src` must not know `ChatConfig` exists.
 
 ### Quantization Pipeline
 
-Weight quantization is offline: `Tools/ExportArtifact` produces pre-quantized safetensors weights that declare their policy in `__metadata__["mila_quantization"]`, a load refuses weights whose policy is not the compiled one, and `Linear::loadParameter` uploads packed bytes directly. Sub-4-bit codebook formats have no other path — their tables are fitted offline against calibration data by `Tools/Quantization`, and `ExportArtifact` is the only writer. Design of record: `Specifications/Quantization.md`.
-
-Quantize-on-load is a **supported user path** for FP8 and FP4 (decided 2026-09-14): it runs full-precision weights nobody has exported, and it is the exporter's own engine. Converters always write BF16; `Linear::loadParameter` branches on the stored dtype and calls `operation_->quantize()`. Published models are still exported pre-quantized. Its staging buffer belongs to the load, not to the forward scratch — see `Quantization.md` *Load Pipeline* for that and the per-format kernel detail.
+Published weights are exported pre-quantized, and quantize-on-load is a supported user path for FP8 and FP4. Design of record: `Specifications/Quantization.md`.
 
 **Trap:** the `getDeviceScratchBuffer()` grow-on-demand buffer in `ExecutionContext` backs the FP8 dequant staging — **fetch it at `forward()` time and never cache the pointer across calls**, since it is reallocated on grow.
 
@@ -112,21 +94,9 @@ maintained surface that gains tests and rigor over time.
 
 **API Boundary:** the source of the library and of every app needs Todd's direction before it changes: `Lib/Src/` and `Apps/`.
 
-Key files:
-- `Chat.Session.ixx` — `ChatSession`: the model as one `Mila::Agents::Agent`, which runs every turn and its tool calls; model hot-switching, the round measurements; never draws or reads input, and reports through `SessionEvents`
-- `Console/Chat.ConsoleFrontEnd.ixx` — the console over the session: slash commands, tables, the live display, Ctrl+C stops a reply
-- `Models/Chat.ModelCatalog.ixx` — resolves a store name to a loadable model, and owns the load refusals
-- `Settings/Chat.Config.ixx` — `ChatConfig`: the model a store name resolved to (its `WeightQuantization`), its device, context length, effort and sampling
-- `Models/Chat.Footprint.ixx` — what a model would allocate at a context length, without allocating it
-- `Console/Chat.Renderer.ixx` — `ConsoleRenderer` (standalone non-exported module): braille spinner, solid-color response blocks, word-wrap with leading-indent preservation, Unicode welcome box, ANSI stats line
-- `Settings/Chat.SettingsResolution.ixx` — the layered config resolution, compiled defaults included
-- `main.cpp` — entry point and the command line
-
-Models are named by their store name, not by an alias table — `/model <name>` reports, `/model load <name> [quant]` loads, and lookup case-folds. See `Specifications/ChatConfiguration.md` for the layered config resolution.
-
 Chat runs **instruct models only** — a base model is refused at the catalogue, so GPT-2 has no `ModelType` and no load path here. It remains a first-class Mila model for training and reference; "Mila supports GPT-2" and "Chat runs GPT-2" are separate claims.
 
-Every family streams live: each round's reply is read as it arrives by the template's `Conversation::ReplyReader` in the library, which routes reasoning, answer and calls by the template's own markers, and is the same reader `parseReply` runs, so what streamed is what was parsed. The console's stream validator still checks the streamed transcript against the buffered render.
+Its key files, how a model is named and how replies stream are in [`Apps/Chat/CLAUDE.md`](Apps/Chat/CLAUDE.md); read it before working on Chat.
 
 ---
 
@@ -163,22 +133,10 @@ Module partition files (such as `:Cuda`) are used to separate backend specializa
 
 Engineering language is right for **developers** and wrong for **users**. The split is by audience, and the test is which side of Mila's API someone stands on — not whether they write code. A developer calling `from_store()` is a user.
 
-- **Developers** — people working on Mila. Commit messages, `BACKLOG.md` / `ROADMAP.md` / worklogs, `Specifications/`, code comments, internal `NOTE:` / `REVIEW:` notes. Full technical depth, rejected alternatives, unfinished work, measurement methodology. Nothing below applies here.
+- **Developers** — people working on Mila. Commit messages, `BACKLOG.md` / `ROADMAP.md` / worklogs, `Specifications/`, code comments, internal `NOTE:` / `REVIEW:` notes. Full technical depth, rejected alternatives, unfinished work, measurement methodology. The end-user rules do not apply here.
 - **Users** — people running Mila. Model cards, `Web/`, `README.md`, `getting-started.md`, Chat's console output (`--help`, `/help`, error strings), MIS's user-visible errors, the pybind docstrings that become `help()`, `Samples/QuickStart/`, and public Doxygen on the API a consumer calls.
 
-**Name the reader and what they came for, then serve only that.** The reader differs per surface and the voice follows: a model card reader arrived from a model search and has never heard of Mila; an API-reference reader is calling a function and needs the contract exact; a website reader is deciding whether to look further. A model card answers five questions and nothing else — what is this, will it run on my hardware, how do I run it, is it any good, what may I do with it. Point at any sentence and name which question it serves; if you cannot, delete it.
-
-Five rules, all checkable. A rule that needs good taste in the moment fails, because in the moment the error does not feel like one:
-
-- **Could the reader act differently if this were false?** If not, cut the mechanism and keep the consequence. "The packing is done once here instead of on every load" is our pipeline; "loads without a wait" is what the reader gets.
-- **An alternative appears only where the reader might choose it.** "Deliberately not NVFP4 or MXFP4, so `transformers` and vLLM cannot consume it" stays — a reader really may try that. "Instead of on every load" goes; that is not a choice they have. Work we have not done yet is never actionable, so it never appears at all.
-- **A term the reader would not meet in the model's own upstream docs is a developer's term.** `chassis`, `oracle`, `residency`, `content-addressed` exist only inside Mila. `perplexity`, `safetensors`, `context`, `quantization` are the user's, and are fine.
-- **Depth increases down the page.** The first screen is plain answers; specification detail (E2M1, per-group scales, packed layouts) lives under its own heading below it.
-- **Never defend a decision.** The reader raised no objection. State the fact and stop.
-
-The tells are greppable, and worth a pass before anything is published: **deliberate/deliberately, on purpose, rather than, instead of, which is why, that is why, the reason**. Each marks a sentence that may be arguing rather than informing. Not banned — checked.
-
-**Mila's own positioning is the trap.** The project is a reference implementation, the stack you read, so its internals genuinely are the product — *in the repository*. A model card on HuggingFace is not the repository, and its reader did not come for them. Applying the repository's voice to an end-user surface is the single error that every symptom above falls out of.
+**Read [`Specifications/Writing/EndUserProse.md`](Specifications/Writing/EndUserProse.md) before writing or editing anything a user reads.** It holds the five rules and the words to search a draft for. In short: name the reader and serve only what they came for, and never defend a decision.
 
 ---
 
@@ -219,29 +177,9 @@ it applies, never assumed to work.
 
 ### Mila Assistant's UI and UX
 
-Mila Assistant is a consumer application. Check every change to its window against these before Todd sees it.
-
-- **KISS.** One plain line; detail one click deeper, never up front. Say a thing once, at the moment it matters.
-- **No UI explaining the UI.** No notes, legends or parentheticals; an explanation that is truly needed sits behind a
-  small circle-i (`helpMark`). Tooltips name a state in a word.
-- **No clutter.** No empty panels, no repeated lines (tries fold into one), no marks whose meaning is not obvious.
-- **The conversation is always in the main area, never a side panel.** Side panels hold the explorers and properties.
-- **Mila converses.** It tells the person in words what it is doing and what it found; tool calls are its work, never
-  how it speaks. Asked for something, it does it: no "Shall I start?". A card appears only for a grant, and never
-  shows a whole document.
-- **Honest state.** A failure shows as a failure; nothing says done that is not.
-- **The person's words, not ours.** No engine or Mila-internal terms on screen (*Reading*, *prefill*, *records*).
-- **A control names its object.** *Delete project*, never *Delete it*: a label reads alone, to a scanning eye, a
-  screen reader and a translator.
-- **The mark's colours only**, blue and teal-green.
-- **The platform's gestures** (double click, context menu) before an invented control.
-
-How UI work runs: **build first, no spec** -- the code and its comments are the record, each decision stated as a technical fact
-where it lands and in the commit message. **Claude runs a flow end to end itself before handing it over** (in the
-window through computer use, or a scripted drive), so Todd judges the experience, not the plumbing. **The loop is
-short:** Todd's observations; one numbered line per fix, plus what is his to decide; his go; the fixes in one batch;
-a look in the window; three lines back. Session (C++) changes are batched into one build; page changes show by live
-reload.
+Mila Assistant is a consumer application. The rules every change to its window is checked against before Todd sees it,
+and how UI work runs, are in [`Apps/Assistant/CLAUDE.md`](Apps/Assistant/CLAUDE.md). **Read it before any UI work**,
+prototypes and specs included.
 
 ### Proposals
 
@@ -317,84 +255,32 @@ models, check which hub each reads first; the fix is the local hub, never a publ
 
 ## Work-Tracking Docs
 
-**The git history is the record of what changed.** No work-tracking file duplicates it. The five
-entries below stay **mutually consistent**, updated in the **same commit** as the work they describe —
-never deferred to "later".
+**The git history is the record of what changed.** No work-tracking file duplicates it. The files below stay
+**mutually consistent**, updated in the **same commit** as the work they describe. Their full rules are in
+[`Issues/README.md`](Issues/README.md), at the head of [`BACKLOG.md`](BACKLOG.md) and in [`RELEASING.md`](RELEASING.md);
+read them before editing one.
 
-**Capture and commitment are separate acts, and conflating them is what makes a backlog
-unbounded.** Finding something mid-task leaves seconds for judgement, so anything requiring a
-decision at that moment defaults into the current release — a commitment nobody meant to make.
-`Issues/Untriaged.md` takes the finding with no decision attached; triage supplies the decision
-later. **Never write a finding straight into `BACKLOG.md`.**
-
-**All of this describes a *publish* — a minor. A patch tag has no ROADMAP section, no BACKLOG
-bucket and no Release body; a fix is not a goal, and its commit is its own record.** See
-[RELEASING.md](RELEASING.md) for the split between the two acts.
-
-- **`ROADMAP.md`** — the durable **narrative + success criteria** of each release, organized by
-  **theme** (not milestone). Shows the release in flight plus a single **Future** tail. **Narrative
-  only — no task lists, checkboxes, or status** (they drift; point to BACKLOG). When a release ships,
-  its section is deleted — the GitHub Release body is the record of what shipped. **A release's
-  themes are lifted out of `Issues/Vnext.md`** (or the Future tail), and the narrative is
-  written around them — never a theme invented while writing.
-- **`BACKLOG.md`** — **work committed to the release in flight, and nothing else.** `## Current
-  release` holds one **theme bucket** per ROADMAP theme (matching names — the only join). Five rules
-  keep it usable:
-  - **Admission is earned.** Point at an item and name the ROADMAP success criterion that fails if
-    it never ships. If you cannot name one it belongs in `Issues/`. Membership in this file
-    *is* the claim that the item blocks the release, so an unearned item makes the claim worthless
-    for every other item too. **Exception: an internal fix the user admits** (a correctness or
-    hygiene defect in the library, with no user-visible criterion behind it) needs no ROADMAP
-    criterion -- the user's decision is its admission. It goes in the
-    `### Internal fixes` bucket at the end of the release, outside the theme join -- or, when it is a
-    model's own defect or a gap between the families, in `### Model fixes and parity` just before it.
-  - **An item is a `####` heading that reads cold**, then a metadata line, then a body ending in an
-    anchor. The heading states the problem in no term that exists only inside Mila; the body carries
-    whatever detail the work needs, and says so plainly when the finding is an absence rather than a
-    location.
-  - **Status lives in the metadata line** — `open`, `in progress` or `done`, then area tags from
-    [Tags.md](Issues/Tags.md) — and never in the prose. No dates, no "GREEN", no findings, no
-    measurement tables. **Disposition is a file in `Issues/`, not a tag** — parked is
-    `Future.md`, next cycle is `Vnext.md`.
-  - **Done means deleted**, in the same commit as the work. `done` is a **working-tree marker only** —
-    it makes finished items visible while the change is reviewed, and the commit that lands the work
-    deletes them. **No `done` is ever committed.** The commit that landed the work is the record; a
-    finding worth reusing goes to the owning spec or to memory.
-  - **The gate is the entry count, and it only goes down.** A release in flight burns down, so an
-    addition is paired with a removal, or it is a deliberate admission that scope grew. **What
-    bounds the file is the release it describes and the date that release carries, not a fixed
-    number** — a dated release whose scope drains back to `Vnext.md` is a stronger bound than a
-    count, and it is the one v0.21.0 runs on.
-- **`Issues/`** — everything upstream of that commitment; the funnel and its categories, with
-  the flow and the rules in [`Issues/README.md`](Issues/README.md). `Untriaged.md` is
-  untriaged capture, one line per entry, and is **lossy by design**: an entry that has sat there
-  **ninety days** is deleted unexamined. Triage runs at the release-prep commit and whenever
-  `Untriaged.md` passes twenty entries, and gives every line a destination — `BACKLOG.md`, a
-  category file, or deletion. A category names **what happens to an item**, never what it is about.
-  **`Vnext.md` has no expiry** and drains by theme extraction instead; the promotion rules — and the
-  reason the success criteria are written *before* the item list — are in that README.
-- **The GitHub Release body** — one curated summary per **publish**, authored from that tag's commit
-  range at release time. A patch tag gets none, which is what keeps GitHub's "Latest release" badge
-  on the version that exists on PyPI and Docker Hub. **There is no `CHANGELOG.md`**; it was deleted
-  at `0.20.0` because it duplicated this body, written by the same hand from the same commits at the
-  same moment. Do not recreate it.
-- **`Version.txt`** — `MAJOR.MINOR.PATCH-dev+N` on `dev`, dropping the tail at the tag; bumped
-  **before committing**. One stage, one tag per version, a dev build never tagged, minor steps by
-  one. **`dev` carries the next patch by default** (`0.21.1-dev+1` after `v0.21.0`); promoting to a
-  minor is a deliberate rename at release step 2. **A minor is a publish, a patch is a tag** — see
-  [RELEASING.md](RELEASING.md) for the scheme and the split.
-
-**GitHub Issues is the front desk; `Issues/` is the work queue.** Someone with no repo access
-files there and gets a notification when it is fixed, which a file in a repository can never do.
-The funnel inward is **manual** — a human decides which reports earn an entry — and for
-anything user-reported **the GitHub issue stays the record while the entry is only a pointer
-to it**, which is what makes the lossiness safe. Outbound, **GitHub is the whole mechanism** —
-work offered to a contributor is filed there with the `good first issue` label by the triage pass
-that decided it, never staged in a file here first, and what earns the label is capability the
-library lacks rather than tidying it needs. Contributors looking past those read `BACKLOG.md` and
-`ROADMAP.md`. "Issue" is ambiguous between the two directions only if the distinction goes unsaid;
-this is it being said. GitHub Milestones and Labels remain an end-user triage layer, decoupled from
-this workflow.
+- **Never write a finding straight into `BACKLOG.md`.** It goes to `Issues/Untriaged.md` with no decision attached, and
+  triage supplies the decision later.
+- **All of this describes a *publish* — a minor.** A patch tag has no ROADMAP section, no BACKLOG bucket and no Release
+  body.
+- **`ROADMAP.md`** — the narrative and success criteria of each release, by theme. **No task lists, checkboxes or
+  status.** Themes are lifted out of `Issues/Vnext.md` or the Future tail, never invented while writing.
+- **`BACKLOG.md`** — work committed to the release in flight, and nothing else. An item names the ROADMAP success
+  criterion that fails if it never ships. **Exception: an internal fix the user admits** needs no criterion; it goes in
+  `### Internal fixes` at the end of the release, or in `### Model fixes and parity` just before it when it is a model's
+  own defect or a gap between the families. No dates, no "GREEN", no findings, no measurement tables. **No `done` is ever
+  committed:** the commit that lands the work deletes the item, and a finding worth reusing goes to the owning spec or to
+  memory. The entry count only goes down.
+- **`Issues/`** — everything upstream of that commitment. **Disposition is a file there, not a tag.** An `Untriaged.md`
+  entry is deleted unexamined after **ninety days**; triage runs at the release-prep commit and whenever that file passes
+  twenty entries.
+- **The GitHub Release body** — one curated summary per publish. **There is no `CHANGELOG.md`**; do not recreate it.
+- **`Version.txt`** — `MAJOR.MINOR.PATCH-dev+N` on `dev`, bumped **before committing**. A dev build is never tagged, and
+  `dev` carries the next patch by default.
+- **GitHub Issues is the front desk; `Issues/` is the work queue.** For anything user-reported the GitHub issue stays the
+  record and the entry is only a pointer to it. Work offered to a contributor is filed there, labelled
+  `good first issue`. Milestones and Labels are an end-user triage layer, outside this workflow.
 
 ---
 

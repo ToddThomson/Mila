@@ -197,6 +197,12 @@ means a status line or target is out of date and the rest has not been re-read.
 | [Notebooks/CpuOperationsRetirement.md](Notebooks/CpuOperationsRetirement.md) | Notebook | Retiring the CPU compute operations, 2026-10-11 | Decided: the CPU compute operations go, the CPU device and the CUDA-off build stay. Blocked on coverage: the training spine is proven only on CPU, and two Qwen 4 operations exist only on CPU |
 | [Notebooks/MilaCommandLineReview.md](Notebooks/MilaCommandLineReview.md) | Notebook | Review of the `mila` command line utility, 2026-10-10 | What the user's commands are and where they live: `Apps/` (Chat, Server, Tools/Store), the `mila-` lowercase-hyphen names, `mila-store`'s scope, no front door to the apps, and `mila-package` not shipped in v0.21.0. Open: how a MIS-only user gets a model, the fit column |
 
+### Writing
+
+| Document | Role | Decides or records | Notes |
+|---|---|---|---|
+| [Writing/EndUserProse.md](Writing/EndUserProse.md) | Design | How to write for the people who run Mila: the reader each surface serves, five rules, and the words to search a draft for | Who counts as a user is `CLAUDE.md`'s, *End-User Prose* |
+
 ### Release
 
 | Document | Role | Decides or records | Notes |
