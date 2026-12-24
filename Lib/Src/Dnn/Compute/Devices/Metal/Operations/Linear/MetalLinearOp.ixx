@@ -20,6 +20,7 @@ import Compute.OperationType;
 import Dnn.Component;
 import Dnn.Components.LinearConfig;
 import Dnn.ITensor;
+import Dnn.Quantization.Weight.Int8Packing;
 import Dnn.Quantization.Weight.Policies;
 import Dnn.Tensor;
 import Dnn.TensorDataType;
@@ -58,7 +59,7 @@ namespace Mila::Dnn::Compute::Metal::Linear
     /**
      * @brief output = input * weight^T + bias.
      *
-     * Quantized weights are FP8 codes with a scale per output, or FP4, Q4_0, six-bit or codebook codes with a scale per group of
+     * Quantized weights are FP8 codes with a scale per output, or FP4, Q4_0, six-bit, Q8_0 or codebook codes with a scale per group of
      * inputs; a codebook's two- or three-bit codes index the tensor's own FP32 table.
      * The path each takes for a number of rows is the one `MetalBackend.md` section 4.2 measured: one row of Q4_0 or of six bits
      * masked in place, own lanes for other few rows; for
@@ -67,7 +68,7 @@ namespace Mila::Dnn::Compute::Metal::Linear
      *
      * @tparam TComputePrecision FP16 or BF16.
      * @tparam TWeightQuantization NoWeightQuant, PerChannelFp8<>, PerGroupFp4 of 64 or 128, PerGroupInt4<32>, PerGroupInt6<32>,
-     *         PerGroupCodebook2 of 32 or 64, or PerGroupCodebook3 of 64 or 128.
+     *         PerGroupInt8<32>, PerGroupCodebook2 of 32 or 64, or PerGroupCodebook3 of 64 or 128.
      */
     export template<TensorDataType TComputePrecision, WeightQuantPolicy TWeightQuantization = NoWeightQuant>
     class MetalLinearOp : public Operation<DeviceType::Metal, TComputePrecision>
@@ -81,14 +82,15 @@ namespace Mila::Dnn::Compute::Metal::Linear
         static constexpr bool kIsFp4Weight = HasFp4E2M1Codes<TWeightQuantization>;
         static constexpr bool kIsInt4Weight = HasInt4Codes<TWeightQuantization>;
         static constexpr bool kIsInt6Weight = HasInt6Codes<TWeightQuantization>;
+        static constexpr bool kIsInt8Weight = HasInt8Codes<TWeightQuantization>;
         static constexpr bool kIsCodebookWeight = HasCodebookTable<TWeightQuantization>;
         static constexpr bool kHasHighBitPlane = HasHighBitPlane<TWeightQuantization>;
 
         /// A scale for each group of inputs, rather than one for each output.
-        static constexpr bool kIsGrouped = kIsFp4Weight || kIsInt4Weight || kIsInt6Weight || kIsCodebookWeight;
+        static constexpr bool kIsGrouped = kIsFp4Weight || kIsInt4Weight || kIsInt6Weight || kIsInt8Weight || kIsCodebookWeight;
 
         static_assert( !kIsQuantized || kIsFp8Weight || kIsGrouped,
-            "Metal's Linear carries FP8, FP4, Q4_0, six-bit and two- and three-bit codebook weights" );
+            "Metal's Linear carries FP8, FP4, Q4_0, six-bit, Q8_0 and two- and three-bit codebook weights" );
         static_assert( !kIsFp8Weight || TWeightQuantization::kStorageDtype == TensorDataType::FP8_E4M3,
             "Metal's FP8 weights are E4M3" );
 
@@ -106,7 +108,7 @@ namespace Mila::Dnn::Compute::Metal::Linear
         }
 
         /// Bind the scales: produced by `quantize()`, or loaded with weights stored quantized. One per output for FP8 and one per group
-        /// otherwise; FP16 for Q4_0, six bits and the codebooks, FP32 for the rest, as each policy stores them.
+        /// otherwise; FP16 for Q4_0, six bits, Q8_0 and the codebooks, FP32 for the rest, as each policy stores them.
         void setWeightScales( ITensor* scales ) requires kIsQuantized
         {
             if ( scales == nullptr || scales->getDeviceType() != DeviceType::Metal )
@@ -167,6 +169,11 @@ namespace Mila::Dnn::Compute::Metal::Linear
             {
                 throw std::invalid_argument( std::format( "MetalLinearOp: '{}' expects weights of shape {}, and these are {}",
                     weight_out.getName(), shapeToString( expected_shape ), shapeToString( blob.getMetadata().shape ) ) );
+            }
+
+            if constexpr ( kIsInt8Weight )
+            {
+                quantizeOnHost( static_cast<const std::uint16_t*>( blob.data() ), expected_shape[0], expected_shape[1], weight_out, scales_out );
             }
 
             if constexpr ( kIsFp8Weight || kIsFp4Weight )
@@ -231,6 +238,36 @@ namespace Mila::Dnn::Compute::Metal::Linear
             {
                 throw std::invalid_argument( std::format( "MetalLinearOp: {} of the weights of '{}' are not finite, and cannot be quantized",
                     *not_finite, weight_out.getName() ) );
+            }
+        }
+
+        /// quantize() for Q8_0: the reference codec itself, a row at a time, into the memory the host shares with the device.
+        void quantizeOnHost( const std::uint16_t* weights, dim_t outputs, dim_t inputs, ITensor& weight_out, ITensor& scales_out )
+            requires kIsInt8Weight
+        {
+            context_->synchronize();
+
+            auto* const codes = static_cast<std::int8_t*>( weight_out.rawData() );
+            auto* const scales = static_cast<std::uint16_t*>( scales_out.rawData() );
+            std::vector<float> row( static_cast<std::size_t>( inputs ) );
+            std::size_t not_finite = 0;
+
+            for ( dim_t output = 0; output < outputs; ++output )
+            {
+                for ( dim_t input = 0; input < inputs; ++input )
+                {
+                    const float value = std::bit_cast<float>( static_cast<std::uint32_t>( weights[output * inputs + input] ) << 16 );
+                    row[static_cast<std::size_t>( input )] = value;
+                    not_finite += !std::isfinite( value );
+                }
+
+                quantizeInt8( row.data(), 1, inputs, kGroup, codes + output * inputs, scales + output * ( inputs / kGroup ) );
+            }
+
+            if ( not_finite != 0 )
+            {
+                throw std::invalid_argument( std::format( "MetalLinearOp: {} of the weights of '{}' are not finite, and cannot be quantized",
+                    not_finite, weight_out.getName() ) );
             }
         }
 
@@ -432,7 +469,7 @@ namespace Mila::Dnn::Compute::Metal::Linear
         }
 
         static constexpr std::string_view kFormatName = kIsCodebookWeight ? ( kHasHighBitPlane ? "codebook3" : "codebook2" )
-            : kIsInt6Weight ? "int6" : kIsInt4Weight ? "int4" : kIsFp4Weight ? "fp4" : "fp8";
+            : kIsInt8Weight ? "int8" : kIsInt6Weight ? "int6" : kIsInt4Weight ? "int4" : kIsFp4Weight ? "fp4" : "fp8";
 
         static constexpr int kFewestRowsToExpand = kMultipliesBareCodes ? kBareCodesFewestRowsToExpand : kLanesFewestRowsToExpand;
 
@@ -456,6 +493,10 @@ namespace Mila::Dnn::Compute::Metal::Linear
             MetalPipeline row{ nullptr };
             MetalPipeline one_row_lanes{ nullptr };
             MetalPipeline rows_lanes{ nullptr };
+
+            /// Q8_0's passes over two rows and over four.
+            MetalPipeline two_rows_lanes{ nullptr };
+            MetalPipeline four_rows_lanes{ nullptr };
 
             MetalPipeline expand{ nullptr };
 
@@ -493,6 +534,13 @@ namespace Mila::Dnn::Compute::Metal::Linear
                 }
 
                 pipelines.rows_lanes = kernels.pipeline( std::format( "linear_{}_lanes_{}_{}_1_8", family, kFormatName, type ) );
+
+                if constexpr ( kIsInt8Weight )
+                {
+                    pipelines.two_rows_lanes = kernels.pipeline( std::format( "linear_quantized_lanes_{}_{}_1_2", kFormatName, type ) );
+                    pipelines.four_rows_lanes = kernels.pipeline( std::format( "linear_quantized_lanes_{}_{}_1_4", kFormatName, type ) );
+                }
+
                 pipelines.expand = kernels.pipeline( std::format( "linear_{}_expand_{}_{}", family, kFormatName, type ) );
             }
 
@@ -603,8 +651,18 @@ namespace Mila::Dnn::Compute::Metal::Linear
             }
 
             const int across = rows == 1 ? 4 : 1;
-            const int rows_together = rows == 1 ? 1 : 8;
-            const MetalPipeline pipeline = rows == 1 ? pipelines_.one_row_lanes : pipelines_.rows_lanes;
+            int rows_together = rows == 1 ? 1 : 8;
+            MetalPipeline pipeline = rows == 1 ? pipelines_.one_row_lanes : pipelines_.rows_lanes;
+
+            if constexpr ( kIsInt8Weight )
+            {
+                if ( rows == 2 || rows == 3 || rows == 4 )
+                {
+                    rows_together = rows == 2 ? 2 : 4;
+                    pipeline = rows == 2 ? pipelines_.two_rows_lanes : pipelines_.four_rows_lanes;
+                }
+            }
+
             const std::size_t width = static_cast<std::size_t>( ( last_output - first_output + across - 1 ) / across );
             const std::size_t height = static_cast<std::size_t>( ( rows + rows_together - 1 ) / rows_together );
 

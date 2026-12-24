@@ -81,6 +81,8 @@ namespace Mila::Tools::ContextProfile
             "BF16", WeightQuantization::Q4_0, KvCacheCompression::None },
         { "qwen-4-35b-a3b-q4_0-fp8-kv", Family::Qwen4, "Qwen4/qwen4_35b_a3b/qwen4_35b_a3b_bf16.bin",
             "Q4_0 experts, BF16 rest", "FP8", WeightQuantization::Q4_0, KvCacheCompression::FP8 },
+        { "qwen-4-35b-a3b-q4_0-q8_0-fp8-kv", Family::Qwen4, "Qwen4/qwen4_35b_a3b/qwen4_35b_a3b_bf16.bin",
+            "Q4_0 experts, Q8_0 projections, BF16 rest", "FP8", WeightQuantization::Q4_0Q8_0, KvCacheCompression::FP8 },
         { "llama-3.2-3b-fp4", Family::Llama, "LLaMa/llama32_3b_instruct_fp4.safetensors", "FP4", "BF16",
             WeightQuantization::FP4, KvCacheCompression::None },
         { "llama-3.1-8b-fp4", Family::Llama, "LLaMa/llama31_8b_instruct_fp4.safetensors", "FP4", "BF16",
@@ -117,6 +119,9 @@ namespace Mila::Tools::ContextProfile
         Quant::Weight::PerGroupInt4<32>, EmbeddingTableResidency::File>;
     using Qwen4Q4_0Fp8CacheNetwork = Qwen4Transformer<DeviceType::Cuda, TensorDataType::BF16,
         Quant::Weight::PerGroupInt4<32>, EmbeddingTableResidency::File, Quant::KvCache::PerTokenKvFp8<>>;
+    using Qwen4Q4_0Q8_0Fp8CacheNetwork = Qwen4Transformer<DeviceType::Cuda, TensorDataType::BF16,
+        Quant::Weight::PerGroupInt4<32>, EmbeddingTableResidency::File, Quant::KvCache::PerTokenKvFp8<>,
+        Quant::Weight::PerGroupInt8<32>>;
 
     /// Runs `action.template operator()<TNetwork, TModel>()` for the named configuration.
     template<typename TAction>
@@ -148,6 +153,9 @@ namespace Mila::Tools::ContextProfile
 
         if ( name == "qwen-4-35b-a3b-q4_0-fp8-kv" )
             return action.template operator()<Qwen4Q4_0Fp8CacheNetwork, Qwen4Cuda>();
+
+        if ( name == "qwen-4-35b-a3b-q4_0-q8_0-fp8-kv" )
+            return action.template operator()<Qwen4Q4_0Q8_0Fp8CacheNetwork, Qwen4Cuda>();
 
         if ( name == "llama-3.2-3b-fp4" || name == "llama-3.1-8b-fp4" )
             return action.template operator()<LlamaFp4Network, LlamaCuda>();

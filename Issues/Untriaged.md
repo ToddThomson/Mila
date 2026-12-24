@@ -660,7 +660,7 @@ The decision is `OperationDispatch.md`'s: the activations' element type and the 
 
 `Lib/Tests/Dnn/Models/LlaMa/LlamaModel.HuggingFaceReference.Metal.cpp` (`Fp8`, `Fp8QuantizedAtLoad`, `Fp8Cache`, fail); `Specifications/Notebooks/MetalQuantizedWeights.md` 2.3 @ 0.21.0-dev+123
 
-The gate holds Metal to "no further from HuggingFace FP32 than CUDA's run of the same weights". Both carry the format's same rounding, so it compares two draws of each engine's small difference: FP8 and the FP8 cache miss on one number each by 1% to 15%, with every argmax and greedy token HuggingFace's, and FP4 passes. Holding Metal to CUDA's run directly fails on FP4, where CUDA's prefill rounds activations to FP8 (`kUseFp8ActivationPrefill`, inferred cause of Metal scoring the sequence 0.012 better). Decided: HuggingFace FP32 on each format's weights decoded to full precision is the reference, with Phase 4's bars (`Metal/MetalBackend.md` section 10). Gemma 4 12B is gated that way first (`Notebooks/MetalGemma.md` 1.1); Llama's FP8 and FP4 tests are not yet moved to it, so they still fail as above. The 8B's FP32 run needs the layer-streamed driver Gemma's capture uses.
+The gate holds Metal to "no further from HuggingFace FP32 than CUDA's run of the same weights". Both carry the format's same rounding, so it compares two draws of each engine's small difference: FP8 and the FP8 cache miss on one number each by 1% to 15%, with every argmax and greedy token HuggingFace's, and FP4 passes. Run again 2026-12-23 at `0.21.0-dev+215`, the same six tests miss, and with the FP8 cache the mean log-likelihood difference is 0.0031 in FP16 and 0.0027 in BF16 against 0.00098, where the one miss logged on 2026-11-07 was 0.0010: some change to Metal after 2026-11-07 moved it, which one is not known. Holding Metal to CUDA's run directly fails on FP4, where CUDA's prefill rounds activations to FP8 (`kUseFp8ActivationPrefill`, inferred cause of Metal scoring the sequence 0.012 better). Decided: HuggingFace FP32 on each format's weights decoded to full precision is the reference, with Phase 4's bars (`Metal/MetalBackend.md` section 10). Gemma 4 12B is gated that way first (`Notebooks/MetalGemma.md` 1.1); Llama's FP8 and FP4 tests are not yet moved to it, so they still fail as above. The 8B's FP32 run needs the layer-streamed driver Gemma's capture uses.
 
 The `Fp8Cache` likelihood difference against the bar of 0.0009, Llama 3.2 3B on the M1 Pro: 0.0010 in FP16 at `+126`; at `+128` unfused 0.0019 FP16 and 0.0025 BF16 (with BF16's logits at 0.0558 against 0.0530); with the fused prefill as tuned and committed (2026-11-08, `Metal/MetalBackend.md` 4.5) 0.0028 FP16 and 0.0015 BF16, BF16's logits 0.0563. Every argmax unchanged. The FP8 weight tests moved under 1% with the fused prefill. The BF16 `SequenceLogLikelihoodAndRanges` miss of `+128` passes with it.
 
@@ -1036,7 +1036,7 @@ Found 2026-12-20 writing `Lib/Tools/ExpertRouting`: a tool that called `Qwen4Mod
 
 `Apps/Assistant/Session/Tests/ProjectExplorer.cpp` (`AChangeInAnOpenFolderIsSaidWhileTheRootIsWatched`) @ 0.21.0-dev+208
 
-Found 2026-12-21 running `AssistantSessionTests` on the PC: run alone three times it passed twice (about 2.2 s) and failed once (2.0 s), in a build whose changes touched no file watching. Looks like a timing bound on the watcher's notice; not looked into. Later the same day it failed twice running right after `MilaTests`, then passed six of six alone.
+Found 2026-12-21 running `AssistantSessionTests` on the PC: run alone three times it passed twice (about 2.2 s) and failed once (2.0 s), in a build whose changes touched no file watching. Looks like a timing bound on the watcher's notice; not looked into. Later the same day it failed twice running right after `MilaTests`, then passed six of six alone. On 2026-12-23 it failed every time (13 runs, `0.21.0-dev+214` included) with the temporary folder on D:, a ReFS drive, and passed with it on C:, which is NTFS: no notice came in 2 s for a file added below an open folder. A project kept on such a drive may show its tree late; not tried in the app.
 
 ## Packaging hashes a model at about 100 MB/s
 
@@ -1066,7 +1066,13 @@ Found 2026-12-21 with Qwen 4 35B-A3B as the master: the first message, about the
 
 `Lib/Tools/ContextProfile` @ 0.21.0-dev+208
 
-`toolRequests` draws `read_document`'s document from all of PG-19, not from the books the history read, so nearly every such request names one the model has not seen. Qwen 4 called it anyway in 28 of 30; twice it answered that it had no such document, which is defensible and scored a miss. Drawing from the books read would make the right call unambiguous; any change to the requests invalidates the 2026-12-22 numbers for comparison.
+`toolRequests` draws `read_document`'s document from all of PG-19, not from the books the history read, so nearly every such request names one the model has not seen. Qwen 4 called it anyway in 28 of 30; twice it answered that it had no such document, which is defensible and scored a miss. Drawing from the books read would make the right call unambiguous; any change to the requests invalidates the 2026-12-22 and 2026-12-23 numbers for comparison. On 2026-12-23 Q8_0 dense layers declined two more of the same kind of 30, BF16 none.
+
+## The recall arm scores a right value as a miss with thinking off, and does not count invented values
+
+`Lib/Tools/ContextProfile` (`kReplyTokens`, `qwen4History`) @ 0.21.0-dev+215
+
+Found 2026-12-23 with Qwen 4 at 128K. A reply that opens with a sentence is cut at 24 tokens, in the middle of the right value. A reply that repeats the history's `get_record` call, which the prompt does not declare, is counted with the wrong answers. And a question about a record never planted is reported only as recalled 0%, so a reply giving another record's value reads the same as one saying there is no such record; with thinking on, BF16 did that 5 times in 48. Likely fix: a longer reply, and separate counts for a value given, a call, a cut reply and a refusal.
 
 ## Qwen 4 writes a yes or no argument as `True`, which is read as text and refused
 
@@ -1092,14 +1098,32 @@ Proposed 2026-12-22: read the computer once, choose the models for its roles (ma
 
 Found 2026-12-23 profiling Qwen 4: one thread block walks the whole vocabulary, 248,320 logits, on one of the card's processors. About 2% of a token on Qwen 4; the sampled path already spreads over many blocks. Every model written at temperature 0 pays it.
 
-## A Qwen 4 reply stops for about 70 ms every 32 tokens while experts change places
+## A Qwen 4 reply stops for about 40 ms every 32 tokens while experts change places
 
 `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`refreshExpertsAfter`) @ 0.21.0-dev+214
 
-Found 2026-12-23 in a trace of the 35B on the 5060 Ti, with the draft head and without: the refresh waits for the stream, reads the counts and swaps up to 8 experts a layer at once. Leaving it out writes at about the same rate, so it is kept for replies that change subject; spreading the swaps over the tokens between would take the pause away.
+Found 2026-12-23 in a trace of the 35B on the 5060 Ti, with the draft head and without: the refresh waits for the stream, reads the counts and swaps up to 8 experts a layer at once. It took about 70 ms until a layer's copies were grouped by direction (`CudaMoeOp::exchangeExperts`); what is left is the bytes crossing the link, one way at a time. Leaving it out writes at about the same rate, so it is kept for replies that change subject; spreading the swaps over the tokens between would take the pause away.
 
 ## Loading Qwen 4 once failed with the device out of memory, late in a long test run
 
 `Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_KeepsGenerating`) @ 0.21.0-dev+214
 
 Found 2026-12-23 on the 5060 Ti: `CudaMoeOp::build: writing the expert table: out of memory`, and every CUDA test after it in the process failed too, since the context does not recover. The same sequence passed when repeated, and the test passes alone. The cause is not known. In the repeat the plan left 0.05 GiB of the card free and the host had 0.1 GB of physical memory left while the BF16 weights were packed as they loaded; an installed model is packed already.
+
+## A log warning is printed in the middle of Chat's answer
+
+`Apps/Chat/Src/main.cpp` (`SpinnerAwareConsoleSink`), `Lib/Src/Data/Tokenizers/Bpe/BpeTokenizer.ixx` @ 0.21.0-dev+215
+
+Found 2026-12-23 with Qwen 4 in `mila-chat`, on Windows and Linux: the first reply holding a character such as a long dash logs the tokenizer's non-ASCII warning inside a streamed sentence ("above the reorder13:39:40.853 [WARN ] Non-ASCII text ..."). The sink steps around the spinner and not around a streaming reply. The defect it warns of is `BACKLOG.md`'s; that the text lands inside the answer is Chat's.
+
+## A Qwen 4 plan held at the automatic ceiling says the model's trained maximum limited it
+
+`Lib/Src/Deployment/Planning/DeploymentPlanner.ixx`, `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`withContextCeiling`) @ 0.21.0-dev+215
+
+Found 2026-12-23 in `mila-chat --output-format json`: `"context_limit": "TrainedMaximum"` at 262,144 tokens, where the model was trained to 1,048,576 and the limit is `kAutomaticContextCeiling`. A caller reading it concludes the model cannot go further.
+
+## The commit check passes with an empty or unchanged Version.txt
+
+`Publishing/hooks/commit_checks.py`, `Publishing/release/version_sites.py` (`command_check`) @ 0.21.0-dev+215
+
+Found 2026-12-23, when a script had emptied the file: "The release version is written consistently" passed, since the check compares the published sites with each other and reads `Version.txt` only under `--expect`. Likely fix: the hook also refuses a `Version.txt` that is not a version.

@@ -1,7 +1,7 @@
 # Qwen 4 35B-A3B: a General-Purpose MoE and Expert Caching
 
-**Status:** 2026-12-22, a model of v0.21.0 (`ROADMAP.md`, *Qwen 4, a General-Purpose Model*). On CUDA phases A to F are
-built, and Mila Assistant runs the model by its store name; the checks still open are `BACKLOG.md`'s. No Metal operation
+**Status:** 2026-12-23, a model of v0.21.0 (`ROADMAP.md`, *Qwen 4, a General-Purpose Model*). On CUDA phases A to F are
+built, and Mila Assistant and Chat run the model by its store name; the checks still open are `BACKLOG.md`'s. No Metal operation
 of its own is built, so it does not run on a Mac. Each statement is marked **decided**, **proposed** (not yet taken up)
 or **open**. Section 8 is a record in the order it happened: a later entry replaces an earlier figure.
 Every figure is *measured* (with its source), *published* (another party's number, with its page) or *arithmetic*
@@ -548,8 +548,8 @@ absolutely needed (5.2).
 
 **Phase D -- sparse attention in the network.** The indexer and sparse decode, then sparse prefill (`../Qwen4.md` 9,
 phase 5).
-*Gate:* `../Qwen4.md` phase 5's gate on the real checkpoint beyond 2,051 tokens, and the replay self-check on the full
-network.
+*Gate:* `../Qwen4.md` phase 5's gate on the real checkpoint beyond 2,051 tokens (passed 2026-12-23, recorded there), and
+the replay self-check on the full network.
 
 **Phase E -- routing, and the memory sizes.** Record traces (7); measure free host memory with Mila Assistant and the
 master running, and the bank's size at each format.
@@ -579,12 +579,12 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
   card it takes memory the experts could use; a request that fixes the context avoids it.
 - **Which experts.** The lowest-numbered in each layer until phase E's traces choose; the choice changes no result.
 - **The plan checks the host's pinned limit** (2026-12-21). A system pins well below its free memory and reports no
-  limit, so the plan reads it by trial: the device pins blocks up to what the plan would pin and lets them go
-  (`Device::readPinnableHostBytes`, `DeviceReading::withPinnableHostMemory`). What a plan pins is its footprint's host
+  limit, so the plan reads it by trial: the device pins the allocations the load would make and lets them go
+  (`DeploymentPlan::pinnedHostBlocks`, `Device::readPinnableHostBytes`, `DeviceReading::withPinnableHostMemory`). What a plan pins is its footprint's host
   memory and the two staging buffers the load streams the weights through (`WeightsReader::getStreamStagingBytes`).
   An automatic context is bisected on the context grid down to the longest that pins (`ContextLimit::HostMemory`); a
   fixed one beyond it is refused, `DeviceShortfall::Reason::HostMemoryDoesNotFit`, and each adaptor says so in its own
-  words. The trial is read once a plan, only when experts are split, and takes about 2 s for 14 GB. A caller planning
+  words. The trial is read once a plan, only when experts are split, and takes about 2.5 s for 14 GB. A caller planning
   the model several ways gives the first plan's reading to the next (`DeploymentRequest::withPinnableHostMemory`,
   2026-12-22), and opens the plan it chose, so Mila Assistant reads it once a load. A pinned allocation that still fails names
   itself: pinned host memory, the CUDA error and the bytes asked for.
@@ -616,12 +616,25 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
 
   Metal reads one tensor at a time with the file cache off (`Metal/MetalBackend.md` 5) and is not changed; whether several
   threads help there is not measured, nor is a hard disk or a Linux drive.
-- **The trial reads a little high** (*measured* 2026-12-22, the PC, both cards; the card's own memory makes no
+- **The trial read a little high** (*measured* 2026-12-22, the PC, both cards; the card's own memory makes no
   difference). It pins 256 MiB blocks; a load pins four stacks a layer, the token table, and its two staging buffers
   last. Of the same bytes, the trial pinned 14.745 GiB and the load's shapes were refused their last 256 MiB buffer
   at 14.495; at 14.613 both pin. The longer prefill chunk is optional, so it is taken only with a block to spare
-  (phase E, *The 2,048-row chunk*); a plan at 1,024 rows whose context lands in that gap can still fail its load.
-  *Proposed:* the trial pins the blocks a load would, in its order.
+  (phase E, *The 2,048-row chunk*); a plan at 1,024 rows whose context landed in that gap could still fail its load.
+- **The trial pins the load's own allocations** (2026-12-23). *Why the sizes matter (measured, the PC):* the system rounds each
+  allocation up to 2 MiB. Counted so, the load's shapes with 16 MiB blocks after them and 16 MiB blocks alone both stop at
+  15.03 GiB, and a 256 MiB block needs about 0.2 GiB more than itself. The answer for one set of sizes does not move: 18
+  trials at five sizes gave the same bytes every time. So a plan carries what its load pins, the token table, each
+  layer's four stacks, the draft head's, the n-gram rows' buffers, then the two staging buffers, and the trial makes those. For the longer chunk it asks for the rest in 64 MiB
+  blocks and still wants 256 MiB to spare, since those are not the longer plan's own sizes. A context shortened to host
+  memory is planned 256 MiB below what the trial pinned, then tried in its own allocations, and shortened again if it is refused.
+- **A plan against the whole device makes no trial** (2026-12-23). It asks what an empty card holds, and a resident model has
+  pinned most of what the system allows: Chat, which checks a reload this way before it releases the model, refused every
+  `/context` change with Qwen 4 loaded ("this computer pins 512.0 MB").
+- **What the two change** (*measured* 2026-12-23, Chat on the PC, automatic context). On the 5060 Ti the BF16 plan is as it
+  was, 262,144 at 56 experts a layer and 14.63 GiB, and now tried in its own sizes. On the 4070, where host memory is the
+  limit, BF16 plans 47,104 tokens and FP8 98,304, each pinning 14.50 GiB; planning there takes 5.1 s, two trials, and a plan on
+  an earlier reading 0.05. All of them loaded, and each loaded again at 40,960 by `/context`.
 - **Gate, written before the run.** A split bank equals the same bank wholly on the device bit for bit: the grouped
   prefill, a one-token decode and a several-token decode, with the device stack empty, partial and full. The tiny
   model's greedy reply with Q4_0 experts is the same split and unsplit. The bank's existing Q4_0 tests pass through the
@@ -859,52 +872,43 @@ tokens copies the ones it is routed to into the slots (decision 7).
 
   Qwen 3.8 shares the components, so it has the change; its wait is not timed. The copies take 63 MB of pinned memory a
   position, in the room of the load's two staging buffers (512 MB), which are freed before the first prompt.
-- **Beside llama.cpp** (2026-12-22, build b13579, 5060 Ti, 262,144 context, one slot, greedy; one text cut the same way by
-  `mila-reply-latency --reply 256` and a client that repeats its loop over HTTP). Mila runs Q4_0 with the FP8 cache; llama.cpp the
-  Q4_K_M GGUF with a `q8_0` cache, so the weights are alike and not equal. Its settings are the best of nine tried at 3K
-  (`--moe-cache-fit -ub 2048 -fitt 256 -lm dio`); its automatic ones are far slower (299 ms at 16 tokens). Its drafter is the
-  published MTP GGUF at three tokens, its default. Milliseconds to the first token, the median of five, and tokens a second:
+- **Beside llama.cpp and Strata, one test** (2026-12-23, the 5060 Ti alone, 262,144 context, an 8-bit KV cache in each). One
+  HTTP client for all: chat messages, thinking on, the publisher's sampling, no seed, two warm-up replies not counted, then
+  four 512-token replies (an explanation, code, a story, an edit of a file), a 60,901-token document read and answered in 512
+  tokens, and five short messages behind it. Three rounds, the order turned by one each, one engine at a time, 25 to 26 GB of
+  host memory free before each. Mila `0.21.0-dev+215` through the Python binding behind a streaming shim, since the inference
+  server sends a reply whole (`../InferenceServerWire.md` phase 4); llama.cpp b13579, `--moe-cache-fit -ub 2048 -fitt 256
+  -lm dio`, its published draft head at its defaults; Strata 0.1.93 at the settings it chooses. Strata drafts in every run: no
+  switch turned it off. All measured, the mean of three rounds and their range:
 
-  | | Mila | llama.cpp | llama.cpp, drafting |
+  | Tokens a second | Mila | Mila, drafting | llama.cpp | llama.cpp, drafting | Strata, drafting |
+  |---|---|---|---|---|---|
+  | Explanation | 47.9 | 53.1 | 66.3 | 73.4 | 50.7 |
+  | Code | 47.8 | 55.2 | 67.2 | 77.2 | 39.9 |
+  | Story | 49.1 | 53.3 | 68.3 | 71.5 | 60.0 |
+  | Edit of a file | 46.2 | 58.9 | 62.9 | 82.0 | 64.3 |
+  | Behind 60,901 tokens | 47.0 | 59.8 | 64.1 | 74.6 | 62.9 |
+  | **Writing, all five** | 47.6 (46 to 48) | 56.1 (55 to 58) | 65.8 (65 to 66) | 75.7 (75 to 76) | 55.6 (54 to 57) |
+  | **Reading 60,901** | 3,723 | 3,679 | 1,423 | 1,336 | 3,504 |
+  | First token, a short message behind it, ms | 278 | 300 | 493 | 634 | 296 |
+  | Host memory left at the lowest, GB | 9.0 | 7.6 | 1.7 | 0.6 | 0.2 |
+  | Pinned at the most, GB | 12.6 | 13.9 | 10.0 | 10.7 | 8.2 |
+
+  *The weights are not equal*, read from each file's header:
+
+  | | Mila | llama.cpp | Strata |
   |---|---|---|---|
-  | 16 tokens, 3,072 deep | 115 | 100 to 110 | 116 |
-  | 64 tokens, 3,072 deep | 172 | 275 to 289 | 319 |
-  | 256 tokens, 3,072 deep | 325 | 439 to 459 | 545 |
-  | 16 tokens, 65,536 deep | 89 | 151 | 186 |
-  | 64 tokens, 65,536 deep | 147 | 341 | 419 |
-  | 256 tokens, 65,536 deep | 335 | 540 | 684 |
-  | Reading 3,072 | 2,020 tokens/s | 1,228 | 1,278 |
-  | Reading 65,536 | 2,103 tokens/s | 1,578 | 1,482 |
-  | Writing, 3,072 deep | 51 to 52 | 67 to 69 | 66 to 92 |
-  | Writing, 65,536 deep | 51 to 53 | 67 to 70 | 81 to 116 |
+  | Routed experts | Q4_0 | Q4_K | its own 4-bit format, not confirmed |
+  | Output head, attention, DeltaNet, shared experts | BF16 | Q8_0 | Q8_0 |
+  | Feed-forward residual pair | BF16 | BF16 | some matrices expanded to BF16 |
+  | N-gram table | FP8 | IQ4_NL | IQ4_NL |
+  | Draft head | BF16, its experts too | mostly Q4_0 | 4-bit |
 
-  At `-ub 4096` llama.cpp reads faster, 1,816 and 2,019 tokens/s, and writes at 66 to 69. *Mila starts a reply sooner, but
-  for 16 tokens at 3K, and writes it more slowly:* about three quarters of llama.cpp's rate without its drafter, and about half
-  with it at 64K. Mila drafts since 2026-12-23 (decision 7), not timed beside llama.cpp yet. *The first visible word*, eight short questions in new chats,
-  thinking at the template's default: llama.cpp 0.98 s, 0.76 s drafting, the median, of which the first token is 215 and 304 ms.
-  Mila's is in the next entry.
-- **Beside Strata** (2026-12-23, Strata 0.1.89, the 5060 Ti alone, 262,144 context, an INT8 cache, its Balanced build, its
-  own tuning). One text cut the same way for both; Mila through the Python binding, since the inference server sends a
-  reply whole once it ends (`../InferenceServerWire.md` phase 4), Strata over HTTP. Strata drafts here: with `--mtp off
-  --drafting off` its log still counts accepted drafts, so it has no undrafted figure. Milliseconds to the first token,
-  the median of five; writing, three replies each:
-
-  | | Mila | Mila, a day earlier | Strata, drafting |
-  |---|---|---|---|
-  | 16 tokens, 3,072 deep | 182 | 191 | 251 |
-  | 64 tokens, 3,072 deep | 234 | 251 | 243 |
-  | 256 tokens, 3,072 deep | 369 | 404 | 368 |
-  | 16 tokens, 65,536 deep | 202 | 222 | 278 |
-  | 64 tokens, 65,536 deep | 242 | 270 | 267 |
-  | 256 tokens, 65,536 deep | 363 | 436 | 383 |
-  | Reading 3,151 | 2,740 tokens/s | 2,121 | 2,476 |
-  | Reading 63,214 | 3,711 tokens/s | 2,062 | 3,509 |
-  | Writing, 3,072 deep | 47 to 53 | 45 to 52 | 63 to 70 |
-  | Writing, 65,536 deep | 51 to 52 | 47 to 50 | 66 to 72 |
-
-  *The first visible word*, the same eight questions: Mila 1.77 s and Strata 0.85, the medians, of which the first token
-  is 177 and 277 ms. The rest is thinking, which writing speed decides, and how much of it a sampled reply does: 222 and
-  156 characters at the median. *Mila reads faster and starts as soon or sooner; it writes at about three quarters of the rate.*
+  At `-ub 4096`, one run each, llama.cpp reads the document at 2,009 tokens/s, 1,815 drafting, and writes at 66 and 70.
+  *Mila reads fastest, starts a reply first and leaves the most memory; it writes at 0.72 of llama.cpp's rate without a draft
+  head and 0.74 with one, and level with Strata.* A token takes 21.0 ms against llama.cpp's 15.2. How much of that is the
+  format is not measured. *The first visible word* was timed before the draft head was in use: eight short questions
+  in new chats, the median 1.77 s in Mila, 0.98 in llama.cpp, 0.76 drafting, 0.85 in Strata 0.1.89.
 - **Coding through the inference server** (2026-12-23, 5060 Ti, 262,144 context, the FP8 cache, the model at its defaults). The
   three tests of `../Qwen3.8.md` section 8, the same tasks and checks; there `fp4-cb3` ran at 65,792 tokens:
 
@@ -919,6 +923,18 @@ tokens copies the ones it is routed to into the slots (decision 7).
   not recognise the server's refusal. With the refusal reworded (`../InferenceServerWire.md` 3.6) and Hermes at its own
   settings it is refused once a session, goes on without a level, and passed 8 of 8 again, 11.7 min, 0 of 11 edits broken.
   No session here is long enough to test the context.
+- **In Chat, on Windows and on Linux** (2026-12-23, 5060 Ti, `mila-chat` with its file tools, the installed package, the
+  model at its defaults). One conversation of three turns on each: which items of a stock list are below their reorder
+  level, add a line to a notes file in its style, and a question answered from what was already read. It passed on Windows
+  with the BF16 cache and the FP8 one, and under WSL with BF16: four or five calls each, every call well formed and
+  asked about first, the file changed as asked, nothing read again for the last answer. Chat opens it in about 10 to 13 s
+  on Windows; under WSL 52 s, its store on the Windows drive.
+- **What Chat's BF16 cache costs** (the same day). It plans 262,144 tokens now, where it was refused on 2026-12-21: 14.13 GiB
+  of experts pinned, 14.63 with the load's staging. It keeps the 1,024-row chunk, where the FP8 cache takes 4,096. A
+  book of 240,000 characters read in 35.7 s against 16.3, one run each. Mila Assistant takes the FP8 cache by itself (9.9), and Chat since the same
+  day, by the same rule (`../Deployment.md` 12.11): at its defaults it reads the book in 16.2 s, twice of two.
+- **The package carries the head** (2026-12-23): `qwen4_35b_a3b_drafter_bf16.safetensors`, 1.72 GB, as its `drafter`, 45.98 GB
+  in all. From the installed file the head drafts the tokens it drafts from the converter's, 384 of 384.
 - **Read in the code first** (2026-12-22, before the run above, which refuted the first: all the expert kernels take 12 ms, not
   33 to 66). *The grouped expert kernel works in tiles of 64 rows* and
   computes all 64 for a segment holding fewer. Sixteen tokens reach at most about 100 experts a layer with one or two rows each
@@ -984,7 +1000,8 @@ tokens copies the ones it is routed to into the slots (decision 7).
 - **Against llama.cpp** (2026-12-21, 5060 Ti, b13579, ggml-org's `Qwen4-35B-A3B-GGUF` Q4_K_M; llama-bench fitted to
   the card for the context, `-fitt 256`, flash attention, micro-batch 2,048, its fastest of 512 and 2,048 at 2K; F16 KV
   cache against Mila's BF16, the same bytes). Its routed experts are Q4_K, 4.5 bits as Q4_0 is, so an expert crosses
-  the link in the same bytes; the rest is Q8_0 against Mila's BF16, which leaves Mila fewer experts on the card.
+  the link in the same bytes. The rest is Q8_0 against Mila's BF16, but for the feed-forward block's residual pair and the
+  indexer, which it holds at BF16 (the published file's header, read 2026-12-23); that leaves Mila fewer experts on the card.
 
   | | Mila, streamed | llama.cpp |
   |---|---|---|
@@ -1141,11 +1158,85 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      replies the projections together add 0.0071 +- 0.0012 (standard error, paired by reply), worse in all eight; all
      but the projections adds 0.0025 +- 0.0010. The replies' log-likelihood is no measure here, since the Q4_0 model
      wrote them; on the document it moves by at most 0.003 nats in any arm. No arm steps up where selection begins.
+   - **Q8_0 is not FP8** (2026-12-23, the same tool, texts and BF16 references; every dense weight and gated residual replaced).
+     Mila's `PerChannelFp8` is E4M3, three mantissa bits, with one scale for an output row; Q8_0 is an 8-bit integer with an FP16 scale for every 32
+     weights, 8.5 bits a weight. On the output head FP8 is 2.65% from BF16 (root mean square) and Q8_0 0.58%.
+
+     | Beside Q4_0 experts, KL to BF16 | Replies | added | Document | added |
+     |---|---|---|---|---|
+     | none | 0.0376 | | 0.0338 | |
+     | none, half the prefill chunk | 0.0380 | 1% | 0.0334 | -1% |
+     | BF16 in 12 bits, plain | 0.0382 | 2% | 0.0335 | -1% |
+     | Q8_0, the output head alone | 0.0376 | 0% | 0.0338 | 0% |
+     | Q8_0, the gated residuals left BF16 | 0.0390 | 4% | 0.0345 | 2% |
+     | Q8_0 | 0.0398 | 6% | 0.0352 | 4% |
+     | FP8 | 0.0466 | 24% | 0.0414 | 22% |
+
+     So FP8's figures say nothing of llama.cpp's or Strata's dense weights: Q8_0 adds about a fifth of what FP8 adds, a little
+     over the measurement's own noise. *Not measured:* whether any of these changes a task's result.
+   - **The dense format by kernel time, one row and several** (2026-12-23; kernels on their own, not in the library). Every dense
+     product of a decode step, the package's own 381 matrices on the 5060 Ti and one of each shape, times its count, on the M1 Pro.
+     The several rows are sequences decoded together (`../Direction/DynamicDeployment.md` 6), every weight read once for all of them, on the shape of `CudaDecodeRows.cu` and
+     of Metal's lanes. Outputs are within 0.7% of BF16's for Q8_0 and 0.002% for the exact 12 bits. Milliseconds a step:
+
+     | | BF16 (FP16 on Metal) | Q8_0 | 12 bits, exact | 12 bits, plain |
+     |---|---|---|---|---|
+     | Size, MiB | 4,290 | 2,279 | 3,390 | 3,218 |
+     | 5060 Ti, 1 row | 11.81 | 7.14 | 10.39 | 9.35 |
+     | 5060 Ti, 2 rows | 11.90 | 7.84 | 12.21 | 10.00 |
+     | 5060 Ti, 4 rows | 11.92 | 7.88 | 12.49 | 10.02 |
+     | 5060 Ti, 8 rows | 11.97 | 7.85 | 14.44 | 10.05 |
+     | M1 Pro, 1 row | 26.89 | 15.25 | 24.57 | 21.52 |
+     | M1 Pro, 2 rows | 26.80 | 14.99 | 24.36 | 21.69 |
+     | M1 Pro, 4 rows | 27.76 | 17.84 | 31.79 | 24.31 |
+     | M1 Pro, 8 rows | 36.25 | 32.80 | 58.20 | 36.11 |
+
+     The exact 12 bits lose to BF16 from two rows on CUDA and four on Metal: each correction is a scattered read repeated for every row.
+     Q8_0 is fastest at every count on both. The gated residuals gain from it only at one row on CUDA (1.51 ms against
+     2.09; 2.11 against 2.22 at eight), and are the part of the model where it adds the most divergence for its size.
+     *Arithmetic:* Q8_0 with the residuals at BF16 takes 7.7 ms for 11.8 at one row and frees 1.7 GiB.
+   - **Built: Q8_0 beside Q4_0 experts, asked for by name** (`WeightQuantization::Q4_0Q8_0`, `q4_0-q8_0`; `../Quantization.md` *Q8_0*).
+     The attention, DeltaNet and shared-expert projections and the output head are Q8_0; the gated residuals, router, indexer,
+     gates and embedding stay BF16. It is made on load from the Q4_0 package, whose dense weights are BF16. BF16 stays the
+     default until the tasks below are measured further. CUDA runs it in the model; Metal has the format's kernels and no
+     Qwen 4 yet. 5060 Ti, context 262,144, FP8 cache, sampled at the card's settings, two runs of each in turn:
+
+     | | BF16 | Q8_0 |
+     |---|---|---|
+     | Writing, four 512-token replies, tokens/s | 47.7, 47.6 | 65.8, 66.1 |
+     | Writing behind 60,901 tokens | 47.4, 46.9 | 62.5, 63.9 |
+     | With the draft head, eight 256-token replies (`mila-qwen4-draft-rate`) | 59.4, 59.6 | 74.2, 74.3 |
+     | First token of a short message behind 61,000 tokens, ms | 279, 277 | 237, 238 |
+     | Reading 60,901 tokens, s | 16.3, 16.3 | 16.4, 16.4 |
+     | Experts a layer on the card, without the head and with it | 84, 70 | 112, 96 |
+     | Pinned host memory, GB | 12.5 | 10.6 |
+
+     Tasks (2026-12-23, `ContextProfile`, FP8 cache, the same questions to both, every miss read). Tool calls are sampled at
+     the model's defaults, three conversations at each of 16K, 32K, 64K, 128K and 256K; recall is greedy at 131,072, six
+     conversations:
+
+     | | BF16 | Q8_0 |
+     |---|---|---|
+     | Tool calls exact, thinking on | 120 of 120 | 117 of 120 |
+     | Planted records, thinking on | 240 of 240 | 239 of 240 |
+     | Records never planted, thinking on: another record's value given as the answer | 5 of 48 | 1 of 48 |
+     | Records never planted, thinking on: the reasoning never closed | 2 of 48 | 1 of 48 |
+     | Planted records, thinking off | 238 of 240 | 232 of 240 |
+
+     - Q8_0's tool misses: two answer that they have no document of that name, the kind of request BF16 also declined twice in the
+       2026-12-22 run (phase E; the arm's own ambiguity); one says it has no currency data with `convert_currency` declared.
+     - Q8_0's one planted miss with thinking on gives another record's value, 'TN3T-6WH5'. A sixth BF16 reply to an absent
+       record gives another's value and says whose it is; it is not counted.
+     - Thinking off, all ten misses are in one conversation and none is a wrong value: Q8_0's eight repeat the
+       `get_record` call that the history shows and the prompt does not declare, BF16's two are the right value cut by the
+       arm's 24-token reply limit.
+     - No difference here is larger than chance gives (sign tests: tool calls p = 0.25, absent records 0.22, thinking off
+       0.11), and they do not all point one way. A loss of a few in a hundred would not have been seen. Code is not measured.
    - **Set aside** (2026-12-22, *decided*): every dense weight stays BF16. The master conversation puts quality and
      latency first. FP8 costs a little quality for decode rate, which a reader at about 50 tokens/s does not need, and
      no prefill gain is expected of it, since its weights are expanded to BF16 before the product (not measured). To
      come back to for a model that writes long replies nobody waits on, or if the card's memory runs short: the
-     embedding alone frees 485 MiB within the noise.
+     embedding alone frees 485 MiB, of host memory (6), within the noise.
    - **The allocation to come back to**: embedding, head, shared experts and gated residuals at FP8; the DeltaNet and
      attention projections stay BF16. The bar, chosen before the full run, was a tenth of Q4_0's own divergence: this is under it on both
      texts and everything at FP8 is twice over. *Arithmetic*: it frees 1,410 MiB, about 20 more experts a layer, and
@@ -1289,6 +1380,81 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      experts to the card is a quarter of the time (a CUDA trace of the tool listing), at the link's rate.
      The next-token log-probability had one block walk the whole vocabulary, 0.83 ms a draft step, more than the output head;
      a window of a few rows is now reduced in parts, and a draft step went from 2.3 to 1.6 ms.
+   - **Where a written token's time goes** (2026-12-23, 5060 Ti, context 262,144, FP8 cache; four prompts, 256-token replies,
+     and a CUDA trace of the code reply).
+
+     | A token without the head, 84 experts a layer | ms |
+     |---|---|
+     | BF16 dense products, 4.6 GB read | 11.8 |
+     | Expert products, about 1.3 of it their bytes at the card's speed and the rest host reads | 4.6 |
+     | Everything else the card computes | 2.7 |
+     | Waiting while experts change places, every 32 tokens | 2.0 |
+     | Waiting for the n-gram table's rows | 0.4 |
+     | All | 21.8 |
+
+     | A round with the head, 70 experts a layer, 2.04 tokens | ms, traced |
+     |---|---|
+     | BF16 dense products | 13.6 |
+     | Copying host experts to the card | 7.2 |
+     | Expert products | 5.0 |
+     | Everything else the card computes | 9.3 |
+     | The card idle: experts changing places 2.7, in seven pauses a reply, n-gram rows 1.3, the draft's probability read back 0.8, others | 8.9 |
+     | All, 37.7 untraced | 44.0 |
+
+   - **What a reserved context costs.** The cache is allocated whole at load, so a short conversation pays for the longest one in
+     experts. Tokens a second over the four prompts:
+
+     | Context | Without the head | With it |
+     |---|---|---|
+     | 262,144 | 45.7, 84 experts a layer | 51.1, 70 |
+     | 65,536 | 49.8, 114 | 58.0, 104 |
+     | 8,192 | 51.0, 124 | 59.4, 112 |
+
+   - **The swaps made cheaper** (the same day). Each expert moved in twelve copies that changed direction every time, and the card
+     waited about 18 us at each change. A layer's copies now go all one way, then all the other
+     (`CudaMoeOp::exchangeExperts`): the card waits 12 to 18 ms at a refresh, 28 to 61 before, the same experts and bytes moved.
+     The same four prompts: 47.2 tokens a second from 45.7 without the head, 53.1 from 51.1 with it. By the recorded traces, a higher margin
+     for a swap would gain another 0.1 ms a token, so the rule is unchanged.
+   - **At equal formats** (*arithmetic* from the tables above and FP8's kernel price below). Dense weights at 8 bits would take about 5.6 ms off
+     a token and leave room for 32 more experts a layer, about 1.8 ms: near 72 tokens a second without the head, where llama.cpp
+     wrote 66 with 92% of its own at Q8_0. By that the gap in writing speed is mostly the format's; it is not measured on the model. Mila's dense weights stay BF16 (decision 2).
+   - **BF16 in 12 bits, priced** (the same day; a kernel on its own, not in the library). Neighbouring weights have
+     neighbouring exponents: the exponent's entropy is 2.6 to 2.9 bits in every dense role of this package. Eight weights in
+     twelve bytes: a sign, the whole 7-bit mantissa and a 3-bit exponent step each, and one exponent for the eight. On normally
+     distributed weights 1% change, those over 6 binades under the largest of their eight, by at most 2^-14 of it, and 99%
+     of a product's outputs are the same BF16 value. Its decode product takes 0.75 to 0.77 of BF16's time on the large
+     matrices on both cards, which is the bytes, and 0.87 to 0.96 on the gated residuals' small ones; FP8's bytes would take
+     0.50 to 0.57. *Arithmetic*: about 2.7 ms of a token, and 1.0 GB, some 15 more experts a layer.
+     Its divergence on the model (`mila-quantization-divergence`), as KL to the shipped format, beside halving the prefill chunk,
+     which is BF16's own rounding, and FP8:
+
+     | KL to Q4_0 experts, BF16 dense | Chat replies | A document | 32K document |
+     |---|---|---|---|
+     | Half the prefill chunk | 0.0165 | 0.0162 | 0.273 |
+     | Every dense weight in 12 bits | 0.0162 | 0.0156 | 0.279 |
+     | The head alone in 12 bits | 0.0000 | 0.0000 | 0.000 |
+     | Every dense weight at FP8 | 0.0280 | 0.0266 | 0.366 |
+
+     FP8 here is Mila's own format, not Q8_0 (decision 2, *Q8_0 is not FP8*). The 32K document sits in a user's turn, which the model is
+     not trained to predict, so its column is weak evidence.
+
+     *It can be exact, and is timed* (2026-12-23, 5060 Ti; the package's 381 dense matrices that a written token reads, each
+     once, the median of 41). A weight that does not survive 12 bits, 1.26% of these, is zero in the packed row and kept beside it as a
+     4-byte correction, its column and its BF16 value. Every packed value reads back as its own weight; 12.42 bits a weight,
+     3,331 MiB for 4,290. Of the products' outputs 99.99% are BF16's own value, the rest a sum in another order.
+
+     | ms a token | BF16 | 12 bits | 12 bits, exact | Bytes and conversion of an 8-bit format |
+     |---|---|---|---|---|
+     | DeltaNet | 5.16 | 3.95 | 4.22 | 2.75 |
+     | Attention | 1.35 | 1.03 | 1.10 | 0.71 |
+     | Gated residuals | 2.06 | 1.81 | 2.23 | 1.48 |
+     | Shared experts | 0.85 | 0.67 | 0.80 | 0.69 |
+     | Output head | 2.39 | 1.80 | 1.87 | 1.20 |
+     | All | 11.80 | 9.26 | 10.22 | 6.83 |
+
+     The gated residuals are small matrices and lose by it, so they would stay BF16: 10.05 ms, 1.75 less than BF16
+     (*arithmetic*). The corrections cost 0.96 ms, about 0.3 of it their bytes. Not built: the format in the library, the check of
+     several rows, Metal's kernel, and the prefill, which would expand the weights as it expands FP8.
 8. **Family placement**: `../Qwen4.md` 6 proposes a `Qwen4` family beside `Qwen`; unchanged.
 9. **The KV cache's format** (*decided* 2026-12-22: FP8 on request, BF16 unless asked for; NVFP4 waits for a use). vLLM's launch post says the model "is trained
    for an NVFP4 KV cache", 3.6x smaller than BF16, and gives no source for it (*published*, vLLM Team and Inferact,
@@ -1340,7 +1506,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      context the memory that holds experts and the longer chunk. A request that fixes a longer context, or names a higher
      ceiling, gets it where it fits.
    - **Mila Assistant takes the FP8 cache where it holds more experts on the card** (*decided* 2026-12-22,
-     `Assistant.KvCacheChoice`), at no less context than the uncompressed cache plans. The rule reads the plan, not the
+     now the library's `chooseKvCache`, `../Deployment.md` 12.11), at no less context than the uncompressed cache plans. The rule reads the plan, not the
      family: a model with every expert on the card is chosen for as before (`../Apps/AssistantOnboarding.md` 4.4).
    - **FP8, built on CUDA** (2026-12-22). The write, its scales and the fused reads existed (`PerTokenKvFp8`,
      `Gqa.Cache.Fp8.cu`); reading by a selection is new.

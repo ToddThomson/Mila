@@ -19,6 +19,7 @@ import Dnn.Models.Architectures;
 import Distribution.ModelRecord;
 import Distribution.ModelStore;
 import Serialization.PackageFiles;
+import Deployment.SpeculativeDecode;
 
 namespace Mila::Deployment
 {
@@ -147,6 +148,31 @@ namespace Mila::Deployment
                 return std::nullopt;
 
             return stored_.drafter_path;
+        }
+
+        /**
+         * @brief The draft model the package carries and the tokens it proposes a round, as measured fastest for this model.
+         *
+         * @throws std::runtime_error when the weights' header cannot be read.
+         */
+        [[nodiscard]] std::optional<SpeculativeDecode> speculativeDecode() const
+        {
+            const std::optional<std::filesystem::path> draft_model = drafter();
+
+            if ( !draft_model )
+                return std::nullopt;
+
+            SpeculativeDecode draft{ *draft_model };
+
+            Architectures::visit( architecture(), [&]( auto named )
+                {
+                    using Architecture = typename decltype( named )::type;
+
+                    if constexpr ( Architecture::drafts )
+                        draft.draft_tokens = Architecture::draftTokens( weightsPath() );
+                } );
+
+            return draft;
         }
 
         /// False when a file the record names is missing from the store, which makes the model unloadable.

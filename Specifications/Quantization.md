@@ -79,10 +79,11 @@ Lib/Src/Dnn/
     Quantization/
         Weight/
             Policies/               -- one policy per file: NoWeightQuant, PerChannelFp8, PerGroupFp4,
-                                       PerGroupInt4, PerGroupInt6, PerGroupCodebook2, PerGroupCodebook3
+                                       PerGroupInt4, PerGroupInt6, PerGroupInt8, PerGroupCodebook2,
+                                       PerGroupCodebook3
             Concepts/               -- WeightQuantPolicy, which every policy satisfies, and the concepts naming
                                        its codes or companion tensors
-            Packing/                -- normative packed layout and CPU reference codec: codebook, INT4, INT6
+            Packing/                -- normative packed layout and CPU reference codec: codebook, INT4, INT6, INT8
             PrecisionPlan.ixx       -- per-role policy table for a block (Qwen 3.8)
         KvCache/
             Policy.ixx              -- the KvCachePolicy concept; NoKvCompression
@@ -720,6 +721,25 @@ inverts FP32 rather than FP16 `d`. Decode, Q4_0 quantized on load, 512-token pro
 alternated rounds of five runs against the `+30` build: the 26B-A4B 123.3 to 130.4 tokens a second, 8.11 to 7.67 ms a
 token (0.45 ms, beyond the 0.33 the bytes predicted); the 12B 52.2 to 53.4, 0.43 ms a token. Run to run spread under
 0.1 token a second.
+
+### Q8_0
+
+`PerGroupInt8<32>` (`Quantization/Weight/Policies/PerGroupInt8.ixx`), detected by `HasInt8Codes`: one signed byte a weight
+and one FP16 scale for every 32 inputs of a row, 8.5 bits a weight. Qwen 4's dense projections are what it was built for
+(`Models/Qwen4-MoE.md` 9, decision 2, which holds the comparison with BF16, FP8 and 12 bits).
+
+1. **The rounding rule.** `d` = the group's largest magnitude / 127, stored FP16, round to nearest even; a code is
+   `x / d` with the *stored* `d`, rounded to nearest and clamped to -127..127; a group of zeros has `d` = 0 and codes 0.
+   Normative in `Quantization/Weight/Packing/Int8Packing.ixx`, and the CUDA quantizer matches it bit for bit.
+2. **Quantized on load or read as stored.** The codes are `UINT8` `[rows, columns]`, the scales FP16 `[rows, columns/32]`;
+   `columns` is a multiple of 32 or the build refuses it. On Metal quantize-on-load runs the codec itself on the host, in
+   the memory the two share.
+3. **One row and several.** One row takes a matvec that applies each group's scale to its FP32 partial
+   (`CudaMatVecBias.Bf16.cu`). Two to eight rows, a verify or several sequences decoded together, read each weight once
+   for all of them (`CudaDecodeRows.cu`), and round `code * d` to BF16 first, since the packed multiply takes BF16.
+4. **Prefill expands to BF16** a strip at a time and multiplies with cuBLASLt, as FP8 does.
+5. **Metal** takes its own lanes: one row four outputs at a time, two, three to four and five to eight rows in passes of
+   two, four and eight, because a pass costs the rows it is built for whatever it is given. Prefill expands to FP16.
 
 ---
 

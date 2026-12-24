@@ -16,7 +16,7 @@ Qwen's 35-billion-parameter mixture-of-experts model, packaged for
 [Mila](https://github.com/ToddThomson/Mila) so that it runs on a single 16 GB graphics card. It holds a
 conversation, thinks before it answers, and calls tools.
 
-**About 44 GB to download.** It needs:
+**About 46 GB to download.** It needs:
 
 - Windows or Linux, and an NVIDIA GPU with 16 GB of memory
 - 32 GB of system memory: up to 15 GB of it holds the part of the model that the card has no room for
@@ -53,6 +53,10 @@ requests that need one exact tool call, 24 at each length, on the same card:
 | 65,536 tokens | 478 of 480 | 24 of 24 |
 | 131,072 tokens | 468 of 480 | 24 of 24 |
 | 229,376 tokens | 461 of 480 | 23 of 24 |
+| 262,144 tokens | 461 of 480 | 24 of 24 |
+
+The last row was measured with the 8-bit KV cache and the others with the 16-bit one. Mila Assistant and
+`mila-chat` choose between them for your card.
 
 Asked for a fact that was never in the conversation, it never made one up (96 asked at each length). Benchmark
 scores against the original model are not yet measured.
@@ -64,6 +68,7 @@ scores against the original model are not yet measured.
 | `qwen4_35b_a3b_q4_0.safetensors` | Weights |
 | `ngram_table.tf_layer_1.safetensors` | Weights read from the SSD as the model runs |
 | `expert_ranking.safetensors` | Which experts to keep on the graphics card |
+| `qwen4_35b_a3b_drafter_bf16.safetensors` | Draft model, which makes replies faster where it fits on the GPU beside the model |
 | `qwen38_tokenizer.bin` | Tokenizer |
 | `mila.json` | What the model is and can do, and each file's checksum |
 | `LICENSE` | Apache License 2.0 |
@@ -71,7 +76,7 @@ scores against the original model are not yet measured.
 ## Format
 
 The routed experts, most of the model's weights, are Q4_0: 4-bit values with one FP16 scale per group of 32. The
-n-gram table is FP8. Everything else, attention and the shared expert among it, stays BF16.
+n-gram table is FP8. Everything else, attention, the shared expert and the draft model among it, stays BF16.
 
 The files open in any safetensors reader, but loading them as a model requires Mila; `transformers`, vLLM and
 llama.cpp cannot load them.
@@ -82,7 +87,8 @@ Per the Apache 2.0 requirement to state changes:
 
 - The routed experts' weights quantized to Q4_0
 - The n-gram table stored as FP8, in a file of its own
-- Converted to Mila's safetensors layout, without the vision tower and the multi-token prediction layer
+- The multi-token prediction layer stored in a file of its own, as the draft model
+- Converted to Mila's safetensors layout, without the vision tower
 - No fine-tuning, distillation, or other change to what the model learned
 
 ## License and attribution

@@ -267,6 +267,13 @@ supplies `"auto"`.** That is what makes rule one of §3 achievable — a run wit
 anywhere opens at the largest context the card in the machine can hold, rather than at a number
 guessed years earlier on different hardware.
 
+**`kv_cache` takes `auto`, `bf16` or `fp8`, and unset is `auto`** (2026-12-23): the library chooses the cache for each model as
+it loads (`Deployment.md` 12.11), which also asks for a context of 65,536 or more before the rule below. `/context` names the
+cache the model runs with, marked `(auto)` where it was chosen. A `/context` change chooses again at the new length.
+
+**`draft_model` takes `auto` or `off`, and unset is `auto`** (2026-12-23): a draft model the package carries is used where it
+costs neither context nor prefill chunk (`Deployment.md` 2.1). `/context` says when one is in use.
+
 ### What auto resolves to
 
 The largest context whose whole predicted footprint fits the device's **free memory**, bounded

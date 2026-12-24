@@ -324,6 +324,10 @@ namespace Mila::Bindings
             {
                 request.withQ4_0Quantization();
             }
+            else if ( name == "q4_0-q8_0" )
+            {
+                request.withWeightQuantization( WeightQuantization::Q4_0Q8_0 );
+            }
             else if ( name == "cb2-3" )
             {
                 request.withPrecisionPlan();
@@ -335,7 +339,7 @@ namespace Mila::Bindings
             else
             {
                 throw std::runtime_error( std::format(
-                    "{}: '{}' is not a weight format. Expected bf16, fp8, fp4, q4_0, cb2-3 or fp4-cb3.{}",
+                    "{}: '{}' is not a weight format. Expected bf16, fp8, fp4, q4_0, q4_0-q8_0, cb2-3 or fp4-cb3.{}",
                     subject, name, name == "fp32" ? " These sessions are BF16 instantiations." : "" ) );
             }
         }
@@ -558,19 +562,33 @@ namespace Mila::Bindings
             }
         }
 
-        /// As above, for a model that reads more of its package than its weights.
+        /**
+         * @brief Load an installed model with the KV cache the caller named, and with the draft model its package carries
+         *        where the library finds it fits (Deployment.md 2.1).
+         */
         template<typename TModel>
-        std::unique_ptr<TModel> loadDeployment(
-            const std::filesystem::path& weights, const Mila::Dnn::Serialization::PackageFiles& files,
-            const DeploymentRequest& request, const std::string& subject, std::optional<int> device_index )
+        std::unique_ptr<TModel> loadInstalled( const InstalledModel& model, const DeploymentRequest& request, bool draft_model,
+            std::optional<int> device_index )
         {
+            const ChosenDeployment chosen = chooseDeployment( model.name(), request,
+                DeploymentPreferences{ .kv_cache = request.getKvCacheCompression(), .draft_model = draft_model } );
+
+            const auto load = [&]( const auto& deployment )
+            {
+                if constexpr ( requires { TModel::load( model.weightsPath(), model.packageFiles(), deployment ); } )
+                    return TModel::load( model.weightsPath(), model.packageFiles(), deployment );
+                else
+                    return TModel::load( model.weightsPath(), deployment );
+            };
+
             try
             {
-                return TModel::load( weights, files, request );
+                // With no plan the request is refused, and the refusal says what does not fit.
+                return chosen.plan ? load( *chosen.plan ) : load( chosen.request );
             }
             catch ( const DeploymentRefusedError& error )
             {
-                throw std::runtime_error( describeRefusal( subject, device_index, error.refusal() ) );
+                throw std::runtime_error( describeRefusal( model.name(), device_index, error.refusal() ) );
             }
         }
 
@@ -1030,7 +1048,7 @@ namespace Mila::Bindings
 
     std::unique_ptr<GemmaSession> GemmaSession::fromStore(
         const std::string& name, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& kv_cache )
+        const std::string& kv_cache, bool draft_model )
     {
         const auto model = requireInstalledModel( name, ModelType::Gemma );
 
@@ -1038,8 +1056,7 @@ namespace Mila::Bindings
         const DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, name );
 
         auto impl = std::make_unique<Impl>();
-        impl->model = loadDeployment<GemmaCudaBf16>(
-            model.weightsPath(), request, model.name(), device_index );
+        impl->model = loadInstalled<GemmaCudaBf16>( model, request, draft_model, device_index );
         impl->sampling = storedSampling( model );
 
         return std::unique_ptr<GemmaSession>( new GemmaSession( std::move( impl ) ) );
@@ -1237,7 +1254,7 @@ namespace Mila::Bindings
 
     std::unique_ptr<Qwen4Session> Qwen4Session::fromStore(
         const std::string& name, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& kv_cache )
+        const std::string& kv_cache, bool draft_model )
     {
         const auto model = requireInstalledModel( name, ModelType::Qwen4 );
 
@@ -1245,8 +1262,7 @@ namespace Mila::Bindings
         const DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, name );
 
         auto impl = std::make_unique<Impl>();
-        impl->model = loadDeployment<Qwen4CudaBf16>(
-            model.weightsPath(), model.packageFiles(), request, model.name(), device_index );
+        impl->model = loadInstalled<Qwen4CudaBf16>( model, request, draft_model, device_index );
         impl->sampling = storedSampling( model );
 
         return std::unique_ptr<Qwen4Session>( new Qwen4Session( std::move( impl ) ) );

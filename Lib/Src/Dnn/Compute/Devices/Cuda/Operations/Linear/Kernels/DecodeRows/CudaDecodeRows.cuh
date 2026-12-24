@@ -22,6 +22,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         Fp4,            ///< FP4 E2M1 nibbles [OC, C / 2], low nibble the even column; FP32 scale per group
         Int4,           ///< INT4 codes [OC, C / 2] (Int4Packing.ixx); IEEE half scale per group of 32
         Int6,           ///< INT6 rows of [3C / 4] bytes, low nibbles then high two bits (Int6Packing.ixx); half scale per 32
+        Int8,           ///< signed INT8 codes [OC, C] (Int8Packing.ixx); half scale per group of 32
         Codebook2,      ///< 2-bit codes [OC, C / 4] into a 4-entry FP32 table; half scale per group
         Codebook3       ///< Codebook2's plane plus a 1-bit plane [OC, C / 8], an 8-entry table; half scale per group
     };

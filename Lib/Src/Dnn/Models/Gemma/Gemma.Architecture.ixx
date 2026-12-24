@@ -8,10 +8,12 @@ export module Dnn.Models.GemmaArchitecture;
 import std;
 import Compute.DeviceType;
 import Dnn.TensorDataType;
+import Dnn.TensorTypes;
 import Dnn.Models.Conversation.Protocol;
 import Dnn.Models.GemmaModel;
 import Dnn.Models.GemmaChatProtocol;
 import Data.BpeTokenizer;
+import Serialization.WeightsReader;
 
 namespace Mila::Dnn
 {
@@ -28,6 +30,17 @@ namespace Mila::Dnn
 
         /// Its packages may carry an MTP draft model, and this build decodes with one.
         static constexpr bool drafts = true;
+
+        /**
+         * @brief Tokens Google's drafter proposes a round, by its speedup on prose, code and chat (Gemma4Mtp.md 4.7, 4.8).
+         *
+         * Prose loses more to a round too long than chat does to one too short, so the 12B takes 3 and the 26B-A4B, whose
+         * check reads more experts for each token, 2.
+         */
+        static dim_t draftTokens( const std::filesystem::path& weights )
+        {
+            return Serialization::WeightsReader( weights ).getWeightsMetadata().num_experts > 0 ? 2 : 3;
+        }
 
         template<Compute::DeviceType TDeviceType, TensorDataType TPrecision>
         using Model = GemmaModel<TDeviceType, TPrecision>;

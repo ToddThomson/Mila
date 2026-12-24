@@ -9,8 +9,6 @@ export module Assistant.Models;
 import std;
 import nlohmann.json;
 import Mila;
-import Assistant.KvCacheChoice;
-import Assistant.KvCachePrice;
 
 namespace Mila::Assistant
 {
@@ -41,6 +39,7 @@ namespace Mila::Assistant
             case WeightQuantization::FP8: return "fp8";
             case WeightQuantization::FP4: return "fp4";
             case WeightQuantization::Q4_0: return "q4_0";
+            case WeightQuantization::Q4_0Q8_0: return "q4_0-q8_0";
             case WeightQuantization::Plan: return "cb2-3";
             case WeightQuantization::Fp4Codebook3: return "fp4-cb3";
             case WeightQuantization::None: return "none";
@@ -56,6 +55,7 @@ namespace Mila::Assistant
         if ( word == "fp8" ) return WeightQuantization::FP8;
         if ( word == "fp4" ) return WeightQuantization::FP4;
         if ( word == "q4_0" ) return WeightQuantization::Q4_0;
+        if ( word == "q4_0-q8_0" ) return WeightQuantization::Q4_0Q8_0;
 
         return std::nullopt;
     }
@@ -150,9 +150,9 @@ namespace Mila::Assistant
         const std::string owner( Mila::Distribution::kDefaultHubOwner );
         const auto hub = Mila::Distribution::makeAnonymousModelHub();
         const auto installed = Mila::Distribution::ModelStore{}.list();
-        // Each priced with both caches, and planned with the one the harness chooses for it (Assistant.KvCacheChoice),
+        // Each priced with both caches, and planned with the one the harness chooses for it (chooseKvCache),
         // then ranked as the library ranks, so a model measured agentic with the FP8 cache is suggested as it runs. An
-        // automatic context is asked for at the agentic depth first, as the session's load asks (requestForModel), and a
+        // automatic context is asked for at the agentic depth first, as the session's load asks (chooseDeployment), and a
         // model neither cache takes there is listed at the most that fits.
         const bool automatic = request.isContextLengthAutomatic();
         Mila::Deployment::DeploymentRequest deep = request;
@@ -186,9 +186,9 @@ namespace Mila::Assistant
         std::vector<Mila::Deployment::PublishedModelFit> fits;
         std::set<std::string> fp8_chosen;
 
-        const auto bestOf = []( const Mila::Deployment::PublishedModelFit& fit ) -> std::optional<KvCachePrice>
+        const auto bestOf = []( const Mila::Deployment::PublishedModelFit& fit ) -> std::optional<Mila::Deployment::KvCachePrice>
             {
-                return fit.plans ? std::optional<KvCachePrice>( KvCachePrice::of( fit.plans->best() ) ) : std::nullopt;
+                return fit.plans ? std::optional( Mila::Deployment::KvCachePrice::of( fit.plans->best() ) ) : std::nullopt;
             };
 
         const auto named = []( std::vector<Mila::Deployment::PublishedModelFit>& among, const std::string& name )
@@ -201,11 +201,12 @@ namespace Mila::Assistant
         {
             const auto at_depth = named( deep_plain, fit.model.name() );
             const bool reaches_depth = at_depth != deep_plain.end() && at_depth->plans;
-            const std::optional<KvCachePrice> uncompressed = !automatic ? bestOf( fit )
+            const std::optional<Mila::Deployment::KvCachePrice> uncompressed = !automatic ? bestOf( fit )
                 : reaches_depth ? bestOf( *at_depth ) : std::nullopt;
             const auto other = named( with_fp8, fit.model.name() );
 
-            if ( other != with_fp8.end() && chooseKvCache( uncompressed, bestOf( *other ) ) == Mila::Dnn::KvCacheCompression::FP8 )
+            if ( other != with_fp8.end()
+                && Mila::Deployment::chooseKvCache( uncompressed, bestOf( *other ) ) == Mila::Dnn::KvCacheCompression::FP8 )
             {
                 fp8_chosen.insert( other->model.name() );
                 fits.push_back( std::move( *other ) );

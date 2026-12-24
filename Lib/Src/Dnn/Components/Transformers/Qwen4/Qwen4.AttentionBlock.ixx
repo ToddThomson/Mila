@@ -68,14 +68,16 @@ namespace Mila::Dnn
      * per-layer embedding but does not run it: the embedding reads the token ids, which the network holds, so the
      * network runs it before the block's step.
      *
-     * @tparam TExpertQuantization The routed bank's weight policy. Every other projection holds the activation
-     *         precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
+     * @tparam TExpertQuantization The routed bank's weight policy.
      * @tparam TTableResidency     Where the per-layer embedding's n-gram table is held (NgramEmbedding).
      * @tparam TKvCachePolicy      How the attention cache holds its keys and values. The indexer's keys stay at the
      *         activation precision under every policy: 3% of the cache's bytes (Models/Qwen4-MoE.md 9.9).
+     * @tparam TDenseQuantization  The weight policy of the layer's other projections; the gated residuals, the router, the
+     *         indexer and the gates hold the activation precision (Models/Qwen4-MoE.md 9, decision 2).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
-        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression>
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression,
+        WeightQuantPolicy TDenseQuantization = NoWeightQuant>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4AttentionBlock : public CompositeComponent<TDeviceType, TPrecision>, public ITransformerBlock<TDeviceType, TPrecision>
     {
@@ -88,10 +90,10 @@ namespace Mila::Dnn
         using RopeType = Rope<TDeviceType, TPrecision>;
         using AttentionType = GroupedQueryAttention<TDeviceType, TPrecision, TKvCachePolicy>;
         using IndexerType = QsaIndexer<TDeviceType, TPrecision>;
-        using LinearType = Linear<TDeviceType, TPrecision>;
+        using LinearType = Linear<TDeviceType, TPrecision, TDenseQuantization>;
         using OutputGateType = AttentionOutputGate<TDeviceType, TPrecision, ActivationType::Sigmoid>;
         using ResidualType = GatedResidual<TDeviceType, TPrecision>;
-        using FeedForwardType = Qwen4FeedForward<TDeviceType, TPrecision, TExpertQuantization>;
+        using FeedForwardType = Qwen4FeedForward<TDeviceType, TPrecision, TExpertQuantization, TDenseQuantization>;
         using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision, TTableResidency>;
 
         /**

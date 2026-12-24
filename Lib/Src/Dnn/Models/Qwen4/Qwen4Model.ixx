@@ -714,24 +714,28 @@ namespace Mila::Dnn
         static constexpr std::int32_t kEndOfTextToken = 248044;  // <|endoftext|>
 
         template<WeightQuantPolicy TExpertQuantization, EmbeddingTableResidency TTableResidency,
-            KvCachePolicy TKvCachePolicy = NoKvCompression>
-        using NetworkFor = Qwen4Transformer<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy>;
+            KvCachePolicy TKvCachePolicy = NoKvCompression, WeightQuantPolicy TDenseQuantization = NoWeightQuant>
+        using NetworkFor = Qwen4Transformer<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy,
+            TDenseQuantization>;
 
-        // Q4_0 experts, quantized on load from BF16 or read as stored; everything else stays at the activation precision.
+        // Q4_0 experts, and Q8_0 for the dense projections, quantized on load from BF16 or read as stored.
         using Q4_0 = PerGroupInt4<32>;
+        using Q8_0 = PerGroupInt8<32>;
 
         /**
          * @brief The one bridge from the package and the request to the network type, for planning and loading alike.
          *
          * The tables' residency is the package's; the routed experts load at the activation precision or as Q4_0 (BF16
-         * only), the KV cache as the request names it, and any other request is refused by name.
+         * only), with Q4_0 experts the dense projections at the activation precision or as Q8_0, the KV cache as the request
+         * names it, and any other request is refused by name.
          */
         template<typename TResult, typename TAction>
         static TResult dispatchChassis( const std::filesystem::path& path, const PackageFiles& files,
             WeightQuantization weight_quantization, KvCacheCompression kv_cache_compression, std::string_view caller,
             TAction&& action )
         {
-            const bool q4_0 = weight_quantization == WeightQuantization::Q4_0;
+            const bool q8_0_dense = weight_quantization == WeightQuantization::Q4_0Q8_0;
+            const bool q4_0 = weight_quantization == WeightQuantization::Q4_0 || q8_0_dense;
 
             if ( weight_quantization != WeightQuantization::None && !q4_0 )
             {
@@ -750,6 +754,15 @@ namespace Mila::Dnn
                     {
                         if constexpr ( TPrecision == TensorDataType::BF16 )
                         {
+                            if constexpr ( OperationSupported<OperationType::LinearOp, TDeviceType, TPrecision, Q8_0> )
+                            {
+                                if ( q8_0_dense && tables_in_files )
+                                    return action.template operator()<NetworkFor<Q4_0, EmbeddingTableResidency::File, TKvCachePolicy, Q8_0>>();
+
+                                if ( q8_0_dense )
+                                    return action.template operator()<NetworkFor<Q4_0, EmbeddingTableResidency::Device, TKvCachePolicy, Q8_0>>();
+                            }
+
                             if ( tables_in_files )
                                 return action.template operator()<NetworkFor<Q4_0, EmbeddingTableResidency::File, TKvCachePolicy>>();
 
@@ -777,9 +790,11 @@ namespace Mila::Dnn
         // that holds experts on the device and the longer prefill chunk; a caller that wants it names it, or a ceiling.
         static constexpr dim_t kAutomaticContextCeiling = 262144;
 
-        // What the trial must pin past the longer chunk's plan. The load pins in other sizes than the trial does, and gets
-        // less near the limit: 14.745 GiB pinned by the trial's blocks was refused in the load's (Models/Qwen4-MoE.md 6).
-        static constexpr std::size_t kPinnedRoomForLongerChunk = std::size_t{ 256 } << 20;
+        // How far a trial's bytes may be from what another plan's allocations would pin: a system rounds each one up, and
+        // a large one needs more left than itself (Models/Qwen4-MoE.md 6). Closer than this, only a trial of the plan's own
+        // says; the longer prefill chunk, which is optional, is not taken.
+        static constexpr std::size_t kPinnedMargin = std::size_t{ 256 } << 20;
+        static constexpr std::size_t kPinnedRoomBlock = std::size_t{ 64 } << 20;
 
         /// @p request with kAutomaticContextCeiling where it leaves the context to the planner and names no ceiling.
         static DeploymentRequest withContextCeiling( DeploymentRequest request )
@@ -803,10 +818,12 @@ namespace Mila::Dnn
          * @brief The plan with as many experts a layer on the device as the memory it left holds, the same number in
          *        every layer (Models/Qwen4-MoE.md 8, phase F step 1). The plan was priced with every expert in host
          *        memory, so its context was decided first. A device that reports no memory holds every expert.
+         *
+         * @param load_staging What the load pins while it streams the weights, in two buffers.
          */
         template<typename TNetwork>
         static DeploymentPlan placeExperts( TNetwork& network, const DeploymentPlan& plan, const DeploymentRequest& request,
-            const Qwen4Config& config )
+            const Qwen4Config& config, std::size_t load_staging )
         {
             const dim_t experts = config.getNumExperts();
             const BuildContext context = plan.buildContext();
@@ -818,8 +835,27 @@ namespace Mila::Dnn
                 return network.getRequiredMemory( context );
             };
 
+            const auto planWith = [&]( dim_t count )
+            {
+                const MemoryStats footprint = footprintWith( count );
+                const std::vector<std::size_t> experts_in_host = network.hostExpertBlocks();
+
+                // What the footprint holds in host memory besides the experts: the token table, and the n-gram rows on
+                // their way from the file, a few small buffers counted as one.
+                const std::size_t token_table = footprint.host_parameter_bytes
+                    - std::reduce( experts_in_host.begin(), experts_in_host.end(), std::size_t{ 0 } );
+
+                std::vector<std::size_t> pinned{ token_table };
+                pinned.insert( pinned.end(), experts_in_host.begin(), experts_in_host.end() );
+                pinned.push_back( footprint.host_state_bytes );
+                pinned.insert( pinned.end(), 2, load_staging / 2 );
+                std::erase( pinned, std::size_t{ 0 } );
+
+                return plan.withExpertsOnDevice( count, footprint, std::move( pinned ) );
+            };
+
             if ( !plan.reading().reportsMemory() )
-                return plan.withExpertsOnDevice( experts, footprintWith( experts ) );
+                return planWith( experts );
 
             const std::size_t budget = deviceBudget( request, plan.reading() );
 
@@ -837,7 +873,7 @@ namespace Mila::Dnn
                     does_not_fit = count;
             }
 
-            return plan.withExpertsOnDevice( fits, footprintWith( fits ) );
+            return planWith( fits );
         }
 
         /**
@@ -845,48 +881,54 @@ namespace Mila::Dnn
          *        context shortened until what it pins -- its host memory and the load's staging beside it -- is no more
          *        than the system would pin, or a refusal saying so (Models/Qwen4-MoE.md 6).
          *
-         * A system pins well below its free memory and reports no limit, so the limit is read by trial, once, up to
-         * what the request's own plan would pin, unless the request carries a reading that covers it. An automatic context is searched by bisection on the context grid: a
-         * longer context leaves less device memory for experts, so its pinned bytes are never fewer.
+         * A system pins well below its free memory and reports no limit, so the limit is read by trial, in the
+         * allocations the load would make, unless the request carries a reading that covers it. An automatic context is
+         * searched by bisection on the context grid: a longer context leaves less device memory for experts, so its
+         * pinned bytes are never fewer. What the search finds is tried in its own allocations before it is planned.
          *
-         * @param request      The request as the caller made it.
-         * @param reading      The device reading every plan is priced against.
-         * @param load_staging What the load pins while it streams the weights.
-         * @param planAt       Plans a request within a longest chunk, the experts placed.
+         * A request against the whole device asks what an empty one would hold, so no trial is made for it: a model
+         * already loaded may have pinned most of what the system allows.
+         *
+         * @param request The request as the caller made it.
+         * @param reading The device reading every plan is priced against.
+         * @param planAt  Plans a request within a longest chunk, the experts placed.
          */
         template<typename TPlanAt>
         static std::expected<DeploymentPlan, DeviceShortfall> fitPinnedExperts(
-            const DeploymentRequest& request, const DeviceReading& reading, std::size_t load_staging, const TPlanAt& planAt )
+            const DeploymentRequest& request, const DeviceReading& reading, const TPlanAt& planAt )
         {
             auto planned = planAt( request, kContextChunk );
 
-            if ( !planned || !reading.reportsMemory() )
+            if ( !planned || !reading.reportsMemory() || request.plansAgainstWholeDeviceMemory() )
                 return planned;
 
             const std::vector<DeploymentPlan> longer = withLongerChunks( request, *planned, planAt );
 
             // The load's staging is freed before the first prompt, and its room is what the saved positions' host copies
             // take afterwards: 63 MB each, against staging of up to 512 MB.
-            const auto pinnedBy = [&]( const DeploymentPlan& plan )
-            {
-                return plan.footprint().totalHostBytes() + load_staging;
-            };
-
-            const std::size_t wanted = pinnedBy( *planned );
+            const std::size_t wanted = planned->pinnedHostBytes();
 
             // One trial for every chunk: a longer one never pins fewer, and is taken only with room to spare.
             const std::size_t most_wanted = longer.empty() ? wanted
-                : std::max( wanted, pinnedBy( longer.front() ) + kPinnedRoomForLongerChunk );
+                : std::max( wanted, longer.front().pinnedHostBytes() + kPinnedMargin );
             DeviceReading host = reading;
             host.pinnable_host = request.getPinnableHostMemory();
             const bool given = host.pinnable_host.settles( most_wanted );
 
             if ( !given )
-                host = reading.withPinnableHostMemory( most_wanted );
+            {
+                const std::span<const std::size_t> own = planned->pinnedHostBlocks();
+                std::vector<std::size_t> blocks( own.begin(), own.end() );
+
+                for ( std::size_t bytes = wanted; bytes < most_wanted; bytes += blocks.back() )
+                    blocks.push_back( std::min( kPinnedRoomBlock, most_wanted - bytes ) );
+
+                host = reading.withPinnableHostMemory( blocks );
+            }
 
             for ( const DeploymentPlan& plan : longer )
             {
-                if ( host.pinnable_host.bytes >= pinnedBy( plan ) + kPinnedRoomForLongerChunk )
+                if ( host.pinnable_host.bytes >= plan.pinnedHostBytes() + kPinnedMargin )
                     return plan.withPinnableHostMemory( host.pinnable_host );
             }
 
@@ -898,12 +940,11 @@ namespace Mila::Dnn
                 // Never on a reading the request brought, which may be an old one.
                 if ( given )
                 {
-                    return fitPinnedExperts( DeploymentRequest( request ).withPinnableHostMemory( {} ), reading,
-                        load_staging, planAt );
+                    return fitPinnedExperts( DeploymentRequest( request ).withPinnableHostMemory( {} ), reading, planAt );
                 }
 
                 return std::unexpected( DeviceShortfall::hostMemoryDoesNotFit( host, request.getHeadroom(),
-                    plan.contextLength(), plan.footprint(), pinnedBy( plan ) ) );
+                    plan.contextLength(), plan.footprint(), plan.pinnedHostBytes() ) );
             };
 
             if ( !request.isContextLengthAutomatic() )
@@ -920,9 +961,21 @@ namespace Mila::Dnn
                 return planAt( asked, kContextChunk );
             };
 
+            // A reading an earlier plan left is what a plan shortened to it was found to pin, so it needs no margin.
             const auto pins = [&]( const std::expected<DeploymentPlan, DeviceShortfall>& plan )
             {
-                return plan && pinnedBy( *plan ) <= host.pinnable_host.bytes;
+                return plan && plan->pinnedHostBytes() + ( given ? 0 : kPinnedMargin ) <= host.pinnable_host.bytes;
+            };
+
+            const auto shortened = [&]( const DeploymentPlan& plan )
+            {
+                return plan.withContextLimitedBy( DeploymentPlan::ContextLimit::HostMemory )
+                    .withPinnableHostMemory( { .bytes = plan.pinnedHostBytes(), .is_limit = true } );
+            };
+
+            const auto tried = [&]( const DeploymentPlan& plan )
+            {
+                return reading.withPinnableHostMemory( plan.pinnedHostBlocks() );
             };
 
             auto at_floor = planWithCeiling( floor );
@@ -930,32 +983,48 @@ namespace Mila::Dnn
             if ( !at_floor )
                 return at_floor;
 
-            if ( !pins( at_floor ) )
-                return refusal( *at_floor );
-
-            // Ceilings in grid steps: fits pins, does_not_fit does not.
-            dim_t fits = floor / step;
-            dim_t does_not_fit = planned->contextLength() / step;
-            std::expected<DeploymentPlan, DeviceShortfall> best = std::move( at_floor );
-
-            while ( does_not_fit - fits > 1 )
+            // Each round lowers the limit to what the last one's own allocations pinned, so it ends at the floor at last.
+            while ( pins( at_floor ) )
             {
-                const dim_t middle = fits + ( does_not_fit - fits ) / 2;
-                auto candidate = planWithCeiling( middle * step );
+                // Ceilings in grid steps: fits pins, does_not_fit does not.
+                dim_t fits = floor / step;
+                dim_t does_not_fit = planned->contextLength() / step;
+                std::expected<DeploymentPlan, DeviceShortfall> best = at_floor;
 
-                if ( pins( candidate ) )
+                while ( does_not_fit - fits > 1 )
                 {
-                    fits = middle;
-                    best = std::move( candidate );
+                    const dim_t middle = fits + ( does_not_fit - fits ) / 2;
+                    auto candidate = planWithCeiling( middle * step );
+
+                    if ( pins( candidate ) )
+                    {
+                        fits = middle;
+                        best = std::move( candidate );
+                    }
+                    else
+                    {
+                        does_not_fit = middle;
+                    }
                 }
-                else
-                {
-                    does_not_fit = middle;
-                }
+
+                if ( given )
+                    return shortened( *best ).withPinnableHostMemory( host.pinnable_host );
+
+                const DeviceReading own = tried( *best );
+
+                if ( !own.pinnable_host.is_limit )
+                    return shortened( *best );
+
+                host = own;
             }
 
-            return best->withContextLimitedBy( DeploymentPlan::ContextLimit::HostMemory )
-                .withPinnableHostMemory( host.pinnable_host );
+            if ( !given && at_floor->pinnedHostBytes() <= host.pinnable_host.bytes + kPinnedMargin
+                && !tried( *at_floor ).pinnable_host.is_limit )
+            {
+                return shortened( *at_floor );
+            }
+
+            return refusal( *at_floor );
         }
 
         /// @p planned again at each longer chunk its context leaves room for, the longest first.
@@ -1057,10 +1126,10 @@ namespace Mila::Dnn
                     if ( !planned )
                         return planned;
 
-                    return placeExperts( network, *planned, asked, config );
+                    return placeExperts( network, *planned, asked, config, load_staging );
                 };
 
-                return fitPinnedExperts( request, reading, load_staging, planAt );
+                return fitPinnedExperts( request, reading, planAt );
             }
             else
             {

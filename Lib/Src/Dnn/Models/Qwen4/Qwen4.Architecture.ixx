@@ -8,6 +8,7 @@ export module Dnn.Models.Qwen4Architecture;
 import std;
 import Compute.DeviceType;
 import Dnn.TensorDataType;
+import Dnn.TensorTypes;
 import Dnn.Models.Conversation.Protocol;
 import Dnn.Models.Qwen4Model;
 import Dnn.Models.Qwen4ChatProtocol;
@@ -27,6 +28,13 @@ namespace Mila::Dnn
         static constexpr std::array<std::string_view, 1> template_versions{ "4" };
 
         static constexpr bool drafts = true;
+
+        /// The most tokens the draft head proposes a round; it stops sooner where it is unsure (Models/Qwen4-MoE.md 9,
+        /// decision 7).
+        static dim_t draftTokens( const std::filesystem::path& )
+        {
+            return 6;
+        }
 
         /// CUDA alone: the n-gram and per-layer embeddings and the indexer have no Metal operation yet
         /// (Models/Qwen4-MoE.md 8, step 7), so the model type is not instantiated for any other device.

@@ -40,6 +40,13 @@ class Settings(BaseSettings):
             "so 'auto' fits more of it."
         ),
     )
+    draft_model: bool = Field(
+        True,
+        description=(
+            "Use the draft model some models come with, which makes replies faster, where it fits beside the model "
+            "without shortening the context."
+        ),
+    )
     device_index: int = Field(0, description="CUDA device ordinal.")
 
     # No generation defaults. A sampling knob a request leaves out is the model's own recommended setting, read from

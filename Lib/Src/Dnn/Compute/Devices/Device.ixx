@@ -96,15 +96,17 @@ namespace Mila::Dnn::Compute
         }
 
         /**
-         * @brief How many bytes of host memory this device could map now, up to @p wanted, read by pinning them and
-         *        letting them go.
+         * @brief How many bytes of host memory this device could map now, read by pinning @p blocks in their order until
+         *        one is refused, and letting them go.
          *
-         * A system pins well below its free memory and reports no such limit, so the reading is a trial. Zero for a
-         * device that maps no host memory, which is the default.
+         * A system pins well below its free memory and reports no such limit, so the reading is a trial. What it pins
+         * depends on the sizes asked for, so the blocks are the allocations the caller would make. Zero for a device
+         * that maps no host memory, which is the default.
          *
-         * @param wanted The most worth reading: what a plan would pin.
+         * @param blocks The bytes of each allocation.
+         * @return The bytes of the blocks pinned before the first refusal.
          */
-        virtual std::size_t readPinnableHostBytes( [[maybe_unused]] std::size_t wanted ) const
+        virtual std::size_t readPinnableHostBytes( [[maybe_unused]] std::span<const std::size_t> blocks ) const
         {
             return 0;
         }

@@ -127,6 +127,13 @@ namespace Mila::Dnn::Compute
         using type = CudaLinearOp<TensorDataType::BF16, PerGroupInt6<32>>;
     };
 
+    /// INT8 codes, one FP16 scale per 32 weights (Q8_0). Requires SM >= 8.0.
+    template<>
+    struct OperationTraits<OperationType::LinearOp, DeviceType::Cuda, TensorDataType::BF16, PerGroupInt8<32>>
+    {
+        using type = CudaLinearOp<TensorDataType::BF16, PerGroupInt8<32>>;
+    };
+
     /// FP4 E2M1 per-group quantized BF16 path. W4A16 fused GEMM with E2M1 decode, group_size=128. Requires SM >= 8.0.
     template<>
     struct OperationTraits<OperationType::LinearOp, DeviceType::Cuda, TensorDataType::BF16, PerGroupFp4<128>>

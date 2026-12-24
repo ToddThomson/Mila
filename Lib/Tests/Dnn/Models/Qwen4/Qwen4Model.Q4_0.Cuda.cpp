@@ -40,6 +40,8 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         using Q4Network = Qwen4Transformer<DeviceType::Cuda, P, Q4_0>;
         using Q4Fp8CacheNetwork = Qwen4Transformer<DeviceType::Cuda, P, Q4_0, EmbeddingTableResidency::Device,
             Quant::KvCache::PerTokenKvFp8<>>;
+        using Q8DenseNetwork = Qwen4Transformer<DeviceType::Cuda, P, Q4_0, EmbeddingTableResidency::Device,
+            Quant::KvCache::NoKvCompression, Quant::Weight::PerGroupInt8<32>>;
 
         constexpr dim_t kContext = 32;
         constexpr dim_t kPrompt = 24;
@@ -462,6 +464,32 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         auto model = ModelType::load( weightsPath(), config, Device::Cuda( 0 ) );
 
         EXPECT_EQ( greedyReply( *model ), greedyTokens( handBuiltLogits<Q4Fp8CacheNetwork>( std::nullopt ) ) );
+    }
+
+    // Q8_0 dense projections beside the Q4_0 experts: planned at fewer device bytes than BF16 ones, and the greedy reply,
+    // decode replayed, is the hand-built network's.
+    TEST_F( Qwen4ModelQ4CudaTests, Q8_0Projections_ArePlannedAndGenerateAsTheHandBuiltNetwork )
+    {
+        auto config = q4ModelConfig();
+        config.withWeightQuantization( WeightQuantization::Q4_0Q8_0 );
+
+        const auto planOf = [&]( const Qwen4ModelConfig& asked )
+        {
+            return ModelType::planDeployment( weightsPath(),
+                DeploymentRequest::fromModelConfig( asked ).withAllowedDevices( Device::Cuda( 0 ) ) );
+        };
+
+        const auto q8_0 = planOf( config );
+        const auto bf16 = planOf( q4ModelConfig() );
+
+        ASSERT_TRUE( q8_0.has_value() );
+        ASSERT_TRUE( bf16.has_value() );
+        EXPECT_EQ( q8_0->best().weightQuantization(), WeightQuantization::Q4_0Q8_0 );
+        EXPECT_LT( q8_0->best().footprint().device_parameter_bytes, bf16->best().footprint().device_parameter_bytes );
+
+        auto model = ModelType::load( weightsPath(), config, Device::Cuda( 0 ) );
+
+        EXPECT_EQ( greedyReply( *model ), greedyTokens( handBuiltLogits<Q8DenseNetwork>( std::nullopt ) ) );
     }
 
     TEST_F( Qwen4ModelQ4CudaTests, PlaceExpertsOnDevice_RefusesACountPastTheExperts )

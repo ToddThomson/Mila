@@ -115,6 +115,14 @@ namespace Mila::Dnn::Compute
         using type = Metal::Linear::MetalLinearOp<TPrecision, PerGroupInt6<32>>;
     };
 
+    // Q8_0.
+    template<TensorDataType TPrecision>
+        requires ( TPrecision == TensorDataType::FP16 || TPrecision == TensorDataType::BF16 )
+    struct OperationTraits<OperationType::LinearOp, DeviceType::Metal, TPrecision, PerGroupInt8<32>>
+    {
+        using type = Metal::Linear::MetalLinearOp<TPrecision, PerGroupInt8<32>>;
+    };
+
     // Qwen's two- and three-bit codebooks, at the group sizes CUDA carries.
     template<TensorDataType TPrecision>
         requires ( TPrecision == TensorDataType::FP16 || TPrecision == TensorDataType::BF16 )

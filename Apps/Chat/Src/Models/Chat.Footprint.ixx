@@ -93,14 +93,15 @@ namespace Mila::ChatApp
      *
      * Names a weight format only when the session quantizes on load; otherwise the library loads the format the
      * weights are stored in (Deployment.md 12.6), so Chat never restates what the package already is. The KV
-     * cache is always named: it is the session's choice, not the package's.
+     * cache is the session's setting, or uncompressed until the load chooses one.
      */
     export inline DeploymentRequest deploymentRequestFor(
         Dnn::WeightQuantization quantization, bool quantization_applied_at_load, const AllowedDevices& devices,
-        Dnn::KvCacheCompression kv_cache )
+        std::optional<Dnn::KvCacheCompression> kv_cache )
     {
         DeploymentRequest request;
-        request.withAllowedDevices( devices ).withKvCacheCompression( kv_cache );
+        request.withAllowedDevices( devices ).withKvCacheCompression(
+            kv_cache.value_or( Dnn::KvCacheCompression::None ) );
 
         if ( quantization_applied_at_load )
         {

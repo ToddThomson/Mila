@@ -696,7 +696,8 @@ Qwen 3.8 27B, in the local store, for coding and multi-step plans, on a 16 GB CU
 - **The cache:** the Assistant asked every model for the uncompressed cache (since `+105`, with no reason recorded), so
   on the 16 GB card the 26B-A4B planned 37,888 tokens and `fp4-cb3` 32,768, short of the 64K agentic work is measured
   at, where each was measured at 65,536 with the FP8 cache. The harness now prices both and takes the FP8 cache only
-  where the uncompressed one falls short of `kAgenticContextLength` and FP8 reaches it (`Assistant.KvCacheChoice`):
+  where the uncompressed one falls short of `kAgenticContextLength` and FP8 reaches it (`Assistant.KvCacheChoice` then; the
+  library's `chooseDeployment` since 2026-12-23, `../Deployment.md` 12.11):
   for a load, priced on the card as it is free once the resident model is released (pricing on the whole card was
   tried and misjudged it, above); for the published list, each model planned
   both ways and the library's ranking applied to the result (`rankPublishedModels`, exported for it). A change of

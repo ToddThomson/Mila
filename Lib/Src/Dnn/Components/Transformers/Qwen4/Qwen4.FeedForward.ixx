@@ -40,11 +40,12 @@ namespace Mila::Dnn
      * (Specifications/Qwen4.md 3.5). It reads the gated residual's output directly; no norm sits between the two.
      * Children are named as the converter writes them: `router`, `experts`, `shared` and `shared_gate`.
      *
-     * @tparam TExpertQuantization The routed bank's weight policy, constrained to those the bank implements. The shared
-     *         expert, the router and the gate stay at the activation precision (Qwen4-MoE.md 9.2, the first plan
-     *         measured).
+     * @tparam TExpertQuantization The routed bank's weight policy, constrained to those the bank implements.
+     * @tparam TDenseQuantization The shared expert's weight policy. The router and the gate stay at the activation
+     *         precision (Models/Qwen4-MoE.md 9, decision 2).
      */
-    export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant>
+    export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
+        WeightQuantPolicy TDenseQuantization = NoWeightQuant>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4FeedForward : public CompositeComponent<TDeviceType, TPrecision>
     {
@@ -54,7 +55,7 @@ namespace Mila::Dnn
         using TensorType = Tensor<TPrecision, MR>;
         using RouterType = Router<TDeviceType, TPrecision>;
         using ExpertsType = MixtureOfExperts<TDeviceType, TPrecision, ActivationType::Silu, TExpertQuantization>;
-        using SharedExpertType = GatedMLP<TDeviceType, TPrecision, ActivationType::Silu>;
+        using SharedExpertType = GatedMLP<TDeviceType, TPrecision, ActivationType::Silu, TDenseQuantization>;
         using SharedGateType = SharedExpertGate<TDeviceType, TPrecision>;
 
         Qwen4FeedForward( const std::string& name, const Qwen4Config& config, std::optional<DeviceId> device_id = std::nullopt )

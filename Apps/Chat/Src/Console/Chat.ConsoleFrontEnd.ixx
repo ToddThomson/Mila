@@ -1062,6 +1062,17 @@ namespace Mila::ChatApp
             }
         }
 
+        /// The cache the loaded model runs with, marked when it was chosen for the model rather than set.
+        std::string describeKvCache() const
+        {
+            const std::optional<DeploymentPlan>& plan = session_.deploymentPlan();
+
+            if ( config().kv_cache )
+                return std::string( kvCacheName( *config().kv_cache ) );
+
+            return plan ? std::format( "{} (auto)", kvCacheName( plan->kvCacheCompression() ) ) : std::string( "auto" );
+        }
+
         /**
          * @brief Report the context, where it came from, and what auto would choose now.
          *
@@ -1078,7 +1089,10 @@ namespace Mila::ChatApp
 
             std::cout << std::format( "  {:<16}{}\n", "Context window:", config().context_length );
             std::cout << std::format( "  {:<16}{}\n", "Set by:", basis );
-            std::cout << std::format( "  {:<16}{}\n", "KV cache:", kvCacheName( config().kv_cache ) );
+            std::cout << std::format( "  {:<16}{}\n", "KV cache:", describeKvCache() );
+
+            if ( const auto& loaded = session_.deploymentPlan(); loaded && loaded->speculativeDecode() )
+                std::cout << std::format( "  {:<16}{}\n", "Draft model:", "in use" );
 
             const ContextFloor floor = session_.contextFloor();
 

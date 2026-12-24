@@ -90,14 +90,14 @@ namespace Mila::Deployment
         }
 
         /**
-         * @brief This reading with the host memory its device could map, read now up to @p wanted bytes.
+         * @brief This reading with the host memory its device could map, read now by pinning @p blocks.
          *
-         * A trial: the bytes are pinned and let go, about 2 s for 14 GB, so it is read only for a plan that keeps
+         * A trial: the blocks are pinned and let go, about 2.5 s for 14 GB, so it is read only for a plan that keeps
          * weights in host memory.
          *
-         * @param wanted What the plan would pin.
+         * @param blocks The allocations the plan's load would make (DeploymentPlan::pinnedHostBlocks).
          */
-        [[nodiscard]] DeviceReading withPinnableHostMemory( std::size_t wanted ) const noexcept
+        [[nodiscard]] DeviceReading withPinnableHostMemory( std::span<const std::size_t> blocks ) const noexcept
         {
             DeviceReading reading = *this;
             reading.pinnable_host = {};
@@ -108,8 +108,9 @@ namespace Mila::Deployment
 
                 if ( instance )
                 {
-                    const std::size_t pinned = instance->readPinnableHostBytes( wanted );
-                    reading.pinnable_host = { .bytes = pinned, .is_limit = pinned < wanted };
+                    const std::size_t pinned = instance->readPinnableHostBytes( blocks );
+                    reading.pinnable_host = { .bytes = pinned,
+                        .is_limit = pinned < std::reduce( blocks.begin(), blocks.end(), std::size_t{ 0 } ) };
                 }
             } catch ( const std::exception& )
             {

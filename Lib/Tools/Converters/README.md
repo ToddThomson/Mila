@@ -350,6 +350,13 @@ python Qwen4/convert_drafter.py --model <snapshot> --output <weights-dir>/qwen4/
 # The real model's reference, one decoder layer resident, from the BF16 or Qwen's FP8 files; prove it first
 python Qwen4/hf_qwen4_layer_stream.py --self-test --work-dir <scratch-dir>
 python Qwen4/hf_qwen4_layer_stream.py --model <snapshot> --prompt-ids <ids> --output <weights-dir>/qwen4/qwen4_35b_a3b_ref.bin
+
+# The long prompt's references, from Mila's own weights file: HuggingFace at FP32 with the input of every layer the test
+# runs alone, and at BF16
+python Qwen4/hf_qwen4_layer_stream.py --weights <weights-dir>/qwen4/qwen4_35b_a3b_bf16.bin --prompt-file <ids.txt> \
+    --positions <positions> --input-layers 3 7 10 11 15 19 23 27 31 35 39 --dtype float32 --output <...>_long_ref_fp32.bin
+python Qwen4/hf_qwen4_layer_stream.py --weights <weights-dir>/qwen4/qwen4_35b_a3b_bf16.bin --prompt-file <ids.txt> \
+    --positions <positions> --output <...>_long_ref.bin
 ```
 
 **The layer stream** runs the 35B-A3B on a 32 GB machine: it builds one decoder layer from the shards, runs it
@@ -357,6 +364,9 @@ on the four-stream state and frees it, and reads only the n-gram table's rows th
 by `transformers`' own `finegrained_fp8` expansion: a weights-only reference, without the FP8 activations
 `transformers`' FP8 kernels use. Its self-test runs a small `qwen4_moe` model whole and streamed from checkpoint
 files, from the BF16 and the FP8 layout; both must agree bitwise, and dropping sparse selection or the PLE must not.
+It also reads a Mila weights file (`--weights`), so a reference can be made without the checkpoint, at chosen
+positions of a long prompt, with the keys each layer selects. `--nudge <seed>` moves the embedding by one rounding step,
+which gives HuggingFace's distance from itself to judge an error by.
 
 **The tiny reference** has three variants: `moe` is `qwen4_exp` as written, `dense` puts the reference's own
 SwiGLU MLP in place of every MoE block, and `a3b` is `qwen4_moe` with the 35B-A3B's n-gram padding of 512 rows.

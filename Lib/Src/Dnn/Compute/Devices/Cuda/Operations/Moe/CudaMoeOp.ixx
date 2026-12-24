@@ -160,7 +160,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
          * stream is synchronized, and the expert table rewritten in place, so a recorded decode step still reads it.
          *
          * @param exchange Device memory of at least exchangeBytes(), free for the call; a staged prefill's slots between
-         *                 prefills, say.
+         *                 prefills, say. As many experts change places together as it holds.
          * @return The experts moved into device memory; 0 for a bank all in one place.
          * @throws std::invalid_argument when @p exchange is smaller than one expert.
          */
@@ -208,6 +208,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             std::ranges::stable_sort( on_device, std::ranges::less{}, score );
 
             const std::size_t pairs = std::min( { in_host.size(), on_device.size(), static_cast<std::size_t>( kMaximumExchanges ) } );
+            std::vector<RowExchange> exchanges;
             dim_t exchanged = 0;
 
             while ( static_cast<std::size_t>( exchanged ) < pairs
@@ -218,13 +219,21 @@ namespace Mila::Dnn::Compute::Cuda::Moe
                 dim_t& device_slot = slots_[ static_cast<std::size_t>( demoted ) ];
                 dim_t& host_slot = slots_[ static_cast<std::size_t>( promoted ) ];
 
-                exchangeExpert( device_slot, host_slot - device_experts, exchange.data(), stream );
+                exchanges.push_back( { device_slot, host_slot - device_experts } );
                 std::swap( device_slot, host_slot );
                 ++exchanged;
             }
 
             if ( exchanged > 0 )
             {
+                const std::size_t held = exchange.size() / exchangeBytes();
+
+                for ( std::size_t first = 0; first < exchanges.size(); first += held )
+                {
+                    const std::size_t count = std::min( held, exchanges.size() - first );
+                    exchangeExperts( std::span( exchanges ).subspan( first, count ), exchange.data(), stream );
+                }
+
                 cudaCheckStatus( cudaStreamSynchronize( stream ) );
                 writeExpertTable();
             }
@@ -806,23 +815,43 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             return host_gate_up_projection_ ? host_gate_up_projection_->size() / gate_up_codes : 0;
         }
 
-        // Swap the bytes of device row @p device_row and host row @p host_row in every region, through @p exchange, in
-        // stream order.
-        void exchangeExpert( dim_t device_row, dim_t host_row, std::byte* exchange, cudaStream_t stream ) requires kIsInt4
+        // A device row and a host row that change places.
+        struct RowExchange
         {
-            std::size_t offset = 0;
+            dim_t device_row;
+            dim_t host_row;
+        };
 
-            for ( const ExpertRegion& region : expertRegions() )
+        // Swap the bytes of every pair of rows in every region, through @p exchange, in stream order. All the copies one
+        // way go before any the other: a stream waits some 18 us where its copies change direction, longer than a
+        // region takes to cross the link. No row is in two pairs.
+        void exchangeExperts( std::span<const RowExchange> exchanges, std::byte* exchange, cudaStream_t stream ) requires kIsInt4
+        {
+            const auto regions = expertRegions();
+
+            const auto copyEach = [&]( const auto& copyOne )
             {
-                std::byte* on_device = static_cast<std::byte*>( region.device_stack->rawData() ) + static_cast<std::size_t>( device_row ) * region.expert_bytes;
-                std::byte* in_host = static_cast<std::byte*>( region.host_stack->rawData() ) + static_cast<std::size_t>( host_row ) * region.expert_bytes;
+                std::size_t offset = 0;
 
-                cudaCheckStatus( cudaMemcpyAsync( exchange + offset, on_device, region.expert_bytes, cudaMemcpyDeviceToDevice, stream ) );
-                cudaCheckStatus( cudaMemcpyAsync( on_device, in_host, region.expert_bytes, cudaMemcpyHostToDevice, stream ) );
-                cudaCheckStatus( cudaMemcpyAsync( in_host, exchange + offset, region.expert_bytes, cudaMemcpyDeviceToHost, stream ) );
+                for ( const RowExchange& pair : exchanges )
+                {
+                    for ( const ExpertRegion& region : regions )
+                    {
+                        std::byte* on_device = static_cast<std::byte*>( region.device_stack->rawData() ) + static_cast<std::size_t>( pair.device_row ) * region.expert_bytes;
+                        std::byte* in_host = static_cast<std::byte*>( region.host_stack->rawData() ) + static_cast<std::size_t>( pair.host_row ) * region.expert_bytes;
 
-                offset += region.expert_bytes;
-            }
+                        copyOne( on_device, in_host, exchange + offset, region.expert_bytes );
+                        offset += region.expert_bytes;
+                    }
+                }
+            };
+
+            copyEach( [&]( std::byte* on_device, std::byte*, std::byte* held, std::size_t bytes )
+                { cudaCheckStatus( cudaMemcpyAsync( held, on_device, bytes, cudaMemcpyDeviceToDevice, stream ) ); } );
+            copyEach( [&]( std::byte* on_device, std::byte* in_host, std::byte*, std::size_t bytes )
+                { cudaCheckStatus( cudaMemcpyAsync( on_device, in_host, bytes, cudaMemcpyHostToDevice, stream ) ); } );
+            copyEach( [&]( std::byte*, std::byte* in_host, std::byte* held, std::size_t bytes )
+                { cudaCheckStatus( cudaMemcpyAsync( in_host, held, bytes, cudaMemcpyDeviceToHost, stream ) ); } );
         }
 
         const Int4ExpertRows* gateUpTable() const noexcept

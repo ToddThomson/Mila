@@ -1,7 +1,8 @@
 /**
  * @file CudaMatVecBias.Bf16.cu
  * @brief BF16 matrix-vector multiply for the M=1 decode path. Includes BF16-weight,
- *        FP8-E4M3-weight (per-channel), FP4-E2M1-weight, INT4-weight and INT6-weight (per-group) variants.
+ *        FP8-E4M3-weight (per-channel), FP4-E2M1-weight, INT4-weight, INT6-weight and INT8-weight
+ *        (per-group) variants.
  */
 
 #include <cuda_runtime.h>
@@ -739,6 +740,67 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         }
     }
 
+    /**
+     * @brief Decode-path matvec with BF16 activations and INT8 weights (per-group IEEE half scale).
+     *
+     * y[oc] = sum over groups g of scale[oc, g] * sum_{c in g}( x[c] * code[oc, c] ) + bias[oc], the layout of
+     * Int8Packing.ixx. Each product is exact in FP32, so only the sums round. A thread takes 8 columns, inside one group.
+     */
+    __global__ void __launch_bounds__( kMatvecThreadsPerOC* kMatvecBlockOC )
+        matvec_decode_bf16_qint8_kernel(
+            __nv_bfloat16* __restrict__       y,
+            const __nv_bfloat16* __restrict__ x,
+            const uint8_t* __restrict__       codes,
+            const __half* __restrict__        scales,
+            const __nv_bfloat16* __restrict__ bias,
+            int C,
+            int OC )
+    {
+        constexpr int kColumnsPerThread = 8;
+        constexpr int kGroupSize = 32;
+
+        const int oc = blockIdx.x * kMatvecBlockOC + threadIdx.y;
+
+        if ( oc >= OC ) return;
+
+        const uint8_t* row_codes = codes + static_cast<int64_t>( oc ) * C;
+        const __half* row_scales = scales + static_cast<int64_t>( oc ) * ( C / kGroupSize );
+
+        float acc = 0.0f;
+
+#pragma unroll 4
+        for ( int c = threadIdx.x * kColumnsPerThread; c < C; c += kMatvecThreadsPerOC * kColumnsPerThread )
+        {
+            const int4 x_words = *reinterpret_cast<const int4*>( x + c );
+            const int2 code_words = *reinterpret_cast<const int2*>( row_codes + c );
+            const auto* x_pairs = reinterpret_cast<const __nv_bfloat162*>( &x_words );
+            const auto* code = reinterpret_cast<const signed char*>( &code_words );
+
+            float sub = 0.0f;
+
+#pragma unroll
+            for ( int p = 0; p < kColumnsPerThread / 2; ++p )
+            {
+                const float2 pair = __bfloat1622float2( x_pairs[ p ] );
+                sub += pair.x * code[ 2 * p ] + pair.y * code[ 2 * p + 1 ];
+            }
+
+            acc = fmaf( sub, __half2float( row_scales[ c / kGroupSize ] ), acc );
+        }
+
+#pragma unroll
+        for ( int offset = kMatvecThreadsPerOC / 2; offset > 0; offset >>= 1 )
+        {
+            acc += __shfl_down_sync( 0xffffffff, acc, offset );
+        }
+
+        if ( threadIdx.x == 0 )
+        {
+            const float bias_val = ( bias != nullptr ) ? __bfloat162float( bias[ oc ] ) : 0.0f;
+            y[ oc ] = __float2bfloat16( acc + bias_val );
+        }
+    }
+
     void cuda_matvec_decode_bf16(
         __nv_bfloat16* y,
         const __nv_bfloat16* x,
@@ -896,5 +958,29 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         else
             matvec_decode_bf16_qint6_kernel<32, 16><<<grid, block, 0, stream>>>(
                 y, x, weights_packed, scales, bias, C, OC );
+    }
+
+    void cuda_matvec_decode_bf16_qint8(
+        __nv_bfloat16*       y,
+        const __nv_bfloat16* x,
+        const uint8_t*       codes,
+        const __half*        scales,
+        const __nv_bfloat16* bias,
+        int                  C,
+        int                  OC,
+        int                  group_size,
+        cudaStream_t         stream )
+    {
+        if ( group_size != 32 || C % 32 != 0 )
+        {
+            throw std::invalid_argument( std::format(
+                "cuda_matvec_decode_bf16_qint8: group_size {} with C {} is unsupported; the group must be 32 "
+                "and C a multiple of 32", group_size, C ) );
+        }
+
+        const dim3 block( kMatvecThreadsPerOC, kMatvecBlockOC );
+        const dim3 grid( ( OC + kMatvecBlockOC - 1 ) / kMatvecBlockOC );
+
+        matvec_decode_bf16_qint8_kernel<<<grid, block, 0, stream>>>( y, x, codes, scales, bias, C, OC );
     }
 }

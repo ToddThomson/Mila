@@ -1,6 +1,6 @@
 /**
  * @file Linear.Integer.Metal.cpp
- * @brief Linear on Metal on Q4_0 and six-bit weights, Gemma's body and tied head, in FP16 and BF16, against a
+ * @brief Linear on Metal on Q4_0, six-bit and Q8_0 weights, in FP16 and BF16, against a
  *        double-precision reference on the codes and scales as the library's own codecs write and read them.
  *
  * The gate is Notebooks/MetalGemma.md section 1.2.
@@ -13,6 +13,7 @@ import std;
 import Dnn.Components.Linear;
 import Dnn.Quantization.Weight.Int4Packing;
 import Dnn.Quantization.Weight.Int6Packing;
+import Dnn.Quantization.Weight.Int8Packing;
 import Serialization.Tensor;
 
 #include "../MetalReference.h"
@@ -35,15 +36,20 @@ namespace Mila::Tests::Dnn::Components
             using Policy = TPolicy;
 
             static constexpr bool kIsInt6 = HasInt6Codes<TPolicy>;
+            static constexpr bool kIsInt8 = HasInt8Codes<TPolicy>;
 
             static dim_t rowBytes( dim_t inputs )
             {
-                return kIsInt6 ? packedRowBytesForSixBitCodes( inputs ) : packedRowBytesForFourBitCodes( inputs );
+                return kIsInt8 ? inputs : kIsInt6 ? packedRowBytesForSixBitCodes( inputs ) : packedRowBytesForFourBitCodes( inputs );
             }
 
             static void quantize( const float* weights, dim_t outputs, dim_t inputs, std::uint8_t* codes, std::uint16_t* scales )
             {
-                if constexpr ( kIsInt6 )
+                if constexpr ( kIsInt8 )
+                {
+                    quantizeInt8( weights, outputs, inputs, kGroup, reinterpret_cast<std::int8_t*>( codes ), scales );
+                }
+                else if constexpr ( kIsInt6 )
                 {
                     quantizeInt6( weights, outputs, inputs, kGroup, codes, scales );
                 } else {
@@ -53,7 +59,11 @@ namespace Mila::Tests::Dnn::Components
 
             static void decode( const std::uint8_t* codes, const std::uint16_t* scales, dim_t outputs, dim_t inputs, float* values )
             {
-                if constexpr ( kIsInt6 )
+                if constexpr ( kIsInt8 )
+                {
+                    dequantizeInt8( reinterpret_cast<const std::int8_t*>( codes ), scales, outputs, inputs, kGroup, values );
+                }
+                else if constexpr ( kIsInt6 )
                 {
                     dequantizeInt6( codes, scales, outputs, inputs, kGroup, values );
                 } else {
@@ -66,14 +76,16 @@ namespace Mila::Tests::Dnn::Components
             Case<TensorDataType::FP16, PerGroupInt4<32>>,
             Case<TensorDataType::BF16, PerGroupInt4<32>>,
             Case<TensorDataType::FP16, PerGroupInt6<32>>,
-            Case<TensorDataType::BF16, PerGroupInt6<32>>>;
+            Case<TensorDataType::BF16, PerGroupInt6<32>>,
+            Case<TensorDataType::FP16, PerGroupInt8<32>>,
+            Case<TensorDataType::BF16, PerGroupInt8<32>>>;
 
         struct CaseNames
         {
             template<typename T>
             static std::string GetName( int )
             {
-                return std::string( T::kPrecision == TensorDataType::FP16 ? "Fp16" : "Bf16" ) + ( T::kIsInt6 ? "Int6" : "Q4_0" );
+                return std::string( T::kPrecision == TensorDataType::FP16 ? "Fp16" : "Bf16" ) + ( T::kIsInt8 ? "Q8_0" : T::kIsInt6 ? "Int6" : "Q4_0" );
             }
         };
 
@@ -288,10 +300,31 @@ namespace Mila::Tests::Dnn::Components
         EXPECT_THROW( fixture.linear->decode( input ), std::invalid_argument );
     }
 
-    TYPED_TEST( LinearIntegerMetal, RefusesFullPrecisionWeightsAndNamesThem )
+    // Q8_0 is quantized as it loads, to the codec's own bytes; the other two load only as stored.
+    TYPED_TEST( LinearIntegerMetal, TakesFullPrecisionWeightsOnlyInQ8_0 )
     {
         Fixture<TypeParam> fixture( 256, 8, 8 );
         const std::vector<std::uint16_t> bits = randomBf16( 8 * 256, 51, 0.02f );
+
+        if constexpr ( TypeParam::kIsInt8 )
+        {
+            fixture.linear->loadParameter( "weight", blobOver( bits, shape_t{ 8, 256 } ) );
+
+            std::vector<float> weights;
+
+            for ( const std::uint16_t value : bits )
+                weights.push_back( std::bit_cast<float>( static_cast<std::uint32_t>( value ) << 16 ) );
+
+            TypeParam::quantize( weights.data(), 8, 256, fixture.codes.data(), fixture.scales.data() );
+            TypeParam::decode( fixture.codes.data(), fixture.scales.data(), 8, 256, fixture.weight_values.data() );
+
+            for ( const dim_t rows : { dim_t{ 1 }, dim_t{ 8 } } )
+            {
+                EXPECT_LE( fixture.errorAt( rows ), kBar<TypeParam::kPrecision> ) << rows << " rows";
+            }
+
+            return;
+        }
 
         try
         {

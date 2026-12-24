@@ -295,6 +295,7 @@ namespace Mila::Dnn
                         case WeightQuantization::FP8:  return "FP8 (PerChannelFp8)";
                         case WeightQuantization::FP4:  return "FP4 (PerGroupFp4)";
                         case WeightQuantization::Q4_0: return "Q4_0 (PerGroupInt4<32>)";
+                        case WeightQuantization::Q4_0Q8_0: return "Q4_0 experts (PerGroupInt4<32>), Q8_0 dense (PerGroupInt8<32>)";
                         case WeightQuantization::Plan: return "Plan (per-role allocation)";
                         case WeightQuantization::Fp4Codebook3: return "Fp4Codebook3 (per-role allocation)";
                         default:                       return "Unknown";

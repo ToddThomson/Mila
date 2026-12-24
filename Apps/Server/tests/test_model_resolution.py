@@ -80,8 +80,9 @@ def store(monkeypatch):
     )
 
     def make_session(label):
-        def from_store(name, context_length, device_index, kv_cache):
+        def from_store(name, context_length, device_index, kv_cache, **drafting):
             holder["session"] = label
+            holder["drafting"] = drafting
             holder["loaded_name"] = name
             return FakeSession(name)
 
@@ -310,10 +311,26 @@ def test_both_adapters_are_models_capable():
     assert AnthropicAdapter().models_path == "/v1/models"
 
 
+@pytest.mark.parametrize("family, passed", [("gemma", True), ("qwen4", True), ("llama", False), ("qwen", False)])
+@pytest.mark.parametrize("wanted", [True, False])
+def test_the_draft_model_setting_reaches_the_families_that_may_carry_one(store, monkeypatch, family, passed, wanted):
+    record = FakeRecord()
+    record.family = family
+    store["store"] = FakeStore([record])
+    monkeypatch.setattr(settings, "model", record.name)
+    monkeypatch.setattr(settings, "draft_model", wanted)
+
+    ModelWorker()._load()
+
+    assert store["session"] == family
+    assert store["drafting"] == ({"draft_model": wanted} if passed else {})
+
+
 def test_load_passes_the_configured_context_device_and_kv_cache(store, monkeypatch):
     captured = {}
 
-    def from_store(name, context_length, device_index, kv_cache):
+    def from_store(name, context_length, device_index, kv_cache, draft_model):
+        captured["draft_model"] = draft_model
         captured["context_length"] = context_length
         captured["device_index"] = device_index
         captured["kv_cache"] = kv_cache
@@ -328,7 +345,7 @@ def test_load_passes_the_configured_context_device_and_kv_cache(store, monkeypat
 
     ModelWorker()._load()
 
-    assert captured == {"context_length": 8192, "device_index": 1, "kv_cache": "fp8"}
+    assert captured == {"context_length": 8192, "device_index": 1, "kv_cache": "fp8", "draft_model": True}
     assert loaded.context_length == 8192
 
 
@@ -341,7 +358,7 @@ def test_auto_context_is_the_default_and_the_card_reports_what_loaded(store, mon
 
     captured = {}
 
-    def from_store(name, context_length, device_index, kv_cache):
+    def from_store(name, context_length, device_index, kv_cache, draft_model):
         captured["context_length"] = context_length
         return FakeSession(name, 121856)
 

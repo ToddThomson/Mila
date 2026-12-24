@@ -8,9 +8,8 @@ general-purpose model; no 27B is published. Its facts, its fit and its plan are 
 section 10 questions 1-4 for that model. Its phase A diff (2026-12-19, `transformers` 5.27.1) found no formula
 change: `qwen4_moe` runs `qwen4_exp`'s modeling code, so the architecture and formulas below stand.
 
-*Status: 2026-12-22. Phases 0 to 5 are built on CUDA and pass the tiny reference's gates, on Windows and on Linux in
-WSL; phase 3's and phase 6's work is the 35B-A3B's, in `Models/Qwen4-MoE.md`. Open here: phase 5's comparison with
-HuggingFace past 2,051 tokens on the real checkpoint, and every Metal operation. The CPU operations were retired
+*Status: 2026-12-23. Phases 0 to 5 are built on CUDA and pass the tiny reference's gates, on Windows and on Linux in
+WSL; phase 3's and phase 6's work is the 35B-A3B's, in `Models/Qwen4-MoE.md`. Open here: every Metal operation. The CPU operations were retired
 2026-10-11 (`Notebooks/CpuOperationsRetirement.md`); every gate now runs on CUDA. Written 2026-10-08, ahead of a
 Qwen 4 27B that has not been published. Everything here was read from the architecture's first
 open-weights release, `Qwen/Qwen3.8-Flash-Next`, which its model card calls "this experimental preview of the
@@ -653,8 +652,20 @@ Starts when `Qwen/Qwen4-27B`, or whatever the 27B is named, appears on the Hub.
   dense prefill, the open block not restored, and every rewind accepted; each fails a gate. The open block mutant
   first passed, since one block's compressed key moved no selection on this capture, so the state test now also
   compares the bytes round trip.
+- **Gate, the real checkpoint past 2,051 tokens** (2026-12-23). A 4,825-token prompt in chunks of 2,048, compared at 16
+  positions from 2,100 to its last, against `transformers` 5.27.1 running the 35B's own Mila weights file, so the two
+  sides hold the same values (`Qwen4Model.Parity.Cuda.cpp`, `LongPrompt_*`).
+  - *Each full-attention layer from HuggingFace's input to it.* At FP32, on the per-query gather, every one of the ten
+    chooses exactly HuggingFace's keys at every position, and ends within 2.2e-6 of it, on both cards. At BF16, on the
+    merged flash kernel, within 2.9e-2, with 0.1 to 0.3% of the keys different.
+  - *The whole stack at BF16* ends as close to HuggingFace's FP32 as HuggingFace's own BF16 does: 0.34 to 0.39 at the final
+    mixer against 0.41, 0.22 to 0.26 at the logits against 0.27.
+  - *Why the FP32 stack is not a gate.* Run free, Mila's FP32 is within 4.3e-4 through layer 9 and 0.13 at the last
+    layer and the logits, the top token the same at 15 of 16. HuggingFace's FP32 run against itself, with its embedding
+    moved by one rounding step, gives the same: 4.5e-4, 0.12, 0.11, 15 of 16. From layer 10 on, rounding alone
+    chooses between outcomes far apart on this model, at FP32 as at BF16, so a layer is judged from a given input.
 - Not yet: the indexer and gather buffers moved into the shared workspace (each full layer owns about 4 MB of gather
-  and its indexer buffers), the real checkpoint past 2051 tokens against HuggingFace, and the KV-row counter. No Metal
+  and its indexer buffers), and the KV-row counter. No Metal
   operation and not built in Linux, as for components 4 and 5.
 
 ### Phase 6 -- The product

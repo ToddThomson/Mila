@@ -63,14 +63,16 @@ namespace Mila::Dnn
      * per-layer embedding. The block builds and counts its per-layer embedding but does not run it: the embedding reads
      * the token ids, which the network holds, so the network runs it before the block's step.
      *
-     * @tparam TExpertQuantization The routed bank's weight policy. Every other projection holds the activation
-     *         precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
+     * @tparam TExpertQuantization The routed bank's weight policy.
      * @tparam TGateActivation     The gated norm's activation on z.
      * @tparam TTableResidency     Where the per-layer embedding's n-gram table is held (NgramEmbedding).
+     * @tparam TDenseQuantization  The weight policy of the layer's other projections; the gated residuals, the router, the
+     *         indexer and the gates hold the activation precision (Models/Qwen4-MoE.md 9, decision 2).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
         ActivationType TGateActivation = ActivationType::Sigmoid,
-        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device>
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device,
+        WeightQuantPolicy TDenseQuantization = NoWeightQuant>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4DeltaNetBlock : public CompositeComponent<TDeviceType, TPrecision>, public ITransformerBlock<TDeviceType, TPrecision>
     {
@@ -80,13 +82,13 @@ namespace Mila::Dnn
         using TensorType = Tensor<TPrecision, MR>;
 
         using RmsNormType = RmsNorm<TDeviceType, TPrecision>;
-        using LinearType = Linear<TDeviceType, TPrecision>;
+        using LinearType = Linear<TDeviceType, TPrecision, TDenseQuantization>;
         using ConvType = CausalConv1d<TDeviceType, TPrecision>;
         using ConvActivationType = Activation<TDeviceType, TPrecision, ActivationType::Silu>;
         using DeltaRuleType = GatedDeltaRule<TDeviceType, TPrecision>;
         using OutputGateType = AttentionOutputGate<TDeviceType, TPrecision, TGateActivation>;
         using ResidualType = GatedResidual<TDeviceType, TPrecision>;
-        using FeedForwardType = Qwen4FeedForward<TDeviceType, TPrecision, TExpertQuantization>;
+        using FeedForwardType = Qwen4FeedForward<TDeviceType, TPrecision, TExpertQuantization, TDenseQuantization>;
         using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision, TTableResidency>;
 
         /**

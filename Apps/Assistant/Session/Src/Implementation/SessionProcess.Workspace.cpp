@@ -16,7 +16,6 @@ import Assistant.ConversationSummary;
 import Assistant.Creations;
 import Assistant.Journal;
 import Assistant.IgnoreRules;
-import Assistant.KvCacheChoice;
 import Assistant.ProjectApp;
 import Assistant.ProjectPlacement;
 import Assistant.ProjectStore;

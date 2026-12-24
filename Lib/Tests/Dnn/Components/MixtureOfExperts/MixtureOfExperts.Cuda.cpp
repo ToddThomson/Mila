@@ -1518,52 +1518,58 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         const std::vector<float> four_tokens = run( *whole, routed.input.data(), routed.combine.data(),
             routed.selections.data(), shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true );
 
-        Bank split( "experts", MixtureOfExpertsConfig( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK ), Device::Cuda( 0 ) );
-        split.placeOnDevice( kPlacements[ 1 ] );
-        split.build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
-
-        loadValues( split, "gate_up_proj", TensorDataType::BF16, routed.gate_up.data(), routed.gate_up.size(),
-            shape_t{ kPackedExperts, 2 * kPackedIntermediate, kPackedHidden } );
-        loadValues( split, "down_proj", TensorDataType::BF16, routed.down.data(), routed.down.size(),
-            shape_t{ kPackedExperts, kPackedHidden, kPackedIntermediate } );
-
-        ASSERT_EQ( split.exchangeBytes(), kQ4ExpertBytes );
-
-        Tensor<TensorDataType::UINT8, CudaDeviceMemoryResource> exchange( Device::Cuda( 0 ), shape_t{ static_cast<int64_t>( kQ4ExpertBytes ) } );
-        const std::span<std::byte> exchange_bytes( static_cast<std::byte*>( exchange.rawData() ), kQ4ExpertBytes );
-
-        EXPECT_THROW( split.refreshPlacement( exchange_bytes.first( kQ4ExpertBytes - 1 ) ), std::invalid_argument )
-            << "less than an expert to exchange through";
-
-        // A prefill that chooses every expert counts none of them.
-        runPackedCase( split, everywhere );
-        EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 0 ) << "after a prefill";
-
-        EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "before the refresh";
-        EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 2 );
-
-        for ( int64_t expert = 0; expert < kPackedExperts; ++expert )
+        // Two experts change places: one after the other, and together.
+        for ( const std::int64_t held : { 1, 2 } )
         {
-            const bool used = expert < 6;
-            const bool held_before = std::ranges::find( kPlacements[ 1 ], expert ) != kPlacements[ 1 ].end();
-            const bool expected = used || ( held_before && expert != 10 && expert != 15 );
+            SCOPED_TRACE( std::format( "{} experts exchanged at once", held ) );
 
-            EXPECT_EQ( split.isExpertOnDevice( expert ), expected ) << "expert " << expert;
+            Bank split( "experts", MixtureOfExpertsConfig( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK ), Device::Cuda( 0 ) );
+            split.placeOnDevice( kPlacements[ 1 ] );
+            split.build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+
+            loadValues( split, "gate_up_proj", TensorDataType::BF16, routed.gate_up.data(), routed.gate_up.size(),
+                shape_t{ kPackedExperts, 2 * kPackedIntermediate, kPackedHidden } );
+            loadValues( split, "down_proj", TensorDataType::BF16, routed.down.data(), routed.down.size(),
+                shape_t{ kPackedExperts, kPackedHidden, kPackedIntermediate } );
+
+            ASSERT_EQ( split.exchangeBytes(), kQ4ExpertBytes );
+
+            Tensor<TensorDataType::UINT8, CudaDeviceMemoryResource> exchange( Device::Cuda( 0 ), shape_t{ held * static_cast<int64_t>( kQ4ExpertBytes ) } );
+            const std::span<std::byte> exchange_bytes( static_cast<std::byte*>( exchange.rawData() ), static_cast<std::size_t>( held ) * kQ4ExpertBytes );
+
+            EXPECT_THROW( split.refreshPlacement( exchange_bytes.first( kQ4ExpertBytes - 1 ) ), std::invalid_argument )
+                << "less than an expert to exchange through";
+
+            // A prefill that chooses every expert counts none of them.
+            runPackedCase( split, everywhere );
+            EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 0 ) << "after a prefill";
+
+            EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "before the refresh";
+            EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 2 );
+
+            for ( int64_t expert = 0; expert < kPackedExperts; ++expert )
+            {
+                const bool used = expert < 6;
+                const bool held_before = std::ranges::find( kPlacements[ 1 ], expert ) != kPlacements[ 1 ].end();
+                const bool expected = used || ( held_before && expert != 10 && expert != 15 );
+
+                EXPECT_EQ( split.isExpertOnDevice( expert ), expected ) << "expert " << expert;
+            }
+
+            EXPECT_EQ( split.expertsOnDevice(), static_cast<int64_t>( kPlacements[ 1 ].size() ) );
+            EXPECT_EQ( split.getMemoryStats().host_parameter_bytes,
+                ( static_cast<std::size_t>( kPackedExperts ) - kPlacements[ 1 ].size() ) * kQ4ExpertBytes );
+
+            EXPECT_EQ( countBitMismatches( runPackedCase( split, routed ), prefill ), 0 ) << "grouped prefill";
+            EXPECT_EQ( countBitMismatches( run( split, routed.input.data(), routed.combine.data(), routed.selections.data(),
+                shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true ), four_tokens ), 0 ) << "four-token decode";
+            EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 0 ) << "a four-token decode of used experts alone";
+            EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "one-token decode";
+
+            // The experts moved to host memory are read there as they were on the device.
+            EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, everywhere ), decoded_everywhere ), 0 )
+                << "one-token decode of every expert";
         }
-
-        EXPECT_EQ( split.expertsOnDevice(), static_cast<int64_t>( kPlacements[ 1 ].size() ) );
-        EXPECT_EQ( split.getMemoryStats().host_parameter_bytes,
-            ( static_cast<std::size_t>( kPackedExperts ) - kPlacements[ 1 ].size() ) * kQ4ExpertBytes );
-
-        EXPECT_EQ( countBitMismatches( runPackedCase( split, routed ), prefill ), 0 ) << "grouped prefill";
-        EXPECT_EQ( countBitMismatches( run( split, routed.input.data(), routed.combine.data(), routed.selections.data(),
-            shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true ), four_tokens ), 0 ) << "four-token decode";
-        EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 0 ) << "a four-token decode of used experts alone";
-        EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "one-token decode";
-
-        // The experts moved to host memory are read there as they were on the device.
-        EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, everywhere ), decoded_everywhere ), 0 )
-            << "one-token decode of every expert";
     }
 
     // A split bank reads the bank's own stored format as it reads BF16: each run of experts copied into its stack.

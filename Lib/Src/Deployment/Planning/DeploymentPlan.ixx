@@ -165,6 +165,21 @@ namespace Mila::Deployment
         }
 
         /**
+         * @brief The bytes of each allocation the load pins in host memory, in the order it makes them: the weights and
+         *        state held there, then the staging the weights are read through. Empty for a model that keeps no weights there.
+         */
+        [[nodiscard]] std::span<const std::size_t> pinnedHostBlocks() const noexcept
+        {
+            return pinned_host_blocks_;
+        }
+
+        /// The bytes of pinnedHostBlocks() together.
+        [[nodiscard]] std::size_t pinnedHostBytes() const noexcept
+        {
+            return std::reduce( pinned_host_blocks_.begin(), pinned_host_blocks_.end(), std::size_t{ 0 } );
+        }
+
+        /**
          * @brief This plan, its context stopped by what a family's own planner found after the search.
          *
          * @param limit What stopped it.
@@ -189,12 +204,18 @@ namespace Mila::Deployment
         /**
          * @brief This plan with @p count experts a layer on the device, which its family priced at @p footprint
          *        from the memory this plan left.
+         *
+         * @param count              The experts a layer.
+         * @param footprint          What the build then allocates.
+         * @param pinned_host_blocks What its load then pins (pinnedHostBlocks).
          */
-        [[nodiscard]] DeploymentPlan withExpertsOnDevice( dim_t count, const MemoryStats& footprint ) const
+        [[nodiscard]] DeploymentPlan withExpertsOnDevice( dim_t count, const MemoryStats& footprint,
+            std::vector<std::size_t> pinned_host_blocks ) const
         {
             DeploymentPlan plan = *this;
             plan.experts_on_device_ = count;
             plan.footprint_ = footprint;
+            plan.pinned_host_blocks_ = std::move( pinned_host_blocks );
 
             return plan;
         }
@@ -308,5 +329,6 @@ namespace Mila::Deployment
         std::string priced_stored_quantization_;
         std::optional<SpeculativeDecode> speculative_decode_;
         std::optional<dim_t> experts_on_device_;
+        std::vector<std::size_t> pinned_host_blocks_;
     };
 }

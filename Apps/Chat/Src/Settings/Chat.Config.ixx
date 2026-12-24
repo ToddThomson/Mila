@@ -90,8 +90,12 @@ namespace Mila::ChatApp
          */
         Deployment::AllowedDevices devices;
 
-        /// How the context is held: a deployment decision like devices, kept across a model switch.
-        Dnn::KvCacheCompression kv_cache{ Dnn::KvCacheCompression::None };
+        /// How the context is held: a deployment decision like devices, kept across a model switch. Unset, the library
+        /// chooses for each model as it loads (Deployment::chooseDeployment).
+        std::optional<Dnn::KvCacheCompression> kv_cache;
+
+        /// Decode with the draft model a package carries, wherever the library finds it fits.
+        bool draft_model{ true };
 
         std::filesystem::path model_path;
         std::filesystem::path tokenizer_path;

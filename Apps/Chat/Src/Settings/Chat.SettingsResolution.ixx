@@ -590,16 +590,26 @@ namespace Mila::ChatApp
         config.devices = readDevices( settings ).value_or( defaultDevices() );
 
         // Read before the context below for the same reason: "auto" measures what fits with this cache.
-        if ( const std::string kv_cache = readString( settings, "kv_cache" ); !kv_cache.empty() )
+        if ( const std::string kv_cache = readString( settings, "kv_cache" ); !kv_cache.empty() && kv_cache != "auto" )
         {
             const auto parsed = parseKvCache( kv_cache );
 
             if ( !parsed )
                 throw ConfigError( std::format(
-                    "kv_cache ({}): expected bf16 or fp8, but found '{}'.",
+                    "kv_cache ({}): expected auto, bf16 or fp8, but found '{}'.",
                     settings.describeOrigin( "kv_cache" ), kv_cache ) );
 
             config.kv_cache = *parsed;
+        }
+
+        if ( const std::string draft_model = readString( settings, "draft_model" ); !draft_model.empty() )
+        {
+            if ( draft_model != "auto" && draft_model != "off" )
+                throw ConfigError( std::format(
+                    "draft_model ({}): expected auto or off, but found '{}'.",
+                    settings.describeOrigin( "draft_model" ), draft_model ) );
+
+            config.draft_model = draft_model == "auto";
         }
 
         // The one value resolved after the merge rather than by it, because the device is not a layer:

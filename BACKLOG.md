@@ -226,10 +226,9 @@ acceptance within 0.02 of BF16's and makes a draft step a third cheaper, so it i
 near-ties; the RTX 4070 parts earlier than that, under Model fixes and parity.
 
 What is not done: decided 2026-10-06, every Gemma 4 package carries its own drafter, so one install gets
-both. A load gets it with the measured K wherever its speedup is measured and the planned context still fits with
-it loaded -- on the 16 GB card the 26B-A4B's drafter is context it gives up -- so the planner prices it and
-`PlanEqualsBuild` holds with it built. Chat takes that default, as it takes the model's sampling, with a setting to
-turn it off. Selecting it in a deployment request is v0.22.0's.
+both, and none does yet. The load's half is built (`Deployment.md` 2.1): a package's drafter is used unasked wherever the
+planned context and prefill chunk stay as they are, and Chat, the server and the binding each turn it off. It runs on
+Qwen 4's package and has run on no Gemma package.
 
 Gate: each Gemma 4 package exported on this tree carries its drafter as a manifest role; a load decodes with it
 token-for-token as without it, at the measured speedup, wherever the planned context fits with it resident;
@@ -261,51 +260,24 @@ installs and runs it at 64K on the 16 GB card.
 
 ### Qwen 4, a General-Purpose Model
 
-#### Qwen 4 35B-A3B has run in one app, from a package that lives on one machine
-
-`in progress` · `qwen` · `moe` · `distribution` · `apps`
-
-Mila Assistant holds conversations with it on Windows, and coding agents work through the inference server with it, tool
-calls included. Chat has no recorded run of it, and
-under Linux it loads, prefills and scores but no app has held a chat with it. Work: a conversation with a tool call in
-Chat, and one in `mila-chat` or `mila-session` under WSL; the package assembled again with its card
-(`Lib/Tools/ExportArtifact/ModelCards/Qwen4-35B-A3B-q4_0/README.md`), whose rates and context figures are then those of
-the cache it is planned with.
-
-A plan near the limit of pinned host memory can also be accepted and then fail its load. The trial pins 256 MiB blocks
-and reads 14.75 GiB on the PC; the load's own shapes, its two staging buffers last, are refused at 14.745 and pin at
-14.613. The fix proposed is a trial in the load's shapes and order.
-
-`Specifications/Models/Qwen4-MoE.md` section 8, phases F and G · `Lib/Src/Dnn/Compute/Devices/Cuda/CudaDevice.ixx`
-(`readPinnableHostBytes`) · `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`)
-
 #### Qwen 4 35B-A3B writes its replies more slowly in Mila than in the engines it is compared with
 
 `open` · `qwen` · `moe` · `perf`
 
-On the RTX 5060 Ti with an 8-bit KV cache, Mila reads a prompt faster than llama.cpp and Strata and starts most replies as
-soon or sooner, and writes about 47 to 52 tokens a second against their 63 to 72, up to 116 with llama.cpp's draft model. Its first visible word
-comes 1.8 s after a short question, against Strata's 0.85: the model thinks first, so writing speed decides it.
+On the RTX 5060 Ti with an 8-bit KV cache and one test for all three, Mila reads a long prompt faster than llama.cpp and Strata
+and writes 48 tokens a second, 56 with its draft head, against llama.cpp's 66 and 76 and Strata's 56 with drafting. The weights are
+not alike: the others hold nearly all the dense layers at 8 bits and Mila at BF16, and that is the undrafted gap: with its
+own dense layers at Q8_0 Mila writes 66 on the same test. A load can ask for them (`q4_0-q8_0`); BF16 is the default until that is
+decided: tool calls and recall at 128K show no loss larger than chance, and code is not measured (`Models/Qwen4-MoE.md` decision 2).
 
-Two thirds of a written token is the BF16 dense products, held to the card's memory speed, and the experts are a seventh, so
-the way on is a drafted reply. The checkpoint's own draft head runs on CUDA (`Models/Qwen4-MoE.md` decision 7): 54 tokens a
-second against 47 over seven kinds of reply, 71 against 45 where a tool's output is repeated, a story no faster. What is
-left: the package built again with the head in it; a load that uses it unasked, which is the Gemma 4 drafters' item above and
-serves both; and the head on Metal, with Qwen 4's other operations there. A quarter of a drafted reply is spent copying
-experts from host memory, so what frees device memory for experts is the next gain.
+Over half of a written token is the BF16 dense products, held to the card's memory speed, a fifth is the experts, most of
+that reading host memory, and a tenth is waiting (the account is in decision 7). Drafting is one way on. The checkpoint's own draft head runs on CUDA (`Models/Qwen4-MoE.md` decision 7): 54 tokens a
+second against 47 over seven kinds of reply, 71 against 45 where a tool's output is repeated, a story no faster. Every
+load uses it unasked where it fits. What is left: the head on Metal, with Qwen 4's other operations there. The levers priced: a cache that grows
+with the conversation instead of being reserved whole (51 to 59 tokens a second with the head, at BF16), and the waits. Also left: Q8_0 with the head on the
+same three-way test, and a stored package in the format if it becomes the default.
 
 `Specifications/Models/Qwen4-MoE.md` sections 6 and 8
-
-#### Qwen 4's answers on a long prompt have not been checked against the original model
-
-`open` · `qwen` · `moe` · `measured`
-
-Its logits match HuggingFace's on a 41-token prompt. Past 2,051 tokens the attention reads only the keys the indexer
-chooses, and there it has been checked against the tiny reference alone. Work: the layer stream on a longer prompt, its
-logits and the keys a sampled layer selects against `transformers` 5.27.1.
-
-`Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`LayerStream_Fp32_MatchesHuggingFacesFp32`) ·
-`Specifications/Qwen4.md` section 9, phase 5
 
 ### Llama 3 Measured
 

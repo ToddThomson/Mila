@@ -64,6 +64,7 @@ namespace Mila::Tests::Dnn::Models
     {
         EXPECT_THROW( ( dispatched<DeviceType::Cuda, TensorDataType::BF16>( WeightQuantization::Plan ) ), std::runtime_error );
         EXPECT_THROW( ( dispatched<DeviceType::Cuda, TensorDataType::BF16>( WeightQuantization::Fp4Codebook3 ) ), std::runtime_error );
+        EXPECT_THROW( ( dispatched<DeviceType::Cuda, TensorDataType::BF16>( WeightQuantization::Q4_0Q8_0 ) ), std::runtime_error );
         EXPECT_THROW( ( dispatched<DeviceType::Metal, TensorDataType::FP16>( WeightQuantization::Plan ) ), std::runtime_error );
     }
 

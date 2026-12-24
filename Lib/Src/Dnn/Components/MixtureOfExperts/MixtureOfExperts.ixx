@@ -1008,6 +1008,32 @@ namespace Mila::Dnn
         static constexpr bool kStagesExperts = kHoldsExpertsInHostMemory && !std::is_void_v<ExpertStagingType>;
 
         /**
+         * @brief The bytes of each stack this bank holds in host memory at the current placement, one allocation each:
+         *        gate_up codes and scales, then down codes and scales. Empty when every expert is on the device.
+         */
+        std::vector<std::size_t> hostStackBytes() const
+        {
+            if constexpr ( kHoldsExpertsInHostMemory )
+            {
+                const dim_t in_host = config_.getNumExperts() - device_experts_;
+
+                if ( !slots_.empty() && in_host != 0 )
+                {
+                    const dim_t hidden = config_.getHiddenSize();
+                    const dim_t intermediate = config_.getExpertIntermediateSize();
+
+                    return {
+                        storageBytes<kWeightDtype>( in_host * 2 * intermediate * storedColumns( hidden ) ),
+                        storageBytes<TWeightQuantization::kScaleDtype>( in_host * 2 * intermediate * groupsPerRow( hidden ) ),
+                        storageBytes<kWeightDtype>( in_host * hidden * storedColumns( intermediate ) ),
+                        storageBytes<TWeightQuantization::kScaleDtype>( in_host * hidden * groupsPerRow( intermediate ) ) };
+                }
+            }
+
+            return {};
+        }
+
+        /**
          * @brief The bytes of a staging slot this bank's host experts take at the current placement, 0 when every
          *        expert is on the device or the bank cannot stage.
          */
@@ -1015,29 +1041,12 @@ namespace Mila::Dnn
         {
             if constexpr ( kStagesExperts )
             {
-                const dim_t in_host = config_.getNumExperts() - device_experts_;
-
-                if ( slots_.empty() || in_host == 0 )
-                {
-                    return 0;
-                }
-
-                const dim_t hidden = config_.getHiddenSize();
-                const dim_t intermediate = config_.getExpertIntermediateSize();
-
-                // The host stacks in the order the operation copies them: gate_up codes and scales, down codes and scales.
-                const std::array<std::size_t, 4> regions{
-                    storageBytes<kWeightDtype>( in_host * 2 * intermediate * storedColumns( hidden ) ),
-                    storageBytes<TWeightQuantization::kScaleDtype>( in_host * 2 * intermediate * groupsPerRow( hidden ) ),
-                    storageBytes<kWeightDtype>( in_host * hidden * storedColumns( intermediate ) ),
-                    storageBytes<TWeightQuantization::kScaleDtype>( in_host * hidden * groupsPerRow( intermediate ) ) };
-
-                return ExpertStagingType::requiredSlotBytes( regions );
+                // The operation copies the host stacks in the order they are listed.
+                if ( const std::vector<std::size_t> regions = hostStackBytes(); !regions.empty() )
+                    return ExpertStagingType::requiredSlotBytes( regions );
             }
-            else
-            {
-                return 0;
-            }
+
+            return 0;
         }
 
         /**

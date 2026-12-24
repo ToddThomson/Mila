@@ -39,6 +39,9 @@ SESSION_FOR = {
     "qwen4": "Qwen4Model",
 }
 
+#: The families whose models may carry a draft model, so whose session takes the choice of one.
+DRAFTING_FAMILIES = frozenset({"gemma", "qwen4"})
+
 
 class TokenText:
     """
@@ -265,6 +268,8 @@ class ModelWorker:
 
         self._tokenizer = mila.BpeTokenizer.from_store(record.name)
 
+        drafting = {"draft_model": settings.draft_model} if record.family in DRAFTING_FAMILIES else {}
+
         # from_store, not load: every published model is already quantized,
         # and only the record knows to what.
         self._model = session.from_store(
@@ -272,6 +277,7 @@ class ModelWorker:
             settings.context_length,
             settings.device_index,
             settings.kv_cache,
+            **drafting,
         )
 
         loaded.context_length = self._model.context_length

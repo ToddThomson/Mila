@@ -111,7 +111,7 @@ namespace Mila::Tests::Deployment
     TEST( WeightQuantizationNames, ParseIsTheInverseOfTheName )
     {
         for ( const WeightQuantization format : { WeightQuantization::None, WeightQuantization::FP8,
-                  WeightQuantization::FP4, WeightQuantization::Q4_0, WeightQuantization::Plan,
+                  WeightQuantization::FP4, WeightQuantization::Q4_0, WeightQuantization::Q4_0Q8_0, WeightQuantization::Plan,
                   WeightQuantization::Fp4Codebook3 } )
         {
             EXPECT_EQ( parseWeightQuantization( weightQuantizationName( format ) ), format )
@@ -236,6 +236,21 @@ namespace Mila::Tests::Deployment
         EXPECT_TRUE( InstalledModel::find( "gemma-4-12b-it-q4_0", scratch.store() )->drafter().has_value() );
         EXPECT_FALSE( InstalledModel::find( "llama-with-drafter", scratch.store() )->drafter().has_value() );
         EXPECT_FALSE( InstalledModel::find( "gemma-without", scratch.store() )->drafter().has_value() );
+    }
+
+    TEST( InstalledModel, GivesItsDrafterTheRoundMeasuredForTheModel )
+    {
+        ScratchStore scratch;
+        scratch.install( recordOf( "qwen4-with-drafter", "qwen4", "q4_0" ), true );
+        scratch.install( recordOf( "qwen4-without", "qwen4", "q4_0" ) );
+
+        const auto drafting = InstalledModel::find( "qwen4-with-drafter", scratch.store() );
+        const auto draft = drafting->speculativeDecode();
+
+        ASSERT_TRUE( draft.has_value() );
+        EXPECT_EQ( draft->draft_model, *drafting->drafter() );
+        EXPECT_NO_THROW( draft->validate() );
+        EXPECT_FALSE( InstalledModel::find( "qwen4-without", scratch.store() )->speculativeDecode().has_value() );
     }
 
     TEST( InstalledModel, ReportsOnlyTheModalitiesThisBuildRuns )

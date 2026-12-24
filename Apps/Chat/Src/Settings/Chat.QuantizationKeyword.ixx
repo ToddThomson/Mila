@@ -11,7 +11,7 @@ import Dnn.WeightQuantization;
 namespace Mila::ChatApp
 {
     /**
-     * @brief Parse a quantization keyword ("none"/"fp8"/"fp4"/"q4_0"/"cb2-3"/"fp4-cb3").
+     * @brief Parse a quantization keyword ("none"/"fp8"/"fp4"/"q4_0"/"q4_0-q8_0"/"cb2-3"/"fp4-cb3").
      *
      * Returns std::nullopt for an unrecognized value. Shared by the session-config
      * loader and the in-session /model command so both accept the same vocabulary.
@@ -24,6 +24,7 @@ namespace Mila::ChatApp
         if ( s == "fp8" )                return WeightQuantization::FP8;
         if ( s == "fp4" )                return WeightQuantization::FP4;
         if ( s == "q4_0" )               return WeightQuantization::Q4_0;
+        if ( s == "q4_0-q8_0" )          return WeightQuantization::Q4_0Q8_0;
 
         // Accepted although it can never be applied at load, so that a user who names the
         // variant a model already IS gets the load they asked for rather than a vocabulary
@@ -47,6 +48,7 @@ namespace Mila::ChatApp
             case WeightQuantization::FP8: return "fp8";
             case WeightQuantization::FP4: return "fp4";
             case WeightQuantization::Q4_0: return "q4_0";
+            case WeightQuantization::Q4_0Q8_0: return "q4_0-q8_0";
             case WeightQuantization::Plan: return "cb2-3";
             case WeightQuantization::Fp4Codebook3: return "fp4-cb3";
             case WeightQuantization::None: return "none";

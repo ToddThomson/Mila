@@ -124,8 +124,8 @@ namespace Dnn::Compute::Tests
 		EXPECT_GE( device_count, 1 );
 	}
 
-	// The reading pins what it is asked for, a block at a time and the last block short, and lets it go: asked twice,
-	// it reads the same.
+	// The reading pins the blocks it is asked for and lets them go: asked twice, it reads the same. One no system pins
+	// ends it there, and the blocks after it are not tried.
 	TEST_F( CudaDeviceTest, ReadPinnableHostBytes_PinsWhatItIsAskedFor )
 	{
 		int device_count = 0;
@@ -134,11 +134,16 @@ namespace Dnn::Compute::Tests
 			GTEST_SKIP() << "No CUDA devices available";
 
 		TestCudaDevice dev{ 0 };
-		constexpr std::size_t kWanted = ( std::size_t{ 600 } << 20 ) + 3;
+		constexpr std::size_t kLarge = std::size_t{ 256 } << 20;
+		constexpr std::size_t kOdd = ( std::size_t{ 88 } << 20 ) + 3;
+		const std::vector<std::size_t> blocks{ kLarge, kOdd, kLarge };
 
-		EXPECT_EQ( dev.readPinnableHostBytes( 0 ), 0u );
-		EXPECT_EQ( dev.readPinnableHostBytes( kWanted ), kWanted );
-		EXPECT_EQ( dev.readPinnableHostBytes( kWanted ), kWanted );
+		EXPECT_EQ( dev.readPinnableHostBytes( {} ), 0u );
+		EXPECT_EQ( dev.readPinnableHostBytes( blocks ), 2 * kLarge + kOdd );
+		EXPECT_EQ( dev.readPinnableHostBytes( blocks ), 2 * kLarge + kOdd );
+
+		const std::vector<std::size_t> refused{ kOdd, std::size_t{ 1 } << 50, kLarge };
+		EXPECT_EQ( dev.readPinnableHostBytes( refused ), kOdd );
 	}
 
 	TEST_F( CudaDeviceTest, PropertiesAndCapabilityChecks )

@@ -45,6 +45,16 @@ namespace Mila::Tests::Dnn::Core
         EXPECT_NO_THROW( check( "", WeightQuantization::FP4 ) );
         EXPECT_NO_THROW( check( "", WeightQuantization::FP8 ) );
         EXPECT_NO_THROW( check( "", WeightQuantization::Q4_0 ) );
+        EXPECT_NO_THROW( check( "", WeightQuantization::Q4_0Q8_0 ) );
+    }
+
+    // Q4_0 weights hold their dense projections at reference precision, so a load makes them Q8_0; nothing makes them back.
+    TEST( LanguageModelConfigQuantizationRule, Q4_0WeightsServeQ8_0ProjectionsAndNotTheReverse )
+    {
+        EXPECT_NO_THROW( check( "q4_0", WeightQuantization::Q4_0Q8_0 ) );
+        EXPECT_NO_THROW( check( "q4_0_q8_0", WeightQuantization::Q4_0Q8_0 ) );
+        EXPECT_THROW( check( "q4_0_q8_0", WeightQuantization::Q4_0 ), std::runtime_error );
+        EXPECT_THROW( check( "per_group_fp4_128", WeightQuantization::Q4_0Q8_0 ), std::runtime_error );
     }
 
     // A plan's codebooks are fitted offline against calibration data, so nothing in a

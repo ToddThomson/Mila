@@ -58,6 +58,7 @@ namespace Mila::Tools
             case WeightQuantization::FP4:  return "fp4";
             case WeightQuantization::FP8:  return "fp8";
             case WeightQuantization::Q4_0: return "q4_0";
+            case WeightQuantization::Q4_0Q8_0: return "q4_0-q8_0";
             case WeightQuantization::Plan: return kPlanVariantName;
             case WeightQuantization::Fp4Codebook3: return kFp4Codebook3VariantName;
             default:                       return "bf16";
@@ -98,6 +99,13 @@ namespace Mila::Tools
         if ( text == "fp8" )
         {
             out = WeightQuantization::FP8;
+
+            return true;
+        }
+
+        if ( text == "q4_0-q8_0" )
+        {
+            out = WeightQuantization::Q4_0Q8_0;
 
             return true;
         }
@@ -805,7 +813,7 @@ namespace Mila::Tools
         const std::string& quantization = reader.getWeightQuantization();
 
         for ( const auto candidate : { WeightQuantization::FP4, WeightQuantization::FP8,
-            WeightQuantization::Q4_0, WeightQuantization::Plan, WeightQuantization::Fp4Codebook3 } )
+            WeightQuantization::Q4_0, WeightQuantization::Q4_0Q8_0, WeightQuantization::Plan, WeightQuantization::Fp4Codebook3 } )
         {
             // FP4 is one variant at either group a family builds it at.
             for ( const int fp4_group_size : { 128, 64 } )

@@ -44,6 +44,9 @@ namespace
         int reply{ 256 };
         std::uint64_t seed{ 1 };
         bool greedy{ false };
+
+        /// Q8_0 for the dense projections, in place of BF16.
+        bool q8_0{ false };
         fs::path tokens;
 
         /// Two files written by --tokens; empty times replies.
@@ -145,6 +148,12 @@ namespace
                 continue;
             }
 
+            if ( argument == "--q8_0" )
+            {
+                options.q8_0 = true;
+                continue;
+            }
+
             if ( i + 1 >= argc )
                 throw std::invalid_argument( std::format( "{} needs a value", argument ) );
 
@@ -183,7 +192,7 @@ namespace
         if ( options.weights.empty() || options.prompts.empty() )
         {
             throw std::invalid_argument( "usage: mila-qwen4-draft-rate --weights <qwen4 weights> --prompts <prompts.tsv> "
-                "[--head <draft head>] [--drafts 6] [--context 262144] [--reply 256] [--seed 1] [--greedy] "
+                "[--head <draft head>] [--drafts 6] [--context 262144] [--reply 256] [--seed 1] [--greedy] [--q8_0] "
                 "[--tokens <file for the replies' ids>] [--partings <replies' ids>,<replies' ids>]" );
         }
 
@@ -254,7 +263,7 @@ namespace
         const auto prompts = readPrompts( options.prompts );
 
         DeploymentRequest request = DeploymentRequest()
-            .withWeightQuantization( WeightQuantization::Q4_0 )
+            .withWeightQuantization( options.q8_0 ? WeightQuantization::Q4_0Q8_0 : WeightQuantization::Q4_0 )
             .withKvCacheCompression( KvCacheCompression::FP8 )
             .withContextLength( options.context )
             .withAllowedDevices( Device::Cuda( 0 ) );

@@ -154,6 +154,7 @@ struct GemmaArchitecture
     static constexpr std::string_view name = "gemma";                        // what a manifest's architecture says
     static constexpr std::array<std::string_view, 1> template_versions{ "4" }; // architecture_version values
     static constexpr bool drafts = true;                                     // this build decodes with its MTP drafter
+    static dim_t draftTokens( const std::filesystem::path& weights );        // the round measured fastest; only where it drafts
 
     template<DeviceType D, TensorDataType P>
     using Model = GemmaModel<D, P>;

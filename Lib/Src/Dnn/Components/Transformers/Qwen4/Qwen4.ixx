@@ -87,14 +87,17 @@ namespace Mila::Dnn
      * With a draft head (addDraftHead), every pass hands the head its rows, and draftTokensWhileSure() proposes the next
      * tokens for decodeTokens() to check (Models/Qwen4-MoE.md 9, decision 7).
      *
-     * @tparam TExpertQuantization The routed banks' weight policy. Every other weight, the tables and the head included,
-     *         holds the activation precision (Models/Qwen4-MoE.md 9.2, the first plan measured).
+     * @tparam TExpertQuantization The routed banks' weight policy.
      * @tparam TTableResidency     Where the per-layer embeddings' n-gram tables are held: on the device, or each in its
      *         own file beside the weights (NgramEmbedding).
      * @tparam TKvCachePolicy      How the full-attention layers' caches hold their keys and values (Qwen4AttentionBlock).
+     * @tparam TDenseQuantization  The weight policy of the attention, DeltaNet and shared-expert projections and of the
+     *         output head. Every other weight, the tables included, holds the activation precision (Models/Qwen4-MoE.md
+     *         9, decision 2).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
-        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression>
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression,
+        WeightQuantPolicy TDenseQuantization = NoWeightQuant>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4Transformer : public LanguageModelNetwork<TDeviceType, TPrecision>
     {
@@ -102,6 +105,7 @@ namespace Mila::Dnn
         using MR = typename DeviceTypeTraits<TDeviceType>::memory_resource;
         using NetworkBase = LanguageModelNetwork<TDeviceType, TPrecision>;
         using ExpertQuantization = TExpertQuantization;
+        using DenseQuantization = TDenseQuantization;
         using TensorType = Tensor<TPrecision, MR>;
 
         // Host-resident where the device's memory is separate from the host's, as Qwen 3.8's: a gather, never a multiply.
@@ -110,14 +114,16 @@ namespace Mila::Dnn
             ? EmbeddingTableResidency::Host : EmbeddingTableResidency::Device;
 
         using TokenEmbeddingType = TokenEmbedding<TDeviceType, dtype_t::INT32, TPrecision, NoWeightQuant, kEmbeddingTableResidency>;
-        using LmHeadLinearType = Linear<TDeviceType, TPrecision>;
+        using LmHeadLinearType = Linear<TDeviceType, TPrecision, TDenseQuantization>;
         using ResidualType = GatedResidual<TDeviceType, TPrecision>;
-        using AttentionBlockType = Qwen4AttentionBlock<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy>;
+        using AttentionBlockType = Qwen4AttentionBlock<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy,
+            TDenseQuantization>;
         using DeltaNetBlockType = Qwen4DeltaNetBlock<TDeviceType, TPrecision, TExpertQuantization, ActivationType::Sigmoid,
-            TTableResidency>;
+            TTableResidency, TDenseQuantization>;
         using PerLayerEmbeddingType = PerLayerEmbedding<TDeviceType, TPrecision, TTableResidency>;
         using ExpertBankType = typename DeltaNetBlockType::FeedForwardType::ExpertsType;
-        using DraftHeadType = Qwen4DraftHead<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy>;
+        using DraftHeadType = Qwen4DraftHead<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy,
+            TDenseQuantization>;
 
         /// Whether a prefill can copy split banks' host experts to the device: Q4_0 on CUDA.
         static constexpr bool kStagesExperts = ExpertBankType::kStagesExperts;
@@ -749,6 +755,24 @@ namespace Mila::Dnn
                 std::iota( experts.begin(), experts.end(), dim_t{ 0 } );
                 draft_head_->experts()->placeOnDevice( experts );
             }
+        }
+
+        /// The bytes of each allocation that holds experts in host memory at the current placement, in the order build()
+        /// makes them: every layer's, then the draft head's.
+        [[nodiscard]] std::vector<std::size_t> hostExpertBlocks() const
+        {
+            std::vector<std::size_t> blocks;
+
+            const auto append = [&blocks]( const std::vector<std::size_t>& stacks )
+                { blocks.insert( blocks.end(), stacks.begin(), stacks.end() ); };
+
+            for ( dim_t layer = 0; layer < config_.getNumLayers(); ++layer )
+                append( expertBank( layer )->hostStackBytes() );
+
+            if ( draft_head_ )
+                append( draft_head_->experts()->hostStackBytes() );
+
+            return blocks;
         }
 
         /**

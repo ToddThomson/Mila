@@ -44,6 +44,8 @@ namespace Mila::Tests::Dnn::Compute::Operations
         TensorDataType::BF16, PerGroupFp4<64>> );
     static_assert( OperationSupported<OperationType::LinearOp, DeviceType::Cuda,
         TensorDataType::BF16, PerGroupInt4<32>> );
+    static_assert( OperationSupported<OperationType::LinearOp, DeviceType::Cuda,
+        TensorDataType::BF16, PerGroupInt8<32>> );
 
     static_assert( !OperationSupported<OperationType::LinearOp, DeviceType::Cuda,
         TensorDataType::FP32, PerChannelFp8<>> );

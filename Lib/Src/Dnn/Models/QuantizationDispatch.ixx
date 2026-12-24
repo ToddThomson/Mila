@@ -102,6 +102,11 @@ namespace Mila::Dnn
                     return refuseWeightFormat<TDeviceType, TPrecision, TResult>( caller, "Q4_0" );
                 }
 
+            case WeightQuantization::Q4_0Q8_0:
+                // One format for the routed experts and another for the rest: a family that has both resolves it itself.
+                throw std::runtime_error( std::format(
+                    "{}: this model has no Q4_0 experts beside Q8_0 projections; ask for a uniform quantization mode", caller ) );
+
             case WeightQuantization::Plan:
             case WeightQuantization::Fp4Codebook3:
                 // Explicit rather than left to the default: a per-role plan is a property of

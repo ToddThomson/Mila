@@ -22,6 +22,7 @@ module;
 #include "Kernels/Codebook/CodebookGemv.cuh"
 #include "Kernels/Int4/CudaInt4Gemm.cuh"
 #include "Kernels/Int6/CudaInt6Gemm.cuh"
+#include "Kernels/Quantization/CudaInt8WeightQuantization.cuh"
 #include "Kernels/DecodeRows/CudaDecodeRows.cuh"
 
 export module Compute.CudaLinearOp;
@@ -93,7 +94,8 @@ namespace Mila::Dnn::Compute::Cuda::Linear
      *   PerGroupCodebook2/3 batches take the same 2-phase structure with the codebook
      *   expansion kernel, and decode goes to the codebook GEMV.
      *   PerGroupInt4 batches multiply on the INT8 tensor cores; PerGroupInt6 batches
-     *   widen the codes to BF16 exactly inside one GEMM. Neither stages weights.
+     *   widen the codes to BF16 exactly inside one GEMM. Neither stages weights. PerGroupInt8
+     *   batches take the 2-phase structure.
      *
      * Backward is not supported on the quantized path (inference only).
      *
@@ -126,9 +128,13 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         static constexpr bool kIsFp4Weight = HasFp4E2M1Codes<TWeightQuant>;
         static constexpr bool kIsInt4Weight = HasInt4Codes<TWeightQuant>;
         static constexpr bool kIsInt6Weight = HasInt6Codes<TWeightQuant>;
+        static constexpr bool kIsInt8Weight = HasInt8Codes<TWeightQuant>;
 
         static_assert( !kIsInt6Weight || TComputePrecision == TensorDataType::BF16,
             "The INT6 kernels are BF16 in, BF16 out" );
+
+        static_assert( !kIsInt8Weight || TComputePrecision == TensorDataType::BF16,
+            "The INT8 kernels are BF16 in, BF16 out" );
 
         // Toggle between the fused W8A16 GEMM and the baseline 2-phase path for A/B testing.
         //   true  -- cuda_w8a16_gemm: reads FP8 once, dequantizes inline, no staging buffer.
@@ -178,7 +184,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         static constexpr bool kUseFp8ActivationPrefillPath = kIsFp4Weight && kUseFp8ActivationPrefill;
 
         // Every batched path that expands packed weights into a BF16 staging buffer and
-        // then runs one standard BF16 cuBLASLt GEMM. FP8 per-channel, FP4 E2M1 and the
+        // then runs one standard BF16 cuBLASLt GEMM. FP8 per-channel, INT8, FP4 E2M1 and the
         // codebook formats differ only in which expansion kernel fills the buffer, so they
         // share one implementation -- runStagedPrefill() -- and one plan-cache shape.
         // INT4 is not among them: its prefill quantizes the activations to INT8 per block
@@ -187,6 +193,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         static constexpr bool kUsesStagedPrefill =
             ( kIsPerChannelQuantized && !kUseW8A16Gemm )
             || kIsCodebookWeight
+            || kIsInt8Weight
             || ( kIsFp4Weight && !kUseFp8ActivationPrefillPath && !kUseFusedFp4Gemm );
 
         using WeightType = typename TensorDataTypeMap<kWeightDtype>::device_type;
@@ -320,7 +327,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
          *
          * Must be bound before the first forward(). The element type and the extent are
          * the policy's: FP32 per output channel for PerChannelFp8, FP32 per group for FP4,
-         * IEEE half per group for INT4, INT6 and the codebook formats.
+         * IEEE half per group for INT4, INT6, INT8 and the codebook formats.
          *
          * @param scales Device tensor, dtype TWeightQuant::kScaleDtype.
          */
@@ -487,6 +494,14 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                     TWeightQuant::kQuantizationGroupSize,
                     staging, staging_bytes, stream );
             }
+            else if constexpr ( kIsInt8Weight )
+            {
+                void* staging = context_->getLoadStagingBuffer( staging_bytes );
+                Detail::quantize_int8_per_group(
+                    blob, weight_out, scales_out, expected_shape,
+                    TWeightQuant::kQuantizationGroupSize,
+                    staging, staging_bytes, stream );
+            }
         }
 
         void setGradients( ITensor* weight_grad, ITensor* bias_grad ) override
@@ -628,6 +643,18 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                     throw std::invalid_argument( std::format(
                         "CudaLinearOp::build - input features ({}) must be a multiple of {} for INT6 weights",
                         cached_in_features_, kInt6GemmInFeaturesMultiple ) );
+                }
+            }
+
+            if constexpr ( kIsInt8Weight )
+            {
+                static_assert( TWeightQuant::kQuantizationGroupSize == 32, "The INT8 kernels scale 32 weights at a time" );
+
+                if ( cached_in_features_ % TWeightQuant::kQuantizationGroupSize != 0 )
+                {
+                    throw std::invalid_argument( std::format(
+                        "CudaLinearOp::build - input features ({}) must be a multiple of {} for INT8 weights",
+                        cached_in_features_, TWeightQuant::kQuantizationGroupSize ) );
                 }
             }
 
@@ -885,7 +912,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
 
         // Scales at the policy's element type. Per-channel FP32 [out_features] on the FP8
         // path; per-group [out_features x in_features/group_size] on every per-group path,
-        // FP32 for FP4 and IEEE half for INT4, INT6 and the codebook formats.
+        // FP32 for FP4 and IEEE half for INT4, INT6, INT8 and the codebook formats.
         const ScaleType* weight_scales_{ nullptr };
 
         // Codebook formats only. Borrowed exactly as the weight is: the component owns the
@@ -1046,7 +1073,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
          * Every expansion kernel addresses its planes relative to row 0 of the pointers it
          * is handed, so a strip needs no kernel change -- only the row offset folded into
          * each pointer and its own row count. The policy picks the kernel; the striping
-         * around it is the same for all three formats.
+         * around it is the same for every format.
          */
         void dequantizeStrip( __nv_bfloat16* staging, int begin, int rows, cudaStream_t stream ) const
         {
@@ -1079,6 +1106,14 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                 // One scale per output channel, so the strip offset is the channel index.
                 cuda_fp8_dequantize_to_bf16(
                     staging, strip_weight, weight_scales_ + begin,
+                    rows, cached_in_features_, stream );
+            }
+            else if constexpr ( kIsInt8Weight )
+            {
+                cuda_int8_dequantize_to_bf16(
+                    staging, strip_weight,
+                    weight_scales_ + static_cast<std::ptrdiff_t>( begin )
+                        * ( cached_in_features_ / weight_group_size_ ),
                     rows, cached_in_features_, stream );
             }
             else
@@ -1212,6 +1247,14 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                     cached_in_features_, out_features_,
                     weight_group_size_, stream );
             }
+            else if constexpr ( kIsInt8Weight )
+            {
+                cuda_matvec_decode_bf16_qint8(
+                    output_row, input_row,
+                    weight_, weight_scales_, bias_,
+                    cached_in_features_, out_features_,
+                    weight_group_size_, stream );
+            }
             else if constexpr ( kIsFp4Weight )
             {
                 // All threads useful, a warp shuffle reduction, one per-group scale per 8-element chunk:
@@ -1255,6 +1298,10 @@ namespace Mila::Dnn::Compute::Cuda::Linear
             else if constexpr ( kIsInt6Weight )
             {
                 weights.format = DecodeRowsFormat::Int6;
+            }
+            else if constexpr ( kIsInt8Weight )
+            {
+                weights.format = DecodeRowsFormat::Int8;
             }
             else if constexpr ( kIsFp4Weight )
             {

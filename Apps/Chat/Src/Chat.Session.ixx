@@ -1634,7 +1634,13 @@ namespace Mila::ChatApp
 
             request.withWholeDeviceMemory();
 
-            const auto plans = Mila::Agents::Agent::Handle::planFor( name, request );
+            // Chosen as the load will choose, so what passes here is what it then opens.
+            const ChosenDeployment chosen = deploymentFor( name, request );
+
+            if ( chosen.plan )
+                return std::nullopt;
+
+            const auto plans = Mila::Agents::Agent::Handle::planFor( name, chosen.request );
 
             if ( !plans )
             {
@@ -1642,6 +1648,13 @@ namespace Mila::ChatApp
             }
 
             return std::nullopt;
+        }
+
+        /// How a request is loaded: with what the settings name, and the library's choice for what they leave open.
+        ChosenDeployment deploymentFor( const std::string& name, const DeploymentRequest& request ) const
+        {
+            return chooseDeployment( name, request,
+                DeploymentPreferences{ .kv_cache = config_.kv_cache, .draft_model = config_.draft_model } );
         }
 
         /**
@@ -1704,19 +1717,26 @@ namespace Mila::ChatApp
         /**
          * @brief Open the model by its name, offer it the tools, and carry the conversation held across a reload.
          *
-         * Takes the context length the plan resolved.
+         * With the KV cache the settings name, or the one the library chooses for the model on this device. Takes the
+         * context length the plan resolved.
          */
         void loadModel()
         {
             try
             {
+                const ChosenDeployment chosen = deploymentFor( config_.model_name, activeDeploymentRequest() );
+
                 // The held session -- prompt, tools, rules, grant, asker and conversation -- goes to the agent only
                 // once the model has opened, so a load that fails leaves it here.
-                agent_ = std::make_unique<Mila::Agents::Agent>(
-                    Mila::Agents::Agent::create( config_.model_name, activeDeploymentRequest(), std::move( held_session_ ) ) );
+                agent_ = std::make_unique<Mila::Agents::Agent>( chosen.plan
+                    ? Mila::Agents::Agent::create( config_.model_name, *chosen.plan, std::move( held_session_ ) )
+                    : Mila::Agents::Agent::create( config_.model_name, chosen.request, std::move( held_session_ ) ) );
 
                 if ( config_.detail == DetailLevel::All )
                 {
+                    if ( !chosen.account.empty() )
+                        events_.log( std::format( "Deployment: {}\n", chosen.account ) );
+
                     events_.log( agent_->model().model().toString() );
                     events_.log( agent_->model().model().getMemoryStats().toString() + "\n" );
                 }

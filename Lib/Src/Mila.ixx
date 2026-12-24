@@ -242,6 +242,7 @@ export import Dnn.Quantization.Weight.NoWeightQuant;
 export import Dnn.Quantization.Weight.PerChannelFp8;
 export import Dnn.Quantization.Weight.PerGroupInt4;
 export import Dnn.Quantization.Weight.PerGroupInt6;
+export import Dnn.Quantization.Weight.PerGroupInt8;
 export import Dnn.Quantization.Weight.PerGroupFp4;
 export import Dnn.Quantization.Weight.PerGroupCodebook2;
 export import Dnn.Quantization.Weight.PerGroupCodebook3;
@@ -250,6 +251,7 @@ export import Dnn.Quantization.Weight.HasHighBitPlane;
 export import Dnn.Quantization.Weight.HasFp4E2M1Codes;
 export import Dnn.Quantization.Weight.HasInt4Codes;
 export import Dnn.Quantization.Weight.HasInt6Codes;
+export import Dnn.Quantization.Weight.HasInt8Codes;
 export import Dnn.Quantization.KvCache.Policy;
 export import Dnn.Quantization.KvCache.QuantPolicy;
 export import Dnn.Quantization.KvCache.PerTokenKvFp8;
@@ -392,6 +394,13 @@ export import Deployment.ModelHandle;
 
 // A published model planned on this computer before it is installed, and all of them ranked (AssistantOnboarding.md).
 export import Deployment.PublishedModelFit;
+
+// The KV cache and draft model a model runs with when the person names none (Deployment.md 12.11, 2.1).
+export import Deployment.KvCachePrice;
+export import Deployment.ChosenDeployment;
+export import Deployment.KvCacheChoice;
+export import Deployment.DeploymentPreferences;
+export import Deployment.DeploymentChoice;
 
 // ============================================================================
 // Dnn - Optimizers

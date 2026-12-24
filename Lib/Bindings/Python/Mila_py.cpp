@@ -461,7 +461,7 @@ static void bind_distribution( py::module_& m )
         "Raises RuntimeError if no model of that name is installed." );
 
     m.def( "stored_weight_quantization", &Mila::Bindings::storedWeightQuantization, py::arg( "name" ),
-        "The weight format an installed model is stored in: 'bf16', 'fp8', 'fp4', 'q4_0', 'cb2-3' or 'fp4-cb3'.\n\n"
+        "The weight format an installed model is stored in: 'bf16', 'fp8', 'fp4', 'q4_0', 'q4_0-q8_0', 'cb2-3' or\n'fp4-cb3'.\n\n"
         "Raises RuntimeError if no model of that name is installed." );
 
     m.def( "fitting_weight_quantizations",
@@ -711,18 +711,20 @@ static void bind_gemma_model( py::module_& m )
             []( const std::string& name,
                 const ContextLengthArgument& context_length,
                 std::optional<int> device_index,
-                const std::string& kv_cache ) -> std::unique_ptr<GemmaSession>
+                const std::string& kv_cache,
+                bool draft_model ) -> std::unique_ptr<GemmaSession>
             {
                 const std::optional<int64_t> length = parseContextLength( context_length );
 
                 py::gil_scoped_release _;
 
-                return GemmaSession::fromStore( name, length, device_index, kv_cache );
+                return GemmaSession::fromStore( name, length, device_index, kv_cache, draft_model );
             },
             py::arg( "name" ),
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
             py::arg( "kv_cache" ) = "bf16",
+            py::arg( "draft_model" ) = true,
             "Load an installed Gemma model by store name, as its weights already are.\n\n"
             "Args:\n"
             "    name:           Store name, e.g. 'gemma-4-12b-it-fp4'.\n"
@@ -733,7 +735,10 @@ static void bind_gemma_model( py::module_& m )
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
             "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n\n"
+            "                    the memory, so more of it fits.\n"
+            "    draft_model:    True (default) uses the small draft model some models come\n"
+            "                    with, which makes replies faster, where it fits beside the\n"
+            "                    model without shortening the context. False leaves it out.\n\n"
             "Raises RuntimeError if the model does not fit the GPU at that length, naming\n"
             "what it needs and what is free." )
         .def( "generate",
@@ -1010,24 +1015,27 @@ static void bind_qwen4_model( py::module_& m )
             "                    longest context.\n"
             "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
             "                    the memory, so more of it fits.\n"
-            "    quantization:   'q4_0' (default) or 'bf16'.\n\n"
+            "    quantization:   'q4_0' (default), 'q4_0-q8_0' or 'bf16'. The second also\n"
+            "                    holds the layers around the experts at 8 bits, in less memory.\n\n"
             "Prefer from_store(), which reads what the weights already are." )
         .def_static( "from_store",
             []( const std::string& name,
                 const ContextLengthArgument& context_length,
                 std::optional<int> device_index,
-                const std::string& kv_cache ) -> std::unique_ptr<Qwen4Session>
+                const std::string& kv_cache,
+                bool draft_model ) -> std::unique_ptr<Qwen4Session>
             {
                 const std::optional<int64_t> length = parseContextLength( context_length );
 
                 py::gil_scoped_release _;
 
-                return Qwen4Session::fromStore( name, length, device_index, kv_cache );
+                return Qwen4Session::fromStore( name, length, device_index, kv_cache, draft_model );
             },
             py::arg( "name" ),
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
             py::arg( "kv_cache" ) = "bf16",
+            py::arg( "draft_model" ) = true,
             "Load an installed Qwen 4 model by store name, as its weights already are.\n\n"
             "Args:\n"
             "    name:           Store name, e.g. 'qwen4-35b-a3b-q4_0'.\n"
@@ -1038,7 +1046,10 @@ static void bind_qwen4_model( py::module_& m )
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
             "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n\n"
+            "                    the memory, so more of it fits.\n"
+            "    draft_model:    True (default) uses the small draft model some models come\n"
+            "                    with, which makes replies faster, where it fits beside the\n"
+            "                    model without shortening the context. False leaves it out.\n\n"
             "Raises RuntimeError if the model does not fit the GPU at that length, naming\n"
             "what it needs and what is free." )
         .def( "generate",

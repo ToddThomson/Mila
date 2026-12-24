@@ -84,18 +84,28 @@ namespace
 
     constexpr unsigned kDense = kEmbedding | kMixer | kSharedExpert | kHead;
 
+    /// What the replaced roles of an arm hold in place of BF16.
+    enum class StoredFormat
+    {
+        Fp8,       ///< PerChannelFp8: E4M3, a scale an output row (throughFp8).
+        TwelveBit, ///< BF16 packed in 12 bits (throughPacked).
+        Q8_0       ///< 8-bit integers, a scale for every 32 weights (throughQ8_0).
+    };
+
     /// Weights beside Q4_0 experts, the format the model ships in.
     struct Arm
     {
         std::string name;
-        unsigned fp8_roles{ kNone };
+        unsigned replaced_roles{ kNone };
 
         /// The prefill chunk is halved: BF16's own rounding under another arrangement of the same arithmetic.
         bool half_chunk{ false };
+
+        StoredFormat format{ StoredFormat::Fp8 };
     };
 
     // Each is compared with BF16 throughout and with the first, which isolates what its other formats add.
-    const std::vector<Arm> kArms{
+    const std::vector<Arm> kAllArms{
         { "Q4_0 experts" },
         { "+ half the chunk", kNone, true },
         { "+ FP8 embedding", kEmbedding },
@@ -108,6 +118,11 @@ namespace
         { "+ FP8 all but mixers", kEmbedding | kSharedExpert | kResidual | kHead },
         { "+ FP8 dense", kDense },
         { "+ FP8 dense and residuals", kDense | kResidual },
+        { "+ 12-bit head", kHead, false, StoredFormat::TwelveBit },
+        { "+ 12-bit dense and residuals", kDense | kResidual, false, StoredFormat::TwelveBit },
+        { "+ Q8_0 head", kHead, false, StoredFormat::Q8_0 },
+        { "+ Q8_0 dense", kDense, false, StoredFormat::Q8_0 },
+        { "+ Q8_0 dense and residuals", kDense | kResidual, false, StoredFormat::Q8_0 },
     };
 
     struct Options
@@ -122,6 +137,9 @@ namespace
 
         /// Run only the first layers, to check the path; the scores then mean nothing. 0 runs every layer.
         dim_t max_layers{ 0 };
+
+        /// The arms to run, by their place in kAllArms; the first always runs. Empty runs them all.
+        std::vector<std::size_t> arms;
     };
 
     /// A prompt and the reply recorded after it. Without a reply every position is scored; with one, the reply's.
@@ -234,6 +252,112 @@ namespace
         return result;
     }
 
+    /**
+     * @brief The values of a BF16 matrix packed in 12 bits a weight: a sign, the 7-bit mantissa and a 3-bit exponent
+     *        step each, and one exponent for eight neighbours. A weight within 6 binades of the largest of its eight
+     *        keeps every bit; a smaller one is rounded to the step of the lowest of those binades.
+     */
+    Bf16Values throughPacked( const Bf16Values& weights )
+    {
+        constexpr std::int64_t kGroup = 8;
+        constexpr int kSteps = 7;
+
+        if ( weights.size() % kGroup != 0 )
+            throw std::runtime_error( "a packed matrix is a whole number of groups" );
+
+        Bf16Values result( weights.size() );
+
+        parallelFor( static_cast<std::int64_t>( weights.size() ) / kGroup, [&]( std::int64_t group )
+            {
+                const std::uint16_t* source = weights.data() + group * kGroup;
+                std::uint16_t* destination = result.data() + group * kGroup;
+                int largest = 0;
+
+                for ( std::int64_t i = 0; i < kGroup; ++i )
+                    largest = std::max( largest, ( source[ i ] >> 7 ) & 0xFF );
+
+                const int lowest = largest - kSteps + 1;
+
+                for ( std::int64_t i = 0; i < kGroup; ++i )
+                {
+                    if ( ( ( source[ i ] >> 7 ) & 0xFF ) >= lowest )
+                    {
+                        destination[ i ] = source[ i ];
+                        continue;
+                    }
+
+                    const float step = std::ldexp( 1.0f, lowest - 127 - 7 );
+                    destination[ i ] = toBf16( std::nearbyint( fromBf16( source[ i ] ) / step ) * step );
+                }
+            } );
+
+        return result;
+    }
+
+    /**
+     * @brief Q8_0's values of a BF16 matrix, at BF16: 32 neighbours of a row share one FP16 scale, the largest
+     *        magnitude over 127, and each is the nearest whole multiple of it.
+     */
+    Bf16Values throughQ8_0( const Bf16Values& weights )
+    {
+        constexpr std::int64_t kBlock = 32;
+
+        if ( weights.size() % kBlock != 0 )
+            throw std::runtime_error( "a Q8_0 matrix is a whole number of blocks" );
+
+        Bf16Values result( weights.size() );
+
+        parallelFor( static_cast<std::int64_t>( weights.size() ) / kBlock, [&]( std::int64_t block )
+            {
+                const std::uint16_t* source = weights.data() + block * kBlock;
+                std::uint16_t* destination = result.data() + block * kBlock;
+                float largest = 0.0f;
+
+                for ( std::int64_t i = 0; i < kBlock; ++i )
+                    largest = std::max( largest, std::fabs( fromBf16( source[ i ] ) ) );
+
+                // An FP16 value keeps 11 significant bits, and is a multiple of 2^-24 where it is subnormal.
+                const float exact = largest / 127.0f;
+                const float step = std::ldexp( 1.0f, std::max( largest > 0.0f ? std::ilogb( exact ) : -14, -14 ) - 10 );
+                const float scale = std::nearbyint( exact / step ) * step;
+
+                for ( std::int64_t i = 0; i < kBlock; ++i )
+                {
+                    const float code = scale > 0.0f ? std::clamp( std::nearbyint( fromBf16( source[ i ] ) / scale ), -127.0f, 127.0f ) : 0.0f;
+                    destination[ i ] = toBf16( code * scale );
+                }
+            } );
+
+        return result;
+    }
+
+    Bf16Values through( StoredFormat format, const Bf16Values& weights, const shape_t& shape )
+    {
+        switch ( format )
+        {
+            case StoredFormat::TwelveBit: return throughPacked( weights );
+            case StoredFormat::Q8_0: return throughQ8_0( weights );
+            default: return throughFp8( weights, shape );
+        }
+    }
+
+    /// The error's root mean square over the weights' own.
+    double relativeError( const Bf16Values& weights, const Bf16Values& stored )
+    {
+        double error = 0.0;
+        double power = 0.0;
+
+        for ( std::size_t i = 0; i < weights.size(); ++i )
+        {
+            const double weight = fromBf16( weights[ i ] );
+            const double difference = fromBf16( stored[ i ] ) - weight;
+            error += difference * difference;
+            power += weight * weight;
+        }
+
+        return std::sqrt( error / power );
+    }
+
     // ---- Weights ------------------------------------------------------------
 
     struct HostWeight
@@ -241,8 +365,8 @@ namespace
         shape_t shape;
         Bf16Values values;
 
-        /// The same weight through FP8, made when an arm first needs it.
-        Bf16Values fp8;
+        /// The same weight through another format, made when an arm first needs it.
+        std::map<StoredFormat, Bf16Values> stored;
     };
 
     HostWeight readWeight( WeightsReader& reader, const std::string& name )
@@ -318,7 +442,7 @@ namespace
         component.getExecutionContext()->synchronize();
     }
 
-    /// Swaps each role of a loaded component between BF16 and FP8's values, loading only what changes.
+    /// Swaps each role of a loaded component between BF16 and an arm's values, loading only what changes.
     class RoleSwitch
     {
     public:
@@ -326,31 +450,33 @@ namespace
             : component_( component ), weights_( weights )
         {}
 
-        void set( unsigned fp8_roles )
+        void set( unsigned replaced_roles, StoredFormat format )
         {
             for ( auto& [ name, weight ] : weights_ )
             {
                 const Role role = roleOf( name );
 
-                if ( ( ( fp8_roles ^ current_ ) & role ) == 0 )
+                const bool replaced = ( replaced_roles & role ) != 0;
+
+                if ( ( ( replaced_roles ^ current_ ) & role ) == 0 && ( !replaced || format == format_ ) )
                     continue;
 
-                const bool fp8 = ( fp8_roles & role ) != 0;
+                if ( replaced && !weight.stored.contains( format ) )
+                    weight.stored.emplace( format, through( format, weight.values, weight.shape ) );
 
-                if ( fp8 && weight.fp8.empty() )
-                    weight.fp8 = throughFp8( weight.values, weight.shape );
-
-                const Bf16Values& values = fp8 ? weight.fp8 : weight.values;
+                const Bf16Values& values = replaced ? weight.stored.at( format ) : weight.values;
                 loadInto( component_, name, viewOf( weight.shape, kPrecision, values.data(), values.size() * sizeof( std::uint16_t ) ) );
             }
 
-            current_ = fp8_roles;
+            current_ = replaced_roles;
+            format_ = format;
         }
 
     private:
         LoadableComponent& component_;
         std::map<std::string, HostWeight>& weights_;
         unsigned current_{ kNone };
+        StoredFormat format_{ StoredFormat::Fp8 };
     };
 
     // ---- One layer ----------------------------------------------------------
@@ -640,6 +766,14 @@ namespace
                 options.chunk = std::stoll( value() );
             else if ( argument == "--max-tokens" )
                 options.max_tokens = std::stoll( value() );
+            else if ( argument == "--arms" )
+            {
+                std::istringstream places( value() );
+                std::string place;
+
+                while ( std::getline( places, place, ',' ) )
+                    options.arms.push_back( std::stoull( place ) );
+            }
             else if ( argument == "--max-layers" )
                 options.max_layers = std::stoll( value() );
             else
@@ -650,7 +784,7 @@ namespace
         {
             throw std::invalid_argument(
                 "usage: mila-quantization-divergence --weights <qwen4 BF16 .bin> --prompts <prompts.tsv> --reference <file> --output <file.json> "
-                "[--replies <dir>] [--chunk 1024] [--max-tokens 8192] [--max-layers <n>]" );
+                "[--replies <dir>] [--chunk 1024] [--max-tokens 8192] [--max-layers <n>] [--arms <places, as 1,11,13>]" );
         }
 
         return options;
@@ -712,12 +846,19 @@ namespace
             : options_( options ), reader_( options.weights ), config_( Qwen4Config::fromModelSettings( reader_.getModelSettings() ) ),
               sequences_( readSequences( options ) ), names_( reader_.getTensorNames() )
         {
-            // Arms that differ in the head alone have the same streams.
-            for ( const auto& arm : kArms )
+            for ( std::size_t arm = 0; arm < kAllArms.size(); ++arm )
             {
-                const Arm streams{ arm.name, arm.fp8_roles & ~static_cast<unsigned>( kHead ), arm.half_chunk };
+                if ( arm == 0 || options.arms.empty() || std::ranges::contains( options.arms, arm ) )
+                    arms_.push_back( kAllArms[ arm ] );
+            }
+
+            // Arms that differ in the head alone have the same streams.
+            for ( const auto& arm : arms_ )
+            {
+                const Arm streams{ arm.name, arm.replaced_roles & ~static_cast<unsigned>( kHead ), arm.half_chunk, arm.format };
                 const auto same = std::ranges::find_if( stream_arms_, [&]( const Arm& other )
-                    { return other.fp8_roles == streams.fp8_roles && other.half_chunk == streams.half_chunk; } );
+                    { return other.replaced_roles == streams.replaced_roles && other.half_chunk == streams.half_chunk
+                        && ( other.format == streams.format || other.replaced_roles == kNone ); } );
 
                 streams_of_arm_.push_back( static_cast<std::size_t>( same - stream_arms_.begin() ) );
 
@@ -739,7 +880,7 @@ namespace
                 tokens += sequence.tokens.size();
 
             std::cout << std::format( "{} sequences, {} tokens; {} arms over {} sets of streams, {:.1f} GiB of host memory\n",
-                sequences_.size(), tokens, kArms.size(), stream_arms_.size(),
+                sequences_.size(), tokens, arms_.size(), stream_arms_.size(),
                 static_cast<double>( tokens * stream_arms_.size() * config_.getStreamWidth() * 2 ) / 1073741824.0 ) << std::flush;
 
             const bool has_reference = readReference();
@@ -826,7 +967,7 @@ namespace
 
             for ( std::size_t arm = 0; arm < stream_arms_.size(); ++arm )
             {
-                roles.set( stream_arms_[ arm ].fp8_roles & kEmbedding );
+                roles.set( stream_arms_[ arm ].replaced_roles & kEmbedding, stream_arms_[ arm ].format );
 
                 for ( const auto& sequence : sequences_ )
                 {
@@ -883,7 +1024,7 @@ namespace
 
             for ( std::size_t arm = 0; arm < stream_arms_.size(); ++arm )
             {
-                roles.set( stream_arms_[ arm ].fp8_roles & ~static_cast<unsigned>( kEmbedding ) );
+                roles.set( stream_arms_[ arm ].replaced_roles & ~static_cast<unsigned>( kEmbedding ), stream_arms_[ arm ].format );
 
                 for ( std::size_t s = 0; s < sequences_.size(); ++s )
                     advance( *resident, sequences_[ s ], streams_[ arm ][ s ], stream_arms_[ arm ].half_chunk ? options_.chunk / 2 : options_.chunk );
@@ -1045,7 +1186,18 @@ namespace
             };
 
             const auto head = makeHead( head_weight.values );
-            const auto fp8_head = makeHead( throughFp8( head_weight.values, head_weight.shape ) );
+            std::map<StoredFormat, decltype( makeHead( head_weight.values ) )> stored_heads;
+
+            for ( const auto& arm : arms_ )
+            {
+                if ( ( arm.replaced_roles & kHead ) == 0 || stored_heads.contains( arm.format ) )
+                    continue;
+
+                const Bf16Values stored = through( arm.format, head_weight.values, head_weight.shape );
+                std::cout << std::format( "{}: the head's weights differ from BF16's by {:.3f}% (root mean square)\n", arm.name,
+                    100.0 * relativeError( head_weight.values, stored ) ) << std::flush;
+                stored_heads.emplace( arm.format, makeHead( stored ) );
+            }
 
             const PinnedRows bf16( static_cast<std::size_t>( kRows * vocabulary ) );
             const PinnedRows q4_0( static_cast<std::size_t>( kRows * vocabulary ) );
@@ -1069,7 +1221,7 @@ namespace
             };
 
             bf16_likelihood_.resize( sequences_.size() );
-            tallies_.assign( kArms.size(), std::vector<Tally>( sequences_.size() ) );
+            tallies_.assign( arms_.size(), std::vector<Tally>( sequences_.size() ) );
 
             for ( std::size_t s = 0; s < sequences_.size(); ++s )
             {
@@ -1094,13 +1246,13 @@ namespace
                     for ( dim_t row = 0; row < rows; ++row )
                         bf16_likelihood_[ s ].push_back( likelihood( bf16, row ) );
 
-                    for ( std::size_t arm = 0; arm < kArms.size(); ++arm )
+                    for ( std::size_t arm = 0; arm < arms_.size(); ++arm )
                     {
                         Bf16Values hidden( static_cast<std::size_t>( rows * model_dim ) );
                         mix( streams_[ streams_of_arm_[ arm ] ][ s ], first, rows, hidden.data() );
 
                         const PinnedRows& actual = arm == 0 ? q4_0 : other;
-                        const auto top = distribution( ( kArms[ arm ].fp8_roles & kHead ) ? *fp8_head : *head, hidden.data(), rows, actual );
+                        const auto top = distribution( ( arms_[ arm ].replaced_roles & kHead ) != 0 ? *stored_heads.at( arms_[ arm ].format ) : *head, hidden.data(), rows, actual );
 
                         Tally added;
                         added.from_bf16.resize( static_cast<std::size_t>( rows ) );
@@ -1120,7 +1272,7 @@ namespace
                             const auto index = static_cast<std::size_t>( row );
 
                             if ( !std::isfinite( added.from_bf16[ index ] ) || !std::isfinite( added.from_q4_0[ index ] ) )
-                                throw std::runtime_error( std::format( "'{}' gave a value that is not finite", kArms[ arm ].name ) );
+                                throw std::runtime_error( std::format( "'{}' gave a value that is not finite", arms_[ arm ].name ) );
 
                             added.same_top_token += top[ index ] == bf16_top[ index ] ? 1 : 0;
                             added.negative_log_likelihood.push_back( likelihood( actual, row ) );
@@ -1151,7 +1303,7 @@ namespace
                     replies ? "Replies" : "Reading", bf16_likelihood.size(), mean( bf16_likelihood ),
                     "", "KL to BF16", "median", "99%", "KL to Q4_0", "same top", "NLL" );
 
-                for ( std::size_t arm = 0; arm < kArms.size(); ++arm )
+                for ( std::size_t arm = 0; arm < arms_.size(); ++arm )
                 {
                     Tally all;
 
@@ -1161,7 +1313,7 @@ namespace
                             all.append( tallies_[ arm ][ s ] );
                     }
 
-                    std::cout << std::format( "{:<28}{:>12.5f}{:>10.5f}{:>10.4f}{:>14.5f}{:>9.2f}%{:>10.4f}\n", kArms[ arm ].name,
+                    std::cout << std::format( "{:<28}{:>12.5f}{:>10.5f}{:>10.4f}{:>14.5f}{:>9.2f}%{:>10.4f}\n", arms_[ arm ].name,
                         mean( all.from_bf16 ), quantile( all.from_bf16, 0.5 ), quantile( all.from_bf16, 0.99 ), mean( all.from_q4_0 ),
                         100.0 * all.sameTopToken(), mean( all.negative_log_likelihood ) );
                 }
@@ -1171,7 +1323,7 @@ namespace
 
             std::string arms;
 
-            for ( std::size_t arm = 0; arm < kArms.size(); ++arm )
+            for ( std::size_t arm = 0; arm < arms_.size(); ++arm )
             {
                 std::string sequences;
 
@@ -1185,7 +1337,7 @@ namespace
                         mean( tally.negative_log_likelihood ), mean( bf16_likelihood_[ s ] ) );
                 }
 
-                arms += std::format( "{}\n    \"{}\": {{{}\n    }}", arm == 0 ? "" : ",", kArms[ arm ].name, sequences );
+                arms += std::format( "{}\n    \"{}\": {{{}\n    }}", arm == 0 ? "" : ",", arms_[ arm ].name, sequences );
             }
 
             std::ofstream out( options_.output );
@@ -1220,7 +1372,7 @@ namespace
 
                     std::cout << std::format( "{:>7}{:>9.3f} |", first, part( bf16_likelihood_[ s ] ) );
 
-                    for ( std::size_t arm = 0; arm < kArms.size(); ++arm )
+                    for ( std::size_t arm = 0; arm < arms_.size(); ++arm )
                         std::cout << std::format( "{:>8.4f}", part( tallies_[ arm ][ s ].from_bf16 ) );
 
                     std::cout << '\n';
@@ -1245,6 +1397,9 @@ namespace
 
         /// [sequence]: BF16's final mixer output at every position, [T, H].
         std::vector<Bf16Values> bf16_hidden_;
+
+        /// The arms that run, Q4_0 experts alone first.
+        std::vector<Arm> arms_;
 
         /// [sequence][position scored].
         std::vector<std::vector<double>> bf16_likelihood_;

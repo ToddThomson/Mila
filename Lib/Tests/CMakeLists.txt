@@ -115,6 +115,7 @@ add_executable( MilaTests
     "Dnn/Quantization/CodebookPacking.Cpu.cpp"
     "Dnn/Quantization/Int4Packing.Cpu.cpp"
     "Dnn/Quantization/Int6Packing.Cpu.cpp"
+    "Dnn/Quantization/Int8Packing.Cpu.cpp"
     "Dnn/Quantization/PrecisionPlan.Cpu.cpp"
 
     # ==============================================================
@@ -189,6 +190,8 @@ target_sources( MilaTests PRIVATE
     "Deployment/AllowedDevices.Cpu.cpp"
     # The block of prefill score rows a plan takes from the memory its context and chunk left (Deployment.md 5).
     "Deployment/PrefillScoreRowsRule.Cpu.cpp"
+    # The KV cache and draft model a model runs with when none is named (Deployment.md 12.11, 2.1), on described plans.
+    "Deployment/DeploymentChoice.Cpu.cpp"
 )
 
 # Mila::Agents. The gate every tool call passes and the grant it gives (ToolCalling.md 3.1 to 3.4), and what a
@@ -385,6 +388,7 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Linear/CudaLinearOp.Codebook.Cuda.cpp"
         "Dnn/Components/Linear/CudaLinearOp.Int4.Cuda.cpp"
         "Dnn/Components/Linear/CudaLinearOp.Int6.Cuda.cpp"
+        "Dnn/Components/Linear/CudaLinearOp.Int8.Cuda.cpp"
         "Dnn/Components/Linear/Linear.Decode.Cuda.cpp"
         "Dnn/Components/Attention/GQA/CudaGqaOp.DecodeTokens.Cuda.cpp"
         "Dnn/Models/DecodeTokens.Cuda.cpp"

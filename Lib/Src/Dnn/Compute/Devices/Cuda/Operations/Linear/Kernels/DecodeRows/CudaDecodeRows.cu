@@ -29,6 +29,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         constexpr int kWordsPerBlock =
             ( kFormat == DecodeRowsFormat::Bf16 ) ? 4 :
             ( kFormat == DecodeRowsFormat::Fp8PerChannel || kFormat == DecodeRowsFormat::Int6
+                || kFormat == DecodeRowsFormat::Int8
                 || kFormat == DecodeRowsFormat::Codebook3 ) ? 2 : 1;
 
         template<DecodeRowsFormat kFormat>
@@ -61,6 +62,14 @@ namespace Mila::Dnn::Compute::Cuda::Linear
             return *reinterpret_cast<const uint32_t*>( &step );
         }
 
+        // Four two's complement bytes as sign and magnitude. -128 is not a code.
+        __device__ __forceinline__ uint32_t sign_and_magnitude( uint32_t codes )
+        {
+            const uint32_t negative = ( codes >> 7 ) & 0x01010101u;
+
+            return ( ( codes ^ ( negative * 0x7Fu ) ) + negative ) | ( negative << 7 );
+        }
+
         /**
          * The lane's 8 weights of one row and one 32-column block -- columns 8t to 8t + 7 -- as the raw words of the
          * format. Lane t of a quad owns those columns in both operands, so the mma's k order is a permutation of the
@@ -82,7 +91,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                 words[ 0 ] = __ldg( reinterpret_cast<const uint32_t*>( base + block * 16 + 4 * t ) );
                 words[ 1 ] = __ldg( reinterpret_cast<const unsigned short*>( base + C / 2 + block * 8 + 2 * t ) );
             }
-            else if constexpr ( kFormat == DecodeRowsFormat::Fp8PerChannel )
+            else if constexpr ( kFormat == DecodeRowsFormat::Fp8PerChannel || kFormat == DecodeRowsFormat::Int8 )
             {
                 const uint2 raw = __ldg( reinterpret_cast<const uint2*>( codes + row * C + block * 32 + 8 * t ) );
                 words[ 0 ] = raw.x;
@@ -148,6 +157,18 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                     const uint32_t low = ( words[ 0 ] >> ( 8 * p ) ) & 0xFFu;
                     const uint32_t high = ( words[ 1 ] >> ( 4 * p ) ) & 0xFu;
                     pairs[ p ] = steps_bf16x2( ( low & 0xFu ) | ( ( high & 0x3u ) << 4 ), ( low >> 4 ) | ( ( high >> 2 ) << 4 ), 32.0f );
+                }
+            }
+            else if constexpr ( kFormat == DecodeRowsFormat::Int8 )
+            {
+                const uint32_t codes[ 2 ] = { sign_and_magnitude( words[ 0 ] ), sign_and_magnitude( words[ 1 ] ) };
+
+#pragma unroll
+                for ( int p = 0; p < 4; ++p )
+                {
+                    const uint32_t both = codes[ p / 2 ] >> ( 16 * ( p % 2 ) );
+                    const uint32_t magnitudes = steps_bf16x2( both & 0x7Fu, ( both >> 8 ) & 0x7Fu, 0.0f );
+                    pairs[ p ] = magnitudes ^ ( ( ( both & 0x80u ) << 8 ) | ( ( both & 0x8000u ) << 16 ) );
                 }
             }
             else if constexpr ( kFormat == DecodeRowsFormat::Fp4 )
@@ -390,6 +411,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
 
                 case DecodeRowsFormat::Int4:
                 case DecodeRowsFormat::Int6:
+                case DecodeRowsFormat::Int8:
                     return weights.group_size == 32;
 
                 default:
@@ -430,6 +452,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
             case DecodeRowsFormat::Fp4: launch<DecodeRowsFormat::Fp4>( y, x, weights, bias, rows, C, OC, stream ); break;
             case DecodeRowsFormat::Int4: launch<DecodeRowsFormat::Int4>( y, x, weights, bias, rows, C, OC, stream ); break;
             case DecodeRowsFormat::Int6: launch<DecodeRowsFormat::Int6>( y, x, weights, bias, rows, C, OC, stream ); break;
+            case DecodeRowsFormat::Int8: launch<DecodeRowsFormat::Int8>( y, x, weights, bias, rows, C, OC, stream ); break;
             case DecodeRowsFormat::Codebook2: launch<DecodeRowsFormat::Codebook2>( y, x, weights, bias, rows, C, OC, stream ); break;
             case DecodeRowsFormat::Codebook3: launch<DecodeRowsFormat::Codebook3>( y, x, weights, bias, rows, C, OC, stream ); break;
         }

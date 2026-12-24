@@ -73,7 +73,8 @@ namespace Mila::Dnn
      * but the lm_head's, which the network hands it from the target's.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
-        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression>
+        EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression,
+        WeightQuantPolicy TDenseQuantization = NoWeightQuant>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType> && expertBankImplements<TExpertQuantization>
     class Qwen4DraftHead : public CompositeComponent<TDeviceType, TPrecision>
     {
@@ -83,9 +84,9 @@ namespace Mila::Dnn
         using TensorType = Tensor<TPrecision, MR>;
         using TokenIndexType = Tensor<TensorDataType::INT32, MR>;
         using RmsNormType = RmsNorm<TDeviceType, TPrecision>;
-        using LinearType = Linear<TDeviceType, TPrecision>;
+        using LinearType = Linear<TDeviceType, TPrecision, TDenseQuantization>;
         using ResidualType = GatedResidual<TDeviceType, TPrecision>;
-        using LayerType = Qwen4AttentionBlock<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy>;
+        using LayerType = Qwen4AttentionBlock<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy, TDenseQuantization>;
         using ExpertBankType = typename LayerType::FeedForwardType::ExpertsType;
         using WorkspaceType = Qwen4BlockWorkspace<TDeviceType, TPrecision>;
 

@@ -20,6 +20,7 @@ namespace Mila::Dnn
      *   FP4   -> PerGroupFp4<128>     (FP4_E2M1 weights, per-group float32 scales), or <64> for a
      *                                  model whose projection widths are not multiples of 128
      *   Q4_0  -> PerGroupInt4<32>     (INT4 codes, per-group IEEE half scales)
+     *   Q4_0Q8_0 -> PerGroupInt4<32> experts, PerGroupInt8<32> dense projections
      *
      * This enum is Mila API vocabulary. Callers set it via fluent methods on
      * the concrete model config -- they do not interact with the policy structs
@@ -31,6 +32,10 @@ namespace Mila::Dnn
         FP8,    ///< FP8_E4M3 per-channel weight quantization.
         FP4,    ///< Per-group FP4 weight quantization.
         Q4_0,   ///< Q4_0: 4-bit integer codes, one FP16 scale per 32 weights.
+
+        /// Q4_0 routed experts beside Q8_0 dense projections: signed 8-bit codes, one FP16 scale per 32 weights. A
+        /// mixture-of-experts family's, and any other refuses it.
+        Q4_0Q8_0,
 
         /**
          * The family's own designed per-role allocation, rather than one uniform format.
@@ -75,6 +80,7 @@ namespace Mila::Dnn
             case WeightQuantization::FP4: return std::format( "per_group_fp4_{}", fp4_group_size );
             case WeightQuantization::FP8: return "per_channel_fp8_e4m3";
             case WeightQuantization::Q4_0: return "q4_0";
+            case WeightQuantization::Q4_0Q8_0: return "q4_0_q8_0";
 
             // A plan's weights scheme is the FAMILY's, not this enum's -- Qwen 3.8 writes
             // "codebook" because its sub-4-bit rows are what a load cannot reconstruct. One
@@ -111,6 +117,9 @@ namespace Mila::Dnn
         if ( scheme == weightQuantizationName( WeightQuantization::Q4_0 ) )
             return WeightQuantization::Q4_0;
 
+        if ( scheme == weightQuantizationName( WeightQuantization::Q4_0Q8_0 ) )
+            return WeightQuantization::Q4_0Q8_0;
+
         if ( scheme == weightQuantizationName( WeightQuantization::Plan ) )
             return WeightQuantization::Plan;
 
@@ -136,7 +145,8 @@ namespace Mila::Dnn
     {
         return quantization == WeightQuantization::FP4
             || quantization == WeightQuantization::FP8
-            || quantization == WeightQuantization::Q4_0;
+            || quantization == WeightQuantization::Q4_0
+            || quantization == WeightQuantization::Q4_0Q8_0;
     }
 
     /**
@@ -175,7 +185,12 @@ namespace Mila::Dnn
         const bool quantizes_on_load = !weights_are_quantized
             && isDerivableFromReferenceWeights( requested_quantization );
 
-        if ( !quantizes_on_load
+        // A family with Q4_0Q8_0 stores its dense projections at reference precision beside Q4_0 experts, so a load
+        // derives the rest.
+        const bool quantizes_the_rest = requested_quantization == WeightQuantization::Q4_0Q8_0
+            && stored_quantization == weightQuantizationName( WeightQuantization::Q4_0 );
+
+        if ( !quantizes_on_load && !quantizes_the_rest
             && ( weights_are_quantized != build_is_quantized
                 || ( weights_are_quantized && stored_quantization != requested ) ) )
         {

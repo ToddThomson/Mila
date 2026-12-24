@@ -83,6 +83,18 @@ struct Int6Codes
     }
 };
 
+// Q8_0 (Int8Packing.ixx): a signed byte a weight.
+struct Int8Codes
+{
+    static void chunk( device const uchar* row, uint c, uint, thread float4& first, thread float4& second )
+    {
+        device const char4* codes = reinterpret_cast<device const char4*>( row ) + c * 2;
+
+        first = float4( codes[0] );
+        second = float4( codes[1] );
+    }
+};
+
 // One SIMD-group per TAcross outputs of up to TRows rows: its lanes walk the codes once, eight weights at a time, for every
 // row. The grid is (groups of outputs, groups of rows). One row reads its activations once for TAcross outputs, which won
 // at decode; several rows read each output's weights once for all of them, which won at 8 rows.
@@ -155,7 +167,7 @@ kernel void linear_quantized_lanes(
         device const element##4*, device const uchar*, device const scale*, device element*, constant QuantizedLinearShape&, \
         uint3, uint, uint3 );
 
-// FP8's and FP4's scales are FP32, Q4_0's and six bits' FP16, each as its policy stores it. One row of Q4_0 or of six bits
+// FP8's and FP4's scales are FP32, Q4_0's, six bits' and Q8_0's FP16, each as its policy stores it. One row of Q4_0 or of six bits
 // takes linear_quantized_row below; two to eight take these lanes.
 #define MILA_QUANTIZED_LANES_ALL( codes, scale, name ) \
     MILA_QUANTIZED_LANES( codes, scale, name, half, 4, 1 ) \
@@ -169,6 +181,13 @@ MILA_QUANTIZED_LANES( Int6Codes, half, "int6", half, 1, 8 )
 MILA_QUANTIZED_LANES( Int6Codes, half, "int6", bfloat, 1, 8 )
 MILA_QUANTIZED_LANES( Int4Codes, half, "int4", half, 1, 8 )
 MILA_QUANTIZED_LANES( Int4Codes, half, "int4", bfloat, 1, 8 )
+
+// A pass over TRows rows costs TRows rows' products whatever it is given, so two and four rows have passes of their own.
+MILA_QUANTIZED_LANES_ALL( Int8Codes, half, "int8" )
+MILA_QUANTIZED_LANES( Int8Codes, half, "int8", half, 1, 2 )
+MILA_QUANTIZED_LANES( Int8Codes, half, "int8", half, 1, 4 )
+MILA_QUANTIZED_LANES( Int8Codes, half, "int8", bfloat, 1, 2 )
+MILA_QUANTIZED_LANES( Int8Codes, half, "int8", bfloat, 1, 4 )
 
 // One row of Q4_0 or of six bits, as decode runs it, in the shape of MLX's one-row quantized product (`qmv_fast_impl` in
 // mlx/backend/metal/kernels/quantized.h, ml-explore/mlx v0.32.4, MIT): two SIMD-groups a threadgroup, four outputs a
@@ -396,6 +415,8 @@ MILA_QUANTIZED_EXPAND( Int4Codes, half, "int4", half )
 MILA_QUANTIZED_EXPAND( Int4Codes, half, "int4", bfloat )
 MILA_QUANTIZED_EXPAND( Int6Codes, half, "int6", half )
 MILA_QUANTIZED_EXPAND( Int6Codes, half, "int6", bfloat )
+MILA_QUANTIZED_EXPAND( Int8Codes, half, "int8", half )
+MILA_QUANTIZED_EXPAND( Int8Codes, half, "int8", bfloat )
 
 // Two- and three-bit codebook codes (CodebookPacking.ixx): code j of a row in byte j / 4 from bit (j % 4) * 2, so eight codes'
 // are one ushort; for three bits each code's high bit in a plane of its own, code j in byte j / 8 at bit j % 8, so eight codes'

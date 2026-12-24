@@ -279,6 +279,16 @@ namespace Mila::Tests::Dnn::Components
         expectDecodeMatchesForward( *linear, 3840, 200, 26u );
     }
 
+    // 2080 columns are 65 blocks of 32: the last chunk of two blocks is one block short.
+    TEST( LinearDecodeCuda, Int8RowsMatchOneRowForwards )
+    {
+        if ( !deviceAvailable() )
+            GTEST_SKIP() << "no CUDA device";
+
+        auto linear = loadQuantizedOnLoad<PerGroupInt8<32>>( 200, 2080, false, 41u );
+        expectDecodeMatchesForward( *linear, 2080, 200, 42u );
+    }
+
     TEST( LinearDecodeCuda, Fp4RowsMatchOneRowForwards )
     {
         if ( !deviceAvailable() )

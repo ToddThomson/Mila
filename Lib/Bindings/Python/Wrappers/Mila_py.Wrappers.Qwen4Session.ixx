@@ -20,7 +20,7 @@ namespace Mila::Bindings
     public:
         /**
          * @param path The weights, with the package's n-gram table and expert ranking beside them.
-         * @param quantization "q4_0" or "bf16".
+         * @param quantization "q4_0", "q4_0-q8_0" or "bf16".
          */
         static std::unique_ptr<Qwen4Session> load(
             const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
@@ -29,7 +29,7 @@ namespace Mila::Bindings
         /// As GemmaSession::fromStore -- the record decides the quantization.
         static std::unique_ptr<Qwen4Session> fromStore(
             const std::string& name, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-            const std::string& kv_cache );
+            const std::string& kv_cache, bool draft_model );
 
         /// As LlamaSession::generate -- tokens through the callback, why it stopped returned.
         std::string generate(

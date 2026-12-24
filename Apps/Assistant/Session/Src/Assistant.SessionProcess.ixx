@@ -33,7 +33,6 @@ import Assistant.ProgramSetup;
 import Assistant.PromptTool;
 import Assistant.RecordSearch;
 import Assistant.ResidentAgent;
-import Assistant.ChosenDeployment;
 import Assistant.RoundRecord;
 import Assistant.RoundTimer;
 import Assistant.SearchKeyFile;
@@ -55,6 +54,7 @@ namespace Mila::Assistant
     using Mila::Dnn::Conversation::Role;
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
+    using Mila::Deployment::ChosenDeployment;
     using Mila::Deployment::DeploymentRequest;
     using Mila::Deployment::DeploymentRefusedError;
     using Mila::Deployment::InstalledModel;
@@ -769,8 +769,8 @@ namespace Mila::Assistant
         /// apply as the weights load when one is asked for.
         DeploymentRequest requestFor( std::optional<WeightQuantization> quantization ) const;
 
-        /// requestFor's request for one installed model, with the KV cache the harness chooses for it from the
-        /// planner's prices of both formats (Assistant.KvCacheChoice); the uncompressed cache when it cannot be priced.
+        /// requestFor's request for one installed model, with the KV cache the library chooses for it from the planner's
+        /// prices of both formats (Mila::Deployment::chooseDeployment); the uncompressed cache when it cannot be priced.
         /// What each priced at is said as a `log` event. The plan it was chosen on comes with it, for the load to run.
         ChosenDeployment requestForModel( const std::string& name, std::optional<WeightQuantization> quantization );
 
