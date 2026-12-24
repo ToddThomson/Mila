@@ -80,6 +80,20 @@ namespace Mila::Dnn
         using type = typename TOperation::ExpertStagingType;
     };
 
+    // What trades a bank's experts between device and host memory, void where nothing does.
+    template<typename TOperation>
+    struct ExpertTraderOf
+    {
+        using type = void;
+    };
+
+    template<typename TOperation>
+        requires requires { typename TOperation::ExpertTraderType; }
+    struct ExpertTraderOf<TOperation>
+    {
+        using type = typename TOperation::ExpertTraderType;
+    };
+
     /**
      * @brief Stacked experts: gate_up_proj [E, 2I, H] and down_proj [E, H, I], checkpoint-named.
      *
@@ -136,7 +150,15 @@ namespace Mila::Dnn
             }
         }
 
-        ~MixtureOfExperts() override = default;
+        ~MixtureOfExperts() override
+        {
+            // The stacks a trade is copying are freed with this bank.
+            if constexpr ( kHoldsExpertsInHostMemory )
+            {
+                if ( operation_ )
+                    operation_->waitForTrades();
+            }
+        }
 
         /**
          * @brief Run every token through its selected experts and combine.
@@ -291,63 +313,19 @@ namespace Mila::Dnn
             }
         }
 
-        /// Experts held in device memory; the rest are in host memory.
+        /// Experts held in device memory; the rest are in host memory. One fewer while a trade is under way.
         dim_t expertsOnDevice() const noexcept
         {
             return device_experts_;
         }
 
-        /**
-         * @brief Move the experts decode has used most since the last call into device memory, in exchange for experts
-         *        used less (Models/Qwen4-MoE.md 6, *The resident set*); after build(), between decode steps. Where an
-         *        expert is read from changes nothing the bank computes.
-         *
-         * @param exchange Device memory of at least exchangeBytes(), free for the call.
-         * @return The experts moved; 0 for a bank all in one place, or one that holds none in host memory.
-         */
-        dim_t refreshPlacement( std::span<std::byte> exchange )
-        {
-            if constexpr ( kHoldsExpertsInHostMemory )
-            {
-                if ( !this->isBuilt() || slots_.empty() )
-                {
-                    return 0;
-                }
-
-                const dim_t moved = operation_->refreshPlacement( exchange );
-                slots_ = operation_->expertSlots();
-
-                return moved;
-            }
-            else
-            {
-                return 0;
-            }
-        }
-
-        /// The device bytes refreshPlacement() exchanges one expert through; 0 for a bank that cannot hold one in host memory.
-        std::size_t exchangeBytes() const
-        {
-            if constexpr ( kHoldsExpertsInHostMemory )
-            {
-                const dim_t hidden = config_.getHiddenSize();
-                const dim_t intermediate = config_.getExpertIntermediateSize();
-
-                return storageBytes<kWeightDtype>( 2 * intermediate * storedColumns( hidden ) )
-                    + storageBytes<TWeightQuantization::kScaleDtype>( 2 * intermediate * groupsPerRow( hidden ) )
-                    + storageBytes<kWeightDtype>( hidden * storedColumns( intermediate ) )
-                    + storageBytes<TWeightQuantization::kScaleDtype>( hidden * groupsPerRow( intermediate ) );
-            }
-            else
-            {
-                return 0;
-            }
-        }
-
-        /// Whether the device holds @p expert, an index below the bank's count.
+        /// Whether the device holds @p expert, an index below the bank's count. While a trade is under way (installExpertTrader)
+        /// it may hold neither of the two.
         bool isExpertOnDevice( dim_t expert ) const noexcept
         {
-            return slots_.empty() || slots_[ static_cast<std::size_t>( expert ) ] < device_experts_;
+            const std::vector<dim_t>& slots = expertSlots();
+
+            return slots.empty() || slots[ static_cast<std::size_t>( expert ) ] < device_experts_;
         }
 
         std::vector<std::string> getParameterNames() const override
@@ -569,13 +547,11 @@ namespace Mila::Dnn
             {
                 const dim_t hidden = config_.getHiddenSize();
                 const dim_t intermediate = config_.getExpertIntermediateSize();
-                const dim_t in_host = config_.getNumExperts() - device_experts_;
-
                 stats.device_parameter_bytes += projectionBytes( 2 * intermediate, hidden, device_experts_, context )
                     + projectionBytes( hidden, intermediate, device_experts_, context );
                 stats.device_inactive_parameter_bytes = inactiveBytes( stats.device_parameter_bytes );
-                stats.host_parameter_bytes += hostProjectionBytes( 2 * intermediate, hidden, in_host )
-                    + hostProjectionBytes( hidden, intermediate, in_host );
+                stats.host_parameter_bytes += hostProjectionBytes( 2 * intermediate, hidden, hostRows() )
+                    + hostProjectionBytes( hidden, intermediate, hostRows() );
             }
 
             // Installed slots are owned and counted by the installer.
@@ -626,8 +602,6 @@ namespace Mila::Dnn
 
             if ( !stacks_allocated_ )
             {
-                const dim_t in_host = experts - device_experts_;
-
                 // A stack holding no expert is not allocated.
                 if ( device_experts_ > 0 )
                 {
@@ -647,7 +621,7 @@ namespace Mila::Dnn
 
                 if constexpr ( kHoldsExpertsInHostMemory )
                 {
-                    if ( in_host > 0 )
+                    if ( const dim_t in_host = hostRows(); in_host > 0 )
                     {
                         host_gate_up_proj_ = std::make_shared<HostWeightTensorType>(
                             device, shape_t{ in_host, 2 * intermediate, storedColumns( hidden ) }, this->getName() + ".gate_up_proj.host" );
@@ -697,6 +671,14 @@ namespace Mila::Dnn
                 }
             }
 
+            if constexpr ( kTradesExperts )
+            {
+                if ( trader_ )
+                {
+                    operation_->setExpertTrader( trader_, trader_bank_ );
+                }
+            }
+
             operation_->build( context );
 
             if ( outputs_installed_ )
@@ -734,7 +716,7 @@ namespace Mila::Dnn
         MixtureOfExpertsConfig config_;
 
         // Experts in the device stack; the rest are in the host stack. Each expert's slot, empty when every expert is on
-        // the device in order (placeOnDevice).
+        // the device in order (placeOnDevice); where trades have moved them since, expertSlots().
         dim_t device_experts_{ 0 };
         std::vector<dim_t> slots_;
         bool stacks_allocated_{ false };
@@ -783,6 +765,27 @@ namespace Mila::Dnn
             }
 
             this->loadParameterFromBlob( name, blob, target, target.shape() );
+        }
+
+        // Each expert's slot now: as placed before build(), and as trades have moved them after.
+        const std::vector<dim_t>& expertSlots() const noexcept
+        {
+            if constexpr ( kHoldsExpertsInHostMemory )
+            {
+                if ( this->isBuilt() )
+                    return operation_->expertSlots();
+            }
+
+            return slots_;
+        }
+
+        // The host stack's rows: the experts it holds, and where the device holds some too, one more that holds none, for
+        // a trade to copy into.
+        dim_t hostRows() const noexcept
+        {
+            const dim_t in_host = config_.getNumExperts() - device_experts_;
+
+            return in_host > 0 && device_experts_ > 0 ? in_host + 1 : in_host;
         }
 
         static dim_t storedColumns( dim_t columns ) noexcept
@@ -875,6 +878,9 @@ namespace Mila::Dnn
                 return;
             }
 
+            operation_->finishTrades();
+            const std::vector<dim_t>& slots = expertSlots();
+
             std::optional<Tensor<TStored, HostMR>> device_rows;
 
             if ( device_experts_ > 0 )
@@ -889,7 +895,7 @@ namespace Mila::Dnn
 
             for ( dim_t expert = 0; expert < experts; ++expert )
             {
-                const dim_t slot = slots_[ static_cast<std::size_t>( expert ) ];
+                const dim_t slot = slots[ static_cast<std::size_t>( expert ) ];
                 const bool on_device = slot < device_experts_;
                 const auto* stack = static_cast<const std::byte*>( on_device ? device_rows->rawData() : host_stack->rawData() );
                 const dim_t row = on_device ? slot : slot - device_experts_;
@@ -930,9 +936,12 @@ namespace Mila::Dnn
                 : scales ? scale_bytes : code_bytes;
             const auto* source = static_cast<const std::byte*>( blob.data() );
 
+            operation_->finishTrades();
+            const std::vector<dim_t>& slots = expertSlots();
+
             const auto stackRow = [&]( dim_t expert, bool of_scales ) -> std::byte*
             {
-                const dim_t slot = slots_[ static_cast<std::size_t>( expert ) ];
+                const dim_t slot = slots[ static_cast<std::size_t>( expert ) ];
                 const bool on_device = slot < device_experts_;
                 const dim_t row = on_device ? slot : slot - device_experts_;
 
@@ -947,11 +956,11 @@ namespace Mila::Dnn
 
             for ( dim_t first = 0; first < experts; )
             {
-                const bool on_device = slots_[ static_cast<std::size_t>( first ) ] < device_experts_;
+                const bool on_device = slots[ static_cast<std::size_t>( first ) ] < device_experts_;
                 dim_t end = first + 1;
 
-                while ( end < experts && slots_[ static_cast<std::size_t>( end ) ] == slots_[ static_cast<std::size_t>( end - 1 ) ] + 1
-                        && ( slots_[ static_cast<std::size_t>( end ) ] < device_experts_ ) == on_device )
+                while ( end < experts && slots[ static_cast<std::size_t>( end ) ] == slots[ static_cast<std::size_t>( end - 1 ) ] + 1
+                        && ( slots[ static_cast<std::size_t>( end ) ] < device_experts_ ) == on_device )
                 {
                     ++end;
                 }
@@ -1009,13 +1018,14 @@ namespace Mila::Dnn
 
         /**
          * @brief The bytes of each stack this bank holds in host memory at the current placement, one allocation each:
-         *        gate_up codes and scales, then down codes and scales. Empty when every expert is on the device.
+         *        gate_up codes and scales, then down codes and scales, with the row a trade copies into. Empty when every
+         *        expert is on the device.
          */
         std::vector<std::size_t> hostStackBytes() const
         {
             if constexpr ( kHoldsExpertsInHostMemory )
             {
-                const dim_t in_host = config_.getNumExperts() - device_experts_;
+                const dim_t in_host = hostRows();
 
                 if ( !slots_.empty() && in_host != 0 )
                 {
@@ -1061,9 +1071,32 @@ namespace Mila::Dnn
             staging_bank_ = bank;
         }
 
+        /// What moves this bank's experts between device and host memory as decode uses them; void where nothing does.
+        using ExpertTraderType = typename ExpertTraderOf<OpType>::type;
+
+        /// A bank whose experts can change places after build(): Q4_0 on CUDA.
+        static constexpr bool kTradesExperts = kHoldsExpertsInHostMemory && !std::is_void_v<ExpertTraderType>;
+
+        /**
+         * @brief Let @p trader move this bank's experts, as its bank @p bank, before build(): the experts decode uses most
+         *        go to device memory in exchange for ones used less. Where an expert is read from changes nothing the bank
+         *        computes. A bank that holds every expert in one place is left as it is.
+         */
+        template<typename TTrader>
+            requires kTradesExperts && std::same_as<TTrader, ExpertTraderType>
+        void installExpertTrader( std::shared_ptr<TTrader> trader, std::size_t bank )
+        {
+            trader_ = std::move( trader );
+            trader_bank_ = bank;
+        }
+
     private:
         // Installed by installExpertStaging, handed to the operation at build.
         std::shared_ptr<std::conditional_t<kStagesExperts, ExpertStagingType, int>> staging_;
         std::size_t staging_bank_{ 0 };
+
+        // Installed by installExpertTrader, handed to the operation at build.
+        std::shared_ptr<std::conditional_t<kTradesExperts, ExpertTraderType, int>> trader_;
+        std::size_t trader_bank_{ 0 };
     };
 }

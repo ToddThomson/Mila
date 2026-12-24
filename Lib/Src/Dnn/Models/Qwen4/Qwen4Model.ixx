@@ -473,7 +473,7 @@ namespace Mila::Dnn
                 if ( more_steps_allowed && cache_has_room )
                 {
                     // Between two steps, so the experts the reply uses move onto the device as it goes.
-                    refreshExpertsAfter( 1 );
+                    tradeExpertsAfter( 1 );
 
                     decode_logits = &this->getNetwork().decode( decode_token_device_, position );
                 }
@@ -631,7 +631,7 @@ namespace Mila::Dnn
                 if ( !more || !emit( pending ) )
                     return ended;
 
-                refreshExpertsAfter( accepted + 1 );
+                tradeExpertsAfter( accepted + 1 );
             }
         }
 
@@ -684,19 +684,15 @@ namespace Mila::Dnn
         // (Models/Qwen4-MoE.md 9, decision 7).
         static constexpr float kMinimumDraftProbability = 0.8f;
 
-        // A split bank's refresh (Qwen4Transformer::refreshExpertPlacement), empty when every expert is on the device; and
-        // the tokens decoded since load, which time it. The placement carries from one generation to the next.
-        std::function<dim_t()> refresh_experts_;
-        dim_t decoded_tokens_{ 0 };
+        // Moves a split bank's experts as tokens are decoded (Qwen4Transformer::tradeExperts), empty when every expert is on
+        // the device. The placement carries from one generation to the next.
+        std::function<void( dim_t )> trade_experts_;
 
-        /// Count @p tokens decoded, and move experts when they complete an interval; between two passes.
-        void refreshExpertsAfter( dim_t tokens )
+        /// Count @p tokens decoded, and move experts in the background; between two passes.
+        void tradeExpertsAfter( dim_t tokens )
         {
-            const dim_t before = decoded_tokens_ / kQwen4ExpertRefreshInterval;
-            decoded_tokens_ += tokens;
-
-            if ( refresh_experts_ && decoded_tokens_ / kQwen4ExpertRefreshInterval != before )
-                refresh_experts_();
+            if ( trade_experts_ )
+                trade_experts_( tokens );
         }
 
         // The prompt whose end the network saved (savePosition): the prefix the next generation may resume from.
@@ -1212,7 +1208,7 @@ namespace Mila::Dnn
             if constexpr ( kSplitsExperts<TNetwork> )
             {
                 if ( plan.expertsOnDevice() && *plan.expertsOnDevice() < config.getNumExperts() )
-                    model->refresh_experts_ = [built] { return built->refreshExpertPlacement(); };
+                    model->trade_experts_ = [built]( dim_t tokens ) { built->tradeExperts( tokens ); };
             }
 
             return model;

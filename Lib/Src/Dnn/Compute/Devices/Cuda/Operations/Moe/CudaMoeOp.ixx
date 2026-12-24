@@ -5,7 +5,8 @@
  * Gated against HuggingFace through MixtureOfExperts (Gemma4MoE.md Phase 6).
  * Under per-group FP4 the passes read packed codes and their group scales in place. A Q4_0 bank has its own
  * kernels: the gather-matvec pair for a decode of one token or a few, the grouped INT8 GEMMs for a prefill. A split
- * Q4_0 bank's prefill reads its host experts from a CudaExpertStaging slot when one is installed.
+ * Q4_0 bank's prefill reads its host experts from a CudaExpertStaging slot when one is installed, and a CudaExpertTrader
+ * moves its experts between the two memories as decode uses them.
  */
 
 module;
@@ -32,6 +33,7 @@ import Compute.ExecutionContext;
 import Compute.OperationType;
 import Compute.CudaTensorDataType;
 import Compute.CudaExpertStaging;
+import Compute.CudaExpertTrader;
 import Cuda.Error;
 import Serialization.Tensor;
 
@@ -70,6 +72,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         static constexpr bool kIsPacked = kIsFp4 || kIsInt4;
 
         using ExpertStagingType = CudaExpertStaging;
+        using ExpertTraderType = CudaExpertTrader;
 
         CudaMoeOp( IExecutionContext* context, const MixtureOfExpertsConfig& config )
             : context_( validateExecutionContext_<DeviceType::Cuda>( context, "CudaMoeOp" ) ),
@@ -113,10 +116,11 @@ namespace Mila::Dnn::Compute::Cuda::Moe
          *        of the two (Models/Qwen4-MoE.md 8, phase F step 1). Q4_0 only; before build().
          *
          * The stacks bound by setParameters and setWeightScales then hold the other experts, and are absent when this
-         * one holds them all. Every stack is [experts it holds, rows, ...], as the whole bank's would be.
+         * one holds them all. Every stack is [experts it holds, rows, ...], as the whole bank's would be; this one may have
+         * a row more, which holds no expert, for trades to copy into (setExpertTrader).
          *
          * @param slots One per expert: its row in the device stack, or the device stack's expert count plus its row
-         *              in this one. Every slot appears once.
+         *              in this one. No two experts share a slot.
          */
         void setHostExperts( ITensor* gate_up_projection, ITensor* down_projection, ITensor* gate_up_scales,
             ITensor* down_scales, std::vector<dim_t> slots ) requires kIsInt4
@@ -139,112 +143,36 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             staging_bank_ = bank;
         }
 
-        /// The device bytes refreshPlacement() needs to exchange one expert: its codes and scales, both projections.
-        std::size_t exchangeBytes() const noexcept requires kIsInt4
-        {
-            std::size_t bytes = 0;
-
-            for ( const ExpertRegion& region : expertRegions() )
-                bytes += region.expert_bytes;
-
-            return bytes;
-        }
-
         /**
-         * @brief Move the experts decode has used most into device memory, each in exchange for one used less
-         *        (Models/Qwen4-MoE.md 6, *The resident set*). Between decode steps, never while one is recorded.
-         *
-         * Each decode step counts the experts it chose. A refresh decays the earlier counts, adds the new ones, and
-         * exchanges a host expert with a device expert while the first's count passes the second's by kRefreshMargin,
-         * at most kMaximumExchanges of them. An exchange moves bytes, never changes them, so no result changes. The
-         * stream is synchronized, and the expert table rewritten in place, so a recorded decode step still reads it.
-         *
-         * @param exchange Device memory of at least exchangeBytes(), free for the call; a staged prefill's slots between
-         *                 prefills, say. As many experts change places together as it holds.
-         * @return The experts moved into device memory; 0 for a bank all in one place.
-         * @throws std::invalid_argument when @p exchange is smaller than one expert.
+         * @brief Trade experts between the two stacks through @p trader, as its bank @p bank, from build() on. Q4_0 only;
+         *        before build(), with a host stack of one row more than the experts it holds. A bank that holds every expert
+         *        in one place has none to trade.
          */
-        dim_t refreshPlacement( std::span<std::byte> exchange ) requires kIsInt4
+        void setExpertTrader( std::shared_ptr<ExpertTraderType> trader, std::size_t bank ) requires kIsInt4
         {
-            const dim_t experts = config_.getNumExperts();
-            const dim_t device_experts = experts - hostExperts();
-
-            if ( slots_.empty() || device_experts == 0 || device_experts == experts )
-            {
-                return 0;
-            }
-
-            if ( exchange.size() < exchangeBytes() )
-            {
-                throw std::invalid_argument( std::format( "CudaMoeOp::refreshPlacement: {} bytes to exchange an expert "
-                    "through; it takes {}", exchange.size(), exchangeBytes() ) );
-            }
-
-            const cudaStream_t stream = context_->getStream();
-            std::vector<std::int32_t> counted( static_cast<std::size_t>( experts ) );
-
-            cudaCheckStatus( cudaMemcpyAsync( counted.data(), expertUses(), counted.size() * sizeof( std::int32_t ),
-                cudaMemcpyDeviceToHost, stream ) );
-            cudaCheckStatus( cudaMemsetAsync( expertUses(), 0, counted.size() * sizeof( std::int32_t ), stream ) );
-            cudaCheckStatus( cudaStreamSynchronize( stream ) );
-
-            use_scores_.resize( static_cast<std::size_t>( experts ), 0.0f );
-
-            std::vector<dim_t> on_device;
-            std::vector<dim_t> in_host;
-
-            for ( dim_t expert = 0; expert < experts; ++expert )
-            {
-                float& score = use_scores_[ static_cast<std::size_t>( expert ) ];
-                score = score * kRefreshDecay + static_cast<float>( counted[ static_cast<std::size_t>( expert ) ] );
-
-                ( slots_[ static_cast<std::size_t>( expert ) ] < device_experts ? on_device : in_host ).push_back( expert );
-            }
-
-            const auto score = [&]( dim_t expert ) { return use_scores_[ static_cast<std::size_t>( expert ) ]; };
-
-            // The most used in host memory against the least used on the device; equal scores keep their order.
-            std::ranges::stable_sort( in_host, std::ranges::greater{}, score );
-            std::ranges::stable_sort( on_device, std::ranges::less{}, score );
-
-            const std::size_t pairs = std::min( { in_host.size(), on_device.size(), static_cast<std::size_t>( kMaximumExchanges ) } );
-            std::vector<RowExchange> exchanges;
-            dim_t exchanged = 0;
-
-            while ( static_cast<std::size_t>( exchanged ) < pairs
-                    && score( in_host[ static_cast<std::size_t>( exchanged ) ] ) > score( on_device[ static_cast<std::size_t>( exchanged ) ] ) + kRefreshMargin )
-            {
-                const dim_t promoted = in_host[ static_cast<std::size_t>( exchanged ) ];
-                const dim_t demoted = on_device[ static_cast<std::size_t>( exchanged ) ];
-                dim_t& device_slot = slots_[ static_cast<std::size_t>( demoted ) ];
-                dim_t& host_slot = slots_[ static_cast<std::size_t>( promoted ) ];
-
-                exchanges.push_back( { device_slot, host_slot - device_experts } );
-                std::swap( device_slot, host_slot );
-                ++exchanged;
-            }
-
-            if ( exchanged > 0 )
-            {
-                const std::size_t held = exchange.size() / exchangeBytes();
-
-                for ( std::size_t first = 0; first < exchanges.size(); first += held )
-                {
-                    const std::size_t count = std::min( held, exchanges.size() - first );
-                    exchangeExperts( std::span( exchanges ).subspan( first, count ), exchange.data(), stream );
-                }
-
-                cudaCheckStatus( cudaStreamSynchronize( stream ) );
-                writeExpertTable();
-            }
-
-            return exchanged;
+            trader_ = std::move( trader );
+            trader_bank_ = bank;
         }
 
-        /// Each expert's slot, as setHostExperts took them and refreshPlacement() has moved them since.
+        /// Each expert's slot, as setHostExperts took them and the trader has moved them since.
         const std::vector<dim_t>& expertSlots() const noexcept
         {
-            return slots_;
+            return trades_ ? trader_->slots( trader_bank_ ) : slots_;
+        }
+
+        /// Complete the trades under way, before every expert's bytes are read or written where expertSlots() says; every
+        /// bank of the trader's.
+        void finishTrades() const
+        {
+            if ( trades_ )
+                trader_->finish();
+        }
+
+        /// Wait for the copies of a trade under way, before the stacks are freed.
+        void waitForTrades() const noexcept
+        {
+            if ( trades_ )
+                trader_->wait();
         }
 
         /**
@@ -282,6 +210,9 @@ namespace Mila::Dnn::Compute::Cuda::Moe
                 }
 
                 writeExpertTable();
+
+                if ( trader_ && gate_up_projection_ && host_gate_up_projection_ )
+                    addToTrader();
             }
 
             built_tokens_ = tokensIn( build_context.inputShape() );
@@ -711,14 +642,10 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         ITensor* host_down_scales_{ nullptr };
         std::vector<dim_t> slots_;
 
-        // Each expert's decayed count of decode uses at the last refreshPlacement().
-        std::vector<float> use_scores_;
-
-        // Chosen by replaying recorded routing through this rule (Models/Qwen4-MoE.md 6), not by measured speed: a count
-        // a refresh keeps, the uses a host expert must lead by, and the exchanges a refresh makes.
-        static constexpr float kRefreshDecay = 0.8f;
-        static constexpr float kRefreshMargin = 2.0f;
-        static constexpr dim_t kMaximumExchanges = 8;
+        // What moves experts between the stacks (setExpertTrader); trades_ once build() added this bank to it.
+        std::shared_ptr<ExpertTraderType> trader_;
+        std::size_t trader_bank_{ 0 };
+        bool trades_{ false };
 
         // Where a streamed prefill reads the host experts (setExpertStaging); staged_ once build() registered them.
         std::shared_ptr<ExpertStagingType> staging_;
@@ -808,50 +735,35 @@ namespace Mila::Dnn::Compute::Cuda::Moe
                 { down_scales_, host_down_scales_, hidden * ( intermediate / group ) * sizeof( __half ) } } };
         }
 
-        dim_t hostExperts() const noexcept requires kIsInt4
-        {
-            const dim_t gate_up_codes = 2 * config_.getExpertIntermediateSize() * ( config_.getHiddenSize() / 2 );
-
-            return host_gate_up_projection_ ? host_gate_up_projection_->size() / gate_up_codes : 0;
-        }
-
-        // A device row and a host row that change places.
-        struct RowExchange
-        {
-            dim_t device_row;
-            dim_t host_row;
-        };
-
-        // Swap the bytes of every pair of rows in every region, through @p exchange, in stream order. All the copies one
-        // way go before any the other: a stream waits some 18 us where its copies change direction, longer than a
-        // region takes to cross the link. No row is in two pairs.
-        void exchangeExperts( std::span<const RowExchange> exchanges, std::byte* exchange, cudaStream_t stream ) requires kIsInt4
+        // Hand this bank's stacks and arrays to the trader, once the table is written.
+        void addToTrader() requires kIsInt4
         {
             const auto regions = expertRegions();
+            CudaExpertTrader::Bank bank;
 
-            const auto copyEach = [&]( const auto& copyOne )
+            for ( std::size_t region = 0; region < regions.size(); ++region )
             {
-                std::size_t offset = 0;
+                bank.regions[ region ] = {
+                    static_cast<std::byte*>( regions[ region ].device_stack->rawData() ),
+                    static_cast<std::byte*>( regions[ region ].host_stack->rawData() ),
+                    staged_ ? static_cast<const std::byte*>( staged_stacks_[ region ] ) : nullptr,
+                    regions[ region ].expert_bytes };
+            }
 
-                for ( const RowExchange& pair : exchanges )
-                {
-                    for ( const ExpertRegion& region : regions )
-                    {
-                        std::byte* on_device = static_cast<std::byte*>( region.device_stack->rawData() ) + static_cast<std::size_t>( pair.device_row ) * region.expert_bytes;
-                        std::byte* in_host = static_cast<std::byte*>( region.host_stack->rawData() ) + static_cast<std::size_t>( pair.host_row ) * region.expert_bytes;
+            bank.table = static_cast<Int4ExpertRows*>( expert_table_.get() );
+            bank.uses = expertUses();
+            bank.host_rows = hostRowsTable();
+            bank.device_experts = gate_up_projection_->size() / gateUpCodes();
+            bank.slots = slots_;
 
-                        copyOne( on_device, in_host, exchange + offset, region.expert_bytes );
-                        offset += region.expert_bytes;
-                    }
-                }
-            };
+            trader_->addBank( trader_bank_, std::move( bank ) );
+            trades_ = true;
+        }
 
-            copyEach( [&]( std::byte* on_device, std::byte*, std::byte* held, std::size_t bytes )
-                { cudaCheckStatus( cudaMemcpyAsync( held, on_device, bytes, cudaMemcpyDeviceToDevice, stream ) ); } );
-            copyEach( [&]( std::byte* on_device, std::byte* in_host, std::byte*, std::size_t bytes )
-                { cudaCheckStatus( cudaMemcpyAsync( on_device, in_host, bytes, cudaMemcpyHostToDevice, stream ) ); } );
-            copyEach( [&]( std::byte*, std::byte* in_host, std::byte* held, std::size_t bytes )
-                { cudaCheckStatus( cudaMemcpyAsync( in_host, held, bytes, cudaMemcpyDeviceToHost, stream ) ); } );
+        // An expert's gate_up codes, in bytes: half a byte a weight.
+        dim_t gateUpCodes() const noexcept
+        {
+            return 2 * config_.getExpertIntermediateSize() * ( config_.getHiddenSize() / 2 );
         }
 
         const Int4ExpertRows* gateUpTable() const noexcept
@@ -887,13 +799,16 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             const dim_t group = TWeightQuantization::kQuantizationGroupSize;
 
             // Codes are half a byte a weight; scales one __half a group.
-            const dim_t gate_up_codes = 2 * intermediate * ( hidden / 2 );
+            const dim_t gate_up_codes = gateUpCodes();
             const dim_t gate_up_groups = 2 * intermediate * ( hidden / group );
             const dim_t down_codes = hidden * ( intermediate / 2 );
             const dim_t down_groups = hidden * ( intermediate / group );
 
-            const dim_t host_experts = host_gate_up_projection_ ? host_gate_up_projection_->size() / gate_up_codes : 0;
-            const dim_t device_experts = experts - host_experts;
+            // The host stack may have a row more than the experts it holds, so the device stack's rows say how many those are.
+            const dim_t device_experts = gate_up_projection_ ? gate_up_projection_->size() / gate_up_codes : 0;
+            const dim_t host_experts = experts - device_experts;
+            const dim_t host_rows_held = host_gate_up_projection_ ? host_gate_up_projection_->size() / gate_up_codes : 0;
+            const dim_t slots = device_experts + host_rows_held;
 
             const auto stackHolds = [&]( const ITensor* gate_up, const ITensor* down, const ITensor* gate_up_scales,
                 const ITensor* down_scales, dim_t held )
@@ -910,12 +825,12 @@ namespace Mila::Dnn::Compute::Cuda::Moe
                     && gate_up_scales->size() == held * gate_up_groups && down_scales->size() == held * down_groups;
             };
 
-            std::vector<bool> slot_taken( static_cast<std::size_t>( experts ), false );
+            std::vector<bool> slot_taken( static_cast<std::size_t>( std::max<dim_t>( slots, 0 ) ), false );
             bool slots_valid = slots_.empty() ? host_experts == 0 : std::ssize( slots_ ) == experts;
 
             for ( const dim_t slot : slots_ )
             {
-                slots_valid = slots_valid && slot >= 0 && slot < experts && !slot_taken[ static_cast<std::size_t>( slot ) ];
+                slots_valid = slots_valid && slot >= 0 && slot < slots && !slot_taken[ static_cast<std::size_t>( slot ) ];
 
                 if ( slots_valid )
                 {
@@ -925,8 +840,9 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
             if ( host_experts < 0 || host_experts > experts || !slots_valid
                  || !stackHolds( gate_up_projection_, down_projection_, gate_up_scales_, down_scales_, device_experts )
+                 || host_rows_held < host_experts || host_rows_held > host_experts + 1
                  || ( host_experts > 0 && !stackHolds( host_gate_up_projection_, host_down_projection_,
-                     host_gate_up_scales_, host_down_scales_, host_experts ) ) )
+                     host_gate_up_scales_, host_down_scales_, host_rows_held ) ) )
             {
                 throw std::invalid_argument( std::format( "CudaMoeOp::build: the expert stacks ({} on the device, {} in "
                     "host memory) or their slots do not hold the configured {} experts", device_experts, host_experts, experts ) );
@@ -940,10 +856,10 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             if ( staging_ && host_experts > 0 )
             {
                 const std::array<CudaExpertStaging::Region, 4> regions{ {
-                    { host_gate_up_projection_->rawData(), static_cast<std::size_t>( host_experts * gate_up_codes ) },
-                    { host_gate_up_scales_->rawData(), static_cast<std::size_t>( host_experts * gate_up_groups ) * sizeof( __half ) },
-                    { host_down_projection_->rawData(), static_cast<std::size_t>( host_experts * down_codes ) },
-                    { host_down_scales_->rawData(), static_cast<std::size_t>( host_experts * down_groups ) * sizeof( __half ) } } };
+                    { host_gate_up_projection_->rawData(), static_cast<std::size_t>( host_rows_held * gate_up_codes ) },
+                    { host_gate_up_scales_->rawData(), static_cast<std::size_t>( host_rows_held * gate_up_groups ) * sizeof( __half ) },
+                    { host_down_projection_->rawData(), static_cast<std::size_t>( host_rows_held * down_codes ) },
+                    { host_down_scales_->rawData(), static_cast<std::size_t>( host_rows_held * down_groups ) * sizeof( __half ) } } };
 
                 staged_stacks = staging_->addBank( staging_bank_, regions );
                 std::ranges::copy( staged_stacks, staged_stacks_.begin() );

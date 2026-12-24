@@ -790,6 +790,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/MoeGather.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/MoeGrouped.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/MoeRoutedStaging.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/MoeExpertTrades.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Kernels/SharedExpertGate.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/Kernels/SoftmaxCrossEntropy.Fp32.warp.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/Kernels/SoftmaxCrossEntropy.Fp32.block.cu"
@@ -802,6 +803,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Optimizers/Kernels/CudaAdamW.cu"
             "Src/Dnn/Compute/Devices/Cuda/Kernels/DecodePosition.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Implementation/CudaExpertStaging.cpp"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Implementation/CudaExpertTrader.cpp"
     )
 
     # Kernel declaration headers: shipped, because the module units #include them with
@@ -956,6 +958,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Routing/CudaRouterOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/CudaMoeOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/CudaExpertStaging.ixx"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/CudaExpertTrader.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/CudaSharedExpertGateOp.ixx"
                 
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Loss/CudaSoftmaxCrossEntropyOp.ixx"

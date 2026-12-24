@@ -11,7 +11,7 @@
 //   trade   the time between tokens with experts changing places every 32 tokens, on tokens padded with device reads
 //           to about the model's own length:
 //             none       no trades
-//             today      CudaMoeOp::refreshPlacement's sequence: wait, read the counts, swap, wait, rewrite the table
+//             today      the library's sequence up to 0.21.0-dev+219: wait, read the counts, swap, wait, rewrite the table
 //             at once    the background trade (decision D), every layer starting its copies as soon as it can
 //             spread     the same, with the copies started at one token held to an even share
 //             one way    as many copies into slots as the others make trades: the host choosing the copies
@@ -652,7 +652,7 @@ namespace
 
     // ---- Trades -----------------------------------------------------------------------------------------------------
 
-    // CudaMoeOp::refreshPlacement for every layer in turn, with the pairs given.
+    // What CudaMoeOp did up to 0.21.0-dev+219, for every layer in turn, with the pairs given.
     void tradeWithPause( Machine& m, const std::vector<Trade>& trades )
     {
         std::vector<int32_t> counted( 256 );

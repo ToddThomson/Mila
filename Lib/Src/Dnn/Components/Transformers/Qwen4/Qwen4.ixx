@@ -59,10 +59,6 @@ namespace Mila::Dnn
     using namespace Mila::Dnn::Quant::Weight;
     using namespace Mila::Dnn::Quant::KvCache;
 
-    /// Decode steps between two calls of Qwen4Transformer::refreshExpertPlacement() in a generation. Beside the class
-    /// rather than in it, so a caller that holds the network type-erased reads it without naming an expert format.
-    export inline constexpr dim_t kQwen4ExpertRefreshInterval = 32;
-
     /**
      * @brief Qwen 4 transformer (decoder-only) for autoregressive inference.
      *
@@ -127,6 +123,13 @@ namespace Mila::Dnn
 
         /// Whether a prefill can copy split banks' host experts to the device: Q4_0 on CUDA.
         static constexpr bool kStagesExperts = ExpertBankType::kStagesExperts;
+
+        /// Whether decode can move experts between device and host memory: Q4_0 on CUDA.
+        static constexpr bool kTradesExperts = ExpertBankType::kTradesExperts;
+
+        /// The tokens decoded between two choices of the experts to move, replayed at every value from 1 to 96
+        /// (Models/Qwen4-MoE.md 6.1, *The exchange's interval*).
+        static constexpr dim_t kExpertTradeInterval = 32;
 
         /// Where a draft head runs: its rows go into its cache alone, which CUDA's attention does.
         static constexpr bool kDraftHeadRuns = TDeviceType == DeviceType::Cuda;
@@ -219,6 +222,16 @@ namespace Mila::Dnn
             {
                 if ( embedding )
                     embedding->dropReadAhead();
+            }
+
+            // A prefill copies whole host stacks to the staging slots, which trades have changed since they last held one.
+            if constexpr ( kTradesExperts )
+            {
+                if ( expert_trader_ )
+                {
+                    expert_trader_->finish();
+                    expert_staging_->forget();
+                }
             }
 
             TensorType* last_stream = nullptr;
@@ -716,7 +729,7 @@ namespace Mila::Dnn
          * @param count   Experts a layer on the device, the same number in every layer.
          * @param ranking Every layer's experts, the first to be held first: [layers, experts], row by row. The device
          *                holds the first @p count of each row. Empty holds the lowest-numbered. A draft head's bank,
-         *                which no ranking covers, holds its lowest-numbered until refreshExpertPlacement() moves them.
+         *                which no ranking covers, holds its lowest-numbered until tradeExperts() moves them.
          * @throws std::invalid_argument for a count past the experts a layer has, a ranking of another size or with an
          *         expert out of range or repeated among those held, or an expert format whose bank holds every expert on
          *         the device.
@@ -776,34 +789,29 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief Move each layer's most used experts since the last call into device memory, in exchange for ones used
-         *        less (Models/Qwen4-MoE.md 6, *The resident set*); between decode steps, never during a prefill. The
-         *        exchanges go through the prefill's staging slots. Where an expert is read from changes no result.
+         * @brief Count @p tokens decoded, and move the experts decode uses most into device memory in the background, in
+         *        exchange for ones used less (Models/Qwen4-MoE.md 6.1, decision D); between two decode passes, never
+         *        during a prefill.
          *
-         * @return The experts moved, over every layer; 0 where every expert is on the device, or nothing is staged.
+         * It never waits: copies start here and complete while later passes run. Where an expert is read from changes no
+         * result. Does nothing where every expert is on the device.
          */
-        dim_t refreshExpertPlacement()
+        void tradeExperts( dim_t tokens )
         {
-            if constexpr ( kStagesExperts )
+            if constexpr ( kTradesExperts )
             {
-                if ( !expert_staging_ )
-                    return 0;
-
-                const std::span<std::byte> exchange = expert_staging_->reclaim();
-                dim_t moved = 0;
-
-                for ( dim_t layer = 0; layer < config_.getNumLayers(); ++layer )
-                    moved += expertBank( layer )->refreshPlacement( exchange );
-
-                if ( draft_head_ )
-                    moved += draft_head_->experts()->refreshPlacement( exchange );
-
-                return moved;
+                if ( expert_trader_ )
+                    expert_trader_->advance( tokens );
             }
+        }
+
+        /// The experts tradeExperts() has moved into device memory since build(), over every layer and the draft head.
+        [[nodiscard]] dim_t expertsTraded() const noexcept
+        {
+            if constexpr ( kTradesExperts )
+                return expert_trader_ ? expert_trader_->traded() : 0;
             else
-            {
                 return 0;
-            }
         }
 
         /// Whether layer @p layer's device memory holds @p expert.
@@ -1047,6 +1055,26 @@ namespace Mila::Dnn
                 }
             }
 
+            // Where a prefill stages experts, decode trades them: a bank a layer, then the draft head's.
+            if constexpr ( kTradesExperts )
+            {
+                expert_trader_.reset();
+
+                if ( expert_staging_ )
+                {
+                    const auto layers = static_cast<std::size_t>( config_.getNumLayers() );
+
+                    expert_trader_ = std::make_shared<ExpertTraderType>( exec_context_.get(), layers + ( draft_head_ ? 1 : 0 ),
+                        config_.getNumExperts(), kExpertTradeInterval );
+
+                    for ( dim_t layer = 0; layer < config_.getNumLayers(); ++layer )
+                        expertBank( layer )->installExpertTrader( expert_trader_, static_cast<std::size_t>( layer ) );
+
+                    if ( draft_head_ )
+                        draft_head_->experts()->installExpertTrader( expert_trader_, layers );
+                }
+            }
+
             for ( dim_t i = 0; i < config_.getNumLayers(); ++i )
             {
                 if ( config_.isFullAttentionLayer( i ) )
@@ -1142,6 +1170,11 @@ namespace Mila::Dnn
 
         // The two slots a long prefill copies host experts into; null when every expert is on the device.
         std::shared_ptr<ExpertStagingType> expert_staging_;
+
+        using ExpertTraderType = std::conditional_t<kTradesExperts, typename ExpertBankType::ExpertTraderType, int>;
+
+        // Moves experts between device and host memory as decode uses them; null when every expert is on the device.
+        std::shared_ptr<ExpertTraderType> expert_trader_;
 
         ExpertBankType* expertBank( dim_t layer ) const
         {

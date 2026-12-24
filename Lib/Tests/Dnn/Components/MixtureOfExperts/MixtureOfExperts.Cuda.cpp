@@ -588,6 +588,15 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         }
 
         template<typename TExperts>
+        static void loadPackedCase( TExperts& experts, const PackedCase& weights_case )
+        {
+            loadValues( experts, "gate_up_proj", TensorDataType::BF16, weights_case.gate_up.data(), weights_case.gate_up.size(),
+                shape_t{ kPackedExperts, 2 * kPackedIntermediate, kPackedHidden } );
+            loadValues( experts, "down_proj", TensorDataType::BF16, weights_case.down.data(), weights_case.down.size(),
+                shape_t{ kPackedExperts, kPackedHidden, kPackedIntermediate } );
+        }
+
+        template<typename TExperts>
         std::vector<float> runPackedCase( TExperts& experts, const PackedCase& weights_case )
         {
             return run( experts, weights_case.input.data(), weights_case.combine.data(), weights_case.selections.data(),
@@ -1221,6 +1230,71 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
 
         // Packed gate_up 128x64 and its FP16 scales 128x4x2, packed down 128x32 and its scales 128x2x2.
         constexpr std::size_t kQ4ExpertBytes = 8192 + 1024 + 4096 + 512;
+
+        // The experts the device does not hold, and where it holds some, one row more for a trade to copy into.
+        constexpr std::size_t hostBytes( std::size_t on_device )
+        {
+            const std::size_t in_host = static_cast<std::size_t>( kPackedExperts ) - on_device;
+
+            return ( in_host + ( in_host > 0 && on_device > 0 ? 1 : 0 ) ) * kQ4ExpertBytes;
+        }
+
+        /// A bank on a context the test owns, as a network's banks share their network's.
+        class BankOnContext : public CudaExperts<TensorDataType::BF16, Q4_0>
+        {
+        public:
+            BankOnContext( const std::string& name, const MixtureOfExpertsConfig& config, IExecutionContext& context )
+                : CudaExperts<TensorDataType::BF16, Q4_0>( name, config )
+            {
+                this->setExecutionContext( &context );
+            }
+        };
+
+        /// Carry the trades on until none is under way. Each copy is waited for, so every call takes the next step.
+        template<typename TTrader>
+        void tradeUntilIdle( TTrader& trader, IExecutionContext& context )
+        {
+            for ( int step = 0; step < 1000 && !trader.isIdle(); ++step )
+            {
+                context.synchronize();
+                trader.wait();
+                trader.advance( 0 );
+            }
+
+            ASSERT_TRUE( trader.isIdle() );
+        }
+
+        /// A bank's tensors as a file of it holds them, by name.
+        template<typename TBank>
+        std::map<std::string, std::vector<std::uint8_t>> savedTensors( const TBank& bank )
+        {
+            const fs::path path = fs::temp_directory_path() / "mila_moe_q4_0_saved_tensors.safetensors";
+            std::map<std::string, std::vector<std::uint8_t>> tensors;
+
+            {
+                Serialization::SafeTensorsWriter writer( path );
+                bank.saveFlatTensors( writer, "experts", Serialization::TensorSavePass::Declare );
+                writer.beginData();
+                bank.saveFlatTensors( writer, "experts", Serialization::TensorSavePass::Write );
+                writer.close();
+            }
+
+            {
+                Serialization::WeightsReader reader( path );
+
+                for ( const auto& name : reader.getTensorNames() )
+                {
+                    auto blob = reader.readTensorBlob<CpuMemoryResource>( name );
+                    const auto* data = static_cast<const std::uint8_t*>( blob.data() );
+                    tensors[ name ].assign( data, data + blob.sizeBytes() );
+                }
+            }
+
+            std::error_code ignored;
+            fs::remove( path, ignored );
+
+            return tensors;
+        }
     }
 
     TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBank_BitIdenticalToTheBankOnTheDevice )
@@ -1250,8 +1324,7 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
                 const std::string placed = std::format( "{} experts on the device", on_device.size() );
 
                 EXPECT_EQ( split->expertsOnDevice(), static_cast<int64_t>( on_device.size() ) );
-                EXPECT_EQ( split->getMemoryStats().host_parameter_bytes,
-                    ( static_cast<std::size_t>( kPackedExperts ) - on_device.size() ) * kQ4ExpertBytes ) << placed;
+                EXPECT_EQ( split->getMemoryStats().host_parameter_bytes, hostBytes( on_device.size() ) ) << placed;
 
                 EXPECT_EQ( countBitMismatches( runPackedCase( *split, routed ), prefill ), 0 ) << placed << ", grouped prefill";
                 EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( *split, routed ), decoded ), 0 ) << placed << ", one-token decode";
@@ -1480,30 +1553,42 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
             }
         }
 
-        // The same decode on a bank with staging and on one without: the refresh moves the same experts.
+        // The same decode on a bank with staging and on one without: the same experts are traded.
         const PackedCase& routed = cases[ 0 ];
-        auto staging = std::make_shared<Staging>( Device::Cuda( 0 ), sizing.stagingSlotBytes(), 2 );
-        auto staged = splitBank( routed, staging, 0 );
-        auto in_place = splitBank( routed, nullptr, 0 );
+        std::vector<std::vector<bool>> on_device;
 
-        Tensor<TensorDataType::UINT8, CudaDeviceMemoryResource> exchange( Device::Cuda( 0 ), shape_t{ static_cast<int64_t>( kQ4ExpertBytes ) } );
-        const std::span<std::byte> exchange_bytes( static_cast<std::byte*>( exchange.rawData() ), kQ4ExpertBytes );
-
-        for ( Bank* bank : { staged.get(), in_place.get() } )
+        for ( const bool staged : { true, false } )
         {
-            ( void )run( *bank, routed.input.data(), routed.combine.data(), routed.selections.data(),
+            Bank bank( "experts", config, Device::Cuda( 0 ) );
+            auto trader = std::make_shared<typename Bank::ExpertTraderType>( bank.getExecutionContext(), 1, kPackedExperts, 1 );
+            bank.placeOnDevice( kPlacements[ 1 ] );
+
+            if ( staged )
+                bank.installExpertStaging( std::make_shared<Staging>( Device::Cuda( 0 ), sizing.stagingSlotBytes(), 2 ), 0 );
+
+            bank.installExpertTrader( trader, 0 );
+            bank.build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+            loadPackedCase( bank, routed );
+
+            ( void )run( bank, routed.input.data(), routed.combine.data(), routed.selections.data(),
                 shape_t{ 1, 8, kPackedHidden }, shape_t{ 1, 8, kPackedTopK }, true );
-            EXPECT_GT( bank->refreshPlacement( exchange_bytes ), 0 );
+            trader->advance( 1 );
+            tradeUntilIdle( *trader, *bank.getExecutionContext() );
+            EXPECT_GT( trader->traded(), 0 );
+
+            on_device.emplace_back();
+
+            for ( int64_t expert = 0; expert < kPackedExperts; ++expert )
+                on_device.back().push_back( bank.isExpertOnDevice( expert ) );
         }
 
-        for ( int64_t expert = 0; expert < kPackedExperts; ++expert )
-            EXPECT_EQ( staged->isExpertOnDevice( expert ), in_place->isExpertOnDevice( expert ) ) << "expert " << expert;
+        EXPECT_TRUE( on_device[ 0 ] == on_device[ 1 ] );
     }
 
-    // A refresh moves the host experts decode used most onto the device, in exchange for device experts it did not use,
-    // and the bank still computes what the bank held whole computes. A prefill is not counted; a refresh with nothing new
-    // to count moves nothing.
-    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBank_RefreshMovesTheMostUsedExpertsOntoTheDevice )
+    // Trades move the host experts decode used most onto the device, in exchange for device experts it did not use, and the
+    // bank still computes what the bank held whole computes. A prefill is not counted; a choice with nothing new to count
+    // trades nothing.
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBank_TradesTheMostUsedExpertsOntoTheDevice )
     {
         using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
 
@@ -1518,58 +1603,180 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         const std::vector<float> four_tokens = run( *whole, routed.input.data(), routed.combine.data(),
             routed.selections.data(), shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true );
 
-        // Two experts change places: one after the other, and together.
-        for ( const std::int64_t held : { 1, 2 } )
+        Bank split( "experts", MixtureOfExpertsConfig( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK ), Device::Cuda( 0 ) );
+        IExecutionContext& context = *split.getExecutionContext();
+        auto trader = std::make_shared<typename Bank::ExpertTraderType>( &context, 1, kPackedExperts, 1 );
+
+        split.placeOnDevice( kPlacements[ 1 ] );
+        split.installExpertTrader( trader, 0 );
+        split.build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+        loadPackedCase( split, routed );
+
+        // A prefill that chooses every expert counts none of them.
+        runPackedCase( split, everywhere );
+        trader->advance( 1 );
+        tradeUntilIdle( *trader, context );
+        EXPECT_EQ( trader->traded(), 0 ) << "after a prefill";
+
+        EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "before the trades";
+        trader->advance( 1 );
+
+        // A prefill arrives with one of the two trades begun: it finds that one complete, and the other is not lost.
+        context.synchronize();
+        trader->advance( 0 );
+        trader->finish();
+        EXPECT_EQ( trader->traded(), 1 ) << "only the trade under way";
+        EXPECT_EQ( countBitMismatches( runPackedCase( split, routed ), prefill ), 0 ) << "a prefill between two trades";
+        tradeUntilIdle( *trader, context );
+        EXPECT_EQ( trader->traded(), 2 );
+
+        for ( int64_t expert = 0; expert < kPackedExperts; ++expert )
         {
-            SCOPED_TRACE( std::format( "{} experts exchanged at once", held ) );
+            const bool used = expert < 6;
+            const bool held_before = std::ranges::find( kPlacements[ 1 ], expert ) != kPlacements[ 1 ].end();
+            const bool expected = used || ( held_before && expert != 10 && expert != 15 );
 
-            Bank split( "experts", MixtureOfExpertsConfig( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK ), Device::Cuda( 0 ) );
-            split.placeOnDevice( kPlacements[ 1 ] );
-            split.build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+            EXPECT_EQ( split.isExpertOnDevice( expert ), expected ) << "expert " << expert;
+        }
 
-            loadValues( split, "gate_up_proj", TensorDataType::BF16, routed.gate_up.data(), routed.gate_up.size(),
-                shape_t{ kPackedExperts, 2 * kPackedIntermediate, kPackedHidden } );
-            loadValues( split, "down_proj", TensorDataType::BF16, routed.down.data(), routed.down.size(),
-                shape_t{ kPackedExperts, kPackedHidden, kPackedIntermediate } );
+        EXPECT_EQ( split.expertsOnDevice(), static_cast<int64_t>( kPlacements[ 1 ].size() ) );
+        EXPECT_EQ( split.getMemoryStats().host_parameter_bytes, hostBytes( kPlacements[ 1 ].size() ) );
 
-            ASSERT_EQ( split.exchangeBytes(), kQ4ExpertBytes );
+        EXPECT_EQ( countBitMismatches( runPackedCase( split, routed ), prefill ), 0 ) << "grouped prefill";
+        EXPECT_EQ( countBitMismatches( run( split, routed.input.data(), routed.combine.data(), routed.selections.data(),
+            shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true ), four_tokens ), 0 ) << "four-token decode";
+        trader->advance( 1 );
+        tradeUntilIdle( *trader, context );
+        EXPECT_EQ( trader->traded(), 2 ) << "a four-token decode of used experts alone";
+        EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "one-token decode";
 
-            Tensor<TensorDataType::UINT8, CudaDeviceMemoryResource> exchange( Device::Cuda( 0 ), shape_t{ held * static_cast<int64_t>( kQ4ExpertBytes ) } );
-            const std::span<std::byte> exchange_bytes( static_cast<std::byte*>( exchange.rawData() ), static_cast<std::size_t>( held ) * kQ4ExpertBytes );
+        // The experts moved to host memory are read there as they were on the device.
+        EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, everywhere ), decoded_everywhere ), 0 )
+            << "one-token decode of every expert";
+    }
 
-            EXPECT_THROW( split.refreshPlacement( exchange_bytes.first( kQ4ExpertBytes - 1 ) ), std::invalid_argument )
-                << "less than an expert to exchange through";
+    // Passes run between every two steps of a trade (Models/Qwen4-MoE.md 6.1, decision D): three banks trade in turn while
+    // the experts decode uses keep changing, with decodes of one token and of several, and prefills that copy their routed
+    // experts and that stream every one. Every pass equals the bank held whole, and at the end so does every expert's bytes.
+    // Paced, each pass finds the trades exactly one step on; unpaced, wherever the copies have got to.
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBanks_PassesBetweenTheStepsOfATradeAreBitIdentical )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+        using Staging = typename Bank::ExpertStagingType;
 
-            // A prefill that chooses every expert counts none of them.
-            runPackedCase( split, everywhere );
-            EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 0 ) << "after a prefill";
+        const MixtureOfExpertsConfig config( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK );
+        constexpr int64_t kShort = 5;
+        constexpr int kPasses = 360;
 
-            EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "before the refresh";
-            EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 2 );
+        // Each bank's own weights, so an expert read from another bank's row gives another output.
+        std::vector<PackedCase> cases{ sharingExperts( q4Case() ), sharingExperts( q4Case() ), sharingExperts( q4Case() ) };
+        cases[ 1 ].gate_up = q4ExactWeights( kPackedExperts * 2 * kPackedIntermediate, kPackedHidden, 31 );
+        cases[ 2 ].down = q4ExactWeights( kPackedExperts * kPackedHidden, kPackedIntermediate, 32 );
 
-            for ( int64_t expert = 0; expert < kPackedExperts; ++expert )
+        std::vector<std::unique_ptr<Bank>> whole;
+
+        for ( const PackedCase& routed : cases )
+            whole.push_back( makePackedCaseBank<Bank>( routed ) );
+
+        Bank sizing( "experts", config, Device::Cuda( 0 ) );
+        sizing.placeOnDevice( kPlacements[ 1 ] );
+
+        for ( const bool paced : { true, false } )
+        {
+            SCOPED_TRACE( paced ? "paced" : "unpaced" );
+
+            // One stream runs every bank's passes, as a network's does.
+            auto stream = createExecutionContext( Device::Cuda( 0 ) );
+            auto staging = std::make_shared<Staging>( Device::Cuda( 0 ), sizing.stagingSlotBytes(), kShort + 1 );
+            auto trader = std::make_shared<typename Bank::ExpertTraderType>( stream.get(), cases.size(), kPackedExperts, 4 );
+            std::vector<std::unique_ptr<Bank>> banks;
+
+            for ( std::size_t index = 0; index < cases.size(); ++index )
             {
-                const bool used = expert < 6;
-                const bool held_before = std::ranges::find( kPlacements[ 1 ], expert ) != kPlacements[ 1 ].end();
-                const bool expected = used || ( held_before && expert != 10 && expert != 15 );
-
-                EXPECT_EQ( split.isExpertOnDevice( expert ), expected ) << "expert " << expert;
+                banks.push_back( std::make_unique<BankOnContext>( "experts", config, *stream ) );
+                banks.back()->placeOnDevice( kPlacements[ 1 ] );
+                banks.back()->installExpertStaging( staging, index );
+                banks.back()->installExpertTrader( trader, index );
+                banks.back()->build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+                loadPackedCase( *banks.back(), cases[ index ] );
             }
 
-            EXPECT_EQ( split.expertsOnDevice(), static_cast<int64_t>( kPlacements[ 1 ].size() ) );
-            EXPECT_EQ( split.getMemoryStats().host_parameter_bytes,
-                ( static_cast<std::size_t>( kPackedExperts ) - kPlacements[ 1 ].size() ) * kQ4ExpertBytes );
+            for ( int pass = 0; pass < kPasses; ++pass )
+            {
+                // The six experts in use move on every 40 passes.
+                std::vector<std::int32_t> selections = cases[ 0 ].selections;
 
-            EXPECT_EQ( countBitMismatches( runPackedCase( split, routed ), prefill ), 0 ) << "grouped prefill";
-            EXPECT_EQ( countBitMismatches( run( split, routed.input.data(), routed.combine.data(), routed.selections.data(),
-                shape_t{ 1, 4, kPackedHidden }, shape_t{ 1, 4, kPackedTopK }, true ), four_tokens ), 0 ) << "four-token decode";
-            EXPECT_EQ( split.refreshPlacement( exchange_bytes ), 0 ) << "a four-token decode of used experts alone";
-            EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, routed ), decoded ), 0 ) << "one-token decode";
+                for ( std::int32_t& expert : selections )
+                    expert = static_cast<std::int32_t>( ( expert + pass / 40 * 5 ) % kPackedExperts );
 
-            // The experts moved to host memory are read there as they were on the device.
-            EXPECT_EQ( countBitMismatches( runPackedCaseOneTokenAtATime( split, everywhere ), decoded_everywhere ), 0 )
-                << "one-token decode of every expert";
+                const bool long_prefill = pass % 90 == 89;
+                const bool short_prefill = pass % 90 == 44;
+                const int64_t rows = long_prefill ? kPackedTokens : short_prefill ? kShort : pass % 3 == 2 ? 3 : 1;
+                const bool prefills = long_prefill || short_prefill;
+
+                if ( prefills )
+                {
+                    trader->finish();
+                    staging->forget();
+
+                    if ( long_prefill )
+                        staging->begin();
+                }
+
+                const int64_t first = pass % ( kPackedTokens - rows + 1 );
+
+                for ( std::size_t index = 0; index < cases.size(); ++index )
+                {
+                    const auto runOn = [&]( Bank& bank )
+                    {
+                        return run( bank, cases[ index ].input.data() + first * kPackedHidden,
+                            cases[ index ].combine.data() + first * kPackedTopK, selections.data() + first * kPackedTopK,
+                            shape_t{ 1, rows, kPackedHidden }, shape_t{ 1, rows, kPackedTopK }, !prefills );
+                    };
+
+                    ASSERT_EQ( countBitMismatches( runOn( *banks[ index ] ), runOn( *whole[ index ] ) ), 0 )
+                        << std::format( "pass {}, {} tokens, bank {}, {} traded", pass, rows, index, trader->traded() );
+                }
+
+                if ( !prefills )
+                {
+                    if ( paced )
+                        trader->wait();
+
+                    trader->advance( rows );
+                }
+            }
+
+            EXPECT_GT( trader->traded(), 3 * 6 ) << "too few trades for the passes to fall between their steps";
+
+            // With a trade under way, or none: saving finishes it.
+            for ( std::size_t index = 0; index < cases.size(); ++index )
+                EXPECT_TRUE( savedTensors( *banks[ index ] ) == savedTensors( *whole[ index ] ) ) << "bank " << index;
         }
+    }
+
+    // The trader refuses a bank it could not trade in: its spare row is where a trade's first copy goes.
+    TEST_F( MixtureOfExpertsCudaTests, ExpertTrader_RefusesABankWithoutASpareHostRow )
+    {
+        using Trader = typename CudaExperts<TensorDataType::BF16, Q4_0>::ExpertTraderType;
+
+        Trader trader( context_.get(), 1, 4, 1 );
+
+        const auto bankOf = []( dim_t device_experts, std::vector<dim_t> slots )
+        {
+            typename Trader::Bank bank;
+            bank.device_experts = device_experts;
+            bank.slots = std::move( slots );
+
+            return bank;
+        };
+
+        EXPECT_THROW( trader.addBank( 1, bankOf( 2, { 0, 1, 2, 3 } ) ), std::invalid_argument ) << "a bank past the last";
+        EXPECT_THROW( trader.addBank( 0, bankOf( 2, { 0, 1, 2 } ) ), std::invalid_argument ) << "an expert without a slot";
+        EXPECT_THROW( trader.addBank( 0, bankOf( 2, { 0, 1, 2, 2 } ) ), std::invalid_argument ) << "two experts in one";
+        EXPECT_THROW( trader.addBank( 0, bankOf( 2, { 0, 2, 3, 4 } ) ), std::invalid_argument ) << "a device row free";
+        EXPECT_THROW( trader.addBank( 0, bankOf( 0, { 0, 1, 2, 3 } ) ), std::invalid_argument ) << "all in host memory";
+        EXPECT_NO_THROW( trader.addBank( 0, bankOf( 2, { 0, 1, 2, 4 } ) ) );
     }
 
     // A split bank reads the bank's own stored format as it reads BF16: each run of experts copied into its stack.
@@ -1639,8 +1846,7 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
             EXPECT_EQ( predicted.host_parameter_bytes, actual.host_parameter_bytes ) << placed;
             EXPECT_EQ( predicted.device_state_bytes, actual.device_state_bytes ) << placed;
             EXPECT_EQ( predicted.device_inactive_parameter_bytes, actual.device_inactive_parameter_bytes ) << placed;
-            EXPECT_EQ( actual.host_parameter_bytes,
-                ( static_cast<std::size_t>( kPackedExperts ) - on_device.size() ) * kQ4ExpertBytes ) << placed;
+            EXPECT_EQ( actual.host_parameter_bytes, hostBytes( on_device.size() ) ) << placed;
         }
     }
 

@@ -120,12 +120,13 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         /// A greedy run's logits, the prefill's last row then each decode step's, from a network built and loaded by
         /// hand with @p on_device experts a layer in device memory, or every expert when there is no count.
-        /// @p ranking orders the experts of each layer when it is not empty. With @p refresh_every, the placement is
-        /// refreshed before every that many decode steps, and refreshed_ counts the experts moved; with @p replay the
-        /// decode steps are replayed, and replayed_ says whether replay survived.
+        /// @p ranking orders the experts of each layer when it is not empty. With @p trades, experts are traded in the
+        /// background of the decode steps, and traded_ counts those moved; with @p replay the
+        /// decode steps are replayed, and replayed_ says whether replay survived. The first @p prompt tokens are the prompt,
+        /// and decode fills the rest of the context.
         template<typename TNetwork = Q4Network>
         std::vector<std::vector<float>> handBuiltLogits( std::optional<dim_t> on_device, std::span<const std::int32_t> ranking = {},
-            int refresh_every = 0, bool replay = false )
+            bool trades = false, bool replay = false, dim_t prompt = kPrompt )
         {
             const Serialization::WeightsReader settings( weightsPath() );
             TNetwork network( "qwen4", Qwen4Config::fromModelSettings( settings.getModelSettings() ), Device::Cuda( 0 ) );
@@ -135,15 +136,15 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
             network.build( BuildContext( shape_t{ 1, kContext }, RuntimeMode::Inference ).withPrefillSize( kContext ) );
             network.setDecodeReplay( replay );
-            refreshed_ = 0;
+            traded_ = 0;
 
             Serialization::WeightsReader reader( weightsPath() );
             network.loadParameters( reader );
 
-            Tensor<TensorDataType::INT32, CpuMemoryResource> host_prompt( Device::Cpu(), shape_t{ 1, kPrompt } );
-            std::copy( tokens_.begin(), tokens_.begin() + kPrompt, host_prompt.data() );
+            Tensor<TensorDataType::INT32, CpuMemoryResource> host_prompt( Device::Cpu(), shape_t{ 1, prompt } );
+            std::copy( tokens_.begin(), tokens_.begin() + prompt, host_prompt.data() );
 
-            Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> device_prompt( Device::Cuda( 0 ), shape_t{ 1, kPrompt } );
+            Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> device_prompt( Device::Cuda( 0 ), shape_t{ 1, prompt } );
             copy( host_prompt, device_prompt );
 
             std::vector<std::vector<float>> steps;
@@ -153,19 +154,21 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             Tensor<TensorDataType::INT32, CpuMemoryResource> host_token( Device::Cpu(), shape_t{ 1, 1 } );
             Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> device_token( Device::Cuda( 0 ), shape_t{ 1, 1 } );
 
-            for ( dim_t position = kPrompt; static_cast<int>( steps.size() ) < kNewTokens; ++position )
+            for ( dim_t position = prompt; position + 1 < kContext; ++position )
             {
                 host_token.data()[ 0 ] = argmax( steps.back().data() );
                 copy( host_token, device_token, context_.get() );
                 context_->synchronize();
 
-                if ( refresh_every > 0 && static_cast<int>( steps.size() ) % refresh_every == 0 )
-                    refreshed_ += network.refreshExpertPlacement();
+                // New trades every four steps at most, so the steps between find them part done.
+                if ( trades )
+                    network.tradeExperts( TNetwork::kExpertTradeInterval / 4 );
 
                 steps.push_back( hostLogits( network, network.decode( device_token, position ) ) );
             }
 
             replayed_ = network.isDecodeReplayed();
+            traded_ = network.expertsTraded();
 
             return steps;
         }
@@ -223,7 +226,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         std::unique_ptr<IExecutionContext> context_;
         std::vector<std::int32_t> tokens_;
-        dim_t refreshed_{ 0 };
+        dim_t traded_{ 0 };
         bool replayed_{ false };
     };
 
@@ -280,26 +283,27 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             EXPECT_EQ( bitMismatches( split[ step ], whole[ step ] ), 0 ) << "step " << step;
     }
 
-    // Refreshing the placement between decode steps moves experts and changes no logit, with decode replayed and the
-    // replay kept: an exchange rewrites the table a recorded step reads, never where it is.
-    TEST_F( Qwen4ModelQ4CudaTests, RefreshedPlacement_LogitsBitIdenticalAndReplayKept )
+    // Trading experts between decode steps changes no logit, with decode replayed and the replay kept: a trade rewrites the
+    // table a recorded step reads, never where it is.
+    TEST_F( Qwen4ModelQ4CudaTests, TradedExperts_LogitsBitIdenticalAndReplayKept )
     {
-        const auto whole = handBuiltLogits( std::nullopt );
+        constexpr dim_t kShortPrompt = 8;
+        const auto whole = handBuiltLogits( std::nullopt, {}, false, false, kShortPrompt );
 
         for ( const bool replay : { false, true } )
         {
-            const auto refreshed = handBuiltLogits( 3, {}, 3, replay );
+            const auto traded = handBuiltLogits( 3, {}, true, replay, kShortPrompt );
             const std::string decoded = replay ? "replayed" : "called";
 
-            EXPECT_GT( refreshed_, 0 ) << decoded << ": no expert moved";
+            EXPECT_GT( traded_, 0 ) << decoded << ": no expert moved";
 
             if ( replay )
-                EXPECT_TRUE( replayed_ ) << "the refresh turned replay off";
+                EXPECT_TRUE( replayed_ ) << "the trades turned replay off";
 
-            ASSERT_EQ( refreshed.size(), whole.size() );
+            ASSERT_EQ( traded.size(), whole.size() );
 
             for ( std::size_t step = 0; step < whole.size(); ++step )
-                EXPECT_EQ( bitMismatches( refreshed[ step ], whole[ step ] ), 0 ) << decoded << ", step " << step;
+                EXPECT_EQ( bitMismatches( traded[ step ], whole[ step ] ), 0 ) << decoded << ", step " << step;
         }
     }
 

@@ -155,7 +155,7 @@ ExpertCopies.exe 96 choose | trade | check
 
 It pins 4.7 GB of host memory and takes one to three minutes a part. Run one card at a time: both read the same host memory.
 Measured 2026-12-24, the tables are in the specification: with 200 trades every 32 tokens the longest token on the RTX 5060
-Ti is 60 ms as the library does it and 14 ms in the background.
+Ti is 60 ms as the library did it up to `0.21.0-dev+219` and 14 ms in the background.
 
 ## `VerifyRows.cu`
 

@@ -124,12 +124,9 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         prefetch( bank + kSlots );
     }
 
-    std::span<std::byte> CudaExpertStaging::reclaim()
+    void CudaExpertStaging::forget() noexcept
     {
-        cudaCheckStatus( cudaStreamSynchronize( copy_stream_ ) );
         held_.fill( kNoBank );
-
-        return { static_cast<std::byte*>( memory_ ), deviceBytes() };
     }
 
     void CudaExpertStaging::lendSlot( std::size_t bank, cudaStream_t compute )

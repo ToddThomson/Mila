@@ -116,23 +116,6 @@ namespace Mila::Dnn::Compute::Cuda::Moe
     size_t moe_grouped_scratch_bytes(
         int tokens, int hidden, int intermediate, int experts, int top_k, int64_t gated_capacity );
 
-    /**
-     * @brief Prefill over a Q4_0 bank as two grouped INT8 GEMMs (MixtureOfExperts.md section 6).
-     *
-     * The rows are permuted into expert segments, token-ascending within each. The input is quantized to INT8
-     * per 32-element block, as Linear's Q4_0 prefill; the gated pass multiplies each segment against its
-     * expert's gate and up rows interleaved, so the activation runs on registers, and writes FP32 gated values.
-     * Those are quantized the same way, and the combine pass writes each (token, slot)'s down projection in FP32
-     * over the gated buffer, now dead, as many tokens at a time as it holds; each token's rows are then summed
-     * in slot order, weighted, and stored in BF16. Every output depends on its own row alone, so the result is
-     * the same however tokens are batched. An out-of-range expert index writes NaN for its token.
-     *
-     * @param gate_up        Device array of experts entries, as launch_moe_gated_gather_int4 takes.
-     * @param down           Device array of experts entries, as launch_moe_combine_gather_int4 takes.
-     * @param gated          FP32 scratch of gated_capacity elements, at least tokens x top_k x intermediate.
-     * @param scratch        moe_grouped_scratch_bytes( ... ) bytes, 16-byte aligned.
-     * @param hidden         A multiple of 64, as is intermediate.
-     */
     /// One projection's codes or scales: an expert's bytes, a multiple of 16, at row r of source and of destination.
     struct ExpertCopyRegion
     {
@@ -163,6 +146,50 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         const int32_t* indices, int choices, const int32_t* host_rows, const ExpertCopyRegions& regions, int experts,
         cudaStream_t stream );
 
+    /**
+     * @brief One expert's new place, as the four entries of its bank's table and its host row take it: gate_up then down
+     *        rows as a decode reads them, then the same as a staged prefill does.
+     */
+    struct ExpertTableEdit
+    {
+        Int4ExpertRows* entries[ 4 ];
+        Int4ExpertRows rows[ 4 ];
+        int32_t* host_row;
+        int32_t row;
+    };
+
+    /**
+     * @brief Write each edit's entries, between two passes: those queued before read the old places, those after the new.
+     *
+     * @param edits Pinned host memory, unchanged until the kernel has run; no expert is in two edits.
+     */
+    void launch_moe_edit_expert_tables( const ExpertTableEdit* edits, int count, cudaStream_t stream );
+
+    /**
+     * @brief Take every bank's count of expert uses and start each again from 0.
+     *
+     * @param uses  Pinned host memory: each bank's device array of experts counts, or null for a bank that has none.
+     * @param taken Pinned host memory of banks x experts counts; a null bank's are not written.
+     */
+    void launch_moe_take_expert_uses( int32_t* const* uses, int banks, int experts, int32_t* taken, cudaStream_t stream );
+
+    /**
+     * @brief Prefill over a Q4_0 bank as two grouped INT8 GEMMs (MixtureOfExperts.md section 6).
+     *
+     * The rows are permuted into expert segments, token-ascending within each. The input is quantized to INT8
+     * per 32-element block, as Linear's Q4_0 prefill; the gated pass multiplies each segment against its
+     * expert's gate and up rows interleaved, so the activation runs on registers, and writes FP32 gated values.
+     * Those are quantized the same way, and the combine pass writes each (token, slot)'s down projection in FP32
+     * over the gated buffer, now dead, as many tokens at a time as it holds; each token's rows are then summed
+     * in slot order, weighted, and stored in BF16. Every output depends on its own row alone, so the result is
+     * the same however tokens are batched. An out-of-range expert index writes NaN for its token.
+     *
+     * @param gate_up        Device array of experts entries, as launch_moe_gated_gather_int4 takes.
+     * @param down           Device array of experts entries, as launch_moe_combine_gather_int4 takes.
+     * @param gated          FP32 scratch of gated_capacity elements, at least tokens x top_k x intermediate.
+     * @param scratch        moe_grouped_scratch_bytes( ... ) bytes, 16-byte aligned.
+     * @param hidden         A multiple of 64, as is intermediate.
+     */
     template<typename TFunctor>
     void launch_moe_grouped_prefill_int4(
         const __nv_bfloat16* input, const Int4ExpertRows* gate_up,

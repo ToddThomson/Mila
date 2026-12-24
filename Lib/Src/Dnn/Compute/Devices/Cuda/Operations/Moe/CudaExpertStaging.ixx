@@ -21,8 +21,8 @@ namespace Mila::Dnn::Compute::Cuda::Moe
      *        host memory (Models/Qwen4-MoE.md 6, *Prefill streams*).
      *
      * Banks are numbered in the order a prefill runs them, and bank b copies into slot b % 2. release( b ) lets the copy
-     * of bank b + 2 start in the slot b read, so that copy runs while bank b + 1 computes. The weights never change, so
-     * a slot that already holds a bank is not copied again, a decode between two prefills included.
+     * of bank b + 2 start in the slot b read, so that copy runs while bank b + 1 computes. A slot that
+     * already holds a bank is not copied again, a decode between two prefills included, until forget().
      *
      * Every call is made from the thread that drives the compute stream, and none during a decode recording.
      */
@@ -86,11 +86,9 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         /// Free bank @p bank's slot once @p compute has read it, and start the copy of bank + 2 into it.
         void release( std::size_t bank, cudaStream_t compute );
 
-        /**
-         * @brief Lend both slots' memory between prefills: wait for the copies into them, and forget the banks they
-         *        held, so the next prefill copies its banks again. Work on the memory is complete before that prefill.
-         */
-        std::span<std::byte> reclaim();
+        /// Forget the banks the slots hold, so the next prefill copies them again: call it when a host stack's rows have
+        /// changed since, as a trade changes them (CudaExpertTrader).
+        void forget() noexcept;
 
         /**
          * @brief Give bank @p bank's slot to @p compute for a copy it makes itself: after any copy into the slot, and

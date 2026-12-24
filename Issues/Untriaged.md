@@ -1092,12 +1092,6 @@ Proposed 2026-12-22: read the computer once, choose the models for its roles (ma
 
 Found 2026-12-23 profiling Qwen 4: one thread block walks the whole vocabulary, 248,320 logits, on one of the card's processors. About 2% of a token on Qwen 4; the sampled path already spreads over many blocks. Every model written at temperature 0 pays it.
 
-## A Qwen 4 reply stops for about 40 ms every 32 tokens while experts change places
-
-`Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`refreshExpertsAfter`) @ 0.21.0-dev+214
-
-Found 2026-12-23 in a trace of the 35B on the 5060 Ti, with the draft head and without: the refresh waits for the stream, reads the counts and swaps up to 8 experts a layer at once. It took about 70 ms until a layer's copies were grouped by direction (`CudaMoeOp::exchangeExperts`); what is left is the bytes crossing the link, one way at a time. Leaving it out writes at about the same rate, so it is kept for replies that change subject; spreading the swaps over the tokens between would take the pause away. That is designed and not built: `Specifications/Models/Qwen4-MoE.md` 6.1, decision D.
-
 ## Loading Qwen 4 once failed with the device out of memory, late in a long test run
 
 `Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_KeepsGenerating`) @ 0.21.0-dev+214

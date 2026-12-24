@@ -430,16 +430,10 @@ namespace
 
             const dim_t passes = walked / rows;
             const auto start = Clock::now();
-            dim_t since_refresh = 0;
 
             for ( dim_t i = 0; i < passes; ++i )
             {
-                if ( ( since_refresh += rows ) >= kQwen4ExpertRefreshInterval )
-                {
-                    network.refreshExpertPlacement();
-                    since_refresh = 0;
-                }
-
+                network.tradeExperts( rows );
                 step( i * rows, rows );
             }
 

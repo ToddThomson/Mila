@@ -213,13 +213,12 @@ breaks replay, and the self-check turns replay off. So no host decision happens 
   traces (section 7), and is refreshed between decode steps:
   - The decode gather kernel counts each expert it is routed to in device memory, so the step stays a pure function
     of device memory and replays.
-  - Every 32 decoded tokens (`Qwen4Transformer::kExpertRefreshInterval`), each bank reads its counts, decays the earlier
-    ones by 0.8 and adds the new. It then exchanges a host expert with a device expert while the first's count leads by
-    more than 2, at most 8 a layer.
-  - An exchange swaps the two experts' bytes between a device row and a host row, through the prefill staging slots,
-    which are idle between prefills (`CudaExpertStaging::reclaim`). It rewrites the expert table in place, so a
-    recorded step reads the new placement.
-  - The placement carries from one reply to the next, and a prefill neither counts nor refreshes.
+  - Every 32 decoded tokens (`Qwen4Transformer::kExpertTradeInterval`), the counts of every bank are taken, the earlier
+    ones decayed by 0.8 and the new added. Each bank then trades a host expert for a device expert while the first's
+    count leads by more than 2, at most 8 a layer.
+  - A trade moves the two experts' bytes in the background of the decode steps and rewrites the expert table in place, so
+    a recorded step reads the new placement and the reply does not stop (6.1, decision D; `CudaExpertTrader`).
+  - The placement carries from one reply to the next, and a prefill neither counts nor trades.
   - The three numbers come from replaying the traces through this rule at ten settings that varied several of them at
     once, not from timing. The interval was later replayed by itself (6.1, *The exchange's interval*).
 - **Prefill streams.** A long chunk touches nearly every expert, so it copies each layer's host experts to the device
@@ -235,7 +234,7 @@ breaks replay, and the self-check turns replay off. So no host decision happens 
   reduces to the bank fitting in memory (5.2).
 - **Linux** is CUDA's design, built and tested in WSL.
 
-### 6.1 Copies of experts in the cache's empty rows (*proposed*, 2026-12-24; timed outside the library, nothing built)
+### 6.1 Copies of experts in the cache's empty rows (*proposed*, 2026-12-24; decision D is built, the copies are not)
 
 **The idea.** The KV cache is reserved whole at load, for the longest context the plan allows, and a conversation fills
 it from the first row. Until then the rest is card memory nothing reads. Copies of experts that live in host memory go
@@ -344,11 +343,12 @@ waited for by the decode stream, not the host, and is never pointed at.
 - **When the conversation shortens** -- a new one, a rewind, a shorter one restored -- the claim falls to the new length and
   the slots past it open, empty. The host fills them in the background, the highest scores first.
 
-#### Decision D: a trade never stops the reply (*decided*; how, *proposed*)
+#### Decision D: a trade never stops the reply (*decided and built*, 2026-12-24)
 
-Today an exchange waits for the stream, reads the counts and moves up to 8 experts a layer at once, and the reply stops. Instead the counts
+Before, an exchange waited for the stream, read the counts and moved up to 8 experts a layer at once, and the reply stopped. Now the counts
 come back and the weights move while the model writes, and only table entries change between two tokens. Each
-layer has one spare host row (69 MiB more pinned over 41 banks, *arithmetic*). To put host expert X in the place of permanent expert Y:
+layer has one spare host row (69 MiB more pinned over 41 banks, *arithmetic*), and the prefill's two staging slots, which hold a host
+stack row for row, are one expert larger each (3.4 MiB of device memory together, *arithmetic*). To put host expert X in the place of permanent expert Y:
 
 1. **Copy Y out** to the spare host row, by the copy engine. Y is still read from the card.
 2. **Point the table at the spare row** for Y, on the decode stream. The copy engine waits for that point, after which no step
@@ -360,7 +360,7 @@ A copy into a slot is the last two of these, after the table is pointed at the o
 has a whole copy where the table points, so a step may fall between any two. The host asks whether a copy is done and never waits for it.
 
 **Measured** (2026-12-24, the same bench): the library's gather kernels with 30 experts a token read across the link, padded with device reads to
-about the model's own token, 320 tokens, trades every 32. ms between tokens; *today* is `refreshPlacement`'s sequence of calls:
+about the model's own token, 320 tokens, trades every 32. ms between tokens; *today* is the exchange this replaced, call for call:
 
 | Card | Trades every 32 tokens | No trades: mean, longest | Today | In the background, spread |
 |---|---|---|---|---|
@@ -384,8 +384,44 @@ What the bench settled:
 The rest:
 
 - **A prefill** finishes the trades under way before it starts, since it copies the host stacks to the staging slots, and forgets what
-  those held, as an exchange makes it do now (`CudaExpertStaging::reclaim`).
-- **It needs no copies in the cache**, and helps at every length, a full cache included, so it is built first.
+  those held (`CudaExpertStaging::forget`). Trades chosen and not begun wait for the next decode, which they can, since a prompt moves no
+  expert. Dropped, as first built, a chat of 8-token replies lost most of them, and its first token came 18 to 35 ms later at 64 and 256 tokens.
+- **One edit writes six places**: the expert's codes and scales, gate_up and down, as a decode reads them; the same as a staged pass reads them, whose
+  host experts are in the staging slot; and its row in the host stack, which a short prefill and a decode of several tokens copy from.
+  The bench ran decodes of one token, which read only the first two.
+- **It needs no copies in the cache**, and helps at every length, a full cache included, so it was built first.
+
+**As built.** `CudaExpertTrader` serves every bank of the network, the draft head's with the layers'. The network hands it the banks at build and calls
+it between two decode passes with the tokens the last one wrote (`Qwen4Transformer::tradeExperts`). It takes the counts of every bank with one kernel, asks whether
+each copy is done, writes the finished ones' table entries with one more, and starts the next copies on two streams of its own, one
+a direction. Two numbers pace it: a choice at least every 32 tokens, once the last has finished, and its copies spread over the 24 tokens that follow.
+
+**In the model** (*measured 2026-12-24*): the 35B with Q8_0 dense layers and an FP8 cache, through the Python binding, the build before against this
+one, four seeded replies of 512 tokens each, the first 48 left out. Every reply is the same token for token. ms between passes:
+
+| Card, context | Experts a layer | Before: mean, 99th percentile, longest | Now |
+|---|---|---|---|
+| 5060 Ti, 262,144 | 112 | 14.47, 37.7, 68.5 | 14.23, 19.0, 22.7 |
+| 4070, 65,536 | 78 | 27.34, 95.8, 195 | 24.67, 55.7, 67.1 |
+| 5060 Ti, 262,144, with the head | 96 | 25.44, 73.5, 122 | 25.08, 69.3, 121 |
+
+- **On the 5060 Ti the stop is gone.** The experts a layer on the card are as many as before, so the spare rows cost none.
+- **On the 4070 the longest is a third of what it was**, and what is left is misses, not copies: with no trades at all the longest is 86 ms,
+  and `code_router`'s two builds are longest near the same tokens. Without trades that card's mean is 41.67 ms, so there the trades are worth 40% of the time.
+- **The first token of a next message**, 5060 Ti, the Q4_0 package with BF16 dense layers, 8-token replies, median of 5, one run now against the mean of two before:
+
+  | New tokens | At 3K: before, now | At 60K: before, now |
+  |---|---|---|
+  | 16 | 109, 115 ms | 94, 96 ms |
+  | 64 | 168, 168 ms | 136, 140 ms |
+  | 256 | 299, 305 ms | 286, 273 ms |
+
+  Short messages pay a few ms, most likely the wait for the copies under way (*not measured apart*).
+- **With the head the longest passes are not trades.** They fall on the same tokens in both builds. Timed round by round (1,094 rounds), they are two things:
+  - *Replay's self-check, once a load.* The third use of each number of rows runs the pass twice and compares (`../DecodeGraph.md` 5.1). In the first
+    reply after a load that made rounds of 64 to 122 ms at 1 to 7 rows, about 0.45 s in all. Later replies keep the recordings and do not pay it.
+  - *Rounds that check many tokens.* Of the 848 rounds in later replies 18 took over 60 ms, 14 of them checking 7 rows. They read more missing experts and keep
+    more tokens: 11.7 ms a kept token at 7 rows against 18.3 at 1.
 
 #### Prefill
 
@@ -443,7 +479,7 @@ no slower memory for a copy to save it from; the Mac has what this gives without
 #### Steps
 
 1. **Time it outside the library**: done, 2026-12-24 (decisions A and D).
-2. **Trades that never stop the reply**, decision D, on today's exchange.
+2. **Trades that never stop the reply**, decision D, on today's exchange: built, 2026-12-24.
 3. **The rows**: the gate that no unwritten row is read or written, in the library's tests.
 4. **The slots and the claim**: slots filled at load and closed as rows are claimed.
 5. **The host's choice of copies**, decisions A and B, in the exchange.
@@ -456,7 +492,11 @@ no slower memory for a copy to save it from; the Mac has what this gives without
   and selected prefill, decode of one token and of several. Outputs equal a clean cache's bit for bit, and the rows past
   the call's own still hold the NaN. A NaN in a row that is held must change the output.
 - **The tiny network, bit for bit**, with copies against without: called and replayed, with the draft head, in every order of filling, copying,
-  trading, dropping and refilling a schedule of forced moves gives.
+  trading, dropping and refilling a schedule of forced moves gives. For trades alone it is met: passes of one token and of several,
+  and prefills short and streamed, between every two steps of a trade, on three banks and on the tiny network (`MixtureOfExperts.Cuda.cpp`,
+  `Qwen4Model.Q4_0.Cuda.cpp`). Four faults made on purpose
+  were each caught by at least one of these tests: the demoted expert copied over the promoted one's row, the staged entries left as they were, the host row left as it
+  was, and trades chosen while others were under way.
 - **The original is in place.** After every move in that test, each host expert's bytes equal the package's. Decision B
   reversed on purpose must fail it.
 - **Every way in claims.** A prefill, a decode of one and of several, called and replayed, a draft step and a restore, each
@@ -479,8 +519,7 @@ no slower memory for a copy to save it from; the Mac has what this gives without
 1. **Does the host choose the copies (A)?** Recommended: level with the card choosing on the 5060 Ti, and simpler.
 2. **Is an expert with a copy left out of trades (B)?** Recommended: the simplest rule that cannot leave a copy without its original.
 3. **Are slots given up by position (C), even a busy one?** Recommended: its next use brings it back, for one miss.
-4. **Are trades without a pause built first (D)**, before copies? Recommended: they help at every length and stand alone.
-5. **Is the draft head's ranking part of this?** Recommended: its bank gets slots like any other.
+4. **Is the draft head's ranking part of this?** Recommended: its bank gets slots like any other.
 
 ---
 
@@ -1682,7 +1721,8 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
 
    - **The swaps made cheaper** (the same day). Each expert moved in twelve copies that changed direction every time, and the card
      waited about 18 us at each change. A layer's copies now go all one way, then all the other
-     (`CudaMoeOp::exchangeExperts`): the card waits 12 to 18 ms at a refresh, 28 to 61 before, the same experts and bytes moved.
+     (`CudaMoeOp::exchangeExperts`): the card waits 12 to 18 ms at a refresh, 28 to 61 before, the same experts and bytes moved. Trades in the
+     background have since replaced it (6.1, decision D).
      The same four prompts: 47.2 tokens a second from 45.7 without the head, 53.1 from 51.1 with it. By the recorded traces, a higher margin
      for a swap would gain another 0.1 ms a token, so the rule is unchanged.
    - **At equal formats** (*arithmetic* from the tables above and FP8's kernel price below). Dense weights at 8 bits would take about 5.6 ms off
