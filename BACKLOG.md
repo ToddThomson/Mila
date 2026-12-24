@@ -274,7 +274,7 @@ Over half of a written token is the BF16 dense products, held to the card's memo
 that reading host memory, and a tenth is waiting (the account is in decision 7). Drafting is one way on. The checkpoint's own draft head runs on CUDA (`Models/Qwen4-MoE.md` decision 7): 54 tokens a
 second against 47 over seven kinds of reply, 71 against 45 where a tool's output is repeated, a story no faster. Every
 load uses it unasked where it fits. What is left: the head on Metal, with Qwen 4's other operations there. The levers priced: a cache that grows
-with the conversation instead of being reserved whole (51 to 59 tokens a second with the head, at BF16), and the waits. Also left: Q8_0 with the head on the
+with the conversation instead of being reserved whole (51 to 59 tokens a second with the head at BF16, 72 to 82 at Q8_0), and the waits. Also left: Q8_0 with the head on the
 same three-way test, and a stored package in the format if it becomes the default.
 
 `Specifications/Models/Qwen4-MoE.md` sections 6 and 8

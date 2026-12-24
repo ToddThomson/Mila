@@ -588,6 +588,10 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
   the model several ways gives the first plan's reading to the next (`DeploymentRequest::withPinnableHostMemory`,
   2026-12-22), and opens the plan it chose, so Mila Assistant reads it once a load. A pinned allocation that still fails names
   itself: pinned host memory, the CUDA error and the bytes asked for.
+- **What Windows shows of it** (2026-12-24, BF16 dense layers with the draft head, the PC's 31.76 GiB of RAM). Task
+  Manager counts the pinned experts as the card's *shared GPU memory*: 13.75 GiB in use of the 15.9 it gives as the
+  limit, half the RAM, with 14.98 GiB dedicated. No system memory stands in for the card's here; it is the split bank. The
+  trial's 14.75 GiB is under that limit, so the plan already stays below it.
 - **What the trial found is kept between loads** (2026-12-22). `PinnableHostMemory` holds the bytes and whether the system stopped
   the trial there. The second fact is the one that saves the time: on the PC the BF16 plan asks for more than the 14.75 GiB
   the system pins, so the bytes alone never cover it and it would try again at every load. Mila Assistant keeps both in its
@@ -933,8 +937,8 @@ tokens copies the ones it is routed to into the slots (decision 7).
   of experts pinned, 14.63 with the load's staging. It keeps the 1,024-row chunk, where the FP8 cache takes 4,096. A
   book of 240,000 characters read in 35.7 s against 16.3, one run each. Mila Assistant takes the FP8 cache by itself (9.9), and Chat since the same
   day, by the same rule (`../Deployment.md` 12.11): at its defaults it reads the book in 16.2 s, twice of two.
-- **The package carries the head** (2026-12-23): `qwen4_35b_a3b_drafter_bf16.safetensors`, 1.72 GB, as its `drafter`, 45.98 GB
-  in all. From the installed file the head drafts the tokens it drafts from the converter's, 384 of 384.
+- **The package carries the head** (2026-12-23): `qwen4_35b_a3b_drafter_bf16.safetensors` as its `drafter`; with the copy of
+  `lm_head` it holds since 2026-12-24 it is 2.00 GB, and the package 46.26 GB. From the installed file the head drafts the tokens it drafts from the converter's, 384 of 384.
 - **Read in the code first** (2026-12-22, before the run above, which refuted the first: all the expert kernels take 12 ms, not
   33 to 66). *The grouped expert kernel works in tiles of 64 rows* and
   computes all 64 for a segment holding fewer. Sixteen tokens reach at most about 100 experts a layer with one or two rows each
@@ -1324,7 +1328,8 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      A draft step reads the last kept row, writes the cache past the end and the indexer's open block, and puts the
      block back. Its experts are split as a layer's are, starting from the lowest-numbered, and refreshed with them. It
      drafts through a Q4_0 copy of `lm_head`. The weights are a second file, which `convert_drafter.py` writes and a package
-     carries as its `drafter`.
+     carries as its `drafter`. The copy is in that file, packed by the converter from the BF16 weights: a target stored with
+     Q8_0 dense layers has no `lm_head` it could be made from. A head's file without it is refused when the load is planned.
      **Gates**, on the tiny model against PyTorch (`tiny_draft_head_reference.py`: the published parts, the wiring above):
      at FP32 all 84 drafts equal and the first of each its probability within 0.1%, after a prefill, between
      decode steps, between rounds with rejections and after a return and a restore, called and replayed; the
@@ -1409,6 +1414,20 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      | 262,144 | 45.7, 84 experts a layer | 51.1, 70 |
      | 65,536 | 49.8, 114 | 58.0, 104 |
      | 8,192 | 51.0, 124 | 59.4, 112 |
+
+     With the dense layers at Q8_0 (2026-12-24, 5060 Ti, FP8 cache, twelve prompts of 35 to 1,084 tokens, 256-token replies at the
+     card's sampling; with the head two runs of each in mirrored order, 0.4 apart at most, and one without):
+
+     | Context | Without the head | With it |
+     |---|---|---|
+     | 262,144 | 65.2, 112 experts a layer | 72.0, 96 |
+     | 65,536 | 70.4, 142 | 80.7, 128 |
+     | 16,384 | 71.3, 148 | 82.5, 136 |
+
+     The replies are the same length in every row and the card holds 14.7 to 14.8 GiB in all of them: what the cache does not
+     reserve goes to experts. So a cache that grows is worth at most 15% to a short conversation with the head, 9% without, and
+     a 1,084-token prompt is read about 0.1 s sooner. What growing costs, committing memory and giving experts up as the
+     conversation fills, is not in these figures.
 
    - **The swaps made cheaper** (the same day). Each expert moved in twelve copies that changed direction every time, and the card
      waited about 18 us at each change. A layer's copies now go all one way, then all the other

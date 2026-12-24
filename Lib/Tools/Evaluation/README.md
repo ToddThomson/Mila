@@ -199,29 +199,37 @@ the first non-ASCII character in one.
 
 ## Hermes real-world tasks
 
-`run_hermes_tasks.py` gives Hermes Agent, pointed at MIS, seventeen tasks a user would hand an agent -- coding,
-research over a frozen document set, debugging from a log, data work, terminal and ops chores, questions about a
-large codebase or log, tasks that cannot be done as asked, and recovering from a failing tool -- and scores each with
-its own check of the files the agent left and its final reply. `hermes_tasks/` holds one module a task: the prompt,
-how its workdir is built, a reference solution and the check. Every task is written for this set, so none is in a
-model's training data. Run it inside WSL, where Hermes is installed:
+`run_hermes_tasks.py` gives an agent pointed at MIS -- Hermes Agent, Codex or Claude Code -- seventeen tasks a user
+would hand it: coding, research over a frozen document set, debugging from a log, data work, terminal and ops chores,
+questions about a large codebase or log, tasks that cannot be done as asked, and recovering from a failing tool -- and
+scores each with its own check of the files the agent left and its final reply. `hermes_tasks/` holds one module a
+task: the prompt, how its workdir is built, a reference solution and the check. Every task is written for this set, so
+none is in a model's training data. Run it inside WSL, where the agents are installed:
 
 ```
 python3 run_hermes_tasks.py --self-test
 python3 run_hermes_tasks.py --model Qwen3.8-27B-cb2-3-refit --base-url http://localhost:8002/v1 \
     --out ~/hermes-runs/refit --short --run-budget 600
+python3 run_hermes_tasks.py --agent claude --model qwen4-35b-a3b-q4_0 --context-window 262144 --out ~/agent-runs/claude
 ```
+
+`--agent` is `hermes` (the default), `codex` or `claude`; `task_agents.py` holds how each is configured and started.
+Hermes and Codex need the server at `MILA_PROTOCOL=openai`, Claude Code at `anthropic`. `--context-window` tells Codex and
+Claude Code the served context, which they do not read from the server. All three run with no approvals asked and no
+sandbox of their own, on tasks written for this set. To compare two builds, run each agent on both and pair the
+results by task; one run an arm shows a large difference and not a small one.
 
 `--self-test` must pass first: every check fails on the untouched workdir and passes on the reference solution.
 `--short` runs one task a category (eight); the full set is for an overnight run. Each task gets a fresh workdir on
-the Linux filesystem, so file modes and line endings behave as on Linux, and every run uses one HERMES_HOME made fresh
-for it, so nothing of the user's own Hermes setup -- memory, skills, persona, rules -- reaches the model. The model
+the Linux filesystem, so file modes and line endings behave as on Linux, and every run uses a home made fresh -- one for
+all of a Hermes run, one a task for the others -- so nothing of the user's own setup, such as memory, skills, persona or
+rules, reaches the model. The model
 runs at its defaults: no sampling knob or reasoning level is sent. `--run-budget` is the wall-clock seconds a task
 may take, and a task that fails runs until it, so the budget sets the length of a run. Results are appended to
 `<out>/results.jsonl`; each task's directory keeps the prompt, the workdir, the transcript and the final reply.
-Beside each verdict the runner counts the files the agent wrote or patched and how many Hermes's own lint found a
-SyntaxError in: a build that drops brackets can still pass by fixing its slips, and the count is what shows it
-(`Qwen3.8.md`, 2026-10-18).
+For Hermes the runner also counts, beside each verdict, the files the agent wrote or patched and how many Hermes's own
+lint found a SyntaxError in: a build that drops brackets can still pass by fixing its slips, and the count is what
+shows it (`Qwen3.8.md`, 2026-10-18).
 
 ## Hugging Face Hub benchmarks
 

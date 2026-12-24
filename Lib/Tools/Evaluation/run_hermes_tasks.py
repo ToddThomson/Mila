@@ -1,15 +1,16 @@
 """
 The Hermes real-world task set (ModelEval.md Phase 8) against a model the inference server is serving.
 
-Each task starts from a fresh workdir, Hermes Agent runs it once in one-shot mode under a HERMES_HOME made fresh
-for the run -- no memory, skills, persona or rules carried in from the user's -- and the task's check scores the
-workdir and the agent's final reply. The model is run at its defaults: no sampling knob and no reasoning level is sent.
+Each task starts from a fresh workdir, the agent -- Hermes Agent, Codex or Claude Code -- runs it once under a home made
+fresh for the run, with no memory, skills, persona or rules carried in from the user's, and the task's check scores the
+workdir and the agent's final reply. The model is run at its defaults: no sampling knob and no reasoning level is chosen here.
 
 `--self-test` proves every check before any run counts: it must fail on the untouched workdir and pass on the
-task's reference solution. Run inside WSL, where Hermes is installed, with workdirs on the Linux filesystem.
+task's reference solution. Run inside WSL, where the agents are installed, with workdirs on the Linux filesystem.
 
     python3 run_hermes_tasks.py --self-test
     python3 run_hermes_tasks.py --model Qwen3.8-27B-cb2-3-refit --out ~/hermes-runs/refit --short
+    python3 run_hermes_tasks.py --agent claude --model qwen4-35b-a3b-q4_0 --context-window 262144 --out ~/agent-runs/claude
 """
 
 import argparse
@@ -17,6 +18,7 @@ import importlib
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -26,19 +28,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from hermes_tasks.common import PREAMBLE, Task  # noqa: E402
+from task_agents import AGENTS  # noqa: E402
 
 TASKS_DIRECTORY = Path(__file__).resolve().parent / "hermes_tasks"
-
-HERMES_CONFIG = """model:
-  default: {model}
-  provider: custom
-  base_url: {base_url}
-  api_key: mila
-  api_mode: codex_responses
-agent:
-  verify_on_stop: false
-  max_turns: {max_turns}
-"""
 
 
 def all_tasks() -> list[Task]:
@@ -88,91 +80,38 @@ def self_test(tasks: list[Task]) -> bool:
     return sound
 
 
-def final_reply(transcript: Path) -> str:
-    """The agent's last answer, from the stream's closing result record."""
-    reply = ""
+def run_agent(command: list[str], workdir: Path, environment: dict[str, str], root: Path, limit: float) -> int | str:
+    """The agent's exit code, or "timeout". Past the limit everything it started is ended with it."""
+    with (root / "transcript.jsonl").open("w") as stdout, (root / "stderr.log").open("w") as stderr:
+        process = subprocess.Popen(command, cwd=workdir, env=environment, stdin=subprocess.DEVNULL, stdout=stdout,
+                                   stderr=stderr, start_new_session=True)
 
-    for line in transcript.read_text(errors="replace").splitlines():
         try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+            return process.wait(timeout=limit)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
 
-        if isinstance(event, dict) and event.get("type") == "result":
-            for key in ("result", "text", "content", "response"):
-                if isinstance(event.get(key), str):
-                    reply = event[key]
-                    break
-
-    return reply
+            return "timeout"
 
 
-def broken_edits(transcript: Path) -> tuple[int, int]:
-    """
-    (files the agent wrote or patched, how many of them Hermes's lint found a SyntaxError in). A build that drops
-    brackets can still pass a task by fixing its own slips, so the count is reported beside the verdict.
-    """
-    edits = broken = 0
-
-    for line in transcript.read_text(errors="replace").splitlines():
-        try:
-            event = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-
-        if not isinstance(event, dict) or event.get("name") not in ("write_file", "patch"):
-            continue
-
-        if event.get("type") == "tool_use":
-            edits += 1
-        elif event.get("type") == "tool_result" and "SyntaxError" in str(event.get("output")):
-            broken += 1
-
-    return edits, broken
-
-
-def prepare_home(out: Path, args: argparse.Namespace) -> Path:
-    """
-    One HERMES_HOME for the run, made fresh: Hermes installs its runtime into a new home, which is too slow to
-    repeat per task, and with only the terminal and file toolsets nothing one task leaves there reaches the next.
-    """
-    home = out / "hermes-home"
-    shutil.rmtree(home, ignore_errors=True)
-    home.mkdir(parents=True)
-    (home / "config.yaml").write_text(HERMES_CONFIG.format(
-        model=args.model, base_url=args.base_url, max_turns=args.max_turns))
-
-    return home
-
-
-def run_task(task: Task, out: Path, home: Path, args: argparse.Namespace) -> dict:
-    root = out / task.name
+def run_task(task: Task, agent, args: argparse.Namespace) -> dict:
+    root = args.out / task.name
     shutil.rmtree(root, ignore_errors=True)
     workdir = root / "work"
     workdir.mkdir(parents=True)
 
     task.build(workdir)
-    prompt_file = root / "prompt.txt"
-    prompt_file.write_text(PREAMBLE + task.prompt)
+    (root / "prompt.txt").write_text(PREAMBLE + task.prompt)
+    command, environment = agent.command(root), agent.environment(root)
 
-    command = [args.hermes, "--yolo", "chat", "--oneshot", "--ignore-rules", "--format", "stream-json",
-               "-t", args.toolsets, "--max-turns", str(args.max_turns), "--run-budget", str(args.run_budget),
-               "--query-file", str(prompt_file)]
-    environment = dict(os.environ, HERMES_HOME=str(home))
-    transcript = root / "transcript.jsonl"
-
+    # Hermes ends itself at the budget and says so; the others are ended here.
+    limit = args.run_budget + (120 if agent.name == "hermes" else 0)
     started = time.monotonic()
-
-    with transcript.open("w") as stdout, (root / "stderr.log").open("w") as stderr:
-        try:
-            completed = subprocess.run(command, cwd=workdir, env=environment, stdout=stdout, stderr=stderr,
-                                       timeout=args.run_budget + 120)
-            exit_code = completed.returncode
-        except subprocess.TimeoutExpired:
-            exit_code = "timeout"
-
+    exit_code = run_agent(command, workdir, environment, root, limit)
     elapsed = time.monotonic() - started
-    reply = final_reply(transcript)
+
+    reply = agent.reply(root)
     (root / "reply.txt").write_text(reply)
 
     try:
@@ -180,24 +119,31 @@ def run_task(task: Task, out: Path, home: Path, args: argparse.Namespace) -> dic
     except Exception as error:  # a check that cannot read what the agent left is a failed task, not a crash
         passed, detail = False, f"check raised {type(error).__name__}: {error}"
 
-    edits, broken = broken_edits(transcript)
+    result = {"task": task.name, "category": task.category, "passed": passed, "detail": detail,
+              "exit_code": exit_code, "seconds": round(elapsed, 1)}
+    counted = agent.broken_edits(root)
 
-    return {"task": task.name, "category": task.category, "passed": passed, "detail": detail,
-            "exit_code": exit_code, "seconds": round(elapsed, 1), "edits": edits, "broken_edits": broken}
+    if counted is not None:
+        result["edits"], result["broken_edits"] = counted
+
+    return result
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--self-test", action="store_true", help="prove every check, then exit")
+    parser.add_argument("--agent", choices=sorted(AGENTS), default="hermes")
     parser.add_argument("--model", help="the store name the server is serving")
     parser.add_argument("--base-url", default="http://localhost:8000/v1")
     parser.add_argument("--out", type=Path, help="results directory, on the Linux filesystem")
     parser.add_argument("--short", action="store_true", help="one task a category")
     parser.add_argument("--tasks", nargs="*", help="these tasks only")
     parser.add_argument("--run-budget", type=int, default=1200, help="wall-clock seconds a task may take")
-    parser.add_argument("--max-turns", type=int, default=90)
-    parser.add_argument("--toolsets", default="terminal,file")
-    parser.add_argument("--hermes", default=shutil.which("hermes") or "hermes")
+    parser.add_argument("--context-window", type=int,
+                        help="the served context, told to Codex and Claude Code, which do not read it from the server")
+    parser.add_argument("--max-turns", type=int, default=90, help="Hermes only")
+    parser.add_argument("--toolsets", default="terminal,file", help="Hermes only")
+    parser.add_argument("--program", help="the agent's executable, when it is not on PATH")
     args = parser.parse_args()
 
     tasks = chosen(all_tasks(), args.tasks, args.short)
@@ -211,22 +157,28 @@ def main() -> None:
     args.out = args.out.expanduser()
     args.out.mkdir(parents=True, exist_ok=True)
     results = []
-    home = prepare_home(args.out, args)
+    agent = AGENTS[args.agent](args)
+    agent.prepare()
 
     for task in tasks:
-        result = run_task(task, args.out, home, args)
+        result = run_task(task, agent, args)
         results.append(result)
+        edits = f"edits {result['broken_edits']}/{result['edits']} broken  " if "edits" in result else ""
         print(f"{'PASS' if result['passed'] else 'fail'}  {task.name:32} {result['seconds']:>7.1f} s  "
-              f"exit {result['exit_code']}  edits {result['broken_edits']}/{result['edits']} broken  "
-              f"{result['detail'][:80]}", flush=True)
+              f"exit {result['exit_code']}  {edits}{result['detail'][:80]}", flush=True)
 
         with (args.out / "results.jsonl").open("a") as log:
-            log.write(json.dumps({"model": args.model, **result}) + "\n")
+            log.write(json.dumps({"agent": agent.name, "model": args.model, **result}) + "\n")
 
     passed = sum(result["passed"] for result in results)
-    print(f"{passed}/{len(results)} passed, {sum(result['seconds'] for result in results) / 60:.1f} min, "
-          f"{sum(result['broken_edits'] for result in results)}/{sum(result['edits'] for result in results)} "
-          f"edits broken")
+    summary = f"{passed}/{len(results)} passed, {sum(result['seconds'] for result in results) / 60:.1f} min"
+    counted = [result for result in results if "edits" in result]
+
+    if counted:
+        summary += (f", {sum(result['broken_edits'] for result in counted)}/"
+                    f"{sum(result['edits'] for result in counted)} edits broken")
+
+    print(summary)
 
 
 if __name__ == "__main__":

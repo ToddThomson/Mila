@@ -327,7 +327,8 @@ the next build. Every check is proven before it counts: it fails on the untouche
 solution. For the bug-fix, debugging and data tasks the tempting wrong answers were also run against the check --
 one bug of two fixed, decode errors ignored, every date read day first, the local-time log read as UTC -- and each
 fails. One task a category is the short set, for a
-first pass; the full set runs overnight. `Tools/Evaluation/run_hermes_tasks.py`, described in its README.
+first pass; the full set runs overnight. `Tools/Evaluation/run_hermes_tasks.py`, described in its README. Since
+2026-12-24 the same tasks and checks also run in Codex and Claude Code, so a build is judged by more than one agent.
 
 **Built for decision 1's teacher-forced measurement (2026-10-16):**
 `Tools/Converters/Qwen/qwen38_BF16/hf_qwen_conversation_loss.py` scores held-out conversations under the BF16

@@ -1110,6 +1110,12 @@ Found 2026-12-23 in a trace of the 35B on the 5060 Ti, with the draft head and w
 
 Found 2026-12-23 on the 5060 Ti: `CudaMoeOp::build: writing the expert table: out of memory`, and every CUDA test after it in the process failed too, since the context does not recover. The same sequence passed when repeated, and the test passes alone. The cause is not known. In the repeat the plan left 0.05 GiB of the card free and the host had 0.1 GB of physical memory left while the BF16 weights were packed as they loaded; an installed model is packed already.
 
+## The inference server tells an agent that none of its prompt was reused
+
+`Apps/Server/src/mila_llm_server/protocols/openai/responses.py`, `protocols/openai/chat.py`, `protocols/anthropic/messages.py` (`usage`) @ 0.21.0-dev+217
+
+Found 2026-12-24 in the agents' own records of a Qwen 4 task: Codex counted 100,482 input tokens with 0 cached, Claude Code 281,137 with 0 read from the cache. The model does reuse the conversation: a 12,715-token prompt and its 187-token reply took about 3 s by the server's log, where reading the prompt alone from its start would take about that long (arithmetic, from 64K in 17 s). The replies' `usage` carries no cached count, so both agents take it as none. Nothing is computed twice and no reply changes; what is wrong is what an agent shows its user and any decision it makes from the count. The library does not hand the number up: neither the generation result nor the Python binding has it. Reasoning tokens are missing the same way, 0 in Codex's count for a run that reasoned.
+
 ## A log warning is printed in the middle of Chat's answer
 
 `Apps/Chat/Src/main.cpp` (`SpinnerAwareConsoleSink`), `Lib/Src/Data/Tokenizers/Bpe/BpeTokenizer.ixx` @ 0.21.0-dev+215

@@ -1107,8 +1107,13 @@ namespace Mila::Dnn
 
             if ( request.getSpeculativeDecode() )
             {
-                load_staging = std::max( load_staging,
-                    WeightsReader( request.getSpeculativeDecode()->draft_model ).getStreamStagingBytes() );
+                const std::filesystem::path& head_path = request.getSpeculativeDecode()->draft_model;
+                const WeightsReader head( head_path );
+
+                if constexpr ( TNetwork::kDraftHeadRuns )
+                    TNetwork::DraftHeadType::requireLmHead( head, head_path.string() );
+
+                load_staging = std::max( load_staging, head.getStreamStagingBytes() );
             }
 
             const DeviceReading reading = DeviceReading::take( device_id );

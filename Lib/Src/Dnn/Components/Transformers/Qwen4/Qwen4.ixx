@@ -664,7 +664,7 @@ namespace Mila::Dnn
             return draft_head_ != nullptr;
         }
 
-        /// Load the draft head's own weights file. Its output head is the network's, taken in loadParameters().
+        /// Load the draft head's own weights file.
         void loadDraftHeadParameters( WeightsReader& reader )
         {
             if ( draft_head_ == nullptr )
@@ -977,9 +977,6 @@ namespace Mila::Dnn
                     throw std::runtime_error( std::format( "Qwen4Transformer: invalid parameter path: {}", full_name ) );
 
                 this->findComponent( full_name.substr( 0, last_dot ) )->loadParameter( full_name.substr( last_dot + 1 ), blob );
-
-                if ( draft_head_ && full_name == "lm_head.weight" )
-                    draft_head_->loadLmHead( blob );
 
                 // The reader reuses its staging slot as soon as this returns.
                 this->getExecutionContext()->synchronize();

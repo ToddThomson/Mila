@@ -63,9 +63,8 @@ namespace Mila::Dnn::Serialization
         std::uint64_t nbytes;
     };
 
-    // Wire codes 0-3 are the flat MILA format's original set and are fixed by every
-    // .bin already on disk. Codes 4+ exist only to give safetensors dtypes a common
-    // internal spelling; the Python writer never emits them.
+    // Wire codes 0-4 are the ones the Python writer emits, fixed by every .bin already
+    // on disk. Codes 5+ exist only to give safetensors dtypes a common internal spelling.
     enum class DType : std::uint32_t {
         Float32 = 0,
         Float16 = 1,

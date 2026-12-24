@@ -200,6 +200,18 @@ prototypes and specs included.
 - **Green means Todd's environment:** `x64-profile`, both GPUs, all targets and the full suite. Claude's own build
   directory is `out/build/x64-claude-verify`; Todd's directories are never configured by Claude.
 
+### Long tests run overnight
+
+Time together goes to developing code in quick iterations.
+
+- **While Todd is working:** only the tests for what changed, aiming for a couple of minutes. A new test or harness is
+  proven on its shortest case. A longer run goes on the night's list, kept in the worklog, and is not raised mid-session;
+  the work goes on with what does not depend on it.
+- **Overnight:** the list runs when Todd says so at the end of a session, one job at a time, on that day's last commit.
+- **In the morning:** the result first and short, with the output behind every failure already read.
+- Every check still runs. A decision that needs a long test waits for its result, and work not yet through the full
+  suite is said to be so.
+
 ### Sources
 
 - **Papers are found by active search, not recall.** Fetch each abstract to confirm the id and that it says what is

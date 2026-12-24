@@ -85,7 +85,8 @@ def write( head, directory, name ):
     save_file( { f'mtp.{key}': tensor.detach().contiguous().clone() for key, tensor in head.state_dict().items() }, checkpoint )
 
     for suffix, dtype in ( ( 'fp32', 'float32' ), ( 'bf16', 'bfloat16' ) ):
-        convert_drafter( str( checkpoint ), str( directory / f'qwen4_tiny_moe_drafter_{name}{suffix}.bin' ), dtype )
+        convert_drafter( str( checkpoint ), str( directory / f'qwen4_tiny_moe_drafter_{name}{suffix}.bin' ), dtype,
+            str( directory / 'hf_checkpoint' / 'model.safetensors' ) )
 
 
 def fit( head, model, prompt ):

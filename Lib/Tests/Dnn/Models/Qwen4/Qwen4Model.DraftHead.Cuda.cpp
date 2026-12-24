@@ -22,6 +22,8 @@
 #include <set>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <system_error>
 #include <vector>
 
 import Mila;
@@ -443,5 +445,59 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         // The tiny head's parameters are 2.6 MB at BF16 and 5.1 at FP32; a third of that is more than anything else added.
         EXPECT_GT( one, without + ( std::size_t{ 1 } << 20 ) );
         EXPECT_GT( bytes( 7 ), one );
+    }
+
+    /// Q8_0 dense layers, made on load from the BF16 weights or already packed in the file.
+    class Qwen4ModelStoredDraftHeadCudaTests : public Qwen4ModelDraftHeadCudaTests<Q4Experts>
+    {
+    protected:
+        /// A file that is gone when the test is.
+        struct TemporaryFile
+        {
+            fs::path path;
+
+            ~TemporaryFile()
+            {
+                std::error_code ignored;
+                fs::remove( path, ignored );
+            }
+        };
+
+        static std::unique_ptr<ModelType> q8_0From( const fs::path& weights, std::optional<dim_t> drafts )
+        {
+            return ModelType::load( weights, request( drafts ).withWeightQuantization( WeightQuantization::Q4_0Q8_0 ) );
+        }
+    };
+
+    // The file holds lm_head as Q8_0, which the head's Q4_0 copy cannot be made from: the head's own file has it.
+    TEST_F( Qwen4ModelStoredDraftHeadCudaTests, StoredQ8_0_DraftsAsQuantizedOnLoad )
+    {
+        const TemporaryFile stored{ fs::temp_directory_path() / "mila_qwen4_tiny_moe_stored_q8_0.safetensors" };
+        q8_0From( tinyFile( Q4Experts::kWeightsFile ), std::nullopt )->save( stored.path );
+
+        ASSERT_EQ( Serialization::WeightsReader( stored.path ).getTensorDataType( "lm_head.weight" ), TensorDataType::UINT8 );
+
+        const auto prompt = this->prompt();
+        const auto made = reply( *q8_0From( tinyFile( Q4Experts::kWeightsFile ), kDrafts ), prompt, kNewTokens );
+
+        ASSERT_EQ( std::ssize( made ), kNewTokens );
+        EXPECT_EQ( reply( *q8_0From( stored.path, kDrafts ), prompt, kNewTokens ), made );
+    }
+
+    // A head's file from before it held its copy of lm_head would draft from memory nothing wrote.
+    TEST_F( Qwen4ModelStoredDraftHeadCudaTests, PlanDeployment_RefusesAHeadWithoutItsLmHead )
+    {
+        const DeploymentRequest asked = request( std::nullopt )
+            .withSpeculativeDecode( tinyFile( "qwen4_tiny_moe_reference.safetensors" ), kDrafts );
+
+        try
+        {
+            ( void )ModelType::planDeployment( tinyFile( Q4Experts::kWeightsFile ), asked );
+            FAIL() << "a head without lm_head was planned";
+        }
+        catch ( const std::runtime_error& error )
+        {
+            EXPECT_NE( std::string( error.what() ).find( "drafter.lm_head.weight" ), std::string::npos ) << error.what();
+        }
     }
 }

@@ -351,7 +351,7 @@ class MilaWeightWriter:
         - For each tensor:
             - name_length: uint32
             - name: char[name_length]
-            - dtype: uint32 (0=float32, 1=float16, 2=bfloat16, 3=int32)
+            - dtype: uint32 (0=float32, 1=float16, 2=bfloat16, 3=int32, 4=uint8)
             - ndim: uint32
             - shape: uint32[ndim]
             - offset: uint64 (byte offset to tensor data)
@@ -368,6 +368,7 @@ class MilaWeightWriter:
         'float16': 1,
         'bfloat16': 2,
         'int32': 3,
+        'uint8': 4,
     }
     
     def __init__(self, output_path: Path):
@@ -662,7 +663,7 @@ def _element_count(shape: Tuple[int, ...]) -> int:
 
 
 def _dtype_size(dtype: str) -> int:
-    return 4 if dtype in ('float32', 'int32') else 2
+    return {'float32': 4, 'int32': 4, 'uint8': 1}.get(dtype, 2)
 
 
 def _expected_numpy_dtype(dtype: str):
@@ -673,7 +674,41 @@ def _expected_numpy_dtype(dtype: str):
         'float16': np.float16,
         'bfloat16': np.uint16,
         'int32': np.int32,
+        'uint8': np.uint8,
     }[dtype]
+
+
+def pack_q4_0(weight: np.ndarray, group: int = 32) -> Tuple[np.ndarray, np.ndarray]:
+    """A float32 matrix [rows, columns] as Q4_0: codes [rows, columns / 2] in uint8, scales [rows, columns / group] in float16.
+
+    The rule and the layout are Int4Packing.ixx's, bit for bit, so what is packed here equals what Mila packs on load.
+    """
+    rows, columns = weight.shape
+
+    if weight.dtype != np.float32 or columns % group != 0:
+        raise ValueError(f'pack_q4_0: {weight.dtype} {weight.shape} is not float32 with rows of whole groups of {group}')
+
+    codes = np.empty((rows, columns // 2), np.uint8)
+    scales = np.empty((rows, columns // group), np.float16)
+
+    # A slice of rows at a time: an output head at float32 is 2 GB.
+    for first in range(0, rows, 8192):
+        values = weight[first:first + 8192].reshape(-1, columns // group, group)
+        magnitudes = np.abs(values)
+
+        # The first value of the largest magnitude; a group of zeros keeps +0, whatever the signs of its zeros.
+        holder = magnitudes.argmax(axis=2, keepdims=True)
+        extreme = np.take_along_axis(values, holder, axis=2)
+        extreme = np.where(np.take_along_axis(magnitudes, holder, axis=2) > 0, extreme, np.float32(0))
+        scale = extreme / np.float32(-8)
+        inverse = np.divide(np.float32(1), scale, out=np.zeros_like(scale), where=scale != 0)
+
+        # The product is rounded before 8.5 is added, as the rule has it.
+        steps = np.minimum(np.trunc(values * inverse + np.float32(8.5)), 15).astype(np.uint8).reshape(-1, columns)
+        codes[first:first + 8192] = steps[:, 0::2] | (steps[:, 1::2] << 4)
+        scales[first:first + 8192] = scale[:, :, 0].astype(np.float16)
+
+    return codes, scales
 
 
 def convert_dtype(tensor: np.ndarray, target_dtype: str) -> np.ndarray:

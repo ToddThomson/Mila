@@ -69,8 +69,8 @@ namespace Mila::Dnn
      * A draft's own rows are overwritten: the cache is positional, and endDraft() puts the indexer's open block back, so
      * a draft leaves the head as it found it whatever becomes of its tokens.
      *
-     * Its weights are a file of their own, every tensor under `drafter.` (Tools/Converters/Qwen4/convert_drafter.py),
-     * but the lm_head's, which the network hands it from the target's.
+     * Its weights are a file of their own, every tensor under `drafter.` (Tools/Converters/Qwen4/convert_drafter.py), the
+     * copy of lm_head among them: the target's own may be stored in a format this one cannot be made from.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
         EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression,
@@ -369,9 +369,28 @@ namespace Mila::Dnn
         // Weights
         // ====================================================================
 
+        /**
+         * @brief Refuse a draft head's weights file that has no copy of lm_head, which nothing else would load.
+         *
+         * @throws std::runtime_error naming @p path and the tensor.
+         */
+        static void requireLmHead( const WeightsReader& reader, std::string_view path )
+        {
+            const std::string name = std::string( kWeightsPrefix ) + "lm_head.weight";
+
+            if ( !reader.hasTensor( name ) )
+            {
+                throw std::runtime_error( std::format(
+                    "Qwen4DraftHead: '{}' has no '{}'; it was written for an earlier Mila and has to be made again",
+                    path, name ) );
+            }
+        }
+
         /// Load the head's own weights file, whatever this component is named: the file names every tensor under `drafter`.
         void loadParameters( WeightsReader& reader )
         {
+            requireLmHead( reader, this->getName() );
+
             const int device_index = this->getExecutionContext()->getDeviceId().index;
 
             auto consume = [&]( const std::string& full_name, const Serialization::ITensorBlob& blob )
@@ -396,12 +415,6 @@ namespace Mila::Dnn
 
             this->getExecutionContext()->synchronize();
             this->getExecutionContext()->releaseLoadStaging();
-        }
-
-        /// The target's lm_head weight, which the head's guesses go through too.
-        void loadLmHead( const Serialization::ITensorBlob& weight )
-        {
-            this->template getComponentAs<LmHeadType>( this->getName() + ".lm_head" )->loadParameter( "weight", weight );
         }
 
         // ====================================================================

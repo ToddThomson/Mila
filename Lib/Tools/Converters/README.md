@@ -21,7 +21,7 @@ Converters/
     convert_tokenizer.py
   Qwen4/
     convert_weights.py    — Qwen 4 (qwen4_exp, qwen4_moe), BF16 or Qwen's FP8 checkpoint; a skeleton until the chassis exists
-    convert_drafter.py    — the checkpoint's draft head (mtp.*), a file of its own beside the weights
+    convert_drafter.py    — the checkpoint's draft head (mtp.*) and its Q4_0 copy of lm_head, a file of its own beside the weights
     hf_qwen4_tiny_reference.py
     tiny_draft_head_reference.py
     hf_qwen4_layer_stream.py
@@ -344,7 +344,8 @@ python <converters>/Qwen4/convert_weights.py --model hf_checkpoint --output qwen
 # for the draft tests of Qwen4Transformer and Qwen4Model
 python Qwen4/tiny_draft_head_reference.py --directory <data-dir>/Models/Qwen4/qwen4_tiny_moe
 
-# The 35B-A3B's draft head, from the hub, a checkpoint directory or one safetensors file holding its mtp.* tensors
+# The 35B-A3B's draft head, from the hub, a checkpoint directory or one safetensors file holding its mtp.* tensors, with
+# --lm-head naming a safetensors file that has the BF16 lm_head.weight when that one does not
 python Qwen4/convert_drafter.py --model <snapshot> --output <weights-dir>/qwen4/qwen4_35b_a3b_drafter_bf16.bin --dtype bfloat16
 
 # The real model's reference, one decoder layer resident, from the BF16 or Qwen's FP8 files; prove it first
