@@ -917,6 +917,12 @@ section 9): .NET bindings have a future. Like the Python binding: a projection o
 Specified 2026-10-21 in `Specifications/DotNetBinding.md`: P/Invoke over a C ABI, experimental until
 v0.22.0 or later.
 
+## The .NET binding no longer matches the C++ API it projects
+
+`Lib/Bindings/DotNet/Mila/Model.cs` (`Generate`), `LoadOptions.cs`, `ChatProtocol.cs` (`FormatPrompt`), `Lib/Bindings/Native/mila.h` @ 0.21.0-dev+218
+
+Found 2026-12-24 comparing the two after `generate` gained a result. `Model.Generate` returns only a `FinishReason`, where C++ and Python return a `GenerateResult` with the prompt tokens reused. `LoadOptions` cannot leave a draft model out, and its `DeviceIndex` is 0 unless set, where the others choose the device. `FormatPrompt` takes no template variables, so a prompt cannot be rendered with thinking off although `GenerateOptions.Thinking` can say it was. The rule is `DotNetBinding.md` 1. Nothing fails when they part, because the C# library runs against a mock and the shared surface (phase 1b) is not built; a commit check that compares the overlap, with the deliberate differences listed, would.
+
 ## Mila Assistant's download is unsigned, has no updates and does not say it needs an NVIDIA GPU
 
 `Specifications/Apps/MilaAssistant.md` section 9.4; an absence -- no signing, no update channel, no stated
@@ -1062,18 +1068,6 @@ The position kept at the end of an agent's system prompt moves out with its stat
 
 Found 2026-12-21 with Qwen 4 35B-A3B as the master: the first message, about the Hello World project, became a chat in that project; the reply typed straight under its answer was saved as a new workspace chat (`New chat`, no project). A message written in another context begins a new chat by design (`AssistantMasterSession.md` 4.2), so the question left is why the window's context was the workspace while the project's answer was on screen. That its prompt was read again from the start (5.1 s to the first token) was another defect, a call's arguments rendered in another order than the model wrote them, since fixed.
 
-## The tool-call arm's read requests name documents the conversation never read
-
-`Lib/Tools/ContextProfile` @ 0.21.0-dev+208
-
-`toolRequests` draws `read_document`'s document from all of PG-19, not from the books the history read, so nearly every such request names one the model has not seen. Qwen 4 called it anyway in 28 of 30; twice it answered that it had no such document, which is defensible and scored a miss. Drawing from the books read would make the right call unambiguous; any change to the requests invalidates the 2026-12-22 and 2026-12-23 numbers for comparison. On 2026-12-23 Q8_0 dense layers declined two more of the same kind of 30, BF16 none.
-
-## The recall arm scores a right value as a miss with thinking off, and does not count invented values
-
-`Lib/Tools/ContextProfile` (`kReplyTokens`, `qwen4History`) @ 0.21.0-dev+215
-
-Found 2026-12-23 with Qwen 4 at 128K. A reply that opens with a sentence is cut at 24 tokens, in the middle of the right value. A reply that repeats the history's `get_record` call, which the prompt does not declare, is counted with the wrong answers. And a question about a record never planted is reported only as recalled 0%, so a reply giving another record's value reads the same as one saying there is no such record; with thinking on, BF16 did that 5 times in 48. Likely fix: a longer reply, and separate counts for a value given, a call, a cut reply and a refusal.
-
 ## Qwen 4 writes a yes or no argument as `True`, which is read as text and refused
 
 `Lib/Src/Dnn/Models/Qwen/Qwen.Protocol.ixx` (`typedParameterValue`) @ 0.21.0-dev+210
@@ -1109,12 +1103,6 @@ Found 2026-12-23 in a trace of the 35B on the 5060 Ti, with the draft head and w
 `Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_KeepsGenerating`) @ 0.21.0-dev+214
 
 Found 2026-12-23 on the 5060 Ti: `CudaMoeOp::build: writing the expert table: out of memory`, and every CUDA test after it in the process failed too, since the context does not recover. The same sequence passed when repeated, and the test passes alone. The cause is not known. In the repeat the plan left 0.05 GiB of the card free and the host had 0.1 GB of physical memory left while the BF16 weights were packed as they loaded; an installed model is packed already.
-
-## The inference server tells an agent that none of its prompt was reused
-
-`Apps/Server/src/mila_llm_server/protocols/openai/responses.py`, `protocols/openai/chat.py`, `protocols/anthropic/messages.py` (`usage`) @ 0.21.0-dev+217
-
-Found 2026-12-24 in the agents' own records of a Qwen 4 task: Codex counted 100,482 input tokens with 0 cached, Claude Code 281,137 with 0 read from the cache. The model does reuse the conversation: a 12,715-token prompt and its 187-token reply took about 3 s by the server's log, where reading the prompt alone from its start would take about that long (arithmetic, from 64K in 17 s). The replies' `usage` carries no cached count, so both agents take it as none. Nothing is computed twice and no reply changes; what is wrong is what an agent shows its user and any decision it makes from the count. The library does not hand the number up: neither the generation result nor the Python binding has it. Reasoning tokens are missing the same way, 0 in Codex's count for a run that reasoned.
 
 ## A log warning is printed in the middle of Chat's answer
 

@@ -9,7 +9,7 @@ import std;
 import Dnn.ModelState;
 import Dnn.GenerationPause;
 import Dnn.GenerateParams;
-import Dnn.GenerateStatus;
+import Dnn.GenerateResult;
 import Deployment.ModelHandle;
 import Agents.TurnPriority;
 
@@ -60,7 +60,7 @@ namespace Mila::Agents
              * A WhenIdle seat gives way at the model's pause points to a seat waiting First. A stop while waiting for
              * the turn returns ClientCancelled having generated nothing.
              */
-            GenerateStatus generate( std::span<const std::int32_t> prompt, const std::function<void( std::int32_t )>& on_token,
+            GenerateResult generate( std::span<const std::int32_t> prompt, const std::function<void( std::int32_t )>& on_token,
                 GenerateParams params, std::stop_token stop );
 
             /// The host memory this seat's saved state holds: none while its state is the one on the device.

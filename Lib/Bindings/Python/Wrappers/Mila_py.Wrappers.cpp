@@ -966,7 +966,7 @@ namespace Mila::Bindings
         return std::unique_ptr<LlamaSession>( new LlamaSession( std::move( impl ) ) );
     }
 
-    std::string LlamaSession::generate(
+    GenerateResultInfo LlamaSession::generate(
         const std::vector<std::int32_t>& prompt_tokens,
         const std::function<void( std::int32_t )>& on_token,
         std::size_t max_new_tokens,
@@ -986,10 +986,10 @@ namespace Mila::Bindings
         params.sampling = resolveSampling(
             impl_->sampling, thinking, temperature, top_k, top_p, presence_penalty );
 
-        const auto status = impl_->model->generate(
+        const GenerateResult result = impl_->model->generate(
             prompt_tokens, on_token, params, std::move( stop ) );
 
-        return std::string( to_string( status ) );
+        return { std::string( to_string( result.status ) ), static_cast<std::int64_t>( result.reused_prompt_tokens ) };
     }
 
     LlamaConfigInfo LlamaSession::getConfig() const
@@ -1062,7 +1062,7 @@ namespace Mila::Bindings
         return std::unique_ptr<GemmaSession>( new GemmaSession( std::move( impl ) ) );
     }
 
-    std::string GemmaSession::generate(
+    GenerateResultInfo GemmaSession::generate(
         const std::vector<std::int32_t>& prompt_tokens,
         const std::function<void( std::int32_t )>& on_token,
         std::size_t max_new_tokens,
@@ -1082,10 +1082,10 @@ namespace Mila::Bindings
         params.sampling = resolveSampling(
             impl_->sampling, thinking, temperature, top_k, top_p, presence_penalty );
 
-        const auto status = impl_->model->generate(
+        const GenerateResult result = impl_->model->generate(
             prompt_tokens, on_token, params, std::move( stop ) );
 
-        return std::string( to_string( status ) );
+        return { std::string( to_string( result.status ) ), static_cast<std::int64_t>( result.reused_prompt_tokens ) };
     }
 
     GemmaConfigInfo GemmaSession::getConfig() const
@@ -1164,7 +1164,7 @@ namespace Mila::Bindings
         return std::unique_ptr<QwenSession>( new QwenSession( std::move( impl ) ) );
     }
 
-    std::string QwenSession::generate(
+    GenerateResultInfo QwenSession::generate(
         const std::vector<std::int32_t>& prompt_tokens,
         const std::function<void( std::int32_t )>& on_token,
         std::size_t max_new_tokens,
@@ -1184,10 +1184,10 @@ namespace Mila::Bindings
         params.sampling = resolveSampling(
             impl_->sampling, thinking, temperature, top_k, top_p, presence_penalty );
 
-        const auto status = impl_->model->generate(
+        const GenerateResult result = impl_->model->generate(
             prompt_tokens, on_token, params, std::move( stop ) );
 
-        return std::string( to_string( status ) );
+        return { std::string( to_string( result.status ) ), static_cast<std::int64_t>( result.reused_prompt_tokens ) };
     }
 
     QwenConfigInfo QwenSession::getConfig() const
@@ -1268,7 +1268,7 @@ namespace Mila::Bindings
         return std::unique_ptr<Qwen4Session>( new Qwen4Session( std::move( impl ) ) );
     }
 
-    std::string Qwen4Session::generate(
+    GenerateResultInfo Qwen4Session::generate(
         const std::vector<std::int32_t>& prompt_tokens,
         const std::function<void( std::int32_t )>& on_token,
         std::size_t max_new_tokens,
@@ -1288,10 +1288,10 @@ namespace Mila::Bindings
         params.sampling = resolveSampling(
             impl_->sampling, thinking, temperature, top_k, top_p, presence_penalty );
 
-        const auto status = impl_->model->generate(
+        const GenerateResult result = impl_->model->generate(
             prompt_tokens, on_token, params, std::move( stop ) );
 
-        return std::string( to_string( status ) );
+        return { std::string( to_string( result.status ) ), static_cast<std::int64_t>( result.reused_prompt_tokens ) };
     }
 
     Qwen4ConfigInfo Qwen4Session::getConfig() const

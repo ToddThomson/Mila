@@ -11,7 +11,7 @@ This package is the Python projection of that runtime.
     tokenizer = mila.BpeTokenizer.from_store("gemma-4-12b-it-fp4")
     model = mila.GemmaModel.from_store("gemma-4-12b-it-fp4")
 
-    reason = model.generate(tokenizer.encode(prompt), print)
+    result = model.generate(tokenizer.encode(prompt), print)
 
 A model is named, not pathed: from_store() reads the local store's record, which
 is what knows the weights are already FP4. Install one first -- ModelStore().pull()
@@ -20,9 +20,9 @@ here, or `/model install <name>` in the chat harness -- because a load never dow
 The model loads at the longest context the GPU can hold, and model.context_length
 says what that is. Pass context_length=8192 to fix it instead.
 
-generate() hands each token to the callback as it is produced and returns why it
-stopped -- "stop", "length", "context_limit" or "cancelled" -- which the tokens
-themselves cannot tell you.
+generate() hands each token to the callback as it is produced. result.status is why
+it stopped -- "stop", "length", "context_limit" or "cancelled" -- and
+result.reused_prompt_tokens is how much of the prompt the model had already read.
 
 The GIL is released around generation, so the callback runs on a live interpreter
 and StopController cancels a decode loop already in flight.
@@ -47,6 +47,7 @@ __all__ = [
     "LlamaModel",
     "QwenModel",
     "Qwen4Model",
+    "GenerateResult",
     "StopController",
     "SamplingSettings",
     "recommended_sampling",
@@ -217,6 +218,7 @@ try:
         ChatProtocol,
         CudaDevice,
         GemmaModel,
+        GenerateResult,
         HttpResponse,
         HubModel,
         LlamaModel,

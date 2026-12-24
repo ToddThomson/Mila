@@ -84,6 +84,7 @@ static py::str textFromBytes( const std::string& bytes, const std::string& error
 
 using Mila::Bindings::GemmaConfigInfo;
 using Mila::Bindings::GemmaSession;
+using Mila::Bindings::GenerateResultInfo;
 using Mila::Bindings::LlamaConfigInfo;
 using Mila::Bindings::LlamaSession;
 using Mila::Bindings::QwenConfigInfo;
@@ -453,6 +454,17 @@ static void bind_distribution( py::module_& m )
                 self.temperature, self.top_k, self.top_p, self.presence_penalty );
         } );
 
+    py::class_<GenerateResultInfo>( m, "GenerateResult", "What a model's generate() reports once the reply ends." )
+        .def_readonly( "status", &GenerateResultInfo::status,
+            "Why generation stopped: 'stop', 'length', 'context_limit' or 'cancelled'." )
+        .def_readonly( "reused_prompt_tokens", &GenerateResultInfo::reused_prompt_tokens,
+            "How many tokens at the start of the prompt the model still held from an\n"
+            "earlier reply, and so did not read again. 0 when it read the whole prompt,\n"
+            "which it always does when a seed is given." )
+        .def( "__repr__", []( const GenerateResultInfo& self ) {
+            return std::format( "GenerateResult(status='{}', reused_prompt_tokens={})", self.status, self.reused_prompt_tokens );
+        } );
+
     m.def( "recommended_sampling", &Mila::Bindings::recommendedSampling, py::arg( "name" ), py::arg( "thinking" ),
         "The sampling an installed model's publisher recommends, with thinking on or off.\n\n"
         "What a session's generate() uses for every knob it is not given. A setting the\n"
@@ -601,7 +613,7 @@ static void bind_llama_model( py::module_& m )
                 StopController* stop_ctrl,
                 std::optional<float> presence_penalty,
                 std::optional<bool> thinking,
-                std::optional<std::uint64_t> seed ) -> std::string
+                std::optional<std::uint64_t> seed ) -> GenerateResultInfo
             {
                 std::stop_token stop = stop_ctrl
                     ? stop_ctrl->get_token()
@@ -640,11 +652,12 @@ static void bind_llama_model( py::module_& m )
             "settings and seed give the same reply whatever ran before. Left out,\n"
             "sampling continues from the last reply and a prompt that repeats the last\n"
             "one's start skips prefilling it.\n\n"
-            "Returns why generation stopped, which the token stream cannot tell you:\n"
+            "Returns a GenerateResult. Its status is why generation stopped:\n"
             "    'stop'           the model finished on its own (EOS)\n"
             "    'length'         max_new_tokens was reached\n"
             "    'context_limit'  the context window was exhausted\n"
-            "    'cancelled'      stop_controller.request_stop() was called" )
+            "    'cancelled'      stop_controller.request_stop() was called\n"
+            "Its reused_prompt_tokens is how much of the prompt was already read." )
         .def( "get_config",
             []( const LlamaSession& self ) {
                 const LlamaConfigInfo cfg = self.getConfig();
@@ -752,7 +765,7 @@ static void bind_gemma_model( py::module_& m )
                 StopController* stop_ctrl,
                 std::optional<float> presence_penalty,
                 std::optional<bool> thinking,
-                std::optional<std::uint64_t> seed ) -> std::string
+                std::optional<std::uint64_t> seed ) -> GenerateResultInfo
             {
                 std::stop_token stop = stop_ctrl
                     ? stop_ctrl->get_token()
@@ -791,11 +804,12 @@ static void bind_gemma_model( py::module_& m )
             "settings and seed give the same reply whatever ran before. Left out,\n"
             "sampling continues from the last reply and a prompt that repeats the last\n"
             "one's start skips prefilling it.\n\n"
-            "Returns why generation stopped, which the token stream cannot tell you:\n"
+            "Returns a GenerateResult. Its status is why generation stopped:\n"
             "    'stop'           the model finished on its own (EOS)\n"
             "    'length'         max_new_tokens was reached\n"
             "    'context_limit'  the context window was exhausted\n"
-            "    'cancelled'      stop_controller.request_stop() was called" )
+            "    'cancelled'      stop_controller.request_stop() was called\n"
+            "Its reused_prompt_tokens is how much of the prompt was already read." )
         .def( "get_config",
             []( const GemmaSession& self ) {
                 const GemmaConfigInfo cfg = self.getConfig();
@@ -905,7 +919,7 @@ static void bind_qwen_model( py::module_& m )
                 StopController* stop_ctrl,
                 std::optional<float> presence_penalty,
                 std::optional<bool> thinking,
-                std::optional<std::uint64_t> seed ) -> std::string
+                std::optional<std::uint64_t> seed ) -> GenerateResultInfo
             {
                 std::stop_token stop = stop_ctrl
                     ? stop_ctrl->get_token()
@@ -943,11 +957,12 @@ static void bind_qwen_model( py::module_& m )
             "settings and seed give the same reply whatever ran before. Left out,\n"
             "sampling continues from the last reply and a prompt that repeats the last\n"
             "one's start skips prefilling it.\n\n"
-            "Returns why generation stopped, which the token stream cannot tell you:\n"
+            "Returns a GenerateResult. Its status is why generation stopped:\n"
             "    'stop'           the model finished on its own (EOS)\n"
             "    'length'         max_new_tokens was reached\n"
             "    'context_limit'  the context window was exhausted\n"
-            "    'cancelled'      stop_controller.request_stop() was called" )
+            "    'cancelled'      stop_controller.request_stop() was called\n"
+            "Its reused_prompt_tokens is how much of the prompt was already read." )
         .def( "get_config",
             []( const QwenSession& self ) {
                 const QwenConfigInfo cfg = self.getConfig();
@@ -1063,7 +1078,7 @@ static void bind_qwen4_model( py::module_& m )
                 StopController* stop_ctrl,
                 std::optional<float> presence_penalty,
                 std::optional<bool> thinking,
-                std::optional<std::uint64_t> seed ) -> std::string
+                std::optional<std::uint64_t> seed ) -> GenerateResultInfo
             {
                 std::stop_token stop = stop_ctrl
                     ? stop_ctrl->get_token()
@@ -1101,11 +1116,12 @@ static void bind_qwen4_model( py::module_& m )
             "settings and seed give the same reply whatever ran before. Left out,\n"
             "sampling continues from the last reply and a prompt that repeats the last\n"
             "one's start skips prefilling it.\n\n"
-            "Returns why generation stopped, which the token stream cannot tell you:\n"
+            "Returns a GenerateResult. Its status is why generation stopped:\n"
             "    'stop'           the model finished on its own (EOS)\n"
             "    'length'         max_new_tokens was reached\n"
             "    'context_limit'  the context window was exhausted\n"
-            "    'cancelled'      stop_controller.request_stop() was called" )
+            "    'cancelled'      stop_controller.request_stop() was called\n"
+            "Its reused_prompt_tokens is how much of the prompt was already read." )
         .def( "get_config",
             []( const Qwen4Session& self ) {
                 const Qwen4ConfigInfo cfg = self.getConfig();

@@ -248,7 +248,17 @@ class AnthropicMessages(ChatEndpoint):
         return content
 
     @staticmethod
-    def _message(context: ReplyContext, content: list[dict], reply: ServedReply | None) -> dict:
+    def _usage(reply: ServedReply) -> dict:
+        # Anthropic's input_tokens leaves out what came from the cache; the client adds the two for the prompt's size.
+        return {
+            "input_tokens": reply.prompt_tokens - reply.cached_tokens,
+            "cache_read_input_tokens": reply.cached_tokens,
+            "output_tokens": reply.completion_tokens,
+            "output_tokens_details": {"thinking_tokens": reply.reasoning_tokens},
+        }
+
+    @classmethod
+    def _message(cls, context: ReplyContext, content: list[dict], reply: ServedReply | None) -> dict:
         return {
             "id": context.response_id,
             "type": "message",
@@ -257,10 +267,8 @@ class AnthropicMessages(ChatEndpoint):
             "model": context.model,
             "stop_reason": None if reply is None else anthropic_stop_reason(reply.finish_reason),
             "stop_sequence": None if reply is None else reply.stop_sequence,
-            "usage": {
-                "input_tokens": context.prompt_tokens,
-                "output_tokens": 0 if reply is None else reply.completion_tokens,
-            },
+            # A stream opens before the prompt is read, so its first count is the whole prompt; message_delta corrects it.
+            "usage": {"input_tokens": context.prompt_tokens, "output_tokens": 0} if reply is None else cls._usage(reply),
         }
 
     def format(self, reply: ServedReply, context: ReplyContext) -> dict:
@@ -294,7 +302,7 @@ class AnthropicMessages(ChatEndpoint):
 
         events.append(_event("message_delta", {
             "delta": {"stop_reason": anthropic_stop_reason(reply.finish_reason), "stop_sequence": reply.stop_sequence},
-            "usage": {"output_tokens": reply.completion_tokens}}))
+            "usage": self._usage(reply)}))
         events.append(_event("message_stop", {}))
 
         return "".join(events)

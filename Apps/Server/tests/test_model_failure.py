@@ -4,6 +4,7 @@ requests are refused, and mila-server exits 1 -- never a model that goes on serv
 """
 import asyncio
 import dataclasses
+from types import SimpleNamespace
 
 import mila
 import pytest
@@ -16,7 +17,7 @@ from mila_llm_server.model_worker import ModelWorker, worker
 from mila_llm_server.protocols.openai import OpenAIAdapter
 from mila_llm_server.routes import factory
 from mila_llm_server.routes.health import router as health_router
-from mila_llm_server.schemas.internal import Sampling
+from mila_llm_server.schemas.internal import GenerationEnd, Sampling
 
 ILLEGAL_ACCESS = "CUDA error: an illegal memory access was encountered"
 
@@ -140,3 +141,27 @@ def test_mila_server_stops_and_exits_1_when_the_model_fails(monkeypatch, healthy
 
     assert stopped.value.code == 1
     assert servers[0].should_exit
+
+
+class ReusingModel:
+    """Writes one token and reports, as the binding does, how much of the prompt it held already."""
+
+    def generate(self, prompt_ids, on_token, max_new_tokens, stop_controller=None, **sampling):
+        on_token(ord("a"))
+
+        return SimpleNamespace(status="length", reused_prompt_tokens=len(prompt_ids) - 1)
+
+
+def test_the_worker_hands_on_the_count_of_the_generation_it_ran():
+    reusing = ModelWorker()
+    reusing._model = ReusingModel()
+    reusing._tokenizer = ByteTokenizer()
+
+    try:
+        streamed = asyncio.run(reusing.generate_streaming([1, 2, 3], lambda text: None, 1, Sampling(), mila.StopController()))
+        ids, buffered = asyncio.run(reusing.generate([1, 2, 3, 4], 1, Sampling(), mila.StopController()))
+    finally:
+        reusing._executor.shutdown(wait=True)
+
+    assert streamed == GenerationEnd("length", reused_prompt_tokens=2, completion_tokens=1)
+    assert (ids, buffered) == ([1, 2, 3, 4, ord("a")], GenerationEnd("length", reused_prompt_tokens=3, completion_tokens=1))

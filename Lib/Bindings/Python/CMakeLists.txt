@@ -47,6 +47,7 @@ PUBLIC
         "Wrappers/Mila_py.Wrappers.GemmaSession.ixx"
         "Wrappers/Mila_py.Wrappers.QwenSession.ixx"
         "Wrappers/Mila_py.Wrappers.Qwen4Session.ixx"
+        "Wrappers/Mila_py.Wrappers.GenerateResultInfo.ixx"
         "Wrappers/Mila_py.Wrappers.SamplingSettingsInfo.ixx"
         "Mila_py.Runtime.ixx"
         "Mila_py.Deployment.ixx"

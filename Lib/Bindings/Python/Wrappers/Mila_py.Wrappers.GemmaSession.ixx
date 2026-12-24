@@ -7,6 +7,7 @@ export module Mila.Bindings:GemmaSession;
 
 import std;
 import :GemmaConfigInfo;
+import :GenerateResultInfo;
 
 namespace Mila::Bindings
 {
@@ -36,7 +37,7 @@ namespace Mila::Bindings
             const std::string& kv_cache, bool draft_model );
 
         /// As LlamaSession::generate -- tokens through the callback, why it stopped returned.
-        std::string generate(
+        GenerateResultInfo generate(
             const std::vector<std::int32_t>& prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,
             std::size_t max_new_tokens,

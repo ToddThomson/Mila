@@ -1,6 +1,7 @@
 /**
  * @file PrefixReuse.Cuda.cpp
- * @brief With KV prefix reuse off, a seeded reply does not depend on what the model ran before it.
+ * @brief With KV prefix reuse off, a seeded reply does not depend on what the model ran before it, and a generation
+ *        reports how much of its prompt it reused.
  *
  * PromptCaching.md section 5. Reuse rounds a prompt differently from a whole prefill, so the same seeded request
  * reused and prefilled whole can sample different tokens; a caller that turns reuse off gets the reply a fresh
@@ -58,11 +59,15 @@ namespace Mila::Tests::Dnn::Models
         }
 
         template<typename TModel>
-        std::vector<std::int32_t> replyTo( TModel& model, const std::vector<std::int32_t>& prompt, const GenerateParams& params )
+        std::vector<std::int32_t> replyTo( TModel& model, const std::vector<std::int32_t>& prompt, const GenerateParams& params,
+            dim_t* reused_prompt_tokens = nullptr )
         {
             std::vector<std::int32_t> reply;
-            [[maybe_unused]] const auto status = model.generate(
+            const GenerateResult result = model.generate(
                 prompt, [&]( std::int32_t token ) { reply.push_back( token ); }, params );
+
+            if ( reused_prompt_tokens != nullptr )
+                *reused_prompt_tokens = result.reused_prompt_tokens;
 
             return reply;
         }
@@ -121,11 +126,22 @@ namespace Mila::Tests::Dnn::Models
 
             [[maybe_unused]] const auto earlier_reply = replyTo( *model, earlier, earlier_params );
 
+            dim_t reused = -1;
             model->seedSampler( kSeed );
-            const std::vector<std::int32_t> after = replyTo( *model, extended, seeded );
+            const std::vector<std::int32_t> after = replyTo( *model, extended, seeded, &reused );
 
             ASSERT_EQ( fresh.size(), static_cast<std::size_t>( kReply ) ) << label;
             EXPECT_EQ( after, fresh ) << label << ": the seeded reply changed with the prompt run before it";
+            EXPECT_EQ( reused, 0 ) << label << ": a prompt read whole reports tokens reused";
+
+            // The same two prompts with reuse on: what the second reports is the first, whole.
+            GenerateParams reusing = seeded;
+            reusing.reuse_kv_prefix = true;
+
+            [[maybe_unused]] const auto earlier_again = replyTo( *model, earlier, earlier_params );
+            [[maybe_unused]] const auto resumed = replyTo( *model, extended, reusing, &reused );
+
+            EXPECT_EQ( reused, static_cast<dim_t>( kSharedPrefix ) ) << label;
         }
 
         // Longer than any ring's spare rows at this context: a chunk of up to 2,048 leaves at most 2,047.

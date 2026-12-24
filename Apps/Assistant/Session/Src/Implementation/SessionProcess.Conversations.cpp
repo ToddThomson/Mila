@@ -404,7 +404,7 @@ namespace Mila::Assistant
 
         try
         {
-            status = model.generate( tokens, [&written]( std::int32_t token ) { written.push_back( token ); }, params, stop );
+            status = model.generate( tokens, [&written]( std::int32_t token ) { written.push_back( token ); }, params, stop ).status;
         }
         catch ( const DeviceOutOfMemoryError& )
         {

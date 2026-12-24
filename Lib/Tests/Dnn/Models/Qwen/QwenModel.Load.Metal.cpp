@@ -74,7 +74,7 @@ namespace Mila::Tests::Dnn::Models::Qwen
         params.sampling.temperature = 0.0f;
 
         const GenerateStatus status = model->generate(
-            prompt, [&]( std::int32_t token ) { produced.push_back( token ); }, params, std::stop_token{} );
+            prompt, [&]( std::int32_t token ) { produced.push_back( token ); }, params, std::stop_token{} ).status;
 
         EXPECT_NE( status, GenerateStatus::ContextOverflow );
         EXPECT_EQ( produced.size(), 4u );

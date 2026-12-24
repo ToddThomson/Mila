@@ -657,6 +657,7 @@ PUBLIC
         "Src/Dnn/Samplers/TokenSampler.ixx"
         "Src/Dnn/Samplers/SpeculativeSampler.ixx"
  "Src/Dnn/Models/Gpt/GptModelConfig.ixx" "Src/Dnn/Core/Generation/GenerateStatus.ixx"
+        "Src/Dnn/Core/Generation/GenerateResult.ixx"
         "Src/Dnn/Core/Generation/GenerationPause.ixx")
 
 # ----------------------------------------------------------------------------

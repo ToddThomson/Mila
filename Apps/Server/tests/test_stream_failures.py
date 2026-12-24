@@ -15,6 +15,7 @@ from mila_llm_server.config import loaded, settings
 from mila_llm_server.protocols.anthropic import AnthropicAdapter
 from mila_llm_server.protocols.openai import OpenAIAdapter
 from mila_llm_server.routes import factory
+from mila_llm_server.schemas.internal import GenerationEnd
 
 
 class FailingWorker:
@@ -40,7 +41,7 @@ class FailingWorker:
         while not stop_ctrl.stop_requested:
             await asyncio.sleep(0.02)
 
-        return "cancelled"
+        return GenerationEnd("cancelled")
 
 
 @pytest.fixture

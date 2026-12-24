@@ -8,6 +8,7 @@ import json
 import logging
 import re
 import time
+from types import SimpleNamespace
 
 import mila
 import pytest
@@ -17,7 +18,7 @@ from mila_llm_server.config import loaded, settings
 from mila_llm_server.model_worker import ModelWorker
 from mila_llm_server.protocols.openai import OpenAIAdapter
 from mila_llm_server.routes import factory
-from mila_llm_server.schemas.internal import Sampling
+from mila_llm_server.schemas.internal import GenerationEnd, Sampling
 
 
 class ThinkingWorker:
@@ -45,7 +46,7 @@ class ThinkingWorker:
 
             await asyncio.sleep(0.01)
 
-        return "cancelled"
+        return GenerationEnd("cancelled")
 
     async def generate(self, prompt_ids, max_new_tokens, sampling, stop_ctrl=None):
         self.stops.append(stop_ctrl)
@@ -54,7 +55,7 @@ class ThinkingWorker:
         while not stop_ctrl.stop_requested and time.monotonic() - started < 5:
             await asyncio.sleep(0.01)
 
-        return list(prompt_ids), "cancelled"
+        return list(prompt_ids), GenerationEnd("cancelled")
 
 
 @pytest.fixture
@@ -171,7 +172,7 @@ class EndlessModel:
             on_token(ord("a"))
             time.sleep(0.002)
 
-        return "cancelled"
+        return SimpleNamespace(status="cancelled", reused_prompt_tokens=0)
 
 
 class ByteTokenizer:

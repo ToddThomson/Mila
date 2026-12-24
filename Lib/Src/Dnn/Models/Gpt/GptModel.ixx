@@ -22,6 +22,7 @@ import Dnn.LanguageModelConfig;
 import Dnn.LanguageModelNetwork;
 import Dnn.GenerateParams;
 import Dnn.GenerateStatus;
+import Dnn.GenerateResult;
 import Dnn.Tensor;
 import Dnn.ITensor;
 import Dnn.TensorTypes;
@@ -261,7 +262,7 @@ namespace Mila::Dnn
         /**
          * @brief Prefill + KV-cache decode loop with per-token streaming.
          */
-        GenerateStatus onGenerating(
+        GenerateResult onGenerating(
             std::span<const std::int32_t> prompt_tokens,
             const std::function<void(std::int32_t)>& on_token,
             const GenerateParams& params,
@@ -302,7 +303,7 @@ namespace Mila::Dnn
                 logits, 0, params.sampling.temperature, params.sampling.top_k, rng );
 
             if ( stop_ids.contains( next_token ) )
-                return GenerateStatus::Success;
+                return { GenerateStatus::Success };
 
             on_token( next_token );
 
@@ -312,7 +313,7 @@ namespace Mila::Dnn
             for ( int step = 1; step < max_new; ++step )
             {
                 if ( stop.stop_requested() )
-                    return GenerateStatus::ClientCancelled;
+                    return { GenerateStatus::ClientCancelled };
 
                 // decode reads the learned positional embedding at `position`, and GPT-2 has
                 // exactly context_length_ of them -- so one step past the end is an
@@ -320,7 +321,7 @@ namespace Mila::Dnn
                 // context without subtracting the prompt, so the default budget alone reaches
                 // here. Mirrors the cache_has_room guard in GemmaModel.
                 if ( position >= context_length_ )
-                    return GenerateStatus::ContextOverflow;
+                    return { GenerateStatus::ContextOverflow };
 
                 auto decode_input = makeTokenTensor( std::vector{ next_token } );
                 auto& decode_logits = this->getNetwork().decode( decode_input, position );
@@ -330,13 +331,13 @@ namespace Mila::Dnn
                     decode_logits, 0, params.sampling.temperature, params.sampling.top_k, rng );
 
                 if ( stop_ids.contains( next_token ) )
-                    return GenerateStatus::Success;
+                    return { GenerateStatus::Success };
 
                 on_token( next_token );
                 ++position;
             }
 
-            return GenerateStatus::MaxNewTokensReached;
+            return { GenerateStatus::MaxNewTokensReached };
         }
 
         /**

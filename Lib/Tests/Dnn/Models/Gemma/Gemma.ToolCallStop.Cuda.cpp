@@ -93,7 +93,7 @@ namespace Mila::Tests::Dnn::Models
 
         std::vector<Mila::Data::TokenId> reply_ids;
         const GenerateStatus status = model->generate(
-            prompt_ids, [&]( std::int32_t token ) { reply_ids.push_back( static_cast<Mila::Data::TokenId>( token ) ); }, greedy );
+            prompt_ids, [&]( std::int32_t token ) { reply_ids.push_back( static_cast<Mila::Data::TokenId>( token ) ); }, greedy ).status;
 
         const std::string text = tokenizer->decode( reply_ids );
         const Conversation::Reply reply = protocol.parseReply( text, prompt );

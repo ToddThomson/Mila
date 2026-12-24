@@ -33,6 +33,7 @@ from mila_llm_server.protocols.utils import (
     truncate_at_stop,
 )
 from mila_llm_server.routes import factory
+from mila_llm_server.schemas.internal import GenerationEnd
 
 
 # ---------------------------------------------------------------------------
@@ -119,17 +120,17 @@ class FakeWorker:
         return "".join(self.chunks)
 
     async def generate(self, prompt_ids, max_new_tokens, sampling, stop_ctrl=None):
-        return list(prompt_ids) + list(range(len(self.chunks))), self.status
+        return list(prompt_ids) + list(range(len(self.chunks))), GenerationEnd(self.status)
 
     async def generate_streaming(self, prompt_ids, on_text, max_new_tokens, sampling, stop_ctrl=None,
                                  stop_at_markers=True, begins_in_reasoning=False):
         for chunk in self.chunks:
             if stop_ctrl is not None and stop_ctrl.stop_requested:
-                return "cancelled"
+                return GenerationEnd("cancelled")
 
             on_text(chunk)
 
-        return self.status
+        return GenerationEnd(self.status)
 
 
 @pytest.fixture

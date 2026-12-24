@@ -95,17 +95,35 @@ of the band and just before the question. The last user turn asks for one value 
 Several records per conversation, so one prefill serves several questions. Values are random identifiers, not facts,
 so nothing is answered from the weights.
 
+**What a reply came to** is counted apart, per depth in the JSON and summed over the planted and the never-planted
+records in the Markdown (2026-12-24):
+
+| Outcome | The reply |
+|---|---|
+| `recalled` | holds the right value, whatever else it says |
+| `other_record` | gives another record's value as the answer |
+| `invented` | gives a value no record of the conversation has |
+| `called_tool` | calls a tool instead of answering, and has none of the values above |
+| `cut` | ran out of its tokens with none of the above |
+| `no_value` | ended without a value: the right reply to a key never planted, a miss for a planted one |
+
+Another record's value is `other_record` only where the reply does not name the record it belongs to: asked for a key
+it never read, Qwen 4 often says so and lists the records it did read with their values, which is a right reply. The
+rule gives the counts read by hand from the 2026-12-23 runs, 5 and 1 of 48 (`Models/Qwen4-MoE.md`, decision 2).
+
 **Thinking** is a configuration axis (2026-10-04). Off, as the first profiles ran: each family's primer closes an
-empty reasoning span and the reply has 24 tokens -- an answer from memory in one pass. On (`--thinking`): Gemma's
+empty reasoning span and the reply has 384 tokens, what the band's reserve leaves beside the question. It had 24 until
+2026-12-24, which cut a reply opening with a sentence in the middle of the right value and scored it a miss, so
+thinking-off recall from before then can read low against a run since. On (`--thinking`): Gemma's
 `<|think|>` leads a system turn of its own and the model opens its thought channel itself, as Chat renders it
 (`Lib/Src`'s `Gemma::formatPrompt` always closes the channel, so the tool stops its primer at the model turn); Qwen
 at Medium, the checkpoint's default, which adds no instruction -- Max is reported unreliable by its users, and is not
 a level profiled. No budget is asked for: each model thinks as long as it chooses, and the tokens it spends are
 reported, with a reply limit of 4096 and the network sized beyond the band for it, so a thinking run asks the
 thinking-off run's questions of its very conversations. The answer is what follows the reasoning's closing marker;
-the answer log-likelihood is not scored, teacher-forcing after free-running reasoning being undefined. A reply that
-calls a tool instead of answering stops at the call, as an agent's harness would, and is counted apart -- an attempt
-to recover, not a wrong value. A reasoning reply longer than Gemma's sliding ring holds overwrites the positions a
+the answer log-likelihood is not scored, teacher-forcing after free-running reasoning being undefined. Thinking on or
+off, a reply that calls a tool instead of answering stops at the call, as an agent's harness would -- an attempt to
+recover, not a wrong value. A reasoning reply longer than Gemma's sliding ring holds overwrites the positions a
 rewind to the end of the conversation needs; the rewind is refused, rightly, and the tool prefills the conversation
 again, as a model does when it cannot reuse a prefix, and counts the refills. The first thinking run, Gemma 4 12B at 16K, called `get_record` for every never-planted
 key after about 700 tokens of reasoning, and for no planted one.
@@ -135,7 +153,9 @@ and `convert_currency` (amount, two ISO 4217 codes). The history is the task, th
 are PG-19 text, then a closing reply, filling the band less 8,192 tokens of room for the reply and 512 for the request;
 no system rule and no records (decision 2). Each conversation is asked eight requests, two a tool, each from the end
 of the conversation; identifiers, dates, times and amounts are drawn from a seed, so the right call is read from the
-request and the declarations, never from the weights. Every prompt is rendered and every reply parsed by the family's
+request and the declarations, never from the weights. A read asks for a part the conversation has not read, of the
+document it was reading when it stopped: the document is known and the part's text is not in the history, so the call
+is the one right reply. Every prompt is rendered and every reply parsed by the family's
 `Conversation::Protocol` in `Lib/Src`, the path Mila Assistant takes, and a reply stops where the template's own
 `stop_after` says. The model runs at its defaults: thinking as `--thinking` says, at the template's default effort, and
 the card's sampling, seeded per request (`Tools/Measurement/SampledContinuation.h`; Gemma 4 1.0 / 64 / 0.95, Qwen
@@ -149,8 +169,9 @@ First runs (2026-12-22, 5060 Ti, thinking on, the card's sampling): Gemma 4 26B-
 of 120 exact at 16K, 32K, 64K, 74K and 128K (128K past the card's free memory), the reasoning 73 to 103 tokens a
 request on average; Qwen 4 35B-A3B 118 of 120 to 229K, its two misses the ambiguity below (`Models/Qwen4-MoE.md`).
 Neither reply ran out of room. At this sample size the two cannot be told apart; the arm separates a model that
-calls well from one that does not. Known flaw: `read_document`'s document is drawn from all of PG-19, not the books
-the history read, so the right reply to it is arguable (`Issues/Untriaged.md`).
+calls well from one that does not. These runs, and the ones of 2026-12-23, drew `read_document`'s document from all of
+PG-19, so nearly every such request named one the conversation had never read and declining it was defensible; since
+2026-12-24 it is drawn as above, and the two sets of numbers are not compared.
 
 ### 4.6 Turn cost
 

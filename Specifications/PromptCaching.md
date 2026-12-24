@@ -142,7 +142,7 @@ full-vs-incremental logits parity).
 `kv_token_history_` + the section 3 pseudocode in `onGenerating`; the history appends in
 lockstep immediately before each `decode()` call, so early returns (stop token,
 cancellation, context overflow) leave history == cache contents. A cache hit logs
-`"KV prefix reuse -- skipped N of M prompt tokens"`.
+`"KV prefix reuse -- skipped N of M prompt tokens"`, and every family returns N with the reply (4.9).
 
 ### 4.8 Two saved positions: the prompt's end, and the shared prefix
 
@@ -161,6 +161,14 @@ the tokens the two prompts have in common, so no family is named and no template
 
 Resuming tries, in order: what the cache holds, the prompt's end, the shared prefix. Both positions move out and back with
 a `ModelState`, so an agent that comes back to the cache finds its own. Llama rewinds anywhere and saves nothing.
+
+### 4.9 The count is part of the result
+
+`generate` returns a `GenerateResult`: why it stopped, and `reused_prompt_tokens`, how many of the prompt's first tokens
+were in the caches already. It is 0 when the prompt was read whole and always less than the prompt's length. A caller
+cannot work it out: which prefix still holds depends on the family and on what wrapped. It is returned with the call and
+not kept on the model, so a generation that gave way at a pause point reports its own count. The Python binding
+returns the same result (`PythonBinding.md`); the inference server puts it in each API's `usage` (`InferenceServerWire.md` 3.7).
 
 ---
 

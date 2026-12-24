@@ -211,7 +211,9 @@ class OpenAIResponses(ChatEndpoint):
             "output": output,
             "usage": None if reply is None else {
                 "input_tokens": reply.prompt_tokens,
+                "input_tokens_details": {"cached_tokens": reply.cached_tokens},
                 "output_tokens": reply.completion_tokens,
+                "output_tokens_details": {"reasoning_tokens": reply.reasoning_tokens},
                 "total_tokens": reply.prompt_tokens + reply.completion_tokens,
             },
         }

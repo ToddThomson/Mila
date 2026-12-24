@@ -180,7 +180,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             params.pause = pause;
 
             std::vector<std::int32_t> tokens;
-            status_ = model.generate( prompt_tokens, [&]( std::int32_t token ) { tokens.push_back( token ); }, params );
+            status_ = model.generate( prompt_tokens, [&]( std::int32_t token ) { tokens.push_back( token ); }, params ).status;
 
             return tokens;
         }

@@ -285,6 +285,30 @@ Messages:
 | `context_management.edits` | `clear_thinking_20251015` with `keep: "all"` sets the template's `preserve_thinking` true, and is met as sent by a template without it; `keep` as a turn count, `clear_tool_uses_20250919` and any other edit are refused | Decided 2026-10-15. Claude Code sends keep-all on every request; `preserve_thinking` is the model's own switch for it. Gemma's keeps the reasoning of earlier turns that called tools, not of those that only answered -- the nearest its format has |
 | image and document blocks, `redacted_thinking` | refuse | 3.1 |
 
+### 3.7 Usage: the prompt tokens the model held already, and the reasoning
+
+An agent sends its whole conversation with every request, and the model reads only what is new (`PromptCaching.md`). Each
+API has a field for the part not read again, and the agents show it to their user. The count is the library's
+(`GenerateResult::reused_prompt_tokens`), never an estimate:
+
+| API | Field | The prompt's own count |
+|---|---|---|
+| Chat Completions, Completions | `usage.prompt_tokens_details.cached_tokens` | `prompt_tokens` includes it |
+| Responses | `usage.input_tokens_details.cached_tokens` | `input_tokens` includes it |
+| Messages | `usage.cache_read_input_tokens` | `input_tokens` leaves it out; the client adds the two |
+
+A Messages stream opens before the prompt is read, so its `message_start` gives the whole prompt as `input_tokens` and no
+cached count. The closing `message_delta` carries both, and its counts replace the opening ones, as Anthropic's own
+client applies them. A request with a `seed` reports 0, since it reads its prompt whole. Tokens written to the cache are
+not reported: Mila charges for none and keeps every prompt it reads, so the count would say nothing.
+
+The reasoning's share of a reply is `completion_tokens_details.reasoning_tokens` on Chat Completions,
+`output_tokens_details.reasoning_tokens` on Responses and `output_tokens_details.thinking_tokens` on Messages, always
+inside the reply's own count. The worker counts it as the tokens arrive, with the scan that already keeps stop markers
+from applying inside the reasoning; the channel's own markers count, as Anthropic's do. Completions has no such field: it
+continues raw text and separates no reasoning. Both counts are of tokens the model wrote, not of pieces of text, since a
+character can be split over several.
+
 ---
 
 ## 4. Alternatives Rejected

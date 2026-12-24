@@ -176,7 +176,7 @@ namespace Mila::Tests::Dnn::Models
             prompt,
             [&]( int32_t token ) { produced.push_back( token ); },
             params,
-            std::stop_token{} );
+            std::stop_token{} ).status;
 
         EXPECT_TRUE( status == GenerateStatus::MaxNewTokensReached
             || status == GenerateStatus::Success );
@@ -210,7 +210,7 @@ namespace Mila::Tests::Dnn::Models
             std::vector<int32_t> tokens;
 
             const GenerateStatus status = model->generate(
-                prompt, [&]( int32_t token ) { tokens.push_back( token ); }, params, std::stop_token{} );
+                prompt, [&]( int32_t token ) { tokens.push_back( token ); }, params, std::stop_token{} ).status;
 
             EXPECT_TRUE( status == GenerateStatus::MaxNewTokensReached || status == GenerateStatus::Success );
 
@@ -1273,7 +1273,7 @@ namespace Mila::Tests::Dnn::Models
             prompt,
             [&]( int32_t token ) { produced.push_back( token ); },
             params,
-            std::stop_token{} );
+            std::stop_token{} ).status;
 
         EXPECT_NE( status, GenerateStatus::ContextOverflow );
         EXPECT_FALSE( produced.empty() );
@@ -1508,7 +1508,7 @@ namespace Mila::Tests::Dnn::Models
 
                 const auto start = std::chrono::steady_clock::now();
 
-                const GenerateStatus status = model->generate( prompt, []( int32_t ) {}, params, std::stop_token{} );
+                const GenerateStatus status = model->generate( prompt, []( int32_t ) {}, params, std::stop_token{} ).status;
 
                 // One new token either way, so the prompt was prefilled whether or not that token stopped the run.
                 EXPECT_TRUE( status == GenerateStatus::MaxNewTokensReached || status == GenerateStatus::Success );
@@ -1723,7 +1723,7 @@ namespace Mila::Tests::Dnn::Models
                     prompt,
                     [&]( int32_t token ) { produced.push_back( token ); },
                     params,
-                    std::stop_token{} );
+                    std::stop_token{} ).status;
 
                 // A run that stopped early timed fewer tokens than the subtraction below assumes.
                 EXPECT_EQ( status, GenerateStatus::MaxNewTokensReached );
@@ -1856,7 +1856,7 @@ namespace Mila::Tests::Dnn::Models
             prompt,
             [&]( int32_t token ) { produced.push_back( token ); },
             params,
-            std::stop_token{} );
+            std::stop_token{} ).status;
 
         ASSERT_FALSE( produced.empty() );
 
@@ -1913,7 +1913,7 @@ namespace Mila::Tests::Dnn::Models
             prompt,
             [&]( int32_t token ) { produced.push_back( token ); },
             params,
-            std::stop_token{} );
+            std::stop_token{} ).status;
 
         ASSERT_FALSE( produced.empty() );
 
@@ -1975,7 +1975,7 @@ namespace Mila::Tests::Dnn::Models
             prompt,
             [&]( int32_t token ) { produced.push_back( token ); },
             params,
-            std::stop_token{} );
+            std::stop_token{} ).status;
 
         // Eight new tokens from a five-token prompt at 4096 context: the run ends either by
         // reaching the cap or on a stop token. ContextOverflow here would mean the bound

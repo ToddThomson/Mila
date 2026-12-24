@@ -40,6 +40,7 @@ import Dnn.Components.MixtureOfExperts;
 import Dnn.GenerateParams;
 import Dnn.GenerationPause;
 import Dnn.GenerateStatus;
+import Dnn.GenerateResult;
 import Dnn.PromptPrefixReuse;
 import Compute.Device;
 import Compute.DeviceId;
@@ -389,7 +390,7 @@ namespace Mila::Dnn
             saved_prompt_length_ = static_cast<std::int64_t>( state.saved_prompt.size() );
         }
 
-        GenerateStatus onGenerating(
+        GenerateResult onGenerating(
             std::span<const std::int32_t> prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,
             const GenerateParams& params,
@@ -472,7 +473,7 @@ namespace Mila::Dnn
                 saved_prompt_length_ = this->getNetwork().savePosition();
 
             if ( plan_.speculativeDecode() )
-                return generateWithDraft( logits, seq_len, stop_ids, on_token, params, stop );
+                return { generateWithDraft( logits, seq_len, stop_ids, on_token, params, stop ), reused };
 
             // Decode-ahead pipeline: the sampler runs on the network stream (ordered
             // after the forward that produced the logits -- no synchronize needed) and
@@ -506,7 +507,7 @@ namespace Mila::Dnn
                 {
                     // Drain the in-flight sampling step so nothing runs past return.
                     this->getNetwork().synchronize();
-                    return GenerateStatus::ClientCancelled;
+                    return { GenerateStatus::ClientCancelled, reused };
                 }
 
                 // Decode ahead only when another step could consume its logits: within
@@ -535,7 +536,7 @@ namespace Mila::Dnn
                 {
                     // The ahead-decode of the stop token may still be in flight.
                     this->getNetwork().synchronize();
-                    return GenerateStatus::Success;
+                    return { GenerateStatus::Success, reused };
                 }
 
                 on_token( token );
@@ -546,9 +547,9 @@ namespace Mila::Dnn
                     // No ahead-decode was enqueued, so the stream drained at the await
                     // above. Token budget takes precedence over the context bound,
                     // matching the pre-pipeline loop's check order.
-                    return more_steps_allowed
+                    return { more_steps_allowed
                         ? GenerateStatus::ContextOverflow
-                        : GenerateStatus::MaxNewTokensReached;
+                        : GenerateStatus::MaxNewTokensReached, reused };
                 }
 
                 this->enqueueSampleNext( *decode_logits, decode_token_device_, params.sampling );

@@ -21,7 +21,7 @@ import Dnn.TensorDataTypeTraits;
 import Dnn.RuntimeMode;
 import Dnn.GenerateParams;
 import Dnn.SamplingParams;
-import Dnn.GenerateStatus;
+import Dnn.GenerateResult;
 import Dnn.GenerationPause;
 import Dnn.Samplers.TokenSampler;
 import Dnn.Samplers.SpeculativeSampler;
@@ -67,18 +67,18 @@ namespace Mila::Dnn
          * Blocking, serial token generation: the model owns the decode loop (it owns
          * the KV cache and the device stream) and pushes every generated token (EOS
          * excluded) to on_token on the caller's thread until it stops. Returns why it
-         * stopped -- the one outcome the caller cannot reconstruct from the token
-         * stream. Timing/throughput are the harness's to measure from the callback
-         * cadence; the model keeps no stopwatch. Callers that want asynchrony own the
-         * threading (e.g. the Python ModelWorker runs this on its own thread).
+         * stopped and how much of the prompt was already in the caches -- what the caller
+         * cannot reconstruct from the token stream. Timing/throughput are the harness's to
+         * measure from the callback cadence; the model keeps no stopwatch. Callers that want
+         * asynchrony own the threading (e.g. the Python ModelWorker runs this on its own thread).
          *
          * @param prompt_tokens  Input token ids.
          * @param on_token       Per-token callback invoked on the caller's thread.
          * @param params         Per-call generation parameters (loop bound + sampling).
          * @param stop           Stop token for cooperative cancellation.
-         * @return               Why generation stopped.
+         * @return               Why generation stopped, and the prompt tokens reused.
          */
-        [[nodiscard]] GenerateStatus generate(
+        [[nodiscard]] GenerateResult generate(
             std::span<const std::int32_t> prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,
             const GenerateParams& params = {},
@@ -647,15 +647,16 @@ namespace Mila::Dnn
          * on_token must be called for every generated token except EOS.
          * stop.stop_requested() must be checked on each decode step and
          * generation must abort early when signalled, returning the
-         * GenerateStatus that reflects why the loop stopped.
+         * GenerateStatus that reflects why the loop stopped, with the prompt
+         * tokens the prefill skipped because the caches held them.
          *
          * @param prompt_tokens  Input token ids.
          * @param on_token       Per-token callback.
          * @param params         Per-call generation parameters (loop bound + sampling).
          * @param stop           Stop token for cooperative cancellation.
-         * @return               Why generation stopped.
+         * @return               Why generation stopped, and the prompt tokens reused.
          */
-        virtual GenerateStatus onGenerating(
+        virtual GenerateResult onGenerating(
             std::span<const std::int32_t> prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,
             const GenerateParams& params,

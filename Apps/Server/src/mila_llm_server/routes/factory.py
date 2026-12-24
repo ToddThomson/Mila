@@ -33,7 +33,7 @@ from mila_llm_server.protocols.utils import (
     finish_reason_from_status,
     truncate_at_stop,
 )
-from mila_llm_server.schemas.internal import InferenceRequest, InferenceResponse, Sampling
+from mila_llm_server.schemas.internal import GenerationEnd, InferenceRequest, InferenceResponse, Sampling
 
 logger = logging.getLogger(__name__)
 
@@ -144,8 +144,8 @@ async def _serve_chat(endpoint: ChatEndpoint, body: dict, http_req: Request) -> 
     if await _unless_client_leaves(generation, stop_ctrl, http_req, parts):
         return JSONResponse(status_code=_CLIENT_CLOSED_REQUEST, content=endpoint.error("the client disconnected"))
 
-    status = generation.result()
-    reply = _reply(protocol, "".join(parts), prompt, status, request, requested, allowed, len(prompt_ids), len(parts))
+    ended = generation.result()
+    reply = _reply(protocol, "".join(parts), prompt, ended, request, requested, allowed, len(prompt_ids))
 
     return JSONResponse(content=endpoint.format(reply, context))
 
@@ -184,8 +184,8 @@ def _sampling(request: ServedRequest) -> Sampling:
         None if thinking is None else thinking == "true", request.seed)
 
 
-def _reply(protocol, raw: str, prompt: dict, status: str, request: ServedRequest, requested: int, allowed: int,
-           prompt_tokens: int, completion_tokens: int) -> ServedReply:
+def _reply(protocol, raw: str, prompt: dict, ended: GenerationEnd, request: ServedRequest, requested: int, allowed: int,
+           prompt_tokens: int) -> ServedReply:
     """
     The model's turn, read by its own protocol. A call the grammar could not read is never dispatched; it is
     answered as prose and logged (InferenceServerWire.md 3.2).
@@ -210,7 +210,7 @@ def _reply(protocol, raw: str, prompt: dict, status: str, request: ServedRequest
     elif matched is not None:
         finish_reason = STOP_SEQUENCE
     else:
-        finish_reason = finish_reason_from_status(status, requested, allowed)
+        finish_reason = finish_reason_from_status(ended.status, requested, allowed)
 
     logger.info("reply: %d chars raw, %d calls, %d chars of reasoning", len(raw), len(calls), len(parsed["reasoning"]))
 
@@ -221,7 +221,9 @@ def _reply(protocol, raw: str, prompt: dict, status: str, request: ServedRequest
         finish_reason=finish_reason,
         stop_sequence=matched,
         prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
+        cached_tokens=ended.reused_prompt_tokens,
+        completion_tokens=ended.completion_tokens,
+        reasoning_tokens=ended.reasoning_tokens,
     )
 
 
@@ -294,7 +296,7 @@ async def _stream_chat(endpoint: ChatEndpoint, request: ServedRequest, prompt: d
         yield endpoint.stream_error(failure, context)
     else:
         reply = _reply(worker.protocol, "".join(parts), prompt, generation.result(), request, requested, allowed,
-                       len(prompt_ids), len(parts))
+                       len(prompt_ids))
 
         yield endpoint.stream_reply(reply, context)
 
@@ -381,13 +383,14 @@ async def _serve_completion(prompt_str: str, inf_req: InferenceRequest, http_req
         return JSONResponse(status_code=_CLIENT_CLOSED_REQUEST,
                             content={"type": "error", "error": {"type": "client_closed", "message": "the client disconnected"}})
 
-    output_ids, status = generation.result()
+    output_ids, ended = generation.result()
     new_ids = output_ids[len(inf_req.prompt_ids):]
 
     response = InferenceResponse(
         text=await worker.decode(new_ids),
-        finish_reason=finish_reason_from_status(status, requested_tokens, inf_req.max_new_tokens),
+        finish_reason=finish_reason_from_status(ended.status, requested_tokens, inf_req.max_new_tokens),
         prompt_token_count=len(inf_req.prompt_ids),
+        cached_token_count=ended.reused_prompt_tokens,
         completion_token_count=len(new_ids),
     )
 
@@ -480,7 +483,7 @@ async def _stream_completion(inf_req: InferenceRequest, http_req: Request, adapt
         if scanner.matched is not None:
             finish_reason = STOP_SEQUENCE
         else:
-            finish_reason = finish_reason_from_status(generation.result(), requested_tokens, inf_req.max_new_tokens)
+            finish_reason = finish_reason_from_status(generation.result().status, requested_tokens, inf_req.max_new_tokens)
 
         yield adapter.format_stream_chunk("", done=True, finish_reason=finish_reason)
         yield adapter.format_stream_done()

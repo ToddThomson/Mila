@@ -241,7 +241,7 @@ namespace Mila::Tests::Dnn::Models
             auto model = GemmaFp16::load( weights, request );
             std::vector<std::int32_t> tokens;
 
-            const GenerateStatus status = model->generate( prompt, [&]( std::int32_t token ) { tokens.push_back( token ); }, params );
+            const GenerateStatus status = model->generate( prompt, [&]( std::int32_t token ) { tokens.push_back( token ); }, params ).status;
             EXPECT_EQ( status, GenerateStatus::MaxNewTokensReached );
 
             return tokens;

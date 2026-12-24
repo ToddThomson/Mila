@@ -14,6 +14,7 @@ import Dnn.LanguageModelConfig;
 import Dnn.GenerateParams;
 import Dnn.GenerationPause;
 import Dnn.GenerateStatus;
+import Dnn.GenerateResult;
 import Dnn.PromptPrefixReuse;
 import Dnn.LanguageModelNetwork;
 import Dnn.Models.QuantizationDispatch;
@@ -399,9 +400,9 @@ namespace Mila::Dnn
          * @param on_token       Callback invoked once per generated token (not a stop token).
          * @param params         Per-call generation parameters (loop bound + sampling).
          * @param stop           Stop token for cooperative cancellation.
-         * @return               Why generation stopped.
+         * @return               Why generation stopped, and the prompt tokens reused.
          */
-        GenerateStatus onGenerating(
+        GenerateResult onGenerating(
             std::span<const std::int32_t> prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,
             const GenerateParams& params,
@@ -443,7 +444,9 @@ namespace Mila::Dnn
             const bool reused = params.reuse_kv_prefix && reuse > 0
                 && this->getNetwork().rewindKvCache( reuse );
 
-            auto& logits = this->prefillPausing( prefill_input, reused ? reuse : 0, plan_.prefillChunkRows(), params.pause );
+            const dim_t reused_prompt_tokens = reused ? reuse : 0;
+
+            auto& logits = this->prefillPausing( prefill_input, reused_prompt_tokens, plan_.prefillChunkRows(), params.pause );
 
             if ( reused )
                 Logging::Logger::info( std::format(
@@ -477,7 +480,7 @@ namespace Mila::Dnn
                     // Drain the in-flight sampling step so nothing runs past return.
                     this->getNetwork().synchronize();
 
-                    return GenerateStatus::ClientCancelled;
+                    return { GenerateStatus::ClientCancelled, reused_prompt_tokens };
                 }
 
                 // Decode ahead only when another step could consume its logits: within the
@@ -507,7 +510,7 @@ namespace Mila::Dnn
                     // The ahead-decode of the stop token may still be in flight.
                     this->getNetwork().synchronize();
 
-                    return GenerateStatus::Success;
+                    return { GenerateStatus::Success, reused_prompt_tokens };
                 }
 
                 on_token( token );
@@ -517,9 +520,9 @@ namespace Mila::Dnn
                 {
                     // No ahead-decode was enqueued, so the stream drained at the await above.
                     // Token budget takes precedence over the context bound.
-                    return more_steps_allowed
+                    return { more_steps_allowed
                         ? GenerateStatus::ContextOverflow
-                        : GenerateStatus::MaxNewTokensReached;
+                        : GenerateStatus::MaxNewTokensReached, reused_prompt_tokens };
                 }
 
                 this->enqueueSampleNext( *decode_logits, decode_token_device_, params.sampling );

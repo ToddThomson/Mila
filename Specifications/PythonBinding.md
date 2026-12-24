@@ -34,15 +34,22 @@ Complete as of `0.20.0-beta.2+45`. Source: `Lib/Bindings/Python/Mila_py.cpp`.
 | `mila.QwenModel` | as `GemmaModel`; `load` also takes `quantization="cb2-3"` |
 | `mila.ModelStore` | `root`, `list`, `locate`, `remove`, `usage`, `install`, `pull`, `list_hub_models` |
 | `mila.fitting_weight_quantizations` | `(name, device_index=None)` → the weight formats an installed model runs at on the card, stored format first; `[]` when none fits. `mila.stored_weight_quantization(name)` names the stored one |
+| `mila.GenerateResult` | `status`, `reused_prompt_tokens`: what `generate` returns |
 | `mila.StopController` | `request_stop`, `stop_requested` |
 
 **`generate` is the shape `LanguageModel::generate` already has** — prompt and callback in, a
-finish reason out — and there is deliberately no second, token-collecting overload. The binding
+`GenerateResult` out — and there is deliberately no second, token-collecting overload. The binding
 carried one for a while; it was the only method in the projection with no counterpart in the
 library, it owned the good name, and it discarded the `GenerateStatus` the real call returns, so a
 Python caller could not tell EOS from the `max_new_tokens` cap. The status crosses as its wire
 spelling (`stop` / `length` / `context_limit` / `cancelled`) rather than as a bound enum, which
 keeps the projection std-only.
+
+**The binding matches the C++ API where the two overlap** (`0.21.0-dev+218`): the same names, the same fields, the same
+behaviour. `mila.GenerateResult` has the library's two fields, `status` and `reused_prompt_tokens` (`PromptCaching.md`
+4.9). Until then `generate` returned the reason alone, as text, so a program written against 0.20 reads `.status` of what
+it now gets. A binding adds a language's own idiom where the language has one, a stop controller in place of a stop
+token, and never a different shape. The .NET binding follows the same rule (`DotNetBinding.md` 1).
 
 Two properties worth stating because they make a real sample possible: **the GIL is released around
 generation** (`py::gil_scoped_release`), so streaming callbacks and a Ctrl-C handler both work; and

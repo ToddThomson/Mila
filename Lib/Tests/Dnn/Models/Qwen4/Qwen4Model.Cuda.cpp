@@ -113,7 +113,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             std::vector<std::int32_t> reply;
             const auto prompt_tokens = prompt();
 
-            const GenerateStatus status = model.generate( prompt_tokens, [&]( std::int32_t token ) { reply.push_back( token ); }, params );
+            const GenerateStatus status = model.generate( prompt_tokens, [&]( std::int32_t token ) { reply.push_back( token ); }, params ).status;
 
             EXPECT_EQ( status, GenerateStatus::MaxNewTokensReached );
 

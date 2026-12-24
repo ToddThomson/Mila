@@ -494,7 +494,7 @@ namespace Mila::Agents
                     generation_stop.emplace();
                     const std::stop_callback forward_halt( halted, [&generation_stop] { generation_stop->request_stop(); } );
 
-                    return seat_->generate( from, on_token, with, generation_stop->get_token() );
+                    return seat_->generate( from, on_token, with, generation_stop->get_token() ).status;
                 };
 
             GenerateStatus status = generate( tokens, params );
@@ -1204,7 +1204,7 @@ namespace Mila::Agents
                 (void)reader.feed( handle().tokenizer().decode( std::span<const std::int32_t>( &token, 1 ) ) );
             },
             params,
-            stop );
+            stop ).status;
 
         (void)reader.finish();
 

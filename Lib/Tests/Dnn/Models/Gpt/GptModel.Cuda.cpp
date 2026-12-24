@@ -245,7 +245,7 @@ namespace Mila::Tests::Dnn::Models
         params.max_new_tokens = 64;
 
         const auto status = model->generate(
-            prompt, [&emitted]( int32_t ) { ++emitted; }, params );
+            prompt, [&emitted]( int32_t ) { ++emitted; }, params ).status;
 
         EXPECT_EQ( status, GenerateStatus::ContextOverflow );
         EXPECT_EQ( emitted, kTokensBeforeBound );
@@ -272,7 +272,7 @@ namespace Mila::Tests::Dnn::Models
         params.max_new_tokens = kTokensBeforeBound - 1;
 
         const auto status = model->generate(
-            prompt, [&emitted]( int32_t ) { ++emitted; }, params );
+            prompt, [&emitted]( int32_t ) { ++emitted; }, params ).status;
 
         EXPECT_EQ( status, GenerateStatus::MaxNewTokensReached );
         EXPECT_EQ( emitted, *params.max_new_tokens );

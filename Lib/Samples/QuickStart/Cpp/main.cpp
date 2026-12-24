@@ -208,7 +208,7 @@ int main( int argc, char** argv )
             [&]( int32_t token_id ) {
                 std::cout << tokenizer->decode( std::span( &token_id, 1 ) ) << std::flush;
             },
-            params );
+            params ).status;
 
         // Why it stopped is the one outcome a caller cannot reconstruct from the tokens.
         std::cout << "\n\n[" << to_string( status ) << "]\n";

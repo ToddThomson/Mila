@@ -10,7 +10,7 @@ export module Dnn.ILanguageModel;
 import std;
 import Dnn.Component;
 import Dnn.GenerateParams;
-import Dnn.GenerateStatus;
+import Dnn.GenerateResult;
 export import Dnn.ModelState;
 import Dnn.RuntimeMode;
 import Dnn.TensorDataType;
@@ -38,7 +38,7 @@ namespace Mila::Dnn
         /**
          * @brief Generate tokens from a prompt, streaming each through on_token (LanguageModel::generate).
          */
-        [[nodiscard]] virtual GenerateStatus generate(
+        [[nodiscard]] virtual GenerateResult generate(
             std::span<const std::int32_t> prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,
             const GenerateParams& params = {},

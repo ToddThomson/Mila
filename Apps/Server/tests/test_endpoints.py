@@ -19,7 +19,7 @@ from mila_llm_server.config import loaded
 from mila_llm_server.protocols.anthropic import AnthropicAdapter
 from mila_llm_server.protocols.openai import OpenAIAdapter
 from mila_llm_server.routes import factory
-from mila_llm_server.schemas.internal import Sampling
+from mila_llm_server.schemas.internal import GenerationEnd, Sampling
 
 QWEN_TWO_CALLS = (
     "The user wants both.\n</think>\n\n"
@@ -55,10 +55,12 @@ class FakeWorker:
         self.lengths.append(max_new_tokens)
         self.begins_in_reasoning.append(begins_in_reasoning)
 
-        for piece in re.split(r"(?<=\n)", self.raw):
+        pieces = re.split(r"(?<=\n)", self.raw)
+
+        for piece in pieces:
             on_text(piece)
 
-        return "stop"
+        return GenerationEnd("stop", reused_prompt_tokens=3, completion_tokens=len(pieces) + 5, reasoning_tokens=2)
 
 
 @pytest.fixture
@@ -899,3 +901,53 @@ def test_no_family_is_named_outside_the_loader():
                 named.append(f"{path.name}:{number}: {line.strip()}")
 
     assert named == []
+
+
+# ---------------------------------------------------------------------------
+# Usage: the prompt tokens the model held already, and the reply tokens it reasoned with
+# ---------------------------------------------------------------------------
+
+ASK = {"messages": [{"role": "user", "content": "Weather?"}]}
+
+
+def test_chat_completions_counts_the_cached_and_the_reasoning_parts_inside_their_totals(serve):
+    http, _ = serve(OpenAIAdapter(), mila.ChatProtocol.qwen(), QWEN_ANSWER)
+
+    buffered = http.post("/v1/chat/completions", json=ASK).json()["usage"]
+    streamed = _events(http.post(
+        "/v1/chat/completions", json={**ASK, "stream": True, "stream_options": {"include_usage": True}}).text)[-1]["usage"]
+
+    assert buffered["prompt_tokens"] == 4
+    assert buffered["prompt_tokens_details"] == {"cached_tokens": 3}
+    # The worker's count, not the number of pieces the text came in.
+    assert buffered["completion_tokens"] == 9
+    assert buffered["completion_tokens_details"] == {"reasoning_tokens": 2}
+    assert streamed == buffered
+
+
+def test_responses_counts_the_cached_and_the_reasoning_parts_inside_their_totals(serve):
+    http, _ = serve(OpenAIAdapter(), mila.ChatProtocol.qwen(), QWEN_ANSWER)
+
+    buffered = http.post("/v1/responses", json={"input": "Weather?"}).json()["usage"]
+    streamed = _events(http.post("/v1/responses", json={"input": "Weather?", "stream": True}).text)[-1]["response"]["usage"]
+
+    assert buffered["input_tokens"] == 4
+    assert buffered["input_tokens_details"] == {"cached_tokens": 3}
+    assert buffered["output_tokens_details"] == {"reasoning_tokens": 2}
+    assert streamed == buffered
+
+
+def test_anthropic_counts_the_cached_part_beside_the_input_and_the_thinking_inside_the_output(serve):
+    http, _ = serve(AnthropicAdapter(), mila.ChatProtocol.qwen(), QWEN_ANSWER)
+    body = {**ASK, "max_tokens": 64}
+
+    buffered = http.post("/v1/messages", json=body).json()["usage"]
+    events = _events(http.post("/v1/messages", json={**body, "stream": True}).text)
+    opened = [event["message"]["usage"] for event in events if event["type"] == "message_start"]
+    closed = [event["usage"] for event in events if event["type"] == "message_delta"]
+
+    assert (buffered["input_tokens"], buffered["cache_read_input_tokens"]) == (1, 3)
+    assert buffered["output_tokens_details"] == {"thinking_tokens": 2}
+    # The stream opens before the prompt is read; the closing event's counts replace the opening ones.
+    assert opened == [{"input_tokens": 4, "output_tokens": 0}]
+    assert closed == [buffered]

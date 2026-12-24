@@ -1092,8 +1092,9 @@ tokens copies the ones it is routed to into the slots (decision 7).
   | Exact of 24 | 23 | 24 | 24 | 24 | 23 |
 
   118 of 120, every call well formed, none out of room, the reasoning 24 to 39 tokens a request on average. Both
-  misses are `read_document` for a document the history never read, answered by saying so; the arm draws that
-  document from all of PG-19, so the request is ambiguous rather than the reply wrong (`Issues/Untriaged.md`).
+  misses are `read_document` for a document the history never read, answered by saying so; the arm drew that
+  document from all of PG-19 until 2026-12-24, so the request was ambiguous rather than the reply wrong
+  (`../ContextProfile.md` 4.5).
   Gemma 26B-A4B, the same arm: 120 of 120 to 128K. 24 trials a band cannot tell the two apart.
 
 **Phase F -- the cache.** The model on one card, the bank in pinned host memory, slots sized from phase E.
@@ -1234,6 +1235,8 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      - Thinking off, all ten misses are in one conversation and none is a wrong value: Q8_0's eight repeat the
        `get_record` call that the history shows and the prompt does not declare, BF16's two are the right value cut by the
        arm's 24-token reply limit.
+     - The ambiguous read requests and the 24-token limit were corrected on 2026-12-24 (`../ContextProfile.md` 4.3, 4.5),
+       so a later run's numbers are not compared with this table's.
      - No difference here is larger than chance gives (sign tests: tool calls p = 0.25, absent records 0.22, thinking off
        0.11), and they do not all point one way. A loss of a few in a hundred would not have been seen. Code is not measured.
    - **Set aside** (2026-12-22, *decided*): every dense weight stays BF16. The master conversation puts quality and

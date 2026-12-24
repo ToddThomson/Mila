@@ -9,6 +9,7 @@ import std;
 import Dnn.ModelState;
 import Dnn.GenerationPause;
 import Dnn.GenerateParams;
+import Dnn.GenerateResult;
 import Dnn.GenerateStatus;
 import Dnn.ILanguageModel;
 import Deployment.ModelHandle;
@@ -137,11 +138,11 @@ namespace Mila::Agents
         return model_->handle_;
     }
 
-    GenerateStatus SharedModel::Seat::generate( std::span<const std::int32_t> prompt,
+    GenerateResult SharedModel::Seat::generate( std::span<const std::int32_t> prompt,
         const std::function<void( std::int32_t )>& on_token, GenerateParams params, std::stop_token stop )
     {
         if ( !model_->takeTurn( *this, stop ) )
-            return GenerateStatus::ClientCancelled;
+            return { GenerateStatus::ClientCancelled };
 
         struct TurnEnd
         {

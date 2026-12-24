@@ -20,6 +20,7 @@ from mila_llm_server.protocols.openai.chat import OpenAIChatCompletions, OpenAIC
 from mila_llm_server.protocols.utils import (
     CONTEXT_LIMIT, MAX_TOKENS, finish_reason_from_status, parse_completion_prompt, parse_stop, truncate_at_stop)
 from mila_llm_server.routes import factory
+from mila_llm_server.schemas.internal import GenerationEnd
 
 
 # ---------------------------------------------------------------------------
@@ -108,7 +109,7 @@ class FakeWorker:
         self.sampling = sampling
         self.length = max_new_tokens
 
-        return list(prompt_ids) + self.reply_ids, "stop"
+        return list(prompt_ids) + self.reply_ids, GenerationEnd("stop", reused_prompt_tokens=2)
 
 
 @pytest.fixture
@@ -137,6 +138,7 @@ def test_token_ids_reach_the_model_unencoded(client):
     assert fake.encoded == []
     assert fake.generated_from == [128000, 9906, 1917]
     assert response.json()["usage"]["prompt_tokens"] == 3
+    assert response.json()["usage"]["prompt_tokens_details"] == {"cached_tokens": 2}
 
 
 def test_a_text_prompt_is_still_encoded(client):

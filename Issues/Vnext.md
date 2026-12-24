@@ -1265,7 +1265,8 @@ it went with it.
 `api` · `apps` · `observability` · `mila-src`
 
 **Leaning, not a design; the work is secondary and waits.** The library is the authority of its own
-statistics. Today it keeps none: `LanguageModel::generate` returns only a `GenerateStatus`, and each consumer times
+statistics. Today it keeps no times: `LanguageModel::generate` returns why it stopped and the prompt tokens reused
+(`GenerateResult`, where these would go), and each consumer times
 itself from the token callback (Chat's `RoundTimer`, Mila Assistant's session, `mila-metal-model-timing`). That rests on
 `722fb7d1` (2026-07-01, `0.20.0-alpha.6+79`), which deleted `GenerationStatistics` on the premise that callback
 timestamps reconstruct the model's time. They do not: the callback runs inside the decode loop, so a consumer's

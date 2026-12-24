@@ -86,14 +86,14 @@ def run(model, tokenizer, prompt_tokens, max_new_tokens, temperature, top_k, top
     generated = []
 
     started = time.perf_counter()
-    # generate() hands out tokens as they are produced and returns why it stopped.
+    # generate() hands out tokens as they are produced; result.status is why it stopped.
     # Collecting them here is what makes this the blocking counterpart to chat.py:
     # nothing reaches the screen until the whole reply is in hand.
-    reason = model.generate(
+    result = model.generate(
         prompt_tokens, generated.append, max_new_tokens, temperature, top_k, top_p)
     elapsed = time.perf_counter() - started
 
-    return strip_control_tokens(tokenizer.decode(generated)), len(generated), elapsed, reason
+    return strip_control_tokens(tokenizer.decode(generated)), len(generated), elapsed, result.status
 
 
 def parse_args():

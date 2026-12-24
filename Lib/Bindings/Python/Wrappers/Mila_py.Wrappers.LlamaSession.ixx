@@ -7,6 +7,7 @@ export module Mila.Bindings:LlamaSession;
 
 import std;
 import :LlamaConfigInfo;
+import :GenerateResultInfo;
 
 namespace Mila::Bindings
 {
@@ -42,10 +43,8 @@ namespace Mila::Bindings
          * @brief Generate from a prompt, streaming each token through on_token.
          *
          * The same shape as the library's own LanguageModel::generate: tokens leave
-         * through the callback and the return value is why generation stopped, which
-         * is the one outcome a caller cannot reconstruct from the token stream. The
-         * status crosses as its wire spelling -- "stop", "length", "context_limit" or
-         * "cancelled" -- so no enum has to cross with it.
+         * through the callback and the return value is what a caller cannot reconstruct
+         * from the token stream, why generation stopped and the prompt tokens reused.
          *
          * @param thinking How the prompt was rendered, which picks the model's recommended setting for every
          *        knob not given. Empty is the template's default.
@@ -53,7 +52,7 @@ namespace Mila::Bindings
          *        the same reply whatever ran before. Empty continues the stream the previous reply left, and
          *        reuses the cached prefix.
          */
-        std::string generate(
+        GenerateResultInfo generate(
             const std::vector<std::int32_t>& prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,
             std::size_t max_new_tokens,

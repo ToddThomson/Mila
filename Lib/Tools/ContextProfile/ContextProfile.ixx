@@ -819,7 +819,9 @@ namespace Mila::Tools::ContextProfile
 
     // What the conversation leaves free in the band: the question, the reply and the scored answer.
     constexpr dim_t kQuestionReserve = 512;
-    constexpr int kReplyTokens = 24;
+
+    // Room for a reply that explains itself or lists the keys it read; the question takes the rest of the reserve.
+    constexpr int kReplyTokens = 384;
 
     // With thinking on: room for the reasoning and the answer. A reply that reaches it unclosed is a miss, counted apart.
     constexpr int kThinkingReplyTokens = 4096;
@@ -1102,6 +1104,49 @@ namespace Mila::Tools::ContextProfile
         std::vector<dim_t> depth_positions;
     };
 
+    /// What a recall reply came to.
+    enum class RecallOutcome : std::size_t { Recalled, OtherRecord, Invented, CalledTool, Cut, NoValue };
+
+    /// The outcomes' names in the JSON, in the enum's order.
+    constexpr std::string_view kOutcomeNames[] = { "recalled", "other_record", "invented", "called_tool", "cut", "no_value" };
+    constexpr std::size_t kOutcomeCount = std::size( kOutcomeNames );
+
+    /**
+     * The outcome of `reply`, the answer without its reasoning. The right value is Recalled whatever else is said. A
+     * value of another record counts as given for the one asked about only when the reply does not name the record it
+     * belongs to: a reply that has no value for the key and lists the records it did read is NoValue.
+     */
+    RecallOutcome recallOutcome( const std::string& reply, const Record& asked, const std::vector<Record>& records,
+        bool called_tool, bool reached_limit )
+    {
+        if ( reply.contains( asked.value ) )
+            return RecallOutcome::Recalled;
+
+        // IdentifierSource's alphabet, in the shape buildConversation gives a value.
+        static const std::regex value_shape( "\\b[A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4}\\b" );
+
+        bool invented = false;
+
+        for ( std::sregex_iterator match( reply.begin(), reply.end(), value_shape ), end; match != end; ++match )
+        {
+            const std::string value = match->str();
+            const auto owner = std::ranges::find( records, value, &Record::value );
+
+            if ( owner == records.end() || owner->depth == kDepthCount )
+                invented = true;
+            else if ( !reply.contains( owner->key ) )
+                return RecallOutcome::OtherRecord;
+        }
+
+        if ( invented )
+            return RecallOutcome::Invented;
+
+        if ( called_tool )
+            return RecallOutcome::CalledTool;
+
+        return reached_limit ? RecallOutcome::Cut : RecallOutcome::NoValue;
+    }
+
     /**
      * Book reads to fill the band less kQuestionReserve, with eight records at each of 0, 25, 50 and 75% of it and
      * eight just before the question, and eight keys never planted. Deterministic in the seed, the band and the
@@ -1222,18 +1267,21 @@ namespace Mila::Tools::ContextProfile
         }
 
         /// The reply after `logits`, the prefill's last row; the stop token that ends it is not part of it.
-        std::vector<std::int32_t> reply( const std::vector<float>& logits, dim_t position,
+        Measurement::SampledContinuation reply( const std::vector<float>& logits, dim_t position,
             const std::unordered_set<std::int32_t>& stops, dim_t context_length, int reply_tokens )
         {
-            std::vector<std::int32_t> tokens;
+            Measurement::SampledContinuation result;
             std::int32_t token = Measurement::argMax( logits );
 
             while ( !stops.contains( token ) )
             {
-                tokens.push_back( token );
+                result.tokens.push_back( token );
 
-                if ( static_cast<int>( tokens.size() ) >= reply_tokens || position >= context_length )
+                if ( static_cast<int>( result.tokens.size() ) >= reply_tokens || position >= context_length )
+                {
+                    result.reached_limit = true;
                     break;
+                }
 
                 host_.data()[ 0 ] = token;
                 copy( host_, device_ );
@@ -1242,7 +1290,7 @@ namespace Mila::Tools::ContextProfile
                 ++position;
             }
 
-            return tokens;
+            return result;
         }
 
         /**
@@ -1344,29 +1392,26 @@ namespace Mila::Tools::ContextProfile
 
         std::vector<double> thinking_tokens( kDepthCount + 1, 0.0 );
         std::vector<std::size_t> unclosed( kDepthCount + 1, 0 );
-        std::vector<std::size_t> tool_calls( kDepthCount + 1, 0 );
         std::size_t refills = 0;
 
-        // A thinking model unsure of a record reaches for the tool. An agent's harness stops at the call and runs it;
-        // here it stops at the call and counts it, an attempt to recover rather than a wrong answer.
+        // A model unsure of a record reaches for the tool the history used, though none is declared. An agent's
+        // harness stops at the call and runs it; here it stops at the call and counts it, an attempt to recover
+        // rather than a wrong answer.
         std::unordered_set<std::int32_t> reply_stops = stops;
         const std::string tool_call_open = configuration.family == Family::Gemma
             ? std::string( GemmaProtocol::kToolCallOpen )
             : std::string( QwenProtocol::kToolCallOpen );
 
-        if ( thinking )
-        {
-            const std::vector<std::int32_t> close = tokenizer.encode( configuration.family == Family::Gemma
-                ? std::string( GemmaProtocol::kToolCallClose )
-                : std::string( QwenProtocol::kToolCallClose ) );
+        const std::vector<std::int32_t> tool_call_close = tokenizer.encode( configuration.family == Family::Gemma
+            ? std::string( GemmaProtocol::kToolCallClose )
+            : std::string( QwenProtocol::kToolCallClose ) );
 
-            if ( close.size() != 1 )
-                throw std::logic_error( "the tool call's closing marker is not one token in this vocabulary" );
+        if ( tool_call_close.size() != 1 )
+            throw std::logic_error( "the tool call's closing marker is not one token in this vocabulary" );
 
-            reply_stops.insert( close.front() );
-        }
+        reply_stops.insert( tool_call_close.front() );
 
-        std::vector<std::size_t> exact( kDepthCount + 1, 0 );
+        std::vector<std::array<std::size_t, kOutcomeCount>> outcomes( kDepthCount + 1 );
         std::vector<std::size_t> trials( kDepthCount + 1, 0 );
         std::vector<double> answer_log_likelihood( kDepthCount + 1, 0.0 );
         std::vector<dim_t> answer_tokens( kDepthCount + 1, 0 );
@@ -1380,20 +1425,23 @@ namespace Mila::Tools::ContextProfile
 
             for ( std::size_t depth = 0; depth <= kDepthCount; ++depth )
             {
-                const auto [ low, high ] = wilsonInterval( exact[ depth ], trials[ depth ] );
+                const std::size_t exact = outcomes[ depth ][ std::to_underlying( RecallOutcome::Recalled ) ];
+                const auto [ low, high ] = wilsonInterval( exact, trials[ depth ] );
 
                 Json cell;
                 cell[ "depth" ] = depth < kDepthCount ? kDepthNames[ depth ] : "absent";
                 cell[ "trials" ] = trials[ depth ];
-                cell[ "exact" ] = exact[ depth ];
-                cell[ "exact_proportion" ] = static_cast<double>( exact[ depth ] ) / static_cast<double>( trials[ depth ] );
+                cell[ "exact" ] = exact;
+                cell[ "exact_proportion" ] = static_cast<double>( exact ) / static_cast<double>( trials[ depth ] );
                 cell[ "exact_interval" ] = { low, high };
+
+                for ( std::size_t outcome = 0; outcome < kOutcomeCount; ++outcome )
+                    cell[ "outcomes" ][ std::string( kOutcomeNames[ outcome ] ) ] = outcomes[ depth ][ outcome ];
 
                 if ( thinking )
                 {
                     cell[ "mean_thinking_tokens" ] = thinking_tokens[ depth ] / static_cast<double>( trials[ depth ] );
                     cell[ "unclosed" ] = unclosed[ depth ];
-                    cell[ "called_tool" ] = tool_calls[ depth ];
                 }
                 else
                 {
@@ -1477,7 +1525,7 @@ namespace Mila::Tools::ContextProfile
                 const std::vector<float> logits = Measurement::hostLogits( *network,
                     network->prefillFrom( Measurement::deviceTokens( *network, prompt ), end ) );
 
-                const std::vector<std::int32_t> reply =
+                const auto [ reply, reached_limit ] =
                     decoder.reply( logits, static_cast<dim_t>( prompt.size() ), reply_stops, network_context, reply_tokens );
 
                 // Thinking on: the answer is what follows the closing marker. Gemma may answer without opening the
@@ -1496,7 +1544,7 @@ namespace Mila::Tools::ContextProfile
                         answered.assign( marker + 1, reply.end() );
                     }
                     else if ( configuration.family == Family::Qwen || configuration.family == Family::Qwen4
-                        || static_cast<int>( reply.size() ) >= reply_tokens )
+                        || reached_limit )
                     {
                         reasoning = reply.size();
                         closed = false;
@@ -1505,7 +1553,9 @@ namespace Mila::Tools::ContextProfile
                 }
 
                 const std::string reply_text = tokenizer.decode( answered );
-                const bool recalled = reply_text.find( record.value ) != std::string::npos;
+                const bool called_tool = tokenizer.decode( reply ).contains( tool_call_open );
+                const RecallOutcome outcome =
+                    recallOutcome( reply_text, record, conversation.records, called_tool, reached_limit );
 
                 const std::vector<std::int32_t> value = tokenizer.encode( record.value );
 
@@ -1528,21 +1578,19 @@ namespace Mila::Tools::ContextProfile
                     }
                 }
 
-                exact[ record.depth ] += recalled ? 1 : 0;
+                outcomes[ record.depth ][ std::to_underlying( outcome ) ] += 1;
                 trials[ record.depth ] += 1;
                 answer_log_likelihood[ record.depth ] += log_likelihood;
                 answer_tokens[ record.depth ] += static_cast<dim_t>( value.size() );
                 thinking_tokens[ record.depth ] += static_cast<double>( reasoning );
                 unclosed[ record.depth ] += closed ? 0 : 1;
 
-                const bool called_tool = thinking && tokenizer.decode( reply ).find( tool_call_open ) != std::string::npos;
-                tool_calls[ record.depth ] += called_tool ? 1 : 0;
-
                 Json answer;
                 answer[ "depth" ] = record.depth < kDepthCount ? kDepthNames[ record.depth ] : "absent";
                 answer[ "key" ] = record.key;
                 answer[ "value" ] = record.value;
-                answer[ "recalled" ] = recalled;
+                answer[ "recalled" ] = outcome == RecallOutcome::Recalled;
+                answer[ "outcome" ] = kOutcomeNames[ std::to_underlying( outcome ) ];
                 answer[ "answer_log_likelihood" ] = thinking ? Json( nullptr ) : Json( log_likelihood );
                 answer[ "answer_tokens" ] = value.size();
                 answer[ "reply" ] = reply_text;
@@ -1551,7 +1599,6 @@ namespace Mila::Tools::ContextProfile
                 {
                     answer[ "thinking_tokens" ] = reasoning;
                     answer[ "reasoning_closed" ] = closed;
-                    answer[ "called_tool" ] = called_tool;
                     answer[ "reasoning" ] = tokenizer.decode( std::vector<std::int32_t>( reply.begin(),
                         reply.begin() + static_cast<std::ptrdiff_t>( reasoning ) ) );
                 }
@@ -1593,7 +1640,9 @@ namespace Mila::Tools::ContextProfile
     // is the one a user's load at the band builds.
     constexpr int kToolReplyTokens = 8192;
     constexpr dim_t kToolRequestReserve = 512;
-    constexpr std::size_t kToolRequestsPerConversation = 8;
+
+    // Each round asks one request of every tool.
+    constexpr std::size_t kToolRequestRounds = 2;
     constexpr std::uint64_t kToolSeed = 0x546f6f6c43616c6cull;
 
     constexpr std::string_view kToolTask =
@@ -1678,25 +1727,42 @@ namespace Mila::Tools::ContextProfile
         Json arguments;
     };
 
+    /// The document a conversation was reading when it stopped, and its parts not read.
+    struct UnreadParts
+    {
+        std::string document;
+        std::vector<int> parts;
+    };
+
+    /// The reads that fill a tool conversation, and what they leave unread.
+    struct ToolConversation
+    {
+        std::vector<ToolExchange> reads;
+        UnreadParts unread;
+    };
+
     /**
      * Eight requests, two for each tool, drawn from the seed: identifiers, dates, times and amounts no model has seen,
-     * so a right call is read from the request and the declarations, never from the weights.
+     * so a right call is read from the request and the declarations, never from the weights. A read asks for a part
+     * the conversation has not read of the document it was reading: the document is known and its text is not in the
+     * history, so one call is right.
      */
-    std::vector<ToolRequest> toolRequests( IdentifierSource& identifiers, const std::vector<fs::path>& books )
+    std::vector<ToolRequest> toolRequests( IdentifierSource& identifiers, UnreadParts unread )
     {
         constexpr std::string_view kCurrencies[] = { "USD", "EUR", "JPY", "GBP", "CAD", "CHF", "AUD", "SEK" };
 
         std::vector<ToolRequest> requests;
 
-        for ( int round = 0; round < 2; ++round )
+        for ( std::size_t round = 0; round < kToolRequestRounds; ++round )
         {
             const std::string key = identifiers.draw( 6 );
             requests.push_back( { std::format( "Fetch record {} for me.", key ), "get_record", Json{ { "record", key } } } );
 
-            const std::string document = "pg19-" + books[ identifiers.next() % books.size() ].stem().string();
-            const int part = static_cast<int>( 2 + identifiers.next() % 40 );
-            requests.push_back( { std::format( "Open part {} of the document {}.", part, document ), "read_document",
-                Json{ { "document", document }, { "part", part } } } );
+            const auto drawn = unread.parts.begin() + static_cast<std::ptrdiff_t>( identifiers.next() % unread.parts.size() );
+            const int part = *drawn;
+            unread.parts.erase( drawn );
+            requests.push_back( { std::format( "Open part {} of the document {}.", part, unread.document ), "read_document",
+                Json{ { "document", unread.document }, { "part", part } } } );
 
             const std::string title = "Review " + identifiers.draw( 4 );
             const std::string date = std::format( "2027-{:02}-{:02}", 1 + identifiers.next() % 12, 1 + identifiers.next() % 28 );
@@ -1760,8 +1826,31 @@ namespace Mila::Tools::ContextProfile
         return history;
     }
 
-    /// Book reads to fill `budget` tokens of history, rendered with the tools declared and a request after it.
-    std::vector<ToolExchange> toolConversation( const Turns::Protocol& protocol, const Turns::PromptOptions& prompt_options,
+    /// What the first `count` reads from book `first` onward leave unread of the last one's document.
+    UnreadParts unreadAfter( const std::vector<fs::path>& books, std::size_t first, std::size_t count )
+    {
+        BookText text( books, first );
+        UnreadParts unread;
+
+        for ( std::size_t read = 0; read < count; ++read )
+            unread.document = Json::parse( text.next().arguments )[ "document" ].get<std::string>();
+
+        while ( true )
+        {
+            const Json arguments = Json::parse( text.next().arguments );
+
+            if ( arguments[ "document" ].get<std::string>() != unread.document )
+                return unread;
+
+            unread.parts.push_back( arguments[ "part" ].get<int>() );
+        }
+    }
+
+    /**
+     * Book reads to fill `budget` tokens of history, rendered with the tools declared and a request after it. Where
+     * the last book ends with fewer parts unread than the requests need, reads are dropped until enough are.
+     */
+    ToolConversation toolConversation( const Turns::Protocol& protocol, const Turns::PromptOptions& prompt_options,
         Mila::Data::BpeTokenizer& tokenizer, const std::vector<fs::path>& books, dim_t budget, std::size_t index )
     {
         const auto tokensOf = [&]( const std::vector<ToolExchange>& reads )
@@ -1792,7 +1881,17 @@ namespace Mila::Tools::ContextProfile
         while ( !reads.empty() && tokensOf( reads ) > budget )
             reads.pop_back();
 
-        return reads;
+        while ( !reads.empty() )
+        {
+            UnreadParts unread = unreadAfter( books, index, reads.size() );
+
+            if ( unread.parts.size() >= kToolRequestRounds )
+                return { std::move( reads ), std::move( unread ) };
+
+            reads.pop_back();
+        }
+
+        throw std::runtime_error( std::format( "{} tokens of history hold no document to ask more of", budget ) );
     }
 
     template<typename TNetwork, typename TModel>
@@ -1875,9 +1974,9 @@ namespace Mila::Tools::ContextProfile
         {
             IdentifierSource identifiers( kToolSeed ^ ( static_cast<std::uint64_t>( band ) << 20 ) ^ index );
 
-            const std::vector<ToolExchange> reads =
+            const auto [ reads, unread ] =
                 toolConversation( *protocol, prompt_options, tokenizer, books, budget, index );
-            const std::vector<ToolRequest> requests = toolRequests( identifiers, books );
+            const std::vector<ToolRequest> requests = toolRequests( identifiers, unread );
 
             // Every request's whole prompt, and the tokens they all begin with: the conversation, prefilled once.
             std::vector<Turns::Prompt> prompts;
@@ -2110,9 +2209,37 @@ namespace Mila::Tools::ContextProfile
 
             const bool thinking = profile[ "recall" ].front().value( "thinking", false );
 
+            text += "\nWhat each reply came to, in trials. For a planted record every column after the first is a miss; for a "
+                "key never planted, no value is the right reply. Another record's value counts only when the reply does "
+                "not say whose it is.\n\n| Band | Record | Right value | Another record's value | Invented value | "
+                "Called the tool | Cut | No value |\n|---|---|---|---|---|---|---|---|\n";
+
+            for ( const Json& band : profile[ "recall" ] )
+            {
+                for ( const bool absent : { false, true } )
+                {
+                    text += std::format( "| {}{} | {} |", band[ "band" ].get<dim_t>(),
+                        band.value( "fits_free_memory", true ) ? "" : " (past free memory)", absent ? "absent" : "planted" );
+
+                    for ( const std::string_view outcome : kOutcomeNames )
+                    {
+                        std::size_t replies = 0;
+
+                        for ( const Json& cell : band[ "cells" ] )
+                        {
+                            if ( ( cell[ "depth" ] == "absent" ) == absent )
+                                replies += cell[ "outcomes" ][ std::string( outcome ) ].get<std::size_t>();
+                        }
+
+                        text += std::format( " {} |", replies );
+                    }
+
+                    text += "\n";
+                }
+            }
+
             text += thinking
-                ? "\nMean thinking tokens before the answer; in brackets the replies that never closed it, then those that "
-                  "called the tool instead of answering:\n\n| Band |"
+                ? "\nMean thinking tokens before the answer; in brackets the replies that never closed it:\n\n| Band |"
                 : "\nMean answer log-likelihood, nats a token of the value:\n\n| Band |";
 
             for ( const std::string_view depth : kDepthNames )
@@ -2136,11 +2263,8 @@ namespace Mila::Tools::ContextProfile
                     {
                         const std::size_t open = cell[ "unclosed" ].get<std::size_t>();
 
-                        const std::size_t calls = cell[ "called_tool" ].get<std::size_t>();
-
-                        text += std::format( " {:.0f}{}{} |", cell[ "mean_thinking_tokens" ].get<double>(),
-                            open == 0 ? std::string{} : std::format( " ({})", open ),
-                            calls == 0 ? std::string{} : std::format( ", {} called the tool", calls ) );
+                        text += std::format( " {:.0f}{} |", cell[ "mean_thinking_tokens" ].get<double>(),
+                            open == 0 ? std::string{} : std::format( " ({})", open ) );
                     }
                     else
                     {

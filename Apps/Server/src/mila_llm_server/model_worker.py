@@ -13,7 +13,7 @@ from typing import Callable
 
 import mila
 from mila_llm_server.config import settings, loaded
-from mila_llm_server.schemas.internal import Sampling
+from mila_llm_server.schemas.internal import GenerationEnd, Sampling
 
 # Degeneration backstop. A bad sample can fail to emit a call or stop token and instead
 # spam empty reasoning channels / repeat one token for the whole budget (observed on Gemma:
@@ -87,13 +87,17 @@ class StopMarkerScan:
     Finds a protocol's stop markers in a reply as it streams in, outside its reasoning only. Every protocol's
     parser reads calls outside the reasoning, so a call the model drafts while thinking is not a call, and stopping
     there would end the reply inside its reasoning, with nothing for the client to read.
+
+    inside says whether the reply is in its reasoning now, and touched whether any of the text last fed was, a marker
+    that opens or closes the reasoning included.
     """
 
     def __init__(self, markers, reasoning_open: str, reasoning_close: str, begins_in_reasoning: bool):
         self._markers = tuple(markers)
         self._open = reasoning_open
         self._close = reasoning_close
-        self._inside = begins_in_reasoning and bool(reasoning_close)
+        self.inside = begins_in_reasoning and bool(reasoning_close)
+        self.touched = self.inside
         self._pending = ""
         self._outside = ""
         self._longest = max((len(marker) for marker in self._markers), default=0)
@@ -101,10 +105,11 @@ class StopMarkerScan:
     def feed(self, text: str) -> str | None:
         """The first stop marker the reply now has outside its reasoning, or None."""
         self._pending += text
+        self.touched = self.inside
         start = max(0, len(self._outside) - self._longest)
 
         while self._pending:
-            if self._inside:
+            if self.inside:
                 index = self._pending.find(self._close)
 
                 if index < 0:
@@ -113,7 +118,7 @@ class StopMarkerScan:
                     break
 
                 self._pending = self._pending[index + len(self._close):]
-                self._inside = False
+                self.inside = False
                 continue
 
             index = self._pending.find(self._open) if self._open else -1
@@ -126,7 +131,8 @@ class StopMarkerScan:
 
             self._outside += self._pending[:index]
             self._pending = self._pending[index + len(self._open):]
-            self._inside = True
+            self.inside = True
+            self.touched = True
 
         window = self._outside[start:]
 
@@ -329,26 +335,28 @@ class ModelWorker:
         max_new_tokens: int,
         sampling: Sampling,
         stop_ctrl: mila.StopController | None = None,
-    ) -> tuple[list[int], str]:
-        """Prompt and completion ids, and the binding's status: stop, length, context_limit or cancelled."""
+    ) -> tuple[list[int], GenerationEnd]:
+        """Prompt and completion ids, and how the generation ended."""
         loop = asyncio.get_running_loop()
 
-        def _run() -> tuple[list[int], str]:
+        def _run() -> tuple[list[int], GenerationEnd]:
             # The binding streams tokens and returns why it stopped, so prompt + completion
             # is assembled here -- which is the shape this worker's callers slice.
             output = list(prompt_tokens)
             status = "failed"
 
             try:
-                status = self._model.generate(
+                result = self._model.generate(
                     prompt_tokens, output.append, max_new_tokens, **vars(sampling), stop_controller=stop_ctrl)
+                status = result.status
             except BaseException as error:
                 self._model_failed(error)
                 raise
             finally:
                 _log.info("generation ended: %s after %d tokens", status, len(output) - len(prompt_tokens))
 
-            return output, status
+            return output, GenerationEnd(
+                status, result.reused_prompt_tokens, completion_tokens=len(output) - len(prompt_tokens))
 
         return await loop.run_in_executor(self._executor, _run)
 
@@ -365,7 +373,7 @@ class ModelWorker:
         stop_ctrl: mila.StopController | None = None,
         stop_at_markers: bool = True,
         begins_in_reasoning: bool = False,
-    ) -> str:
+    ) -> GenerationEnd:
         """
         Runs the binding's generate() on the worker thread, delivering the decoded text as the model wrote it,
         markers and all: what it means is the protocol's to parse. on_text is called from the worker thread;
@@ -376,7 +384,7 @@ class ModelWorker:
         a result, which is the engine's to write, so a turn keeps every call the model makes before it. begins_in_reasoning is the prompt's
         `reply_begins_in_reasoning`: the reply opens inside the reasoning channel the template left open.
 
-        Returns the binding's status. A stop this worker requested at a marker is the model's turn ending, and
+        Returns how it ended. A stop this worker requested at a marker is the model's turn ending, and its status
         reads as `stop`; `cancelled` is left only for a stop the caller requested, whose reason the caller knows.
         """
         loop = asyncio.get_running_loop()
@@ -388,7 +396,7 @@ class ModelWorker:
         # Why the worker, rather than the model or the budget, ended the reply; logged, since a reply that stops
         # inside its reasoning reads to a client as the model saying nothing.
         cause = {"stopped_at": None}
-        produced = {"tokens": 0}
+        produced = {"tokens": 0, "reasoning": 0}
 
         def _degenerating(raw_text: str) -> bool:
             # Runaway reasoning channels: no legitimate answer opens this many.
@@ -417,9 +425,12 @@ class ModelWorker:
             text = stream.feed(token_id)
 
             if text is None:
+                # Part of a character, which is where the reply is now.
+                produced["reasoning"] += scan.inside
                 return
 
             matched = scan.feed(text)
+            produced["reasoning"] += scan.touched
             stop_now = matched is not None
 
             if stop_now and cause["stopped_at"] is None:
@@ -435,14 +446,15 @@ class ModelWorker:
                 ended_by_marker = True
                 stop_ctrl.request_stop()
 
-        def _run() -> str:
+        def _run() -> GenerationEnd:
             status = "failed"
 
             # Logged on the worker thread: a caller cancelled while the model runs -- a client that left -- never
             # resumes to log it, and the work it abandoned would leave no record.
             try:
-                status = self._model.generate(
+                result = self._model.generate(
                     prompt_tokens, _on_token, max_new_tokens, **vars(sampling), stop_controller=stop_ctrl)
+                status = result.status
             except BaseException as error:
                 self._model_failed(error)
                 raise
@@ -452,11 +464,10 @@ class ModelWorker:
                           f"; {stream.invalid_runs} runs of tokens that are not UTF-8, passed on as U+FFFD"
                           if stream.invalid_runs else "")
 
-            return status
+            return GenerationEnd("stop" if ended_by_marker else status, result.reused_prompt_tokens,
+                                 produced["tokens"], produced["reasoning"])
 
-        status = await loop.run_in_executor(self._executor, _run)
-
-        return "stop" if ended_by_marker else status
+        return await loop.run_in_executor(self._executor, _run)
 
     # ------------------------------------------------------------------
     # Diagnostics

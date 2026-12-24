@@ -411,7 +411,7 @@ namespace Mila::Tests::Dnn::Models
             model->setDecodeReplay( replay );
             std::vector<std::int32_t> tokens;
 
-            const GenerateStatus status = model->generate( prompt, [&]( std::int32_t token ) { tokens.push_back( token ); }, params );
+            const GenerateStatus status = model->generate( prompt, [&]( std::int32_t token ) { tokens.push_back( token ); }, params ).status;
             EXPECT_EQ( status, GenerateStatus::MaxNewTokensReached );
             EXPECT_EQ( model->isDecodeReplayed(), replay ) << "a self-check turned replay off";
 

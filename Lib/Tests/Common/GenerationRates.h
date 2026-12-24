@@ -65,7 +65,7 @@ namespace Mila::Tests::Common
 
                 const auto start = std::chrono::steady_clock::now();
                 const Mila::Dnn::GenerateStatus status =
-                    model->generate( prompt, []( std::int32_t ) {}, params, std::stop_token{} );
+                    model->generate( prompt, []( std::int32_t ) {}, params, std::stop_token{} ).status;
 
                 // One new token either way, so the prompt was prefilled whether or not that token stopped the run.
                 EXPECT_TRUE( status == Mila::Dnn::GenerateStatus::MaxNewTokensReached
@@ -105,7 +105,7 @@ namespace Mila::Tests::Common
 
                 const auto start = std::chrono::steady_clock::now();
                 const auto status = model->generate(
-                    prompt, [&]( std::int32_t ) { ++produced; }, params, std::stop_token{} );
+                    prompt, [&]( std::int32_t ) { ++produced; }, params, std::stop_token{} ).status;
                 const auto elapsed = std::chrono::steady_clock::now() - start;
 
                 EXPECT_EQ( produced, tokens )

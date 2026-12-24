@@ -80,10 +80,10 @@ def main():
     print(f"  config: {model.get_config()}")
 
     mila_gen = []
-    reason = model.generate(prompt_ids, mila_gen.append,
+    result = model.generate(prompt_ids, mila_gen.append,
                             max_new_tokens=args.max_new_tokens,
                             temperature=0.0, top_k=1)   # greedy argmax
-    print(f"Mila gen   : {mila_gen}  [{reason}]")
+    print(f"Mila gen   : {mila_gen}  [{result.status}]")
     print(f"           : {tokenizer.decode(mila_gen)!r}\n")
 
     # ---- Compare -------------------------------------------------------------

@@ -28,6 +28,7 @@ export import :ToolCallInfo;
 export import :TurnInfo;
 export import :ProtocolTokens;
 export import :Tokenizer;
+export import :GenerateResultInfo;
 export import :LlamaSession;
 export import :StoredModelInfo;
 export import :StoreUsageInfo;

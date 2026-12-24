@@ -71,7 +71,11 @@ class ServedReply:
     finish_reason: str
     stop_sequence: str | None = None
     prompt_tokens: int = 0
+    # Of prompt_tokens, not beside them: the first ones, which the model held already and did not read again.
+    cached_tokens: int = 0
     completion_tokens: int = 0
+    # Of completion_tokens, not beside them.
+    reasoning_tokens: int = 0
 
 
 def call_id(name: str, arguments: str) -> str:

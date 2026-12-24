@@ -173,6 +173,7 @@ export import Dnn.LanguageModel;
 export import Dnn.SamplingParams;
 export import Dnn.GenerateParams;
 export import Dnn.GenerateStatus;
+export import Dnn.GenerateResult;
 export import Dnn.GenerationPause;
 export import Dnn.PromptPrefixReuse;
 export import Dnn.RuntimeMode;

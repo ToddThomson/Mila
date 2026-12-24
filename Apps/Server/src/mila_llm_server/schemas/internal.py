@@ -44,6 +44,19 @@ class InferenceRequest:
 
 
 @dataclass
+class GenerationEnd:
+    """What the model reports once a generation ends, beside the tokens it wrote."""
+
+    # The binding's GenerateResult.status: stop, length, context_limit or cancelled.
+    status: str
+    # The prompt's first tokens the model still held from an earlier reply, and so did not read again.
+    reused_prompt_tokens: int = 0
+    # The tokens it wrote, and those of them in its reasoning, the channel's own markers included.
+    completion_tokens: int = 0
+    reasoning_tokens: int = 0
+
+
+@dataclass
 class InferenceResponse:
     text: str
     # Why the reply ended, in the routes' own terms (protocols.utils END_TURN and its siblings);
@@ -51,4 +64,6 @@ class InferenceResponse:
     finish_reason: str = "end_turn"
     stop_sequence: str | None = None
     prompt_token_count: int = 0
+    # Of prompt_token_count, not beside it.
+    cached_token_count: int = 0
     completion_token_count: int = 0

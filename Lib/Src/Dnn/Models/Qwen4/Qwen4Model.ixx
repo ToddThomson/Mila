@@ -36,6 +36,7 @@ import Dnn.Components.EmbeddingTableResidency;
 import Dnn.SamplingParams;
 import Dnn.GenerateParams;
 import Dnn.GenerateStatus;
+import Dnn.GenerateResult;
 import Dnn.GenerationPause;
 import Dnn.ModelState;
 import Dnn.PromptPrefixReuse;
@@ -368,7 +369,7 @@ namespace Mila::Dnn
             shared_prefix_ = state.shared_prefix;
         }
 
-        GenerateStatus onGenerating(
+        GenerateResult onGenerating(
             std::span<const std::int32_t> prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,
             const GenerateParams& params,
@@ -443,7 +444,7 @@ namespace Mila::Dnn
             live_tokens_.assign( prompt_tokens.begin(), prompt_tokens.end() );
 
             if ( plan_.speculativeDecode() )
-                return generateWithDraft( logits, static_cast<dim_t>( seq_len ), stop_ids, on_token, params, stop );
+                return { generateWithDraft( logits, static_cast<dim_t>( seq_len ), stop_ids, on_token, params, stop ), skipped };
 
             dim_t position = static_cast<dim_t>( seq_len );
             int emitted = 0;
@@ -461,7 +462,7 @@ namespace Mila::Dnn
                 {
                     this->getNetwork().synchronize();
 
-                    return GenerateStatus::ClientCancelled;
+                    return { GenerateStatus::ClientCancelled, skipped };
                 }
 
                 const bool more_steps_allowed = emitted + 1 < max_new;
@@ -490,7 +491,7 @@ namespace Mila::Dnn
                 {
                     this->getNetwork().synchronize();
 
-                    return GenerateStatus::Success;
+                    return { GenerateStatus::Success, skipped };
                 }
 
                 on_token( token );
@@ -498,7 +499,7 @@ namespace Mila::Dnn
 
                 if ( !decode_logits )
                 {
-                    return more_steps_allowed ? GenerateStatus::ContextOverflow : GenerateStatus::MaxNewTokensReached;
+                    return { more_steps_allowed ? GenerateStatus::ContextOverflow : GenerateStatus::MaxNewTokensReached, skipped };
                 }
 
                 this->enqueueSampleNext( *decode_logits, decode_token_device_, params.sampling );

@@ -60,7 +60,7 @@ namespace Mila::Tests::Dnn::Models::Llama
         {
             Generation result;
             result.status = model.generate( prompt, [&]( std::int32_t token ) { result.tokens.push_back( token ); },
-                params, std::stop_token{} );
+                params, std::stop_token{} ).status;
 
             return result;
         }

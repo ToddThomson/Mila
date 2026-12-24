@@ -195,7 +195,7 @@ def stream_turn(mila, model, tokenizer, prompt, args):
     previous_handler = signal.signal(signal.SIGINT, lambda *_: stop.request_stop())
 
     try:
-        reason = model.generate(
+        result = model.generate(
             prompt_tokens,
             on_token,
             args.max_new_tokens,
@@ -217,8 +217,8 @@ def stream_turn(mila, model, tokenizer, prompt, args):
 
     # A reply that ended on its own needs no announcement; the other three reasons all
     # mean it was cut short, which the text alone does not show.
-    if reason != "stop":
-        sys.stdout.write(f"[{reason}]\n")
+    if result.status != "stop":
+        sys.stdout.write(f"[{result.status}]\n")
 
     elapsed = time.perf_counter() - started
     generated = counters["tokens"]

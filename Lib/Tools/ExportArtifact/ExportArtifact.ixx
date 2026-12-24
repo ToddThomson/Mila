@@ -1147,7 +1147,7 @@ namespace Mila::Tools
         try
         {
             [[maybe_unused]] const GenerateStatus status =
-                model.generate( probe, []( std::int32_t ) {}, params );
+                model.generate( probe, []( std::int32_t ) {}, params ).status;
         }
         catch ( ... )
         {

@@ -52,6 +52,7 @@ import Dnn.Components.QwenFp4Codebook3PrecisionPlan;
 import Dnn.GenerateParams;
 import Dnn.GenerationPause;
 import Dnn.GenerateStatus;
+import Dnn.GenerateResult;
 import Dnn.PromptPrefixReuse;
 import Compute.Device;
 import Compute.DeviceId;
@@ -369,7 +370,7 @@ namespace Mila::Dnn
             shared_prefix_ = state.shared_prefix;
         }
 
-        GenerateStatus onGenerating(
+        GenerateResult onGenerating(
             std::span<const std::int32_t> prompt_tokens,
             const std::function<void( std::int32_t )>& on_token,
             const GenerateParams& params,
@@ -461,7 +462,7 @@ namespace Mila::Dnn
                     // Drain the in-flight sampling step so nothing runs past return.
                     this->getNetwork().synchronize();
 
-                    return GenerateStatus::ClientCancelled;
+                    return { GenerateStatus::ClientCancelled, skipped };
                 }
 
                 // Decode ahead only when another step could consume its logits: within the
@@ -489,7 +490,7 @@ namespace Mila::Dnn
                     // The ahead-decode of the stop token may still be in flight.
                     this->getNetwork().synchronize();
 
-                    return GenerateStatus::Success;
+                    return { GenerateStatus::Success, skipped };
                 }
 
                 on_token( token );
@@ -499,9 +500,9 @@ namespace Mila::Dnn
                 {
                     // No ahead-decode was enqueued, so the stream drained at the await above.
                     // Token budget takes precedence over the context bound.
-                    return more_steps_allowed
+                    return { more_steps_allowed
                         ? GenerateStatus::ContextOverflow
-                        : GenerateStatus::MaxNewTokensReached;
+                        : GenerateStatus::MaxNewTokensReached, skipped };
                 }
 
                 this->enqueueSampleNext( *decode_logits, decode_token_device_, params.sampling );

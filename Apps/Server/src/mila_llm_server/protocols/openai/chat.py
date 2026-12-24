@@ -166,6 +166,8 @@ class OpenAIChatCompletions(ChatEndpoint):
             "prompt_tokens": reply.prompt_tokens,
             "completion_tokens": reply.completion_tokens,
             "total_tokens": reply.prompt_tokens + reply.completion_tokens,
+            "prompt_tokens_details": {"cached_tokens": reply.cached_tokens},
+            "completion_tokens_details": {"reasoning_tokens": reply.reasoning_tokens},
         }
 
     def format(self, reply: ServedReply, context: ReplyContext) -> dict:
@@ -263,6 +265,7 @@ class OpenAICompletions(CompletionsCapable):
                 "prompt_tokens": response.prompt_token_count,
                 "completion_tokens": response.completion_token_count,
                 "total_tokens": response.prompt_token_count + response.completion_token_count,
+                "prompt_tokens_details": {"cached_tokens": response.cached_token_count},
             },
         }
 

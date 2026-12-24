@@ -32,6 +32,10 @@ It follows the binding rules the Python projection follows (`Lib/Bindings/README
   3.4, decided in section 8).
 - **An app adds no capability to the library** (CLAUDE.md), and a binding is not an app either: a gap
   between Python and .NET is a defect in one of them.
+- **Where a binding overlaps the C++ API it matches it**: the names, the fields and the behaviour, in the
+  language's own casing. A language's idiom may replace a C++ one, as `CancellationToken` does
+  `std::stop_token`; a shape of the binding's own may not. What C++ has and a binding does not is scope,
+  listed where it is left out.
 
 What it is for: a C# developer streams a reply from an installed model in about thirty lines, with the
 loop visible, as `Samples/QuickStart/Python/chat.py` does for Python.

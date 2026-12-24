@@ -103,7 +103,7 @@ def main():
 
     # The binding releases the GIL around generation, so this callback runs on a live
     # interpreter and the reply appears as it is produced rather than all at once.
-    reason = model.generate(
+    result = model.generate(
         prompt_tokens,
         on_token,
         MAX_NEW_TOKENS,
@@ -113,7 +113,7 @@ def main():
     )
 
     # Why it stopped is the one outcome a caller cannot reconstruct from the tokens.
-    print(f"\n\n[{reason}]")
+    print(f"\n\n[{result.status}]")
 
     return 0
 
