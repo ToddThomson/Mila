@@ -49,9 +49,15 @@ namespace
     constexpr std::uint8_t kPassPrefill = 1;
     constexpr std::uint8_t kPassDecode = 2;
 
+    // The most tokens the head drafts a round, as mila-qwen4-draft-rate's default.
+    constexpr dim_t kDrafts = 6;
+
     struct Options
     {
         fs::path weights;
+
+        /// The draft head's weights, to record its routing beside the layers'; empty decodes without one.
+        fs::path head;
         fs::path prompts;
         fs::path output;
         dim_t context{ 2048 };
@@ -177,6 +183,8 @@ namespace
 
             if ( argument == "--weights" )
                 options.weights = value();
+            else if ( argument == "--head" )
+                options.head = value();
             else if ( argument == "--prompts" )
                 options.prompts = value();
             else if ( argument == "--output" )
@@ -193,7 +201,7 @@ namespace
         {
             throw std::invalid_argument(
                 "usage: mila-expert-routing --weights <qwen4 .bin> --prompts <prompts.tsv> --output <dir> "
-                "[--context 2048] [--seed 1]" );
+                "[--head <draft head>] [--context 2048] [--seed 1]" );
         }
 
         return options;
@@ -207,8 +215,12 @@ namespace
         Qwen4ModelConfig config( options.context );
         config.withWeightQuantization( WeightQuantization::Q4_0 );
 
-        const auto plans = ModelType::planDeployment( options.weights,
-            DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
+        auto request = DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
+
+        if ( !options.head.empty() )
+            request.withSpeculativeDecode( options.head, kDrafts );
+
+        const auto plans = ModelType::planDeployment( options.weights, request );
 
         if ( !plans.has_value() )
             throw std::runtime_error( "the plan was refused: " + plans.error().toString() );
@@ -254,7 +266,10 @@ namespace
                 const std::string layer( path );
                 std::size_t& seen = prefill_rows_seen[ layer ];
                 const std::size_t rows = row_ids.size() / top_k;
-                const std::uint8_t pass = seen < prompt_rows ? kPassPrefill : kPassDecode;
+
+                // A prompt's rows go into the draft head's cache without its experts, so all it routes is drafting.
+                const bool drafts = layer.find( ".drafter." ) != std::string::npos;
+                const std::uint8_t pass = !drafts && seen < prompt_rows ? kPassPrefill : kPassDecode;
 
                 if ( pass == kPassPrefill )
                     seen += rows;

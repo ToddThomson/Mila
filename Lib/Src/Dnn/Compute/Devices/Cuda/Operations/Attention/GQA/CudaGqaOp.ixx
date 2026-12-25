@@ -40,6 +40,7 @@ import Compute.CudaDevice;
 import Compute.IKvInference;
 import Compute.GqaState;
 import Compute.KvCacheView;
+import Compute.LentCacheRows;
 import Compute.KvCachePlanes;
 import Compute.CudaKvCacheCopy;
 import Compute.CublasLtPlan;
@@ -207,6 +208,35 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
             view.fp8 = kFp8Cache;
 
             return view;
+        }
+
+        /**
+         * @brief The cache's rows of keys and values, one entry a KV head of each, for other data to use until a pass writes
+         *        them; none unless both prefill and decode run the fused kernels.
+         *
+         * Those read only rows a pass has written, where the unfused decode reads the whole capacity
+         * (Models/Qwen4-MoE.md 6.1). An FP8 cache's scales are not lent.
+         */
+        [[nodiscard]] std::vector<LentCacheRows> lendCacheRows() const
+        {
+            std::vector<LentCacheRows> lent;
+
+            if ( kBounded || !use_flash_prefill_ || !fusedDecodeRuns() )
+                return lent;
+
+            const std::size_t row_bytes = static_cast<std::size_t>( HS_ ) * sizeof( CacheNativeType );
+
+            for ( CacheNativeType* tensor : { k_opt_, v_opt_ } )
+            {
+                for ( int plane = 0; plane < B_ * NKV_; ++plane )
+                {
+                    lent.push_back( { reinterpret_cast<std::byte*>( tensor )
+                        + static_cast<std::size_t>( plane ) * static_cast<std::size_t>( cache_capacity_ ) * row_bytes,
+                        cache_capacity_, row_bytes } );
+                }
+            }
+
+            return lent;
         }
 
         bool rewindKvCache( dim_t position, dim_t cached_length ) override

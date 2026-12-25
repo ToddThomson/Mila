@@ -210,6 +210,9 @@ scratch-buffer trap it resembles:
 > a later call reads, and may not allocate or read device memory back to the host after its first call. A
 > violation is caught by the self-check on a network's third decode step, which turns replay off and warns.
 
+Device memory may change between two steps, as long as the change is queued on the context's stream: the next step, called or replayed, reads what it
+finds. Qwen 4 moves its experts this way, by editing the table its kernels read their addresses from (`Models/Qwen4-MoE.md` 6.1).
+
 ### 5.4 Observation takes the called path
 
 Publications to observers are host callbacks, which a recording cannot make. A step with an activation

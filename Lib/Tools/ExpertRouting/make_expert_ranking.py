@@ -2,8 +2,9 @@
 """Rank each layer's experts by how often decode used them in recorded traces, for a split bank to load.
 
 Writes expert_ranking.safetensors: one INT32 tensor, expert_ranking [layers, experts], row l being layer l's experts,
-the most used first. Placed beside a model's weights, it chooses which experts are held in device memory
-(Specifications/Models/Qwen4-MoE.md 8, phase F step 2). It changes the speed of a reply and nothing it computes.
+the most used first. Traces recorded with the draft head (mila-expert-routing --head) add a last row for its experts.
+Placed beside a model's weights, it chooses which experts are held in device memory, and which are copied there first
+(Specifications/Models/Qwen4-MoE.md 6.1 and 8, phase F step 2). It changes the speed of a reply and nothing it computes.
 
 Decode only: prefill routes differently, and streams every expert a chunk uses. Each trace counts equally, so a long
 reply does not outweigh a short one.
@@ -27,7 +28,14 @@ from expert_cache_report import PASS_DECODE, Trace, TraceError, read_trace
 TENSOR_NAME = "expert_ranking"
 
 
+# The draft head's place among the layers: after every one of them.
+DRAFT_HEAD = sys.maxsize
+
+
 def layer_index(name: str) -> int:
+    if ".drafter." in name:
+        return DRAFT_HEAD
+
     match = re.search(r"tf_layer_(\d+)\.", name)
 
     if not match:
@@ -67,10 +75,13 @@ def rank_experts(traces: list[Trace]) -> list[list[int]]:
             for expert, count in enumerate(counts):
                 layer_shares[expert] += count / total
 
-    if sorted(shares) != list(range(len(shares))):
-        raise TraceError(f"the traces cover layers {sorted(shares)}, not every layer from 0")
+    layers = sorted(shares)
+    numbered = [layer for layer in layers if layer != DRAFT_HEAD]
 
-    return [sorted(range(expert_count), key=lambda expert: (-shares[layer][expert], expert)) for layer in range(len(shares))]
+    if numbered != list(range(len(numbered))):
+        raise TraceError(f"the traces cover layers {numbered}, not every layer from 0")
+
+    return [sorted(range(expert_count), key=lambda expert: (-shares[layer][expert], expert)) for layer in layers]
 
 
 def write_ranking(ranking: list[list[int]], path: Path) -> None:
@@ -95,7 +106,7 @@ def main(arguments: list[str] | None = None) -> int:
         return 1
 
     write_ranking(ranking, options.output)
-    print(f"{options.output}: {len(ranking)} layers of {len(ranking[0])} experts, from {len(options.traces)} traces")
+    print(f"{options.output}: {len(ranking)} rows of {len(ranking[0])} experts, from {len(options.traces)} traces")
 
     return 0
 

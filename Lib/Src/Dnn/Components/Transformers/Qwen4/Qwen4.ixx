@@ -41,6 +41,7 @@ import Compute.DeviceId;
 import Compute.DeviceTypeTraits;
 import Compute.GqaState;
 import Compute.GqaWorkspace;
+import Compute.LentCacheRows;
 import Dnn.Components.Qwen4BlockWorkspace;
 import Compute.ExecutionContext;
 import Compute.ExecutionContextFactory;
@@ -79,6 +80,10 @@ namespace Mila::Dnn
      * Each full-attention layer attends the keys its indexer selects (Qwen4.md 3.3). Prefix reuse is a return to the
      * position savePosition() kept: the DeltaNet layers, the per-layer embeddings and the indexers' open blocks put back
      * their host copies, and the attention caches rewind positionally.
+     *
+     * The rows of the KV caches no conversation has reached hold copies of those experts, so a short conversation reads more
+     * of them from the device than the plan has room for (Models/Qwen4-MoE.md 6.1). Every pass that writes rows claims them
+     * first (claimCacheRows), which takes the copies out of their way.
      *
      * With a draft head (addDraftHead), every pass hands the head its rows, and draftTokensWhileSure() proposes the next
      * tokens for decodeTokens() to check (Models/Qwen4-MoE.md 9, decision 7).
@@ -131,6 +136,10 @@ namespace Mila::Dnn
         /// (Models/Qwen4-MoE.md 6.1, *The exchange's interval*).
         static constexpr dim_t kExpertTradeInterval = 32;
 
+        /// The rows a pass claims past those it writes: a draft's steps write a few, and most decode steps then find their rows
+        /// claimed.
+        static constexpr dim_t kRowsClaimedAhead = 256;
+
         /// Where a draft head runs: its rows go into its cache alone, which CUDA's attention does.
         static constexpr bool kDraftHeadRuns = TDeviceType == DeviceType::Cuda;
 
@@ -159,7 +168,10 @@ namespace Mila::Dnn
             this->setExecutionContext( exec_context_.get() );
         }
 
-        ~Qwen4Transformer() override = default;
+        ~Qwen4Transformer() override
+        {
+            waitForExpertCopies();
+        }
 
         // ====================================================================
         // Compute interface (inference-only)
@@ -234,12 +246,17 @@ namespace Mila::Dnn
                 }
             }
 
+            // The whole prompt's rows at once. Those past it that an earlier conversation claimed hold copies again.
+            claimCacheRows( T_prompt, true );
+
             TensorType* last_stream = nullptr;
             dim_t T_last = 0;
 
             for ( dim_t offset = start_offset; offset < T_prompt; offset += T_last )
             {
                 T_last = std::min<dim_t>( prefill_chunk_size_, T_prompt - offset );
+
+                requireRowsClaimed( offset + T_last );
 
                 const auto chunk_input = input.view( shape_t{ B, T_last }, offset );
 
@@ -376,6 +393,11 @@ namespace Mila::Dnn
             if ( tokens > 1 || draft_head_ )
                 undecided_ = UndecidedTokens{ position, tokens };
 
+            if ( const dim_t end = position + tokens; end + config_.getDecodeTokens() > claimed_rows_ )
+                claimCacheRows( end, false );
+
+            requireRowsClaimed( position + tokens );
+
             // One bank's call takes the slots for every layer's.
             if constexpr ( kStagesExperts )
             {
@@ -417,6 +439,7 @@ namespace Mila::Dnn
             {
                 // The head's row for a token is the one before the token's own.
                 const dim_t row = position - 1 + drafted;
+                requireRowsClaimed( row + 1 );
 
                 ( void )this->draftStep( draft_head_->draftToken(), row, [ & ]() -> TokenIndexType&
                 {
@@ -623,6 +646,9 @@ namespace Mila::Dnn
             const dim_t length = state.cached_length;
             undecided_ = {};
 
+            claimCacheRows( length, true );
+            requireRowsClaimed( length );
+
             for ( std::size_t i = 0; i < blocks_.size(); ++i )
                 blocks_[ i ]->copyStateIn( length, this->savedLayer( state, i, blocks_[ i ]->stateBytes( length ) ) );
 
@@ -684,6 +710,8 @@ namespace Mila::Dnn
                 throw std::logic_error( "Qwen4Transformer::loadDraftHeadParameters: no draft head was added" );
 
             draft_head_->loadParameters( reader );
+
+            fillExpertCopies( config_.getNumLayers(), config_.getNumLayers() + 1 );
         }
 
         // ====================================================================
@@ -728,8 +756,9 @@ namespace Mila::Dnn
          *
          * @param count   Experts a layer on the device, the same number in every layer.
          * @param ranking Every layer's experts, the first to be held first: [layers, experts], row by row. The device
-         *                holds the first @p count of each row. Empty holds the lowest-numbered. A draft head's bank,
-         *                which no ranking covers, holds its lowest-numbered until tradeExperts() moves them.
+         *                holds the first @p count of each row, and the copies in the KV caches' empty rows begin with the
+         *                next. Empty holds the lowest-numbered. A row more ranks a draft head's experts, which without
+         *                it begin with the lowest-numbered until tradeExperts() moves them.
          * @throws std::invalid_argument for a count past the experts a layer has, a ranking of another size or with an
          *         expert out of range or repeated among those held, or an expert format whose bank holds every expert on
          *         the device.
@@ -742,32 +771,34 @@ namespace Mila::Dnn
                     "Qwen4Transformer: {} experts on the device; a layer has {}", count, config_.getNumExperts() ) );
             }
 
-            if ( !ranking.empty() && std::ssize( ranking ) != config_.getNumLayers() * config_.getNumExperts() )
+            const dim_t ranked = config_.getNumLayers() * config_.getNumExperts();
+
+            if ( !ranking.empty() && std::ssize( ranking ) != ranked && std::ssize( ranking ) != ranked + config_.getNumExperts() )
             {
                 throw std::invalid_argument( std::format(
-                    "Qwen4Transformer: a ranking of {} experts; {} layers of {} have {}", ranking.size(),
-                    config_.getNumLayers(), config_.getNumExperts(), config_.getNumLayers() * config_.getNumExperts() ) );
+                    "Qwen4Transformer: a ranking of {} experts; {} layers of {} have {}, and a draft head {} more", ranking.size(),
+                    config_.getNumLayers(), config_.getNumExperts(), ranked, config_.getNumExperts() ) );
             }
 
-            std::vector<dim_t> experts( static_cast<std::size_t>( count ) );
-            std::iota( experts.begin(), experts.end(), dim_t{ 0 } );
+            expert_ranking_.assign( ranking.begin(), ranking.end() );
+
+            const auto firstRanked = [&]( dim_t bank )
+            {
+                std::vector<dim_t> experts( static_cast<std::size_t>( count ) );
+
+                if ( const std::span<const std::int32_t> row = rankingOf( bank ); !row.empty() )
+                    std::ranges::copy( row.first( static_cast<std::size_t>( count ) ), experts.begin() );
+                else
+                    std::iota( experts.begin(), experts.end(), dim_t{ 0 } );
+
+                return experts;
+            };
 
             for ( dim_t layer = 0; layer < config_.getNumLayers(); ++layer )
-            {
-                if ( !ranking.empty() )
-                {
-                    std::ranges::copy( ranking.subspan( static_cast<std::size_t>( layer * config_.getNumExperts() ),
-                        static_cast<std::size_t>( count ) ), experts.begin() );
-                }
-
-                expertBank( layer )->placeOnDevice( experts );
-            }
+                expertBank( layer )->placeOnDevice( firstRanked( layer ) );
 
             if ( draft_head_ )
-            {
-                std::iota( experts.begin(), experts.end(), dim_t{ 0 } );
-                draft_head_->experts()->placeOnDevice( experts );
-            }
+                draft_head_->experts()->placeOnDevice( firstRanked( config_.getNumLayers() ) );
         }
 
         /// The bytes of each allocation that holds experts in host memory at the current placement, in the order build()
@@ -790,8 +821,8 @@ namespace Mila::Dnn
 
         /**
          * @brief Count @p tokens decoded, and move the experts decode uses most into device memory in the background, in
-         *        exchange for ones used less (Models/Qwen4-MoE.md 6.1, decision D); between two decode passes, never
-         *        during a prefill.
+         *        exchange for ones used less or as copies in the KV caches' empty rows (Models/Qwen4-MoE.md 6.1); between two
+         *        decode passes, never during a prefill.
          *
          * It never waits: copies start here and complete while later passes run. Where an expert is read from changes no
          * result. Does nothing where every expert is on the device.
@@ -801,7 +832,13 @@ namespace Mila::Dnn
             if constexpr ( kTradesExperts )
             {
                 if ( expert_trader_ )
-                    expert_trader_->advance( tokens );
+                {
+                    // Rows the next claim takes before copies chosen from here on, or at the choice after, would land: the
+                    // experts there are found another place now, while they are still read.
+                    const bool closes_soon = this->cachedLength() + config_.getDecodeTokens() + 2 * kExpertTradeInterval > claimed_rows_;
+
+                    expert_trader_->advance( tokens, closes_soon ? claimed_rows_ + kRowsClaimedAhead : claimed_rows_ );
+                }
             }
         }
 
@@ -814,7 +851,16 @@ namespace Mila::Dnn
                 return 0;
         }
 
-        /// Whether layer @p layer's device memory holds @p expert.
+        /// The experts decode reads from copies in the KV caches' empty rows, over every layer and the draft head.
+        [[nodiscard]] dim_t expertsCopied() const noexcept
+        {
+            if constexpr ( kTradesExperts )
+                return expert_trader_ ? expert_trader_->copies() : 0;
+            else
+                return 0;
+        }
+
+        /// Whether layer @p layer's device stack holds @p expert; a copy in a KV cache's empty rows does not count.
         bool isExpertOnDevice( dim_t layer, dim_t expert ) const
         {
             return expertBank( layer )->isExpertOnDevice( expert );
@@ -845,6 +891,7 @@ namespace Mila::Dnn
                 draft_head_->resetKvCache();
 
             undecided_ = {};
+            claimCacheRows( 0, true );
             this->setCachedLength( 0 );
             this->discardDecodeRecordings();
         }
@@ -994,6 +1041,8 @@ namespace Mila::Dnn
 
             this->getExecutionContext()->synchronize();
             this->getExecutionContext()->releaseLoadStaging();
+
+            fillExpertCopies( 0, config_.getNumLayers() );
         }
 
     protected:
@@ -1020,8 +1069,9 @@ namespace Mila::Dnn
             deltanet_blocks_.clear();
             attention_blocks_.clear();
 
-            // A copy to or from these may still be on the stream.
+            // A copy to or from these may still be on the stream, and copies of experts on their way into the caches.
             exec_context_->synchronize();
+            waitForExpertCopies();
 
             for ( SavedCopies& copies : saved_ )
                 copies.clear();
@@ -1142,6 +1192,8 @@ namespace Mila::Dnn
                     draft_head_->setState( gqa_state );
             }
 
+            lendCacheRowsToExperts( T );
+
             // Every operation shares the context's one scratch buffer; reserving it at the largest request puts it in the
             // footprint.
             this->getExecutionContext()->reserveScratch( this->getMemoryStats().device_scratch_bytes );
@@ -1175,6 +1227,112 @@ namespace Mila::Dnn
 
         // Moves experts between device and host memory as decode uses them; null when every expert is on the device.
         std::shared_ptr<ExpertTraderType> expert_trader_;
+
+        // As placeExpertsOnDevice() took it: a row a layer, perhaps one for a draft head, or empty.
+        std::vector<std::int32_t> expert_ranking_;
+
+        // The rows [0, claimed) of every KV cache are the conversation's; past them are copies of experts. The caches' whole
+        // length when none are kept, so every pass finds its rows claimed.
+        dim_t claimed_rows_{ 0 };
+        dim_t cache_rows_{ 0 };
+        bool lends_cache_rows_{ false };
+
+        /// Bank @p bank's row of the ranking, a draft head's being the one after the layers'; empty where it has none.
+        std::span<const std::int32_t> rankingOf( dim_t bank ) const
+        {
+            const auto experts = static_cast<std::size_t>( config_.getNumExperts() );
+            const std::size_t first = static_cast<std::size_t>( bank ) * experts;
+
+            return first + experts <= expert_ranking_.size()
+                ? std::span<const std::int32_t>( expert_ranking_ ).subspan( first, experts ) : std::span<const std::int32_t>{};
+        }
+
+        /// Hand the trader the attention caches' rows, once every layer has its kernels.
+        void lendCacheRowsToExperts( dim_t context_length )
+        {
+            cache_rows_ = context_length;
+            claimed_rows_ = context_length;
+            lends_cache_rows_ = false;
+
+            if constexpr ( kTradesExperts )
+            {
+                if ( !expert_trader_ )
+                    return;
+
+                std::vector<LentCacheRows> lent;
+
+                const auto append = [&lent]( const std::vector<LentCacheRows>& rows ) { lent.insert( lent.end(), rows.begin(), rows.end() ); };
+
+                for ( const auto* block : attention_blocks_ )
+                    append( block->lendCacheRows() );
+
+                if ( draft_head_ )
+                    append( draft_head_->lendCacheRows() );
+
+                for ( dim_t bank = 0; bank < config_.getNumLayers() + ( draft_head_ ? 1 : 0 ); ++bank )
+                {
+                    if ( const std::span<const std::int32_t> row = rankingOf( bank ); !row.empty() )
+                        expert_trader_->setRanking( static_cast<std::size_t>( bank ), row );
+                }
+
+                lends_cache_rows_ = expert_trader_->lendRows( lent );
+
+                if ( lends_cache_rows_ )
+                    claimed_rows_ = 0;
+            }
+        }
+
+        /**
+         * @brief Make rows [0, @p rows) of every KV cache, and kRowsClaimedAhead more, the conversation's, before a pass
+         *        writes them: ordered on the stream after the last pass that read a copy there.
+         *
+         * The one way rows are taken from the copies, and given back when a conversation shortens. Launches, so never
+         * inside a recorded pass.
+         *
+         * @param prompt Whether the rows come at once, so the experts that lose their copies had no warning.
+         */
+        void claimCacheRows( dim_t rows, bool prompt )
+        {
+            if constexpr ( kTradesExperts )
+            {
+                if ( lends_cache_rows_ )
+                {
+                    claimed_rows_ = std::min( rows + kRowsClaimedAhead, cache_rows_ );
+                    expert_trader_->claimRows( claimed_rows_, prompt );
+                }
+            }
+        }
+
+        /// Refuse a pass that writes rows up to @p rows where copies of experts are: it would write over weights. Asked
+        /// here and not in the attention operation, which a replayed pass does not call.
+        void requireRowsClaimed( dim_t rows ) const
+        {
+            if ( lends_cache_rows_ && rows > claimed_rows_ && claimed_rows_ < cache_rows_ )
+            {
+                throw std::logic_error( std::format( "Qwen4Transformer: a pass writes the KV caches to row {} and only {} are "
+                    "claimed; the rest hold copies of experts", rows, claimed_rows_ ) );
+            }
+        }
+
+        /// Fill the empty rows with copies of banks [first, end)'s experts, once their weights are loaded.
+        void fillExpertCopies( [[maybe_unused]] dim_t first, [[maybe_unused]] dim_t end )
+        {
+            if constexpr ( kTradesExperts )
+            {
+                if ( lends_cache_rows_ )
+                    expert_trader_->fillCopies( static_cast<std::size_t>( first ), static_cast<std::size_t>( end ) );
+            }
+        }
+
+        /// The caches and the banks are freed apart, and a copy reads one and writes the other.
+        void waitForExpertCopies() const noexcept
+        {
+            if constexpr ( kTradesExperts )
+            {
+                if ( expert_trader_ )
+                    expert_trader_->wait();
+            }
+        }
 
         ExpertBankType* expertBank( dim_t layer ) const
         {

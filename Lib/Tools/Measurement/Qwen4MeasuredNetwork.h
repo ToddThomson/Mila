@@ -33,11 +33,13 @@ namespace Mila::Measurement
         Serialization::WeightsReader reader( file );
         const auto blob = reader.template readTensorBlob<Compute::CpuMemoryResource>( "expert_ranking" );
         const shape_t expected{ config.getNumLayers(), config.getNumExperts() };
+        const shape_t with_draft_head{ config.getNumLayers() + 1, config.getNumExperts() };
+        const shape_t& stored = blob.getMetadata().shape;
 
-        if ( blob.getMetadata().dtype != TensorDataType::INT32 || blob.getMetadata().shape != expected )
+        if ( blob.getMetadata().dtype != TensorDataType::INT32 || ( stored != expected && stored != with_draft_head ) )
             throw std::runtime_error( std::format( "'{}' does not rank this model's experts", file.string() ) );
 
-        std::vector<std::int32_t> ranking( static_cast<std::size_t>( expected[ 0 ] * expected[ 1 ] ) );
+        std::vector<std::int32_t> ranking( static_cast<std::size_t>( stored[ 0 ] * stored[ 1 ] ) );
         std::memcpy( ranking.data(), blob.data(), ranking.size() * sizeof( std::int32_t ) );
 
         return ranking;

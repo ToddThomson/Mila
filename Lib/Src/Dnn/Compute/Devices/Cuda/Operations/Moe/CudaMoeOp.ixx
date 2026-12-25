@@ -168,6 +168,14 @@ namespace Mila::Dnn::Compute::Cuda::Moe
                 trader_->finish();
         }
 
+        /// Read every expert from its stack again, before the stacks' bytes are written: the trader's copies of this bank's
+        /// experts hold what they were made from.
+        void dropExpertCopies() const
+        {
+            if ( trades_ )
+                trader_->dropCopies( trader_bank_ );
+        }
+
         /// Wait for the copies of a trade under way, before the stacks are freed.
         void waitForTrades() const noexcept
         {

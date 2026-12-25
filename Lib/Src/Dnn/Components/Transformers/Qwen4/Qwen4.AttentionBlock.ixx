@@ -223,6 +223,13 @@ namespace Mila::Dnn
                 attn_->setUseFlashDecode( enabled );
         }
 
+        /// The attention cache's rows for other data to use until a pass writes them (GroupedQueryAttention::lendCacheRows).
+        [[nodiscard]] std::vector<LentCacheRows> lendCacheRows() const
+            requires ( TDeviceType == DeviceType::Cuda )
+        {
+            return requireAttention().lendCacheRows();
+        }
+
         bool supportsKvCache() const noexcept override
         {
             return attn_ && attn_->supportsKvCache();

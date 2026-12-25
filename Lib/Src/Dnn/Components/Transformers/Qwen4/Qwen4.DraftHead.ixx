@@ -39,6 +39,7 @@ import Compute.DeviceType;
 import Compute.DeviceTypeTraits;
 import Compute.IExecutionContext;
 import Compute.GqaState;
+import Compute.LentCacheRows;
 import Compute.OperationTraits;
 import Compute.OperationType;
 import Serialization.Tensor;
@@ -442,6 +443,15 @@ namespace Mila::Dnn
         void setUseFlashPrefill( bool enabled )
         {
             layer_->setUseFlashPrefill( enabled );
+        }
+
+        /// The rows of the head's own cache for other data to use until a pass writes them.
+        [[nodiscard]] std::vector<LentCacheRows> lendCacheRows() const
+            requires ( TDeviceType == DeviceType::Cuda )
+        {
+            requireBuilt( "lendCacheRows" );
+
+            return layer_->lendCacheRows();
         }
 
         /// The head's own routed experts, held on the device and in host memory as the target's layers' are.

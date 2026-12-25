@@ -1,6 +1,7 @@
 /**
  * @file CudaExpertTrader.ixx
- * @brief Moves the experts decode uses most into device memory while a reply is written, without stopping it.
+ * @brief Moves the experts decode uses most into device memory while a reply is written, without stopping it, and keeps
+ *        copies of more in KV cache rows no conversation has reached.
  */
 
 module;
@@ -11,13 +12,14 @@ export module Compute.CudaExpertTrader;
 
 import std;
 import Compute.IExecutionContext;
+import Compute.LentCacheRows;
 import Dnn.TensorTypes;
 
 namespace Mila::Dnn::Compute::Cuda::Moe
 {
     /**
-     * @brief Trades host experts for device experts, over every split bank of a network, in the background of its decode
-     *        steps (Models/Qwen4-MoE.md 6.1, decision D).
+     * @brief Trades host experts for device experts and copies others into lent cache rows, over every split bank of a
+     *        network, in the background of its decode steps (Models/Qwen4-MoE.md 6.1).
      *
      * Each decode step counts the experts it chose. Every interval of tokens the counts are taken, the earlier ones
      * decayed and the new ones added, and each bank trades a host expert for a device expert while the first's score passes
@@ -26,8 +28,12 @@ namespace Mila::Dnn::Compute::Cuda::Moe
      * the device row this frees; the table is pointed at it, and its host row is the next spare. So each expert has a whole
      * copy where the table points at every moment, a decode step may run between any two, and no result changes.
      *
-     * The host starts copies and edits tables between passes and waits for neither. New trades are chosen only when none
-     * is waiting or under way.
+     * A slot is room for one expert in the rows lendRows() is given, and belongs to one bank. A copy there is a host
+     * expert's second place: its host row keeps the original, so dropping the copy is a table edit. An expert with a copy
+     * is never traded, since a trade gives its host row to another. claimRows() closes the slots a conversation reaches.
+     *
+     * The host starts copies and edits tables between passes and waits for neither. New trades and copies are chosen only
+     * when none is waiting or under way.
      *
      * Every call is made from the thread that drives the context's stream, and none during a decode recording.
      */
@@ -94,15 +100,55 @@ namespace Mila::Dnn::Compute::Cuda::Moe
          */
         void addBank( std::size_t index, Bank bank );
 
-        /// Where each of bank @p index's experts is, by the slots Bank describes; empty for a bank that was not added.
+        /// The order bank @p index's experts are copied in where their uses are equal, as before the first decode: every
+        /// expert once, the first to be copied first. By index until it is given.
+        void setRanking( std::size_t index, std::span<const std::int32_t> ranking );
+
+        /**
+         * @brief Divide @p lent into slots, a layer's worth of rows at a time from the end, among the banks added so far.
+         *
+         * Every slot is open and empty. The rows outlive every later call; call wait() before freeing them.
+         *
+         * @return Whether there is a slot.
+         */
+        bool lendRows( std::span<const LentCacheRows> lent );
+
+        /**
+         * @brief Rows [0, @p rows) of every lent run are their owner's from the next pass on, and the others are not.
+         *
+         * Closes the slots that reach into them: an expert read from one is read from host memory again, ordered on the
+         * context's stream after the passes queued before, and a copy on its way there is waited for by that stream, not by
+         * the host. Opens, empty, those past them.
+         *
+         * @param choose_next Whether the next advance() chooses copies anew, not an interval from the last choice: the
+         *                    rows were claimed or given back many at once.
+         */
+        void claimRows( dim_t rows, bool choose_next );
+
+        /// Fill the open slots of banks [first, end) with copies, by use and then ranking, the slots a conversation reaches last
+        /// first. The passes queued afterwards read them. For a load, once the banks hold their weights.
+        void fillCopies( std::size_t first, std::size_t end );
+
+        /// Read every expert of bank @p index from its stacks again, and forget its copies.
+        void dropCopies( std::size_t index );
+
+        /// The experts read from a slot, over every bank.
+        [[nodiscard]] dim_t copies() const noexcept;
+
+        /// Where each of bank @p index's experts is, by the slots Bank describes; empty for a bank that was not added. A copy
+        /// changes nothing here.
         [[nodiscard]] const std::vector<dim_t>& slots( std::size_t index ) const;
 
         /**
-         * @brief Count @p tokens decoded since the last call and move the trades on, between two passes. Never waits.
+         * @brief Count @p tokens decoded since the last call and move the trades and copies on, between two passes. Never
+         *        waits.
          *
          * The copies of a choice are spread over the tokens that follow it, and the banks take turns.
+         *
+         * @param closing_rows The rows claimRows() will have been given before a copy chosen later could land. A choice puts
+         *                     nothing in the slots that reach into them, and finds their experts another.
          */
-        void advance( dim_t tokens );
+        void advance( dim_t tokens, dim_t closing_rows = 0 );
 
         /**
          * @brief Complete the trades under way, before a pass that reads whole host stacks. Those not begun are left for the
@@ -112,7 +158,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
          */
         void finish();
 
-        /// Whether no trade is under way or waiting, and no counts are on their way to be chosen from.
+        /// Whether no trade or copy is under way or waiting, and no counts are on their way to be chosen from.
         [[nodiscard]] bool isIdle() const noexcept;
 
         /// The experts moved into device memory since construction.
@@ -131,8 +177,17 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         static constexpr float kTradeMargin = 2.0f;
         static constexpr std::size_t kMaximumTrades = 8;
 
+        // The empty slots a bank fills from one choice, which push no expert out. Twice kMaximumTrades by judgement, not
+        // measured.
+        static constexpr std::size_t kMaximumFills = 16;
+
+        // Where a slot begins, as the device's allocations do for the stacks.
+        static constexpr std::size_t kSlotAlignment = 256;
+
         // Lists of table edits, so one can be written while the card has yet to read the last few.
         static constexpr std::size_t kEditLists = 8;
+
+        static constexpr dim_t kNone = -1;
 
         enum class Stage : std::uint8_t
         {
@@ -148,11 +203,45 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             dim_t demoted{ 0 };
         };
 
+        /// Room for one copy. Its expert's table entries point here once the copy is whole; an expert on its way to a second
+        /// slot is still read from its first.
+        struct CopySlot
+        {
+            std::byte* memory{ nullptr };
+
+            // The first of the lent rows it reaches into.
+            dim_t first_row{ 0 };
+
+            std::size_t bank{ 0 };
+            bool open{ true };
+
+            // The expert whose copy is here or on its way, or none.
+            dim_t expert{ kNone };
+            bool copying{ false };
+
+            // Recorded after the last copy into it.
+            cudaEvent_t copied{ nullptr };
+        };
+
+        struct Copy
+        {
+            dim_t expert{ 0 };
+            dim_t slot{ 0 };
+        };
+
         struct BankState
         {
             Bank placed;
             std::vector<float> scores;
             std::deque<Trade> waiting;
+
+            // Each expert's place in the ranking.
+            std::vector<dim_t> ranks;
+
+            // The bank's slots, the last a conversation reaches first; and the slot each expert is read from, or none.
+            std::vector<dim_t> copy_slots;
+            std::vector<dim_t> copied_to;
+            std::deque<Copy> waiting_copies;
 
             // The trade under way, and the device row its demoted expert gives up.
             Trade trade;
@@ -166,9 +255,11 @@ namespace Mila::Dnn::Compute::Cuda::Moe
             cudaEvent_t copied{ nullptr };
         };
 
+        /// Of edits of different experts: the kernel applies them in no order.
         struct EditList
         {
             ExpertTableEdit* edits{ nullptr };
+            int count{ 0 };
             cudaEvent_t applied{ nullptr };
         };
 
@@ -194,18 +285,35 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         cudaEvent_t uses_taken_{ nullptr };
         bool taking_uses_{ false };
 
+        std::vector<CopySlot> slots_;
+
+        // The slots a copy is on its way to.
+        std::vector<dim_t> copying_;
+
+        // Where each region of an expert is in a slot.
+        std::array<std::size_t, kExpertCopyRegions> slot_offsets_{};
+
         dim_t tokens_since_choice_{ 0 };
         dim_t copies_to_spread_{ 0 };
         std::size_t next_bank_{ 0 };
         dim_t traded_{ 0 };
 
         void takeUses();
-        void chooseTrades();
-        void settleCopies( bool wait_for_list );
-        void startCopies( dim_t budget, bool begin_trades );
+        void chooseMoves( dim_t closing_rows );
+        dim_t chooseBankMoves( BankState& bank, dim_t closing_rows );
+        void moveOn( dim_t budget, bool begin, bool wait_for_list );
+        void landCopies( EditList& list );
         void copyExpert( BankState& bank, dim_t host_row, bool out );
+        void copyToSlot( const CopySlot& slot );
+        void leaveSlot( dim_t slot, EditList& list );
+        EditList& freeList();
+        void applyEdits( EditList& list );
+        [[nodiscard]] bool isRead( dim_t slot ) const;
         [[nodiscard]] ExpertTableEdit moveTo( BankState& bank, dim_t expert, dim_t slot ) const;
-        [[nodiscard]] bool isTrading() const noexcept;
+        [[nodiscard]] ExpertTableEdit pointAtStack( const BankState& bank, dim_t expert ) const;
+        [[nodiscard]] ExpertTableEdit pointAtSlot( const BankState& bank, dim_t expert, const CopySlot& slot ) const;
+        [[nodiscard]] bool isMoving() const noexcept;
+        void allocateEditLists( std::size_t edits );
         void releaseResources() noexcept;
     };
 }

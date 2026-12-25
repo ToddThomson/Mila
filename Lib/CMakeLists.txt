@@ -617,6 +617,7 @@ PUBLIC
         "Src/Dnn/Compute/Operations/GqaState.ixx"
         "Src/Dnn/Compute/Operations/GqaWorkspace.ixx"
         "Src/Dnn/Compute/Operations/KvCacheView.ixx"
+        "Src/Dnn/Compute/Operations/LentCacheRows.ixx"
         
         "Src/Logging/NullSink.ixx"
         "Src/Logging/FileSink.ixx"

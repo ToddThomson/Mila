@@ -319,8 +319,8 @@ namespace Mila::Dnn
             return device_experts_;
         }
 
-        /// Whether the device holds @p expert, an index below the bank's count. While a trade is under way (installExpertTrader)
-        /// it may hold neither of the two.
+        /// Whether the device stack holds @p expert, an index below the bank's count. While a trade is under way
+        /// (installExpertTrader) it may hold neither of the two; a copy the trader keeps elsewhere does not count.
         bool isExpertOnDevice( dim_t expert ) const noexcept
         {
             const std::vector<dim_t>& slots = expertSlots();
@@ -937,6 +937,7 @@ namespace Mila::Dnn
             const auto* source = static_cast<const std::byte*>( blob.data() );
 
             operation_->finishTrades();
+            operation_->dropExpertCopies();
             const std::vector<dim_t>& slots = expertSlots();
 
             const auto stackRow = [&]( dim_t expert, bool of_scales ) -> std::byte*

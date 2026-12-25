@@ -8,7 +8,7 @@ from what is free, takes the most context that limit holds, and a load held the 
 memory. Section 4.2, no read of an unwritten row, stands on its own and is not parked. Draft of 2026-11-11 follows,
 corrected where a fact was wrong.
 
-**On CUDA another design takes its place, proposed 2026-12-24:** the cache stays allocated whole, and its empty rows hold
+**On CUDA another design takes its place, built 2026-12-24:** the cache stays allocated whole, and its empty rows hold
 copies of experts until the conversation reaches them (`../Models/Qwen4-MoE.md` 6.1). It needs none of section 5's
 driver calls, which would put `libcuda` on the Linux wheel's link line (`DeviceAllocation.ixx`).
 
@@ -226,7 +226,7 @@ Each a probe outside the tree, like M7's; together about 15 minutes of machine t
 
 Nothing on CUDA needs it today: a card's memory is the model's. It would be built for a need of CUDA's own. The one in
 view: card memory used as a cache of MoE expert weights, filled and emptied as experts are used (`MixtureOfExperts.md`,
-expert residency), which was to need the same reserve, commit and release as section 3; `../Models/Qwen4-MoE.md` 6.1 now proposes to do
+expert residency), which was to need the same reserve, commit and release as section 3; `../Models/Qwen4-MoE.md` 6.1 does
 it without them. The KV cache would then grow on CUDA
 too, through the same contract, freeing the memory a short conversation does not use for that cache.
 

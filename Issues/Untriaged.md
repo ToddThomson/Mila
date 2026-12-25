@@ -1115,3 +1115,9 @@ Found 2026-12-23 in `mila-chat --output-format json`: `"context_limit": "Trained
 `Publishing/hooks/commit_checks.py`, `Publishing/release/version_sites.py` (`command_check`) @ 0.21.0-dev+215
 
 Found 2026-12-23, when a script had emptied the file: "The release version is written consistently" passed, since the check compares the published sites with each other and reads `Version.txt` only under `--expect`. Likely fix: the hook also refuses a `Version.txt` that is not a version.
+
+## Qwen 4 chooses a different context length for the same request when it is handed an earlier reading of the host's memory
+
+`Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`, `pins`), `Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_PlansOnTheHostMemoryAnotherPlanRead`) @ 0.21.0-dev+221
+
+Found 2026-12-24 on the 4070 with an automatic context and an FP8 cache: 98,304 tokens and 58 experts a layer on the card when given the reading the BF16 plan made, 73,728 and 62 when it reads for itself. The test fails every time, four of four, and passed on 2026-12-23, when more memory could be pinned and no plan met the limit. A plan that reads for itself keeps 256 MiB (`kPinnedMargin`) under the limit and one given a reading keeps none; the two plans' pinned memory differs by that much, 14.07 and 13.81 GiB. A comment in the code says a given reading needs no margin, being what a plan shortened to it was found to pin. That holds for the plan that made it, and here another cache format's plan uses it. Not checked: whether the longer plan loads.

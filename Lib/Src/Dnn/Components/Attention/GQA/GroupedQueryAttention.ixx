@@ -25,6 +25,7 @@ import Compute.ExecutionContextFactory;
 import Compute.OperationTraits;
 import Compute.GqaState;
 export import Compute.KvCacheView;
+export import Compute.LentCacheRows;
 import Compute.MemoryResource;
 import Compute.CpuMemoryResource;
 import Compute.IKvInference;
@@ -525,6 +526,14 @@ namespace Mila::Dnn
             requires ( TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal )
         {
             return operation_->getKvCacheView();
+        }
+
+        /// The cache's rows for other data to use until a pass writes them (CudaGqaOp::lendCacheRows); after build() and the
+        /// choice of prefill and decode kernels, which decides whether there are any.
+        [[nodiscard]] std::vector<Compute::LentCacheRows> lendCacheRows() const
+            requires ( TDeviceType == DeviceType::Cuda )
+        {
+            return operation_->lendCacheRows();
         }
 
         /**

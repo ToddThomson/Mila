@@ -14,7 +14,10 @@
 #include <gtest/gtest.h>
 #include <cuda_runtime.h>
 #include <algorithm>
+#include <array>
+#include <atomic>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -28,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -1753,6 +1757,358 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
             for ( std::size_t index = 0; index < cases.size(); ++index )
                 EXPECT_TRUE( savedTensors( *banks[ index ] ) == savedTensors( *whole[ index ] ) ) << "bank " << index;
         }
+    }
+
+    // Copies of experts in a cache's empty rows (Models/Qwen4-MoE.md 6.1): three banks trade and copy while a conversation
+    // claims rows, a few at a time and a whole prompt at once, and shorter ones give them back. Claimed rows are filled with
+    // NaN on the stream at once, as a cache's writes would fill them with something else, so an expert still read from one
+    // changes the output, and a copy that lands in one afterwards is found there. Every pass equals the bank held whole, and
+    // at the end so does every expert's bytes: no copy outlived its original.
+    // Paced, every copy has landed at the next pass; unpaced, wherever they have got to; late, the trader is not told for
+    // seven passes at a time that any has, so slots close while their experts' further copies are still on their way.
+    TEST_F( MixtureOfExpertsCudaTests, Q4_0_SplitBanks_CopiesInRowsAConversationClaimsAreBitIdentical )
+    {
+        using Bank = CudaExperts<TensorDataType::BF16, Q4_0>;
+        using Staging = typename Bank::ExpertStagingType;
+
+        enum class Pace { Paced, Unpaced, Late };
+
+        const MixtureOfExpertsConfig config( kPackedHidden, kPackedIntermediate, kPackedExperts, kPackedTopK );
+        constexpr int64_t kShort = 5;
+        constexpr int kPasses = 720;
+        constexpr dim_t kInterval = 4;
+
+        // Four runs of rows, each with room for four experts and a little over.
+        constexpr dim_t kRuns = 4;
+        constexpr dim_t kRowBytes = 128;
+        constexpr dim_t kRows = 4 * static_cast<dim_t>( kQ4ExpertBytes ) / kRowBytes + 40;
+        constexpr dim_t kAhead = 16;
+
+        std::vector<PackedCase> cases{ sharingExperts( q4Case() ), sharingExperts( q4Case() ), sharingExperts( q4Case() ) };
+        cases[ 1 ].gate_up = q4ExactWeights( kPackedExperts * 2 * kPackedIntermediate, kPackedHidden, 31 );
+        cases[ 2 ].down = q4ExactWeights( kPackedExperts * kPackedHidden, kPackedIntermediate, 32 );
+
+        std::vector<std::unique_ptr<Bank>> whole;
+
+        for ( const PackedCase& routed : cases )
+            whole.push_back( makePackedCaseBank<Bank>( routed ) );
+
+        Bank sizing( "experts", config, Device::Cuda( 0 ) );
+        sizing.placeOnDevice( kPlacements[ 1 ] );
+
+        for ( const Pace pace : { Pace::Paced, Pace::Unpaced, Pace::Late } )
+        {
+            SCOPED_TRACE( pace == Pace::Paced ? "paced" : pace == Pace::Unpaced ? "unpaced" : "late" );
+
+            auto stream = createExecutionContext( Device::Cuda( 0 ) );
+
+            // The cache outlives the trader, which waits for its copies as the banks go.
+            Tensor<TensorDataType::UINT8, CudaDeviceMemoryResource> cache( Device::Cuda( 0 ), shape_t{ kRuns, kRows, kRowBytes } );
+            auto* cache_bytes = static_cast<std::byte*>( cache.rawData() );
+            ASSERT_EQ( cudaMemset( cache_bytes, 0, static_cast<std::size_t>( cache.size() ) ), cudaSuccess );
+
+            auto staging = std::make_shared<Staging>( Device::Cuda( 0 ), sizing.stagingSlotBytes(), kShort + 1 );
+            auto trader = std::make_shared<typename Bank::ExpertTraderType>( stream.get(), cases.size(), kPackedExperts, kInterval );
+            std::vector<std::unique_ptr<Bank>> banks;
+
+            for ( std::size_t index = 0; index < cases.size(); ++index )
+            {
+                banks.push_back( std::make_unique<BankOnContext>( "experts", config, *stream ) );
+                banks.back()->placeOnDevice( kPlacements[ 1 ] );
+                banks.back()->installExpertStaging( staging, index );
+                banks.back()->installExpertTrader( trader, index );
+                banks.back()->build( BuildContext( shape_t{ kPackedTokens, kPackedHidden }, RuntimeMode::Inference, false ) );
+                loadPackedCase( *banks.back(), cases[ index ] );
+            }
+
+            std::vector<LentCacheRows> lent;
+
+            for ( dim_t run = 0; run < kRuns; ++run )
+                lent.push_back( { cache_bytes + run * kRows * kRowBytes, kRows, static_cast<std::size_t>( kRowBytes ) } );
+
+            ASSERT_TRUE( trader->lendRows( lent ) );
+            trader->fillCopies( 0, cases.size() );
+            ASSERT_EQ( trader->copies(), 16 ) << "a slot a copy";
+
+            // Loading a bank again drops its copies, which hold what it held before.
+            loadPackedCase( *banks[ 1 ], cases[ 1 ] );
+            ASSERT_LT( trader->copies(), 16 );
+            trader->fillCopies( 1, 2 );
+            ASSERT_EQ( trader->copies(), 16 );
+
+            dim_t held = 0;
+            dim_t claimed = 0;
+            dim_t fewest = 16;
+            dim_t most_after_shortening = 0;
+            bool shortened = false;
+
+            // The claimed rows still hold what the conversation wrote.
+            const auto expectClaimedRowsUntouched = [&]
+            {
+                stream->synchronize();
+                trader->wait();
+
+                std::vector<std::uint8_t> host( static_cast<std::size_t>( cache.size() ) );
+                ASSERT_EQ( cudaMemcpy( host.data(), cache_bytes, host.size(), cudaMemcpyDeviceToHost ), cudaSuccess );
+
+                for ( dim_t run = 0; run < kRuns; ++run )
+                {
+                    const auto first = host.begin() + run * kRows * kRowBytes;
+
+                    ASSERT_EQ( std::count( first, first + claimed * kRowBytes, std::uint8_t{ 0xFF } ), claimed * kRowBytes )
+                        << "a copy landed in claimed rows of run " << run;
+                }
+            };
+
+            const auto claim = [&]( dim_t rows, bool prompt )
+            {
+                claimed = std::min( rows + kAhead, kRows );
+                trader->claimRows( claimed, prompt );
+
+                for ( const LentCacheRows& run : lent )
+                {
+                    ASSERT_EQ( cudaMemsetAsync( run.first_row, 0xFF, static_cast<std::size_t>( claimed * kRowBytes ),
+                        dynamic_cast<ExecutionContext<DeviceType::Cuda>&>( *stream ).getStream() ), cudaSuccess );
+                }
+            };
+
+            dim_t untold = 0;
+            int last_prompt = 0;
+            int closes_counted = 0;
+
+            // The slots of a run begin at its end, one after another.
+            const auto openSlots = [&]
+            {
+                dim_t open = 0;
+
+                for ( dim_t depth = 1; depth <= 4; ++depth )
+                    open += kRows - depth * static_cast<dim_t>( kQ4ExpertBytes ) / kRowBytes >= claimed ? kRuns : 0;
+
+                return open;
+            };
+
+            for ( int pass = 0; pass < kPasses; ++pass )
+            {
+                std::vector<std::int32_t> selections = cases[ 0 ].selections;
+
+                for ( std::int32_t& expert : selections )
+                    expert = static_cast<std::int32_t>( ( expert + pass / 40 * 5 ) % kPackedExperts );
+
+                const bool long_prefill = pass % 180 == 179;
+                const bool short_prefill = pass % 180 == 89;
+                const int64_t rows = long_prefill ? kPackedTokens : short_prefill ? kShort : pass % 3 == 2 ? 3 : 1;
+                const bool prefills = long_prefill || short_prefill;
+
+                if ( prefills )
+                {
+                    trader->finish();
+                    staging->forget();
+
+                    if ( long_prefill )
+                        staging->begin();
+
+                    ASSERT_NO_FATAL_FAILURE( expectClaimedRowsUntouched() );
+
+                    // Conversations of other lengths: from nearly full to nearly empty, and the other way.
+                    const dim_t before = claimed;
+                    held = std::array<dim_t, 4>{ 390, 20, 200, 0 }[ static_cast<std::size_t>( pass / 90 ) % 4 ];
+                    ASSERT_NO_FATAL_FAILURE( claim( held, true ) );
+                    shortened = shortened || claimed < before;
+                    last_prompt = pass;
+                }
+                else if ( held + rows + 3 > claimed )
+                {
+                    const bool settled = pace == Pace::Paced && pass - last_prompt > 40 && trader->isIdle();
+                    const dim_t open = openSlots();
+                    ASSERT_NO_FATAL_FAILURE( claim( held + rows, false ) );
+
+                    // The experts worth keeping have left the slots that close, so every other slot is still read from.
+                    if ( settled && openSlots() < open )
+                    {
+                        EXPECT_EQ( trader->copies(), openSlots() ) << "pass " << pass << ", " << open << " slots open before";
+                        ++closes_counted;
+                    }
+                }
+
+                held = std::min<dim_t>( held + rows, kRows );
+
+                const int64_t first = pass % ( kPackedTokens - rows + 1 );
+
+                for ( std::size_t index = 0; index < cases.size(); ++index )
+                {
+                    const auto runOn = [&]( Bank& bank )
+                    {
+                        return run( bank, cases[ index ].input.data() + first * kPackedHidden,
+                            cases[ index ].combine.data() + first * kPackedTopK, selections.data() + first * kPackedTopK,
+                            shape_t{ 1, rows, kPackedHidden }, shape_t{ 1, rows, kPackedTopK }, !prefills );
+                    };
+
+                    ASSERT_EQ( countBitMismatches( runOn( *banks[ index ] ), runOn( *whole[ index ] ) ), 0 )
+                        << std::format( "pass {}, {} tokens, {} rows held, bank {}, {} copies, {} traded", pass, rows, held, index,
+                            trader->copies(), trader->traded() );
+                }
+
+                fewest = std::min( fewest, trader->copies() );
+
+                if ( shortened )
+                    most_after_shortening = std::max( most_after_shortening, trader->copies() );
+
+                if ( prefills )
+                    continue;
+
+                untold += rows;
+
+                if ( pace == Pace::Paced )
+                    trader->wait();
+
+                if ( pace == Pace::Late && pass % 7 != 6 )
+                    continue;
+
+                trader->advance( untold, held + 3 + 2 * kInterval > claimed ? claimed + kAhead : claimed );
+                untold = 0;
+            }
+
+            ASSERT_NO_FATAL_FAILURE( expectClaimedRowsUntouched() );
+
+            if ( pace == Pace::Paced )
+                EXPECT_GT( closes_counted, 0 ) << "no slot closed with the copies settled";
+
+            EXPECT_GT( trader->traded(), 0 );
+            EXPECT_LT( fewest, 4 ) << "no conversation took the slots";
+            EXPECT_GT( most_after_shortening, 8 ) << "the slots a shorter conversation gave back stayed empty";
+
+            for ( std::size_t index = 0; index < cases.size(); ++index )
+                EXPECT_TRUE( savedTensors( *banks[ index ] ) == savedTensors( *whole[ index ] ) ) << "bank " << index;
+        }
+    }
+
+    // The two orders a copy keeps, on a trader alone, whose four experts are large enough that a copy takes milliseconds.
+    // A copy written over another waits for the passes already queued, which may read the one there: here a copy of the rows,
+    // held behind a host function until the trader has queued all it will. And what a conversation writes into rows it has
+    // claimed waits for a copy still on its way there.
+    TEST_F( MixtureOfExpertsCudaTests, ExpertTrader_CopiesWaitForThePassesBeforeAndClaimedRowsForTheCopies )
+    {
+        using Trader = typename CudaExperts<TensorDataType::BF16, Q4_0>::ExpertTraderType;
+        using TablePointer = decltype( Trader::Bank::table );
+
+        constexpr dim_t kExperts = 4;
+        constexpr dim_t kSlots = 2;
+        constexpr dim_t kRowBytes = 4096;
+        constexpr std::size_t kRegionBytes = std::size_t{ 8 } << 20;
+        constexpr std::size_t kExpertBytes = 4 * kRegionBytes;
+        constexpr std::size_t kCacheBytes = kSlots * kExpertBytes;
+        constexpr dim_t kRows = static_cast<dim_t>( kCacheBytes ) / kRowBytes;
+
+        const auto deviceBytes = []( std::size_t bytes )
+        {
+            auto tensor = std::make_unique<Tensor<TensorDataType::UINT8, CudaDeviceMemoryResource>>( Device::Cuda( 0 ), shape_t{ static_cast<dim_t>( bytes ) } );
+            EXPECT_EQ( cudaMemset( tensor->rawData(), 0, bytes ), cudaSuccess );
+
+            return tensor;
+        };
+
+        // Expert 0 is on the device; 1, 2 and 3 are the host stack's first rows, each byte its expert's number, and the last is spare.
+        void* in_host = nullptr;
+        ASSERT_EQ( cudaHostAlloc( &in_host, kExperts * kExpertBytes, cudaHostAllocMapped ), cudaSuccess );
+        const std::unique_ptr<void, decltype( []( void* memory ) { cudaFreeHost( memory ); } )> host_owner( in_host );
+        auto* host_stack = static_cast<std::byte*>( in_host );
+
+        const auto on_device = deviceBytes( kExpertBytes );
+        const auto cache = deviceBytes( kCacheBytes );
+        const auto snapshot = deviceBytes( kCacheBytes );
+        const auto table = deviceBytes( 4 * kExperts * sizeof( std::remove_pointer_t<TablePointer> ) );
+        const auto uses = deviceBytes( kExperts * sizeof( std::int32_t ) );
+        const auto host_rows = deviceBytes( kExperts * sizeof( std::int32_t ) );
+
+        typename Trader::Bank bank;
+        bank.table = static_cast<TablePointer>( table->rawData() );
+        bank.uses = static_cast<std::int32_t*>( uses->rawData() );
+        bank.host_rows = static_cast<std::int32_t*>( host_rows->rawData() );
+        bank.device_experts = 1;
+        bank.slots = { 0, 1, 2, 3 };
+
+        for ( std::size_t region = 0; region < bank.regions.size(); ++region )
+        {
+            std::byte* stack = host_stack + region * kExperts * kRegionBytes;
+
+            for ( std::size_t row = 0; row < kExperts; ++row )
+                std::memset( stack + row * kRegionBytes, static_cast<int>( row + 1 ), kRegionBytes );
+
+            bank.regions[ region ] = { static_cast<std::byte*>( on_device->rawData() ) + region * kRegionBytes, stack, nullptr, kRegionBytes };
+        }
+
+        auto context = createExecutionContext( Device::Cuda( 0 ) );
+        const cudaStream_t stream = dynamic_cast<ExecutionContext<DeviceType::Cuda>&>( *context ).getStream();
+        Trader trader( context.get(), 1, kExperts, 1 );
+        trader.addBank( 0, std::move( bank ) );
+
+        const LentCacheRows lent{ static_cast<std::byte*>( cache->rawData() ), kRows, static_cast<std::size_t>( kRowBytes ) };
+        ASSERT_TRUE( trader.lendRows( std::span( &lent, 1 ) ) );
+        trader.fillCopies( 0, 1 );
+        ASSERT_EQ( trader.copies(), kSlots );
+        context->synchronize();
+
+        // The bytes a slot's worth of rows holds, the last slot first, or -1 where they differ.
+        const auto slotsOf = [&]( const auto& tensor )
+        {
+            std::vector<std::uint8_t> host( kCacheBytes );
+            EXPECT_EQ( cudaMemcpy( host.data(), tensor.rawData(), kCacheBytes, cudaMemcpyDeviceToHost ), cudaSuccess );
+            std::vector<int> held;
+
+            for ( std::size_t slot = kSlots; slot-- > 0; )
+            {
+                const auto first = host.begin() + static_cast<std::ptrdiff_t>( slot * kExpertBytes );
+                const bool same = std::all_of( first, first + kExpertBytes, [&]( std::uint8_t byte ) { return byte == *first; } );
+                held.push_back( same ? *first : -1 );
+            }
+
+            return held;
+        };
+
+        ASSERT_EQ( slotsOf( *cache ), ( std::vector<int>{ 1, 2 } ) );
+
+        // What decodes that used only @p expert would have counted, on its way to the trader.
+        const auto use = [&]( std::size_t expert )
+        {
+            std::array<std::int32_t, kExperts> counts{};
+            counts[ expert ] = 100;
+            ASSERT_EQ( cudaMemcpy( uses->rawData(), counts.data(), sizeof( counts ), cudaMemcpyHostToDevice ), cudaSuccess );
+            trader.advance( 1 );
+            context->synchronize();
+        };
+
+        ASSERT_NO_FATAL_FAILURE( use( 3 ) );
+
+        std::atomic<bool> released{ false };
+        ASSERT_EQ( cudaLaunchHostFunc( stream, []( void* flag )
+        {
+            while ( !static_cast<std::atomic<bool>*>( flag )->load() )
+                std::this_thread::yield();
+        }, &released ), cudaSuccess );
+        EXPECT_EQ( cudaMemcpyAsync( snapshot->rawData(), cache->rawData(), kCacheBytes, cudaMemcpyDeviceToDevice, stream ), cudaSuccess );
+
+        trader.advance( 100 );
+        std::this_thread::sleep_for( std::chrono::milliseconds( 50 ) );
+        released = true;
+        context->synchronize();
+        trader.wait();
+
+        EXPECT_EQ( slotsOf( *snapshot ), ( std::vector<int>{ 1, 2 } ) ) << "a copy was written over one a queued pass could still read";
+        EXPECT_EQ( slotsOf( *cache ), ( std::vector<int>{ 1, 3 } ) ) << "expert 3 takes the place of 2, the least used and lower in the ranking";
+
+        tradeUntilIdle( trader, *context );
+        ASSERT_NO_FATAL_FAILURE( use( 2 ) );
+
+        trader.advance( 100 );
+        EXPECT_FALSE( trader.isIdle() ) << "nothing was on its way";
+        trader.claimRows( kRows, true );
+        EXPECT_EQ( cudaMemsetAsync( cache->rawData(), 0xFF, kCacheBytes, stream ), cudaSuccess );
+        context->synchronize();
+        trader.wait();
+
+        EXPECT_EQ( slotsOf( *cache ), ( std::vector<int>{ 0xFF, 0xFF } ) ) << "a copy landed in rows already claimed";
+        EXPECT_EQ( trader.copies(), 0 );
+        EXPECT_EQ( trader.traded(), 0 );
     }
 
     // The trader refuses a bank it could not trade in: its spare row is where a trade's first copy goes.

@@ -338,6 +338,7 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Attention/GQA/CudaGqaOp.Fp8Cache.Cuda.cpp"
         "Dnn/Components/Attention/GQA/CudaGqaOp.KeyBounds.Cuda.cpp"
         "Dnn/Components/Attention/GQA/CudaGqaOp.SavedState.Cuda.cpp"
+        "Dnn/Components/Attention/GQA/CudaGqaOp.UnwrittenRows.Cuda.cpp"
         "Dnn/Models/LlaMa/Llama.InstructionRetention.Cuda.cpp"
         "Dnn/Components/Attention/MHA/MultiHeadAttention.Cuda.cpp"
         "Dnn/Components/Attention/QSA/QsaIndexer.Cuda.cpp"

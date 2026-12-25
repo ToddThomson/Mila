@@ -1215,7 +1215,8 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief The ranking of each layer's experts in the package, or an empty one when the package has none.
+         * @brief The ranking of each layer's experts in the package, and of a draft head's where it has a row more, or an
+         *        empty one when the package has none.
          *
          * @param files  The package's files, found by name.
          * @param config The network's configuration, which gives the ranking's shape.
@@ -1234,16 +1235,19 @@ namespace Mila::Dnn
 
             WeightsReader reader( file );
             const shape_t expected{ config.getNumLayers(), config.getNumExperts() };
+            const shape_t with_draft_head{ config.getNumLayers() + 1, config.getNumExperts() };
             const auto blob = reader.template readTensorBlob<CpuMemoryResource>( "expert_ranking" );
 
-            if ( blob.getMetadata().dtype != TensorDataType::INT32 || blob.getMetadata().shape != expected )
+            const shape_t& stored = blob.getMetadata().shape;
+
+            if ( blob.getMetadata().dtype != TensorDataType::INT32 || ( stored != expected && stored != with_draft_head ) )
             {
                 throw std::runtime_error( std::format( "Qwen4Model: '{}' must rank the experts as INT32 {}, got {} {}",
                     file.string(), shapeToString( expected ), tensorDataTypeToString( blob.getMetadata().dtype ),
                     shapeToString( blob.getMetadata().shape ) ) );
             }
 
-            std::vector<std::int32_t> ranking( static_cast<std::size_t>( expected[ 0 ] * expected[ 1 ] ) );
+            std::vector<std::int32_t> ranking( static_cast<std::size_t>( stored[ 0 ] * stored[ 1 ] ) );
             std::memcpy( ranking.data(), blob.data(), ranking.size() * sizeof( std::int32_t ) );
 
             return ranking;

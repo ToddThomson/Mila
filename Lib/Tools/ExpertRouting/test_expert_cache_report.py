@@ -217,6 +217,21 @@ class RankingTests(unittest.TestCase):
         self.assertEqual(header, {"expert_ranking": {"dtype": "I32", "shape": [2, 4], "data_offsets": [0, 32]}})
         self.assertEqual(list(struct.unpack_from("<8i", data, 8 + header_bytes)), [2, 3, 0, 1, 0, 1, 3, 2])
 
+    def test_the_draft_heads_row_is_the_last(self):
+        # Of two traces only one was recorded with the head, whose routing the trace names first.
+        with_head = report.TraceWriter()
+        with_head.routing(report.PASS_DECODE, "net.drafter.layer.moe.router", 4, 2, [[3, 1]])
+        with_head.routing(report.PASS_DECODE, "net.drafter.layer.moe.router", 4, 2, [[3, 0]])
+        with_head.routing(report.PASS_DECODE, "net.tf_layer_0.moe.router", 4, 2, [[2, 1]])
+        without = self.trace_of({0: [[2, 3]]})
+
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory) / "head.mert", Path(directory) / "without.mert"]
+            with_head.save(paths[0])
+            without.save(paths[1])
+
+            self.assertEqual(ranking.rank_experts([report.read_trace(path) for path in paths]), [[2, 1, 3, 0], [3, 0, 1, 2]])
+
     def test_refuses_traces_that_miss_a_layer(self):
         writer = self.trace_of({1: [[0, 1]]})
 

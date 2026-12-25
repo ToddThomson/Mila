@@ -307,6 +307,165 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         }
     }
 
+    // Copies of experts in the KV caches' empty rows change no logit (Models/Qwen4-MoE.md 6.1). Three conversations on one
+    // network of 1,024 positions: one decodes from near the start past three slots a cache's planes hold, a shorter one takes
+    // the rows back by its prompt and decodes three tokens a pass, some of them dropped, and is saved; one whose prompt fills
+    // the cache takes every slot, and the saved one is restored and goes on. Called and replayed, over both cache formats, and with a draft head
+    // whose drafts are part of what is compared. A claim left out is refused by the network, or fails here.
+    TEST_F( Qwen4ModelQ4CudaTests, CopiesInTheCachesEmptyRows_LogitsBitIdenticalAndReplayKept )
+    {
+        const fs::path draft_head = captureDirectory() / "qwen4_tiny_moe_drafter_bf16.bin";
+
+        if ( !fs::exists( draft_head ) )
+            GTEST_SKIP() << "Qwen 4 tiny draft head not present at: " << draft_head.string();
+
+        constexpr dim_t kLongContext = 1024;
+        constexpr dim_t kRows = 3;
+
+        const auto conversations = [&]<typename TNetwork>( std::type_identity<TNetwork>, std::optional<dim_t> on_device, bool replay, bool head )
+        {
+            const Qwen4Config config = Qwen4Config::fromModelSettings( Serialization::WeightsReader( weightsPath() ).getModelSettings() )
+                .withDecodeTokens( kRows ).withMaxSequenceLength( kLongContext );
+            TNetwork network( "qwen4", config, Device::Cuda( 0 ) );
+
+            if ( head )
+                network.addDraftHead();
+
+            if ( on_device )
+                network.placeExpertsOnDevice( *on_device, descendingRanking( config.getNumLayers() + ( head ? 1 : 0 ) ) );
+
+            network.build( BuildContext( shape_t{ 1, kLongContext }, RuntimeMode::Inference ).withPrefillSize( 512 ) );
+            network.setDecodeReplay( replay );
+
+            Serialization::WeightsReader reader( weightsPath() );
+            network.loadParameters( reader );
+
+            if ( head )
+            {
+                Serialization::WeightsReader head_reader( draft_head );
+                network.loadDraftHeadParameters( head_reader );
+            }
+
+            std::vector<std::vector<float>> passes;
+            const bool copies = on_device.has_value();
+
+            const auto tokensOf = [&]( int conversation, dim_t first, dim_t count )
+            {
+                Tensor<TensorDataType::INT32, CpuMemoryResource> host( Device::Cpu(), shape_t{ 1, count } );
+
+                for ( dim_t i = 0; i < count; ++i )
+                {
+                    const dim_t position = first + i;
+                    host.data()[ i ] = static_cast<std::int32_t>( ( tokens_[ static_cast<std::size_t>( position ) % tokens_.size() ]
+                        + 37 * conversation + position / 7 ) % kVocabulary );
+                }
+
+                return host;
+            };
+
+            const auto prefill = [&]( int conversation, dim_t length )
+            {
+                Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> prompt( Device::Cuda( 0 ), shape_t{ 1, length } );
+                copy( tokensOf( conversation, 0, length ), prompt );
+                passes.push_back( hostLogits( network, network.prefill( prompt ) ) );
+            };
+
+            Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> one( Device::Cuda( 0 ), shape_t{ 1, 1 } );
+            Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> several( Device::Cuda( 0 ), shape_t{ 1, kRows } );
+
+            const auto decodeOneAtATime = [&]( int conversation, dim_t first, dim_t end )
+            {
+                for ( dim_t position = first; position < end; ++position )
+                {
+                    copy( tokensOf( conversation, position, 1 ), one, context_.get() );
+                    context_->synchronize();
+                    passes.push_back( hostLogits( network, network.decode( one, position ) ) );
+
+                    // More tokens than the pass had, so choices come every few passes.
+                    network.tradeExperts( TNetwork::kExpertTradeInterval / 4 );
+                }
+            };
+
+            // One to three of a pass's three tokens stay.
+            const auto decodeSeveralAtATime = [&]( int conversation, dim_t position, int count )
+            {
+                for ( int pass = 0; pass < count; ++pass )
+                {
+                    copy( tokensOf( conversation, position, kRows ), several, context_.get() );
+                    context_->synchronize();
+
+                    if ( head )
+                    {
+                        const dim_t drafted = network.draftTokensWhileSure( several, position, 0.0f );
+                        auto host = toHost<TensorDataType::INT32>( several, context_.get() );
+                        context_->synchronize();
+                        EXPECT_EQ( drafted, kRows - 1 );
+                        passes.push_back( { static_cast<float>( host.data()[ 1 ] ), static_cast<float>( host.data()[ 2 ] ) } );
+                    }
+
+                    passes.push_back( hostLogits( network, network.decodeTokens( several, position ) ) );
+                    position += 1 + pass % kRows;
+                    EXPECT_TRUE( network.rewindKvCache( position ) );
+                    network.tradeExperts( TNetwork::kExpertTradeInterval / 4 );
+                }
+
+                return position;
+            };
+
+            const dim_t loaded = network.expertsCopied();
+            EXPECT_EQ( loaded > 0, copies ) << "after the load";
+
+            prefill( 0, 8 );
+            decodeOneAtATime( 0, 8, 620 );
+
+            const dim_t near_full = network.expertsCopied();
+            EXPECT_TRUE( !copies || near_full < loaded ) << near_full << " of " << loaded << " after 620 tokens";
+
+            prefill( 1, 60 );
+            const dim_t end = decodeSeveralAtATime( 1, 60, 70 );
+            EXPECT_TRUE( !copies || network.expertsCopied() > near_full ) << "the shorter conversation left the slots empty";
+
+            ModelState saved;
+            network.saveState( saved );
+            network.synchronize();
+
+            prefill( 2, 1000 );
+            EXPECT_EQ( network.expertsCopied(), 0 ) << "a full cache";
+            decodeOneAtATime( 2, 1000, 1020 );
+
+            network.restoreState( saved );
+            decodeOneAtATime( 1, end, end + 60 );
+            EXPECT_EQ( network.expertsCopied() > 0, copies ) << "after the restore";
+
+            EXPECT_EQ( network.isDecodeReplayed(), replay );
+
+            return passes;
+        };
+
+        const auto compare = [&]<typename TNetwork>( std::type_identity<TNetwork> network, const char* format )
+        {
+            for ( const bool head : { false, true } )
+            {
+                const auto whole = conversations( network, std::nullopt, true, head );
+
+                for ( const bool replay : { false, true } )
+                {
+                    const auto copied = conversations( network, 2, replay, head );
+                    ASSERT_EQ( copied.size(), whole.size() );
+
+                    for ( std::size_t pass = 0; pass < whole.size(); ++pass )
+                    {
+                        ASSERT_EQ( bitMismatches( copied[ pass ], whole[ pass ] ), 0 ) << std::format( "{} cache, {}{}, pass {}",
+                            format, replay ? "replayed" : "called", head ? ", draft head" : "", pass );
+                    }
+                }
+            }
+        };
+
+        compare( std::type_identity<Q4Network>{}, "BF16" );
+        compare( std::type_identity<Q4Fp8CacheNetwork>{}, "FP8" );
+    }
+
     // Several tokens a call over split banks: the pass copies its host experts into the staging slots a prefill also uses.
     // Three conversations, so a prefill writes the slots between passes replayed from one recording. Bit for bit the
     // network on the device.
