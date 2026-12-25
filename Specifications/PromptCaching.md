@@ -78,9 +78,10 @@ Consequences:
   retokenize the assistant turn differently from the generated ids; the common prefix
   simply ends at the first divergence and the tail re-prefills. Savings become partial,
   correctness is untouched.
-- Multi-session paged caching (vLLM-style radix trees) remains out of scope; if MIS
+- Multi-session paged caching (vLLM-style radix trees) remains out of scope here; if MIS
   grows session routing, this single-session policy moves up a layer and the primitives
-  below carry over unchanged.
+  below carry over unchanged. A paged cache for one person's agents is a direction
+  (`Direction/DynamicDeployment.md` 8, step 3).
 
 ---
 
@@ -201,4 +202,5 @@ order (`QwenProtocolFormat.ACallReadAndRenderedKeepsTheModelsOrder`,
 - **Not exposed**: the inference server and the bindings do not pass `shared_prefix`; a new conversation there reads its
   system prompt again on the families that cannot rewind.
 - **Deferred**: multi-session paged caching. Several agents take turns on one cache through `ModelState` instead
-  (`Apps/AssistantMasterSession.md` section 8).
+  (`Apps/AssistantMasterSession.md` section 8). Whether decoding them together is worth more than turns is measured
+  first (`Direction/DynamicDeployment.md` 14.5).

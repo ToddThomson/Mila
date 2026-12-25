@@ -24,6 +24,9 @@ belongs to one of them is carried to it in the same change.
   the supervisor on the development machine, and a candidate for the master: with its Q4_0 experts split between the
   card and pinned host memory, the most used on the card, it decodes at about 50 to 57 tokens/s on the 5060 Ti
   (*measured* 2026-12-21, section 8 phase F).
+- **Its place among Mila's agents** (*current thinking*, 2026-12-25, `../Direction/DynamicDeployment.md` 14): the
+  interactive master on the 5060 Ti, with agents of a smaller dense model on the 4070. Where there is one device, it does
+  scheduled work as several agents over a paged cache. Neither is built.
 - **Gemma 4 26B-A4B stays whole on its card** (*decided*). It runs within 16 GB of VRAM with no offloading or expert
   caching. Expert caching is for a model too large for the card, Qwen 4 the first.
 - **Rate is measured, not assumed away** (*decided*). Latency and decode rate are measured, in each role considered,
@@ -67,7 +70,7 @@ Not on the card: a tool-calling format, and the `transformers` version it requir
 |---|---|---|
 | `../Qwen4.md` | The architecture and its formulas (3.1-3.6); phases 0 and 1 built; `GatedResidual` and `NgramEmbedding` built on CUDA | Its plan targets a 27B that does not exist. This model is the Qwen 4 Mila ports; its section 2 gains this model's column and section 10's questions 1-4 are closed from section 2 above |
 | `../MixtureOfExperts.md` | `Router` and `RouterOp` (softmax over all, select, renormalize), the stacked bank, the grouped kernels; limits: top_k at most 16, the Q4_0 grouped prefill at most 256 experts | Section 8 calls expert residency an open axis; section 6 below is its first design, and the family-neutral part is carried back to section 8 |
-| `../Direction/DynamicDeployment.md` 13 | The supervisor as a role, borrowing the master's card while the person is away, a disk tier | 9.7 (which model) has Qwen 4 as a candidate (section 1), not a decision |
+| `../Direction/DynamicDeployment.md` 13, 14 | The supervisor as a role, borrowing the master's card while the person is away, a disk tier; the master and its agents on one device and on two | 9.7 (which model) has Qwen 4 as a candidate for the supervisor and, as current thinking, the interactive master (section 1) |
 | `../LayerSplit.md` 2 | The dev machine's links: 5060 Ti PCIe Gen5 x8, ~24 GB/s from host; 4070 Gen4 x4 through the chipset, ~6.5 GB/s (*measured*) | -- |
 | `../Apps/AssistantMasterSession.md` 8.2 | Parked state in pinned host memory; disk waits for its 8.4 measurements | Unchanged |
 
@@ -271,6 +274,9 @@ layer two, so 44 planes, 1,628 slots over 41 banks. A slot spans 6,912 rows of a
 
 Slots are numbered from the end of their plane. Depth by depth, the slots of all planes are dealt to the banks in turn, so
 every layer has the same number to within one and loses them at the same rate, about one for every 7,000 tokens.
+
+This is the room behind one conversation. Several agents in one cache would take rows the copies use, and each would need a
+claim of its own (`../Direction/DynamicDeployment.md` 6, 14.4).
 
 **What is not lent.** The FP8 cache's row scales, which are small, and the indexer's keys, because a recorded decode scores
 them to the cache's capacity (`CudaQsaIndexerOp::select`).

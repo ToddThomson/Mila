@@ -65,7 +65,8 @@ switch ( outcome.end ) { /* section 4.2 */ }
 ```
 
 - **`run` blocks on the caller's thread, as `respond` does.** A program that wants it in the background owns the
-  thread. Mila has no scheduler and no timers: serving many and scheduling are non-goals (`Direction.md` 9).
+  thread. A task brings no scheduler and no timers: serving many users is a non-goal (`Direction.md` 9), and a scheduler
+  for one person's agents sharing a model is a direction of its own (`../Direction/DynamicDeployment.md` 8).
 - **The task is passed by reference and changes as it runs.** It holds what was spent and how far the plan has got,
   so another model continues it: release the session, create the next agent, `run` the same task. This is why the
   state is not the agent's.
