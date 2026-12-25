@@ -406,6 +406,49 @@ namespace Mila::Tests::Dnn::Components::Attention
         EXPECT_THROW( this->loaded()->advanceState( 1, position ), std::invalid_argument );
     }
 
+    // An open block put back after later writes goes on as the sequence did, kept in host memory or on the device.
+    TYPED_TEST( QsaIndexerCudaTests, OpenBlock_PutBackGoesOnAsTheSequenceDid )
+    {
+        const auto steps = captureSteps();
+        const auto indexer = this->loaded();
+
+        for ( std::size_t i = 0; i < 4; ++i )
+            ( void )this->runStep( *indexer, steps[ i ] );
+
+        auto snapshot = indexer->makeOpenBlockSnapshot();
+        auto device_copy = indexer->makeOpenBlockCopy();
+        indexer->snapshotOpenBlock( snapshot );
+        indexer->snapshotOpenBlock( device_copy );
+
+        const auto stateOf = [&]( dim_t length )
+        {
+            std::vector<std::byte> state( indexer->stateBytes( length ) );
+            indexer->copyStateOut( length, state );
+            indexer->getExecutionContext()->synchronize();
+
+            return state;
+        };
+
+        const auto finish = [&]
+        {
+            for ( std::size_t i = 4; i < steps.size(); ++i )
+                ( void )this->runStep( *indexer, steps[ i ] );
+
+            return stateOf( steps.back().first + steps.back().length );
+        };
+
+        const auto before = stateOf( steps[ 4 ].first );
+        const auto expected = finish();
+
+        indexer->restoreOpenBlock( snapshot );
+        EXPECT_EQ( stateOf( steps[ 4 ].first ), before );
+        EXPECT_EQ( finish(), expected );
+
+        indexer->restoreOpenBlock( device_copy );
+        EXPECT_EQ( stateOf( steps[ 4 ].first ), before );
+        EXPECT_EQ( finish(), expected );
+    }
+
     // The capture's decode steps, several in one call: every query still selects the reference's tokens, a block that
     // completes inside the call included, whatever the runs the eight steps are cut into.
     TYPED_TEST( QsaIndexerCudaTests, ADecodeOfSeveralTokens_SelectsTheCapturesTokens )

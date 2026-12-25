@@ -373,6 +373,34 @@ namespace Mila::Tests::Dnn::Components::Embeddings
         EXPECT_EQ( this->idsOnHost( *embedding )[ 0 ], 4 );
     }
 
+    // The rows a host works out for a token are the device's own: sequences shorter than the largest n-gram, eos anywhere,
+    // mixed values that go negative.
+    TYPED_TEST( NgramEmbeddingCudaTests, Hash_TheHostsRowsAreTheDevices )
+    {
+        const auto wide = NgramEmbeddingConfig( 4, 2, 12, 0 ).withHashConstants(
+            { 0x5bd1e9955bd1e995, -0x61c8864680b583eb, 0x2545f4914f6cdd1d, 0x369dea0f31a53f85 }, { 7, 11, 13, 17, 19, 23 }, { 0, 7, 18, 31, 48, 67 }, 90 );
+        const std::vector<int32_t> tokens{ 200000, 3, 0, 4, 248319, 9, 0, 0, 5, 131071, 6, 77 };
+
+        for ( const auto& config : { smallConfig(), wide } )
+        {
+            auto embedding = this->built( config, std::ssize( tokens ) );
+            (void)embedding->prefill( this->idTensor( tokens ), 0 );
+
+            const auto rows = this->idsOnHost( *embedding );
+            const auto heads = static_cast<size_t>( config.getHeads() );
+
+            for ( size_t t = 0; t < tokens.size(); ++t )
+            {
+                const auto host = config.rowsOfLast( std::span( tokens ).first( t + 1 ) );
+
+                ASSERT_EQ( host.size(), heads );
+
+                for ( size_t head = 0; head < heads; ++head )
+                    EXPECT_EQ( host[ head ], rows[ t * heads + head ] ) << "token " << t << " head " << head;
+            }
+        }
+    }
+
     // A chunk shorter than the history keeps the older ids: the decode after [2, 3] then [4] hashes 4 after 3 and 2.
     TYPED_TEST( NgramEmbeddingCudaTests, ChunkShorterThanTheHistoryEqualsOneChunk )
     {
@@ -708,6 +736,35 @@ namespace Mila::Tests::Dnn::Components::Embeddings
 
         const auto expected = this->toFloat( once->decode( ids, 3 ) );
         const auto actual = this->toFloat( twice->decode( ids, 3 ) );
+
+        EXPECT_EQ( std::memcmp( actual.data(), expected.data(), static_cast<size_t>( expected.size() ) * sizeof( float ) ), 0 );
+    }
+
+    // Asking for a token's rows early, the right token's or another's, changes nothing the decode then computes.
+    TYPED_TEST( NgramEmbeddingCudaTests, FileTable_AskingForRowsEarlyChangesNothing )
+    {
+        ScratchDirectory directory;
+        const std::vector<int32_t> prompt{ 2, 3, 4 };
+
+        auto plain = this->builtFromFile( directory.path(), 3 );
+        auto asked = this->builtFromFile( directory.path(), 3 );
+
+        for ( auto* embedding : { plain.get(), asked.get() } )
+            (void)embedding->prefill( this->idTensor( prompt ), 0 );
+
+        for ( const int32_t foreseen : { 6, 9 } )
+        {
+            std::vector<int32_t> sequence = prompt;
+            sequence.push_back( foreseen );
+            asked->prefetchRowsOfLast( sequence );
+        }
+
+        auto ids = this->idTensor( { 6 } );
+        plain->prepareDecode( ids );
+        asked->prepareDecode( ids );
+
+        const auto expected = this->toFloat( plain->decode( ids, 3 ) );
+        const auto actual = this->toFloat( asked->decode( ids, 3 ) );
 
         EXPECT_EQ( std::memcmp( actual.data(), expected.data(), static_cast<size_t>( expected.size() ) * sizeof( float ) ), 0 );
     }

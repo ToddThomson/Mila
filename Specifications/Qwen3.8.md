@@ -1898,7 +1898,8 @@ A `[head_key_dim, head_value_dim]` state is 64 KiB per head — too large for sh
 streaming it through global memory each step would cost more bandwidth per layer than reading
 the whole model. But **one thread per value column makes the recurrence entirely thread-local**:
 decay, `kv_mem`, the outer-product update and the output projection each touch only that
-column, with no cross-thread exchange. The state therefore stays in registers for the whole
+column, with no cross-thread exchange. (Since 2026-12-25 four adjacent threads hold a column between them and sum over a
+shuffle, which is 4.5 times faster a decode step: *The chunked kernel*, below.) The state therefore stays in registers for the whole
 chunk. Only q and k are shared (they are per key-head), so they pass through shared memory and
 their L2 norms are recomputed redundantly per thread — uniform control flow, no block
 reduction, no partial-warp sync.
@@ -2476,6 +2477,13 @@ by the quantized projections, not by the mixer. The one remaining lever on this 
 cores for the triangles and the state update, reachable only from the chunked form. Built
 2026-12-23 for BF16, where Qwen 4 35B-A3B's prefill needed it (`Models/Qwen4-MoE.md`): 2.7 ms against
 9.7 at that model's published geometry. This model runs it too, and its prefill has not been timed with it.
+
+**The recurrent kernel now splits the key dimension too** (2026-12-25, for Qwen 4 35B-A3B's draft head, whose rounds run it
+three times a layer). Four adjacent threads hold a state column between them, 512 threads a block, and a readout's sum is a
+shuffle among the four. At this model's geometry, over 31 steps, a step went from 14.58 us to 3.23 on the 5060 Ti. The sums are taken in
+another order, so a value differs from the old kernel's in its last places, and a sampled reply branches where two tokens
+are that close; against the chunked kernel it stays within the bars above. A value dimension is now at most 128 (it was
+1,024), which every published model's is. This model decodes with it as well, and its rate has not been timed with it.
 
 The exit criterion is met and is a test rather than a claim: chunked prefill and token-by-token
 decode agree at 32, 33, 89 and 128 steps in both precisions, and a chunked prefill leaves a

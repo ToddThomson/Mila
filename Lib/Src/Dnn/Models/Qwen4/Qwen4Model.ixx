@@ -544,6 +544,7 @@ namespace Mila::Dnn
             std::int32_t pending = first_on_host.data()[ 0 ];
             dim_t position = prompt_length;
             int emitted = 0;
+            dim_t untraded = 0;
 
             // Emits one token; false when generation ends at it.
             GenerateStatus ended = GenerateStatus::Success;
@@ -595,10 +596,21 @@ namespace Mila::Dnn
                 const dim_t most = std::min<dim_t>( { draft, contextLength() - 1 - position, static_cast<dim_t>( max_new - emitted ) - 1 } );
                 dim_t drafted = 0;
 
+                // For the last round's tokens; its host time is the device's to draft in.
+                const auto trade = [&] { tradeExpertsAfter( std::exchange( untraded, 0 ) ); };
+
                 if ( most > 0 )
                 {
                     auto slots = draft_tokens_device_.view( shape_t{ 1, most + 1 }, 0 );
-                    drafted = network.draftTokensWhileSure( slots, position, kMinimumDraftProbability );
+
+                    std::vector<std::int32_t> conversation( live_tokens_.end() - std::min( std::ssize( live_tokens_ ), kDraftsLookBack ), live_tokens_.end() );
+                    conversation.push_back( pending );
+
+                    drafted = network.draftTokensWhileSure( slots, position, kSureToKeep, kSureToGoOn, conversation, trade );
+                }
+                else
+                {
+                    trade();
                 }
 
                 const dim_t rows = drafted + 1;
@@ -631,7 +643,7 @@ namespace Mila::Dnn
                 if ( !more || !emit( pending ) )
                     return ended;
 
-                tradeExpertsAfter( accepted + 1 );
+                untraded = accepted + 1;
             }
         }
 
@@ -680,9 +692,13 @@ namespace Mila::Dnn
         // A round's tokens with a draft head: the one the round starts at, then the drafts after it.
         TokenIndexType draft_tokens_device_;
 
-        // The least probability the head gives a token it proposes: the best of those priced on recorded replies
-        // (Models/Qwen4-MoE.md 9, decision 7).
-        static constexpr float kMinimumDraftProbability = 0.8f;
+        // How sure the head is of a draft for its last token to be checked, and for another to be drafted: the best of the
+        // rules priced on recorded replies (Models/Qwen4-MoE.md 9, decision 7). The rate is flat for a tenth around each.
+        static constexpr float kSureToKeep = 0.4f;
+        static constexpr float kSureToGoOn = 0.8f;
+
+        // The last tokens a draft is given of the conversation it goes on from.
+        static constexpr std::ptrdiff_t kDraftsLookBack = 63;
 
         // Moves a split bank's experts as tokens are decoded (Qwen4Transformer::tradeExperts), empty when every expert is on
         // the device. The placement carries from one generation to the next.

@@ -311,7 +311,8 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     // network of 1,024 positions: one decodes from near the start past three slots a cache's planes hold, a shorter one takes
     // the rows back by its prompt and decodes three tokens a pass, some of them dropped, and is saved; one whose prompt fills
     // the cache takes every slot, and the saved one is restored and goes on. Called and replayed, over both cache formats, and with a draft head
-    // whose drafts are part of what is compared. A claim left out is refused by the network, or fails here.
+    // whose drafts are part of what is compared, the experts moved after a pass or, as Qwen4Model moves them, while the first
+    // step of a draft runs. A claim left out is refused by the network, or fails here.
     TEST_F( Qwen4ModelQ4CudaTests, CopiesInTheCachesEmptyRows_LogitsBitIdenticalAndReplayKept )
     {
         const fs::path draft_head = captureDirectory() / "qwen4_tiny_moe_drafter_bf16.bin";
@@ -322,7 +323,8 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         constexpr dim_t kLongContext = 1024;
         constexpr dim_t kRows = 3;
 
-        const auto conversations = [&]<typename TNetwork>( std::type_identity<TNetwork>, std::optional<dim_t> on_device, bool replay, bool head )
+        const auto conversations = [&]<typename TNetwork>( std::type_identity<TNetwork>, std::optional<dim_t> on_device, bool replay, bool head,
+            bool trade_while_drafting = false )
         {
             const Qwen4Config config = Qwen4Config::fromModelSettings( Serialization::WeightsReader( weightsPath() ).getModelSettings() )
                 .withDecodeTokens( kRows ).withMaxSequenceLength( kLongContext );
@@ -386,6 +388,19 @@ namespace Mila::Tests::Dnn::Models::Qwen4
                 }
             };
 
+            // Drafts whose first step had an expert's place change behind it.
+            int moved_while_drafting = 0;
+
+            const auto tradeWhileDrafting = [&]
+            {
+                const dim_t traded = network.expertsTraded();
+                const dim_t copied = network.expertsCopied();
+                network.tradeExperts( TNetwork::kExpertTradeInterval / 4 );
+
+                if ( network.expertsTraded() != traded || network.expertsCopied() != copied )
+                    ++moved_while_drafting;
+            };
+
             // One to three of a pass's three tokens stay.
             const auto decodeSeveralAtATime = [&]( int conversation, dim_t position, int count )
             {
@@ -396,7 +411,9 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
                     if ( head )
                     {
-                        const dim_t drafted = network.draftTokensWhileSure( several, position, 0.0f );
+                        const dim_t drafted = network.draftTokensWhileSure( several, position, 0.0f, 0.0f, {},
+                            trade_while_drafting ? std::function<void()>( tradeWhileDrafting ) : std::function<void()>{} );
+                        network.synchronize();
                         auto host = toHost<TensorDataType::INT32>( several, context_.get() );
                         context_->synchronize();
                         EXPECT_EQ( drafted, kRows - 1 );
@@ -406,7 +423,9 @@ namespace Mila::Tests::Dnn::Models::Qwen4
                     passes.push_back( hostLogits( network, network.decodeTokens( several, position ) ) );
                     position += 1 + pass % kRows;
                     EXPECT_TRUE( network.rewindKvCache( position ) );
-                    network.tradeExperts( TNetwork::kExpertTradeInterval / 4 );
+
+                    if ( !trade_while_drafting )
+                        network.tradeExperts( TNetwork::kExpertTradeInterval / 4 );
                 }
 
                 return position;
@@ -424,6 +443,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             prefill( 1, 60 );
             const dim_t end = decodeSeveralAtATime( 1, 60, 70 );
             EXPECT_TRUE( !copies || network.expertsCopied() > near_full ) << "the shorter conversation left the slots empty";
+            EXPECT_EQ( moved_while_drafting > 0, trade_while_drafting ) << moved_while_drafting << " drafts had an expert moved in their first step";
 
             ModelState saved;
             network.saveState( saved );
@@ -448,15 +468,22 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             {
                 const auto whole = conversations( network, std::nullopt, true, head );
 
-                for ( const bool replay : { false, true } )
+                for ( const bool trade_while_drafting : { false, true } )
                 {
-                    const auto copied = conversations( network, 2, replay, head );
-                    ASSERT_EQ( copied.size(), whole.size() );
+                    if ( trade_while_drafting && !head )
+                        continue;
 
-                    for ( std::size_t pass = 0; pass < whole.size(); ++pass )
+                    for ( const bool replay : { false, true } )
                     {
-                        ASSERT_EQ( bitMismatches( copied[ pass ], whole[ pass ] ), 0 ) << std::format( "{} cache, {}{}, pass {}",
-                            format, replay ? "replayed" : "called", head ? ", draft head" : "", pass );
+                        const auto copied = conversations( network, 2, replay, head, trade_while_drafting );
+                        ASSERT_EQ( copied.size(), whole.size() );
+
+                        for ( std::size_t pass = 0; pass < whole.size(); ++pass )
+                        {
+                            ASSERT_EQ( bitMismatches( copied[ pass ], whole[ pass ] ), 0 ) << std::format( "{} cache, {}{}{}, pass {}",
+                                format, replay ? "replayed" : "called", head ? ", draft head" : "",
+                                trade_while_drafting ? ", experts moved while drafting" : "", pass );
+                        }
                     }
                 }
             }

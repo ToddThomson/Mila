@@ -546,9 +546,10 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             return reference;
         }
 
-        std::unique_ptr<NetworkType> loadedDraftingNetwork( dim_t chunk, bool replay = false )
+        std::unique_ptr<NetworkType> loadedDraftingNetwork( dim_t chunk, bool replay = false, dim_t draft_vocabulary = kVocabulary )
         {
-            auto network = std::make_unique<NetworkType>( "qwen4", tinyConfig( DraftReference::kDrafts + 1 ), testDevice() );
+            auto network = std::make_unique<NetworkType>( "qwen4",
+                tinyConfig( DraftReference::kDrafts + 1 ).withDraftVocabulary( draft_vocabulary ), testDevice() );
             network->addDraftHead();
             network->build( networkContext( chunk ) );
 
@@ -563,15 +564,20 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
         }
 
         /// The tokens @p network drafts after the sequence's token at @p position, up to the reference's number.
-        std::vector<std::int32_t> draftAt( NetworkType& network, dim_t position, float minimum_probability = 0.0f )
+        std::vector<std::int32_t> draftAt( NetworkType& network, dim_t position, float sure_to_keep = 0.0f,
+            std::span<const std::int32_t> conversation = {}, float sure_to_go_on = 0.0f )
         {
             DeviceTokens tokens( testDevice(), shape_t{ 1, DraftReference::kDrafts + 1 } );
             auto first = tokens.view( shape_t{ 1, 1 }, 0 );
             copy( deviceTokens( position, 1 ), first, context_.get() );
             context_->synchronize();
 
-            const dim_t drafted = network.draftTokensWhileSure( tokens, position, minimum_probability );
+            int runs = 0;
+            const dim_t drafted = network.draftTokensWhileSure( tokens, position, sure_to_keep, std::max( sure_to_keep, sure_to_go_on ), conversation,
+                [&runs] { ++runs; } );
             network.synchronize();
+
+            EXPECT_EQ( runs, 1 ) << "host work given to a draft of " << drafted << " tokens";
 
             const auto host = toHost<TensorDataType::INT32>( tokens, context_.get() );
             context_->synchronize();
@@ -1121,11 +1127,73 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
 
                 EXPECT_FALSE( this->draftAt( *network, position, expected * 0.999f ).empty() ) << "position " << position;
                 EXPECT_TRUE( this->draftAt( *network, position, expected * 1.001f ).empty() ) << "position " << position;
+
+                // Sure enough to keep the first and not to go on; then of the first two together, by their product.
+                EXPECT_EQ( this->draftAt( *network, position, expected * 0.999f, {}, expected * 1.001f ).size(), 1u ) << "position " << position;
+
+                const float both = expected * reference.probability[ static_cast<std::size_t>( ( position - 1 ) * TestFixture::DraftReference::kDrafts + 1 ) ];
+
+                EXPECT_GE( this->draftAt( *network, position, both * 0.999f ).size(), 2u ) << "position " << position;
+                EXPECT_LE( this->draftAt( *network, position, both * 1.001f ).size(), 1u ) << "position " << position;
             }
         }
 
         std::cout << std::format( "[ {} drafts ] {} compared\n", TypeParam::name, this->drafts_compared_ );
         EXPECT_GT( this->drafts_compared_, TestFixture::P == TensorDataType::FP32 ? 60 : 5 );
+    }
+
+    // A draft among the vocabulary's first tokens is the whole vocabulary's wherever that is one of them, and one of them
+    // everywhere else; with one more later token among the conversation's last 64 it is the whole vocabulary's. Each kind
+    // replays from its own recording.
+    TYPED_TEST( Qwen4TransformerTests, Draft_AmongTheFirstTokens )
+    {
+        if ( !TestFixture::hasDraftReference() )
+            GTEST_SKIP() << "Qwen 4 tiny draft head not present at: " << draftReferencePath().string();
+
+        constexpr dim_t kFirst = kVocabulary / 2;
+
+        // Later tokens before the last 64 do not count.
+        std::vector<std::int32_t> keeps( 100, static_cast<std::int32_t>( kFirst ) );
+        keeps.insert( keeps.end(), 56, 1 );
+        keeps.insert( keeps.end(), 8, static_cast<std::int32_t>( kFirst ) );
+
+        std::vector<std::int32_t> leaves = keeps;
+        leaves[ 100 ] = static_cast<std::int32_t>( kFirst );
+
+        const auto reference = TestFixture::draftReference();
+        auto whole = this->loadedDraftingNetwork( kCaptureChunk );
+        auto first = this->loadedDraftingNetwork( kCaptureChunk, true, kFirst );
+        int among = 0;
+        int beyond = 0;
+
+        for ( dim_t position = 1; position <= reference.positions(); ++position )
+        {
+            ( void )whole->prefill( this->deviceTokens( 0, position ) );
+            ( void )first->prefill( this->deviceTokens( 0, position ) );
+
+            const auto expected = this->draftAt( *whole, position );
+            const auto drafts = this->draftAt( *first, position, 0.0f, keeps );
+
+            ASSERT_EQ( drafts.size(), expected.size() ) << "position " << position;
+            EXPECT_TRUE( std::ranges::all_of( drafts, []( std::int32_t token ) { return token < kFirst; } ) ) << "position " << position;
+
+            if ( expected.front() < kFirst )
+            {
+                EXPECT_EQ( drafts.front(), expected.front() ) << "position " << position;
+                ++among;
+            }
+            else
+            {
+                ++beyond;
+            }
+
+            EXPECT_EQ( this->draftAt( *first, position, 0.0f, leaves ), expected ) << "position " << position;
+            EXPECT_EQ( this->draftAt( *first, position ), expected ) << "position " << position << ", no conversation given";
+        }
+
+        EXPECT_GT( among, 0 );
+        EXPECT_GT( beyond, 0 );
+        EXPECT_EQ( first->isDecodeReplayed(), kReplays );
     }
 
     // A token at a time, and a draft before each that no pass checks: the head's rows come from the decode steps, and what

@@ -93,7 +93,9 @@ namespace Mila::Dnn
         TensorType& read( const TensorType& stream )
         {
             return readThrough( stream, []( LinearType& projection, const TensorType& input ) -> TensorType&
-                { return projection.forward( input ); } );
+                { return projection.forward( input ); },
+                []( const std::array<LinearType*, 2>& projections, const TensorType& input ) -> std::array<TensorType*, 2>
+                { return { &projections[ 0 ]->forward( input ), &projections[ 1 ]->forward( input ) }; } );
         }
 
         /**
@@ -105,7 +107,9 @@ namespace Mila::Dnn
         TensorType& decodeTokens( const TensorType& stream ) requires ( TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal )
         {
             return readThrough( stream, []( LinearType& projection, const TensorType& input ) -> TensorType&
-                { return projection.decode( input ); } );
+                { return projection.decode( input ); },
+                []( const std::array<LinearType*, 2>& projections, const TensorType& input ) -> std::array<TensorType*, 2>
+                { return LinearType::decodeTogether( input, projections ); } );
         }
 
         /**
@@ -395,9 +399,9 @@ namespace Mila::Dnn
             }
         }
 
-        /// read(), each projection run by @p project.
-        template<typename TProject>
-        TensorType& readThrough( const TensorType& stream, TProject&& project )
+        /// read(), each projection run by @p project, and the two that read the normalized state by @p project_both.
+        template<typename TProject, typename TProjectBoth>
+        TensorType& readThrough( const TensorType& stream, TProject&& project, TProjectBoth&& project_both )
         {
             requireBuilt( "read" );
 
@@ -407,16 +411,28 @@ namespace Mila::Dnn
             resizeViews( stream_shape );
 
             auto& normed = norm_->forward( stream );
-            auto& down = project( *down_, normed );
+            TensorType* down = nullptr;
+            TensorType* raw_weights = nullptr;
 
-            operation_->activateDown( down, *activated_view_ );
+            if ( inject_ )
+            {
+                const auto both = project_both( std::array<LinearType*, 2>{ down_.get(), inject_.get() }, normed );
+                down = both[ 0 ];
+                raw_weights = both[ 1 ];
+            }
+            else
+            {
+                down = &project( *down_, normed );
+            }
+
+            operation_->activateDown( *down, *activated_view_ );
 
             auto& up = project( *up_, *activated_view_ );
 
             operation_->mix( normed, up, *mixed_view_ );
 
-            if ( inject_ )
-                operation_->injectionWeights( project( *inject_, normed ), *weights_view_ );
+            if ( raw_weights )
+                operation_->injectionWeights( *raw_weights, *weights_view_ );
 
             this->publish( ComputePass::Forward, "mixed", *mixed_view_ );
 

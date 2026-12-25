@@ -92,6 +92,52 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
             return (accumulator0 + accumulator1) + (accumulator2 + accumulator3);
         }
 
+        /// This thread's part of a row's dot with its state column, and of the row's own sum of squares.
+        struct StateReadout
+        {
+            float dot;
+            float squares;
+        };
+
+        /// dotStateColumn() and the row's squares, of one load.
+        template<int TStateSlots, int TKeySplit>
+        __device__ __forceinline__ StateReadout readStateColumn(
+            const float* row, const float (&column_state)[ TStateSlots ], int part, int head_k_dim )
+        {
+            float dots[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f };
+            float squares[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f };
+
+            #pragma unroll
+            for ( int block = 0; block < TStateSlots / 4; ++block )
+            {
+                const int d = stateRowOf<TKeySplit>( part, block, 0 );
+                float4 values = make_float4( 0.0f, 0.0f, 0.0f, 0.0f );
+
+                if ( d + 3 < head_k_dim )
+                {
+                    values = *reinterpret_cast<const float4*>( row + d );
+                }
+                else
+                {
+                    if ( d < head_k_dim ) values.x = row[ d ];
+                    if ( d + 1 < head_k_dim ) values.y = row[ d + 1 ];
+                    if ( d + 2 < head_k_dim ) values.z = row[ d + 2 ];
+                }
+
+                dots[ 0 ] += values.x * column_state[ 4 * block ];
+                dots[ 1 ] += values.y * column_state[ 4 * block + 1 ];
+                dots[ 2 ] += values.z * column_state[ 4 * block + 2 ];
+                dots[ 3 ] += values.w * column_state[ 4 * block + 3 ];
+
+                squares[ 0 ] += values.x * values.x;
+                squares[ 1 ] += values.y * values.y;
+                squares[ 2 ] += values.z * values.z;
+                squares[ 3 ] += values.w * values.w;
+            }
+
+            return { (dots[ 0 ] + dots[ 1 ]) + (dots[ 2 ] + dots[ 3 ]), (squares[ 0 ] + squares[ 1 ]) + (squares[ 2 ] + squares[ 3 ]) };
+        }
+
         /// The outer-product half of the same trade: one load feeds four accumulations.
         template<int TStateSlots, int TKeySplit>
         __device__ __forceinline__ void accumulateStateColumn(
@@ -123,21 +169,22 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
             }
         }
 
+        /// Threads a value column's rows are split over; 128 / 4 is 32 state floats a thread. Divides 32, so they are lanes of
+        /// one warp.
+        constexpr int kKeySplit = 4;
+
         /**
-         * @brief The block width the chunked kernel is COMPILED for, not merely launched at.
+         * @brief The block width both kernels are COMPILED for, not merely launched at.
          *
-         * head_value_dim * TKeySplit, 128 * 4 at the published geometry. It has to reach
-         * ptxas: left to choose freely, ptxas picks a register count for a narrower block
-         * and the launch is then refused outright -- "too many resources requested" rather
-         * than a slow kernel -- which is how this was found. A geometry that would want a
-         * wider block takes the recurrent kernel instead.
+         * head_value_dim * kKeySplit, 128 * 4 at the published geometry and the most GatedDeltaRuleConfig accepts. It has to
+         * reach ptxas: left to choose freely, ptxas picks a register count for a narrower block and the launch is then
+         * refused outright -- "too many resources requested" rather than a slow kernel -- which is how this was found.
          *
-         * The paired ONE BLOCK PER SM is not a wish, it is the fact: the chunk's working set
-         * is over half of an SM's shared memory, so a second block could never be resident.
-         * Saying so is what buys the register budget back -- without it ptxas squeezes to
-         * 64 registers and spills, to fit a block that shared memory has already excluded.
+         * The paired ONE BLOCK PER SM: the chunked kernel's working set is over half of an SM's shared memory, so a second
+         * block could never be resident, and saying so is what buys the register budget back -- without it ptxas squeezes
+         * to 64 registers and spills. The recurrent kernel has fewer blocks than the device has SMs.
          */
-        constexpr int kChunkedBlockThreads = 512;
+        constexpr int kBlockThreads = 512;
 
         /// Row-against-row, for the two triangles. Vectorized on both operands.
         __device__ __forceinline__ float dotRows(
@@ -166,6 +213,13 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
     }
 
     /**
+     * @brief The recurrence a step at a time: decode's kernel, and what the chunked ones are held to.
+     *
+     * One block a value head, and kKeySplit threads a value column, each holding every kKeySplit'th group of four of the
+     * column's rows (stateRowOf). One thread a column left each scheduler of an SM a single warp, so every latency was
+     * waited out: 24.6 us for one step of the published geometry and 14 us for each step more. The threads of a column are
+     * adjacent lanes, so a readout's sum is a shuffle.
+     *
      * @tparam TMaxHeadK Compile-time bound on head_k_dim. The per-thread state array must
      *         be indexed by constants to live in registers, so the loops unroll to this
      *         bound and mask on the runtime width. Instantiated at the sizes actually used.
@@ -174,7 +228,7 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
      * @p advance_state false leaves it as it was.
      */
     template<typename TElement, int TMaxHeadK>
-    __global__ void gated_delta_rule_kernel(
+    __global__ void __launch_bounds__( kBlockThreads, 1 ) gated_delta_rule_kernel(
         TElement* __restrict__       out,
         const TElement* __restrict__ q,
         const TElement* __restrict__ k,
@@ -188,38 +242,51 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         int num_k_heads, int num_v_heads,
         int head_k_dim, int head_v_dim, bool advance_state )
     {
-        extern __shared__ float shared[];
-        float* q_shared = shared;                 // [head_k_dim]
-        float* k_shared = shared + head_k_dim;    // [head_k_dim]
+        extern __shared__ __align__( 16 ) float shared[];
+        float* q_shared = shared;                                // [head_k_dim], padded to a float4
+        float* k_shared = shared + (head_k_dim + 3) / 4 * 4;     // the same
 
-        const int block = blockIdx.x;
-        const int batch_index = block / num_v_heads;
-        const int head = block % num_v_heads;
+        const int batch_index = blockIdx.x / num_v_heads;
+        const int head = blockIdx.x % num_v_heads;
         const int group = num_v_heads / num_k_heads;
         const int k_head = head / group;
 
-        const int column = threadIdx.x;
-        const bool active = (column < head_v_dim);
+        const int part = threadIdx.x % kKeySplit;
+        const int column = threadIdx.x / kKeySplit;
+
+        // At least a float4's four slots, whose lanes past head_k_dim the masks keep idle.
+        constexpr int kStateSlots = ((TMaxHeadK / kKeySplit) + 3) / 4 * 4;
+
+        // The lanes this warp has: a block narrower than a multiple of 32 ends in a short one, and a shuffle may not name
+        // a lane that is not there.
+        const unsigned int lanes_in_warp = min( blockDim.x - (threadIdx.x / 32u) * 32u, 32u );
+        const unsigned int lane_mask = (lanes_in_warp >= 32u) ? 0xFFFFFFFFu : ((1u << lanes_in_warp) - 1u);
+
+        const auto sumOfParts = [ lane_mask ]( float value )
+        {
+            #pragma unroll
+            for ( int distance = 1; distance < kKeySplit; distance *= 2 )
+            {
+                value += __shfl_xor_sync( lane_mask, value, distance );
+            }
+
+            return value;
+        };
 
         const int q_width = num_k_heads * head_k_dim;
         const int v_width = num_v_heads * head_v_dim;
 
-        // Thread-local state column S[:, column]. Registers, for the whole chunk.
-        float column_state[ TMaxHeadK ];
+        // This thread's share of state column S[:, column]. Registers, for the whole chunk.
+        float column_state[ kStateSlots ];
 
         const int state_base = (batch_index * num_v_heads + head) * head_k_dim * head_v_dim;
 
         #pragma unroll
-        for ( int d = 0; d < TMaxHeadK; ++d )
+        for ( int slot = 0; slot < kStateSlots; ++slot )
         {
-            if ( d < head_k_dim && active )
-            {
-                column_state[ d ] = state[ state_base + d * head_v_dim + column ];
-            }
-            else
-            {
-                column_state[ d ] = 0.0f;
-            }
+            const int d = stateRowOf<kKeySplit>( part, slot / 4, slot % 4 );
+
+            column_state[ slot ] = (d < head_k_dim) ? state[ state_base + d * head_v_dim + column ] : 0.0f;
         }
 
         const float scale = rsqrtf( static_cast<float>( head_k_dim ) );
@@ -240,25 +307,6 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
 
             __syncthreads();
 
-            // L2 norms, recomputed per thread from shared memory. A block reduction would
-            // save the arithmetic and cost a second sync plus a partial-warp hazard; these
-            // are broadcast reads and the loop is already unrolled.
-            float q_square_sum = 0.0f;
-            float k_square_sum = 0.0f;
-
-            #pragma unroll
-            for ( int d = 0; d < TMaxHeadK; ++d )
-            {
-                if ( d < head_k_dim )
-                {
-                    q_square_sum += q_shared[ d ] * q_shared[ d ];
-                    k_square_sum += k_shared[ d ] * k_shared[ d ];
-                }
-            }
-
-            const float q_inv_norm = rsqrtf( q_square_sum + 1e-6f ) * scale;
-            const float k_inv_norm = rsqrtf( k_square_sum + 1e-6f );
-
             const int scalar_offset = (batch_index * steps + t) * num_v_heads + head;
             const float beta = sigmoid( toFloat( b[ scalar_offset ] ) );
             const float g = -expf( head_A_log )
@@ -266,37 +314,33 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
             const float decay = expf( g );
 
             const int v_offset = (batch_index * steps + t) * v_width + head * head_v_dim + column;
-            const float v_t = active ? toFloat( v[ v_offset ] ) : 0.0f;
-
-            float kv_memory = 0.0f;
+            const float v_t = toFloat( v[ v_offset ] );
 
             #pragma unroll
-            for ( int d = 0; d < TMaxHeadK; ++d )
+            for ( int slot = 0; slot < kStateSlots; ++slot )
             {
-                if ( d < head_k_dim )
-                {
-                    column_state[ d ] *= decay;
-                    kv_memory += column_state[ d ] * (k_shared[ d ] * k_inv_norm);
-                }
+                column_state[ slot ] *= decay;
             }
+
+            // The L2 norms come of the same loads as the readouts, k and q being normalized after their sums.
+            const StateReadout by_key = readStateColumn<kStateSlots, kKeySplit>( k_shared, column_state, part, head_k_dim );
+            const float k_inv_norm = rsqrtf( sumOfParts( by_key.squares ) + 1e-6f );
+            const float kv_memory = sumOfParts( by_key.dot ) * k_inv_norm;
 
             const float delta = (v_t - kv_memory) * beta;
 
-            float result = 0.0f;
+            accumulateStateColumn<kStateSlots, kKeySplit>( k_shared, column_state, k_inv_norm * delta, part, head_k_dim );
 
-            #pragma unroll
-            for ( int d = 0; d < TMaxHeadK; ++d )
+            if ( out )
             {
-                if ( d < head_k_dim )
+                const StateReadout by_query = readStateColumn<kStateSlots, kKeySplit>( q_shared, column_state, part, head_k_dim );
+                const float q_inv_norm = rsqrtf( sumOfParts( by_query.squares ) + 1e-6f ) * scale;
+                const float result = sumOfParts( by_query.dot ) * q_inv_norm;
+
+                if ( part == 0 )
                 {
-                    column_state[ d ] += (k_shared[ d ] * k_inv_norm) * delta;
-                    result += column_state[ d ] * (q_shared[ d ] * q_inv_norm);
+                    fromFloat( result, out[ v_offset ] );
                 }
-            }
-
-            if ( active && out )
-            {
-                fromFloat( result, out[ v_offset ] );
             }
 
             // The next iteration overwrites q_shared/k_shared.
@@ -309,11 +353,13 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         }
 
         #pragma unroll
-        for ( int d = 0; d < TMaxHeadK; ++d )
+        for ( int slot = 0; slot < kStateSlots; ++slot )
         {
-            if ( d < head_k_dim && active )
+            const int d = stateRowOf<kKeySplit>( part, slot / 4, slot % 4 );
+
+            if ( d < head_k_dim )
             {
-                state[ state_base + d * head_v_dim + column ] = column_state[ d ];
+                state[ state_base + d * head_v_dim + column ] = column_state[ slot ];
             }
         }
     }
@@ -388,7 +434,7 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
      *         quad, and TMaxHeadK, so the row split is compile-time.
      */
     template<typename TElement, int TMaxHeadK, int TChunk, int TKeySplit>
-    __global__ void __launch_bounds__( kChunkedBlockThreads, 1 ) gated_delta_rule_chunked_kernel(
+    __global__ void __launch_bounds__( kBlockThreads, 1 ) gated_delta_rule_chunked_kernel(
         TElement* __restrict__       out,
         const TElement* __restrict__ q,
         const TElement* __restrict__ k,
@@ -714,12 +760,6 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
         /// chunked path and decode never does -- and both kernels stay reachable from tests.
         constexpr int kChunkedThreshold = kChunkSteps;
 
-        /// Threads per value column. Divides 32, so the group is a lane quad and its
-        /// reduction is a shuffle; divides every TMaxHeadK below, so the row split is
-        /// compile-time. Four takes the published geometry from 4 resident warps to 16.
-        constexpr int kKeySplit = 4;
-
-
         size_t chunkedSharedBytes( int head_k_dim, int head_v_dim )
         {
             const size_t floats =
@@ -805,7 +845,7 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
             // The recurrent kernel alone leaves the state as it was, or advances it without an output.
             const bool may_chunk = steps >= kChunkedThreshold && advance_state && out;
             const int blocks = batch * num_v_heads;
-            const int threads = head_v_dim;
+            const int threads = head_v_dim * kKeySplit;
 
             if constexpr ( std::is_same_v<TElement, __nv_bfloat16> )
             {
@@ -820,9 +860,7 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
             }
 
             const size_t chunked_bytes = chunkedSharedBytes( head_k_dim, head_v_dim );
-            const bool chunked = may_chunk
-                && (head_v_dim * kKeySplit <= kChunkedBlockThreads)
-                && deviceAllowsSharedBytes( chunked_bytes );
+            const bool chunked = may_chunk && deviceAllowsSharedBytes( chunked_bytes );
 
             if ( chunked )
             {
@@ -850,7 +888,7 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
                 return;
             }
 
-            const size_t shared_bytes = static_cast<size_t>( 2 * head_k_dim ) * sizeof( float );
+            const size_t shared_bytes = static_cast<size_t>( 2 * ((head_k_dim + 3) / 4 * 4) ) * sizeof( float );
 
             if ( head_k_dim <= 8 )
             {

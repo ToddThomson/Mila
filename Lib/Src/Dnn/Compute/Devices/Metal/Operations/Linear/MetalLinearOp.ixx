@@ -383,6 +383,28 @@ namespace Mila::Dnn::Compute::Metal::Linear
             }
         }
 
+        /// The first @p outputs of one row's decode(), into the output's first values. Without a bias.
+        void decodeFirst( const TensorType& input, TensorType& output, dim_t outputs ) const requires ( !kIsCodebookWeight )
+        {
+            if ( config_.hasBias() )
+            {
+                throw std::logic_error( "MetalLinearOp::decodeFirst: not with a bias" );
+            }
+
+            const void* const input_address = static_cast<const ITensor&>( input ).rawData();
+            const void* const output_address = static_cast<const ITensor&>( output ).rawData();
+            const int count = narrowToKernelIndex( outputs );
+
+            if constexpr ( kIsQuantized )
+            {
+                encodeLanes( input_address, output_address, 0, 1, 0, count );
+            } else {
+                encodeMatrixProduct<TComputePrecision>( *context_, pipelines_.product, MatrixProduct{
+                    input_address, static_cast<const ITensor*>( weight_ )->rawData(), output_address,
+                    1, inputs_, count, count, kFewestMultipliesToPad } );
+            }
+        }
+
         /// The most rows decode() takes: a speculative round's draft and the token before it.
         static constexpr int kDecodeRowsMaximum = 8;
 

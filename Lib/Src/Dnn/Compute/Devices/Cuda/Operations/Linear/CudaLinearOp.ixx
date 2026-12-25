@@ -24,6 +24,7 @@ module;
 #include "Kernels/Int6/CudaInt6Gemm.cuh"
 #include "Kernels/Quantization/CudaInt8WeightQuantization.cuh"
 #include "Kernels/DecodeRows/CudaDecodeRows.cuh"
+#include "Kernels/DecodeTogether/CudaDecodeTogether.cuh"
 
 export module Compute.CudaLinearOp;
 
@@ -737,7 +738,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
 
             if ( outer_size == 1 )
             {
-                decodeRow( input_ptr, output_ptr, stream );
+                decodeRow( input_ptr, output_ptr, out_features_, stream );
             }
             else
             {
@@ -770,7 +771,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
 
             if ( rows == 1 )
             {
-                decodeRow( input_ptr, output_ptr, stream );
+                decodeRow( input_ptr, output_ptr, out_features_, stream );
             }
             else if constexpr ( TComputePrecision == TensorDataType::BF16 )
             {
@@ -785,9 +786,65 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                     decodeRow(
                         input_ptr + static_cast<std::ptrdiff_t>( row ) * cached_in_features_,
                         output_ptr + static_cast<std::ptrdiff_t>( row ) * out_features_,
-                        stream );
+                        out_features_, stream );
                 }
             }
+        }
+
+        /// The first @p outputs of one row's decode(), into the output's first values.
+        void decodeFirst( const TensorType& input, TensorType& output, dim_t outputs ) const requires ( !kIsCodebookWeight )
+        {
+            decodeRow( static_cast<const ComputeType*>( input.rawData() ), static_cast<ComputeType*>( output.rawData() ),
+                narrowToKernelIndex( outputs ), context_->getStream() );
+        }
+
+        /// Whether decodeTogether() takes this weight format.
+        static constexpr bool kDecodesTogether = TComputePrecision == TensorDataType::BF16 && ( !kIsQuantized || kIsInt8Weight );
+
+        /**
+         * @brief decode() of the same rows through several operations of one input width, in one launch: every output is bit
+         *        for bit what that operation's decode() writes. On the first operation's stream.
+         *
+         * @param input      The rows, at most kDecodeRowsMaximum.
+         * @param operations At most kDecodeTogetherMaximum.
+         * @param outputs    An output for each operation, in the same order; no two overlap.
+         */
+        static void decodeTogether( const TensorType& input, std::span<const CudaLinearOp* const> operations,
+            std::span<TensorType* const> outputs ) requires ( kDecodesTogether )
+        {
+            if ( operations.empty() || operations.size() > kDecodeTogetherMaximum || operations.size() != outputs.size() )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaLinearOp::decodeTogether - {} operations and {} outputs; one launch takes 1 to {}, an output each",
+                    operations.size(), outputs.size(), kDecodeTogetherMaximum ) );
+            }
+
+            const CudaLinearOp& first = *operations.front();
+            std::array<DecodeProduct, kDecodeTogetherMaximum> products{};
+
+            for ( std::size_t i = 0; i < operations.size(); ++i )
+            {
+                const CudaLinearOp& operation = *operations[ i ];
+
+                if ( operation.cached_in_features_ != first.cached_in_features_ )
+                {
+                    throw std::invalid_argument( std::format(
+                        "CudaLinearOp::decodeTogether - input widths {} and {}; the operations read the same rows",
+                        first.cached_in_features_, operation.cached_in_features_ ) );
+                }
+
+                products[ i ] = DecodeProduct{ static_cast<ComputeType*>( outputs[ i ]->rawData() ), operation.decodeRowsWeights(),
+                    operation.bias_, operation.out_features_ };
+            }
+
+            const auto* input_ptr = static_cast<const ComputeType*>( input.rawData() );
+            const int rows = narrowToKernelIndex( input.size() / first.cached_in_features_ );
+            const int count = static_cast<int>( operations.size() );
+
+            if ( rows == 1 )
+                cuda_matvec_decode_together_bf16( input_ptr, products.data(), count, first.cached_in_features_, first.context_->getStream() );
+            else
+                cuda_decode_rows_together_bf16( input_ptr, products.data(), count, rows, first.cached_in_features_, first.context_->getStream() );
         }
 
         /**
@@ -1223,9 +1280,9 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         }
 
         /**
-         * @brief One row through the weight format's decode matvec.
+         * @brief The first @p outputs of one row through the weight format's decode matvec; a codebook format's are all of them.
          */
-        void decodeRow( const ComputeType* input_row, ComputeType* output_row, cudaStream_t stream ) const
+        void decodeRow( const ComputeType* input_row, ComputeType* output_row, int outputs, cudaStream_t stream ) const
         {
             if constexpr ( kIsCodebookWeight )
             {
@@ -1236,7 +1293,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                 cuda_matvec_decode_bf16_qint4(
                     output_row, input_row,
                     weight_, weight_scales_, bias_,
-                    cached_in_features_, out_features_,
+                    cached_in_features_, outputs,
                     weight_group_size_, stream );
             }
             else if constexpr ( kIsInt6Weight )
@@ -1244,7 +1301,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                 cuda_matvec_decode_bf16_qint6(
                     output_row, input_row,
                     weight_, weight_scales_, bias_,
-                    cached_in_features_, out_features_,
+                    cached_in_features_, outputs,
                     weight_group_size_, stream );
             }
             else if constexpr ( kIsInt8Weight )
@@ -1252,7 +1309,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                 cuda_matvec_decode_bf16_qint8(
                     output_row, input_row,
                     weight_, weight_scales_, bias_,
-                    cached_in_features_, out_features_,
+                    cached_in_features_, outputs,
                     weight_group_size_, stream );
             }
             else if constexpr ( kIsFp4Weight )
@@ -1262,7 +1319,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                 cuda_matvec_decode_bf16_qfp4(
                     output_row, input_row,
                     weight_, weight_scales_, bias_,
-                    cached_in_features_, out_features_,
+                    cached_in_features_, outputs,
                     weight_group_size_, stream );
             }
             else
@@ -1272,7 +1329,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                     output_row, input_row,
                     weight_, weight_scales_,
                     bias_,
-                    cached_in_features_, out_features_,
+                    cached_in_features_, outputs,
                     stream );
             }
         }
@@ -1548,7 +1605,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                     decodeRow(
                         input_ptr + static_cast<std::ptrdiff_t>( t ) * cached_in_features_,
                         output_ptr + static_cast<std::ptrdiff_t>( t ) * out_features_,
-                        stream );
+                        out_features_, stream );
                 }
             }
             else

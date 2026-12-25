@@ -116,6 +116,24 @@ namespace Mila::Dnn
             return std::forward<Self>( self );
         }
 
+        /**
+         * @brief How many of the vocabulary's first ids a draft head chooses among while a conversation keeps to them.
+         *        Default 81,920; a vocabulary no larger is drafted from whole.
+         *
+         * A byte-pair vocabulary is numbered in the order its merges were learned, so the common tokens come first
+         * (Models/Qwen4-MoE.md 9, decision 7). A run capacity, not geometry, and not serialized.
+         */
+        template<typename Self>
+        decltype(auto) withDraftVocabulary( this Self&& self, dim_t tokens )
+        {
+            if ( tokens < 1 )
+                throw std::invalid_argument( std::format( "Qwen4Config: draft_vocabulary must be at least 1, got {}", tokens ) );
+
+            self.draft_vocabulary_ = tokens;
+
+            return std::forward<Self>( self );
+        }
+
         // ---- Attention layers ------------------------------------------------------------------------------------------
 
         template<typename Self>
@@ -394,6 +412,7 @@ namespace Mila::Dnn
         std::int64_t getEosTokenId() const noexcept { return eos_token_id_; }
         dim_t getLogLikelihoodWindow() const noexcept { return log_likelihood_window_; }
         dim_t getDecodeTokens() const noexcept { return decode_tokens_; }
+        dim_t getDraftVocabulary() const noexcept { return std::min( draft_vocabulary_, vocab_size_ ); }
 
         dim_t getNumHeads() const noexcept { return num_heads_; }
         dim_t getNumKVHeads() const noexcept { return num_kv_heads_; }
@@ -705,6 +724,7 @@ namespace Mila::Dnn
         std::int64_t eos_token_id_{ -1 };
         dim_t log_likelihood_window_{ 1 };
         dim_t decode_tokens_{ 1 };
+        dim_t draft_vocabulary_{ 81920 };
 
         dim_t num_heads_{ 0 };
         dim_t num_kv_heads_{ 0 };

@@ -266,7 +266,8 @@ installs and runs it at 64K on the 16 GB card.
 
 On the RTX 5060 Ti with an 8-bit KV cache, Mila reads a long prompt about 2.5 times as fast as llama.cpp. With its dense layers at BF16, the
 default, it writes 54 tokens a second and 66 with its draft head, against llama.cpp's 68 and 75, which holds nearly all of those layers at 8
-bits. With its own at Q8_0 Mila writes 72 and 81, and leads at every length to 250,000 tokens (section 8). A load can ask for them
+bits. With its own at Q8_0 Mila writes 72 and 81, and leads at every length to 250,000 tokens (section 8); the draft head's rounds have since
+been cut, to 109 from 82 timed through the library (decision 7), and the comparison has not been run again. A load can ask for them
 (`q4_0-q8_0`); BF16 is the default until that is decided: tool calls and recall at 128K show no loss larger than chance, and the agents'
 tasks are level (`Models/Qwen4-MoE.md` decision 2).
 

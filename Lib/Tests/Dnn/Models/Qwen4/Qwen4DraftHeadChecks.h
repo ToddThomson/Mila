@@ -267,7 +267,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             slots[ 0 ] = sequence[ position ];
             auto tokens = onDevice( slots );
 
-            const dim_t drafted = network.draftTokensWhileSure( tokens, static_cast<dim_t>( position ), 0.8f );
+            const dim_t drafted = network.draftTokensWhileSure( tokens, static_cast<dim_t>( position ), 0.8f, 0.8f );
             const auto read = toHost<TensorDataType::INT32>( tokens, network.getExecutionContext() );
             network.synchronize();
 

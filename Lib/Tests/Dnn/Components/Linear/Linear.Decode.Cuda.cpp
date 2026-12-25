@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 #include <cuda_runtime.h>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <chrono>
 #include <cmath>
@@ -363,6 +364,111 @@ namespace Mila::Tests::Dnn::Components
         for ( std::size_t index = 0; index < decoded.size(); ++index )
             EXPECT_EQ( std::bit_cast<std::uint32_t>( decoded[ index ] ), std::bit_cast<std::uint32_t>( forwarded[ index ] ) )
                 << "output " << index;
+    }
+
+    namespace
+    {
+        /// Five projections of one input in one call against each one's own decode(), bit for bit, at one row and several.
+        template<typename TPolicy>
+        void expectTogetherIsEachAlone( dim_t in_features, unsigned seed )
+        {
+            using LinearType = CudaLinear<TPolicy>;
+
+            const std::array<dim_t, 5> widths{ 4096, 200, 4, 32, 1000 };
+            std::array<std::unique_ptr<LinearType>, 5> owned;
+            std::array<LinearType*, 5> projections{};
+
+            for ( std::size_t i = 0; i < widths.size(); ++i )
+            {
+                owned[ i ] = loadQuantizedOnLoad<TPolicy>( widths[ i ], in_features, i == 1, seed + static_cast<unsigned>( i ) );
+                projections[ i ] = owned[ i ].get();
+            }
+
+            auto context = createExecutionContext( Device::Cuda( 0 ) );
+            std::mt19937 generator( seed + 10u );
+            std::normal_distribution<float> distribution( 0.0f, 1.0f );
+
+            for ( const dim_t rows : { dim_t( 1 ), dim_t( 2 ), dim_t( 7 ), dim_t( 8 ) } )
+            {
+                HostFp32 host_input( Device::Cpu(), shape_t{ rows, in_features } );
+
+                for ( dim_t index = 0; index < rows * in_features; ++index )
+                    host_input.data()[ index ] = distribution( generator );
+
+                DeviceBf16 device_input( Device::Cuda( 0 ), shape_t{ rows, in_features } );
+                copy( host_input, device_input, context.get() );
+                context->synchronize();
+
+                std::array<std::vector<float>, 5> together;
+                const auto outputs = LinearType::decodeTogether( device_input, projections );
+
+                for ( std::size_t i = 0; i < widths.size(); ++i )
+                {
+                    EXPECT_EQ( outputs[ i ]->shape(), ( shape_t{ rows, widths[ i ] } ) );
+                    projections.front()->synchronize();
+                    together[ i ] = toHostVector( *projections[ i ], *outputs[ i ], context.get() );
+                }
+
+                for ( std::size_t i = 0; i < widths.size(); ++i )
+                    EXPECT_EQ( together[ i ], toHostVector( *projections[ i ], projections[ i ]->decode( device_input ), context.get() ) )
+                        << rows << " rows, " << widths[ i ] << " outputs";
+            }
+        }
+    }
+
+    TEST( LinearDecodeCuda, SeveralProjectionsTogetherAreEachAlone )
+    {
+        if ( !deviceAvailable() )
+            GTEST_SKIP() << "no CUDA device";
+
+        expectTogetherIsEachAlone<NoWeightQuant>( 2048, 51u );
+        expectTogetherIsEachAlone<PerGroupInt8<32>>( 2048, 61u );
+
+        // A format with no launch for several: one after another.
+        expectTogetherIsEachAlone<PerGroupInt4<32>>( 2048, 71u );
+    }
+
+    namespace
+    {
+        DeviceBf16 randomRows( dim_t rows, dim_t in_features, unsigned seed, IExecutionContext& context )
+        {
+            HostFp32 host( Device::Cpu(), shape_t{ rows, in_features } );
+            std::mt19937 generator( seed );
+            std::normal_distribution<float> distribution( 0.0f, 1.0f );
+            std::generate_n( host.data(), host.size(), [&] { return distribution( generator ); } );
+
+            DeviceBf16 device( Device::Cuda( 0 ), host.shape() );
+            copy( host, device, &context );
+            context.synchronize();
+
+            return device;
+        }
+    }
+
+    // A part of a row's outputs, one short of a block of the kernels among them, is decode()'s to the bit, and leaves the rest.
+    TEST( LinearDecodeCuda, TheFirstOutputsAreDecodes )
+    {
+        if ( !deviceAvailable() )
+            GTEST_SKIP() << "no CUDA device";
+
+        constexpr dim_t kIn = 512;
+        constexpr dim_t kOut = 1000;
+
+        auto linear = loadQuantizedOnLoad<PerGroupInt4<32>>( kOut, kIn, false, 83u );
+        auto context = createExecutionContext( Device::Cuda( 0 ) );
+        const DeviceBf16 input = randomRows( 1, kIn, 84u, *context );
+        const std::vector<float> whole = toHostVector( *linear, linear->decode( input ), context.get() );
+
+        for ( const dim_t outputs : { dim_t{ 1 }, dim_t{ 327 }, dim_t{ 512 }, kOut } )
+        {
+            const auto& first = linear->decodeFirst( input, outputs );
+
+            EXPECT_EQ( first.shape(), ( shape_t{ 1, outputs } ) );
+            EXPECT_EQ( toHostVector( *linear, first, context.get() ), std::vector<float>( whole.begin(), whole.begin() + outputs ) ) << outputs << " outputs";
+        }
+
+        EXPECT_THROW( (void)linear->decodeFirst( input, kOut + 1 ), std::invalid_argument );
+        EXPECT_THROW( (void)linear->decodeFirst( randomRows( 2, kIn, 85u, *context ), 1 ), std::invalid_argument );
     }
 
     // Not part of the correctness gate. The Gemma 4 12B's gate and up projection, 63 MB at INT4 and so read from DRAM

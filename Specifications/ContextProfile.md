@@ -136,6 +136,14 @@ record's value, then a model turn with thinking off. Every turn is rendered by t
 (`formatTurn`, `formatToolResponse`); Llama's tool turn is not there yet (`ModelFamilyParity.md` 3.3), and Llama's
 recall waits for it rather than the tool carrying a third copy of the grammar.
 
+**Who writes the reply** (decided 2026-12-25; recall and tools). For Qwen 4 the loaded model does, through its own `generate`, with the
+draft head, the sampler, the replay and the expert trades a user's reply has (`Measurement/ModelReplies.h`). Until then every reply was
+written on the bare network, one token at a time from logits read back to the host. The likelihood arms need that loop, and the later arms
+took it over; when the draft head became Qwen 4's default the tool did not follow, so its recall and tool figures up to `+222` are the
+undrafted model's. A draft cannot change what the model chooses, and a tool that never drafts could not show it if one did.
+`--network-replies` gives the old loop, which is the only one that can score an answer's log-likelihood. The other families' replies are
+still written on the network.
+
 ### 4.4 Instruction retention
 
 The existing arm, generalized: a system rule checkable on the reply (a fixed first word, a reply length, a format),

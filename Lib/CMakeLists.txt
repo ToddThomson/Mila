@@ -846,6 +846,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Linear/Kernels/Codebook/CodebookGemv.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Linear/Kernels/Codebook/CodebookDequantize.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Linear/Kernels/DecodeRows/CudaDecodeRows.cuh"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Linear/Kernels/DecodeTogether/CudaDecodeTogether.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Activations/Gelu/Kernels/Gelu.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Activations/Swiglu/Kernels/Swiglu.cuh"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Activations/Geglu/Kernels/Geglu.cuh"

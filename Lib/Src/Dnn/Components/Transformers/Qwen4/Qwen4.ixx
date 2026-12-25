@@ -415,7 +415,8 @@ namespace Mila::Dnn
             }
         }
 
-        dim_t onDraftWhileSure( TokenIndexType& tokens, dim_t position, float minimum_probability ) override
+        dim_t onDraftWhileSure( TokenIndexType& tokens, dim_t position, float sure_to_keep, float sure_to_go_on,
+            std::span<const std::int32_t> conversation, const std::function<void()>& while_drafting ) override
         {
             if ( !draft_head_ || !this->isBuilt() )
                 throw std::logic_error( "Qwen4Transformer::draftTokensWhileSure: this network has no draft head" );
@@ -431,9 +432,13 @@ namespace Mila::Dnn
             }
 
             takeDecodedTokens( position );
-            draft_head_->startDraft( tokens.view( shape_t{ 1, 1 }, 0 ) );
+            draft_head_->startDraft( tokens.view( shape_t{ 1, 1 }, 0 ), conversation );
 
             dim_t drafted = 0;
+            float sure = 1.0f;
+
+            // The tokens the checking pass will read n-gram rows for, each asked for while the step after it runs.
+            std::vector<std::int32_t> ngrams( conversation.end() - std::min( std::ssize( conversation ), kNgramTokens ), conversation.end() );
 
             while ( drafted + 1 < length )
             {
@@ -441,24 +446,57 @@ namespace Mila::Dnn
                 const dim_t row = position - 1 + drafted;
                 requireRowsClaimed( row + 1 );
 
-                ( void )this->draftStep( draft_head_->draftToken(), row, [ & ]() -> TokenIndexType&
+                ( void )this->draftStep( draft_head_->draftToken(), row, draft_head_->draftCandidates(), [ & ]() -> TokenIndexType&
                 {
                     return draft_head_->decode( token_embedding_->forward( draft_head_->draftToken() ), row );
                 } );
 
+                if ( !ngrams.empty() )
+                {
+                    draft_head_->readDraftedToken();
+                    prefetchNgramRows( ngrams );
+                }
+
+                if ( drafted == 0 && while_drafting )
+                    while_drafting();
+
                 exec_context_->synchronize();
 
+                sure *= draft_head_->draftProbability();
+
                 // Not a number is unsure as well.
-                if ( !( draft_head_->draftProbability() >= minimum_probability ) )
+                if ( !( sure >= sure_to_keep ) )
                     break;
 
                 TokenIndexType slot = tokens.view( shape_t{ 1, 1 }, ++drafted );
                 draft_head_->acceptDraft( slot );
+
+                if ( !( sure >= sure_to_go_on ) )
+                    break;
+
+                if ( !ngrams.empty() )
+                    ngrams.push_back( draft_head_->draftedToken() );
             }
 
             draft_head_->endDraft();
 
             return drafted;
+        }
+
+        // More than any n-gram reaches back over.
+        static constexpr std::ptrdiff_t kNgramTokens = 16;
+
+        /// Ask the drive for the rows the per-layer embeddings read for the last of @p tokens.
+        void prefetchNgramRows( std::span<const std::int32_t> tokens )
+        {
+            if constexpr ( kTablesInFiles )
+            {
+                for ( auto* embedding : embeddings_ )
+                {
+                    if ( embedding )
+                        embedding->prefetchRowsOfLast( tokens );
+                }
+            }
         }
 
         /// Copy every state a decode step advances in place: the DeltaNet layers' and the per-layer embeddings'.

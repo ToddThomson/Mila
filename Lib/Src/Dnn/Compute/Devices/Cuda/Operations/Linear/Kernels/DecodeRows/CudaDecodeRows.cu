@@ -11,9 +11,11 @@
  */
 
 #include "CudaDecodeRows.cuh"
+#include "../DecodeTogether/CudaDecodeTogether.cuh"
 
 #include <cuda_fp16.h>
 #include <cuda_fp8.h>
+#include <algorithm>
 #include <format>
 #include <stdexcept>
 #include "Fp4E2M1.h"
@@ -24,6 +26,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
     {
         constexpr int kBlockColumns = 32;      // one scale block: two mma k-steps
         constexpr int kWarpsPerBlock = 8;      // split-K across a CUDA block's warps; measured best in VerifyRows.cu
+        constexpr int kOutputsPerBlock = 16;   // the m = 16 operand
 
         template<DecodeRowsFormat kFormat>
         constexpr int kWordsPerBlock =
@@ -237,10 +240,9 @@ namespace Mila::Dnn::Compute::Cuda::Linear
          * B operand, activation row g; rows past `rows` are zero and are not stored.
          */
         template<DecodeRowsFormat kFormat>
-        __global__ void __launch_bounds__( kWarpsPerBlock * 32 )
-            decode_rows_kernel(
-                __nv_bfloat16* __restrict__ y, const __nv_bfloat16* __restrict__ x, const DecodeRowsWeights weights,
-                const __nv_bfloat16* __restrict__ bias, int rows, int C, int OC )
+        __device__ __forceinline__ void decode_rows_block(
+            __nv_bfloat16* __restrict__ y, const __nv_bfloat16* __restrict__ x, const DecodeRowsWeights& weights,
+            const __nv_bfloat16* __restrict__ bias, int rows, int C, int OC, int block_index )
         {
             __shared__ float partial[ kWarpsPerBlock ][ 16 * kDecodeRowsMaximum ];
 
@@ -249,7 +251,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
             const int g = lane >> 2;
             const int t = lane & 3;
 
-            const int oc_base = blockIdx.x * 16;
+            const int oc_base = block_index * kOutputsPerBlock;
 
             // Channels past OC read the last channel; their sums are never stored.
             const int64_t first = min( oc_base + g, OC - 1 );
@@ -394,10 +396,29 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         }
 
         template<DecodeRowsFormat kFormat>
+        __global__ void __launch_bounds__( kWarpsPerBlock * 32 )
+            decode_rows_kernel(
+                __nv_bfloat16* __restrict__ y, const __nv_bfloat16* __restrict__ x, const DecodeRowsWeights weights,
+                const __nv_bfloat16* __restrict__ bias, int rows, int C, int OC )
+        {
+            decode_rows_block<kFormat>( y, x, weights, bias, rows, C, OC, blockIdx.x );
+        }
+
+        template<DecodeRowsFormat kFormat>
+        __global__ void __launch_bounds__( kWarpsPerBlock * 32 )
+            decode_rows_together_kernel( const __nv_bfloat16* __restrict__ x, const DecodeProducts products, int rows, int C )
+        {
+            int block = blockIdx.x;
+            const DecodeProduct product = decodeProductOf( products, kOutputsPerBlock, block );
+
+            decode_rows_block<kFormat>( product.y, x, product.weights, product.bias, rows, C, product.OC, block );
+        }
+
+        template<DecodeRowsFormat kFormat>
         void launch( __nv_bfloat16* y, const __nv_bfloat16* x, const DecodeRowsWeights& weights,
             const __nv_bfloat16* bias, int rows, int C, int OC, cudaStream_t stream )
         {
-            const dim3 grid( ( OC + 15 ) / 16 );
+            const dim3 grid( ( OC + kOutputsPerBlock - 1 ) / kOutputsPerBlock );
             decode_rows_kernel<kFormat><<<grid, kWarpsPerBlock * 32, 0, stream>>>( y, x, weights, bias, rows, C, OC );
         }
 
@@ -456,5 +477,60 @@ namespace Mila::Dnn::Compute::Cuda::Linear
             case DecodeRowsFormat::Codebook2: launch<DecodeRowsFormat::Codebook2>( y, x, weights, bias, rows, C, OC, stream ); break;
             case DecodeRowsFormat::Codebook3: launch<DecodeRowsFormat::Codebook3>( y, x, weights, bias, rows, C, OC, stream ); break;
         }
+    }
+
+    DecodeProducts arrangeDecodeProducts( const DecodeProduct* products, int count, int C, const char* caller )
+    {
+        if ( count < 1 || count > kDecodeTogetherMaximum )
+        {
+            throw std::invalid_argument( std::format(
+                "{}: {} products; one launch takes 1 to {}", caller, count, kDecodeTogetherMaximum ) );
+        }
+
+        DecodeProducts arranged{};
+        arranged.count = count;
+
+        for ( int i = 0; i < count; ++i )
+        {
+            const DecodeRowsWeights& weights = products[ i ].weights;
+
+            if ( weights.format != products[ 0 ].weights.format
+                || ( weights.format != DecodeRowsFormat::Bf16 && weights.format != DecodeRowsFormat::Int8 ) )
+            {
+                throw std::invalid_argument( std::format( "{}: every product is BF16 or every product INT8", caller ) );
+            }
+
+            if ( C % kBlockColumns != 0 || !groupSizeServes( weights, C ) )
+            {
+                throw std::invalid_argument( std::format(
+                    "{}: C {} with group size {} is unsupported; C must be a multiple of {} and of the group", caller, C,
+                    weights.group_size, kBlockColumns ) );
+            }
+
+            arranged.product[ i ] = products[ i ];
+        }
+
+        std::stable_sort( arranged.product, arranged.product + count,
+            []( const DecodeProduct& left, const DecodeProduct& right ) { return left.OC < right.OC; } );
+
+        return arranged;
+    }
+
+    void cuda_decode_rows_together_bf16(
+        const __nv_bfloat16* x, const DecodeProduct* products, int count, int rows, int C, cudaStream_t stream )
+    {
+        if ( rows < 1 || rows > kDecodeRowsMaximum )
+        {
+            throw std::invalid_argument( std::format(
+                "cuda_decode_rows_together_bf16: {} rows; one call takes 1 to {}", rows, kDecodeRowsMaximum ) );
+        }
+
+        const DecodeProducts arranged = arrangeDecodeProducts( products, count, C, "cuda_decode_rows_together_bf16" );
+        const dim3 grid( decodeBlocks( arranged, kOutputsPerBlock ) );
+
+        if ( arranged.product[ 0 ].weights.format == DecodeRowsFormat::Int8 )
+            decode_rows_together_kernel<DecodeRowsFormat::Int8><<<grid, kWarpsPerBlock * 32, 0, stream>>>( x, arranged, rows, C );
+        else
+            decode_rows_together_kernel<DecodeRowsFormat::Bf16><<<grid, kWarpsPerBlock * 32, 0, stream>>>( x, arranged, rows, C );
     }
 }

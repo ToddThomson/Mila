@@ -20,6 +20,7 @@ import nlohmann.json;
 #include "Measurement/Pg19Books.h"
 #include "Measurement/Qwen4MeasuredNetwork.h"
 #include "Measurement/SampledContinuation.h"
+#include "Measurement/ModelReplies.h"
 
 namespace Mila::Tools::ContextProfile
 {
@@ -226,6 +227,10 @@ namespace Mila::Tools::ContextProfile
         /// Recall: let the model think before it answers, as long as it chooses (section 4.3).
         bool thinking{ false };
 
+        /// Recall and tools: write Qwen 4's replies on the bare network, one token at a time and with no draft head, which
+        /// is what scoring an answer's log-likelihood needs. Every other family's are written so.
+        bool network_replies{ false };
+
         fs::path data_directory{ MILA_DATA_DIR };
 
         /// Empty: the configuration's own, under the data directory.
@@ -256,6 +261,9 @@ namespace Mila::Tools::ContextProfile
             << "                           answer log-likelihood is not scored, the thinking tokens are counted.\n"
             << "                           Tools: thinking on, at the template's default effort; the card's sampling\n"
             << "                           for thinking either way.\n"
+            << "  --network-replies        Recall, tools: write Qwen 4's replies on the bare network, one token at a time\n"
+            << "                           and with no draft head, and score its answers' log-likelihood. Default: the\n"
+            << "                           loaded model writes them, as it does for a user.\n"
             << "  --weights PATH           Weights file. Default: the configuration's, under the data directory.\n"
             << "  --data PATH              Data directory (models, PG-19). Default: the build's.\n"
             << "  --output PATH            JSON output; the Markdown goes beside it. Default: <configuration>.json.\n";
@@ -307,6 +315,12 @@ namespace Mila::Tools::ContextProfile
             if ( flag == "--thinking" )
             {
                 options.thinking = true;
+                continue;
+            }
+
+            if ( flag == "--network-replies" )
+            {
+                options.network_replies = true;
                 continue;
             }
 
@@ -1253,6 +1267,48 @@ namespace Mila::Tools::ContextProfile
         return conversation;
     }
 
+    /**
+     * The model a user's load at `context_length` gives, with the draft head beside its weights, to write the replies the
+     * recall and tools arms judge; nothing where the arm writes them on the bare network.
+     */
+    template<typename TModel>
+    std::unique_ptr<Measurement::ModelReplies<TModel>> openForReplies( const Configuration& configuration, const fs::path& weights,
+        const Options& options, dim_t context_length, PrefillChunking& chosen )
+    {
+        if constexpr ( std::same_as<TModel, Qwen4Cuda> )
+        {
+            if ( options.network_replies )
+                return nullptr;
+
+            const fs::path draft_head = weights.parent_path() / "qwen4_35b_a3b_drafter_bf16.safetensors";
+
+            if ( !fs::exists( draft_head ) )
+                throw std::runtime_error( std::format( "no draft head at '{}'; --network-replies measures without it", draft_head.string() ) );
+
+            DeploymentRequest request = requestFor( configuration );
+            request.withContextLength( context_length ).withSpeculativeDecode( draft_head, Qwen4Architecture::draftTokens( weights ) );
+
+            const auto planned = TModel::planDeployment( weights, request );
+
+            if ( !planned )
+                throw std::runtime_error( std::format( "the planner refuses the measured model: {}", planned.error().toString() ) );
+
+            const DeploymentPlan& plan = planned->best();
+            chosen = plan.prefillChunking();
+            auto model = TModel::load( weights, plan );
+
+            std::cout << std::format( "  Qwen 4 at context {}: {} experts a layer on the device, {} drafts a round, prefill chunk {}\n",
+                plan.contextLength(), plan.expertsOnDevice() ? std::to_string( *plan.expertsOnDevice() ) : std::string( "every" ),
+                plan.speculativeDecode()->draft_tokens, plan.prefillChunkRows() ) << std::flush;
+
+            return std::make_unique<Measurement::ModelReplies<TModel>>( std::move( model ) );
+        }
+        else
+        {
+            return nullptr;
+        }
+    }
+
     /// Greedy decode through one persistent token tensor, so a decode step replays from its recording.
     template<typename TNetwork>
     class GreedyDecoder
@@ -1359,8 +1415,19 @@ namespace Mila::Tools::ContextProfile
         const dim_t network_context = band + ( thinking ? kThinkingReplyTokens : 0 );
 
         const auto config = measuredConfig<TModel>( weights, 1 );
-        auto network = buildProfiledNetwork<TNetwork, TModel>( configuration, weights, config, network_context, &chunking );
-        network->setDecodeReplay( true );
+        const auto model = openForReplies<TModel>( configuration, weights, options, network_context, chunking );
+        std::unique_ptr<TNetwork> network;
+        std::optional<GreedyDecoder<TNetwork>> decoder;
+
+        if ( !model )
+        {
+            network = buildProfiledNetwork<TNetwork, TModel>( configuration, weights, config, network_context, &chunking );
+            network->setDecodeReplay( true );
+            decoder.emplace( *network );
+        }
+
+        // Only a network can have an answer forced through it, and the value after free reasoning is not scored.
+        const bool scored = network && !thinking;
 
         // Decode returns logits before the cap a Gemma samples through; the other families have none.
         float final_logit_softcap = 0.0f;
@@ -1372,8 +1439,6 @@ namespace Mila::Tools::ContextProfile
 
         const std::vector<fs::path> books = pg19Books( options.data_directory );
         const std::unordered_set<std::int32_t> stops = stopTokens( configuration.family );
-
-        GreedyDecoder decoder( *network );
 
         // The token that closes the reasoning: what comes after it is the answer.
         std::int32_t thinking_close = -1;
@@ -1443,7 +1508,7 @@ namespace Mila::Tools::ContextProfile
                     cell[ "mean_thinking_tokens" ] = thinking_tokens[ depth ] / static_cast<double>( trials[ depth ] );
                     cell[ "unclosed" ] = unclosed[ depth ];
                 }
-                else
+                else if ( scored )
                 {
                     cell[ "mean_answer_log_likelihood" ] = answer_log_likelihood[ depth ] / static_cast<double>( trials[ depth ] );
                     cell[ "answer_nats_per_token" ] = -answer_log_likelihood[ depth ] / static_cast<double>( answer_tokens[ depth ] );
@@ -1457,6 +1522,7 @@ namespace Mila::Tools::ContextProfile
             result[ "prefill_chunk" ] = chunking.chunk_rows;
             result[ "fits_free_memory" ] = chunking.fits_available_memory;
             result[ "thinking" ] = thinking;
+            result[ "drafted" ] = model != nullptr;
             result[ "conversation_refills" ] = refills;
             result[ "cells" ] = cells;
             result[ "conversations" ] = conversations;
@@ -1476,6 +1542,7 @@ namespace Mila::Tools::ContextProfile
             }
 
             const dim_t end = static_cast<dim_t>( conversation.tokens.size() );
+            const std::size_t read_whole = model ? model->promptsReadWhole() : 0;
 
             const auto fill = [ & ]
             {
@@ -1498,7 +1565,8 @@ namespace Mila::Tools::ContextProfile
                 }
             };
 
-            fill();
+            if ( network )
+                fill();
 
             Json answers = Json::array();
 
@@ -1520,13 +1588,23 @@ namespace Mila::Tools::ContextProfile
                     throw std::logic_error( "the conversation and its question encode differently apart and together" );
                 }
 
-                returnToEnd();
+                Measurement::SampledContinuation generated;
 
-                const std::vector<float> logits = Measurement::hostLogits( *network,
-                    network->prefillFrom( Measurement::deviceTokens( *network, prompt ), end ) );
+                if ( model )
+                {
+                    generated = model->reply( prompt, end, reply_tokens, reply_stops, Measurement::SamplingSettings{ .temperature = 0.0f }, 0 );
+                }
+                else
+                {
+                    returnToEnd();
 
-                const auto [ reply, reached_limit ] =
-                    decoder.reply( logits, static_cast<dim_t>( prompt.size() ), reply_stops, network_context, reply_tokens );
+                    const std::vector<float> logits = Measurement::hostLogits( *network,
+                        network->prefillFrom( Measurement::deviceTokens( *network, prompt ), end ) );
+
+                    generated = decoder->reply( logits, static_cast<dim_t>( prompt.size() ), reply_stops, network_context, reply_tokens );
+                }
+
+                const auto& [ reply, reached_limit ] = generated;
 
                 // Thinking on: the answer is what follows the closing marker. Gemma may answer without opening the
                 // channel at all; Qwen's prompt opens the span, so no marker means no answer.
@@ -1559,14 +1637,13 @@ namespace Mila::Tools::ContextProfile
 
                 const std::vector<std::int32_t> value = tokenizer.encode( record.value );
 
-                // Teacher-forcing the value after free-running reasoning is not defined, so thinking runs do not score it.
                 double log_likelihood = 0.0;
 
-                if ( !thinking )
+                if ( scored )
                 {
                     returnToEnd();
 
-                    log_likelihood = decoder.answerLogProbability( Measurement::hostLogits( *network,
+                    log_likelihood = decoder->answerLogProbability( Measurement::hostLogits( *network,
                         network->prefillFrom( Measurement::deviceTokens( *network, prompt ), end ) ),
                         static_cast<dim_t>( prompt.size() ), value, final_logit_softcap );
 
@@ -1591,7 +1668,7 @@ namespace Mila::Tools::ContextProfile
                 answer[ "value" ] = record.value;
                 answer[ "recalled" ] = outcome == RecallOutcome::Recalled;
                 answer[ "outcome" ] = kOutcomeNames[ std::to_underlying( outcome ) ];
-                answer[ "answer_log_likelihood" ] = thinking ? Json( nullptr ) : Json( log_likelihood );
+                answer[ "answer_log_likelihood" ] = scored ? Json( log_likelihood ) : Json( nullptr );
                 answer[ "answer_tokens" ] = value.size();
                 answer[ "reply" ] = reply_text;
 
@@ -1604,6 +1681,9 @@ namespace Mila::Tools::ContextProfile
                 }
                 answers.push_back( answer );
             }
+
+            if ( model )
+                refills += model->promptsReadWhole() - read_whole - 1;
 
             Json entry;
             entry[ "conversation" ] = index;
@@ -1901,8 +1981,14 @@ namespace Mila::Tools::ContextProfile
         PrefillChunking chunking;
 
         const auto config = measuredConfig<TModel>( weights, 1 );
-        auto network = buildProfiledNetwork<TNetwork, TModel>( configuration, weights, config, band, &chunking );
-        network->setDecodeReplay( true );
+        const auto model = openForReplies<TModel>( configuration, weights, options, band, chunking );
+        std::unique_ptr<TNetwork> network;
+
+        if ( !model )
+        {
+            network = buildProfiledNetwork<TNetwork, TModel>( configuration, weights, config, band, &chunking );
+            network->setDecodeReplay( true );
+        }
 
         float final_logit_softcap = 0.0f;
 
@@ -1930,7 +2016,10 @@ namespace Mila::Tools::ContextProfile
         }
 
         const std::vector<fs::path> books = pg19Books( options.data_directory );
-        Measurement::SampledDecoder decoder( *network, sampling );
+        std::optional<Measurement::SampledDecoder<TNetwork>> decoder;
+
+        if ( network )
+            decoder.emplace( *network, sampling );
 
         const dim_t budget = band - kToolReplyTokens - kToolRequestReserve;
 
@@ -1951,6 +2040,7 @@ namespace Mila::Tools::ContextProfile
             result[ "sampling" ] = { { "temperature", sampling.temperature }, { "top_k", sampling.top_k },
                 { "top_p", sampling.top_p }, { "presence_penalty", sampling.presence_penalty } };
             result[ "reply_tokens" ] = kToolReplyTokens;
+            result[ "drafted" ] = model != nullptr;
             result[ "trials" ] = trials;
             result[ "called" ] = called;
             result[ "well_formed" ] = well_formed;
@@ -2011,7 +2101,10 @@ namespace Mila::Tools::ContextProfile
                     throw std::logic_error( "the network's fill is not the conversation's length" );
             };
 
-            fill();
+            const std::size_t read_whole = model ? model->promptsReadWhole() : 0;
+
+            if ( network )
+                fill();
 
             Json replies = Json::array();
 
@@ -2020,16 +2113,25 @@ namespace Mila::Tools::ContextProfile
                 const ToolRequest& request = requests[ request_index ];
                 const std::vector<std::int32_t>& tokens = prompt_tokens[ request_index ];
 
-                if ( !network->rewindKvCache( end ) )
-                {
-                    fill();
-                    ++refills;
-                }
-
                 const std::uint64_t seed = kToolSeed ^ ( static_cast<std::uint64_t>( band ) << 24 ) ^ ( index << 8 ) ^ request_index;
-                const Measurement::SampledContinuation generated = decoder.replyAfter( Measurement::hostLogits( *network,
-                    network->prefillFrom( Measurement::deviceTokens( *network, tokens ), end ) ),
-                    static_cast<dim_t>( tokens.size() ), kToolReplyTokens, stops, band, seed );
+                Measurement::SampledContinuation generated;
+
+                if ( model )
+                {
+                    generated = model->reply( tokens, end, kToolReplyTokens, stops, sampling, seed );
+                }
+                else
+                {
+                    if ( !network->rewindKvCache( end ) )
+                    {
+                        fill();
+                        ++refills;
+                    }
+
+                    generated = decoder->replyAfter( Measurement::hostLogits( *network,
+                        network->prefillFrom( Measurement::deviceTokens( *network, tokens ), end ) ),
+                        static_cast<dim_t>( tokens.size() ), kToolReplyTokens, stops, band, seed );
+                }
 
                 const std::string text = tokenizer.decode( generated.tokens );
                 const Turns::Reply reply = protocol->parseReply( text, prompts[ request_index ] );
@@ -2081,6 +2183,9 @@ namespace Mila::Tools::ContextProfile
                         : formed ? "wrong tool" : made_call ? "malformed" : never_finished ? "unclosed" : "no call",
                     reasoning == 0 ? std::string{} : std::format( " ({} thinking tokens)", reasoning ) ) << std::flush;
             }
+
+            if ( model )
+                refills += model->promptsReadWhole() - read_whole - 1;
 
             Json entry;
             entry[ "conversation" ] = index;
@@ -2238,6 +2343,9 @@ namespace Mila::Tools::ContextProfile
                 }
             }
 
+            const bool drafted = profile[ "recall" ].front().value( "drafted", false );
+
+            text += drafted ? "\nWritten by the loaded model, with its draft head.\n" : "";
             text += thinking
                 ? "\nMean thinking tokens before the answer; in brackets the replies that never closed it:\n\n| Band |"
                 : "\nMean answer log-likelihood, nats a token of the value:\n\n| Band |";
@@ -2268,7 +2376,8 @@ namespace Mila::Tools::ContextProfile
                     }
                     else
                     {
-                        text += std::format( " {:.3f} |", cell[ "answer_nats_per_token" ].get<double>() );
+                        text += cell.contains( "answer_nats_per_token" )
+                            ? std::format( " {:.3f} |", cell[ "answer_nats_per_token" ].get<double>() ) : std::string( " not scored |" );
                     }
                 }
 

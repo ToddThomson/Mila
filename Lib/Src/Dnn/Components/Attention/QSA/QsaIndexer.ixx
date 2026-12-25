@@ -225,6 +225,15 @@ namespace Mila::Dnn
             return OpenBlockSnapshot( this->hostReadableStagingDeviceId(), open_block_->shape(), this->getName() + ".open_block_snapshot" );
         }
 
+        /// A copy of the open block on the device, as the indexer holds it: for a return within a reply, where a copy
+        /// through the host would be converted twice. Allocates; hold it and reuse it.
+        TensorType makeOpenBlockCopy() const
+        {
+            requireBuilt( "makeOpenBlockCopy" );
+
+            return TensorType( this->getExecutionContext()->getDeviceId(), open_block_->shape(), this->getName() + ".open_block_copy" );
+        }
+
         /**
          * @brief Copy the open block out, for a later return to the current position. Ordered on the stream: the host
          *        may read or free @p destination once it synchronizes.
@@ -232,8 +241,11 @@ namespace Mila::Dnn
          * The complete blocks' compressed keys are positional and never rewritten below the position they reach, so
          * the open block is all a later write can take from a saved position: its slots are reused once the sequence
          * passes the block.
+         *
+         * @param destination makeOpenBlockSnapshot()'s or makeOpenBlockCopy()'s.
          */
-        void snapshotOpenBlock( OpenBlockSnapshot& destination ) const
+        template<TensorDataType TDataType, typename TMemoryResource>
+        void snapshotOpenBlock( Tensor<TDataType, TMemoryResource>& destination ) const
         {
             requireBuilt( "snapshotOpenBlock" );
             requireMatchingSnapshot( destination, "snapshotOpenBlock" );
@@ -243,7 +255,8 @@ namespace Mila::Dnn
 
         /// Put back an open block snapshotOpenBlock took. Ordered on the stream: @p source is the copy's until it
         /// synchronizes.
-        void restoreOpenBlock( const OpenBlockSnapshot& source )
+        template<TensorDataType TDataType, typename TMemoryResource>
+        void restoreOpenBlock( const Tensor<TDataType, TMemoryResource>& source )
         {
             requireBuilt( "restoreOpenBlock" );
             requireMatchingSnapshot( source, "restoreOpenBlock" );
@@ -568,13 +581,13 @@ namespace Mila::Dnn
             }
         }
 
-        void requireMatchingSnapshot( const OpenBlockSnapshot& snapshot, const char* caller ) const
+        void requireMatchingSnapshot( const ITensor& snapshot, const char* caller ) const
         {
             if ( snapshot.shape() != open_block_->shape() )
             {
                 throw std::invalid_argument( std::format(
                     "QsaIndexer '{}': {} was given a snapshot shaped for a different geometry -- take it from "
-                    "makeOpenBlockSnapshot() on this indexer", this->getName(), caller ) );
+                    "makeOpenBlockSnapshot() or makeOpenBlockCopy() on this indexer", this->getName(), caller ) );
             }
         }
 

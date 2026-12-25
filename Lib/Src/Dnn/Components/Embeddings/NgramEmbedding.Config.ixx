@@ -71,6 +71,47 @@ namespace Mila::Dnn
         /// Token ids the hash looks back over: ngram_size - 1.
         dim_t getHistoryLength() const noexcept { return ngram_size_ - 1; }
 
+        /**
+         * @brief The table rows of the last of @p token_ids, one a head: what the device's hash gives it, for ids the host has.
+         *
+         * @param token_ids The ids up to and including it; before the first of them the sequence is all eos.
+         */
+        [[nodiscard]] std::vector<dim_t> rowsOfLast( std::span<const std::int32_t> token_ids ) const
+        {
+            std::vector<dim_t> rows;
+            rows.reserve( static_cast<std::size_t>( getHeads() ) );
+
+            // Wraps, as the hash is defined on 64 bits.
+            std::uint64_t mixed = 0;
+            bool cut = false;
+
+            for ( std::size_t back = 0; back < multipliers_.size(); ++back )
+            {
+                std::int64_t id = back < token_ids.size() ? token_ids[ token_ids.size() - 1 - back ] : eos_token_id_;
+
+                // An eos before the last id ends the n-gram there; the last id itself belongs to the segment it ends.
+                cut = cut || ( back > 0 && id == eos_token_id_ );
+
+                if ( cut )
+                    id = eos_token_id_;
+
+                mixed ^= static_cast<std::uint64_t>( id ) * static_cast<std::uint64_t>( multipliers_[ back ] );
+
+                if ( back == 0 )
+                    continue;
+
+                for ( std::size_t head = ( back - 1 ) * static_cast<std::size_t>( heads_per_ngram_ );
+                    head < back * static_cast<std::size_t>( heads_per_ngram_ ); ++head )
+                {
+                    const std::int64_t remainder = static_cast<std::int64_t>( mixed ) % head_vocab_sizes_[ head ];
+
+                    rows.push_back( static_cast<dim_t>( ( remainder < 0 ? remainder + head_vocab_sizes_[ head ] : remainder ) + head_offsets_[ head ] ) );
+                }
+            }
+
+            return rows;
+        }
+
         void validate() const override
         {
             if ( ngram_size_ < 2 )

@@ -107,6 +107,7 @@ namespace Mila::Dnn
         void mapTable( const std::filesystem::path& file ) requires kTableInFile
         {
             dropReadAhead();
+            prefetch_ = {};
 
             auto reader = std::make_unique<WeightsReader>( file );
 
@@ -186,6 +187,32 @@ namespace Mila::Dnn
                 // The other staging buffer: the last chunk's rows have left it, since locateRows() waited for the stream.
                 read_ahead_entries_ = entries;
                 read_ahead_ = std::async( std::launch::async, [this, &staging]() { stageRows( staging ); } );
+            }
+        }
+
+        /**
+         * @brief Ask the drive for the rows of the last of @p token_ids, a token some later decode is likely to be of, while
+         *        the device does something else. Nothing with the table on the device.
+         *
+         * A hint: the decode finds its rows itself, in the system's cache if this came in time. The first read of a token's
+         * rows takes about 0.2 ms, which the device would wait for (Models/Qwen4-MoE.md 9, decision 7).
+         *
+         * @param token_ids The ids up to and including it, in host memory.
+         */
+        void prefetchRowsOfLast( std::span<const std::int32_t> token_ids )
+        {
+            if constexpr ( kTableInFile )
+            {
+                if ( !table_file_ || token_ids.empty() )
+                    return;
+
+                std::vector<std::span<const std::byte>> rows;
+
+                for ( const dim_t row : config_.rowsOfLast( token_ids ) )
+                    rows.push_back( tableRow( row ) );
+
+                // Waits for the last one, long done by the next token.
+                prefetch_ = std::async( std::launch::async, [ rows = std::move( rows ) ]() { prefetchMappedRanges( rows ); } );
             }
         }
 
@@ -609,6 +636,7 @@ namespace Mila::Dnn
 
         // Declared after everything its thread touches: destroying it waits for the read.
         std::future<void> read_ahead_{};
+        std::future<void> prefetch_{};
 
         // The last ngram_size - 1 token ids, [B, ngram_size - 1]: the hash's whole memory.
         std::shared_ptr<IndexTensorType> history_{ nullptr };
@@ -697,6 +725,13 @@ namespace Mila::Dnn
             uploadRows( entries );
         }
 
+        [[nodiscard]] std::span<const std::byte> tableRow( dim_t row ) const
+        {
+            const auto width = static_cast<std::size_t>( config_.getRowWidth() );
+
+            return table_bytes_.subspan( static_cast<std::size_t>( row ) * width, width );
+        }
+
         // The file's bytes of every row the ids name, into mapped_rows_. Waits for the stream.
         dim_t locateRows( const IndexTensorType& row_ids )
         {
@@ -706,7 +741,6 @@ namespace Mila::Dnn
             }
 
             const dim_t entries = row_ids.size();
-            const dim_t row_width = config_.getRowWidth();
             const dim_t table_rows = config_.getTableRows();
 
             auto host_ids = host_ids_->view( shape_t{ entries } );
@@ -728,8 +762,7 @@ namespace Mila::Dnn
                         "NgramEmbedding '{}': the hash named row {} of a {}-row table", this->getName(), row, table_rows ) );
                 }
 
-                mapped_rows_.push_back( table_bytes_.subspan(
-                    static_cast<std::size_t>( row * row_width ), static_cast<std::size_t>( row_width ) ) );
+                mapped_rows_.push_back( tableRow( row ) );
             }
 
             return entries;

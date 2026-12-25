@@ -66,8 +66,8 @@ namespace Mila::Dnn
                 throw std::invalid_argument( "GatedDeltaRuleConfig: head dims must be > 0" );
             }
 
-            // The kernel holds one state COLUMN per thread in registers, unrolled to a
-            // compile-time bound, and launches one thread per value dimension. Both limits
+            // The kernel holds a state COLUMN in the registers of four threads, unrolled to a
+            // compile-time bound, in a block of at most 512 threads. Both limits
             // are kernel properties rather than modelling ones, and both are hard: past
             // them the launch would silently compute against a truncated state.
             if ( head_key_dim_ > 128 )
@@ -77,11 +77,11 @@ namespace Mila::Dnn
                     "state column of that many floats in registers)" );
             }
 
-            if ( head_value_dim_ > 1024 )
+            if ( head_value_dim_ > 128 )
             {
                 throw std::invalid_argument(
-                    "GatedDeltaRuleConfig: head_value_dim must be <= 1024 (one thread per "
-                    "value dimension)" );
+                    "GatedDeltaRuleConfig: head_value_dim must be <= 128 (the kernel gives each "
+                    "value dimension four of a block's 512 threads)" );
             }
         }
 

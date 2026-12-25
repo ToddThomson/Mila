@@ -67,6 +67,9 @@ namespace Mila::Dnn
      * 0 to p - 2, and keeps S_{p-1} for the row the next token completes. Rows whose guess is not wanted go into the cache
      * alone (Qwen4AttentionBlock::takeIntoCache), their experts not run.
      *
+     * While a conversation keeps to the vocabulary's first ids (Qwen4Config::withDraftVocabulary) a guess is the likeliest of
+     * those, by the first rows of lm_head alone: the whole of it is half of what a draft step reads.
+     *
      * A draft's own rows are overwritten: the cache is positional, and endDraft() puts the indexer's open block back, so
      * a draft leaves the head as it found it whatever becomes of its tokens.
      *
@@ -212,8 +215,13 @@ namespace Mila::Dnn
             return *draft_token_;
         }
 
-        /// Begin a draft after @p token, the target's chosen token at the position the head's kept state is before.
-        void startDraft( const TokenIndexType& token )
+        /**
+         * @brief Begin a draft after the target's chosen token at the position the head's kept state is before.
+         *
+         * @param token        That token, [1, 1].
+         * @param conversation The tokens up to and including it, or the last of them; none drafts from the whole vocabulary.
+         */
+        void startDraft( const TokenIndexType& token, std::span<const std::int32_t> conversation = {} )
         {
             requireBuilt( "startDraft" );
 
@@ -223,17 +231,31 @@ namespace Mila::Dnn
             {
                 sampler_ = std::make_unique<SamplerType>( this->getExecutionContext(),
                     SamplingConfig{}.withVocabularySize( config_.getVocabSize() ) );
+
+                if ( config_.getDraftVocabulary() < config_.getVocabSize() )
+                {
+                    first_sampler_ = std::make_unique<SamplerType>( this->getExecutionContext(),
+                        SamplingConfig{}.withVocabularySize( config_.getDraftVocabulary() ) );
+                }
+
                 log_probability_ = std::make_unique<LogProbabilityType>( this->getExecutionContext(), 0.0f );
                 log_probability_->begin( 1 );
+                drafted_on_host_.emplace( this->hostReadableStagingDeviceId(), shape_t{ 1, 1 }, this->getName() + ".drafted_token" );
             }
 
-            if ( !open_block_before_draft_ )
-                open_block_before_draft_.emplace( layer_->makeStateSnapshot() );
+            draft_candidates_ = keepsToFirstTokens( conversation ) ? config_.getDraftVocabulary() : config_.getVocabSize();
 
-            layer_->snapshotState( *open_block_before_draft_ );
+            if ( indexer_ )
+                indexer_->snapshotOpenBlock( *open_block_before_draft_ );
 
             copy( token, *draft_token_, this->getExecutionContext() );
             copy( keptStream( 0 ), *draft_stream_, this->getExecutionContext() );
+        }
+
+        /// How many of the vocabulary's first tokens the draft under way chooses among.
+        [[nodiscard]] dim_t draftCandidates() const noexcept
+        {
+            return draft_candidates_;
         }
 
         /**
@@ -251,15 +273,28 @@ namespace Mila::Dnn
             requireBuilt( "decode" );
 
             auto& output = layer_->decode( combine( *draft_stream_, embedded, true ), position );
-            auto& logits = lm_head_->decode( final_mixer_->decodeTokens( output ) );
+            auto& logits = lm_head_->decodeFirst( final_mixer_->decodeTokens( output ), draft_candidates_ );
+            auto& sampler = draft_candidates_ < config_.getVocabSize() ? *first_sampler_ : *sampler_;
 
-            sampler_->enqueueForwardOnDevice( logits, *drafted_token_, SamplingParams{ 0.0f, 1, 1.0f }, 0.0f );
+            sampler.enqueueForwardOnDevice( logits, *drafted_token_, SamplingParams{ 0.0f, 1, 1.0f }, 0.0f );
             log_probability_->forward( logits, *draft_tokens_, 0, 1 );
 
             return *drafted_token_;
         }
 
-        /// The probability the head gave its last decode()'s token. Valid once the context's stream is synchronized.
+        /// Copy the last decode()'s token to host memory, for draftedToken(); after every run of it, called or replayed.
+        void readDraftedToken()
+        {
+            copy( *drafted_token_, *drafted_on_host_, this->getExecutionContext() );
+        }
+
+        /// The token readDraftedToken() copied. Valid once the context's stream is synchronized.
+        [[nodiscard]] std::int32_t draftedToken() const
+        {
+            return *static_cast<const std::int32_t*>( drafted_on_host_->rawData() );
+        }
+
+        /// The probability the head gave its last decode()'s token, among those it chose from. Valid once the context's stream is synchronized.
         [[nodiscard]] float draftProbability() const
         {
             return std::exp( log_probability_->logProbabilities( 1 ).front() );
@@ -278,7 +313,8 @@ namespace Mila::Dnn
         {
             requireBuilt( "endDraft" );
 
-            layer_->restoreState( open_block_before_draft_.value() );
+            if ( indexer_ )
+                indexer_->restoreOpenBlock( *open_block_before_draft_ );
         }
 
         // ====================================================================
@@ -512,6 +548,9 @@ namespace Mila::Dnn
                     stats.device_state_bytes += occupiedTensorBytes( *tensor );
             }
 
+            if ( open_block_before_draft_ )
+                stats.device_state_bytes += occupiedTensorBytes( *open_block_before_draft_ );
+
             return stats;
         }
 
@@ -539,6 +578,13 @@ namespace Mila::Dnn
             }
 
             stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TensorDataType::INT32>( 2 ), granularity );
+
+            if ( const auto indexer = this->template getComponentAs<LayerType>( n + ".layer" )->indexer() )
+            {
+                const auto& geometry = indexer->getConfig();
+                stats.device_state_bytes += occupiedDeviceBytes(
+                    storageBytes<TPrecision>( geometry.getCompressRatio() * geometry.getHeadDim() ), granularity );
+            }
 
             return stats;
         }
@@ -601,7 +647,12 @@ namespace Mila::Dnn
             draft_token_.emplace( draft_tokens_->view( shape_t{ 1, 1 }, 0 ) );
             drafted_token_.emplace( draft_tokens_->view( shape_t{ 1, 1 }, 1 ) );
 
+            indexer_ = layer_->indexer();
             open_block_before_draft_.reset();
+
+            if ( indexer_ )
+                open_block_before_draft_.emplace( indexer_->makeOpenBlockCopy() );
+
             transfer_stream_.reset();
         }
 
@@ -625,6 +676,9 @@ namespace Mila::Dnn
         std::shared_ptr<ResidualType> final_mixer_{ nullptr };
         std::shared_ptr<LmHeadType> lm_head_{ nullptr };
 
+        // How many of the vocabulary's first tokens the draft under way chooses among.
+        dim_t draft_candidates_{ 0 };
+
         WorkspaceType workspace_{};
         std::shared_ptr<TensorType> streams_{ nullptr };
 
@@ -638,11 +692,17 @@ namespace Mila::Dnn
         std::shared_ptr<TokenIndexType> draft_tokens_{ nullptr };
         std::optional<TokenIndexType> draft_token_;
         std::optional<TokenIndexType> drafted_token_;
+        std::optional<Tensor<TensorDataType::INT32, HostReadableStagingMemoryResource<TDeviceType>>> drafted_on_host_;
 
         std::unique_ptr<SamplerType> sampler_;
+        // The same for the vocabulary's first tokens; null where every draft chooses from all of it.
+        std::unique_ptr<SamplerType> first_sampler_;
         std::unique_ptr<LogProbabilityType> log_probability_;
 
-        std::optional<typename LayerType::StateSnapshot> open_block_before_draft_;
+        // The layer's indexer, null where the configuration has none, and its open block as a draft found it: on the
+        // device, since every draft copies it out and back.
+        std::shared_ptr<typename LayerType::IndexerType> indexer_{ nullptr };
+        std::optional<TensorType> open_block_before_draft_;
 
         // Host staging for copyStateOut and copyStateIn, made at the first.
         std::optional<typename StateSnapshot::StreamSnapshot> transfer_stream_;
@@ -682,6 +742,21 @@ namespace Mila::Dnn
                 pooled.withShape( shape_t{ 1, 1, config_.getStreamWidth() } ),
                 layer.withInstalledOutput( false ).withShape( shape_t{ 1, 1, model_dim } ),
             };
+        }
+
+        /// Whether the end of a conversation is nearly all tokens a shorter vocabulary has: at most kOthersOfLast of its last
+        /// kLastTokens past it. More, as in most languages but English, and drafts would be lost that cost more than the rows.
+        [[nodiscard]] bool keepsToFirstTokens( std::span<const std::int32_t> conversation ) const
+        {
+            constexpr std::size_t kLastTokens = 64;
+            constexpr std::ptrdiff_t kOthersOfLast = 8;
+
+            if ( conversation.empty() )
+                return false;
+
+            const auto last = conversation.last( std::min( kLastTokens, conversation.size() ) );
+
+            return std::ranges::count_if( last, [&]( std::int32_t token ) { return token >= config_.getDraftVocabulary(); } ) <= kOthersOfLast;
         }
 
         /// Row @p row of the kept states.

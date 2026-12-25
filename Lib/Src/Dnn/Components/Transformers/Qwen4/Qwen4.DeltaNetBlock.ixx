@@ -693,18 +693,31 @@ namespace Mila::Dnn
             // --- DeltaNet sublayer --------------------------------------------
             auto& x = read( *attn_residual_, input, is_decode );
 
-            auto& qk = project( *qk_proj_, x, is_decode );
-            auto& v_projected = project( *v_proj_, x, is_decode );
-            auto& z = project( *z_proj_, x, is_decode );
-            auto& a = project( *a_proj_, x, is_decode );
-            auto& b = project( *b_proj_, x, is_decode );
+            const std::array<LinearType*, 5> in_projections{ qk_proj_.get(), v_proj_.get(), z_proj_.get(), a_proj_.get(), b_proj_.get() };
+            std::array<TensorType*, 5> projected{};
 
-            auto convolve = [&]( ConvType& convolution, const TensorType& projected ) -> TensorType&
+            if ( is_decode )
+            {
+                projected = LinearType::decodeTogether( x, in_projections );
+            }
+            else
+            {
+                for ( std::size_t i = 0; i < in_projections.size(); ++i )
+                    projected[ i ] = &in_projections[ i ]->forward( x );
+            }
+
+            auto& qk = *projected[ 0 ];
+            auto& v_projected = *projected[ 1 ];
+            auto& z = *projected[ 2 ];
+            auto& a = *projected[ 3 ];
+            auto& b = *projected[ 4 ];
+
+            auto convolve = [&]( ConvType& convolution, const TensorType& input_rows ) -> TensorType&
             {
                 if ( !advance_state )
-                    return convolution.decodeTokens( projected, position );
+                    return convolution.decodeTokens( input_rows, position );
 
-                return is_decode ? convolution.decode( projected, position ) : convolution.prefill( projected, position );
+                return is_decode ? convolution.decode( input_rows, position ) : convolution.prefill( input_rows, position );
             };
 
             auto& conv_qk_out = convolve( *conv_qk_, qk );

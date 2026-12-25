@@ -1140,6 +1140,18 @@ Found 2026-12-24 beside Qwen 4's indexer: the table is made with the fast `cos`,
 
 Found 2026-12-24 in WSL with Clang 22: the measurement headers hold `import` declarations and are included after other declarations, which Clang refuses. The library, its tests and the apps are not affected. Older than Qwen 4's Metal work.
 
+## Any device memory taken and returned inside a reply makes the card wait at the next synchronize
+
+`Lib/Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/CudaTensorOps.Transfer.ixx` (`cudaMallocAsync`) @ 0.21.0-dev+222
+
+Found 2026-12-25 tracing Qwen 4's draft head: CUDA's default pool gives its memory back to the system at every synchronize, so each later allocation maps it again, about 0.65 ms, and the synchronize itself returned about 0.18 ms late. The draft head no longer allocates in a round, which was worth 1.6 ms of each. A copy that converts between formats still takes its staging memory this way, in every family. Likely fix: a release threshold on the pool, 64 MiB in the trial, to be weighed against the memory it keeps; or no conversion on a path that repeats.
+
+## Gemma's and Qwen 3.8's context profiles are of replies no user gets
+
+`Lib/Tools/ContextProfile/ContextProfile.ixx` (`openForReplies`), `Lib/Tools/Measurement/ModelReplies.h` @ 0.21.0-dev+223
+
+Found 2026-12-25: the recall and tools arms wrote every reply one token at a time on the bare network, so with no draft model. Qwen 4's are written by the loaded model since; the other families' are not, though Gemma 4 decodes with Google's drafter where a package carries one. Likely fix: the same path for each, which needs the draft model's file for a configuration and a run beside the old figures.
+
 ## The exporter cannot write a model trained to fewer than 512 tokens
 
 `Lib/Tools/ExportArtifact/ExportArtifact.ixx` (`kExportContextLength`) @ 0.21.0-dev+221

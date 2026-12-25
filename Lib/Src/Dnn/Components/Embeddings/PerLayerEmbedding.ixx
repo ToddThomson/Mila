@@ -136,6 +136,14 @@ namespace Mila::Dnn
             ngram_->readAhead( token_ids );
         }
 
+        /// Ask the drive for the n-gram rows of a token some later decode is likely to be of (NgramEmbedding::prefetchRowsOfLast).
+        void prefetchRowsOfLast( std::span<const std::int32_t> token_ids )
+        {
+            requireBuilt( "prefetchRowsOfLast" );
+
+            ngram_->prefetchRowsOfLast( token_ids );
+        }
+
         /// Forget a readAhead() whose chunk is not coming (NgramEmbedding::dropReadAhead).
         void dropReadAhead()
         {

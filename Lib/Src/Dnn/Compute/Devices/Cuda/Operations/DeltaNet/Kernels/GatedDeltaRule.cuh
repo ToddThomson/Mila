@@ -25,16 +25,17 @@ namespace Mila::Dnn::Compute::Cuda::DeltaNet
      * A_log and dt_bias are the rule's own parameters, so deriving them here keeps a
      * softplus off the public activation enum and saves two launches over tiny tensors.
      *
-     * PARALLELISM. One block per (batch, value head); one thread per head_v_dim column.
-     * Thread j owns S[:, j] -- and every step of the recurrence touches only that column,
-     * so the state stays in REGISTERS for the whole chunk with no cross-thread exchange.
+     * PARALLELISM. One block per (batch, value head); four threads per head_v_dim column,
+     * adjacent lanes that hold S[:, j] between them. Every step of the recurrence touches only
+     * that column, so the state stays in REGISTERS for the whole chunk, and a readout's sum is
+     * a shuffle among the four.
      * That is what makes the sequential recurrence affordable: the [128, 128] state would
      * not fit in shared memory, and streaming it through global memory each step would
      * cost more bandwidth per layer than reading the whole model.
      *
      * q and k are the only shared values (they are per k-head, not per column), so they
-     * pass through shared memory and their norms are recomputed redundantly by every
-     * thread -- uniform control flow, no block reduction, no partial-warp sync.
+     * pass through shared memory; every column sums their norms again, of the loads its
+     * readouts make.
      *
      * GROUPED HEADS. Value head h reads k-head h / group, so the caller passes q and k at
      * num_k_heads width and no repeat_interleave is materialized.

@@ -15,6 +15,7 @@
 #include <cassert>
 #include <cstdint>
 #include "Fp4E2M1.h"
+#include "../DecodeTogether/CudaDecodeTogether.cuh"
 
 namespace Mila::Dnn::Compute::Cuda::Linear
 {
@@ -97,16 +98,16 @@ namespace Mila::Dnn::Compute::Cuda::Linear
     static constexpr int kMatvecThreadsPerOC = 32;
     static constexpr int kMatvecBlockOC = 8;
 
-    __global__ void __launch_bounds__( kMatvecThreadsPerOC* kMatvecBlockOC )
-        matvec_decode_bf16_kernel(
-            __nv_bfloat16* __restrict__       y,
-            const __nv_bfloat16* __restrict__ x,
-            const __nv_bfloat16* __restrict__ weight,
-            const __nv_bfloat16* __restrict__ bias,
-            int C,
-            int OC )
+    __device__ __forceinline__ void matvec_decode_bf16_block(
+        __nv_bfloat16* __restrict__       y,
+        const __nv_bfloat16* __restrict__ x,
+        const __nv_bfloat16* __restrict__ weight,
+        const __nv_bfloat16* __restrict__ bias,
+        int C,
+        int OC,
+        int block )
     {
-        const int oc_base = blockIdx.x * kMatvecBlockOC;
+        const int oc_base = block * kMatvecBlockOC;
         const int oc = oc_base + threadIdx.y;
 
         if ( oc >= OC )
@@ -147,6 +148,18 @@ namespace Mila::Dnn::Compute::Cuda::Linear
             float bias_val = (bias != nullptr) ? __bfloat162float( bias[ oc ] ) : 0.0f;
             y[ oc ] = __float2bfloat16( acc + bias_val );
         }
+    }
+
+    __global__ void __launch_bounds__( kMatvecThreadsPerOC* kMatvecBlockOC )
+        matvec_decode_bf16_kernel(
+            __nv_bfloat16* __restrict__       y,
+            const __nv_bfloat16* __restrict__ x,
+            const __nv_bfloat16* __restrict__ weight,
+            const __nv_bfloat16* __restrict__ bias,
+            int C,
+            int OC )
+    {
+        matvec_decode_bf16_block( y, x, weight, bias, C, OC, blockIdx.x );
     }
 
     /**
@@ -746,20 +759,20 @@ namespace Mila::Dnn::Compute::Cuda::Linear
      * y[oc] = sum over groups g of scale[oc, g] * sum_{c in g}( x[c] * code[oc, c] ) + bias[oc], the layout of
      * Int8Packing.ixx. Each product is exact in FP32, so only the sums round. A thread takes 8 columns, inside one group.
      */
-    __global__ void __launch_bounds__( kMatvecThreadsPerOC* kMatvecBlockOC )
-        matvec_decode_bf16_qint8_kernel(
-            __nv_bfloat16* __restrict__       y,
-            const __nv_bfloat16* __restrict__ x,
-            const uint8_t* __restrict__       codes,
-            const __half* __restrict__        scales,
-            const __nv_bfloat16* __restrict__ bias,
-            int C,
-            int OC )
+    __device__ __forceinline__ void matvec_decode_bf16_qint8_block(
+        __nv_bfloat16* __restrict__       y,
+        const __nv_bfloat16* __restrict__ x,
+        const uint8_t* __restrict__       codes,
+        const __half* __restrict__        scales,
+        const __nv_bfloat16* __restrict__ bias,
+        int C,
+        int OC,
+        int block )
     {
         constexpr int kColumnsPerThread = 8;
         constexpr int kGroupSize = 32;
 
-        const int oc = blockIdx.x * kMatvecBlockOC + threadIdx.y;
+        const int oc = block * kMatvecBlockOC + threadIdx.y;
 
         if ( oc >= OC ) return;
 
@@ -799,6 +812,52 @@ namespace Mila::Dnn::Compute::Cuda::Linear
             const float bias_val = ( bias != nullptr ) ? __bfloat162float( bias[ oc ] ) : 0.0f;
             y[ oc ] = __float2bfloat16( acc + bias_val );
         }
+    }
+
+    __global__ void __launch_bounds__( kMatvecThreadsPerOC* kMatvecBlockOC )
+        matvec_decode_bf16_qint8_kernel(
+            __nv_bfloat16* __restrict__       y,
+            const __nv_bfloat16* __restrict__ x,
+            const uint8_t* __restrict__       codes,
+            const __half* __restrict__        scales,
+            const __nv_bfloat16* __restrict__ bias,
+            int C,
+            int OC )
+    {
+        matvec_decode_bf16_qint8_block( y, x, codes, scales, bias, C, OC, blockIdx.x );
+    }
+
+    /// Several products of one row (CudaDecodeTogether.cuh), each block at its format's matvec.
+    template<DecodeRowsFormat kFormat>
+    __global__ void __launch_bounds__( kMatvecThreadsPerOC* kMatvecBlockOC )
+        matvec_decode_together_kernel( const __nv_bfloat16* __restrict__ x, const DecodeProducts products, int C )
+    {
+        int block = blockIdx.x;
+        const DecodeProduct product = decodeProductOf( products, kMatvecBlockOC, block );
+
+        if constexpr ( kFormat == DecodeRowsFormat::Int8 )
+        {
+            matvec_decode_bf16_qint8_block( product.y, x, static_cast<const uint8_t*>( product.weights.codes ),
+                static_cast<const __half*>( product.weights.scales ), product.bias, C, product.OC, block );
+        }
+        else
+        {
+            matvec_decode_bf16_block( product.y, x, static_cast<const __nv_bfloat16*>( product.weights.codes ), product.bias,
+                C, product.OC, block );
+        }
+    }
+
+    void cuda_matvec_decode_together_bf16(
+        const __nv_bfloat16* x, const DecodeProduct* products, int count, int C, cudaStream_t stream )
+    {
+        const DecodeProducts arranged = arrangeDecodeProducts( products, count, C, "cuda_matvec_decode_together_bf16" );
+        const dim3 block( kMatvecThreadsPerOC, kMatvecBlockOC );
+        const dim3 grid( decodeBlocks( arranged, kMatvecBlockOC ) );
+
+        if ( arranged.product[ 0 ].weights.format == DecodeRowsFormat::Int8 )
+            matvec_decode_together_kernel<DecodeRowsFormat::Int8><<<grid, block, 0, stream>>>( x, arranged, C );
+        else
+            matvec_decode_together_kernel<DecodeRowsFormat::Bf16><<<grid, block, 0, stream>>>( x, arranged, C );
     }
 
     void cuda_matvec_decode_bf16(

@@ -209,13 +209,81 @@ namespace Mila::Dnn
 
             operation_->decode( input, *output_ );
 
-            auto output_shape = input.shape();
-            output_shape.back() = config_.getOutputFeatures();
-            TensorType& result = stableView( output_view_, *output_, output_shape );
+            return decoded( input, config_.getOutputFeatures() );
+        }
 
-            this->publish( ComputePass::Forward, "output", result );
+        /**
+         * @brief The first @p outputs of one row's decode(), by the weight's first rows alone: for a head whose caller wants a
+         *        part of the vocabulary.
+         *
+         * @param input   One row, [..., in_features].
+         * @param outputs 1 to out_features.
+         * @return        The output buffer's first values, [..., outputs]; bit for bit decode()'s.
+         *
+         * @throws std::invalid_argument for more than one row, or outputs the projection does not have.
+         */
+        TensorType& decodeFirst( const TensorType& input, dim_t outputs )
+            requires ( ( TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal ) && !HasCodebookTable<TWeightQuant> )
+        {
+            if ( !this->isBuilt() )
+            {
+                throw std::runtime_error( "Linear must be built before calling decodeFirst." );
+            }
 
-            return result;
+            validateInputShape( input.shape() );
+
+            if ( input.size() != config_.getInputFeatures() || outputs < 1 || outputs > config_.getOutputFeatures() )
+            {
+                throw std::invalid_argument( std::format( "Linear '{}': the first {} outputs of {} values; one row of {} has {}",
+                    this->getName(), outputs, input.size(), config_.getInputFeatures(), config_.getOutputFeatures() ) );
+            }
+
+            operation_->decodeFirst( input, *output_, outputs );
+
+            return decoded( input, outputs );
+        }
+
+        /**
+         * @brief decode() of the same rows through several projections: in one launch where the device has one for this
+         *        weight format, which costs the small ones nothing beside the large, and one after another where it has none.
+         *
+         * @param input       Input tensor [..., in_features] of at most 8 rows.
+         * @param projections Built projections of that input width on one context, no two with the same output slot.
+         * @return            Each projection's output, in order: bit for bit its own decode()'s.
+         */
+        template<std::size_t kCount>
+        static std::array<TensorType*, kCount> decodeTogether( const TensorType& input, const std::array<Linear*, kCount>& projections )
+            requires ( TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal )
+        {
+            std::array<TensorType*, kCount> results{};
+
+            if constexpr ( requires { requires OpType::kDecodesTogether; } )
+            {
+                std::array<const OpType*, kCount> operations{};
+                std::array<TensorType*, kCount> outputs{};
+
+                for ( std::size_t i = 0; i < kCount; ++i )
+                {
+                    if ( !projections[ i ]->isBuilt() )
+                        throw std::runtime_error( "Linear must be built before calling decodeTogether." );
+
+                    projections[ i ]->validateInputShape( input.shape() );
+                    operations[ i ] = projections[ i ]->operation_.get();
+                    outputs[ i ] = projections[ i ]->output_.get();
+                }
+
+                OpType::decodeTogether( input, operations, outputs );
+
+                for ( std::size_t i = 0; i < kCount; ++i )
+                    results[ i ] = &projections[ i ]->decoded( input, projections[ i ]->config_.getOutputFeatures() );
+            }
+            else
+            {
+                for ( std::size_t i = 0; i < kCount; ++i )
+                    results[ i ] = &projections[ i ]->decode( input );
+            }
+
+            return results;
         }
 
         /**
@@ -1093,6 +1161,18 @@ namespace Mila::Dnn
 
         std::unique_ptr<IExecutionContext> owned_exec_context_{ nullptr };
         std::shared_ptr<OpType> operation_{ nullptr };
+
+        /// The first @p outputs a decode of @p input wrote, viewed at its leading shape and published.
+        TensorType& decoded( const TensorType& input, dim_t outputs )
+        {
+            auto output_shape = input.shape();
+            output_shape.back() = outputs;
+            TensorType& result = stableView( output_view_, *output_, output_shape );
+
+            this->publish( ComputePass::Forward, "output", result );
+
+            return result;
+        }
 
         // Weight storage dtype is kWeightDtype -- equals TComputePrecision on the unquantized
         // path; equals TWeightQuant::kStorageDtype (e.g. FP8_E4M3) on the quantized path.

@@ -96,10 +96,15 @@ weight is the same at every row count up to 8, as MARLIN does for small batches.
 ### Speculative decoding
 
 Gemma 4 decodes with Google's drafter on CUDA and on a Mac; a drafted token is kept by the rule of Leviathan et al.,
-which leaves the model's output distribution unchanged (`SpeculativeSampler.ixx`, `GemmaModel.ixx`).
+which leaves the model's output distribution unchanged (`SpeculativeSampler.ixx`, `GemmaModel.ixx`). Qwen 4's own draft
+head is checked by the same rule, and drafts from a shorter vocabulary, the idea of Goel et al.; which tokens it keeps, and
+when it drafts from all of them, are Mila's (`Qwen4.DraftHead.ixx`).
 
 - Yaniv Leviathan, Matan Kalman, and Yossi Matias. *Fast Inference from Transformers via Speculative Decoding.*
   ICML 2023. [arXiv:2211.17192](https://arxiv.org/abs/2211.17192)
+- Raghavv Goel, Sudhanshu Agrawal, Mukul Gagrani, Junyoung Park, Yifan Zao, He Zhang, Tian Liu, Yiping Yang, Xin Yuan,
+  Jiuyan Lu, Chris Lott, and Mingu Lee. *VOCABTRIM: Vocabulary Pruning for Efficient Speculative Decoding in LLMs.* 2025.
+  [arXiv:2506.22694](https://arxiv.org/abs/2506.22694)
 
 <details>
 <summary>BibTeX</summary>
@@ -125,6 +130,14 @@ which leaves the model's output distribution unchanged (`SpeculativeSampler.ixx`
   author={Leviathan, Yaniv and Kalman, Matan and Matias, Yossi},
   booktitle={International Conference on Machine Learning (ICML)},
   year={2023}
+}
+
+@misc{goel2025vocabtrim,
+  title={{VOCABTRIM}: Vocabulary Pruning for Efficient Speculative Decoding in {LLM}s},
+  author={Goel, Raghavv and Agrawal, Sudhanshu and Gagrani, Mukul and Park, Junyoung and Zao, Yifan and Zhang, He and Liu, Tian and Yang, Yiping and Yuan, Xin and Lu, Jiuyan and Lott, Chris and Lee, Mingu},
+  year={2025},
+  eprint={2506.22694},
+  archivePrefix={arXiv}
 }
 ```
 

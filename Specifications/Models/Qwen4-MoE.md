@@ -1333,6 +1333,10 @@ tokens copies the ones it is routed to into the slots (decision 7).
 - **Agents, on `0.21.0-dev+221`** (the same night, 5060 Ti, context 262,144, FP8 cache, 17 tasks on each of Hermes Agent, Codex CLI and
   Claude Code): 50 of 51 with BF16 dense layers and 50 of 51 with Q8_0, 58.7 and 50.5 minutes. The one failure is Codex's on both, one task: the
   person asked about has two accounts and no recorded leaving date, and it stopped to say so instead of taking the later one, a fair reading.
+- **Agents, on `0.21.0-dev+223`** (2026-12-25, the same tasks and settings, with the drafted round's cuts of decision 7): 49 of 51 with BF16 dense
+  layers and 51 of 51 with Q8_0, 100 of 102 as on `+221`, in 48.4 and 35.2 minutes. All 877 replies ended by themselves and no edit was broken. The
+  two failures, each passed 8 of 8 when repeated on the same build: Hermes Agent added up the US shop's dollars as euros, in its script and in the
+  script it checked it with; Claude Code changed the one of two rows that exists, where the task said to change nothing if it could not all be done.
 - **Coding through the inference server** (2026-12-23, 5060 Ti, 262,144 context, the FP8 cache, the model at its defaults). The
   three tests of `../Qwen3.8.md` section 8, the same tasks and checks; there `fp4-cb3` ran at 65,792 tokens:
 
@@ -1662,6 +1666,11 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      - *Run again on `0.21.0-dev+221`*, with the corrected arm: tool calls 120 and 117 of 120, planted records with thinking on 240 and 239, another
        record's value for an absent one 5 and 1 of 48, planted records with thinking off 240 and 232, all eight in one conversation where Q8_0 asked for the
        record again. Q8_0 has now said three times over these runs that it has no currency tool with `convert_currency` declared.
+     - *Run again on `0.21.0-dev+223`*, the same questions, now with the draft head (`../ContextProfile.md`; the runs above wrote their replies without
+       it): tool calls 120 and 120 of 120, planted records with thinking on 240 and 239, another record's value for an absent one 0 and 4 of 48, planted
+       records with thinking off 239 and 238. The three misses with thinking off ask for the record again. Q8_0's one planted miss is the same record as
+       on `+221`, planted at a quarter of the depth, and both times it gives the value of one planted at three quarters. Over both formats an absent
+       record is given another's value 4 times in 96, against 6 on `+221`.
    - **Set aside** (2026-12-22, *decided*): every dense weight stays BF16. The master conversation puts quality and
      latency first. FP8 costs a little quality for decode rate, which a reader at about 50 tokens/s does not need, and
      no prefill gain is expected of it, since its weights are expanded to BF16 before the product (not measured). To
@@ -1760,7 +1769,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      decode steps, between rounds with rejections and after a return and a restore, called and replayed; the
      target's logits as they were.
    - **The loop** (2026-12-23): `DeploymentRequest::withSpeculativeDecode( head, drafts )` and `Qwen4Model::generateWithDraft`,
-     Gemma's loop and acceptance rule. The head proposes until it gives a token less than 0.8, `drafts` at most; a round it
+     Gemma's loop and acceptance rule. The head proposes until it gives a token less than 0.8 (two bars since 2026-12-25, below), `drafts` at most; a round it
      is unsure of from the start is a one-token pass. **Gates**, with a tiny head fitted to be sure and sometimes wrong: at
      FP32 greedy replies equal the ones without the head for 1, 3 and 7 drafts a round, called and replayed, at every
      length and stop token tried, on a second turn wherever the first ended, and with another conversation at the
@@ -1900,6 +1909,44 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      The gated residuals are small matrices and lose by it, so they would stay BF16: 10.05 ms, 1.75 less than BF16
      (*arithmetic*). The corrections cost 0.96 ms, about 0.3 of it their bytes. Not built: the format in the library, the check of
      several rows, Metal's kernel, and the prefill, which would expand the weights as it expands FP8.
+   - **A drafted round, cut from 24.4 ms** (2026-12-25, 5060 Ti; Q8_0 dense layers, FP8 cache, context 262,144, 96 experts a layer on
+     the card; five prompts of 45 to 60,901 tokens after two that warm up, 512-token replies at the card's sampling, seed 1, one reply a
+     prompt). The parts of a round, traced, 24.7 ms: dense products 8.1, experts 2.7, experts missing from the card 2.9, everything else the
+     card computes 4.8, the draft steps 2.7, the card idle 3.5. Each cut was timed alone, on top of the ones above it:
+
+     | | Tokens/s | ms a round | Tokens a round |
+     |---|---|---|---|
+     | Before | 82.0 | 24.35 | 2.00 |
+     | The indexer's open block is kept on the card while a draft runs; it went to the host and back | 87.8 | 22.74 | 2.00 |
+     | The products of one input run in one launch: DeltaNet's projections, the gated residuals' | 91.1 | 21.93 | 2.00 |
+     | DeltaNet's recurrence holds a state column in four threads (`../Qwen3.8.md`, *The chunked kernel*) | 96.1 | 19.47 | 1.87 |
+     | A draft chooses among the first 81,920 ids | 101.3 | 19.04 | 1.93 |
+     | The n-gram table's rows are asked for while a draft runs, and experts traded then | 103.4 | 18.67 | 1.93 |
+     | Two bars for a draft, in place of one | 109.2 | 20.03 | 2.19 |
+
+     A second seed went from 81.2 to 107.7. The first token's wait did not move: about 0.17 s for a short prompt, 0.55 at 773 tokens, 16.5 at
+     60,901. The first two cuts and the fifth leave every reply as it was, token for token. The third adds the same numbers in another
+     order, so sampled replies branch, and rows after it compare rates and not texts. The fourth and the last change what is drafted, and a
+     round draws a random number for every row it checks, so a sampled reply takes others; a greedy reply is the one without the head
+     (*The loop*, its gates).
+     - **The short vocabulary.** A byte-pair vocabulary is numbered in the order its merges were learned, so common tokens come first, and
+       98% of the drafts the model kept were under id 65,536. The head multiplies only those rows of its `lm_head`. Where the last 64 tokens
+       hold more than eight past the limit, as a text in another script does, the draft is from the whole vocabulary. The idea is Goel et al.'s
+       (*VOCABTRIM*, arXiv 2506.22694), who choose the tokens by how often the model writes them and rebuild the head for them.
+     - **The two bars.** How sure the head is of a draft is the product of its tokens' probabilities. A token is checked while that is at least
+       0.4, and another is drafted while it is at least 0.8: checking one more row costs less than drafting and checking one. The rules were priced
+       over 2,716 rounds recorded with a bar of 0.3, seeds 1 and 3 of the same prompts: one bar of 0.8 on each token gives 106.5 tokens a second, the best
+       single bar 108.4 at 0.7, and these two 112 to 115 (*arithmetic*). The rate is flat for a tenth around each.
+     - **Not built.** The on-card experts' products could run beside the copies of the missing ones: at most 0.4 to 0.7 ms a round
+       (*arithmetic* on the trace, a quarter to a half of the products), for both kernels split in two.
+     - **A Blackwell path beside this one** (*decided* 2026-12-25, not started). Every cut above is general code: none uses what only Blackwell
+       has, the tests pass on the RTX 4070 as on the 5060 Ti, and the 4070's rate was not timed. A path for Blackwell alone is built as
+       well, never in place of the general one and on the same terms: no quality and no latency given up for a rate. First is a measurement of where
+       its FP4 tensor cores pay. cuBLASLt multiplies NVFP4 at 329-361 TFLOP/s on the 5060 Ti against 183-197 for FP8, at 1,024 rows
+       (`../MixtureOfExperts.md` 7.1a), so reading a prompt comes first, 16.5 s at 60,901 tokens. A round's one to seven rows are expected to wait
+       on memory more than on arithmetic (not measured).
+     - **On Metal** the projections of one input stay separate products, and the recurrence has its own kernel. The short vocabulary is written
+       there and has not been built.
 8. **Family placement**: `../Qwen4.md` 6 proposes a `Qwen4` family beside `Qwen`; unchanged.
 9. **The KV cache's format** (*decided* 2026-12-22: FP8 on request, BF16 unless asked for; NVFP4 waits for a use). vLLM's launch post says the model "is trained
    for an NVFP4 KV cache", 3.6x smaller than BF16, and gives no source for it (*published*, vLLM Team and Inferact,

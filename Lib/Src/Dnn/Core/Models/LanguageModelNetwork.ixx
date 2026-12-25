@@ -140,7 +140,7 @@ namespace Mila::Dnn
         {
             this->getExecutionContext()->setDecodePosition( position );
 
-            TensorType& logits = replayed( decode_replay_, input, [ & ] { onPrepareDecode( input, position ); },
+            TensorType& logits = replayed( decode_replay_, input.shape()[ 1 ], input, [ & ] { onPrepareDecode( input, position ); },
                 [ & ]() -> TensorType& { return onDecode( input, position ); } );
 
             cached_length_ = std::max( cached_length_, position + 1 );
@@ -173,7 +173,7 @@ namespace Mila::Dnn
         {
             this->getExecutionContext()->setDecodePosition( position );
 
-            TensorType& logits = replayed( decode_tokens_replay_, input, [ & ] { onPrepareDecode( input, position ); },
+            TensorType& logits = replayed( decode_tokens_replay_, input.shape()[ 1 ], input, [ & ] { onPrepareDecode( input, position ); },
                 [ & ]() -> TensorType& { return onDecodeTokens( input, position ); } );
 
             cached_length_ = std::max( cached_length_, position + input.shape()[ 1 ] );
@@ -201,7 +201,7 @@ namespace Mila::Dnn
         {
             this->getExecutionContext()->setDecodePosition( position );
 
-            ( void )replayed( draft_replay_, tokens, [ & ] { onDraftFrom( hidden_row ); },
+            ( void )replayed( draft_replay_, tokens.shape()[ 1 ], tokens, [ & ] { onDraftFrom( hidden_row ); },
                 [ & ]() -> TokenIndexType& { onDraftTokens( tokens, position ); return tokens; } );
         }
 
@@ -209,19 +209,30 @@ namespace Mila::Dnn
          * @brief Propose the tokens after a known one, stopping at the first the draft model is unsure of.
          *
          * draftTokens() for a draft model that is one step at a time and says how likely each of its tokens is: slot 0 of
-         * `tokens` holds the token at `position`, not yet in the caches, and slots 1 on are filled while each token's
-         * probability is at least `minimum_probability`. It continues from what the network kept of its last pass, so
-         * no row is named, and waits for the device after each step. The draft leaves nothing behind but its tokens.
+         * `tokens` holds the token at `position`, not yet in the caches, and slots 1 on are filled. How sure it is of a draft
+         * is the product of its tokens' probabilities. Two bars, because they have two prices: keeping a token that was
+         * drafted costs a row of the pass that checks it, and going on costs a step as well. It continues from what the
+         * network kept of its last pass, so no row is named, and waits for the device after each step. The draft leaves
+         * nothing behind but its tokens, which are written in the network's stream: decodeTokens() may take them at once,
+         * and a reader outside that stream synchronizes the network first.
          * Implemented by Qwen4Transformer built with a draft head; any other network throws.
          *
-         * @param tokens              Token indices [1, T], T up to the decode tokens the network was built for.
-         * @param position            Position of slot 0's token (0-based), at least 1.
-         * @param minimum_probability The least probability a drafted token is kept at.
+         * @param tokens         Token indices [1, T], T up to the decode tokens the network was built for.
+         * @param position       Position of slot 0's token (0-based), at least 1.
+         * @param sure_to_keep   The least the draft model is sure of the draft up to a token for that token to be in it.
+         * @param sure_to_go_on  The least it is sure of the draft for another token to be drafted; at least `sure_to_keep`.
+         * @param conversation   The conversation's tokens up to and including `position`'s, or the last of them. A draft
+         *                       model that has a shorter vocabulary for common tokens tells by them whether it will do, and
+         *                       what the checking pass reads from a file is asked for early. Empty drafts from every token
+         *                       and asks for nothing.
+         * @param while_drafting Host work for the time the device runs the first step, called once. It may order work on
+         *                       the network's stream, which comes after that step.
          * @return The tokens drafted, 0 to T - 1.
          */
-        dim_t draftTokensWhileSure( TokenIndexType& tokens, dim_t position, float minimum_probability )
+        dim_t draftTokensWhileSure( TokenIndexType& tokens, dim_t position, float sure_to_keep, float sure_to_go_on,
+            std::span<const std::int32_t> conversation = {}, const std::function<void()>& while_drafting = {} )
         {
-            return onDraftWhileSure( tokens, position, minimum_probability );
+            return onDraftWhileSure( tokens, position, sure_to_keep, sure_to_go_on, conversation, while_drafting );
         }
 
         /**
@@ -573,23 +584,27 @@ namespace Mila::Dnn
         }
 
         /// The family's draft, the one draftTokensWhileSure() runs, each of its steps through draftStep().
-        virtual dim_t onDraftWhileSure( TokenIndexType& tokens, dim_t position, float minimum_probability )
+        virtual dim_t onDraftWhileSure( TokenIndexType& tokens, dim_t position, float sure_to_keep, float sure_to_go_on,
+            std::span<const std::int32_t> conversation, const std::function<void()>& while_drafting )
         {
             ( void )tokens;
             ( void )position;
-            ( void )minimum_probability;
+            ( void )sure_to_keep;
+            ( void )sure_to_go_on;
+            ( void )conversation;
+            ( void )while_drafting;
 
             throw std::logic_error( "LanguageModelNetwork::draftTokensWhileSure: this network has no draft model that says how sure it is" );
         }
 
-        /// One step of a draft at `position`, reading `input`: called, or replayed as a decode step is. Returns the token
-        /// `step` writes.
+        /// One step of a draft at `position`, reading `input` and choosing among `candidates` tokens: called, or replayed as a
+        /// decode step is, each number of candidates from its own recording. Returns the token `step` writes.
         template<typename TStep>
-        TokenIndexType& draftStep( const TokenIndexType& input, dim_t position, TStep&& step )
+        TokenIndexType& draftStep( const TokenIndexType& input, dim_t position, dim_t candidates, TStep&& step )
         {
             this->getExecutionContext()->setDecodePosition( position );
 
-            return replayed( draft_replay_, input, [] {}, step );
+            return replayed( draft_replay_, candidates, input, [] {}, step );
         }
 
         /**
@@ -682,7 +697,7 @@ namespace Mila::Dnn
             ReplayStage stage{ ReplayStage::Unprimed };
         };
 
-        /// The recordings of one kind of pass, by its number of tokens.
+        /// The recordings of one kind of pass, by its number of tokens; a draft step's, by the tokens it chooses among.
         template<typename TOutput>
         struct PassReplay
         {
@@ -698,13 +713,13 @@ namespace Mila::Dnn
         };
 
         /**
-         * `step` called or replayed, as the recording for its input's number of tokens stands. A recording holds the
-         * input's address, so a different input tensor of that number needs a new one; another number has its own.
+         * `step` called or replayed, as the recording under `key` stands. A recording holds the input's address, so a
+         * different input tensor under one key needs a new one.
          * `prepare` puts in place what the pass reads that is not in the recording, and runs before every run of the
          * pass, the self-check's two included, since a pass may overwrite it.
          */
         template<typename TOutput, typename TPrepare, typename TStep>
-        TOutput& replayed( PassReplay<TOutput>& replay, const TokenIndexType& input, TPrepare&& prepare, TStep&& step )
+        TOutput& replayed( PassReplay<TOutput>& replay, dim_t key, const TokenIndexType& input, TPrepare&& prepare, TStep&& step )
         {
             IExecutionContext& context = *this->getExecutionContext();
 
@@ -713,7 +728,7 @@ namespace Mila::Dnn
             if ( !replay_enabled_ || replay.off || context.hasActivationObserver() )
                 return step();
 
-            Recording<TOutput>& recording = replay.recordings[ input.shape()[ 1 ] ];
+            Recording<TOutput>& recording = replay.recordings[ key ];
 
             if ( recording.recording && input.rawData() != recording.input )
                 recording = Recording<TOutput>{};
