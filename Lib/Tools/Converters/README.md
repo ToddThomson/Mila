@@ -24,6 +24,7 @@ Converters/
     convert_drafter.py    — the checkpoint's draft head (mtp.*) and its Q4_0 copy of lm_head, a file of its own beside the weights
     hf_qwen4_tiny_reference.py
     tiny_draft_head_reference.py
+    tiny_packed_files.py
     hf_qwen4_layer_stream.py
     qwen4_phase0_gate.py
 ```
@@ -343,6 +344,10 @@ python <converters>/Qwen4/convert_weights.py --model hf_checkpoint --output qwen
 # Two draft heads for the tiny model, a random one with the tokens it drafts and one fitted to the model's own reply,
 # for the draft tests of Qwen4Transformer and Qwen4Model
 python Qwen4/tiny_draft_head_reference.py --directory <data-dir>/Models/Qwen4/qwen4_tiny_moe
+
+# The tiny model and its fitted draft head with their Q4_0 and Q8_0 weights stored packed, for the same tests on Metal,
+# which reads integer weights only as stored. From the BF16 files of the steps above
+python Qwen4/tiny_packed_files.py --directory <data-dir>/Models/Qwen4/qwen4_tiny_moe
 
 # The 35B-A3B's draft head, from the hub, a checkpoint directory or one safetensors file holding its mtp.* tensors, with
 # --lm-head naming a safetensors file that has the BF16 lm_head.weight when that one does not

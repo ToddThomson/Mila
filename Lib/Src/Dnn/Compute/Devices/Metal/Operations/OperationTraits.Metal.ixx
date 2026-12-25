@@ -10,16 +10,21 @@ import Compute.OperationTraits.Template;
 import Compute.MetalCausalConv1dOp;
 import Compute.MetalElementwiseActivationOp;
 import Compute.MetalGatedDeltaRuleOp;
+import Compute.MetalGatedResidualOp;
 import Compute.MetalGegluOp;
 import Compute.MetalGqaOp;
 import Compute.MetalLinearOp;
 import Compute.MetalMoeOp;
+import Compute.MetalNgramEmbeddingOp;
+import Compute.MetalPerLayerEmbeddingOp;
 import Compute.MetalNextTokenLogProbabilityOp;
+import Compute.MetalQsaIndexerOp;
 import Compute.MetalResidualOp;
 import Compute.MetalRmsNormOp;
 import Compute.MetalRopeOp;
 import Compute.MetalRouterOp;
 import Compute.MetalSamplingOp;
+import Compute.MetalSharedExpertGateOp;
 import Compute.MetalSharedKvAttentionOp;
 import Compute.MetalSwigluOp;
 import Compute.MetalTokenEmbeddingOp;
@@ -303,5 +308,40 @@ namespace Mila::Dnn::Compute
     {
         template<typename TFunctor, typename TWeightQuantization = NoWeightQuant>
         using op_for = Metal::Moe::MetalMoeOp<TensorDataType::BF16, TFunctor, TWeightQuantization>;
+    };
+
+    template<TensorDataType TPrecision>
+        requires ( TPrecision == TensorDataType::FP16 || TPrecision == TensorDataType::BF16 )
+    struct OperationTraits<OperationType::GatedResidualOp, DeviceType::Metal, TPrecision, void>
+    {
+        using type = Metal::Residual::MetalGatedResidualOp<TPrecision>;
+    };
+
+    template<TensorDataType TPrecision>
+        requires ( TPrecision == TensorDataType::FP16 || TPrecision == TensorDataType::BF16 )
+    struct OperationTraits<OperationType::SharedExpertGateOp, DeviceType::Metal, TPrecision, void>
+    {
+        using type = Metal::Moe::MetalSharedExpertGateOp<TPrecision>;
+    };
+
+    template<TensorDataType TPrecision>
+        requires ( TPrecision == TensorDataType::FP16 || TPrecision == TensorDataType::BF16 )
+    struct OperationTraits<OperationType::NgramEmbeddingOp, DeviceType::Metal, TPrecision, void>
+    {
+        using type = Metal::Embedding::MetalNgramEmbeddingOp<TPrecision>;
+    };
+
+    template<TensorDataType TPrecision>
+        requires ( TPrecision == TensorDataType::FP16 || TPrecision == TensorDataType::BF16 )
+    struct OperationTraits<OperationType::PerLayerEmbeddingOp, DeviceType::Metal, TPrecision, void>
+    {
+        using type = Metal::Embedding::MetalPerLayerEmbeddingOp<TPrecision>;
+    };
+
+    template<TensorDataType TPrecision>
+        requires ( TPrecision == TensorDataType::FP16 || TPrecision == TensorDataType::BF16 )
+    struct OperationTraits<OperationType::QsaIndexerOp, DeviceType::Metal, TPrecision, void>
+    {
+        using type = Metal::Qsa::MetalQsaIndexerOp<TPrecision>;
     };
 }

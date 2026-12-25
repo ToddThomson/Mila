@@ -124,6 +124,43 @@ namespace Mila::Tests::Dnn::Tensors
         EXPECT_THROW( split( input, a, other_rows ), std::invalid_argument );
     }
 
+    TEST( MetalRepeat, EachRowIsWrittenOverAndOverInBothPrecisions )
+    {
+        const auto check = []<TensorDataType TPrecision>()
+        {
+            // Two rows of three columns, each value naming its place.
+            const std::array<float, 6> values{ 0.0f, 1.0f, 2.0f, 10.0f, 11.0f, 12.0f };
+
+            MetalTensor<TPrecision> input( Device::Metal( 0 ), shape_t{ 1, 2, 3 } );
+            MetalTensor<TPrecision> output( Device::Metal( 0 ), shape_t{ 1, 2, 6 } );
+            fill( input, std::span<const float>( values ) );
+
+            repeat( input, output );
+            EXPECT_EQ( readFloats( output ), ( std::vector<float>{ 0.0f, 1.0f, 2.0f, 0.0f, 1.0f, 2.0f, 10.0f, 11.0f, 12.0f, 10.0f, 11.0f, 12.0f } ) );
+
+            auto context = createExecutionContext( Device::Metal( 0 ) );
+            fill( output, 0.0f, context.get() );
+            repeat( input, output, context.get() );
+            context->synchronize();
+            EXPECT_EQ( readFloats( output )[11], 12.0f ) << "on a context's own work";
+        };
+
+        check.template operator()<TensorDataType::FP16>();
+        check.template operator()<TensorDataType::BF16>();
+    }
+
+    TEST( MetalRepeat, RefusesShapesThatAreNotARepeat )
+    {
+        MetalTensor<TensorDataType::FP16> input( Device::Metal( 0 ), shape_t{ 2, 3 } );
+        MetalTensor<TensorDataType::FP16> part( Device::Metal( 0 ), shape_t{ 2, 7 } );
+        MetalTensor<TensorDataType::FP16> other_rows( Device::Metal( 0 ), shape_t{ 3, 6 } );
+        MetalTensor<TensorDataType::FP16> other_rank( Device::Metal( 0 ), shape_t{ 1, 2, 6 } );
+
+        EXPECT_THROW( repeat( input, part ), std::invalid_argument );
+        EXPECT_THROW( repeat( input, other_rows ), std::invalid_argument );
+        EXPECT_THROW( repeat( input, other_rank ), std::invalid_argument );
+    }
+
     TEST( MetalRandom, UniformValuesStayInTheirRangeAndVary )
     {
         MetalTensor<TensorDataType::FP16> tensor( Device::Metal( 0 ), shape_t{ 1024 } );

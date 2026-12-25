@@ -22,6 +22,11 @@ struct GatedDeltaRuleShape
     uint value_heads;
     uint head_key_dim;
     uint head_value_dim;
+
+    // Whether the call stores its outputs, and the state it ends with: tokens that may yet be rejected leave the state, and the ones that
+    // stay are taken into it by a call that stores no output.
+    uint stores_output;
+    uint stores_state;
 };
 
 constant uint kDeltaRuleKeySplit = 4;
@@ -156,7 +161,7 @@ kernel void gated_delta_rule(
 
         result = sumOverKeyParts( result );
 
-        if ( active && part == 0 )
+        if ( active && part == 0 && shape.stores_output != 0 )
         {
             output[v_offset] = TElement( result );
         }
@@ -169,7 +174,7 @@ kernel void gated_delta_rule(
     {
         const uint d = s * kDeltaRuleKeySplit + part;
 
-        if ( d < shape.head_key_dim && active )
+        if ( d < shape.head_key_dim && active && shape.stores_state != 0 )
         {
             state[state_base + d * shape.head_value_dim + column] = column_state[s];
         }

@@ -36,10 +36,6 @@ namespace Mila::Dnn
             return 6;
         }
 
-        /// CUDA alone: the n-gram and per-layer embeddings and the indexer have no Metal operation yet
-        /// (Models/Qwen4-MoE.md 8, step 7), so the model type is not instantiated for any other device.
-        static constexpr std::array<Compute::DeviceType, 1> device_types{ Compute::DeviceType::Cuda };
-
         template<Compute::DeviceType TDeviceType, TensorDataType TPrecision>
         using Model = Qwen4Model<TDeviceType, TPrecision>;
 

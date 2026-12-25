@@ -30,6 +30,8 @@ namespace Mila::Dnn::Compute::Metal::DeltaNet
         std::uint32_t value_heads;
         std::uint32_t head_key_dim;
         std::uint32_t head_value_dim;
+        std::uint32_t stores_output;
+        std::uint32_t stores_state;
     };
 
     /**
@@ -78,34 +80,69 @@ namespace Mila::Dnn::Compute::Metal::DeltaNet
          * @param a,b   [B, T, num_value_heads], the raw projections.
          * @param state [B, num_value_heads, head_key_dim, head_value_dim], FP32.
          * @param out   [B, T, num_value_heads * head_value_dim].
+         * @param advance_state False leaves @p state as it was, for tokens that may yet be rejected.
          *
          * @throws std::runtime_error When the parameters are not set or a shape does not match the configuration.
          */
-        void forward( const ITensor& q, const ITensor& k, const ITensor& v, const ITensor& a, const ITensor& b, ITensor& state, ITensor& out ) const
+        void forward( const ITensor& q, const ITensor& k, const ITensor& v, const ITensor& a, const ITensor& b, ITensor& state, ITensor& out,
+            bool advance_state = true ) const
+        {
+            if ( q.shape() != k.shape() )
+            {
+                throw std::runtime_error( "MetalGatedDeltaRuleOp::forward - q/k must both be [B, T, key_width]" );
+            }
+
+            if ( out.shape() != v.shape() )
+            {
+                throw std::runtime_error( "MetalGatedDeltaRuleOp::forward - v/out must be [B, T, value_width]" );
+            }
+
+            encode( &q, k, v, a, b, state, &out, advance_state );
+        }
+
+        /// Advance @p state over a chunk without its outputs: the state forward() leaves, to the bit.
+        void advance( const ITensor& k, const ITensor& v, const ITensor& a, const ITensor& b, ITensor& state ) const
+        {
+            encode( nullptr, k, v, a, b, state, nullptr, true );
+        }
+
+        void build( const BuildContext& /*context*/ ) override
+        {
+        }
+
+        [[nodiscard]] OperationType getOperationType() const override
+        {
+            return OperationType::GatedDeltaRuleOp;
+        }
+
+        [[nodiscard]] std::string getName() const override
+        {
+            return "Metal.GatedDeltaRule";
+        }
+
+    private:
+
+        void encode( const ITensor* q, const ITensor& k, const ITensor& v, const ITensor& a, const ITensor& b, ITensor& state, ITensor* out,
+            bool advance_state ) const
         {
             if ( !a_log_ || !dt_bias_ )
             {
                 throw std::runtime_error( "MetalGatedDeltaRuleOp::forward - parameters not set" );
             }
 
-            const auto& q_shape = q.shape();
+            const auto& k_shape = k.shape();
 
-            if ( q_shape.size() != 3 )
+            if ( k_shape.size() != 3 || k_shape[2] != config_.getKeyWidth() )
             {
-                throw std::runtime_error( "MetalGatedDeltaRuleOp::forward - q must be rank 3 [B, T, key_width]" );
+                throw std::runtime_error( "MetalGatedDeltaRuleOp::forward - k must be rank 3 [B, T, key_width]" );
             }
 
-            const dim_t batch = q_shape[0];
-            const dim_t steps = q_shape[1];
+            const dim_t batch = k_shape[0];
+            const dim_t steps = k_shape[1];
 
-            if ( q_shape[2] != config_.getKeyWidth() || k.shape() != q_shape )
+            if ( v.shape().size() != 3 || v.shape()[1] != steps || v.shape()[2] != config_.getValueWidth() )
             {
-                throw std::runtime_error( "MetalGatedDeltaRuleOp::forward - q/k must both be [B, T, key_width]" );
-            }
-
-            if ( v.shape()[2] != config_.getValueWidth() || out.shape() != v.shape() )
-            {
-                throw std::runtime_error( "MetalGatedDeltaRuleOp::forward - v/out must be [B, T, value_width]" );
+                throw std::runtime_error( "MetalGatedDeltaRuleOp::forward - v must be [B, T, value_width]" );
             }
 
             if ( a.shape()[2] != config_.getNumValueHeads() || b.shape() != a.shape() )
@@ -126,10 +163,12 @@ namespace Mila::Dnn::Compute::Metal::DeltaNet
             const GatedDeltaRuleShape shape{
                 static_cast<std::uint32_t>( narrowToKernelIndex( batch ) ), static_cast<std::uint32_t>( narrowToKernelIndex( steps ) ),
                 static_cast<std::uint32_t>( config_.getNumKeyHeads() ), static_cast<std::uint32_t>( config_.getNumValueHeads() ),
-                static_cast<std::uint32_t>( config_.getHeadKeyDim() ), static_cast<std::uint32_t>( config_.getHeadValueDim() ) };
+                static_cast<std::uint32_t>( config_.getHeadKeyDim() ), static_cast<std::uint32_t>( config_.getHeadValueDim() ),
+                out ? 1u : 0u, advance_state ? 1u : 0u };
 
+            // Every buffer is bound: without a query the keys stand in for it, and without an output nothing is stored to the last.
             const std::array<const void*, 9> buffers{
-                q.rawData(), k.rawData(), v.rawData(), a.rawData(), b.rawData(), a_log_->rawData(), dt_bias_->rawData(), state.rawData(), out.rawData() };
+                ( q ? *q : k ).rawData(), k.rawData(), v.rawData(), a.rawData(), b.rawData(), a_log_->rawData(), dt_bias_->rawData(), state.rawData(), ( out ? *out : state ).rawData() };
 
             const std::size_t column_groups = static_cast<std::size_t>( ( config_.getHeadValueDim() + kColumnsPerGroup - 1 ) / kColumnsPerGroup );
 
@@ -137,22 +176,6 @@ namespace Mila::Dnn::Compute::Metal::DeltaNet
                 static_cast<std::size_t>( shape.batch ) * shape.value_heads, column_groups,
                 static_cast<std::size_t>( kColumnsPerGroup * kKeySplit ) / kSimdgroupWidth );
         }
-
-        void build( const BuildContext& /*context*/ ) override
-        {
-        }
-
-        [[nodiscard]] OperationType getOperationType() const override
-        {
-            return OperationType::GatedDeltaRuleOp;
-        }
-
-        [[nodiscard]] std::string getName() const override
-        {
-            return "Metal.GatedDeltaRule";
-        }
-
-    private:
 
         // As GatedDeltaRule.metal: four lanes to a column, 32 columns to a threadgroup, a head's keys up to 256.
         static constexpr dim_t kKeySplit = 4;

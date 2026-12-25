@@ -60,7 +60,7 @@ namespace Mila::Dnn
      *           guess at token t+2 = argmax lm_head( final_mixer( O ) )
      *
      * S_t is the target's residual state after its last layer, e the target's embedding and lm_head the target's, held
-     * here a second time as Q4_0 at BF16. A further draft reads O and the guess in place of S and the token, one
+     * here a second time as Q4_0 at BF16 and FP16. A further draft reads O and the guess in place of S and the token, one
      * position on.
      *
      * Row t needs token t+1, so the head's cache runs one row behind the target's: at a target position p it holds rows
@@ -93,7 +93,7 @@ namespace Mila::Dnn
 
         /// The output head's format: a draft step reads all of it for one row, and a guess tolerates the rounding.
         using LmHeadType = Linear<TDeviceType, TPrecision,
-            std::conditional_t<TPrecision == TensorDataType::BF16, PerGroupInt4<32>, NoWeightQuant>>;
+            std::conditional_t<TPrecision != TensorDataType::FP32, PerGroupInt4<32>, NoWeightQuant>>;
 
         /// The name every tensor in the head's weights file is under.
         static constexpr std::string_view kWeightsPrefix = "drafter.";
@@ -387,10 +387,43 @@ namespace Mila::Dnn
             }
         }
 
+        /**
+         * @brief Refuse a draft head's weights file this device cannot load: Metal reads integer weights only as stored, so a head
+         *        whose experts or dense layers run packed has to hold them packed. Asked when a plan is priced, so that a model is
+         *        opened without such a head and does not fail to load with it.
+         *
+         * @throws std::runtime_error naming @p path and the tensor.
+         */
+        static void requireLoadable( const WeightsReader& reader, std::string_view path )
+        {
+            requireLmHead( reader, path );
+
+            if constexpr ( TDeviceType == DeviceType::Metal )
+            {
+                const auto requirePacked = [&]( std::string_view tensor )
+                {
+                    const std::string name = std::string( kWeightsPrefix ) + std::string( tensor );
+
+                    if ( !reader.hasTensor( name + "_scale" ) )
+                    {
+                        throw std::runtime_error( std::format(
+                            "Qwen4DraftHead: '{}' holds '{}' at full precision, and Metal loads integer weights only as stored in that format",
+                            path, name ) );
+                    }
+                };
+
+                if constexpr ( !std::is_same_v<TExpertQuantization, NoWeightQuant> )
+                    requirePacked( "layer.ffn.experts.gate_up_proj" );
+
+                if constexpr ( !std::is_same_v<TDenseQuantization, NoWeightQuant> )
+                    requirePacked( "layer.fc_qkv_proj.weight" );
+            }
+        }
+
         /// Load the head's own weights file, whatever this component is named: the file names every tensor under `drafter`.
         void loadParameters( WeightsReader& reader )
         {
-            requireLmHead( reader, this->getName() );
+            requireLoadable( reader, this->getName() );
 
             const int device_index = this->getExecutionContext()->getDeviceId().index;
 

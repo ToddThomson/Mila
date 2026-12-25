@@ -579,46 +579,39 @@ struct GqaFp8CacheRows
     float valueScale( uint row ) const { return value_scales[row]; }
 };
 
-// One block's keys for one query head, the softmax online: the largest score so far, the sum, the output rescaled as it grows.
-template<uint kPerLane, typename TCache, typename TElement, typename TChannels>
-inline void gqa_decode_block(
-    device const TElement* query, TCache cache,
-    device float* partial_output, device float* partial_largest, device float* partial_sum, device const int* decode_position,
-    constant GqaGeometry& geometry, uint2 group, uint simd, uint lane, TChannels channels )
+// What a query head has of the keys it walked: its output not yet divided by the sum of the weights, and the largest score they are to.
+template<uint kPerLane>
+struct GqaAttended
 {
-    // The grid's y is (token, KV head of every batch), the token slowest.
-    const uint kv_heads_of_batches = geometry.batches * geometry.kv_heads;
-    const uint kv_head_of_batch = group.y % kv_heads_of_batches;
-    const uint token = group.y / kv_heads_of_batches;
-    const uint block = group.x;
-    const uint batch = kv_head_of_batch / geometry.kv_heads;
-    const uint kv_head = kv_head_of_batch % geometry.kv_heads;
-    const uint head_of_batch = ( batch * geometry.tokens + token ) * geometry.heads + kv_head * ( geometry.heads / geometry.kv_heads ) + simd;
+    float out[kPerLane];
+    float largest;
+    float sum;
+};
+
+// Every `step`-th of the keys a query head attends, from the `first`, the softmax online: the largest score so far, the sum, the output
+// rescaled as it grows. The loop's variables are its own, and the query is read by index: with the first in a struct a decode at 128
+// channels a head measured 15% slower on the M1 Pro, and with a pointer to the head's query one at 512 measured 5%.
+template<uint kPerLane, typename TCache, typename TElement, typename TKeys, typename TChannels>
+inline void gqa_attend_keys( device const TElement* query, uint head, TCache rows, TKeys keys, uint first, uint step,
+    constant GqaGeometry& geometry, TChannels channels, thread GqaAttended<kPerLane>& attended )
+{
     const uint head_size = geometry.head_size;
-
-    const TCache rows = cache.atKvHead( kv_head_of_batch, geometry.capacity, head_size );
-
-    // A reader at position 0 has no key before it, and attends nothing: every block writes a sum of zero.
-    const int last = *decode_position + int( token ) - int( geometry.keys_before );
-    const uint position = last >= 0 ? uint( last ) : 0;
-    const uint first_key = last < 0 ? 1 : geometry.window > 0 && position + 1 > geometry.window ? position + 1 - geometry.window : 0;
 
     float q[kPerLane];
     float out[kPerLane];
 
     for ( uint e = 0; e < kPerLane; ++e )
     {
-        q[e] = channels.present( e ) ? float( query[head_of_batch * head_size + channels.channel( e )] ) * geometry.attention_scale : 0.0f;
+        q[e] = channels.present( e ) ? float( query[head * head_size + channels.channel( e )] ) * geometry.attention_scale : 0.0f;
         out[e] = 0.0f;
     }
 
     float largest = -FLT_MAX;
     float sum = 0.0f;
 
-    // A ring holds at least the window, so every position from first_key on is still in its row.
-    for ( uint p = first_key + block; p <= position; p += geometry.decode_blocks )
+    for ( uint p = keys.first( first ); keys.holds( p ); p += step )
     {
-        const uint j = p % geometry.capacity;
+        const uint j = keys.row( p );
 
         float key[kPerLane];
         float value[kPerLane];
@@ -660,6 +653,67 @@ inline void gqa_decode_block(
         largest = next;
     }
 
+    for ( uint e = 0; e < kPerLane; ++e )
+    {
+        attended.out[e] = out[e];
+    }
+
+    attended.largest = largest;
+    attended.sum = sum;
+}
+
+// The keys a query attends: every position of the band that ends at its own. A ring holds at least the window, so each of them is still
+// in its row.
+struct GqaBandKeys
+{
+    uint first_key;
+    uint position;
+    uint capacity;
+
+    uint first( uint key ) const { return first_key + key; }
+    bool holds( uint p ) const { return p <= position; }
+    uint row( uint p ) const { return p % capacity; }
+};
+
+// A decode's bands, each token's ending at the decode position plus the token, less the keys the reader stops short of.
+struct GqaBands
+{
+    device const int* decode_position;
+
+    GqaBandKeys keysOf( uint, uint token, constant GqaGeometry& geometry ) const
+    {
+        // A reader at position 0 has no key before it, and attends nothing: every block writes a sum of zero.
+        const int last = *decode_position + int( token ) - int( geometry.keys_before );
+        const uint position = last >= 0 ? uint( last ) : 0;
+        const uint first_key = last < 0 ? 1 : geometry.window > 0 && position + 1 > geometry.window ? position + 1 - geometry.window : 0;
+
+        return GqaBandKeys{ first_key, position, geometry.capacity };
+    }
+};
+
+// One block's keys for one query head.
+template<uint kPerLane, typename TCache, typename TElement, typename TKeys, typename TChannels>
+inline void gqa_decode_block(
+    device const TElement* query, TCache cache,
+    device float* partial_output, device float* partial_largest, device float* partial_sum, TKeys keys_of_tokens,
+    constant GqaGeometry& geometry, uint2 group, uint simd, uint lane, TChannels channels )
+{
+    // The grid's y is (token, KV head of every batch), the token slowest.
+    const uint kv_heads_of_batches = geometry.batches * geometry.kv_heads;
+    const uint kv_head_of_batch = group.y % kv_heads_of_batches;
+    const uint token = group.y / kv_heads_of_batches;
+    const uint block = group.x;
+    const uint batch = kv_head_of_batch / geometry.kv_heads;
+    const uint kv_head = kv_head_of_batch % geometry.kv_heads;
+    const uint head_of_batch = ( batch * geometry.tokens + token ) * geometry.heads + kv_head * ( geometry.heads / geometry.kv_heads ) + simd;
+    const uint head_size = geometry.head_size;
+
+    const TCache rows = cache.atKvHead( kv_head_of_batch, geometry.capacity, head_size );
+
+    GqaAttended<kPerLane> attended;
+    gqa_attend_keys<kPerLane>( query, head_of_batch, rows, keys_of_tokens.keysOf( batch, token, geometry ), block, geometry.decode_blocks,
+        geometry, channels, attended );
+
     // A block with no keys writes a sum of zero, and drops out of the merge.
     const uint slot = head_of_batch * geometry.decode_blocks + block;
 
@@ -667,14 +721,14 @@ inline void gqa_decode_block(
     {
         if ( channels.present( e ) )
         {
-            partial_output[slot * head_size + channels.channel( e )] = out[e];
+            partial_output[slot * head_size + channels.channel( e )] = attended.out[e];
         }
     }
 
     if ( lane == 0 )
     {
-        partial_largest[slot] = largest;
-        partial_sum[slot] = sum;
+        partial_largest[slot] = attended.largest;
+        partial_sum[slot] = attended.sum;
     }
 }
 
@@ -694,7 +748,7 @@ kernel void gqa_decode_partial(
     uint lane [[thread_index_in_simdgroup]] )
 {
     gqa_decode_block<HS / 32>( query, GqaCacheRows<TElement>{ key_cache, value_cache }, partial_output, partial_largest, partial_sum,
-        decode_position, geometry, group, simd, lane, GqaContiguousChannels<HS>{ lane } );
+        GqaBands{ decode_position }, geometry, group, simd, lane, GqaContiguousChannels<HS>{ lane } );
 }
 
 template<typename TElement>
@@ -712,7 +766,7 @@ kernel void gqa_decode_partial_any(
     uint lane [[thread_index_in_simdgroup]] )
 {
     gqa_decode_block<16>( query, GqaCacheRows<TElement>{ key_cache, value_cache }, partial_output, partial_largest, partial_sum,
-        decode_position, geometry, group, simd, lane, GqaInterleavedChannels{ lane, geometry.head_size } );
+        GqaBands{ decode_position }, geometry, group, simd, lane, GqaInterleavedChannels{ lane, geometry.head_size } );
 }
 
 // The same pass over an FP8 cache: codes and each row's scale, for K and for V.
@@ -733,7 +787,7 @@ kernel void gqa_decode_partial_fp8(
     uint lane [[thread_index_in_simdgroup]] )
 {
     gqa_decode_block<HS / 32>( query, GqaFp8CacheRows{ key_codes, value_codes, key_scales, value_scales }, partial_output, partial_largest,
-        partial_sum, decode_position, geometry, group, simd, lane, GqaContiguousChannels<HS>{ lane } );
+        partial_sum, GqaBands{ decode_position }, geometry, group, simd, lane, GqaContiguousChannels<HS>{ lane } );
 }
 
 template<typename TElement>
@@ -753,7 +807,7 @@ kernel void gqa_decode_partial_fp8_any(
     uint lane [[thread_index_in_simdgroup]] )
 {
     gqa_decode_block<16>( query, GqaFp8CacheRows{ key_codes, value_codes, key_scales, value_scales }, partial_output, partial_largest,
-        partial_sum, decode_position, geometry, group, simd, lane, GqaInterleavedChannels{ lane, geometry.head_size } );
+        partial_sum, GqaBands{ decode_position }, geometry, group, simd, lane, GqaInterleavedChannels{ lane, geometry.head_size } );
 }
 
 #define MILA_GQA_DECODE_PARTIAL_FP8( element, size ) \

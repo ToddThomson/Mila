@@ -3,7 +3,7 @@
 How Mila runs on Apple M-series GPUs: which chips, how a capability is checked, which precision runs where, the kernels,
 memory, the build, and the phases that get there with their tests and measurements.
 
-**Status:** agreed 2026-11-04 (decisions in section 10). Phases 0 to 4 have passed; Phase 5's formats are built, with Llama's FP8 and FP4 tests not yet on the decided gate; Phase 6 has Gemma 4 12B with its drafter, and Qwen 3.8's operations and four layers (section 9). In v0.21.0 at full parity with CUDA and not labelled experimental, as `ROADMAP.md` *Mila on Apple Silicon* (replacing the experimental scope of 2026-11-05 and 2026-11-09): decode replay, Qwen 3.8 whole and the Gemma 26B-A4B with its grouped prefill are `BACKLOG.md` work, the last two tested on a Mac with more memory than the development M1 Pro. Phase 7 and the formats no model's load builds, or only the exporter uses, are in `Issues/Vnext.md`. Evidence:
+**Status:** agreed 2026-11-04 (decisions in section 10). Phases 0 to 4 have passed; Phase 5's formats are built, with Llama's FP8 and FP4 tests not yet on the decided gate; Phase 6 has Gemma 4 12B with its drafter, Qwen 3.8's operations and four layers, and Qwen 4's operations with its draft head on a tiny network (section 9). In v0.21.0 at full parity with CUDA and not labelled experimental, as `ROADMAP.md` *Mila on Apple Silicon* (replacing the experimental scope of 2026-11-05 and 2026-11-09): decode replay, Qwen 3.8 whole and the Gemma 26B-A4B with its grouped prefill are `BACKLOG.md` work, the last two tested on a Mac with more memory than the development M1 Pro. Phase 7 and the formats no model's load builds, or only the exporter uses, are in `Issues/Vnext.md`. Evidence:
 `Notebooks/MetalPrecisionTiming.md`, `Notebooks/MetalDeviceAndMemory.md`, `Notebooks/MetalMatrixPath.md`, `Notebooks/MetalLlamaOperations.md`, `Notebooks/MetalFirstModel.md`, `Notebooks/MetalQuantizedWeights.md`, `Notebooks/MetalDecodeAttention.md`, `Notebooks/MetalGemma.md`, `Notebooks/MetalQwen.md`, `Notebooks/MetalRates.md`.
 
 ---
@@ -862,6 +862,13 @@ weight dispatch builds a plan wherever `OperationSupported` says its Linears exi
 are caught, and the build passes the gate against HuggingFace FP32 on its weights as Mila runs them, FP16 about ten times
 closer than either BF16 run. No Qwen 3.8 agentic build fits this Mac's working set, and the whole model has not run here.
 Qwen 3.8 whole on a Mac is v0.21.0 work, on a Mac with the memory to hold it (`BACKLOG.md`; v0.22.0's from 2026-11-09 until then).
+
+**Qwen 4's operations, 2026-12-24:** the n-gram and per-layer embeddings, the gated residual, the indexer, attention over the
+keys it selects, the shared expert's gate, the stream repeat, and a DeltaNet state that takes in only the tokens that stay, which
+drafting needs. The whole network and its draft head pass the checks CUDA's pass, on the tiny reference. What was checked and
+timed, and that the 35B has not run on a Mac, is in `../Models/Qwen4-MoE.md` 8, *the platforms*. The decode kernel is shared
+with the other families, whose rates moved by about 1% or less: its loop variables stay locals and the query is read by
+index, since passing them in a struct cost Llama 15%.
 
 ### Phase 7 -- Other chips
 

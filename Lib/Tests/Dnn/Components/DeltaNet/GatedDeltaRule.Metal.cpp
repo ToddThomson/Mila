@@ -162,12 +162,12 @@ namespace Mila::Tests::Dnn::Components
         using MetalTensorOf = Tensor<TPrecision, MetalMemoryResource>;
 
         template<TensorDataType TPrecision>
-        std::unique_ptr<GatedDeltaRule<DeviceType::Metal, TPrecision>> builtRule( const Sequence& sequence, dim_t built_steps )
+        std::unique_ptr<GatedDeltaRule<DeviceType::Metal, TPrecision>> builtRule( const Sequence& sequence, dim_t built_steps, dim_t decode_tokens = 1 )
         {
             const Geometry& g = sequence.geometry;
             auto rule = std::make_unique<GatedDeltaRule<DeviceType::Metal, TPrecision>>( "delta_rule",
                 GatedDeltaRuleConfig( g.key_heads, g.value_heads, g.head_key_dim, g.head_value_dim ), Device::Metal( 0 ) );
-            rule->build( BuildContext( shape_t{ g.batch, built_steps, g.valueWidth() }, RuntimeMode::Inference, false ) );
+            rule->build( BuildContext( shape_t{ g.batch, built_steps, g.valueWidth() }, RuntimeMode::Inference, false ).withDecodeTokens( decode_tokens ) );
 
             const std::vector<ITensor*> parameters = rule->getParameters();
             fill( *static_cast<MetalTensorOf<TPrecision>*>( parameters[0] ), std::span<const float>( sequence.a_log ) );
@@ -192,7 +192,8 @@ namespace Mila::Tests::Dnn::Components
 
         /// Run steps [first, first + count) through the rule, as prefill at `first` or as a decode, returning the outputs as floats.
         template<TensorDataType TPrecision>
-        std::vector<float> runSteps( GatedDeltaRule<DeviceType::Metal, TPrecision>& rule, const Sequence& sequence, dim_t first, dim_t count, bool decode )
+        std::vector<float> runSteps( GatedDeltaRule<DeviceType::Metal, TPrecision>& rule, const Sequence& sequence, dim_t first, dim_t count, bool decode,
+            bool undecided = false )
         {
             const Geometry& g = sequence.geometry;
             const auto tensorOf = [&]( const std::vector<float>& values, dim_t width ) {
@@ -205,7 +206,7 @@ namespace Mila::Tests::Dnn::Components
             auto a = tensorOf( sequence.a, g.value_heads );
             auto b = tensorOf( sequence.b, g.value_heads );
 
-            auto& output = decode ? rule.decode( q, k, v, a, b, first ) : rule.prefill( q, k, v, a, b, first );
+            auto& output = undecided ? rule.decodeTokens( q, k, v, a, b, first ) : decode ? rule.decode( q, k, v, a, b, first ) : rule.prefill( q, k, v, a, b, first );
             rule.synchronize();
 
             return readFloats<TPrecision>( output );
@@ -313,6 +314,47 @@ namespace Mila::Tests::Dnn::Components
 
         // Qwen 3.8: 16 key heads, 48 value heads, 128 by 128 per head. A prefill of 40, then decodes.
         expectPrefillThenDecodes<kPrecision>( randomSequence( Geometry{ 1, 16, 48, 128, 128 }, 48, 107 ), 40 );
+    }
+
+    // Tokens that may yet be rejected leave the state alone; the ones that stay give it what decoding them alone gives, to the bit.
+    TYPED_TEST( GatedDeltaRuleMetal, DecodeTokensTakesInOnlyTheTokensThatStay )
+    {
+        constexpr TensorDataType kPrecision = TypeParam::value;
+        constexpr dim_t kPrompt = 6;
+        constexpr dim_t kTokens = 4;
+
+        const Geometry geometry{ 1, 2, 6, 32, 40 };
+        const Sequence sequence = randomSequence( geometry, kPrompt + kTokens, 109 );
+
+        const auto stateOf = []( auto& rule )
+        {
+            auto snapshot = rule.makeStateSnapshot();
+            rule.snapshotState( snapshot );
+            rule.synchronize();
+
+            return std::vector<float>( snapshot.data(), snapshot.data() + snapshot.size() );
+        };
+
+        for ( dim_t accepted = 0; accepted <= kTokens; ++accepted )
+        {
+            auto undecided = builtRule<kPrecision>( sequence, kPrompt, kTokens );
+            auto expected = builtRule<kPrecision>( sequence, kPrompt );
+            ( void )runSteps<kPrecision>( *undecided, sequence, 0, kPrompt, false );
+            ( void )runSteps<kPrecision>( *expected, sequence, 0, kPrompt, false );
+
+            const auto output = runSteps<kPrecision>( *undecided, sequence, kPrompt, kTokens, true, true );
+            EXPECT_EQ( stateOf( *undecided ), stateOf( *expected ) ) << "before any token stays";
+
+            if ( accepted > 0 )
+            {
+                undecided->advanceState( accepted );
+
+                const auto decoded = runSteps<kPrecision>( *expected, sequence, kPrompt, accepted, true );
+                EXPECT_TRUE( std::ranges::equal( decoded, std::span( output ).first( decoded.size() ) ) ) << accepted;
+            }
+
+            EXPECT_EQ( stateOf( *undecided ), stateOf( *expected ) ) << accepted << " of " << kTokens << " tokens stay";
+        }
     }
 
     TYPED_TEST( GatedDeltaRuleMetal, RefusesAHeadOfKeysPastTheKernelsHold )

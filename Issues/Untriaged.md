@@ -1121,3 +1121,27 @@ Found 2026-12-23, when a script had emptied the file: "The release version is wr
 `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`, `pins`), `Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_PlansOnTheHostMemoryAnotherPlanRead`) @ 0.21.0-dev+221
 
 Found 2026-12-24 on the 4070 with an automatic context and an FP8 cache: 98,304 tokens and 58 experts a layer on the card when given the reading the BF16 plan made, 73,728 and 62 when it reads for itself. The test fails every time, four of four, and passed on 2026-12-23, when more memory could be pinned and no plan met the limit. A plan that reads for itself keeps 256 MiB (`kPinnedMargin`) under the limit and one given a reading keeps none; the two plans' pinned memory differs by that much, 14.07 and 13.81 GiB. A comment in the code says a given reading needs no margin, being what a plan shortened to it was found to pin. That holds for the plan that made it, and here another cache format's plan uses it. Not checked: whether the longer plan loads.
+
+## Claude Code's first request of every session is refused twice by the inference server
+
+`Apps/Server/Src/mila_llm_server/protocols/anthropic/messages.py` (`thinking.display`) @ 0.21.0-dev+221
+
+Found 2026-12-24 with Claude Code 2.1.337, which sends `thinking.display: "updates"`; the server accepts only `summarized` and `omitted`, answers 400 twice, and the client then drops the setting and works. Anthropic documents `updates` as text in progress-update blocks and an empty string in reasoning blocks. No model here writes progress updates, so it is met as `omitted`. Likely fix: one accepted value and a test.
+
+## Rotary angles lose accuracy on Metal at long positions
+
+`Lib/Src/Dnn/Compute/Devices/Metal/Operations/Encodings/Rope/Kernels/Rope.metal`, `Lib/CMakeLists.txt` (`-fmetal-math-fp32-functions=fast`) @ 0.21.0-dev+221
+
+Found 2026-12-24 beside Qwen 4's indexer: the table is made with the fast `cos`, `sin` and `pow`, and at position 262,141 a rotated FP16 value is off by up to 2.71e-3, against 8.5e-4 with the precise functions. Every family on Metal rotates with this table. Not measured: what it does to a long conversation's logits. The table is made once a load, so the precise functions would cost no decode time.
+
+## Two developer tools do not compile on Linux
+
+`Lib/Tools/Drafting`, `Lib/Tools/ContextProfile`, `Lib/Tools/Measurement/*.h` @ 0.21.0-dev+221
+
+Found 2026-12-24 in WSL with Clang 22: the measurement headers hold `import` declarations and are included after other declarations, which Clang refuses. The library, its tests and the apps are not affected. Older than Qwen 4's Metal work.
+
+## The exporter cannot write a model trained to fewer than 512 tokens
+
+`Lib/Tools/ExportArtifact/ExportArtifact.ixx` (`kExportContextLength`) @ 0.21.0-dev+221
+
+Found 2026-12-24 with the tiny Qwen 4 network, trained to 64: every export plans a context of 512 and is refused. Its packed test files are written by `Converters/Qwen4/tiny_packed_files.py` instead, whose bytes equal those of an exporter built with 64. Likely fix: the smaller of 512 and the model's own length.

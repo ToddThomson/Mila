@@ -1,6 +1,6 @@
 /**
  * @file MetalTensorOps.Structural.ixx
- * @brief Splitting a Metal tensor along its last axis.
+ * @brief Splitting and repeating a Metal tensor along its last axis.
  */
 
 export module Compute.MetalTensorOps:Structural;
@@ -44,6 +44,49 @@ namespace Mila::Dnn::Compute::Metal
             IExecutionContext* exec_context = nullptr )
         {
             splitInto( input, std::array<Tensor<TDataType, TMemoryResource>*, 3>{ &output_a, &output_b, &output_c }, exec_context );
+        }
+
+        /**
+         * @brief Encode [..., D] into [..., count * D], each row written count times over: output[..., i * D + j] = input[..., j].
+         *
+         * @throws std::invalid_argument When the shapes differ before the last axis, or the output's is not a whole number of the input's.
+         */
+        template<TensorDataType TDataType, typename TMemoryResource>
+            requires isValidTensor<TDataType, TMemoryResource>
+        static void repeat(
+            const Tensor<TDataType, TMemoryResource>& input,
+            Tensor<TDataType, TMemoryResource>& output,
+            IExecutionContext* exec_context = nullptr )
+        {
+            const shape_t& from = input.shape();
+            const shape_t& to = output.shape();
+
+            if ( from.empty() || from.size() != to.size() || !std::equal( from.begin(), from.end() - 1, to.begin() ) )
+            {
+                throw std::invalid_argument( "repeat: shapes must agree in every dimension but the last" );
+            }
+
+            if ( from.back() == 0 || to.back() % from.back() != 0 )
+            {
+                throw std::invalid_argument( std::format(
+                    "repeat: output width {} is not a whole number of input widths {}", to.back(), from.back() ) );
+            }
+
+            if ( output.size() == 0 )
+            {
+                return;
+            }
+
+            if ( exec_context )
+            {
+                encodeRepeat( input, output, *validateExecutionContext_<DeviceType::Metal>( exec_context, "Metal repeat" ) );
+
+                return;
+            }
+
+            MetalExecutionContext context( input.getDeviceId() );
+            encodeRepeat( input, output, context );
+            context.synchronize();
         }
 
     private:
@@ -116,6 +159,23 @@ namespace Mila::Dnn::Compute::Metal
 
                 first_column += columns;
             }
+        }
+
+        template<TensorDataType TDataType, typename TMemoryResource>
+        static void encodeRepeat(
+            const Tensor<TDataType, TMemoryResource>& input,
+            Tensor<TDataType, TMemoryResource>& output,
+            MetalExecutionContext& context )
+        {
+            const std::array<std::uint32_t, 2> shape{
+                static_cast<std::uint32_t>( narrowToKernelIndex( input.shape().back() ) ),
+                static_cast<std::uint32_t>( narrowToKernelIndex( output.shape().back() ) ) };
+            const std::array<const void*, 2> buffers{
+                static_cast<const ITensor&>( input ).rawData(), static_cast<ITensor&>( output ).rawData() };
+
+            context.dispatch(
+                context.device().kernels().pipeline( std::format( "repeat_columns_{}", MetalTensorDataTypeMap<TDataType>::kernel_type ) ),
+                buffers, std::as_bytes( std::span( shape ) ), static_cast<std::size_t>( narrowToKernelIndex( output.size() ) ) );
         }
     };
 }

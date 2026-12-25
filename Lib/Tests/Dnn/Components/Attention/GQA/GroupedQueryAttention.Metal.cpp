@@ -52,6 +52,9 @@ namespace Mila::Tests::Dnn::Components
 
             // Query positions the score buffers hold, the block an unfused prefill runs at a time; zero for the chunk's.
             dim_t score_rows{ 0 };
+
+            // The positions a selection has room for; zero when every query attends its whole band.
+            dim_t selected_keys{ 0 };
         };
 
         /// A row of the cache as an FP8 cache stores it: E4M3 codes of x * (1 / scale), saturating, with scale max |x| / 448.
@@ -87,12 +90,14 @@ namespace Mila::Tests::Dnn::Components
             std::vector<double> keys;
             std::vector<double> values;
             std::uint32_t seed{ 71 };
+            std::vector<float> last_output;
 
             /// `fused` prefills through the fused kernel, with a workspace that holds no score buffers, as a transformer sizes it then.
             explicit Stack( const Geometry& geometry, bool fused = false )
                 : shape( geometry ),
                   attention( "attention",
-                      GqaConfig( geometry.heads * geometry.head_size, geometry.heads, geometry.kv_heads ).withWindow( geometry.window ),
+                      GqaConfig( geometry.heads * geometry.head_size, geometry.heads, geometry.kv_heads ).withWindow( geometry.window )
+                          .withSelectedKeys( geometry.selected_keys ),
                       Device::Metal( 0 ) ),
                   keys( static_cast<std::size_t>( geometry.batches * geometry.kv_heads * geometry.context * geometry.head_size ) ),
                   values( keys.size() )
@@ -147,7 +152,7 @@ namespace Mila::Tests::Dnn::Components
             }
 
             /// Run a chunk or one decoded token, and return its error against the reference. `zero_rows` gives K and V nothing but zeros.
-            double errorOfStep( dim_t tokens, dim_t first_position, bool decode, bool zero_rows = false )
+            double errorOfStep( dim_t tokens, dim_t first_position, bool decode, bool zero_rows = false, std::span<const std::int32_t> selection = {} )
             {
                 const auto q_count = static_cast<std::size_t>( shape.batches * tokens * shape.heads * shape.head_size );
                 const auto kv_count = static_cast<std::size_t>( shape.batches * tokens * shape.kv_heads * shape.head_size );
@@ -167,21 +172,33 @@ namespace Mila::Tests::Dnn::Components
                 remember( stored_k, stored_v, tokens, first_position );
 
                 TensorType* output = nullptr;
+                std::optional<Tensor<TensorDataType::INT32, MetalMemoryResource>> selected;
+
+                if ( !selection.empty() )
+                {
+                    selected.emplace( Device::Metal( 0 ), shape_t{ shape.batches, tokens, shape.selected_keys } );
+                    fill( *selected, selection );
+                }
 
                 if ( decode )
                 {
                     attention.getExecutionContext()->setDecodePosition( first_position );
-                    output = &attention.decode( q, k, v, first_position );
+                    output = selected ? &attention.decode( q, k, v, first_position, *selected ) : &attention.decode( q, k, v, first_position );
+                } else if ( selected ) {
+                    output = &attention.prefill( q, k, v, first_position, *selected );
                 } else {
                     output = &attention.prefill( q, k, v, first_position );
                 }
 
                 attention.synchronize();
 
-                return relativeError( readFloats<TPrecision>( *output ), reference( stored_q, tokens, first_position ) );
+                last_output = readFloats<TPrecision>( *output );
+
+                return relativeError( last_output, reference( stored_q, tokens, first_position, selection ) );
             }
 
-            [[nodiscard]] std::vector<double> reference( const std::vector<double>& q, dim_t tokens, dim_t first_position ) const
+            [[nodiscard]] std::vector<double> reference( const std::vector<double>& q, dim_t tokens, dim_t first_position,
+                std::span<const std::int32_t> selection = {} ) const
             {
                 const dim_t group_size = shape.heads / shape.kv_heads;
 
@@ -195,6 +212,18 @@ namespace Mila::Tests::Dnn::Components
                         const dim_t position = first_position + t;
                         const dim_t first_key = shape.window > 0 ? std::max( dim_t{ 0 }, position - shape.window + 1 ) : 0;
 
+                        std::vector<dim_t> attended;
+
+                        if ( selection.empty() )
+                        {
+                            attended.resize( static_cast<std::size_t>( position - first_key + 1 ) );
+                            std::iota( attended.begin(), attended.end(), first_key );
+                        } else {
+                            const auto row = selection.subspan( static_cast<std::size_t>( ( b * tokens + t ) * shape.selected_keys ),
+                                static_cast<std::size_t>( shape.selected_keys ) );
+                            std::ranges::copy_if( row, std::back_inserter( attended ), []( std::int32_t j ) { return j >= 0; } );
+                        }
+
                         for ( dim_t h = 0; h < shape.heads; ++h )
                         {
                             const auto query = static_cast<std::size_t>( ( ( b * tokens + t ) * shape.heads + h ) * shape.head_size );
@@ -202,7 +231,7 @@ namespace Mila::Tests::Dnn::Components
 
                             double largest = -std::numeric_limits<double>::infinity();
 
-                            for ( dim_t j = first_key; j <= position; ++j )
+                            for ( const dim_t j : attended )
                             {
                                 double score = 0.0;
 
@@ -218,7 +247,7 @@ namespace Mila::Tests::Dnn::Components
 
                             double total = 0.0;
 
-                            for ( dim_t j = first_key; j <= position; ++j )
+                            for ( const dim_t j : attended )
                             {
                                 total += std::exp( scores[static_cast<std::size_t>( j )] - largest );
                             }
@@ -227,7 +256,7 @@ namespace Mila::Tests::Dnn::Components
                             {
                                 double sum = 0.0;
 
-                                for ( dim_t j = first_key; j <= position; ++j )
+                                for ( const dim_t j : attended )
                                 {
                                     sum += std::exp( scores[static_cast<std::size_t>( j )] - largest ) / total
                                         * values[cache + static_cast<std::size_t>( j * shape.head_size + s )];
@@ -1319,5 +1348,253 @@ namespace Mila::Tests::Dnn::Components
         EXPECT_TRUE( ( OperationSupported<OperationType::SharedKvAttentionOp, DeviceType::Metal, TensorDataType::FP16, void> ) );
         EXPECT_TRUE( ( OperationSupported<OperationType::SharedKvAttentionOp, DeviceType::Metal, TensorDataType::BF16, void> ) );
         EXPECT_FALSE( ( OperationSupported<OperationType::SharedKvAttentionOp, DeviceType::Metal, TensorDataType::FP32, void> ) );
+    }
+
+    // -----------------------------------------------------------------------------------------------------------------
+    // Attention over a selection (Qwen4.md 3.3): each query reads only the positions its own row names, against the reference over
+    // exactly those, and to the bit what an ordinary decode gives when the row names them all.
+    // -----------------------------------------------------------------------------------------------------------------
+
+    namespace
+    {
+        /// A row a query: some of the positions before its own, a different some each time, then its own, then -1.
+        std::vector<std::int32_t> randomSelection( const Geometry& g, dim_t tokens, dim_t first_position, std::uint32_t seed )
+        {
+            std::mt19937 engine( seed );
+            std::vector<std::int32_t> rows( static_cast<std::size_t>( g.batches * tokens * g.selected_keys ), -1 );
+
+            for ( dim_t row = 0; row < g.batches * tokens; ++row )
+            {
+                const dim_t position = first_position + row % tokens;
+                std::vector<std::int32_t> before( static_cast<std::size_t>( position ) );
+                std::iota( before.begin(), before.end(), 0 );
+
+                const dim_t most = std::min( position, g.selected_keys - 1 );
+                const dim_t taken = most - static_cast<dim_t>( engine() % 3 ) * ( most / 3 );
+
+                std::vector<std::int32_t> chosen;
+                std::ranges::sample( before, std::back_inserter( chosen ), taken, engine );
+                chosen.push_back( static_cast<std::int32_t>( position ) );
+                std::ranges::copy( chosen, rows.begin() + static_cast<std::ptrdiff_t>( row * g.selected_keys ) );
+            }
+
+            return rows;
+        }
+
+        /// Chunks, then decodes of one token and of several, each query given its own selection.
+        template<TensorDataType TPrecision, typename TKvPolicy = NoKvCompression>
+        void expectOnlyTheSelectedRowsAreAttended( Geometry geometry, dim_t chunks, dim_t decodes, bool fused = false )
+        {
+            geometry.decode_tokens = 3;
+
+            Stack<TPrecision, TKvPolicy> stack( geometry, fused );
+            dim_t position = 0;
+            std::uint32_t seed = 900;
+
+            for ( dim_t c = 0; c < chunks; ++c )
+            {
+                // A chunk every one of whose queries sees no more than a selection holds is given them all, as an indexer gives it.
+                std::vector<std::int32_t> selection = randomSelection( geometry, geometry.chunk, position, seed++ );
+
+                if ( position + geometry.chunk <= geometry.selected_keys )
+                {
+                    for ( std::size_t i = 0; i < selection.size(); ++i )
+                    {
+                        const dim_t slot = static_cast<dim_t>( i ) % geometry.selected_keys;
+                        const dim_t token = static_cast<dim_t>( i ) / geometry.selected_keys % geometry.chunk;
+
+                        selection[i] = slot <= position + token ? static_cast<std::int32_t>( slot ) : -1;
+                    }
+                }
+
+                EXPECT_LE( stack.errorOfStep( geometry.chunk, position, false, false, selection ), kAttentionBar<TPrecision> ) << "chunk " << c;
+                position += geometry.chunk;
+            }
+
+            for ( dim_t d = 0; d < decodes; ++d )
+            {
+                for ( const dim_t tokens : { dim_t{ 1 }, geometry.decode_tokens } )
+                {
+                    const auto selection = randomSelection( geometry, tokens, position, seed++ );
+
+                    EXPECT_LE( stack.errorOfStep( tokens, position, true, false, selection ), kAttentionBar<TPrecision> )
+                        << tokens << " decoded at " << position;
+                    position += tokens;
+                }
+            }
+        }
+    }
+
+    template<typename TPrecisionConstant>
+    class GqaMetalSelected : public ::testing::Test
+    {
+    };
+
+    TYPED_TEST_SUITE( GqaMetalSelected, Precisions, PrecisionNames );
+
+    TYPED_TEST( GqaMetalSelected, Qwen4sHeads )
+    {
+        // 16 query heads over 2 KV heads of 256; a chunk that ends on the last position a selection holds, then ones past it.
+        expectOnlyTheSelectedRowsAreAttended<TypeParam::value>(
+            Geometry{ .heads = 16, .kv_heads = 2, .head_size = 256, .context = 160, .chunk = 32, .selected_keys = 64 }, 4, 3, true );
+    }
+
+    TYPED_TEST( GqaMetalSelected, TheOtherHeadSizesAndGroupings )
+    {
+        for ( const dim_t head_size : { 64, 128, 512, 48 } )
+        {
+            SCOPED_TRACE( std::format( "head size {}", head_size ) );
+            expectOnlyTheSelectedRowsAreAttended<TypeParam::value>(
+                Geometry{ .heads = 6, .kv_heads = 2, .head_size = head_size, .context = 96, .chunk = 16, .selected_keys = 11 }, 3, 3 );
+        }
+    }
+
+    TYPED_TEST( GqaMetalSelected, MoreThanOneBatch )
+    {
+        expectOnlyTheSelectedRowsAreAttended<TypeParam::value>(
+            Geometry{ .batches = 3, .heads = 8, .kv_heads = 2, .head_size = 128, .context = 96, .chunk = 16, .selected_keys = 11 }, 3, 2 );
+    }
+
+    TYPED_TEST( GqaMetalSelected, AnFp8Cache )
+    {
+        expectOnlyTheSelectedRowsAreAttended<TypeParam::value, PerTokenKvFp8<>>(
+            Geometry{ .batches = 2, .heads = 16, .kv_heads = 2, .head_size = 256, .context = 128, .chunk = 32, .selected_keys = 40 }, 3, 2, true );
+        expectOnlyTheSelectedRowsAreAttended<TypeParam::value, PerTokenKvFp8<>>(
+            Geometry{ .head_size = 48, .context = 96, .chunk = 16, .selected_keys = 11 }, 3, 2 );
+    }
+
+    TYPED_TEST( GqaMetalSelected, ASelectionOfEveryPositionIsTheOrdinaryDecodeToTheBit )
+    {
+        constexpr TensorDataType kPrecision = TypeParam::value;
+
+        const Geometry geometry{ .batches = 2, .heads = 8, .kv_heads = 2, .head_size = 128, .context = 96, .chunk = 32, .decode_tokens = 3, .selected_keys = 70 };
+        Stack<kPrecision> whole( geometry );
+        Stack<kPrecision> selecting( geometry );
+
+        for ( const dim_t position : { dim_t{ 0 }, dim_t{ 32 } } )
+        {
+            ( void )whole.errorOfStep( 32, position, false );
+            ( void )selecting.errorOfStep( 32, position, false );
+        }
+
+        dim_t position = 64;
+
+        for ( const dim_t tokens : { dim_t{ 1 }, dim_t{ 3 } } )
+        {
+            std::vector<std::int32_t> all( static_cast<std::size_t>( 2 * tokens * 70 ), -1 );
+
+            for ( dim_t row = 0; row < 2 * tokens; ++row )
+            {
+                const auto start = all.begin() + static_cast<std::ptrdiff_t>( row * 70 );
+                std::iota( start, start + static_cast<std::ptrdiff_t>( position + row % tokens + 1 ), 0 );
+            }
+
+            ( void )whole.errorOfStep( tokens, position, true );
+            ( void )selecting.errorOfStep( tokens, position, true, false, all );
+
+            EXPECT_EQ( selecting.last_output, whole.last_output ) << tokens << " tokens";
+            position += tokens;
+        }
+    }
+
+    TYPED_TEST( GqaMetalSelected, SeveralTokensAreTheirOneTokenDecodesToTheBit )
+    {
+        constexpr TensorDataType kPrecision = TypeParam::value;
+        using TensorType = Tensor<kPrecision, MetalMemoryResource>;
+
+        const Geometry geometry{ .heads = 16, .kv_heads = 2, .head_size = 256, .context = 96, .chunk = 64, .decode_tokens = 5, .selected_keys = 20 };
+        Stack<kPrecision> together( geometry, true );
+        Stack<kPrecision> alone( geometry, true );
+
+        ( void )together.errorOfStep( 64, 0, false );
+        ( void )alone.errorOfStep( 64, 0, false );
+
+        const auto q = randomValues( 5 * 16 * 256, 41, 0.5f );
+        const auto k = randomValues( 5 * 2 * 256, 42, 0.5f );
+        const auto v = randomValues( 5 * 2 * 256, 43, 0.5f );
+        const auto selection = randomSelection( geometry, 5, 64, 44 );
+
+        const auto decode = [&]( Stack<kPrecision>& stack, std::size_t first, std::size_t count )
+        {
+            const auto rows = [&]( const std::vector<float>& values, dim_t width )
+            {
+                const auto w = static_cast<std::size_t>( width );
+
+                return metalTensor<kPrecision>( std::span( values ).subspan( first * w, count * w ), shape_t{ 1, static_cast<dim_t>( count ), width } );
+            };
+
+            const TensorType q_rows = rows( q, 16 * 256 );
+            const TensorType k_rows = rows( k, 2 * 256 );
+            const TensorType v_rows = rows( v, 2 * 256 );
+            Tensor<TensorDataType::INT32, MetalMemoryResource> selected( Device::Metal( 0 ), shape_t{ 1, static_cast<dim_t>( count ), 20 } );
+            fill( selected, std::span<const std::int32_t>( selection ).subspan( first * 20, count * 20 ) );
+
+            const dim_t position = 64 + static_cast<dim_t>( first );
+            stack.attention.getExecutionContext()->setDecodePosition( position );
+            const auto& output = stack.attention.decode( q_rows, k_rows, v_rows, position, selected );
+            stack.attention.synchronize();
+
+            return readFloats<kPrecision>( output );
+        };
+
+        std::vector<float> one_at_a_time;
+
+        for ( std::size_t t = 0; t < 5; ++t )
+        {
+            const auto one = decode( alone, t, 1 );
+            one_at_a_time.insert( one_at_a_time.end(), one.begin(), one.end() );
+        }
+
+        EXPECT_EQ( decode( together, 0, 5 ), one_at_a_time );
+    }
+
+    // Tokens whose own output nothing reads: written and not attended, then attended by the ones after them.
+    TYPED_TEST( GqaMetalSelected, KeysWrittenAloneAreAttendedAsAPrefillsAre )
+    {
+        constexpr TensorDataType kPrecision = TypeParam::value;
+
+        const Geometry geometry{ .batches = 2, .selected_keys = 11 };
+        Stack<kPrecision> stack( geometry );
+
+        const auto k = randomValues( 2 * 16 * 2 * 16, 51, 0.5f );
+        const auto v = randomValues( 2 * 16 * 2 * 16, 52, 0.5f );
+        const auto k_tensor = metalTensor<kPrecision>( k, shape_t{ 2, 16, 32 } );
+        const auto v_tensor = metalTensor<kPrecision>( v, shape_t{ 2, 16, 32 } );
+
+        stack.attention.writeKeysValues( k_tensor, v_tensor, 0 );
+        stack.remember( asStored<kPrecision>( std::span<const float>( k ) ), asStored<kPrecision>( std::span<const float>( v ) ), 16, 0 );
+
+        EXPECT_LE( stack.errorOfStep( 16, 16, false, false, randomSelection( geometry, 16, 16, 53 ) ), kAttentionBar<kPrecision> );
+        EXPECT_LE( stack.errorOfStep( 1, 32, true ), kAttentionBar<kPrecision> );
+        EXPECT_THROW( stack.attention.writeKeysValues( k_tensor, v_tensor, 49 ), std::invalid_argument );
+    }
+
+    TYPED_TEST( GqaMetalSelected, RefusesASelectionItWasNotBuiltForOrOfAnotherShape )
+    {
+        constexpr TensorDataType kPrecision = TypeParam::value;
+        using TensorType = Tensor<kPrecision, MetalMemoryResource>;
+        using IdTensor = Tensor<TensorDataType::INT32, MetalMemoryResource>;
+
+        Stack<kPrecision> without( Geometry{} );
+        Stack<kPrecision> with( Geometry{ .selected_keys = 11 } );
+
+        const TensorType q( Device::Metal( 0 ), shape_t{ 1, 1, 64 } );
+        const TensorType kv( Device::Metal( 0 ), shape_t{ 1, 1, 32 } );
+        IdTensor selected( Device::Metal( 0 ), shape_t{ 1, 1, 11 } );
+        const IdTensor narrower( Device::Metal( 0 ), shape_t{ 1, 1, 10 } );
+
+        fill( selected, std::span<const std::int32_t>( std::vector<std::int32_t>{ 0, 5, 16, -1, -1, -1, -1, -1, -1, -1, -1 } ) );
+
+        for ( auto* stack : { &without, &with } )
+        {
+            ( void )stack->errorOfStep( 16, 0, false );
+            stack->attention.getExecutionContext()->setDecodePosition( 16 );
+        }
+
+        EXPECT_THROW( without.attention.decode( q, kv, kv, 16, selected ), std::logic_error );
+        EXPECT_THROW( without.attention.prefill( q, kv, kv, 16, selected ), std::logic_error );
+        EXPECT_THROW( with.attention.decode( q, kv, kv, 16, narrower ), std::invalid_argument );
+        EXPECT_THROW( with.attention.prefill( q, kv, kv, 16, narrower ), std::invalid_argument );
+        EXPECT_NO_THROW( with.attention.decode( q, kv, kv, 16, selected ) );
     }
 }

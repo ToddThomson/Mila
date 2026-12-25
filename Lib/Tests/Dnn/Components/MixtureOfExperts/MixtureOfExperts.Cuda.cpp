@@ -36,6 +36,8 @@
 #include <vector>
 
 import Mila;
+import Compute.CudaExecutionContext;
+import Compute.ExecutionContext;
 import Dnn.Quantization.Weight.Int4Packing;
 
 namespace Mila::Tests::Dnn::Components::MixtureOfExperts

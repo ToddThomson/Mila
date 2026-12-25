@@ -179,8 +179,8 @@ it.
 **The devices it runs on.** The list is instantiated for every device type the build has, so a family whose
 operations a backend lacks would stop that backend's build. A descriptor may list `device_types`; every place that
 instantiates the model type asks `runsOnDevice<A, D>()` first, and on any other device the planner refuses with
-`NoDeviceToPlanOn` and a load throws, naming the architecture and the device. Qwen 4 lists CUDA alone until its
-Metal operations are built (`Models/Qwen4-MoE.md` 8, step 7); a descriptor without the member runs on every device.
+`NoDeviceToPlanOn` and a load throws, naming the architecture and the device. No descriptor
+lists any today: Qwen 4 listed CUDA alone until its Metal operations were built. One without the member runs on every device.
 
 **Files besides the weights.** A model that reads other files of its package by name -- Qwen 4's n-gram tables and
 expert ranking -- takes a `Serialization::PackageFiles` beside the weights' path: the package's directory for an

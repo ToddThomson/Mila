@@ -8,8 +8,8 @@ general-purpose model; no 27B is published. Its facts, its fit and its plan are 
 section 10 questions 1-4 for that model. Its phase A diff (2026-12-19, `transformers` 5.27.1) found no formula
 change: `qwen4_moe` runs `qwen4_exp`'s modeling code, so the architecture and formulas below stand.
 
-*Status: 2026-12-23. Phases 0 to 5 are built on CUDA and pass the tiny reference's gates, on Windows and on Linux in
-WSL; phase 3's and phase 6's work is the 35B-A3B's, in `Models/Qwen4-MoE.md`. Open here: every Metal operation. The CPU operations were retired
+*Status: 2026-12-25. Phases 0 to 5 are built on CUDA and on Metal and pass the tiny reference's gates, on Windows, on Linux in
+WSL and on a Mac; phase 3's and phase 6's work is the 35B-A3B's, in `Models/Qwen4-MoE.md`, which records the Metal operations too. The CPU operations were retired
 2026-10-11 (`Notebooks/CpuOperationsRetirement.md`); every gate now runs on CUDA. Written 2026-10-08, ahead of a
 Qwen 4 27B that has not been published. Everything here was read from the architecture's first
 open-weights release, `Qwen/Qwen3.8-Flash-Next`, which its model card calls "this experimental preview of the

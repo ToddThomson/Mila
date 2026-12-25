@@ -722,8 +722,8 @@ namespace Mila::Dnn
         /**
          * @brief The one bridge from the package and the request to the network type, for planning and loading alike.
          *
-         * The tables' residency is the package's; the routed experts load at the activation precision or as Q4_0 (BF16
-         * only), with Q4_0 experts the dense projections at the activation precision or as Q8_0, the KV cache as the request
+         * The tables' residency is the package's; the routed experts load at the activation precision or as Q4_0 (not at
+         * FP32), with Q4_0 experts the dense projections at the activation precision or as Q8_0, the KV cache as the request
          * names it, and any other request is refused by name.
          */
         template<typename TResult, typename TAction>
@@ -749,7 +749,7 @@ namespace Mila::Dnn
                 {
                     if ( q4_0 )
                     {
-                        if constexpr ( TPrecision == TensorDataType::BF16 )
+                        if constexpr ( TPrecision != TensorDataType::FP32 )
                         {
                             if constexpr ( OperationSupported<OperationType::LinearOp, TDeviceType, TPrecision, Q8_0> )
                             {
@@ -767,7 +767,7 @@ namespace Mila::Dnn
                         }
                         else
                         {
-                            throw std::runtime_error( std::format( "{}: Q4_0 experts run at BF16, not {}",
+                            throw std::runtime_error( std::format( "{}: Q4_0 experts run at BF16 or FP16, not {}",
                                 caller, tensorDataTypeToString( TPrecision ) ) );
                         }
                     }
@@ -1062,7 +1062,7 @@ namespace Mila::Dnn
 
             if constexpr ( !TNetwork::kDraftHeadRuns )
             {
-                throw std::invalid_argument( std::format( "{}: Qwen 4's draft head runs on CUDA, not on {}", caller,
+                throw std::invalid_argument( std::format( "{}: Qwen 4's draft head runs on CUDA and Metal, not on {}", caller,
                     deviceTypeToString( TDeviceType ) ) );
             }
             else
@@ -1108,7 +1108,7 @@ namespace Mila::Dnn
                 const WeightsReader head( head_path );
 
                 if constexpr ( TNetwork::kDraftHeadRuns )
-                    TNetwork::DraftHeadType::requireLmHead( head, head_path.string() );
+                    TNetwork::DraftHeadType::requireLoadable( head, head_path.string() );
 
                 load_staging = std::max( load_staging, head.getStreamStagingBytes() );
             }

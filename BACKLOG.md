@@ -260,22 +260,20 @@ installs and runs it at 64K on the 16 GB card.
 
 ### Qwen 4, a General-Purpose Model
 
-#### Qwen 4 35B-A3B writes its replies more slowly in Mila than in the engines it is compared with
+#### Qwen 4 35B-A3B writes its replies more slowly than llama.cpp in the format it runs in unasked
 
 `open` · `qwen` · `moe` · `perf`
 
-On the RTX 5060 Ti with an 8-bit KV cache and one test for all three, Mila reads a long prompt faster than llama.cpp and Strata
-and writes 48 tokens a second, 56 with its draft head, against llama.cpp's 66 and 76 and Strata's 56 with drafting. The weights are
-not alike: the others hold nearly all the dense layers at 8 bits and Mila at BF16, and that is the undrafted gap: with its
-own dense layers at Q8_0 Mila writes 66 on the same test. A load can ask for them (`q4_0-q8_0`); BF16 is the default until that is
-decided: tool calls and recall at 128K show no loss larger than chance, and code is not measured (`Models/Qwen4-MoE.md` decision 2).
+On the RTX 5060 Ti with an 8-bit KV cache, Mila reads a long prompt about 2.5 times as fast as llama.cpp. With its dense layers at BF16, the
+default, it writes 54 tokens a second and 66 with its draft head, against llama.cpp's 68 and 75, which holds nearly all of those layers at 8
+bits. With its own at Q8_0 Mila writes 72 and 81, and leads at every length to 250,000 tokens (section 8). A load can ask for them
+(`q4_0-q8_0`); BF16 is the default until that is decided: tool calls and recall at 128K show no loss larger than chance, and the agents'
+tasks are level (`Models/Qwen4-MoE.md` decision 2).
 
 Over half of a written token is the BF16 dense products, held to the card's memory speed, a fifth is the experts, most of
-that reading host memory, and a tenth is waiting (the account is in decision 7). Drafting is one way on. The checkpoint's own draft head runs on CUDA (`Models/Qwen4-MoE.md` decision 7): 54 tokens a
-second against 47 over seven kinds of reply, 71 against 45 where a tool's output is repeated, a story no faster. Every
-load uses it unasked where it fits. What is left: the head on Metal, with Qwen 4's other operations there. Copies of
-experts in the cache's empty rows are built (6.1); left there are the draft head's own ranking and the rate with a full cache. Then the card's waits that are left. Also left: Q8_0 with the head on the
-same three-way test, and a stored package in the format if it becomes the default.
+that reading host memory, and a tenth is waiting (the account is in decision 7). Every load drafts with the checkpoint's own head where it fits.
+What is left: the default format, and a stored package in it if it becomes Q8_0; the rate with a full cache (6.1); then the card's waits that
+are left; and Strata on the same test again.
 
 `Specifications/Models/Qwen4-MoE.md` sections 6 and 8
 
@@ -1042,15 +1040,14 @@ Mac is available to the project today.
 
 `Specifications/Notebooks/Gemma4MoE.md`; `Specifications/Metal/MetalBackend.md` section 9, Phase 6
 
-#### Qwen 4 35B-A3B does not run on a Mac
+#### Nobody has run Qwen 4 35B-A3B whole on a Mac
 
 `open` · `qwen` · `moe` · `architecture` · `mila-src`
 
-Metal has no operation for the n-gram embedding, the per-layer embedding, the gated residual, the indexer, the selected
-attention, the shared expert's gate or the stream repeat, and multi-head attention at Qwen 4's shapes is not checked
-there. The architecture list names CUDA alone, so a Mac refuses the model by name. Work: each operation against the tiny
-reference, which the M1 Pro holds, then the whole model on a Mac with the memory for it. Its experts need no split
-there, since the memory is one.
+Every operation it needs is built on Metal and passes on the tiny reference, which the M1 Pro holds; the 35B needs more memory than that
+Mac has. Work: the whole model on a Mac with the memory for it, its logits, its rates and its longest context. Its published draft
+head's experts are stored at BF16, which Metal cannot load as Q4_0, so a Mac opens the model without drafts until the file holds them packed
+or Metal quantizes them on load.
 
 `Specifications/Models/Qwen4-MoE.md` section 8, phase C; `Specifications/Metal/MetalBackend.md`
 

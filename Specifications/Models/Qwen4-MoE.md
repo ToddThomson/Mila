@@ -1,8 +1,8 @@
 # Qwen 4 35B-A3B: a General-Purpose MoE and Expert Caching
 
-**Status:** 2026-12-23, a model of v0.21.0 (`ROADMAP.md`, *Qwen 4, a General-Purpose Model*). On CUDA phases A to F are
-built, and Mila Assistant and Chat run the model by its store name; the checks still open are `BACKLOG.md`'s. No Metal operation
-of its own is built, so it does not run on a Mac. Each statement is marked **decided**, **proposed** (not yet taken up)
+**Status:** 2026-12-25, a model of v0.21.0 (`ROADMAP.md`, *Qwen 4, a General-Purpose Model*). On CUDA phases A to F are
+built, and Mila Assistant and Chat run the model by its store name; the checks still open are `BACKLOG.md`'s. Its Metal
+operations are built and tested on the tiny reference; the whole model has not run on a Mac. Each statement is marked **decided**, **proposed** (not yet taken up)
 or **open**. Section 8 is a record in the order it happened: a later entry replaces an earlier figure.
 Every figure is *measured* (with its source), *published* (another party's number, with its page) or *arithmetic*
 (with its inputs). The model's facts were read from Hugging Face on 2026-12-19.
@@ -521,8 +521,9 @@ no slower memory for a copy to save it from; the Mac has what this gives without
 3. **The rows**: the gate that no unwritten row is read or written, in the library's tests: done, 2026-12-24.
 4. **The slots and the claim**: built, 2026-12-24.
 5. **The host's choice of copies**, decisions A, B and C: built, 2026-12-24.
-6. **The draft head's ranking**: the recorder, `make_expert_ranking.py` and the load take a row for its bank, 2026-12-24. The 35B's own is not recorded
-   yet, so its bank starts from its lowest-numbered experts.
+6. **The draft head's ranking**: the recorder, `make_expert_ranking.py` and the load take a row for its bank, 2026-12-24. The 35B's own was recorded and
+   timed the same day and gains nothing: 5060 Ti, context 262,144, twelve replies of 512 seeded tokens, the same tokens with and without it, 88.9 tokens/s
+   either way with Q8_0 dense layers and 68.4 against 68.2 with BF16. The trades find the head's experts by themselves, so the package does not carry the row.
 7. **Measure**: below. A full cache, and then the interval, are left.
 
 #### Gates
@@ -738,8 +739,7 @@ reads its table from an FP8 file (5.1):
   drops the scale fails every file-table equality test.
 - **Platforms.** Built and tested on Windows on both cards, and on Linux in WSL on the 5060 Ti with the same errors
   (the WSL build is sm_120 alone, so it does not run on the 4070). The Metal
-  operations for `GatedResidual`, `NgramEmbedding` and `PerLayerEmbedding` do not exist yet, so none of Qwen 4 runs on
-  the Mac; they are phase C's on the Mac, and the 16 GB test Mac cannot hold the model (5.2).
+  operations for `GatedResidual`, `NgramEmbedding` and `PerLayerEmbedding` are phase C's on the Mac (*the platforms*, below).
 
 **Phase C -- the chassis, correct, with no cache.** `Qwen4Config`, the blocks over the four-stream state, the
 transformer and `Qwen4Model` with `planDeployment` and `load`; the MoE feed-forward through `Router` and the bank, with
@@ -911,12 +911,23 @@ by name, Windows only so far: steps 1 and 2 on the 5060 Ti, steps 4 to 7 on both
 - **Not yet done in step 7.**
   - *Opening it by name* (built 2026-12-21; run from the store by Mila Assistant, and by no other app yet). The model
     states `PromptPrefixReuse::SavedPosition`, since 30 of its 40 layers are linear attention. Its chat protocol is built (`Qwen4ChatProtocol`, 2026-12-21: the template's 17 recorded
-    renderings byte for byte). The `qwen4` entry in the architecture list lists CUDA alone (`ModelHandle.md` 3.3)
-    until the Metal operations below are built, and the store gives the load its tables and ranking by name
-    (`PackageFiles`). The model is finished on CUDA first; the Mac's Mila Assistant runs it once they follow.
-- **Not yet done: the platforms.** The n-gram embedding, the per-layer embedding, the indexer (`QsaIndexerOp`), the
-  shared expert's gate and `repeat` have no Metal operation, and multi-head attention at Qwen 4's shapes is not
-  checked there; Metal is phase C's to finish before it is done. **Linux is built and tested** (2026-12-22, WSL,
+    renderings byte for byte). The store gives the load its tables and ranking by name (`PackageFiles`).
+- **The platforms. Metal is built** (2026-12-24): the n-gram and per-layer embeddings, the gated residual, the indexer, the selected
+  attention's prefill and decode over both cache formats, the shared expert's gate, `repeat`, and a DeltaNet state that waits for
+  the tokens that stay. The network and the draft head run at FP16 and BF16.
+  - *Checked against the tiny reference*, on the M1 Pro: the checks are CUDA's own (`Qwen4TransformerChecks.h`, `Qwen4DraftHeadChecks.h`); the
+    worst logit error at FP16 is 0.033, inside the bound CUDA's BF16 is held to, and each FP16 reply is CUDA's token for token. The operations were
+    each tested against faults made on purpose.
+  - *Timed at the 35B's shapes*, one layer, FP16, a 2,048 chunk: the selected attention takes about 92 ms at any length, where attending
+    every key takes 475 at 30,720 tokens. The indexer's scores as matrix-product tiles take 13 ms at 30,720 and 0.11 s at 260,096, against
+    223 ms and 1.86 s a query at a time.
+  - *Not done*: **the whole 35B has not run on a Mac**, since the development Mac's 16 GB cannot hold it (5.2). Metal replays no decode step for any
+    model (`BACKLOG.md`).
+  - *The published draft head does not load on a Mac.* Metal loads integer weights only as stored, and the head's file holds its experts at BF16.
+    The planner refuses it (`Qwen4DraftHead::requireLoadable`), so a Mac opens the model without drafts. *Open*: storing the head's experts packed in its file,
+    *proposed*, or quantizing them on load on Metal.
+
+  **Linux is built and tested** (2026-12-22, WSL,
   Clang 22, the 5060 Ti): 162 Qwen 4 tests pass, the 6 that need the full weights skipped for want of them there; the
   35B with Q4_0 experts, split between card and pinned memory, scores 64 positions after 4,096 tokens as Windows does
   in every printed digit, through all six cache arms of 9.9. Replies through an app are not tried there.
@@ -1295,6 +1306,33 @@ tokens copies the ones it is routed to into the slots (decision 7).
   head and 0.74 with one, and level with Strata.* A token takes 21.0 ms against llama.cpp's 15.2. How much of that is the
   format is not measured. *The first visible word* was timed before the draft head was in use: eight short questions
   in new chats, the median 1.77 s in Mila, 0.98 in llama.cpp, 0.76 drafting, 0.85 in Strata 0.1.89.
+- **Beside llama.cpp again, with the copies of 6.1 built** (night of 2026-12-24, `0.21.0-dev+221`; the client, prompts and
+  settings of the test above, three rounds, 5060 Ti). Every engine is set to a context of 262,144; the tokens in use are what a
+  conversation holds. The first two rows are that test's; for the others one text of 128,005 tokens and another of 250,005 are
+  read whole, three 512-token replies follow, then five short messages. Strata was not run again. Tokens a second:
+
+  | Tokens in use | | Mila, Q8_0 dense | drafting | Mila, BF16 dense | drafting | llama.cpp | drafting |
+  |---|---|---|---|---|---|---|---|
+  | Under 1,300 | Writing | 72.1 | 81.1 | 53.6 | 65.8 | 68.1 | 74.9 |
+  | About 61,000 | Writing | 67.9 | 82.1 | 50.9 | 65.8 | 64.8 | 73.4 |
+  | | Reading 60,901 | 3,718 | 3,674 | 3,720 | 3,683 | 1,462 | 1,280 |
+  | | First token, a short message, ms | 217 | 233 | 238 | 259 | 506 | 640 |
+  | 128,000 | Writing | 62.2 | 70.4 | | | 60.9 | 65.7 |
+  | | Reading 128,005 | 3,522 | 3,484 | | | 1,369 | 1,261 |
+  | | First token, a short message, ms | 310 | 337 | | | 602 | 752 |
+  | 250,000 | Writing | 55.4 | 61.7 | | | 53.3 | 52.3 |
+  | | Reading 250,005 | 3,203 | 3,172 | | | 1,331 | 1,200 |
+  | | First token, a short message, ms | 450 | 465 | | | 753 | 773 |
+
+  *With Q8_0 dense layers, the format nearest llama.cpp's, Mila leads at every length*: reading by about 2.5 times, writing by
+  7 to 18% with the draft head and 2 to 6% without. At 250,000 the undrafted ranges overlap (54.6 to 56.3 against 51.1 to 54.9).
+  With BF16 dense layers, the default, it writes at 0.79 of llama.cpp's rate and 0.88 drafting. At `-ub 4096`, one run each,
+  llama.cpp reads 60,901 at 1,822, 128,005 at 1,833 and 250,005 at 1,662, and writes as it does at 2,048 or a little slower. The
+  texts differ between lengths, so a column shows roughly how an engine slows, and a row compares the engines. Nothing above
+  262,144 is tested; the model was trained to 1,048,576.
+- **Agents, on `0.21.0-dev+221`** (the same night, 5060 Ti, context 262,144, FP8 cache, 17 tasks on each of Hermes Agent, Codex CLI and
+  Claude Code): 50 of 51 with BF16 dense layers and 50 of 51 with Q8_0, 58.7 and 50.5 minutes. The one failure is Codex's on both, one task: the
+  person asked about has two accounts and no recorded leaving date, and it stopped to say so instead of taking the later one, a fair reading.
 - **Coding through the inference server** (2026-12-23, 5060 Ti, 262,144 context, the FP8 cache, the model at its defaults). The
   three tests of `../Qwen3.8.md` section 8, the same tasks and checks; there `fp4-cb3` ran at 65,792 tokens:
 
@@ -1585,8 +1623,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
    - **Built: Q8_0 beside Q4_0 experts, asked for by name** (`WeightQuantization::Q4_0Q8_0`, `q4_0-q8_0`; `../Quantization.md` *Q8_0*).
      The attention, DeltaNet and shared-expert projections and the output head are Q8_0; the gated residuals, router, indexer,
      gates and embedding stay BF16. It is made on load from the Q4_0 package, whose dense weights are BF16. BF16 stays the
-     default until the tasks below are measured further. CUDA runs it in the model; Metal has the format's kernels and no
-     Qwen 4 yet. 5060 Ti, context 262,144, FP8 cache, sampled at the card's settings, two runs of each in turn:
+     default until the tasks below are measured further. CUDA and Metal run it in the model; Metal reads it only as stored. 5060 Ti, context 262,144, FP8 cache, sampled at the card's settings, two runs of each in turn:
 
      | | BF16 | Q8_0 |
      |---|---|---|
@@ -1620,7 +1657,11 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      - The ambiguous read requests and the 24-token limit were corrected on 2026-12-24 (`../ContextProfile.md` 4.3, 4.5),
        so a later run's numbers are not compared with this table's.
      - No difference here is larger than chance gives (sign tests: tool calls p = 0.25, absent records 0.22, thinking off
-       0.11), and they do not all point one way. A loss of a few in a hundred would not have been seen. Code is not measured.
+       0.11), and they do not all point one way. A loss of a few in a hundred would not have been seen. Code is measured by the agents' tasks
+       of phase F alone, where the two are level.
+     - *Run again on `0.21.0-dev+221`*, with the corrected arm: tool calls 120 and 117 of 120, planted records with thinking on 240 and 239, another
+       record's value for an absent one 5 and 1 of 48, planted records with thinking off 240 and 232, all eight in one conversation where Q8_0 asked for the
+       record again. Q8_0 has now said three times over these runs that it has no currency tool with `convert_currency` declared.
    - **Set aside** (2026-12-22, *decided*): every dense weight stays BF16. The master conversation puts quality and
      latency first. FP8 costs a little quality for decode rate, which a reader at about 50 tokens/s does not need, and
      no prefill gain is expected of it, since its weights are expanded to BF16 before the product (not measured). To
@@ -1642,7 +1683,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
 5. **An SSD tier for experts** (5.2), after phase E.
 6. **The reference on a 32 GB machine**: layer by layer (phase A progress); open is only whether the FP8 build
    stands in for BF16 in the quality measurements.
-7. **MTP** (*in scope, decided* 2026-12-22; *built* on CUDA 2026-12-23; Metal's follows Qwen 4's operations there).
+7. **MTP** (*in scope, decided* 2026-12-22; *built* on CUDA 2026-12-23 and on Metal 2026-12-24).
    The loop exists for Gemma 4 (`../Gemma4Mtp.md`): draft, verify, accept,
    its sampler and its replay. What this model adds:
    - **A rejected draft has to be undone.** Gemma drops cache rows; here 30 layers carry a DeltaNet and a convolution
@@ -1666,8 +1707,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
    - **The several-token decode** (built 2026-12-23): `Qwen4Config::withDecodeTokens( n )`, 1 to 8 and 1 by default, and
      `decodeTokens`, replayed with one recording for each number of tokens. Every projection runs at decode's arithmetic
      (`Linear::decode`); the selected attention writes every token's keys and values, then attends a token at a time over
-     that token's own selection, so it is the one-token decode's bit for bit. CUDA only until Qwen 4's Metal operations
-     are written.
+     that token's own selection, so it is the one-token decode's bit for bit.
      **Gates**: on the tiny reference, every row for 1 to 8 tokens a call at FP32, BF16 and over the FP8 cache, FP32
      within 1.5e-6 of HuggingFace's logits; replayed equal to called, and split banks equal to a bank on the device, bit
      for bit. On the 35B, 128 tokens: KL against a decode 5.8e-3, where the prefill's is 4.4e-3, and 5.2e-3
@@ -1923,8 +1963,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
         when the plan is priced and at build.
      3. `Qwen4AttentionBlock`, `Qwen4Transformer` and `Qwen4Model` take the cache policy as Gemma's and Qwen 3.8's do;
         the saved state holds codes and scales, and the planner prices both. FP8 needs BF16 activations.
-     4. Metal: missing. Its FP8 cache write and read exist for the other families; the two selected reads are part of
-        Qwen 4's Metal operations, which are not built, and are written with them.
+     4. Metal: built 2026-12-24, both selected reads, with Qwen 4's other operations there.
      5. Gates: the tiny reference's logits at the FP8 policy's own bounds, replayed decode equal to called; then on the
         real weights recall at 131,072 and 229,376, tool calls and instruction retention, each against the BF16
         tables of section 8, and prefill and decode no slower at 64K.

@@ -84,7 +84,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
         {
             config_.validate();
 
-            pipelines_ = resolvePipelines( context_->device().kernels(), config_.getHeadDim() );
+            pipelines_ = resolvePipelines( context_->device().kernels(), config_.getHeadDim(), config_.getSelectedKeys() > 0 );
         }
 
         /// Wire the stack's shared workspace. Only non-null slots replace what was wired. With no `att` the softmax runs in place.
@@ -118,6 +118,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             kv_heads_ = narrowToKernelIndex( config_.getNumKvHeads() );
             head_size_ = narrowToKernelIndex( config_.getHeadDim() );
             decode_tokens_ = narrowToKernelIndex( context.getDecodeTokens() );
+            selected_keys_ = narrowToKernelIndex( config_.getSelectedKeys() );
 
             if ( head_size_ > kMostDecodeChannels )
             {
@@ -125,16 +126,13 @@ namespace Mila::Dnn::Compute::Metal::Gqa
                     "MetalGqaOp: a head of {} channels is past the {} that a decode step holds", head_size_, kMostDecodeChannels ) );
             }
 
-            // A decode threadgroup holds a SIMD-group for each query head of one KV head, and the kernel says how many threads it takes.
-            const MetalKernelLimits limits = context_->device().kernels().limits(
-                decodeKernelName( kFp8Cache ? "gqa_decode_partial_fp8" : "gqa_decode_partial", head_size_ ) );
-            const std::size_t decode_threads = static_cast<std::size_t>( heads_ / kv_heads_ ) * limits.thread_execution_width;
+            // Their threadgroups hold a SIMD-group for each query head of one KV head, and each kernel says how many threads it takes.
+            requireGroupFits( kFp8Cache ? "gqa_decode_partial_fp8" : "gqa_decode_partial" );
 
-            if ( decode_threads > limits.max_total_threads_per_threadgroup )
+            if ( selected_keys_ > 0 )
             {
-                throw std::invalid_argument( std::format(
-                    "MetalGqaOp: {} query heads to a KV head take {} threads in a decode step, past the {} this device's kernel takes",
-                    heads_ / kv_heads_, decode_threads, limits.max_total_threads_per_threadgroup ) );
+                requireGroupFits( kFp8Cache ? "gqa_selected_decode_fp8" : "gqa_selected_decode" );
+                requireGroupFits( kFp8Cache ? "gqa_selected_prefill_fp8" : "gqa_selected_prefill" );
             }
 
             if ( context.isInferenceMode() )
@@ -293,19 +291,9 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             }
 
             const Geometry geometry = geometryFor( tokens, offset );
-            const std::size_t count = static_cast<std::size_t>( tokens ) * batches_;
             const int group_size = heads_ / kv_heads_;
 
-            if constexpr ( kFp8Cache )
-            {
-                context_->dispatchThreadgroups( pipelines_.write_prefill,
-                    std::array<const void*, 6>{ k.rawData(), v.rawData(), key_cache_->rawData(), value_cache_->rawData(), key_scales_->rawData(),
-                        value_scales_->rawData() },
-                    std::as_bytes( std::span( &geometry, 1 ) ), count * kv_heads_, 1 );
-            } else {
-                encode( pipelines_.write_prefill, std::array<const void*, 4>{ k.rawData(), v.rawData(), key_cache_->rawData(), value_cache_->rawData() },
-                    geometry, count * kv_heads_ * head_size_ );
-            }
+            writeChunk( k, v, geometry );
 
             if ( use_flash_prefill_ )
             {
@@ -384,23 +372,97 @@ namespace Mila::Dnn::Compute::Metal::Gqa
         {
             requireReady();
 
-            const int tokens = decodeTokenCount( q, position );
-            const Geometry geometry = geometryFor( tokens, 0 );
+            const Geometry geometry = geometryFor( decodeTokenCount( q, position ), 0 );
             const void* const decode_position = context_->decodePositionAddress();
-            const std::size_t rows = static_cast<std::size_t>( batches_ * tokens * kv_heads_ );
 
-            if constexpr ( kFp8Cache )
+            writeDecodedTokens( k, v, geometry, decode_position );
+            encodeDecodeAttention( q, output, geometry, decode_position );
+        }
+
+        /**
+         * @brief Write a run of tokens' K/V to the cache as a prefill writes them, attending nothing: rows a later token
+         *        attends and whose own output nothing reads.
+         *
+         * @throws std::logic_error      On a sliding window's cache, or one not initialized.
+         * @throws std::invalid_argument When the run passes the cache's end.
+         */
+        void writeKeysValues( const ITensor& k, const ITensor& v, dim_t position )
+        {
+            requireReady();
+
+            if constexpr ( kBounded )
             {
-                context_->dispatchThreadgroups( pipelines_.write_decode,
-                    std::array<const void*, 7>{ k.rawData(), v.rawData(), key_cache_->rawData(), value_cache_->rawData(), key_scales_->rawData(),
-                        value_scales_->rawData(), decode_position },
-                    std::as_bytes( std::span( &geometry, 1 ) ), rows, 1 );
-            } else {
-                encode( pipelines_.write_decode, std::array<const void*, 5>{ k.rawData(), v.rawData(), key_cache_->rawData(), value_cache_->rawData(), decode_position },
-                    geometry, rows * static_cast<std::size_t>( head_size_ ) );
+                throw std::logic_error( "MetalGqaOp::writeKeysValues: a sliding window's cache is written by its prefill" );
             }
 
-            encodeDecodeAttention( q, output, geometry, decode_position );
+            const dim_t tokens = k.shape()[1];
+
+            if ( position < 0 || position + tokens > active_length_ )
+            {
+                throw std::invalid_argument( std::format(
+                    "MetalGqaOp::writeKeysValues: {} tokens from position {} exceed the {} positions of the cache", tokens, position, active_length_ ) );
+            }
+
+            writeChunk( k, v, geometryFor( narrowToKernelIndex( tokens ), narrowToKernelIndex( position ) ) );
+        }
+
+        /**
+         * @brief A prefill chunk in which each query attends only the cache positions its row of `selected` names (Qwen4.md 3.3).
+         *
+         * `selected` is [B, T, GqaConfig::getSelectedKeys()] INT32, ascending positions then -1, as QsaIndexer writes it. While every
+         * query of the chunk sees no more positions than a selection holds, every selection names them all and this is prefill().
+         *
+         * @throws std::logic_error When the config declared no selected keys, or no cache is in place.
+         * @throws std::invalid_argument Past the cache, or when `selected` is not that shape.
+         */
+        void prefillSelected( const ITensor& q, const ITensor& k, const ITensor& v, ITensor& output, dim_t position_offset, const ITensor& selected )
+        {
+            requireReady();
+            requireSelection( q, selected, "prefillSelected" );
+
+            const dim_t tokens = q.shape()[1];
+
+            if ( position_offset + tokens <= selected_keys_ )
+            {
+                prefill( q, k, v, output, position_offset );
+
+                return;
+            }
+
+            writeKeysValues( k, v, position_offset );
+
+            const SelectedConstants constants{ geometryFor( narrowToKernelIndex( tokens ), narrowToKernelIndex( position_offset ) ),
+                static_cast<std::uint32_t>( selected_keys_ ) };
+
+            dispatchOverCache( pipelines_.selected_prefill, q, std::array<const void*, 2>{ selected.rawData(), output.rawData() }, constants,
+                static_cast<std::size_t>( batches_ * tokens ), static_cast<std::size_t>( kv_heads_ ) );
+        }
+
+        /**
+         * @brief A decode in which each token attends only the cache positions its row of `selected` names: one token, or a few in a row.
+         *
+         * As decode(), with prefillSelected()'s `selected`. A token's keys split over a decode's fixed blocks, so its output is the
+         * one its own one-token decode gives, to the bit, and that of decode() when its selection names every position.
+         *
+         * @throws std::logic_error When the config declared no selected keys, or no cache is in place.
+         * @throws std::invalid_argument As decode(), or when `selected` is not that shape.
+         */
+        void decodeSelected( const ITensor& q, const ITensor& k, const ITensor& v, ITensor& output, dim_t position, const ITensor& selected )
+        {
+            requireReady();
+            requireSelection( q, selected, "decodeSelected" );
+
+            const int tokens = decodeTokenCount( q, position );
+            const SelectedConstants constants{ geometryFor( tokens, 0 ), static_cast<std::uint32_t>( selected_keys_ ) };
+            const Partials partials = partialsFor( tokens );
+
+            writeDecodedTokens( k, v, constants.geometry, context_->decodePositionAddress() );
+
+            dispatchOverCache( pipelines_.selected_decode, q,
+                std::array<const void*, 4>{ selected.rawData(), partials.output, partials.largest, partials.sum }, constants,
+                kDecodeBlocks, static_cast<std::size_t>( batches_ * tokens * kv_heads_ ) );
+
+            encodeMerge( partials, output, constants.geometry );
         }
 
         /**
@@ -523,6 +585,122 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             std::uint32_t score_stride;
             std::uint32_t keys_before;
         };
+
+        // The kernels' GqaSelectedConstants, field for field.
+        struct SelectedConstants
+        {
+            Geometry geometry;
+            std::uint32_t selected_keys;
+        };
+
+        // A decode's partials in the context's scratch: each block's output, then its largest score and its sum, for every head of every
+        // token of every batch.
+        struct Partials
+        {
+            float* output;
+            float* largest;
+            float* sum;
+        };
+
+        /// @throws std::invalid_argument When a threadgroup of `family`'s kernel cannot hold a SIMD-group for each query head of a KV head.
+        void requireGroupFits( std::string_view family ) const
+        {
+            const MetalKernelLimits limits = context_->device().kernels().limits( decodeKernelName( family, head_size_ ) );
+            const std::size_t threads = static_cast<std::size_t>( heads_ / kv_heads_ ) * limits.thread_execution_width;
+
+            if ( threads > limits.max_total_threads_per_threadgroup )
+            {
+                throw std::invalid_argument( std::format(
+                    "MetalGqaOp: {} query heads to a KV head take {} threads, past the {} this device gives {}",
+                    heads_ / kv_heads_, threads, limits.max_total_threads_per_threadgroup, family ) );
+            }
+        }
+
+        void requireSelection( const ITensor& q, const ITensor& selected, const char* caller ) const
+        {
+            if ( selected_keys_ == 0 )
+            {
+                throw std::logic_error( std::format(
+                    "MetalGqaOp::{}: this op was built without selected keys (GqaConfig::withSelectedKeys)", caller ) );
+            }
+
+            const shape_t expected{ batches_, q.shape()[1], selected_keys_ };
+
+            if ( selected.getDataType() != TensorDataType::INT32 || selected.shape() != expected )
+            {
+                throw std::invalid_argument( std::format(
+                    "MetalGqaOp::{}: the selection must be INT32 [{}, {}, {}]", caller, batches_, q.shape()[1], selected_keys_ ) );
+            }
+        }
+
+        /// A chunk's K and V into the cache, from the geometry's position.
+        void writeChunk( const ITensor& k, const ITensor& v, const Geometry& geometry ) const
+        {
+            const std::size_t rows = static_cast<std::size_t>( geometry.tokens ) * batches_ * kv_heads_;
+
+            if constexpr ( kFp8Cache )
+            {
+                context_->dispatchThreadgroups( pipelines_.write_prefill,
+                    std::array<const void*, 6>{ k.rawData(), v.rawData(), key_cache_->rawData(), value_cache_->rawData(), key_scales_->rawData(),
+                        value_scales_->rawData() },
+                    std::as_bytes( std::span( &geometry, 1 ) ), rows, 1 );
+            } else {
+                encode( pipelines_.write_prefill, std::array<const void*, 4>{ k.rawData(), v.rawData(), key_cache_->rawData(), value_cache_->rawData() },
+                    geometry, rows * head_size_ );
+            }
+        }
+
+        /// A decode's K and V into the cache, from the position in memory.
+        void writeDecodedTokens( const ITensor& k, const ITensor& v, const Geometry& geometry, const void* decode_position ) const
+        {
+            const std::size_t rows = static_cast<std::size_t>( geometry.tokens ) * batches_ * kv_heads_;
+
+            if constexpr ( kFp8Cache )
+            {
+                context_->dispatchThreadgroups( pipelines_.write_decode,
+                    std::array<const void*, 7>{ k.rawData(), v.rawData(), key_cache_->rawData(), value_cache_->rawData(), key_scales_->rawData(),
+                        value_scales_->rawData(), decode_position },
+                    std::as_bytes( std::span( &geometry, 1 ) ), rows, 1 );
+            } else {
+                encode( pipelines_.write_decode, std::array<const void*, 5>{ k.rawData(), v.rawData(), key_cache_->rawData(), value_cache_->rawData(), decode_position },
+                    geometry, rows * static_cast<std::size_t>( head_size_ ) );
+            }
+        }
+
+        /// A kernel that reads Q and the cache in its own format, then `others`, a SIMD-group for each query head of a KV head.
+        template<typename TConstants, std::size_t TOthers>
+        void dispatchOverCache( MetalPipeline pipeline, const ITensor& q, const std::array<const void*, TOthers>& others, const TConstants& constants,
+            std::size_t width, std::size_t height ) const
+        {
+            std::vector<const void*> buffers{ q.rawData(), key_cache_->rawData(), value_cache_->rawData() };
+
+            if constexpr ( kFp8Cache )
+            {
+                buffers.push_back( key_scales_->rawData() );
+                buffers.push_back( value_scales_->rawData() );
+            }
+
+            buffers.insert( buffers.end(), others.begin(), others.end() );
+
+            context_->dispatchThreadgroups( pipeline, buffers, std::as_bytes( std::span( &constants, 1 ) ), width, height,
+                static_cast<std::size_t>( heads_ / kv_heads_ ) );
+        }
+
+        [[nodiscard]] Partials partialsFor( int tokens ) const
+        {
+            const std::size_t slots = static_cast<std::size_t>( batches_ * tokens * heads_ ) * kDecodeBlocks;
+            auto* const output = static_cast<float*>( context_->getDeviceScratchBuffer( decodeScratchBytes( tokens ) ) );
+            float* const largest = output + slots * static_cast<std::size_t>( head_size_ );
+
+            return Partials{ output, largest, largest + slots };
+        }
+
+        void encodeMerge( const Partials& partials, const ITensor& output, const Geometry& geometry ) const
+        {
+            context_->dispatchThreadgroups( pipelines_.decode_merge,
+                std::array<const void*, 4>{ partials.output, partials.largest, partials.sum, output.rawData() },
+                std::as_bytes( std::span( &geometry, 1 ) ), static_cast<std::size_t>( geometry.tokens ) * batches_ * heads_, 1 );
+        }
 
         /**
          * The rows a KV head's cache holds: every position of the context, or for a ring the window and a prefill chunk less one; and
@@ -677,33 +855,13 @@ namespace Mila::Dnn::Compute::Metal::Gqa
         /// The partial pass over the cache for every query head of every token, then the merge, into `output`.
         void encodeDecodeAttention( const ITensor& q, ITensor& output, const Geometry& geometry, const void* decode_position ) const
         {
-            const int tokens = static_cast<int>( geometry.tokens );
+            const Partials partials = partialsFor( static_cast<int>( geometry.tokens ) );
 
-            // The partials: each block's output, then its largest score and its sum, for every head of every token of every batch.
-            const std::size_t slots = static_cast<std::size_t>( batches_ * tokens * heads_ ) * kDecodeBlocks;
-            auto* const partial_output = static_cast<float*>( context_->getDeviceScratchBuffer( decodeScratchBytes( tokens ) ) );
-            float* const partial_largest = partial_output + slots * static_cast<std::size_t>( head_size_ );
-            float* const partial_sum = partial_largest + slots;
+            dispatchOverCache( pipelines_.decode_partial, q,
+                std::array<const void*, 4>{ partials.output, partials.largest, partials.sum, decode_position }, geometry,
+                kDecodeBlocks, static_cast<std::size_t>( geometry.tokens ) * batches_ * kv_heads_ );
 
-            const std::size_t query_heads = static_cast<std::size_t>( heads_ / kv_heads_ );
-            const std::size_t kv_heads_of_tokens = static_cast<std::size_t>( batches_ * tokens * kv_heads_ );
-
-            if constexpr ( kFp8Cache )
-            {
-                context_->dispatchThreadgroups( pipelines_.decode_partial,
-                    std::array<const void*, 9>{ q.rawData(), key_cache_->rawData(), value_cache_->rawData(), key_scales_->rawData(),
-                        value_scales_->rawData(), partial_output, partial_largest, partial_sum, decode_position },
-                    std::as_bytes( std::span( &geometry, 1 ) ), kDecodeBlocks, kv_heads_of_tokens, query_heads );
-            } else {
-                context_->dispatchThreadgroups( pipelines_.decode_partial,
-                    std::array<const void*, 7>{ q.rawData(), key_cache_->rawData(), value_cache_->rawData(), partial_output, partial_largest, partial_sum,
-                        decode_position },
-                    std::as_bytes( std::span( &geometry, 1 ) ), kDecodeBlocks, kv_heads_of_tokens, query_heads );
-            }
-
-            context_->dispatchThreadgroups( pipelines_.decode_merge,
-                std::array<const void*, 4>{ partial_output, partial_largest, partial_sum, output.rawData() },
-                std::as_bytes( std::span( &geometry, 1 ) ), static_cast<std::size_t>( batches_ * tokens * heads_ ), 1 );
+            encodeMerge( partials, output, geometry );
         }
 
         [[nodiscard]] Geometry geometryFor( int tokens, int position_offset ) const
@@ -798,6 +956,10 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             MetalPipeline decode_partial{ nullptr };
             MetalPipeline decode_merge{ nullptr };
 
+            /// A selection's prefill and the first of its decode's passes, for this op's cache format and head size.
+            MetalPipeline selected_prefill{ nullptr };
+            MetalPipeline selected_decode{ nullptr };
+
             /// The unfused prefill: Q x K^T through `product`, attention x V in tiles of 128 rows and of 8 and by elements.
             MatrixProductPipelines product;
             MetalPipeline permute_query{ nullptr };
@@ -815,7 +977,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             MetalKernelLimits flash_limits;
         };
 
-        [[nodiscard]] static Pipelines resolvePipelines( MetalKernelLibrary& kernels, dim_t head_size )
+        [[nodiscard]] static Pipelines resolvePipelines( MetalKernelLibrary& kernels, dim_t head_size, bool selects )
         {
             Pipelines pipelines;
 
@@ -823,6 +985,12 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             pipelines.write_decode = kernels.pipeline( kernelName( kFp8Cache ? "gqa_write_fp8_decode" : "gqa_write_decode" ) );
             pipelines.decode_partial = kernels.pipeline( decodeKernelName( kFp8Cache ? "gqa_decode_partial_fp8" : "gqa_decode_partial", head_size ) );
             pipelines.decode_merge = kernels.pipeline( decodeKernelName( "gqa_decode_merge", head_size ) );
+
+            if ( selects )
+            {
+                pipelines.selected_prefill = kernels.pipeline( decodeKernelName( kFp8Cache ? "gqa_selected_prefill_fp8" : "gqa_selected_prefill", head_size ) );
+                pipelines.selected_decode = kernels.pipeline( decodeKernelName( kFp8Cache ? "gqa_selected_decode_fp8" : "gqa_selected_decode", head_size ) );
+            }
 
             pipelines.product = matrixProductPipelines<TPrecision>( kernels );
             pipelines.permute_query = kernels.pipeline( kernelName( "gqa_permute_query" ) );
@@ -1089,5 +1257,8 @@ namespace Mila::Dnn::Compute::Metal::Gqa
 
         // The most tokens one decode call takes (BuildContext::withDecodeTokens), which its scratch reservation holds.
         int decode_tokens_{ 1 };
+
+        // The positions a selection has room for (GqaConfig::getSelectedKeys); 0 when none is ever given.
+        int selected_keys_{ 0 };
     };
 }

@@ -140,8 +140,8 @@ namespace Mila::Dnn
         /// claimed.
         static constexpr dim_t kRowsClaimedAhead = 256;
 
-        /// Where a draft head runs: its rows go into its cache alone, which CUDA's attention does.
-        static constexpr bool kDraftHeadRuns = TDeviceType == DeviceType::Cuda;
+        /// Where a draft head runs: its rows go into its cache alone, which CUDA's and Metal's attention do.
+        static constexpr bool kDraftHeadRuns = TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal;
 
         /// The fewest tokens a prefill chunk copies every host expert at, by the copy engine; a shorter chunk copies only
         /// the experts it is routed to (Models/Qwen4-MoE.md 8, phase F step 2). One token is a decode step.

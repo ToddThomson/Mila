@@ -715,7 +715,7 @@ namespace Mila::Dnn
             copy( device_ids, host_ids, this->getExecutionContext() );
             this->getExecutionContext()->synchronize();
 
-            const std::int32_t* ids = host_ids.data();
+            const std::int32_t* ids = static_cast<const std::int32_t*>( host_ids.rawData() );
             mapped_rows_.clear();
 
             for ( dim_t entry = 0; entry < entries; ++entry )
@@ -741,7 +741,7 @@ namespace Mila::Dnn
             // The rows are scattered over the whole table, so the drive is given all of them before the first is read.
             prefetchMappedRanges( mapped_rows_ );
 
-            std::byte* staged = reinterpret_cast<std::byte*>( staging.data() );
+            std::byte* staged = static_cast<std::byte*>( staging.rawData() );
 
             for ( const auto& row : mapped_rows_ )
             {
