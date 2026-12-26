@@ -5,6 +5,7 @@ FetchContent never configures it.
 
 | Directory | Language | What it does |
 |---|---|---|
+| `AgentBatch/` | C++ | `mila-agent-batch`: Qwen 4 35B-A3B agents decoded as one batch, 1 to 8 of them, against the same agents taking turns with the draft head (`Specifications/Direction/DynamicDeployment.md` 14.6); CUDA |
 | `ChatTemplates/` | Python | Renders the protocol tests' conversations through each checkpoint's own chat template, for their goldens |
 | `ContextProfile/` | C++ | What a model configuration is worth to an agent at each context length it fits |
 | `Converters/` | Python | HuggingFace weights and tokenizers to Mila format, per family |

@@ -794,4 +794,5 @@ Decided 2026-10-04, as recommended:
 - Prompt-lookup drafting, EAGLE and Medusa (`SpeculativeDecoding.md`). Google's drafter is trained for
   this model and needs none of their machinery.
 - The centroid head: the 12B's drafter ships it switched off.
-- Batch above 1.
+- Batch above 1. Several tokens a step are one conversation's, so agents decoded together do not draft
+  (`Direction/DynamicDeployment.md` 6.1).

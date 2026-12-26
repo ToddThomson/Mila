@@ -34,6 +34,8 @@
 
 import Mila;
 
+#include "Dnn/Components/Transformers/BatchPrefillChecks.h"
+
 namespace Mila::Tests::Dnn::Components::Transformers::Gemma
 {
     using namespace Mila::Dnn;
@@ -419,6 +421,12 @@ namespace Mila::Tests::Dnn::Components::Transformers::Gemma
         net->synchronize();
 
         EXPECT_TRUE( allFinite( host ) );
+    }
+
+    TEST_F( GemmaTransformerCudaTests, Prefill_ReadsEverySequencesOwnChunks )
+    {
+        expectBatchPrefillsEachSequenceAsAlone<GemmaCuda>( allLocalConfig(), kVocab );
+        expectBatchPrefillsEachSequenceAsAlone<GemmaCuda>( heterogeneousConfig(), kVocab );
     }
 
     // Incremental prefill (prompt-prefix reuse, PromptCaching.md): rewinding to a

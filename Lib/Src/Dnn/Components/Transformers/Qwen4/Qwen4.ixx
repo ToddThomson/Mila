@@ -21,6 +21,7 @@ import Dnn.TensorTypes;
 import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
 import Dnn.LanguageModelNetwork;
+import Dnn.PromptChunks;
 import Dnn.Component;
 import Dnn.ComponentType;
 import Dnn.RuntimeMode;
@@ -150,6 +151,7 @@ namespace Mila::Dnn
         static constexpr bool kTablesInFiles = ( TTableResidency == EmbeddingTableResidency::File );
         using TransformerBlockType = ITransformerBlock<TDeviceType, TPrecision>;
         using TokenIndexType = Tensor<dtype_t::INT32, MR>;
+        using PromptChunksType = PromptChunks<TDeviceType, TPrecision>;
         using ComponentPtr = typename NetworkBase::ComponentPtr;
 
         explicit Qwen4Transformer( const std::string& name, const Qwen4Config& config, DeviceId device_id )
@@ -252,13 +254,15 @@ namespace Mila::Dnn
             TensorType* last_stream = nullptr;
             dim_t T_last = 0;
 
+            prompt_chunks_.begin();
+
             for ( dim_t offset = start_offset; offset < T_prompt; offset += T_last )
             {
                 T_last = std::min<dim_t>( prefill_chunk_size_, T_prompt - offset );
 
                 requireRowsClaimed( offset + T_last );
 
-                const auto chunk_input = input.view( shape_t{ B, T_last }, offset );
+                const auto chunk_input = prompt_chunks_.chunk( input, offset, T_last, exec_context_.get() );
 
                 // The first two layers' copies run under the embedding and the first layer's mixer.
                 if constexpr ( kStagesExperts )
@@ -278,8 +282,8 @@ namespace Mila::Dnn
                         // The next chunk's rows come off the drive while the device computes this one.
                         if ( const dim_t next = offset + T_last; next < T_prompt )
                         {
-                            embeddings_[ i ]->readAhead(
-                                input.view( shape_t{ B, std::min<dim_t>( prefill_chunk_size_, T_prompt - next ) }, next ) );
+                            embeddings_[ i ]->readAhead( prompt_chunks_.chunk( input, next,
+                                std::min<dim_t>( prefill_chunk_size_, T_prompt - next ), exec_context_.get() ) );
                         }
                     }
 
@@ -292,10 +296,11 @@ namespace Mila::Dnn
                 last_stream = stream;
             }
 
-            // The head reads the last position only: a whole chunk of logit rows is the vocabulary times the chunk.
-            const auto last_row = last_stream->view( shape_t{ B, 1, config_.getStreamWidth() }, ( T_last - 1 ) * config_.getStreamWidth() );
+            // The head reads the last position only: a whole chunk of logit rows is the vocabulary times the chunk. Each
+            // sequence's row is a decode's.
+            const auto last_rows = prompt_chunks_.lastRows( *last_stream, exec_context_.get() );
 
-            logits_ptr_ = &lm_head_->forward( final_mixer_->read( last_row ) );
+            logits_ptr_ = &lm_head_->decode( final_mixer_->decodeTokens( last_rows ) );
 
             this->setCachedLength( T_prompt );
 
@@ -325,7 +330,7 @@ namespace Mila::Dnn
             if ( draft_head_ )
                 draft_head_->keepDecoded( *stream, *embedded_ptr_ );
 
-            logits_ptr_ = &lm_head_->forward( final_mixer_->read( *stream ) );
+            logits_ptr_ = &lm_head_->decode( final_mixer_->decodeTokens( *stream ) );
 
             return *logits_ptr_;
         }
@@ -948,6 +953,7 @@ namespace Mila::Dnn
             if ( streams_ )
                 stats.device_state_bytes += occupiedTensorBytes( *streams_ );
 
+            stats.device_state_bytes += prompt_chunks_.deviceStorageBytes();
             stats.device_state_bytes += gqa_workspace_.deviceStorageBytes();
             stats.device_state_bytes += block_workspace_.deviceStorageBytes();
 
@@ -1005,9 +1011,10 @@ namespace Mila::Dnn
             stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TPrecision>( B * chunk * config_.getStreamWidth() ), granularity );
             stats.device_state_bytes += gqaWorkspaceDeviceBytes<TDeviceType, TPrecision>( granularity, B, config_.getNumHeads(),
                 config_.getHeadDim(), T, chunk, chunk, prefillScoreWidth( T ) );
+            stats.device_state_bytes += PromptChunksType::requiredBytes( B, chunk, config_.getStreamWidth(), granularity );
 
             if ( pooled )
-                stats.device_state_bytes += Qwen4BlockWorkspace<TDeviceType, TPrecision>::requiredBytes( config_, B, chunk, granularity );
+                stats.device_state_bytes += Qwen4BlockWorkspace<TDeviceType, TPrecision>::requiredBytes( configFor( T ), B, chunk, granularity );
 
             if constexpr ( kStagesExperts )
             {
@@ -1123,7 +1130,7 @@ namespace Mila::Dnn
             if ( pooled )
             {
                 block_workspace_ = makeQwen4BlockWorkspace<TDeviceType, TPrecision>(
-                    config_, exec_context_->getDeviceId(), B, prefill_chunk_size_, n + ".block_ws." );
+                    configFor( T ), exec_context_->getDeviceId(), B, prefill_chunk_size_, n + ".block_ws." );
             }
 
             if constexpr ( kStagesExperts )
@@ -1207,6 +1214,7 @@ namespace Mila::Dnn
 
             streams_ = std::make_shared<TensorType>( exec_context_->getDeviceId(),
                 shape_t{ B, prefill_chunk_size_, config_.getStreamWidth() }, n + ".streams" );
+            prompt_chunks_.allocate( exec_context_->getDeviceId(), B, prefill_chunk_size_, config_.getStreamWidth(), n + ".prompt" );
 
             if ( draft_head_ )
             {
@@ -1669,6 +1677,7 @@ namespace Mila::Dnn
 
         std::optional<TensorType> streams_view_;
         TensorType* embedded_ptr_{ nullptr };
+        PromptChunksType prompt_chunks_;
 
         void createGraph()
         {
@@ -1693,6 +1702,15 @@ namespace Mila::Dnn
             // The tables are untied: the head is its own weight.
             this->addComponent( std::make_shared<LmHeadLinearType>( n + ".lm_head",
                 LinearConfig( config_.getModelDim(), config_.getVocabSize() ).withBias( false ) ) );
+        }
+
+        /// The configuration at a context of @p context_length, for what the blocks share: the indexer's scores are sized by it.
+        Qwen4Config configFor( dim_t context_length ) const
+        {
+            Qwen4Config config( config_ );
+            config.withMaxSequenceLength( std::min( config_.getMaxSequenceLength(), context_length ) );
+
+            return config;
         }
 
         /// Every block is built at the context length, which sizes the KV caches, and the chunk it prefills at.

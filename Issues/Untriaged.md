@@ -1157,3 +1157,9 @@ Found 2026-12-25: the recall and tools arms wrote every reply one token at a tim
 `Lib/Tools/ExportArtifact/ExportArtifact.ixx` (`kExportContextLength`) @ 0.21.0-dev+221
 
 Found 2026-12-24 with the tiny Qwen 4 network, trained to 64: every export plans a context of 512 and is refused. Its packed test files are written by `Converters/Qwen4/tiny_packed_files.py` instead, whose bytes equal those of an exporter built with 64. Likely fix: the smaller of 512 and the model's own length.
+
+## One of the agent tasks has two fair answers, and only one passes
+
+`Lib/Tools/Evaluation/hermes_tasks/t13_log_trace/task.py` @ 0.21.0-dev+224
+
+Found 2026-12-25 from Codex's failures on Qwen 4: the person who has to be traced is listed under two accounts with a joining date each and no leaving date, and the header says a row is one account "they have belonged to". The task wants the later account. Codex stops to say both may be current, in both runs on `+221`, once on `+224` and in 4 of 8 repeats there. Likely fix: a leaving date on the first account, or a line saying a user is in one account at a time. Passes and failures of this task from before the change are then not comparable with those after it.

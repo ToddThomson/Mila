@@ -219,7 +219,8 @@ without peer access.
 
 **Concurrent decode.** At batch 1 there is one token in flight, and the next cannot start until it is
 sampled, so there is nothing for a second stage to overlap. It becomes a question only if MIS ever
-serves concurrent requests.
+serves concurrent requests, or if several agents are decoded together on a model split across cards.
+The direction for two cards is a model on each (`Direction/DynamicDeployment.md` 14.2), not a split.
 
 **Concurrent prefill is not rejected; it is open (section 12).** Chunked prefill is a sequence of
 micro-batches: stage 0 can start chunk `k+1` while stage 1 processes chunk `k`, because stage 0's

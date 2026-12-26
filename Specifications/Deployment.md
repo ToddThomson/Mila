@@ -53,7 +53,8 @@ The values that decide how a model runs, and which of them a caller can choose t
 
 The planner decides the first four. Weight format and KV-cache compression stay the caller's
 (section 12); the planner prices the cache the caller asks for. Batch is part of the request,
-never decided.
+never decided. If agents are decoded together, how many a device runs becomes the planner's to
+decide (`Direction/DynamicDeployment.md` 4.3 and 14.3, a direction).
 
 **The head width left the request at `0.21.0-dev+9`.** It existed only so a quality harness could
 compute a sequence's log-likelihood quickly, and nothing outside `Lib/Src` and `Tests` set it; a
@@ -777,10 +778,13 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
 
 ## 13. Non-Goals
 
-- Re-planning during generation.
+- Re-planning during generation. Planning again on an event, such as the person arriving or an agent starting, is a
+  direction (`Direction/DynamicDeployment.md` 4.3).
 - Kernel or throughput autotuning. The plan decides memory-bound values; it does not benchmark.
 - Training deployments.
-- Two models sharing devices in one process. Chat releases a model before loading the next.
+- Two models sharing devices in one process. Chat releases a model before loading the next. `Direction.md` 6.5 reverses
+  this when it is scheduled. A master and its agents on a card each (`Direction/DynamicDeployment.md` 14.2) are two models
+  in one process, though neither shares its card.
 
 ---
 

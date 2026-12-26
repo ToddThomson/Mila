@@ -76,7 +76,8 @@ namespace Mila::Tests::Dnn::Components::Attention
                 std::span<const float> query_norm, std::span<const float> key_norm, dim_t decode_tokens = 1 )
             {
                 auto indexer = std::make_unique<IndexerType>( "indexer", config, Device::Metal( 0 ) );
-                indexer->build( BuildContext( shape_t{ 1, tokens, kModelDim }, RuntimeMode::Inference, false ).withDecodeTokens( decode_tokens ) );
+                indexer->build( BuildContext( shape_t{ 1, config.getMaxSequenceLength(), kModelDim }, RuntimeMode::Inference, false )
+                    .withPrefillSize( tokens ).withDecodeTokens( decode_tokens ) );
                 indexer->synchronize();
 
                 const std::pair<const char*, std::span<const float>> weights[] = {

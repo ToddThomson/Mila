@@ -132,6 +132,9 @@ Device: one model, one cache. The master preempts; a parked session's state is s
 - **The master decides** whether to do the work itself or use a worker -- typically for work that is long, best done
   apart from the conversation, or to run while the person goes on talking. That judgement is the master's, tuned in
   test runs, never a rule of the app.
+- **It may split work between several at once** when it judges that best (*current thinking*, 2026-12-25). The master names
+  the pieces; how many run together, on which device and on which model is deployment's (*proposed*,
+  `../Direction/DynamicDeployment.md` 14.3).
 - **Started by the master** through its tool (`start_worker`, a name to be settled as built), in one project, with a
   brief the master writes.
 - **An agent with a task** (`../Agents/AgentTasks.md`): its budget, its autonomy policy and its trace, decided
@@ -292,6 +295,9 @@ Build first, tuned in the window (CLAUDE.md, *Mila Assistant's UI and UX*); this
   device up at the pause point and takes it back once none waits. Every `Agent` now sits at a `SharedModel`; one that
   owns its model sits alone, `First`, and copies nothing.
 
+  *Draft, not built:* `../Agents/Scheduler.md` turns the two priorities into a number for each agent, and the turns into
+  steps that several agents share.
+
 ### 8.4 Measured as built, on each platform
 
 - The time to save and to restore a state, against the prefill it replaces, at 8K, 32K and the model's planned context,
@@ -373,7 +379,8 @@ Metal (`BACKLOG.md`), so the tool logs that replay is off. From here this phase 
 **Paging** -- fixed blocks, a block table per sequence read by the GQA operation on CUDA and Metal, batched decode --
 comes only if these measurements show one cache taken in turns is not enough (decided 2026-12-14). The session API
 does not change when it does. It would also have to answer what the ring and the recurrent state, which do not page,
-become.
+become. The measurements above say what a turn costs, not what a batch would gain. That is proposed as the next one: two
+to eight workers decoded together against the same workers in turns (`../Direction/DynamicDeployment.md` 14.5).
 
 ## 9. Where each part lives
 
@@ -450,7 +457,8 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
 3. **Workers:** started when the master decides, waited on or in the background, kept and parked while their chat is
    open, their work in the project session, calls needing the person asked through the master, the digest, and the
    warning on quit.
-4. **Paging,** only if phase 1's and 3's measurements call for it.
+4. **Workers decoded together, then paging,** only if measurements call for it: phase 1's and 3's, and batched decode
+   against turns. The steps and their order are `../Direction/DynamicDeployment.md` 8's (*proposed*, 2026-12-25).
 
 The supervisor follows, designed on its own (section 6).
 

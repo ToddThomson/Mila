@@ -24,6 +24,9 @@ belongs to one of them is carried to it in the same change.
   the supervisor on the development machine, and a candidate for the master: with its Q4_0 experts split between the
   card and pinned host memory, the most used on the card, it decodes at about 50 to 57 tokens/s on the 5060 Ti
   (*measured* 2026-12-21, section 8 phase F).
+- **Its place among Mila's agents** (*current thinking*, 2026-12-25, `../Direction/DynamicDeployment.md` 14): the
+  interactive master on the 5060 Ti, with agents of a smaller dense model on the 4070. Where there is one device, it does
+  scheduled work as several agents over a paged cache. Neither is built.
 - **Gemma 4 26B-A4B stays whole on its card** (*decided*). It runs within 16 GB of VRAM with no offloading or expert
   caching. Expert caching is for a model too large for the card, Qwen 4 the first.
 - **Rate is measured, not assumed away** (*decided*). Latency and decode rate are measured, in each role considered,
@@ -67,7 +70,7 @@ Not on the card: a tool-calling format, and the `transformers` version it requir
 |---|---|---|
 | `../Qwen4.md` | The architecture and its formulas (3.1-3.6); phases 0 and 1 built; `GatedResidual` and `NgramEmbedding` built on CUDA | Its plan targets a 27B that does not exist. This model is the Qwen 4 Mila ports; its section 2 gains this model's column and section 10's questions 1-4 are closed from section 2 above |
 | `../MixtureOfExperts.md` | `Router` and `RouterOp` (softmax over all, select, renormalize), the stacked bank, the grouped kernels; limits: top_k at most 16, the Q4_0 grouped prefill at most 256 experts | Section 8 calls expert residency an open axis; section 6 below is its first design, and the family-neutral part is carried back to section 8 |
-| `../Direction/DynamicDeployment.md` 13 | The supervisor as a role, borrowing the master's card while the person is away, a disk tier | 9.7 (which model) has Qwen 4 as a candidate (section 1), not a decision |
+| `../Direction/DynamicDeployment.md` 13, 14 | The supervisor as a role, borrowing the master's card while the person is away, a disk tier; the master and its agents on one device and on two | 9.7 (which model) has Qwen 4 as a candidate for the supervisor and, as current thinking, the interactive master (section 1) |
 | `../LayerSplit.md` 2 | The dev machine's links: 5060 Ti PCIe Gen5 x8, ~24 GB/s from host; 4070 Gen4 x4 through the chipset, ~6.5 GB/s (*measured*) | -- |
 | `../Apps/AssistantMasterSession.md` 8.2 | Parked state in pinned host memory; disk waits for its 8.4 measurements | Unchanged |
 
@@ -271,6 +274,9 @@ layer two, so 44 planes, 1,628 slots over 41 banks. A slot spans 6,912 rows of a
 
 Slots are numbered from the end of their plane. Depth by depth, the slots of all planes are dealt to the banks in turn, so
 every layer has the same number to within one and loses them at the same rate, about one for every 7,000 tokens.
+
+This is the room behind one conversation. Several agents in one cache would take rows the copies use, and each would need a
+claim of its own (`../Direction/DynamicDeployment.md` 6, 14.4).
 
 **What is not lent.** The FP8 cache's row scales, which are small, and the indexer's keys, because a recorded decode scores
 them to the cache's capacity (`CudaQsaIndexerOp::select`).
@@ -1337,6 +1343,10 @@ tokens copies the ones it is routed to into the slots (decision 7).
   layers and 51 of 51 with Q8_0, 100 of 102 as on `+221`, in 48.4 and 35.2 minutes. All 877 replies ended by themselves and no edit was broken. The
   two failures, each passed 8 of 8 when repeated on the same build: Hermes Agent added up the US shop's dollars as euros, in its script and in the
   script it checked it with; Claude Code changed the one of two rows that exists, where the task said to change nothing if it could not all be done.
+- **Agents, on `0.21.0-dev+224`** (2026-12-25, the same tasks and settings, after the three fixes for a batch): 50 of 51 with BF16 dense layers and 51
+  of 51 with Q8_0, 101 of 102, in 44.4 and 34.8 minutes. All 881 replies ended by themselves and no edit was broken. The one failure is Codex's
+  of `+221`, the account with no leaving date, for the same reason. Repeated on the same build it passed 4 of 8, and the other four gave that reason
+  again. `+223` passed it on both formats and was not repeated, so whether its rate differs is not known.
 - **Coding through the inference server** (2026-12-23, 5060 Ti, 262,144 context, the FP8 cache, the model at its defaults). The
   three tests of `../Qwen3.8.md` section 8, the same tasks and checks; there `fp4-cb3` ran at 65,792 tokens:
 
@@ -1671,6 +1681,8 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
        records with thinking off 239 and 238. The three misses with thinking off ask for the record again. Q8_0's one planted miss is the same record as
        on `+221`, planted at a quarter of the depth, and both times it gives the value of one planted at three quarters. Over both formats an absent
        record is given another's value 4 times in 96, against 6 on `+221`.
+     - *Run again on `0.21.0-dev+224`*, after the three fixes for a batch (`../Direction/DynamicDeployment.md` 14.6): every stored reply is the
+       same text as on `+223`, in all six runs. They run one conversation at a time and say nothing of a batch.
    - **Set aside** (2026-12-22, *decided*): every dense weight stays BF16. The master conversation puts quality and
      latency first. FP8 costs a little quality for decode rate, which a reader at about 50 tokens/s does not need, and
      no prefill gain is expected of it, since its weights are expanded to BF16 before the product (not measured). To

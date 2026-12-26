@@ -319,7 +319,7 @@ namespace Mila::Dnn
          * @param query_normed .q_norm's output, [B, T, heads * head_dim].
          * @param query        The split queries, the same shape.
          * @param keys         The split raw keys, [B, T, head_dim].
-         * @param scores       QsaIndexerConfig::getScoreElements( B, T ) elements.
+         * @param scores       getScoreElements( B, T ) elements of the configuration for the context (QsaIndexerConfig::forContext).
          * @param selected     [B, T, getSelectionWidth()].
          */
         void installSharedOutputs( std::shared_ptr<TensorType> projected, std::shared_ptr<TensorType> query_normed,
@@ -353,18 +353,18 @@ namespace Mila::Dnn
 
             const std::string n = this->getName();
             const dim_t batch = input_shape[ 0 ];
-            const dim_t tokens = input_shape[ 1 ];
+            const dim_t tokens = context.getResolvedPrefillSize();
 
             MemoryStats stats;
 
-            stats += this->template getComponentAs<LinearType>( n + ".fc_qk_proj" )->getRequiredMemory( context );
+            stats += this->template getComponentAs<LinearType>( n + ".fc_qk_proj" )->getRequiredMemory( projectionContext( context ) );
             stats += this->template getComponentAs<RmsNormType>( n + ".q_norm" )->getRequiredMemory(
                 context.withShape( queryNormShape( batch, tokens ) ) );
             stats += this->template getComponentAs<RmsNormType>( n + ".k_norm" )->getRequiredMemory(
                 context.withShape( keyNormShape() ).withInstalledOutput( false ) );
 
             const std::size_t granularity = context.getAllocationGranularity();
-            const Buffers buffers = buffersFor( batch, tokens );
+            const Buffers buffers = buffersFor( config_.forContext( input_shape[ 1 ] ), batch, tokens );
 
             stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TPrecision>( buffers.compressed_keys ), granularity )
                 + occupiedDeviceBytes( storageBytes<TPrecision>( buffers.open_block ), granularity );
@@ -399,13 +399,10 @@ namespace Mila::Dnn
 
     protected:
 
-        void onExecutionContextSet() override
-        {
-            CompositeComponentBase::onExecutionContextSet();
-
-            operation_ = std::make_shared<OpType>( this->getExecutionContext(), config_ );
-        }
-
+        /**
+         * @brief Built as attention is, at the context length [B, T, H] with the prefill chunk beside it: the length sizes the
+         *        compressed keys, the chunk the activations.
+         */
         void onBuilding( const BuildContext& context ) override
         {
             const auto& input_shape = context.inputShape();
@@ -415,11 +412,12 @@ namespace Mila::Dnn
             const std::string n = this->getName();
             const auto device = this->getExecutionContext()->getDeviceId();
             const dim_t batch = input_shape[ 0 ];
-            const dim_t tokens = input_shape[ 1 ];
+            const dim_t tokens = context.getResolvedPrefillSize();
             const dim_t d = config_.getHeadDim();
+            const QsaIndexerConfig built = config_.forContext( input_shape[ 1 ] );
 
             qk_proj_ = this->template getComponentAs<LinearType>( n + ".fc_qk_proj" );
-            qk_proj_->build( context );
+            qk_proj_->build( projectionContext( context ) );
 
             q_norm_ = this->template getComponentAs<RmsNormType>( n + ".q_norm" );
             q_norm_->build( context.withShape( queryNormShape( batch, tokens ) ) );
@@ -427,11 +425,12 @@ namespace Mila::Dnn
             k_norm_ = this->template getComponentAs<RmsNormType>( n + ".k_norm" );
             k_norm_->build( context.withShape( keyNormShape() ).withInstalledOutput( false ) );
 
+            operation_ = std::make_shared<OpType>( this->getExecutionContext(), built );
             operation_->build( context );
 
-            const Buffers buffers = buffersFor( batch, tokens );
+            const Buffers buffers = buffersFor( built, batch, tokens );
 
-            compressed_keys_ = std::make_shared<TensorType>( device, shape_t{ batch, config_.getMaxBlocks(), d }, n + ".compressed_keys" );
+            compressed_keys_ = std::make_shared<TensorType>( device, shape_t{ batch, built.getMaxBlocks(), d }, n + ".compressed_keys" );
             open_block_ = std::make_shared<TensorType>( device, shape_t{ batch, config_.getCompressRatio(), d }, n + ".open_block" );
 
             kept_keys_.reset();
@@ -596,18 +595,25 @@ namespace Mila::Dnn
             return *k_norm_->getParameters().at( 0 );
         }
 
-        Buffers buffersFor( dim_t batch, dim_t tokens ) const
+        /// @p config is this indexer's for the context it is built at.
+        static Buffers buffersFor( const QsaIndexerConfig& config, dim_t batch, dim_t tokens )
         {
-            const dim_t d = config_.getHeadDim();
-            const dim_t max_blocks = config_.getMaxBlocks();
+            const dim_t d = config.getHeadDim();
 
             return Buffers{
-                batch * tokens * config_.getNumHeads() * d,
+                batch * tokens * config.getNumHeads() * d,
                 batch * tokens * d,
-                batch * max_blocks * d,
-                batch * config_.getCompressRatio() * d,
-                config_.getScoreElements( batch, tokens ),
-                batch * tokens * config_.getSelectionWidth() };
+                batch * config.getMaxBlocks() * d,
+                batch * config.getCompressRatio() * d,
+                config.getScoreElements( batch, tokens ),
+                batch * tokens * config.getSelectionWidth() };
+        }
+
+        static BuildContext projectionContext( const BuildContext& context )
+        {
+            const auto& input_shape = context.inputShape();
+
+            return context.withShape( shape_t{ input_shape[ 0 ], context.getResolvedPrefillSize(), input_shape[ 2 ] } );
         }
 
         shape_t queryNormShape( dim_t batch, dim_t tokens ) const

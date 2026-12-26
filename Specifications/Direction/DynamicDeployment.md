@@ -1,13 +1,15 @@
 # Many Agents on Local Compute: Batching and Dynamic Deployment
 
-**Status:** direction, round 2 (2026-12-19). Round 1 (2026-12-17) is about running many agents, each with its own
+**Status:** direction, round 3 (2026-12-25). Round 1 (2026-12-17) is about running many agents, each with its own
 state, on the compute a local machine has. Each statement is marked **decided**, **current thinking** (not yet a
 decision), **proposed** (not taken up) or **open**. Nothing built, nothing measured for it. Every figure is marked
-*measured* (with its source) or *arithmetic* (with its inputs). Round 2 adds section 13: a supervisor model, MoE
-experts in host memory, and a disk tier for parked state, which no spec designs yet (13.2).
+*measured* (with its source) or *arithmetic* (with its inputs). Round 2 (2026-12-19) adds section 13: a supervisor
+model, MoE experts in host memory, and a disk tier for parked state, which no spec designs yet (13.2). Round 3 adds
+section 14: the master on the main device with agents on a smaller model beside it, what one device does instead, and
+what it costs. It revises 2.2 and 7.1 and reorders section 8.
 
-This note stands on its own and does not edit the specs it overlaps. Section 10 names each overlap and the text that
-would change when the two are brought together.
+Section 10 names each spec this overlaps and the text that would change. 10.1 lists the specs brought in line in round 3;
+the rest wait for the step that changes them.
 
 **Area:** how many agents with independent state share a machine's devices, and who decides where each runs. What a
 model's state is and how it is saved is `../Apps/AssistantMasterSession.md` 8's; the planner is `../Deployment.md`'s.
@@ -31,7 +33,9 @@ the device. More agents means more waiting, not more work done. Decode is fixed 
 1. **Batching is the way to scale** (*decided*). Mila's backends began with training small models, so batched
    inference is kernel work on axes that already exist (6.1).
 2. **The master is one more sequence in the batch, first in priority** (*decided*). Workers keep stepping while the
-   person talks to Mila, and a sequence is parked only when the cache is full, not on every switch.
+   person talks to Mila, and a sequence is parked only when the cache is full, not on every switch. *Revised 2026-12-25*
+   (*current thinking*, section 14): this holds where the master and its agents share a device. With a second device the
+   master has the main one to itself, and the agents are a batch of their own, on a smaller model, on the other.
 3. **One local person; the experience comes first** (*decided*). Mila Assistant serves a single local person, the
    experience is primary, and latency is kept minimal. Of the master's prefill running alone (workers pause) and mixed
    steps (a prefill chunk plus every worker's decode token), this takes **the master's prefill first, workers paused
@@ -66,6 +70,9 @@ Master, worker and the master's seat are `../Apps/AssistantMasterSession.md` 3's
 
 ### 4.1 One batch, the master first
 
+This is the shape of a device that the master and its agents share. Where each has a device of its own (14.2) there are
+two batches, the master's of one, and neither waits for the other.
+
 - **Sequences step together** (*decided*, 2.1): one decode step serves every sequence in the batch, one token each.
 - **The master is a sequence of the batch with first priority** (*decided*, 2.2). Workers keep stepping while the
   person talks to Mila; they are not parked because the master is busy.
@@ -86,6 +93,8 @@ Master, worker and the master's seat are `../Apps/AssistantMasterSession.md` 3's
 - **Procedural:** the person is away, or the master hands off long work. The batch fills to what the device holds,
   the master is one sequence among many, and work done is the measure.
 
+What each mode does on one device and on two is 14.2 and 14.3.
+
 `../Deployment.md` 12.10's *active* and *background* signals (built at `0.21.0-dev+138`, the window's `app.active`
 and `app.background`) are a natural switch between them; whether they are the switch is open.
 
@@ -104,8 +113,8 @@ What that decision holds (*proposed*):
 
 Two questions are answered by 2.7 rather than separately: a card kept for the master against one pool shared by both
 cards, and workers on a smaller model than the master. Both are placements a deployment may choose, never a fixed
-arrangement. The master on the 5060 Ti with a worker pool of a smaller model on the 4070 is one such placement,
-nothing more.
+arrangement. The master on the 5060 Ti with agents of a smaller model on the 4070 is the placement to aim for on a
+machine with two devices (14.2, *current thinking*). It is still one that deployment makes, and makes again.
 
 ### 4.4 The workspace graph as the demand (*current thinking*, 2.8; long-term)
 
@@ -128,12 +137,15 @@ How the agent and the planner divide the work is open (9.2). Two ways (*proposed
 2. **The agent places, the planner checks:** the agent reasons about placement itself; the planner confirms that it
    fits and prices it.
 
+*Proposed* (2026-12-25), for the agents a master starts: the first way. The master names the work, and the planner
+decides how many agents run, where, and on which model (14.3).
+
 Either way the planner's rule stands: a plan is decided from one reading and a load executes it without deciding
 again. What changes is that a plan is made again on events (4.3), and covers several intelligences at once.
 
 ## 6. What batching asks of the library
 
-### 6.1 What the code has today (read at `0.21.0-dev+199`, `ae6378e`)
+### 6.1 What the code has today (read at `0.21.0-dev+222`, `25d6006`)
 
 - **The batch axis is already there, from training.** `CudaGroupedQueryAttentionOp` and `CudaRopeOp` take `B` from
   their input shapes, the cache is laid out `[batch, KV heads, rows, head size]` (`../KvCache/KvCacheGrowth.md` 2.2),
@@ -142,35 +154,48 @@ again. What changes is that a plan is made again on events (4.3), and covers sev
 - **What is single is the position.** A decode step reads one device `int` for its position and one cached length
   for every layer (`../DecodeGraph.md` 4.1 and 4.3), so every row of a batch would be at the same position. Agents
   are not: each is at its own.
-- **Linear changes path at two rows.** `CudaLinearOp` decodes one row on a fused matvec and takes more than one row on
-  its GEMM paths; for FP4 weights that is the FP8-activation GEMM (`../Fp8ActivationPrefill.md`), whose activations
-  are quantized. A sequence decoded in a batch will not match its batch-1 run bit for bit. What a batched sequence is
-  tested against has to be decided (9.5).
+- **Linear decodes up to eight rows, reading each weight once.** `CudaLinearOp::decode` and `MetalLinearOp::decode`,
+  built for drafting, take 1 to 8 rows (`kDecodeRowsMaximum`), and each row equals its one-row decode to FP32 rounding,
+  not bit for bit. A wider batch takes more than one call. `forward()` still changes path at two rows, to the GEMM paths
+  prefill uses, and for FP4 weights to the FP8-activation GEMM, whose activations are quantized
+  (`../Fp8ActivationPrefill.md`). So a batch decodes through `decode`, and 9.5 becomes a question of rounding.
+- **Several tokens a step is one sequence's.** What drafting built decodes several tokens of one conversation, and
+  refuses them for more than one: `CudaGqaOp::decodeSelected`, `GemmaTransformer::decodeTokens` and
+  `Qwen4Transformer::decodeTokens`, with the convolution, the DeltaNet rule, the sparse attention indexer and the n-gram
+  embedding under it. So a sequence in a batch of several does not draft. One token for each of several sequences is not
+  refused, and is correct (14.6).
 - **Sampling already takes rows.** `enqueueRowsOnDevice` samples the first `rows` rows, one uniform each
   (`../TokenSampling.md`, for drafting). A reply's held token, draws and presence flags are per reply today.
+- **Expert copies use the cache rows nobody has reached** (`../Models/Qwen4-MoE.md` 6.1). On the 5060 Ti at a context of
+  262,144 there is room for about 38 copies a layer behind 8,192 tokens, and none behind a full cache. The claim that
+  closes a slot gives one row count for the whole network, so agents of different lengths need a claim each.
 
 ### 6.2 The kernel work (*proposed*)
 
 | Piece | What batching asks | Size |
 |---|---|---|
-| Linear, RMSNorm, SwiGLU, the head | More rows, one per sequence; cuBLASLt plans per batch size or a few size buckets | Small, but the matvec-to-GEMM crossing above is a kernel and numerics question, not only a shape |
+| Linear, RMSNorm, SwiGLU, the head | More rows, one per sequence | Small: `Linear::decode` takes eight (6.1), and a wider batch is several calls |
 | RoPE and the cache write | A position per sequence, not one | Moderate |
 | Decode attention | Each sequence reads its own cache to its own length; with a paged cache, a block table per sequence | The real kernel work |
+| Qwen 4's sparse attention | An index and a selection per sequence: the indexer's compressed keys, its open block, up to 2,051 keys a query. Paged, both the index and the keys it selects go through the block table | Real, and only Qwen 4's |
+| Qwen 4's n-gram embedding | Its rows are read on the host before each step, a set per sequence | Small |
+| Expert copies | A claim per sequence; with pages, copies in free pages rather than past one length | Moderate |
 | Decode replay | A recording per batch size, positions and lengths on the device per sequence (`../DecodeGraph.md`) | Moderate |
 | Outside the kernels | A scheduler choosing who steps together, per-sequence sampling and stop handling, a cache allocator | The library's new piece |
 
-Every piece on CUDA and Metal: the three platforms have the same features (CLAUDE.md).
+The design for fixed caches is `../KvCache/SequencePlaces.md`; the paged column of the table comes after it. Every piece on
+CUDA and Metal: the three platforms have the same features (CLAUDE.md).
 
 ### 6.3 What does not page
 
-Gemma's sliding layers keep a ring per sequence (`../SlidingWindowKvCache.md`), Qwen 3.8's DeltaNet layers a
-recurrent state per sequence, and a drafter its own. Each is a fixed size per sequence, so it batches, but it does not
-split into blocks. `../Apps/AssistantMasterSession.md` 8.4 already asks what they become under paging; the same
+Gemma's sliding layers keep a ring per sequence (`../SlidingWindowKvCache.md`), the DeltaNet layers of Qwen 3.8 and
+Qwen 4 a recurrent state per sequence, and a drafter its own. Each is a fixed size per sequence, so it batches, but it
+does not split into blocks. `../Apps/AssistantMasterSession.md` 8.4 already asks what they become under paging; the same
 question stands here.
 
 ## 7. Where it succeeds and where it fails, by arithmetic
 
-None of this is measured. It is arithmetic from figures in other specs, to show where the limits fall.
+No batch of agents has been measured. This is arithmetic from figures in other specs, to show where the limits fall.
 
 ### 7.1 What a step reads
 
@@ -179,19 +204,20 @@ cache row once, and *measured* that this predicts Mila's decode within a few per
 B sequences the weights are still read once and the cache rows B times.
 
 Gemma 4 12B Q4_0, each sequence at 8,192 positions, inputs from `../Quantization.md`: weights 7.1 GB a step; the
-sliding layers 335 MB a sequence past 1,024 positions; the global layers 8 KiB a position, so about 67 MB a sequence
-at 8,192.
+sliding layers 335 MB a sequence past 1,024 positions; the global layers 16 KiB a position, so about 134 MB a sequence
+at 8,192. (*Corrected 2026-12-25* from 8 KiB. `../Quantization.md` counts a layer whose keys are its values once, but
+the cache holds both until `../RopeInAttention.md` is built, and the saved states measured in
+`../Apps/AssistantMasterSession.md` 8.4 grow by 16 KiB a position.)
 
 | Sequences | Bytes a step | Step time against one sequence | Tokens a step against one sequence |
 |---|---|---|---|
-| 1 | about 7.5 GB | 1.0x | 1x |
-| 8 | about 10.3 GB | about 1.4x | 8x |
-| 16 | about 13.5 GB | about 1.8x | 16x |
+| 1 | about 7.6 GB | 1.0x | 1x |
+| 8 | about 10.9 GB | about 1.4x | 8x |
+| 16 | about 14.6 GB | about 1.9x | 16x |
 
-*Arithmetic*, assuming the step stays bandwidth-bound at batch 1's kernel efficiency, which 6.1's change of Linear
-path and per-sequence attention may not keep. Read this way, eight sequences give about 5.8 times the tokens, and
-the master's own decode runs at about 72% of its speed alone. That ratio, not memory, is what a decode-speed floor
-caps (4.1).
+*Arithmetic*, assuming the step stays bandwidth-bound at batch 1's kernel efficiency, which per-sequence attention may
+not keep. Read this way, eight sequences give about 5.6 times the tokens, and each runs at about 70% of its speed alone.
+That ratio, not memory, is what a decode-speed floor caps (4.1).
 
 ### 7.2 How many fit
 
@@ -205,41 +231,91 @@ So thousands of agents can exist only as parked states, in host memory (about 0.
 `../Apps/AssistantMasterSession.md` 8.4) or later on disk (13.5); tens step at once on one card. Where it fails first is
 host memory for parked states and the device memory each live ring holds, not the batch's step time.
 
-## 8. A ladder towards it (*proposed*, not decided)
+### 7.3 Qwen 4, several rows a step
+
+Qwen 4 gains less, because its experts are not read once for the whole batch: each row chooses its own, and those in host
+memory cross the link. The nearest measurement is drafting's check of several tokens at once
+(`../Models/Qwen4-MoE.md` 9.7: 5060 Ti, context 262,144, FP8 cache, BF16 dense layers, 84 experts a layer on the card,
+replayed). The other columns are *arithmetic* from it, and the last two take the dense layers at Q8_0, by 9.2's kernel
+times for the same rows.
+
+| Rows | A step, *measured* | Tokens against one row | Each row's speed | Tokens, Q8_0 dense | Each row's speed, Q8_0 dense |
+|---|---|---|---|---|---|
+| 1 | 19.3 ms | 1x | 100% | 1x | 100% |
+| 2 | 24.8 ms | 1.6x | 78% | 1.4x | 71% |
+| 4 | 33.6 ms | 2.3x | 57% | 2.0x | 49% |
+| 8 | 49.4 ms | 3.1x | 39% | 2.6x | 32% |
+
+- **Those rows are consecutive tokens of one reply.** Separate agents may share fewer experts, which would cost more, and
+  each reads its own cache. Only the batch itself will say.
+- **Q8_0 dense layers gain less from a batch,** since the part that is read once is smaller, though each figure starts
+  from a faster single row. They also leave room for more experts on the card, which the last two columns leave out.
+- **One agent alone drafts, and a batch does not** (6.1): 107 tokens/s with the head against 79 without (*measured*, Q8_0
+  dense, 14.6). So turn-taking is about 1.35x one undrafted row, and it is what a batch has to beat.
+- **Measured since, with separate agents** (14.6): 1.5x, 2.2x and 2.7x one undrafted row at 2, 4 and 8.
+
+### 7.4 How many Gemma 4 12B agents the 4070 holds
+
+*Arithmetic.* `../MemoryFootprint.md` 11.9 has the model on the 4070 at a context of 131,072: 10.12 GiB with a 64-row
+prefill chunk, 10.78 with 1,024 rows, of 10.85 GiB free. Without that one sequence's cache it is about 7.8 and 8.2 GiB.
+Less 0.31 GiB for the cut Windows makes on the card that drives the display (*measured*, there) and 0.3 to 0.4 for
+rounding, about 2.3 to 2.5 GB is left for sequences. Each holds a ring of 0.36 GB with the short chunk or 0.67 with the
+long one, and an FP8 global cache of 0.27 GB at 32,768 positions or 0.07 at 8,192:
+
+| Each agent's context | 64-row chunk | 1,024-row chunk |
+|---|---|---|
+| 8,192 | 5 agents | 3 |
+| 32,768 | 4 agents | 2 |
+
+The four at 32,768 fit with nothing to spare. So this card would run a few agents at a time, and the rest are parked. By
+7.1's reckoning four of them at 32,768 give about 3.2 times one agent's tokens. The short chunk buys agents with slower
+reading. The weight arena (`../MemoryFootprint.md` 11.8.1) has since taken back some of the rounding, and storing Gemma's
+keys once (`../RopeInAttention.md`) would halve the global cache.
+
+## 8. A ladder towards it (*proposed*, not decided; reordered 2026-12-25)
 
 Each step useful on its own, and none closes off the last:
 
-1. **Batched decode on one card,** over a fixed set of sequences with contiguous caches -- no paging -- to measure
-   7.1's gain on the 5060 Ti.
-2. **A cache shared by many sequences,** paged, with parking for those that go idle.
-3. **A scheduler with the two modes** of 4.2: interactive with the master first, procedural for work done.
-4. **Deployment decided again on events** (4.3): the person arriving or leaving, workers starting, a cache filling,
+1. **Measure batched decode against taking turns** (14.5): two, four and eight agents, fixed caches, all at the same
+   depth, so that neither a position per sequence nor paging is needed yet. The 2026-12-14 rule
+   (`../Apps/AssistantMasterSession.md` 8.4) stands: what follows is built only if this shows that turns are not enough.
+2. **A position and a length for each sequence,** in Gemma 4 and Qwen 4, on CUDA and Metal, still with a fixed cache
+   each. This is the first step that runs real agents, and it serves both devices.
+3. **A scheduler** (`../Agents/Scheduler.md`, draft), with a priority for each agent and parking for those that wait. It comes
+   before paging, since without it no application reaches the batch.
+4. **A cache shared by many sequences,** paged, on Qwen 4 first (14.2).
+5. **Deployment decided again on events** (4.3): the person arriving or leaving, workers starting, a cache filling,
    a device added.
-5. **Deployment that follows the workspace graph** (4.4).
+6. **Deployment that follows the workspace graph** (4.4).
 
-Steps 1 to 3 are library work. Where on this ladder to begin, or whether to, is open.
+Steps 1 to 4 are library work.
 
 ## 9. Open
 
 1. **The master's decode-speed floor:** the slowest master decode, in tokens a second on the 5060 Ti, that is
-   acceptable while workers step. It caps the batch in interactive mode (4.1, 7.1). Asked, not answered.
+   acceptable while workers step. It caps the batch in interactive mode (4.1, 7.1). Asked, not answered. It matters only
+   where the master shares its device (14.2). 14.3 proposes a starting rule for that case.
 2. **The deployment agent and the planner:** the agent sets goals and the planner solves placement, or the agent
-   places and the planner checks (5). Asked, not answered.
+   places and the planner checks (5). Asked, not answered. *Proposed* for the agents a master starts: the master names
+   the work and the planner solves (14.3).
 3. **What switches interactive and procedural:** the window's active and background signals, the master handing off
    work, or the deployment decision (4.2).
-4. **Where paging comes:** before or after the scheduler, and what the rings and recurrent states become (6.3).
-5. **What a batched sequence is tested against,** since it cannot match its batch-1 run bit for bit (6.1). The
-   saved state's test, tokens identical to the run never parked (`../Apps/AssistantMasterSession.md` 8.4), holds only
-   within one batch width.
-6. **How this note joins the specs it overlaps** (section 10), in a session of its own.
+4. **Where paging comes:** *proposed*, after the measurement, per-sequence positions and the scheduler, and on Qwen 4
+   first (8). What the rings and recurrent states become (6.3) stays open.
+5. **What a batched sequence is tested against,** since it matches its batch-1 run to FP32 rounding and not bit for bit
+   (6.1). The saved state's test, tokens identical to the run never parked (`../Apps/AssistantMasterSession.md` 8.4),
+   holds only within one batch width.
+6. **How this note joins the specs it overlaps** (section 10). *Answered in part, 2026-12-25:* 10.1 lists those brought
+   in line; the others change with the step that needs them.
 
 Added in round 2 (2026-12-19, section 13):
 
 7. **Which model is the supervisor,** on the dev machine and on a person's machine, and whether it can be the same
    model as the master (13.1, 13.3). On the dev machine Qwen 4 35B-A3B, with expert caching, is the first candidate
    for the supervisor and a candidate for the master; it is built general purpose, and its role is measured
-   (`../Models/Qwen4-MoE.md` 1). Gemma 4 26B-A4B runs whole on the 5060 Ti, never offloaded. A person's machine stays
-   open.
+   (`../Models/Qwen4-MoE.md` 1). *Current thinking* since 2026-12-25: Qwen 4 is the interactive master there (14.2). If it
+   is also the supervisor, one model fills both roles at different times. Gemma 4 26B-A4B runs whole on the 5060 Ti, never
+   offloaded. A person's machine stays open.
 8. **When the master takes its card back:** at once, parking the supervisor mid-step, or when the supervisor's
    current step ends. The supervisor can be interrupted (13.1); when is open.
 9. **Whether the supervisor works in small steps** that each record their result in the workspace graph (13.4).
@@ -260,33 +336,41 @@ Added in round 2 (2026-12-19, section 13):
 
     | Model | State that does not page | Paged cache, BF16 / FP8 / NVFP4 | Workers in the same memory, NVFP4 over FP8 |
     |---|---|---|---|
-    | Gemma 4 12B | 335 MB ring | 268 / 134 / 75 MB | about 1.1x |
+    | Gemma 4 12B | 335 MB ring | 537 / 271 / 151 MB | about 1.2x |
     | Qwen 4 35B-A3B | 63 MB DeltaNet | 671 / 341 / 188 MB | about 1.6x |
+
+    *Corrected 2026-12-25:* Gemma's row had its global cache at half its size (7.1).
 
     To measure: its cost to quality (`../Models/Qwen4-MoE.md` 9.9 has the divergence at 64K), and a batched step's time
     with each cache, which needs section 8's step 1 first.
 
+Added in round 3 (2026-12-25, section 14):
+
+15. **How large a gain is enough** for step 1 to lead to step 2 (14.5), beyond winning over turns that draft.
+16. **Whether Gemma 4 12B does an agent's work well enough,** and how much of the master's time checking it takes (14.4).
+17. **Whether agents run on Qwen 4 on the main device too,** beside those on the second, while the person is away (14.2).
+
 ## 10. Overlaps and conflicts with existing specs
 
-Read on `dev` at `ae6378e`. Nothing here is edited by this note; each row says what would change when they are brought
-together.
+Read on `dev` at `ae6378e`. Each row says what the spec said then and what would change when the two are brought together;
+10.1 lists what has been.
 
 | Spec | What it says now | Relation | Text that would change |
 |---|---|---|---|
-| `../Apps/AssistantMasterSession.md` 4, 8.3, 8.4, 10 | One model, one cache taken in turns; the master preempts and a worker is parked at a pause point; "Paging -- fixed blocks, a block table per sequence ..., batched decode -- comes only if these measurements show one cache taken in turns is not enough (decided 2026-12-14)"; phase 4 paging only if measured | **Conflict.** 2.1 and 2.2 put batching first and park only when the device is full; the 2026-12-14 decision put it after measurements. Saved state, `SharedModel` and `First`/`WhenIdle` carry over as parking and priority | 4's diagram line "The master preempts; a parked session's state is saved and restored"; 8.3's first bullet; 8.4's closing paragraph on paging; 10's phase 4. Which decision stands is open |
+| `../Apps/AssistantMasterSession.md` 4, 8.3, 8.4, 10 | One model, one cache taken in turns; the master preempts and a worker is parked at a pause point; "Paging -- fixed blocks, a block table per sequence ..., batched decode -- comes only if these measurements show one cache taken in turns is not enough (decided 2026-12-14)"; phase 4 paging only if measured | **Conflict.** 2.1 and 2.2 put batching first and park only when the device is full; the 2026-12-14 decision put it after measurements. Saved state, `SharedModel` and `First`/`WhenIdle` carry over as parking and priority | 4's diagram line "The master preempts; a parked session's state is saved and restored"; 8.3's first bullet; 8.4's closing paragraph on paging; 10's phase 4. *Proposed 2026-12-25:* the 2026-12-14 decision stands, and section 8's step 1 is its measurement |
 | `../Compute.md` 5 | "Mila targets B=1 for decode (single-user local inference). Batch > 1 is not a current architectural requirement." | **Conflict.** One local person, many sequences (2.3) | The *Batch size* paragraph: batch > 1 for one person's agents |
 | `../Deployment.md` 2, 3.2, 13 | Batch "fixed at 1, not a knob ... never decided"; a plan decided once and executed; non-goals "Re-planning during generation" and "Two models sharing devices in one process" | **Conflict and extension.** Batch width becomes a deployment decision (4.3); deployment is decided again on events and covers several intelligences (2.7, 5) | Section 2's *Batch* row and the sentence after it; section 13's two non-goals (the second already reversed by `../Direction.md` 6.5) |
 | `../Deployment.md` 12.1, 12.10 | The caller naming a base model (direction); desktop and dedicated budgets, active and background holds | **Overlap.** Choosing a model per intelligence, and the two modes' switch (4.2) | 12.10's holds would gain the interactive and procedural modes, if taken |
 | `../Direction.md` 6.5, 6.6, 9 | Two agents in one process planned jointly; all the compute the machine has, planned "the way the planner judges best"; non-goal "Serving many users: batching, scheduling, multi-tenancy" | **Overlap** with 6.5 and 6.6, which this note extends from two agents to many. **Conflict in wording** with 9: batching and scheduling for one person's agents are now wanted; serving many users stays out | 9's bullet, to keep "serving many users" and drop batching and scheduling from it; 6.5's success line |
 | `../Direction/MilaVision.md` 1.2, 9.1, 9 | "On the 16 GB reference card one model takes each node's part in turn (9.1), so the collective is shared time, not agents running side by side" (*proposed*); several models "an extra for larger machines, never something Mila depends on"; the table row *Several streams over one model* | **Conflict** with 1.2's proposal: agents step side by side in one batch. **Overlap** with 9.1: a second model is one placement a deployment may choose | 1.2's bullet on the root's intelligence; 9.1's *Several models at once*; the *Several streams* row |
-| `../PromptCaching.md` 3, 6 | "Multi-session paged caching (vLLM-style radix trees) remains out of scope"; deferred | **Overlap.** Step 2 of the ladder is that cache | 3's bullet and 6's *Deferred* line, once step 2 is taken |
+| `../PromptCaching.md` 3, 6 | "Multi-session paged caching (vLLM-style radix trees) remains out of scope"; deferred | **Overlap.** Step 4 of the ladder is that cache | 3's bullet and 6's *Deferred* line, once step 4 is taken |
 | `../TieredKvCache.md` | One cache over device and pinned host memory, for one context too long for the device | **Overlap.** Parking puts whole sequences in host memory; the tiered cache puts part of one there. Both price pinned memory | Its area line, to say whose host memory is whose |
 | `../KvCache/KvCacheGrowth.md` | Parked: reserve at the plan's context, commit as it fills | **Overlap.** A paged cache shared by many sequences is another answer to the same memory | Its status, if paging comes first |
 | `../SlidingWindowKvCache.md` | A ring per network | **Overlap.** A ring per sequence, which does not page (6.3) | Its sizing, per sequence |
 | `../DecodeGraph.md` 4.1, 4.3 | One device position and one cached length for every layer | **Conflict** with per-sequence positions | 4.1 and 4.3: a position and a length per sequence; a recording per batch size |
 | `../GqaDecodeAttention.md` | Blocks own (KV head, split, batch); splits fill whole waves of KV heads x batch | **Overlap.** The grid has the axis; per-sequence lengths and a block table do not exist | Its scope: per-sequence lengths, then paged reads |
 | `../TokenSampling.md` | Rows sampled together for drafting; a reply's penalty and held token per reply | **Overlap.** Rows become sequences, each with its own reply state | The *Rows* section |
-| `../Fp8ActivationPrefill.md` | The FP8-activation GEMM for more than one row of FP4 weights | **Consequence.** A batched decode takes it (6.1) | None by itself; its numerics become part of 9.5 |
+| `../Fp8ActivationPrefill.md` | The FP8-activation GEMM for more than one row of FP4 weights | **None** since `Linear::decode` takes eight rows (6.1): a batched decode does not run this path | None |
 | `../LayerSplit.md` 2, 3.6, 13 | "What it does not buy is decode speed. At batch 1 ..."; concurrent decode rejected "only if MIS ever serves concurrent requests" | **Overlap.** With batches, a split's stages can overlap, and two cards can hold two batches instead of one split model | 3.6's *Concurrent decode*, 13's non-goal |
 | `../FfnAndMoE.md` 13, `../MixtureOfExperts.md` | Expert parallelism out of scope at batch 1 | **Overlap.** Gemma 4 26B-A4B's routing differs by row, so a batch of sequences reads more experts a step (reasoning, not measured); unpriced | None until measured |
 | `../Gemma4Mtp.md` 7 | Non-goal: "Batch above 1" | **Conflict** if drafting and batching are to run together | Section 7, or a statement that a batched sequence does not draft |
@@ -305,12 +389,29 @@ together.
 | `../PromptCaching.md` *(round 2)* | Prefix reuse across turns | **Overlap.** It is what drop and rebuild recovers on resume (13.4) | None |
 | `../../BACKLOG.md`, *A second model on a computer with room for one does no work* | A second model resident for background work where the machine has room | **Overlap.** One placement a deployment may choose (4.3) | Its wording, if placement becomes deployment's |
 
+### 10.1 Brought in line, 2026-12-25
+
+| Spec | What changed |
+|---|---|
+| `../Apps/AssistantMasterSession.md` 4.3, 8.4, 10 | Where a worker runs is deployment's; the paging paragraph names step 1 as its measurement; phase 4 is batching, then paging |
+| `../Models/Qwen4-MoE.md` 1, 3, 6.1 | Its place as the interactive master, and as several agents where there is one device; agents take the room the expert copies use |
+| `../Compute.md` 5 | A batch of one person's agents is a direction, no longer ruled out |
+| `../Deployment.md` 2, 13 | Batch width would become a deployment decision; two models at once, and planning again on events, are directions |
+| `../Direction.md` 9 | Accounts, quotas and keeping users apart stay a non-goal; batching and scheduling serve whoever calls |
+| `MilaVision.md` 1.2 and its table | The nodes' agents may run side by side once a batch is built |
+| `../Agents/AgentTasks.md` 3 | A task has no scheduler; one for agents that share a model is direction |
+| `../PromptCaching.md` 3, 6 | Many sessions in one paged cache is step 4 here |
+| `../Gemma4Mtp.md` 7, `../LayerSplit.md` 3.6 | Drafting stays one sequence's; a batch of agents is the other case where split stages could overlap |
+
+Not changed, because nothing in them is wrong until step 2 or 4 is built: `../DecodeGraph.md`, `../GqaDecodeAttention.md`,
+`../TokenSampling.md`, `../SlidingWindowKvCache.md`, `../TieredKvCache.md`, `../KvCache/KvCacheGrowth.md` and the pricing
+specs. `../Quantization.md`'s 8 KiB a position for Gemma 4 12B (7.1) is left for a correction of its own.
+
 ## 11. Not in this note
 
-- Serving many people. Mila Assistant serves one local person (2.3); `../Direction.md` 9's "serving many users" stays
-  a non-goal.
-- Edits to any spec in section 10.
-- A design for the deployment agent, the scheduler or the paged cache: each is its own spec when scheduled.
+- Accounts, quotas and keeping users apart (`../Direction.md` 9). Mila Assistant serves one local person (2.3), and the
+  inference server serves whatever harness calls it, telling none apart (`../Agents/Scheduler.md`).
+- A design for the deployment agent or the paged cache: each is its own spec when scheduled. The scheduler has one, a draft.
 - Backend virtualization (one binary choosing CUDA or Metal at run time, a logical device over several real ones, a
   device interface for new backends): not settled here.
 
@@ -323,6 +424,7 @@ together.
 - `../Direction.md` 6.5 and 6.6 -- composition and all the compute the machine has.
 - `../TieredKvCache.md`, `../MixtureOfExperts.md` 8, `../Qwen4.md` -- the host tier, expert residency and the MoE
   models section 13 builds on.
+- `../Models/Qwen4-MoE.md` 6.1, 9.2 and 9.7 -- the master's model: its expert copies, and the timings section 7.3 rests on.
 - Section 10 for the rest.
 
 ## 13. Round 2 (2026-12-19): the supervisor, experts in host memory and a disk tier
@@ -422,3 +524,168 @@ person's smaller card. Which model the supervisor is on each machine is a deploy
   `../Apps/AssistantMasterSession.md` 8.2).
 - **What it reopens:** a file that outlives the process has to be matched to the weights, template and prompt that
   made it, which 8.2's "Only for the life of the process" was written to avoid (9.11).
+
+## 14. Round 3 (2026-12-25): the master on the main device, agents beside it
+
+Read against `dev` at `0.21.0-dev+222` (`25d6006`).
+
+### 14.1 The direction
+
+1. **The master runs on the main device, and its agents run a smaller dense model on another** (*current thinking*), Gemma
+   4 the likely one.
+2. **With one device, most agent work is non-interactive and scheduled, over a paged cache** (*current thinking*). Paging
+   belongs to the master that runs when nobody is waiting, not to the smaller model's agents.
+3. **The assistant's interactive mode is part of the design, on one device and on several** (*current thinking*). The
+   master may run agents in parallel when it judges that best.
+
+### 14.2 The arrangements
+
+| Devices | Person there | Person away |
+|---|---|---|
+| Two | The master, Qwen 4 35B-A3B, has the main device (the 5060 Ti) and drafts. Agents, Gemma 4 12B, are a batch on the other (the 4070) | The same, with the agents' batch as full as it goes. Agents on the main device too is open (9.17) |
+| One | The master, alone for most of the time. Agents join its batch when it hands them work (14.3) | Qwen 4 as several agents, one batch over a paged cache |
+
+These are what deployment would choose on the development machine (4.3), not fixed roles. A Mac is one device, though the
+whole of Qwen 4 has not run on one, so its master is a smaller model today. A wide batch gains less there: against one
+row, Qwen 4's dense products cost 3% more for four rows and 35% more for eight at FP16, and 17% and 115% at Q8_0
+(*measured* on the M1 Pro, kernels alone, `../Models/Qwen4-MoE.md` 9.2).
+
+- **Why Qwen 4 is on the 5060 Ti.** It reads its missing experts from host memory at each step, and that card's link is
+  about four times as fast as the 4070's (13.3). Gemma 4 12B fits the 4070 whole and reads nothing over the link as it
+  decodes, so the agents should cost the master little. Unmeasured.
+- **Agents on the 4070 start with a fixed cache each,** and the idle ones are parked. Paging saves less there: at 32,768
+  positions a Gemma agent holds a 335 MB ring that does not page and 271 MB that does (9.14, FP8).
+- **On one device the agents are Qwen 4 itself** (*proposed*), not a second model swapped in: a swap loads a model each
+  way, and Qwen 4 takes 7.6 s to load (*measured*, `../Models/Qwen4-MoE.md` 8). The agents then also share what the
+  master has already read, where their prompts start the same way.
+- **Paging suits Qwen 4:** at 32,768 positions 63 MB an agent does not page and 341 MB does (9.14, FP8). A cache planned
+  for 262,144 tokens is eight agents of 32,768 even with no paging (*arithmetic*). What pages add is agents of unequal
+  length, a prompt's start held once, and free pages for expert copies.
+
+### 14.3 The master splits the work, the planner places it (*proposed*)
+
+- **The master names the work.** It decides whether a job is worth splitting and writes each piece's brief, through
+  `start_worker` (`../Apps/AssistantMasterSession.md` 4.3). It never names a device, a model or a count.
+- **The planner answers with what runs:** how many at once, where, on which model, which pieces wait, and what it costs the
+  master's reply. This is section 5's first way, and proposes the answer to 9.2 for these agents.
+- **Two devices:** agents start whenever the master wants them, up to what the other device holds (7.4), and the person
+  can go on talking.
+- **One device, the master waiting for its agents:** the batch may fill, since nobody is reading the text as it is
+  written. Three or four pieces of like length would be written in between half and two thirds of the time that turns
+  take (7.3, *arithmetic*).
+- **One device, the person being answered:** each agent slows the reply. One leaves the master at about 71 to 78% of its
+  undrafted speed, three at about 49 to 57% (7.3), and it stops drafting. The starting rule: one agent at most, the rest
+  held until the reply is written. The floor itself is open (9.1).
+
+Only writing gains from a batch. Agents read their prompts one after another, on Qwen 4 at about 3,700 tokens a second
+(60,901 tokens, *measured* 2026-12-24, `../Models/Qwen4-MoE.md` 8).
+
+### 14.4 What it costs
+
+- **Quality.** A Gemma 4 12B agent may do weaker work than Qwen 4 would, and the master spends its own time checking it.
+  Neither is measured (9.16).
+- **Reading twice.** Two models cannot share a cache, so Gemma reads again whatever the master has read and the agent needs.
+- **More to build.** A position and a length per sequence, in two families, on CUDA and Metal; then, for paging on Qwen 4,
+  its sparse attention and the indexer that chooses its keys (6.2).
+- **Host memory.** Qwen 4 pins 10.6 GB with Q8_0 dense layers and 12.5 with BF16, and the development machine pins at most
+  about 14.75 GiB, 15.8 GB (*measured*, `../Models/Qwen4-MoE.md` 8 and 9.2). That leaves 5.2 or 3.3 GB for parked agents.
+  A Gemma agent at 32,768 with a BF16 cache parks 1,152 MB (*measured*, `../Apps/AssistantMasterSession.md` 8.4), so four
+  agents, or two (*arithmetic*).
+- **Expert copies, on one device.** Agents fill cache rows that hold copies today (6.1). The copies are worth 74.9 tokens a
+  second against 70.4 (*measured*, short prompts, `../Models/Qwen4-MoE.md` 6.1), and go as the agents' contexts grow.
+- **Drafting, on one device.** A sequence in a batch does not draft (6.1).
+- **It pays only when several agents have work at once.** For one agent nothing is gained.
+
+### 14.5 The first step (*measured* for Qwen 4: 14.6)
+
+Two, four and eight agents, decoded as a batch, against the same agents taking turns on `SharedModel` as built, with
+drafting on for the turns. Qwen 4 on the 5060 Ti and Gemma 4 12B on the 4070, as many as fit.
+
+- **Prompts of the same length,** so that one position serves the whole batch (6.1) and nothing per sequence is built yet.
+  Replies are of a fixed length for the same reason.
+- **Different subjects,** since agents on one subject may choose more of the same experts than real ones would.
+- **Reported:** tokens a second for the batch and for each agent, how many experts a step reads and how many of them from
+  host memory, and the time until the last agent is done, which is what a waiting master sees.
+- **Also what it finds missing.** No Qwen 4 test decodes a token for each of several sequences (6.1). Whether every
+  operation does so correctly is the step's first result.
+
+If the batch does not win clearly, the design stops here and turns stay, at the cost of this step alone.
+
+### 14.6 What the first step found (*measured* 2026-12-25)
+
+The batch wins from four agents on. Qwen 4 35B-A3B, Q8_0 dense layers, FP8 cache, the 5060 Ti at 262,144 positions in all;
+eight prompts of 1,024 tokens on different subjects, 512 tokens written by each agent, the published sampling. The turns
+run on `SharedModel` with the draft head, a whole reply each. Two seeds, which agree within 2%
+(`mila-agent-batch`, `Lib/Tools/AgentBatch`). The table and the traces are from before the three fixes below, with the tool
+working around them; the rates after them follow the fixes. Gemma 4 12B on the 4070 is not measured.
+
+| Agents | Batch, tokens/s | Each agent | Turns, tokens/s | Batch over turns | Last agent done, batch / turns | Agents done on average, batch / turns |
+|---|---|---|---|---|---|---|
+| 2 | 119 | 60 | 105 | 1.15x | 9.3 / 11.0 s | 9.3 / 8.1 s |
+| 4 | 174 | 44 | 105 | 1.65x | 13.0 / 21.8 s | 13.0 / 13.5 s |
+| 8 | 215 | 27 | 107 | 2.0x | 21.5 / 43.2 s | 21.5 / 24.3 s |
+
+At two agents the batch is hardly worth having: the last agent is done sooner, but the two on average later. One agent
+undrafted writes 79 tokens/s in the same tool.
+
+**Every operation decodes several sequences correctly.** At FP32 each decoded row of 2, 4 and 8 sequences is its sequence's
+alone to 1.5e-6. With the experts split, traded and copied behind the decode, a batch is bit for bit the one with every
+expert on the card, called and replayed. At BF16 a few rows part from their sequence alone, by up to 0.27 in a logit: the
+one looked into was the indexer choosing another block at a tie. Tests: `Qwen4BatchTests`, `Batch_SplitTradedAndCopiedExperts_EachSequenceAsAlone`,
+on CUDA. Metal is not tested.
+
+**Three things around the operations were wrong for a batch, and are fixed** (2026-12-25):
+
+- **`prefillFrom` took one sequence.** Past one chunk it read a chunk of a batch as one run of tokens, and the logits it
+  returned were the first sequence's rows. `PromptChunks` now cuts a prompt for every family, and at FP32 a batch's prompt
+  and its first decoded token are each sequence's alone, for Qwen 4, Gemma, Llama and Qwen on CUDA
+  (`Prefill_ReadsEverySequencesOwnChunks`, `Qwen4BatchTests`). Not run on Metal, which takes the same code.
+- **`onDecode` ended with the output head's `forward`,** which at two rows is a prefill's product: 43.0 ms a step of eight
+  against 38.1 with `Linear::decode`. Qwen 4's final mixer and head now decode; the other families' do not yet.
+- **The indexer's keys were sized for the trained 1,048,576 positions.** They are now a quarter of the context, as
+  `../Qwen4.md` has them, which gives one conversation at 262,144 its 503 MB back (*arithmetic*) as 6 experts a layer.
+
+With the three in: 180 tokens/s at four agents and 231 at eight. One conversation with the draft head goes from 106.9 to
+109.9 over the eight prompts, every reply the same tokens as before (seed 1). On the comparison's five prompts it writes
+111.3 and 110.5 tokens/s (seeds 1 and 2) where +223 wrote 108.6 and 107.4, and its first token comes after 0.16 s on a short
+prompt and 16.5 s on one of 60,901 tokens, as before (all measured, 5060 Ti).
+
+**Greedy replies in a batch and alone** (the real model, eight prompts, 128 tokens each). A batch of four and one of eight,
+both with 4,096 rows a prefill chunk, write the same tokens with the same lead of the first choice over the second at every
+one, so there the width of a decode step changed nothing. Against one agent alone every reply parts, after 5 to 38 tokens.
+The two differ already in the prompt's own logits, before any step is decoded together, and one agent alone parts from itself
+as far when only its chunk changes: the lead moves by 0.33 to 0.41 on average between alone and in a batch of eight (48
+tokens), and by 0.37 to 0.41 between chunks of 512, 896 and 1,024 tokens. So the likely cause is BF16's rounding in a chunk of
+another size, not the batch; which product it is was not traced.
+
+**Experts a step, over every layer,** and where each is read from (the traced steps, the first 127 of a reply):
+
+| Agents | Chosen | Different ones | In the card's stacks | Copies in empty cache rows | Host memory |
+|---|---|---|---|---|---|
+| 1 | 320 | 320 | 268 | 28 | 24 |
+| 2 | 640 | 607 | 490 | 70 | 47 |
+| 4 | 1,280 | 1,097 | 838 | 167 | 92 |
+| 8 | 2,560 | 1,864 | 1,339 | 319 | 207 |
+
+**Where a step's time goes,** ms, from traces of the same first 127 steps. Tracing costs 1% at most;
+a step of eight is 39.4 ms there and 37.2 over the whole reply, as the experts it uses come onto the card:
+
+| | 1 | 2 | 4 | 8 | Each agent more, 4 to 8 |
+|---|---|---|---|---|---|
+| Copying host experts to the card | - | 3.70 | 6.98 | 15.87 | 2.22 |
+| Expert products | 3.15 | 2.92 | 5.17 | 8.92 | 0.94 |
+| Dense products | 7.10 | 7.55 | 7.74 | 7.93 | 0.05 |
+| Everything else | 2.18 | 2.65 | 3.45 | 4.95 | 0.38 |
+| Card idle | 0.99 | 1.45 | 1.83 | 2.07 | 0.06 |
+| A step | 13.4 | 18.3 | 25.2 | 39.7 | 3.65 |
+
+- **At one and two agents the limit is the card's memory.** The dense products read their weights at 399 GB/s of the card's
+  448, once for the whole batch.
+- **At eight it is the copies of host experts:** 40% of the step and 61% of what each further agent costs, at 23 GB/s over the
+  link. The expert products come next, and are memory too: 370 GB/s.
+- **Arithmetic is the limit nowhere** up to eight rows. The dense products take 12% longer for eight times the work. So FP4
+  tensor cores have nothing to gain in a decode of this width.
+
+**Prefill together gains more than expected.** Eight prompts of 1,023 tokens take 2.52 s in shared chunks, against 0.52 s each
+alone, 1.6x. Alone, the copies of expert stacks are 0.42 s of the 0.52. Together they are made for two chunks in place of
+eight, and matrix products are about 1.1 s of the 2.5: that is where the tensor cores could gain.

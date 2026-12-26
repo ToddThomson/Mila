@@ -59,6 +59,7 @@ import Dnn.TensorTypes;
 import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
 import Dnn.LanguageModelNetwork;
+import Dnn.PromptChunks;
 import Dnn.Component;
 import Dnn.ComponentType;
 import Dnn.ModelType;
@@ -208,16 +209,16 @@ namespace Mila::Dnn
             this->discardSavedPositionsAt( start_offset );
 
             std::int64_t offset = start_offset;
-            std::int64_t T_last = 0;
 
             TensorType* last_block_out = nullptr;
+
+            prompt_chunks_.begin();
 
             while ( offset < T_prompt )
             {
                 const std::int64_t T_actual = std::min<std::int64_t>( prefill_chunk_size_, T_prompt - offset );
-                T_last = T_actual;
 
-                auto chunk_input = input.view( shape_t{ B, T_actual }, offset );
+                const auto chunk_input = prompt_chunks_.chunk( input, offset, T_actual, this->getExecutionContext() );
 
                 TensorType* block_input = &token_embedding_->forward( chunk_input );
 
@@ -235,9 +236,7 @@ namespace Mila::Dnn
             // logit row is 0.474 MiB and materializing a whole chunk's rows would allocate
             // 0.237 GiB at chunk 512 -- the first of the two constraints section 5 draws from
             // the decode budget.
-            dim_t last_pos_offset = (T_last - 1) * config_.getModelDim();
-            auto last_pos = last_block_out->view(
-                shape_t{ B, 1, config_.getModelDim() }, last_pos_offset );
+            const auto last_pos = prompt_chunks_.lastRows( *last_block_out, this->getExecutionContext() );
 
             normalized_ptr_ = &final_rmsnorm_->forward( last_pos );
             logits_ptr_ = &lm_head_->forward( *normalized_ptr_ );
@@ -547,6 +546,7 @@ namespace Mila::Dnn
             stats.device_state_bytes += block_workspace_.deviceStorageBytes();
             stats.device_state_bytes += deltanet_workspace_.deviceStorageBytes();
             stats.device_state_bytes += gqa_workspace_.deviceStorageBytes();
+            stats.device_state_bytes += prompt_chunks_.deviceStorageBytes();
 
             // No weight-tying correction: the tables are untied, so nothing is shared and
             // nothing is double-counted.
@@ -637,6 +637,7 @@ namespace Mila::Dnn
             {
                 stats.device_state_bytes += blockWorkspaceBytes( B, prefill_chunk, granularity );
                 stats.device_state_bytes += gqaWorkspaceBytes( B, T, prefill_chunk, granularity );
+                stats.device_state_bytes += PromptChunks<TDeviceType, TPrecision>::requiredBytes( B, prefill_chunk, config_.getModelDim(), granularity );
 
                 if ( hasDeltaNetLayers() )
                     stats.device_state_bytes += deltaNetWorkspaceBytes( B, prefill_chunk, granularity );
@@ -786,7 +787,10 @@ namespace Mila::Dnn
             lm_head_->build( final_context );
 
             if ( context.isInferenceMode() )
+            {
                 allocateAndWireGqaWorkspace( B, T );
+                prompt_chunks_.allocate( this->getExecutionContext()->getDeviceId(), B, prefill_chunk_size_, config_.getModelDim(), this->getName() + ".prompt" );
+            }
 
             // Every operation shares the context's one scratch buffer. Reserving it at the largest
             // request, the figure the footprint reports, is what puts it in the footprint.
@@ -889,6 +893,7 @@ namespace Mila::Dnn
 
         // Activation pointers -- valid between prefill/decode and the next call.
         TensorType* normalized_ptr_{ nullptr };
+        PromptChunks<TDeviceType, TPrecision> prompt_chunks_;
         TensorType* logits_ptr_{ nullptr };
 
         // Declared last so it is destroyed first -- cudaStreamSynchronize() fires in

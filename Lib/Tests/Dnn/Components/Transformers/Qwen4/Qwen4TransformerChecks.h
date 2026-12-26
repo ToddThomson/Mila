@@ -1334,10 +1334,10 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
 
     TYPED_TEST( Qwen4TransformerTests, GetRequiredMemory_CoversWhatBuildAllocates )
     {
-        const BuildContext context = networkContext( kCaptureChunk ).withAllocationGranularity( allocationGranularity( testDevice() ) );
-
-        for ( const auto& [ decode_tokens, draft_head ] : { std::pair{ 1, false }, std::pair{ 8, false }, std::pair{ 7, true } } )
+        for ( const auto& [ decode_tokens, draft_head, sequences ] : { std::tuple{ 1, false, 1 }, std::tuple{ 8, false, 1 }, std::tuple{ 7, true, 1 }, std::tuple{ 1, false, 3 } } )
         {
+            const BuildContext context = networkContext( kCaptureChunk ).withShape( shape_t{ sequences, kContext } )
+                .withAllocationGranularity( allocationGranularity( testDevice() ) );
             typename TestFixture::NetworkType network( "qwen4", tinyConfig( decode_tokens ), testDevice() );
 
             if ( draft_head )

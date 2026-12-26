@@ -34,6 +34,8 @@
 // The harness headers below include these too; included first, before the module import, as MSVC requires.
 import Mila;
 
+#include "Dnn/Components/Transformers/BatchPrefillChecks.h"
+
 #include "Common/DecodeHarness.h"
 #include "Measurement/LogLikelihoodHarness.h"
 #include "Common/TinyDecodeNetworks.h"
@@ -325,6 +327,12 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen
         // Last position only: at the real vocabulary a full chunk of logit rows would be
         // 0.48 GiB (Qwen3.8.md section 5).
         EXPECT_EQ( logits.shape(), ( shape_t{ batch_, 1, kVocab } ) );
+    }
+
+    TEST_F( QwenTransformerCudaTests, Prefill_ReadsEverySequencesOwnChunks )
+    {
+        expectBatchPrefillsEachSequenceAsAlone<QwenCuda>( allAttentionConfig(), kVocab );
+        expectBatchPrefillsEachSequenceAsAlone<QwenCuda>( hybridConfig(), kVocab );
     }
 
     TEST_F( QwenTransformerCudaTests, Prefill_ProducesFiniteLogits )

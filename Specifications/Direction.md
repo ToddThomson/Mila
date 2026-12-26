@@ -551,7 +551,8 @@ Settled 2026-09-23, each on the leaning this section recorded, when section 5 be
 ## 9. Non-Goals Through Section 6
 
 - A remote or hosted model behind `Mila::Agents`. Every agent is backed by Mila running locally.
-- Serving many users: batching, scheduling, multi-tenancy.
+- Multi-tenancy: accounts, quotas, and keeping one user's work apart from another's. Batching and scheduling serve whoever
+  calls, Mila Assistant's agents or any harness at the inference server's endpoints (`Agents/Scheduler.md`).
 - A model zoo. Selection stays the agentic-workflow-on-your-hardware rule.
 - A throughput race. Speed remains evidence.
 - Training through `Mila::Agents`. Training stays at the component and model level.

@@ -593,6 +593,7 @@ PUBLIC
         "Src/Dnn/Core/Generation/PromptPrefixReuse.ixx"
         "Src/Dnn/Core/Models/ModelState.ixx"
         "Src/Dnn/Core/Models/SavedPosition.ixx"
+        "Src/Dnn/Core/Models/PromptChunks.ixx"
         "Src/Dnn/Core/Models/LanguageModelNetwork.ixx"
         "Src/Dnn/Core/Models/ILanguageModel.ixx"
         "Src/Dnn/Core/Models/LanguageModel.ixx"

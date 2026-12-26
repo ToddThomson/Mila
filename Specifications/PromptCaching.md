@@ -78,9 +78,10 @@ Consequences:
   retokenize the assistant turn differently from the generated ids; the common prefix
   simply ends at the first divergence and the tail re-prefills. Savings become partial,
   correctness is untouched.
-- Multi-session paged caching (vLLM-style radix trees) remains out of scope; if MIS
+- Multi-session paged caching (vLLM-style radix trees) remains out of scope here; if MIS
   grows session routing, this single-session policy moves up a layer and the primitives
-  below carry over unchanged.
+  below carry over unchanged. That layer is `Agents/Scheduler.md` (draft), which finds each prompt the cached
+  conversation it goes on from. A paged cache is a direction (`Direction/DynamicDeployment.md` 8, step 4).
 
 ---
 
@@ -199,6 +200,11 @@ order (`QwenProtocolFormat.ACallReadAndRenderedKeepsTheModelsOrder`,
 
 - **Shipped**: every family, on CUDA and Metal but for Qwen 4, which is CUDA only until its Metal operations exist.
 - **Not exposed**: the inference server and the bindings do not pass `shared_prefix`; a new conversation there reads its
-  system prompt again on the families that cannot rewind.
+  system prompt again on the families that cannot rewind. What that costs, from the server's log of 764 requests of Hermes
+  Agent, Codex CLI and Claude Code on Qwen 4 (*measured* 2026-12-25): 9.07 million prompt tokens sent, 87% of them reused.
+  629 requests went on from the cache and read 579 new tokens each. 93 were a task's first message and read all of it, 7,684
+  tokens, about 2 s (*arithmetic*), and that is 60% of everything the model read. 34 were side requests under 1,000 tokens,
+  and 8 read a conversation again part way through, which is not explained yet.
 - **Deferred**: multi-session paged caching. Several agents take turns on one cache through `ModelState` instead
-  (`Apps/AssistantMasterSession.md` section 8).
+  (`Apps/AssistantMasterSession.md` section 8). Whether decoding them together is worth more than turns is measured
+  first (`Direction/DynamicDeployment.md` 14.5).

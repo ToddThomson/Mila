@@ -20,6 +20,7 @@ import Dnn.TensorTypes;
 import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
 import Dnn.LanguageModelNetwork;
+import Dnn.PromptChunks;
 import Dnn.Component;
 import Dnn.ComponentType;
 import Dnn.ModelType;
@@ -162,18 +163,18 @@ namespace Mila::Dnn
                     start_offset, T_prompt ) );
 
             std::int64_t offset = start_offset;
-            std::int64_t T_last = 0;
 
             TensorType* last_block_out = nullptr;
+
+            prompt_chunks_.begin();
 
             // Chunked prefill loop -- input is sliced into prefill_chunk_size_ chunks and fed through the network sequentially to populate the KV cache.
             // The final chunk output is used to extract the last token representation for LM head inference.
             while ( offset < T_prompt )
             {
                 const std::int64_t T_actual = std::min( prefill_chunk_size_, T_prompt - offset );
-                T_last = T_actual;
 
-                auto chunk_input = input.view( shape_t{ B, T_actual }, offset );
+                const auto chunk_input = prompt_chunks_.chunk( input, offset, T_actual, this->getExecutionContext() );
 
                 // Embed directly -- output buffer lives in token_embedding_
                 TensorType* block_input = &token_embedding_->forward( chunk_input );
@@ -190,10 +191,7 @@ namespace Mila::Dnn
             }
 
             // Extract last position from final chunk output -- [B, 1, model_dim]
-            dim_t last_pos_offset = (T_last - 1) * config_.getModelDim();
-            auto last_pos = last_block_out->view(
-                shape_t{ B, 1, config_.getModelDim() },
-                last_pos_offset );
+            const auto last_pos = prompt_chunks_.lastRows( *last_block_out, this->getExecutionContext() );
             
             normalized_ptr_ = &final_rmsnorm_->forward( last_pos );
 
@@ -475,6 +473,7 @@ namespace Mila::Dnn
 
             stats.device_state_bytes += block_workspace_.deviceStorageBytes();
             stats.device_state_bytes += gqa_workspace_.deviceStorageBytes();
+            stats.device_state_bytes += prompt_chunks_.deviceStorageBytes();
 
             return stats;
         }
@@ -615,6 +614,7 @@ namespace Mila::Dnn
 
                 stats.device_state_bytes +=
                     gqaWorkspaceDeviceBytes<TDeviceType, TPrecision>( granularity, B, NH, HS, T, prefill_chunk, prefill_chunk, prefillScoreWidth( T ) );
+                stats.device_state_bytes += PromptChunks<TDeviceType, TPrecision>::requiredBytes( B, prefill_chunk, config_.getModelDim(), granularity );
             }
 
             return stats;
@@ -754,6 +754,7 @@ namespace Mila::Dnn
                 gqa_workspace_ = makeGqaWorkspace<TDeviceType, TPrecision>(
                     this->getExecutionContext()->getDeviceId(), B, NH, HS, T_ctx, prefill_chunk_size_, prefill_chunk_size_,
                     prefillScoreWidth( T_ctx ), this->getName() + ".gqa_ws." );
+                prompt_chunks_.allocate( this->getExecutionContext()->getDeviceId(), B, prefill_chunk_size_, config_.getModelDim(), this->getName() + ".prompt" );
 
                 const GqaState gqa_state = gqa_workspace_.state();
 
@@ -819,6 +820,7 @@ namespace Mila::Dnn
         std::vector<TensorType*> block_input_ptrs_;
         std::vector<TensorType*> block_output_ptrs_;
         TensorType* normalized_ptr_{ nullptr };
+        PromptChunks<TDeviceType, TPrecision> prompt_chunks_;
         TensorType* logits_ptr_{ nullptr };
 
         // Declared last so it is destroyed first -- cudaStreamSynchronize() fires in

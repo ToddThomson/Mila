@@ -682,6 +682,113 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         EXPECT_EQ( greedyReply( *model ), greedyTokens( handBuiltLogits<Q8DenseNetwork>( std::nullopt ) ) );
     }
 
+    // Several sequences a pass (Specifications/Direction/DynamicDeployment.md 14.6), the experts split, traded and copied
+    // into the caches' empty rows behind the decode: bit for bit the batch with every expert on the device, called and
+    // replayed, and each sequence as it is alone.
+    TEST_F( Qwen4ModelQ4CudaTests, Batch_SplitTradedAndCopiedExperts_EachSequenceAsAlone )
+    {
+        using Q8DenseFp8CacheNetwork = Qwen4Transformer<DeviceType::Cuda, P, Q4_0, EmbeddingTableResidency::Device,
+            Quant::KvCache::PerTokenKvFp8<>, Quant::Weight::PerGroupInt8<32>>;
+
+        constexpr dim_t kLongContext = 1024;
+        constexpr dim_t kSteps = 96;
+
+        const auto run = [&]<typename TNetwork>( std::type_identity<TNetwork>, dim_t first, dim_t sequences, std::optional<dim_t> on_device, bool replay )
+        {
+            const Qwen4Config config = Qwen4Config::fromModelSettings( Serialization::WeightsReader( weightsPath() ).getModelSettings() )
+                .withMaxSequenceLength( kLongContext );
+            TNetwork network( "qwen4", config, Device::Cuda( 0 ) );
+
+            if ( on_device )
+                network.placeExpertsOnDevice( *on_device, descendingRanking( config.getNumLayers() ) );
+
+            network.build( BuildContext( shape_t{ sequences, kLongContext }, RuntimeMode::Inference ).withPrefillSize( kPrompt ) );
+            network.setDecodeReplay( replay );
+
+            Serialization::WeightsReader reader( weightsPath() );
+            network.loadParameters( reader );
+
+            const auto tokensOf = [&]( dim_t from, dim_t count )
+            {
+                Tensor<TensorDataType::INT32, CpuMemoryResource> host( Device::Cpu(), shape_t{ sequences, count } );
+
+                for ( dim_t s = 0; s < sequences; ++s )
+                {
+                    for ( dim_t i = 0; i < count; ++i )
+                    {
+                        const dim_t position = from + i;
+                        host.data()[ s * count + i ] = static_cast<std::int32_t>( ( tokens_[ static_cast<std::size_t>( position ) % tokens_.size() ]
+                            + 37 * ( first + s ) + position / 7 ) % kVocabulary );
+                    }
+                }
+
+                return host;
+            };
+
+            Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> prompt( Device::Cuda( 0 ), shape_t{ sequences, kPrompt } );
+            copy( tokensOf( 0, kPrompt ), prompt );
+            ( void )network.prefill( prompt );
+
+            Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> input( Device::Cuda( 0 ), shape_t{ sequences, 1 } );
+            std::vector<std::vector<float>> steps;
+
+            for ( dim_t position = kPrompt; position < kPrompt + kSteps; ++position )
+            {
+                copy( tokensOf( position, 1 ), input, context_.get() );
+                context_->synchronize();
+                steps.push_back( hostLogits( network, network.decode( input, position ) ) );
+                network.tradeExperts( TNetwork::kExpertTradeInterval / 4 );
+            }
+
+            replayed_ = network.isDecodeReplayed();
+            traded_ = network.expertsTraded() + network.expertsCopied();
+
+            return steps;
+        };
+
+        const auto check = [&]<typename TNetwork>( std::type_identity<TNetwork> network, const char* name )
+        {
+            for ( const dim_t sequences : { 2, 4, 8 } )
+            {
+                const auto whole = run( network, 0, sequences, std::nullopt, false );
+
+                for ( const bool replay : { false, true } )
+                {
+                    const auto split = run( network, 0, sequences, 3, replay );
+
+                    EXPECT_GT( traded_, 0 ) << name << ", " << sequences << " sequences";
+                    EXPECT_EQ( replayed_, replay ) << name << ", " << sequences << " sequences";
+
+                    for ( std::size_t step = 0; step < whole.size(); ++step )
+                        ASSERT_EQ( bitMismatches( split[ step ], whole[ step ] ), 0 ) << name << ", " << sequences << " sequences, step " << step << ", replay " << replay;
+                }
+
+                for ( dim_t s = 0; s < sequences; ++s )
+                {
+                    const auto alone = run( network, s, 1, std::nullopt, false );
+                    std::vector<double> errors;
+
+                    for ( std::size_t step = 0; step < whole.size(); ++step )
+                    {
+                        double worst = 0.0;
+
+                        for ( dim_t i = 0; i < kVocabulary; ++i )
+                            worst = std::max<double>( worst, std::abs( whole[ step ][ static_cast<std::size_t>( s * kVocabulary + i ) ] - alone[ step ][ static_cast<std::size_t>( i ) ] ) );
+
+                        errors.push_back( worst );
+                    }
+
+                    // A tie the rounding tips the other way moves a row by up to 0.27, so the median row is bounded.
+                    std::ranges::sort( errors );
+                    EXPECT_LE( errors[ errors.size() / 2 ], 0.1 ) << name << ", sequence " << s << " of " << sequences;
+                }
+            }
+        };
+
+        check( std::type_identity<Q4Network>{}, "BF16 dense, BF16 cache" );
+        check( std::type_identity<Q8DenseFp8CacheNetwork>{}, "Q8_0 dense, FP8 cache" );
+    }
+
     TEST_F( Qwen4ModelQ4CudaTests, PlaceExpertsOnDevice_RefusesACountPastTheExperts )
     {
         const Serialization::WeightsReader settings( weightsPath() );

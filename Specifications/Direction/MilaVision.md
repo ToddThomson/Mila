@@ -178,7 +178,7 @@ knowledge, conversations and sources, and Health understanding what none of them
 - **The root's intelligence is the supervisor** (*proposed*): 9.3's supervisor is the Workspace node's own agent, and
   a node above others reads its nodes as the supervisor reads journals. On the 16 GB reference card one model takes each
   node's part in turn (9.1), so the collective is shared time, not agents running side by side; a machine with room may
-  do more.
+  do more. Decoding several agents together would change that on one card too (`DynamicDeployment.md` 14.2, not built).
 - **A project has an app of its own, and the Workspace is where they live** (*current thinking*): a
   project app is the person's own local, private, secure app, made for them by Mila, and the workspace is where those
   apps live, as on a tablet: an operating system centred on the person, all local. The workspace is the person's own,
@@ -440,7 +440,7 @@ LLM Agents against Prompt Injections" (arXiv 2506.08837) surveys such patterns a
 | Rules after untrusted content | Section 8 | `Mila::Agents` | `../ToolCalling.md` open decision 2 |
 | Labels that survive compaction | A summary merges sources | `Mila::Agents` | `../Agents/Compaction.md` has no such concept |
 | Saved sessions | Resume with no prefill | `Mila::Agents`, models | `../Direction.md` 6.4, after v0.21.0 |
-| Several streams over one model | Background work yields the moment the person types | Models, `Mila::Agents` | One conversation at a time (`../Apps/AssistantInterface.md` section 2) |
+| Several streams over one model | Background work yields the moment the person types | Models, `Mila::Agents` | Conversations take turns, the person's first (`../Apps/AssistantMasterSession.md` 8.3). Decoding them together is `DynamicDeployment.md` 8, not built |
 | Two agents on one machine | A tool-less reader beside the agent that acts | Deployment, `Mila::Agents` | `../Direction.md` 6.5, not designed |
 | Tasks that outlive one response | Multi-step work with a trace | `Mila::Agents` | `../Agents/AgentTasks.md`, agreed, no code |
 | Work while the window is closed | Keeping up with a person's world | App, library | Out of the design until `../Apps/AssistantInterface.md` phase 11 |

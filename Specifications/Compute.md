@@ -139,9 +139,11 @@ Mila ops handle split buffers (QKV projection, etc.).
 This differs from HuggingFace's interleaved layout which falls out of fused QKV
 projections. Mila uses explicit separate projections so the contiguous layout is natural.
 
-**Batch size:** Mila targets B=1 for decode (single-user local inference). Batch > 1
-is not a current architectural requirement. The vectorized kernels are correct for B=1
-by construction.
+**Batch size:** decode serves one conversation at a time today, B=1, and the vectorized kernels
+are correct for B=1 by construction. Several rows a step exist for drafting, all of one
+conversation. Decoding several conversations together is designed, not yet a
+requirement; what it asks of the kernels is `KvCache/SequencePlaces.md`, and who runs in each step
+is `Agents/Scheduler.md`'s (draft).
 
 ---
 

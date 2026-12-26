@@ -167,6 +167,7 @@ export import Dnn.WeightQuantization;
 export import Dnn.KvCacheCompression;
 export import Dnn.ModelState;
 export import Dnn.SavedPosition;
+export import Dnn.PromptChunks;
 export import Dnn.LanguageModelNetwork;
 export import Dnn.ILanguageModel;
 export import Dnn.LanguageModel;

@@ -26,7 +26,8 @@ namespace Mila::Dnn
          * @param head_dim       The width of each indexer head (Qwen 4: indexer_head_dim).
          * @param budget         Tokens a query keeps from its complete blocks (Qwen 4: indexer_budget).
          * @param compress_ratio Tokens per block (Qwen 4: indexer_compress_ratio).
-         * @param max_sequence_length The longest sequence the compressed-key cache holds.
+         * @param max_sequence_length The longest sequence the compressed-key cache holds; a build at a shorter context holds
+         *                       that (forContext).
          */
         QsaIndexerConfig( dim_t model_dim, dim_t num_heads, dim_t head_dim, dim_t budget, dim_t compress_ratio,
             dim_t max_sequence_length )
@@ -44,6 +45,16 @@ namespace Mila::Dnn
             self.rope_theta_ = theta;
 
             return std::forward<Self>( self );
+        }
+
+        /// This indexer for sequences of at most @p positions: its cache of compressed keys, and the scores read against it,
+        /// are sized by the longest sequence.
+        [[nodiscard]] QsaIndexerConfig forContext( dim_t positions ) const
+        {
+            QsaIndexerConfig config( *this );
+            config.max_sequence_length_ = std::min( max_sequence_length_, positions );
+
+            return config;
         }
 
         /// Epsilon of the two norms (Qwen 4: rms_norm_eps).
@@ -74,8 +85,8 @@ namespace Mila::Dnn
         /// Tokens one query can select: the budget's blocks and a tail of up to compress_ratio - 1 tokens.
         dim_t getSelectionWidth() const noexcept { return budget_ + compress_ratio_ - 1; }
 
-        /// Blocks the compressed-key cache holds.
-        dim_t getMaxBlocks() const noexcept { return max_sequence_length_ / compress_ratio_; }
+        /// Blocks the compressed-key cache holds; one where the longest sequence completes none, so there is a cache.
+        dim_t getMaxBlocks() const noexcept { return std::max<dim_t>( max_sequence_length_ / compress_ratio_, 1 ); }
 
         /// The FP32 scratch a pass of scores takes for @p tokens queries a sequence: a row of getMaxBlocks() scores a
         /// query, for as many queries as 32 MB holds. A longer chunk is scored in runs of queries.

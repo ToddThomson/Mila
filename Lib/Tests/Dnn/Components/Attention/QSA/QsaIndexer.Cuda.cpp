@@ -201,11 +201,11 @@ namespace Mila::Tests::Dnn::Components::Attention
 
         /// Built for the widest capture step, its weights loaded from the reference; with @p zero_projection every
         /// query and key is zero, so every block scores the same.
-        std::unique_ptr<IndexerType> loaded( bool zero_projection = false, dim_t decode_tokens = 1 )
+        std::unique_ptr<IndexerType> loaded( bool zero_projection = false, dim_t decode_tokens = 1, dim_t context_length = kMaxSequence )
         {
             auto indexer = std::make_unique<IndexerType>( "indexer", captureConfig(), Device::Cuda( 0 ) );
-            indexer->build( BuildContext( shape_t{ 1, kWidestStep, kModelDim }, RuntimeMode::Inference, false )
-                .withDecodeTokens( decode_tokens ) );
+            indexer->build( BuildContext( shape_t{ 1, context_length, kModelDim }, RuntimeMode::Inference, false )
+                .withPrefillSize( kWidestStep ).withDecodeTokens( decode_tokens ) );
 
             const std::string source = "model.layers.3.self_attn.indexer.";
             auto projection = readFp32( *weights_, source + "index_qk_proj.weight" );
@@ -292,6 +292,34 @@ namespace Mila::Tests::Dnn::Components::Attention
     {
         EXPECT_THROW( QsaIndexerConfig( kModelDim, kHeads, kHeadDim, 10, kRatio, kMaxSequence )
             .withRotation( kRotaryDim, kTheta ).validate(), std::invalid_argument );
+    }
+
+    // The compressed keys are the context's, whatever length the model was trained to: a quarter of its positions.
+    TYPED_TEST( QsaIndexerCudaTests, Build_SizesTheCompressedKeysByTheContext )
+    {
+        const std::size_t granularity = allocationGranularity( Device::Cuda( 0 ) );
+        constexpr dim_t trained = dim_t{ 1 } << 20;
+        const auto config = QsaIndexerConfig( kModelDim, kHeads, kHeadDim, kBudget, kRatio, trained ).withRotation( kRotaryDim, kTheta );
+
+        const auto footprint = [&]( dim_t context_length )
+        {
+            const auto context = BuildContext( shape_t{ 1, context_length, kModelDim }, RuntimeMode::Inference, false )
+                .withPrefillSize( kWidestStep ).withAllocationGranularity( granularity );
+            typename TestFixture::IndexerType indexer( "indexer", config, Device::Cuda( 0 ) );
+            const std::size_t predicted = indexer.getRequiredMemory( context ).device_state_bytes;
+
+            indexer.build( context );
+            EXPECT_EQ( indexer.getMemoryStats().device_state_bytes, predicted ) << context_length;
+
+            return predicted;
+        };
+
+        const std::size_t longer = footprint( trained / 2 );
+        const std::size_t shorter = footprint( trained / 4 );
+        const std::size_t keys = static_cast<std::size_t>( trained / 4 / kRatio * kHeadDim ) * TensorDataTypeTraits<TestFixture::P>::size_in_bytes;
+
+        EXPECT_GE( longer - shorter, keys );
+        EXPECT_EQ( footprint( 2 * trained ), footprint( trained ) ) << "never past the trained length";
     }
 
     // ====================================================================
@@ -573,7 +601,7 @@ namespace Mila::Tests::Dnn::Components::Attention
         const auto build = [&]()
         {
             auto indexer = std::make_unique<IndexerType>( "indexer", config, Device::Cuda( 0 ) );
-            indexer->build( BuildContext( shape_t{ 1, kChunk, kModelDim }, RuntimeMode::Inference, false ) );
+            indexer->build( BuildContext( shape_t{ 1, config.getMaxSequenceLength(), kModelDim }, RuntimeMode::Inference, false ).withPrefillSize( kChunk ) );
             this->loadInto( *indexer->findComponent( "indexer.fc_qk_proj" ), projection );
             this->loadInto( *indexer->findComponent( "indexer.q_norm" ), norm_weight );
             this->loadInto( *indexer->findComponent( "indexer.k_norm" ), norm_weight );

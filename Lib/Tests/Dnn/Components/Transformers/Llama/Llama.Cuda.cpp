@@ -39,6 +39,8 @@
 
 import Mila;
 
+#include "Dnn/Components/Transformers/BatchPrefillChecks.h"
+
 namespace Mila::Tests::Dnn::Components::Transformers::Llama
 {
     using namespace Mila::Dnn;
@@ -233,6 +235,11 @@ namespace Mila::Tests::Dnn::Components::Transformers::Llama
     // ====================================================================
     // F. Prompt-prefix reuse (PromptCaching.md)
     // ====================================================================
+
+    TEST_F( LlamaTransformerCudaTests, Prefill_ReadsEverySequencesOwnChunks )
+    {
+        expectBatchPrefillsEachSequenceAsAlone<LlamaCuda>( smallConfig(), kVocab );
+    }
 
     // Rewinding to a prefix boundary and prefilling only the tail must reproduce the whole prefill's logits:
     // the KV rows [0, split) are a deterministic function of the tokens, so the two paths differ only in float

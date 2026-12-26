@@ -414,7 +414,7 @@ namespace Mila::Dnn
             stats += required( this->template getComponentAs<AttentionType>( n + ".gqa" ), contexts.qkv );
 
             if ( config_.hasIndexer() )
-                stats += required( indexer(), contexts.hidden );
+                stats += required( indexer(), contexts.indexer );
 
             stats += required( this->template getComponentAs<OutputGateType>( n + ".output_gate" ), contexts.query );
             stats += required( this->template getComponentAs<LinearType>( n + ".fc_o_proj" ), contexts.query );
@@ -468,8 +468,8 @@ namespace Mila::Dnn
 
         /**
          * @brief Each child's build context. The residuals see the n * H state and everything else H or the mixer's
-         *        widths; attention and RoPE are built at the context length, which sizes the KV cache and bounds the
-         *        positions, while the rest is built at the prefill chunk.
+         *        widths; attention, its indexer and RoPE are built at the context length, which sizes the KV cache and the
+         *        compressed keys and bounds the positions, while the rest is built at the prefill chunk.
          */
         struct BlockContexts
         {
@@ -480,6 +480,7 @@ namespace Mila::Dnn
             BuildContext key_norm;
             BuildContext qkv;
             BuildContext rope;
+            BuildContext indexer;
 
             dim_t batch{ 0 };
             dim_t chunk{ 0 };
@@ -504,6 +505,7 @@ namespace Mila::Dnn
             contexts.key_norm = context.withShape( shape_t{ B, chunk * config_.getNumKVHeads(), config_.getHeadDim() } );
             contexts.qkv = context.withShape( shape_t{ B, context_length, config_.getAttentionPackedQKVWidth() } );
             contexts.rope = context.withShape( shape_t{ B, context_length, config_.getQProjectionWidth() } );
+            contexts.indexer = context.withShape( shape_t{ B, context_length, config_.getModelDim() } );
 
             return contexts;
         }
@@ -567,7 +569,7 @@ namespace Mila::Dnn
                         w.indexer_scores, w.indexer_selected );
                 }
 
-                indexer_->build( contexts.hidden );
+                indexer_->build( contexts.indexer );
             }
 
             output_gate_ = this->template getComponentAs<OutputGateType>( n + ".output_gate" );
