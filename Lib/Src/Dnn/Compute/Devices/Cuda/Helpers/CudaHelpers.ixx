@@ -3,7 +3,7 @@
  * @brief CUDA utility functions for device management and kernel execution
  *
  * Binding a thread to a device, the runtime's versions and device count, and grid arithmetic. Choosing a device is
- * the deployment planner's (Specifications/Deployment.md 12.8, 12.9).
+ * the deployment planner's (Specifications/Deployment/Deployment.md 12.8, 12.9).
  */
 
 module;

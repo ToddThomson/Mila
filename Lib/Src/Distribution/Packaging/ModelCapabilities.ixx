@@ -2,7 +2,7 @@
  * @file ModelCapabilities.ixx
  * @brief What a model was trained to do, as its manifest declares it.
  *
- * See Specifications/ModelDistribution.md, Capabilities and modalities.
+ * See Specifications/Distribution/ModelDistribution.md, Capabilities and modalities.
  */
 
 export module Distribution.ModelCapabilities;
@@ -33,7 +33,7 @@ namespace Mila::Distribution
          *        calls tools correctly deep into a conversation.
          *
          * Measured, not copied: written only for a model whose context profile has been measured
-         * (Specifications/ContextProfile.md). A model can call tools and not be agentic.
+         * (Specifications/Tools/ContextProfile.md). A model can call tools and not be agentic.
          */
         bool agentic{ false };
 
@@ -42,7 +42,7 @@ namespace Mila::Distribution
          *        interview that sets the assistant up with the person.
          *
          * Measured, not copied, like `agentic`: written only for a model the interview has been measured on
-         * (Specifications/Apps/AssistantOnboarding.md 4.4). Several models may carry it; the setup picks one for the
+         * (Specifications/Apps/Assistant/AssistantOnboarding.md 4.4). Several models may carry it; the setup picks one for the
          * computer through the planner (`onboardingModel`).
          */
         bool onboarding{ false };

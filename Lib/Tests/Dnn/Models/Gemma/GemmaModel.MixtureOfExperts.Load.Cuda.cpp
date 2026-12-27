@@ -1,6 +1,6 @@
 /**
  * @file GemmaModel.MixtureOfExperts.Load.Cuda.cpp
- * @brief Gemma 4 26B-A4B loaded at FP4 and at Q4_0: its footprint against the driver and Specifications/Gemma.md s10.5,
+ * @brief Gemma 4 26B-A4B loaded at FP4 and at Q4_0: its footprint against the driver and Specifications/Dnn/Models/Gemma/Gemma.md s10.5,
  * and its greedy tokens against HuggingFace.
  *
  * Quantizes the 47 GiB BF16 conversion of Google's quantization-aware checkpoint on load, so it needs the weights and

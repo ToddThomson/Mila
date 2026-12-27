@@ -81,7 +81,7 @@ namespace Mila::Dnn::Compute
         using type = CudaLinearOp<TensorDataType::BF16, PerChannelFp8<>>;
     };
 
-    // Sub-4-bit codebook paths (Specifications/Qwen3.8.md). BF16 only: the GEMV kernels
+    // Sub-4-bit codebook paths (Specifications/Dnn/Models/Qwen/Qwen3.8.md). BF16 only: the GEMV kernels
     // are BF16 in / BF16 out, and an op that cannot honor a precision must carry no row
     // for it. They resolve to CudaLinearOp like every other weight format -- the policy,
     // not a second operation, is what selects the decode kernel and the prefill strategy.

@@ -3,7 +3,7 @@
  * @brief Plan, then execute, through the public entry points: a load builds what its plan priced, FP8 KV cache
  *        included, keeps the plan, refuses a package it was not priced for, and throws a refusal it has no plan for.
  *
- * Specifications/Deployment.md sections 3.6 and 7, and negative N4. Needs exported weights, so it never runs
+ * Specifications/Deployment/Deployment.md sections 3.6 and 7, and negative N4. Needs exported weights, so it never runs
  * in CI.
  */
 

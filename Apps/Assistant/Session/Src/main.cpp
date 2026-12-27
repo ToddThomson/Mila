@@ -172,7 +172,7 @@ static void printUsage( const char* program )
         << "Usage: " << program << " [options]\n"
         << "\n"
         << "Mila Assistant's session: requests in as JSON lines on standard input, events out as JSON lines on\n"
-        << "standard output (Specifications/Apps/MilaAssistant.md section 4). Log records go to standard error. End of input\n"
+        << "standard output (Specifications/Apps/Assistant/MilaAssistant.md section 4). Log records go to standard error. End of input\n"
         << "ends it. Its settings are kept in settings.json at the top of the workspace folder.\n"
         << "\n"
         << "  --model <name>          Load this model, as 'mila-store models' lists it.\n"

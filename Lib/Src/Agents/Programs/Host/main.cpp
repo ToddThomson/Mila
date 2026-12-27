@@ -12,7 +12,7 @@
  *                                            the run's output on 1 and 2; "exit <code>" or "error <why>" on 3
  *     mila-program-host --console <request file> <library> <title> <temporary folder>
  *                                            a program the person runs, in the terminal window Terminal opened for
- *                                            it, sharing that terminal (Apps/AssistantProjects.md 4.6.1); the window
+ *                                            it, sharing that terminal (Apps/Assistant/AssistantProjects.md 4.6.1); the window
  *                                            stays until a key is pressed, and the run's temporary folder is removed
  */
 

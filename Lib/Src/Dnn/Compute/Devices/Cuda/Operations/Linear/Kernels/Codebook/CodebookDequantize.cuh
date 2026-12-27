@@ -19,7 +19,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
      * This is the two-phase prefill path: one full BF16 expansion of the weight matrix
      * per forward, then a standard cuBLASLt GEMM. It is deliberately the cheap way to
      * reach a working prefill at 3B scale and does NOT scale to Qwen3.8 -- one
-     * 5120x17408 FFN matrix expands to 170 MiB, which is why Specifications/Qwen3.8.md
+     * 5120x17408 FFN matrix expands to 170 MiB, which is why Specifications/Dnn/Models/Qwen/Qwen3.8.md
      * section 5 requires the fused tile-load GEMM before the 27B chassis runs.
      *
      * Requirements match the GEMV: C % 16 == 0 and C % group_size == 0, group_size in

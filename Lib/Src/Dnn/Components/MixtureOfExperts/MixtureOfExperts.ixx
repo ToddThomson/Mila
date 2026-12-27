@@ -255,7 +255,7 @@ namespace Mila::Dnn
 
         /**
          * @brief Hold only these experts in device memory and the rest in host memory the device reads in place
-         *        (Models/Qwen4-MoE.md 8, phase F step 1); before build(). Where an expert is read from changes
+         *        (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1); before build(). Where an expert is read from changes
          *        nothing it computes.
          *
          * The device holds its experts in ascending order, and so does host memory. A Q4_0 bank on CUDA only.
@@ -1010,7 +1010,7 @@ namespace Mila::Dnn
         }
 
     public:
-        /// The staging a prefill reads this bank's host experts through (Models/Qwen4-MoE.md 6); void where none.
+        /// The staging a prefill reads this bank's host experts through (Dnn/Models/Qwen4/Qwen4-MoE.md 6); void where none.
         using ExpertStagingType = typename ExpertStagingOf<OpType>::type;
 
         /// A bank whose host experts a long prefill can copy to the device: Q4_0 on CUDA.

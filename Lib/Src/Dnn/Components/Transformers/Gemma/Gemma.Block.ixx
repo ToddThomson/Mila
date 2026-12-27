@@ -531,7 +531,7 @@ namespace Mila::Dnn
          * and a generic recursion over getComponents() would size every one of them against
          * the block's shape. Children are fetched by name rather than read from the member
          * pointers, which onBuilding() assigns and are therefore null before a build.
-         * See Specifications/MemoryFootprint.md section 4.4.
+         * See Specifications/Dnn/Core/Components/MemoryFootprint.md section 4.4.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {
@@ -702,7 +702,7 @@ namespace Mila::Dnn
          * rows, the output projection is query width, and the attention layer is built at
          * the FULL context length so it sizes the KV cache while everything else is built at
          * the prefill chunk. Derived once here so onBuilding() and getRequiredMemory() cannot
-         * disagree about any of it -- see Specifications/MemoryFootprint.md section 4.4.
+         * disagree about any of it -- see Specifications/Dnn/Core/Components/MemoryFootprint.md section 4.4.
          */
         struct BlockBuildContexts
         {

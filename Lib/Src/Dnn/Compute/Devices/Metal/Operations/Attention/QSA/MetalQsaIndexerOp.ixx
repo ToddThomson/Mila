@@ -26,7 +26,7 @@ import Dnn.TensorTypes;
 namespace Mila::Dnn::Compute::Metal::Qsa
 {
     /**
-     * @brief The indexer's steps after its query norm (Specifications/Qwen4.md 3.3), as `CudaQsaIndexerOp` has them.
+     * @brief The indexer's steps after its query norm (Specifications/Dnn/Models/Qwen4/Qwen4.md 3.3), as `CudaQsaIndexerOp` has them.
      *
      *   rotateQueries:  q_h = RoPE( q_h ), in place                                     [B, T, heads, head_dim]
      *   compress:       kc[b] = RoPE_at(4b)( RmsNorm_k( mean( k_raw of block b ) ) )    each block completing

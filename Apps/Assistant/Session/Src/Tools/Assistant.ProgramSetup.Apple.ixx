@@ -234,7 +234,7 @@ namespace Mila::Assistant
         }
 
         /// The program that runs a script with a window of its own: none, since no program with a window runs on the
-        /// Mac yet (Apps/AssistantWindowPrograms.md 8).
+        /// Mac yet (Apps/Assistant/AssistantWindowPrograms.md 8).
         [[nodiscard]] static std::optional<std::filesystem::path> windowInterpreter( const std::filesystem::path&,
             std::span<const std::filesystem::path> )
         {

@@ -3,7 +3,7 @@
  * @brief Qwen 3.8's four-layer packed build loads and runs on Metal in FP16 and BF16, under its own per-role plan.
  *
  * Four layers of sixty-four generate nothing meaningful, but they reach every codebook format, both block kinds and the whole
- * load path. Correctness is Notebooks/MetalQwen.md's gate; this is the machinery. Needs the build, so it never runs in CI.
+ * load path. Correctness is Archived/Dnn/Compute/Devices/Metal/MetalQwen.md's gate; this is the machinery. Needs the build, so it never runs in CI.
  */
 
 #include <gtest/gtest.h>

@@ -5,7 +5,7 @@
  * One of the two block kinds in the 3:1 interleave. The other, QwenDeltaNetBlock, is a
  * separate class rather than a flag on this one: Gemma's two kinds are ONE mixer at two
  * geometries, so a `bool kGlobal` fits it, while Qwen's two kinds are different mixers and
- * share no projection shape (Specifications/Qwen3.8.md section 8, Phase 2 revision).
+ * share no projection shape (Specifications/Dnn/Models/Qwen/Qwen3.8.md section 8, Phase 2 revision).
  *
  * Standard pre-norm decoder, with one delta that has no precedent in the tree:
  *
@@ -444,7 +444,7 @@ namespace Mila::Dnn
          *
          * Children are named rather than walked: each is built with its OWN context, and a
          * generic recursion over getComponents() would size every one of them against the
-         * block's shape. See Specifications/MemoryFootprint.md section 4.4.
+         * block's shape. See Specifications/Dnn/Core/Components/MemoryFootprint.md section 4.4.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {
@@ -850,7 +850,7 @@ namespace Mila::Dnn
                 // than head_dim. Gemma -- and so the shared default -- does neither. BOTH
                 // halves matter: selecting this layout while the cache still spread the
                 // spectrum across head_dim made every number worse, because the pairing then
-                // disagreed with the frequencies. See Specifications/Qwen3.8.md.
+                // disagreed with the frequencies. See Specifications/Dnn/Models/Qwen/Qwen3.8.md.
                 .withRotaryLayout( RotaryLayout::RotaryPrefix );
             this->addComponent( std::make_shared<RopeType>( n + ".rope", rope_config ) );
 

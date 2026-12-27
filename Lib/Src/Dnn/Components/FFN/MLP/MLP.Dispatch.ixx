@@ -3,7 +3,7 @@
  * @brief Activation dispatch helpers for MLP.
  */
 
-// RETIRED (FFN consolidation, see Specifications/FfnAndMoE.md): MLP is now pinned to
+// RETIRED (FFN consolidation, see Specifications/Dnn/Components/FFN/FfnAndMoE.md): MLP is now pinned to
 // a concrete Gelu child, so the runtime activation dispatch (mlp_activation_impl,
 // the std::function bridge, the SwiGLU branch) no longer exists. This partition is
 // out of the build (removed from Lib/CMakeLists.txt) and is no longer imported by

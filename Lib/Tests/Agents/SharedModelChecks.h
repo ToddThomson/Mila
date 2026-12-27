@@ -1,6 +1,6 @@
 /**
  * @file SharedModelChecks.h
- * @brief The check every backend runs on agents over one model (Specifications/Apps/AssistantMasterSession.md 8.3):
+ * @brief The check every backend runs on agents over one model (Specifications/Apps/Assistant/AssistantMasterSession.md 8.3):
  *        a master (First) that sends while a worker (WhenIdle) is in the middle of its reply takes the device at the
  *        worker's next pause point, and both replies are the ones they give when the two never overlap.
  *        SharedModel.Cuda.cpp and SharedModel.Metal.cpp say which devices a model may open on.

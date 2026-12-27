@@ -2,7 +2,7 @@
  * @file DeviceAllocation.ixx
  * @brief What one device allocation occupies once the driver has rounded it, and the device's free memory.
  *
- * The two readings a footprint prediction takes from the device. See Specifications/MemoryFootprint.md 11.3 and 11.8.
+ * The two readings a footprint prediction takes from the device. See Specifications/Dnn/Core/Components/MemoryFootprint.md 11.3 and 11.8.
  */
 
 export module Compute.DeviceAllocation;

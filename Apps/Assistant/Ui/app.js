@@ -691,7 +691,7 @@ function onTransportMessage( message )
     dispatch( message );
 
     // A project's program that could not run beside Mila says why as any session error does; a chat's says it in its
-    // reply (Apps/AssistantWindowPrograms.md 5).
+    // reply (Apps/Assistant/AssistantWindowPrograms.md 5).
     if ( message.type === 'program.window_closed' && typeof message.problem === 'string' && message.project !== '' )
         dispatch( { type: 'error', text: message.name + ' could not run: ' + message.problem, during: null } );
 

@@ -1,6 +1,6 @@
 """
 One long job, done by an agent over a model the inference server is serving, in one of two ways
-(Specifications/Apps/AssistantMasterSession.md 4.4):
+(Specifications/Apps/Assistant/AssistantMasterSession.md 4.4):
 
     whole   one conversation, given the job and left to finish it
     steps   a conversation that writes a plan, then a new conversation for each step, which is given the plan and the notes of

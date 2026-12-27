@@ -3,7 +3,7 @@
  * @brief Linear on Metal on Qwen's two- and three-bit codebook weights, in FP16 and BF16, against a double-precision reference
  *        on the codes, scales and table as the library's own codec packs and decodes them.
  *
- * The gate is Notebooks/MetalQwen.md section 1.1.
+ * The gate is Archived/Dnn/Compute/Devices/Metal/MetalQwen.md section 1.1.
  */
 
 #include <gtest/gtest.h>

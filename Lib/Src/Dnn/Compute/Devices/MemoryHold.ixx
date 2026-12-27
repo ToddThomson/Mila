@@ -13,7 +13,7 @@ namespace Mila::Dnn::Compute
      * @brief How firmly a device keeps Mila's memory while it is not in use.
      *
      * Only a device whose memory the operating system can page or hand to another application has anything to keep; on
-     * CUDA every hold is the same. On a Mac (Specifications/Metal/MetalBackend.md section 5, W3d):
+     * CUDA every hold is the same. On a Mac (Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md section 5, W3d):
      */
     export enum class MemoryHold
     {

@@ -2,7 +2,7 @@
  * @file MultiHeadAttentionConfig.cpp
  * @brief Config-archetype tests for MultiHeadAttentionConfig.
  *
- * Reference instance of the config archetype (see Specifications/Testing.md):
+ * Reference instance of the config archetype (see Specifications/Tests/Testing.md):
  * required-constructor fields (model_dim, num_heads), fluent overrides, validate()
  * (the documented @throws), and the metadata round-trip. Device-agnostic, rides
  * the CPU gate.

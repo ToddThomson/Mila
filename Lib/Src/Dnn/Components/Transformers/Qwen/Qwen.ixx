@@ -7,7 +7,7 @@
  * ITransformerBlock*, and drive them polymorphically (one virtual call per layer per token step,
  * negligible against the per-layer GEMMs). What is NOT copied is Gemma's `bool kGlobal`
  * flag: that is right for one mixer at two geometries, and Qwen's two kinds are different
- * mixers (Specifications/Qwen3.8.md section 8, Phase 2 revision).
+ * mixers (Specifications/Dnn/Models/Qwen/Qwen3.8.md section 8, Phase 2 revision).
  *
  * ## Two block kinds, two memory models
  *

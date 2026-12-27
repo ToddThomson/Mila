@@ -20,7 +20,7 @@
  *
  * Section H covers the TTableResidency axis: a table in pinned host memory, gathered
  * across PCIe by the same kernel, which is how Qwen 3.8 keeps 2.37 GiB off a 12 GiB
- * card (Specifications/Qwen3.8.md section 5, item 6).
+ * card (Specifications/Dnn/Models/Qwen/Qwen3.8.md section 5, item 6).
  *
  * Section F covers the TTableQuantization = PerChannelFp8<> axis (D4 Design B):
  * quantize-on-load through loadParameter("wte", bf16_blob) and the FP8

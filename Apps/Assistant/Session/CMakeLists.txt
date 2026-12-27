@@ -1,4 +1,4 @@
-# Mila Assistant's session process (Specifications/Apps/MilaAssistant.md section 6.1): an agent and its session,
+# Mila Assistant's session process (Specifications/Apps/Assistant/MilaAssistant.md section 6.1): an agent and its session,
 # spoken to as JSON lines on stdio by the window. It links the Mila library alone.
 add_executable( mila-session
     "Src/main.cpp"

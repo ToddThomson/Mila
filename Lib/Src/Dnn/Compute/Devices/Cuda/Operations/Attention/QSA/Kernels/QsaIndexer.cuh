@@ -6,7 +6,7 @@
 namespace Mila::Dnn::Compute::Cuda::Qsa
 {
     /**
-     * @brief The indexer's geometry for one call (Specifications/Qwen4.md 3.3).
+     * @brief The indexer's geometry for one call (Specifications/Dnn/Models/Qwen4/Qwen4.md 3.3).
      *
      * A block b holds the tokens b * compress_ratio .. b * compress_ratio + compress_ratio - 1; a query at position p
      * sees (p + 1) / compress_ratio complete blocks and a tail of the rest.

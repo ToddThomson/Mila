@@ -4,7 +4,7 @@
  *
  * The other of the two block kinds in the 4-layer interleave -- three of these per
  * QwenAttentionBlock. A separate class rather than a flag, because the two kinds differ in
- * the MIXER itself and share no projection shape (Specifications/Qwen3.8.md section 8).
+ * the MIXER itself and share no projection shape (Specifications/Dnn/Models/Qwen/Qwen3.8.md section 8).
  *
  * Same pre-norm skeleton as the attention block; only the mixer differs:
  *
@@ -100,7 +100,7 @@ namespace Mila::Dnn
      *                     does not name this family's DeltaNet roles.
      * @tparam TGateActivation The gated norm's activation on z. SiLU for Qwen 3.8, whose
      *                     `output_gate_type` the reference never reads; Qwen 4 reads it, and
-     *                     its preview sets sigmoid (Specifications/Qwen4.md section 3.2).
+     *                     its preview sets sigmoid (Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.2).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision,
         typename TWeightPlan = QwenReferencePrecisionPlan,

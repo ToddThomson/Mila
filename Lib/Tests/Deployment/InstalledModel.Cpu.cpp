@@ -3,7 +3,7 @@
  * @brief An installed model by name: what the library answers before anything loads, and the manifest fields that
  *        answer comes from.
  *
- * Specifications/Deployment.md 8.1 and ModelDistribution.md, Capabilities and modalities. Runs offline against a
+ * Specifications/Deployment/Deployment.md 8.1 and ModelDistribution.md, Capabilities and modalities. Runs offline against a
  * scratch store; nothing here reads weights.
  */
 

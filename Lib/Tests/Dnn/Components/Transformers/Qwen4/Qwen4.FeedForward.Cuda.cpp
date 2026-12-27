@@ -3,7 +3,7 @@
  * @brief Qwen4FeedForward<DeviceType::Cuda, {FP32, BF16}>: its Qwen 4 reference gate at every layer, and one decode step
  * under replay.
  *
- * The gate (Specifications/Models/Qwen4-MoE.md phase C, step 4) reads the tiny reference produced by
+ * The gate (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md phase C, step 4) reads the tiny reference produced by
  * Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py --variant moe: what each layer's feed-forward read (the gated
  * residual's `mlp_residual.mixed`) and what it returned (`mlp`), at both prefill chunks and every decode step, with the
  * weights from the checkpoint the reference wrote. Each test skips when its input is absent.

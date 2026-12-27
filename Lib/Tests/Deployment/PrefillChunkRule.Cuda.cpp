@@ -2,7 +2,7 @@
  * @file PrefillChunkRule.Cuda.cpp
  * @brief The chunk a network is built with is chosen once, from one reading, and the build executes it.
  *
- * Specifications/Deployment.md Phase 2, on a synthetic geometry per family: the rule, G1 (plan equals
+ * Specifications/Deployment/Deployment.md Phase 2, on a synthetic geometry per family: the rule, G1 (plan equals
  * build, at every rung) and N1 (a build that read free memory itself would build a different rung than it
  * was given). Runs wherever CUDA does. G1 on the real models is PlanEqualsBuild.Cuda.cpp.
  */

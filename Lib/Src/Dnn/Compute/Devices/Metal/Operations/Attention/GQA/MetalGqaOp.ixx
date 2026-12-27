@@ -46,7 +46,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
      * the block being the rows the score buffers it was wired hold. The fused prefill reads no score
      * buffer, which is why the transformer, which sizes those, is the one that chooses. A decode
      * writes the cache, then splits the keys over a fixed number of blocks and merges them, reading the position from the execution
-     * context (`MetalBackend.md` section 4.4, `Notebooks/MetalDecodeAttention.md`); a decode of a few tokens in a row runs each at its
+     * context (`MetalBackend.md` section 4.4, `Archived/Dnn/Compute/Devices/Metal/MetalDecodeAttention.md`); a decode of a few tokens in a row runs each at its
      * own position, the verify of a speculative round (`MetalBackend.md` section 4.6).
      *
      * An FP8 cache holds each row, one KV head at one token, as E4M3 codes with one FP32 scale, [B, NKV, capacity] for K and for V. A
@@ -257,7 +257,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
          * @brief Whether the unfused pipeline is the faster prefill at `head_size` where it is given a block of score rows.
          *
          * A head of 512 over an uncompressed cache, measured on an M1 Pro from 32 query positions a block up
-         * (`Metal/MetalGlobalAttentionPrefill.md` fact 13). An FP8 cache is not measured unfused, and stays fused.
+         * (`Archived/Dnn/Compute/Devices/Metal/MetalGlobalAttentionPrefill.md` fact 13). An FP8 cache is not measured unfused, and stays fused.
          */
         static bool prefersUnfusedPrefill( dim_t head_size )
         {
@@ -304,7 +304,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
             }
 
             // A block of query positions at a time, each a prefill of its own rows at its own offset: every row's softmax is whole, so
-            // nothing is carried between blocks (`Metal/MetalGlobalAttentionPrefill.md` section 7). The shape is MLX's
+            // nothing is carried between blocks (`Archived/Dnn/Compute/Devices/Metal/MetalGlobalAttentionPrefill.md` section 7). The shape is MLX's
             // sdpa_full_self_attention_blocked (ml-explore/mlx v0.32.4, scaled_dot_product_attention.cpp). One batch at a time, since
             // a block's rows of Q and of the output are contiguous only within a batch.
             const int block = scoreBlockRows( tokens );
@@ -559,7 +559,7 @@ namespace Mila::Dnn::Compute::Metal::Gqa
     private:
 
         // Fixed, so that a decode step's grid never changes; within 11% of the best count on average over the shapes and depths
-        // measured, 27% at worst (Notebooks/MetalDecodeAttention.md section 2).
+        // measured, 27% at worst (Archived/Dnn/Compute/Devices/Metal/MetalDecodeAttention.md section 2).
         static constexpr std::size_t kDecodeBlocks = 32;
 
         // A lane holds at most 16 of a head's channels in a decode step.

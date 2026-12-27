@@ -11,7 +11,7 @@ WHY THIS EXISTS. The 26B-A4B checkpoint is 48 GiB against 31.8 GB of host RAM an
 16 GiB card, so `from_pretrained` cannot run. This driver holds ONE decoder layer
 resident: it materializes layer i straight from the shards, runs it on the hidden
 state, frees it and moves on. Peak residency is one layer (~1.6 GiB at bfloat16) plus
-the tied 1.37 GiB table at the end. Method of record: Specifications/Qwen3.8.md s8.
+the tied 1.37 GiB table at the end. Method of record: Specifications/Dnn/Models/Qwen/Qwen3.8.md s8.
 
 WHAT IT EMITS. A MILA `.bin` container, read by `WeightsReader`, holding the
 last-token hidden state after every layer, after the final norm, and the last-position

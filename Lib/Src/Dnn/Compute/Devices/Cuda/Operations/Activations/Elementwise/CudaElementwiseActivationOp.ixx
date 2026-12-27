@@ -5,7 +5,7 @@
  * Templated on precision and a compile-time functor (from the shared
  * ElementwiseActivation library). The op launches its single specialized kernel
  * directly -- no host switch in forward() -- so the per-element hot path is
- * branch-free (see Specifications/FfnAndMoE.md section 5.1).
+ * branch-free (see Specifications/Dnn/Components/FFN/FfnAndMoE.md section 5.1).
  */
 
 module;

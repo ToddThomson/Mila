@@ -4,7 +4,7 @@ How an agent carries a task to its end over many responses, knows how it ended, 
 the task, its budget, the autonomy policy, the trace and the folder that holds them.
 
 **Status:** agreed 2026-11-03 (decisions in section 10). Not scheduled, no code, apart from compaction's seam
-(section 7), which is part of v0.21.0's compaction item. v0.21.0's worker (`../Apps/AssistantMasterSession.md` 10, phase 3,
+(section 7), which is part of v0.21.0's compaction item. v0.21.0's worker (`../Apps/Assistant/AssistantMasterSession.md` 10, phase 3,
 admitted 2026-12-14) needs phase 2 of section 11 sooner than decision 7 has it. This carries
 `Direction.md` 6.1 and `MilaProductFamily.md` *Agentic* into today's `Mila::Agents`.
 
@@ -180,7 +180,7 @@ scratch buffers of `GqaWorkspace` and `Qwen.DeltaNetBlock.Workspace`, and `Noteb
   works without it.
 - **It is the library's, not the model's.** It is written with plain file I/O, and no tool reaches it.
 - **A folder a call can write is refused as a task folder.** Otherwise a call could rewrite the record of what it did,
-  and a run's home (`../ContainedPrograms.md` 4.7) is exactly that: a folder a contained program writes. The check
+  and a run's home (`Agents/ContainedPrograms.md` 4.7) is exactly that: a folder a contained program writes. The check
   compares final paths against the grant's folders read-write and its run's home, as the grant does for a file, when
   the run starts and whenever the session's grant changes.
 - **It is not where the work happens.** The work is in the grant's folders, and the grant stays the one limit on what a
@@ -236,11 +236,11 @@ conversation. It begins with its part of the plan and the notes of the steps bef
 So the plan is written after every step and is enough to go on from, where `conversation.json` serves only a step in progress.
 
 - **`TaskPlan` gains,** for each step, a check and the notes it left, and for the whole plan its goal and the goal's check: work
-  towards a goal takes several passes, each planned from what the last one showed (`../Apps/AssistantMasterSession.md` 4.4).
+  towards a goal takes several passes, each planned from what the last one showed (`../Apps/Assistant/AssistantMasterSession.md` 4.4).
 - **It already has `change_plan` and `read_plan`** in Mila Assistant (2026-12-26): the steps not finished are replaced and the
   finished ones stand, and the plan is the project's, kept in its folder.
 - **The library offers it to any program.** Mila Assistant's long session is its first use
-  (`../Apps/AssistantMasterSession.md` 4.4). The inference server has none, since a harness brings its own plan.
+  (`../Apps/Assistant/AssistantMasterSession.md` 4.4). The inference server has none, since a harness brings its own plan.
 - **The cost is what a new context forgets.** The notes have to carry it and stay short, and whether they do is measured.
 
 ### 8.2 Get Things Done

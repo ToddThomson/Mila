@@ -44,7 +44,7 @@ namespace Mila::Dnn
          * This one does not name a format at all: it says "build this model the way its
          * designers allocated its bits", and which formats that means is the family's to
          * define -- Qwen 3.8 spends 2.5 bits on the feed-forward gate/up pair and 4.125 on
-         * full attention (Specifications/Qwen3.8.md section 5).
+         * full attention (Specifications/Dnn/Models/Qwen/Qwen3.8.md section 5).
          *
          * A family with no plan must REFUSE this value rather than fall back to a uniform
          * policy, which is why dispatchWeightQuantization handles it explicitly.

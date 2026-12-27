@@ -2,7 +2,7 @@
  * @file LpeConfig.cpp
  * @brief Config-archetype tests for LpeConfig (learned positional encoder).
  *
- * Reference instance of the config archetype (see Specifications/Testing.md):
+ * Reference instance of the config archetype (see Specifications/Tests/Testing.md):
  * fluent setters (withEmbeddingDim / withMaxSequenceLength / withVocabularyLength),
  * validate(), and the metadata round-trip. Device-agnostic, rides the CPU gate.
  *

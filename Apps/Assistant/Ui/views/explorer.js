@@ -968,7 +968,7 @@ export function createExplorerView( root, storage, actions )
             line.append( element( 'span', 'explorer-arrow' ), element( 'span', 'explorer-status' ), icon,
                 element( 'span', 'explorer-name', program.name ) );
 
-            // A program with a window running beside Mila ends here, on its own row (Apps/AssistantWindowPrograms.md 5).
+            // A program with a window running beside Mila ends here, on its own row (Apps/Assistant/AssistantWindowPrograms.md 5).
             const going = windowRunOf( state, shown.key, program.path );
 
             if ( going !== undefined )

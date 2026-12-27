@@ -14,7 +14,7 @@ namespace Mila::Dnn::Compute
      *
      * Free memory is read, never modeled: it already accounts for the display compositor,
      * other processes, and anything else resident, none of which a library can predict.
-     * See Specifications/MemoryFootprint.md section 2.
+     * See Specifications/Dnn/Core/Components/MemoryFootprint.md section 2.
      */
     export struct DeviceMemoryInfo
     {

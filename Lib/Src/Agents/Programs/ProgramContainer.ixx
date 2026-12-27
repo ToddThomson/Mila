@@ -34,7 +34,7 @@ namespace Mila::Agents
         /**
          * @brief Starts a program in a console window of its own, the person's to read and type into, held as a run is
          *        held, and returns once it has started; the window stays open after the program ends
-         *        (Apps/AssistantProjects.md 4.6.1). The program has no time limit: it ends when it ends or the person
+         *        (Apps/Assistant/AssistantProjects.md 4.6.1). The program has no time limit: it ends when it ends or the person
          *        closes its window. `run.time` bounds only the check of its folders.
          *
          * @return Nothing once it has started, or why it could not be; a container that has no such window says so.
@@ -55,7 +55,7 @@ namespace Mila::Agents
 
         /**
          * @brief Runs a program with a window of its own beside the application's, on the person's own desktop, and
-         *        waits until it ends, the person closes it or stop is requested (Apps/AssistantWindowPrograms.md 5).
+         *        waits until it ends, the person closes it or stop is requested (Apps/Assistant/AssistantWindowPrograms.md 5).
          *
          * Whatever `run` asks, the program reads its folders and writes none of them, its home is a scratch folder
          * of its own removed when the run ends, and it has no network: it can read the screen, so what it reads must

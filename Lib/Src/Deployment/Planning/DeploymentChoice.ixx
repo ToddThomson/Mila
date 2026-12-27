@@ -1,7 +1,7 @@
 /**
  * @file DeploymentChoice.ixx
  * @brief How a model runs when the person leaves it open: its KV cache, and whether it decodes with the draft model its
- *        package carries. See Specifications/Deployment.md 2.1 and 12.11.
+ *        package carries. See Specifications/Deployment/Deployment.md 2.1 and 12.11.
  */
 
 export module Deployment.DeploymentChoice;
@@ -24,7 +24,7 @@ namespace Mila::Deployment
      *        chunks as long.
      *
      * Both are worth more than a faster reply. Experts the draft model moves to host memory are not counted: the speedup
-     * was measured with them there (Models/Qwen4-MoE.md 9, decision 7).
+     * was measured with them there (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7).
      */
     export inline bool draftModelFits( const DeploymentPlan& without, const DeploymentPlan& with ) noexcept
     {

@@ -2,7 +2,7 @@
  * @file SavedState.Metal.cpp
  * @brief A conversation's saved state, put back after another conversation ran over every layer, goes on as the run
  *        that never stopped, bit for bit; and a reply paused at its pause points is the reply never paused
- *        (Specifications/Apps/AssistantMasterSession.md 8.2 to 8.4), on Metal. The checks are SavedStateChecks.h.
+ *        (Specifications/Apps/Assistant/AssistantMasterSession.md 8.2 to 8.4), on Metal. The checks are SavedStateChecks.h.
  *
  * In FP16, which Metal runs on every chip (MetalBackend.md 3.2), on the models a 16 GB Mac holds.
  */

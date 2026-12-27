@@ -3,7 +3,7 @@
  * @brief Qwen 4 with Q4_0 experts on CUDA at BF16, the experts split between device and pinned host memory: the split
  * network's logits against the network holding every expert on the device, and Qwen4Model's plan and reply.
  *
- * Specifications/Models/Qwen4-MoE.md 8, phase F step 1. The weights are the converter's BF16 files of the tiny
+ * Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1. The weights are the converter's BF16 files of the tiny
  * reference (Lib/Tools/Converters/README.md); each test skips when its input is absent.
  */
 
@@ -307,7 +307,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         }
     }
 
-    // Copies of experts in the KV caches' empty rows change no logit (Models/Qwen4-MoE.md 6.1). Three conversations on one
+    // Copies of experts in the KV caches' empty rows change no logit (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1). Three conversations on one
     // network of 1,024 positions: one decodes from near the start past three slots a cache's planes hold, a shorter one takes
     // the rows back by its prompt and decodes three tokens a pass, some of them dropped, and is saved; one whose prompt fills
     // the cache takes every slot, and the saved one is restored and goes on. Called and replayed, over both cache formats, and with a draft head

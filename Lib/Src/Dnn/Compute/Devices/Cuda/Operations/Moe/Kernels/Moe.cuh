@@ -63,7 +63,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
     /**
      * @brief Where one expert's rows of one Q4_0 projection are: its packed codes [rows, columns / 2] and their
      *        per-group scales [rows, columns / 32], in device memory or in pinned host memory the device reads in place
-     *        (Models/Qwen4-MoE.md 8, phase F step 1).
+     *        (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1).
      *
      * A Q4_0 bank's kernels take a device array of one per expert, so a bank can hold its experts in two places.
      */
@@ -134,7 +134,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
     /**
      * @brief Copy each expert the routing chose that has a host row, from that row of every source region to the same
-     *        row of its destination: a short prefill's staging of the host experts it reads (Models/Qwen4-MoE.md 6).
+     *        row of its destination: a short prefill's staging of the host experts it reads (Dnn/Models/Qwen4/Qwen4-MoE.md 6).
      *
      * The copy runs on the multiprocessors, reading pinned host memory, and only routed experts cross the link.
      *

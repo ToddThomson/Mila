@@ -2,7 +2,7 @@
  * @file Tensor.Identity.cpp
  * @brief Identity/metadata tests for Tensor.ixx — uid, name, setName.
  *
- * Area file of the Tensor value-type archetype (see Specifications/Testing.Tensors.md).
+ * Area file of the Tensor value-type archetype (see Specifications/Tests/Testing.Tensors.md).
  * Identity is dtype/device-independent; exercised once on CPU. Covers unique-id
  * generation, name round-trip, and the setName empty-string throw.
  */

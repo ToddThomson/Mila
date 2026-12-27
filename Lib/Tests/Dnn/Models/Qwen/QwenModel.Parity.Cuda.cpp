@@ -118,7 +118,7 @@ namespace Mila::Tests::Dnn::Models
         // It previously stood at 1.0e-1 against a 7.5e-2 peak, while the rotary frequencies
         // were spread over head_dim instead of rotary_dim. A bound loose enough to pass a real
         // defect is what let that sit; treat any regression toward this one as a defect rather
-        // than as headroom. Specifications/Qwen3.8.md carries the profile.
+        // than as headroom. Specifications/Dnn/Models/Qwen/Qwen3.8.md carries the profile.
         constexpr double kHiddenStateTolerance = 2.0e-2;
 
         fs::path artifactPath()

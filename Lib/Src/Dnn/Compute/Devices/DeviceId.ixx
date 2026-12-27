@@ -36,7 +36,7 @@ namespace Mila::Dnn::Compute
         int index = -1;
 
         /// No default: an id always names its device type, and which device to use when none is named is the
-        /// deployment planner's to decide (Specifications/Deployment.md 12.8).
+        /// deployment planner's to decide (Specifications/Deployment/Deployment.md 12.8).
         DeviceId() = delete;
 
         /**

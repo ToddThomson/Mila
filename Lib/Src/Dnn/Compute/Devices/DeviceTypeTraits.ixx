@@ -21,7 +21,7 @@ namespace Mila::Dnn::Compute
      *
      * Two kinds of staging differ here. Bytes on their way to the device take host_staging_memory_resource whatever it
      * is. Bytes the host reads back -- a value copied off the device -- need is_host_accessible, which Metal's shared
-     * memory deliberately is not (Specifications/Metal/MetalBackend.md section 5), so on Metal they stage in CPU memory.
+     * memory deliberately is not (Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md section 5), so on Metal they stage in CPU memory.
      */
     export template <DeviceType TDevice>
     using HostReadableStagingMemoryResource = std::conditional_t<

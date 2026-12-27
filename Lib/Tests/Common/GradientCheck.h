@@ -1,6 +1,6 @@
 /**
  * @file GradientCheck.h
- * @brief Reusable finite-difference gradient verifier (see Specifications/Testing.md).
+ * @brief Reusable finite-difference gradient verifier (see Specifications/Tests/Testing.md).
  *
  * The authored Mila test suite was forward-only: inference validated forward
  * passes against HuggingFace, so every component backward() the training samples

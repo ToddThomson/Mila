@@ -1,7 +1,7 @@
 /**
  * @file Assistant.ProgramResults.ixx
  * @brief How each program with a window that a chat ran beside Mila ended, kept until the model has read it
- *        (Apps/AssistantWindowPrograms.md 3).
+ *        (Apps/Assistant/AssistantWindowPrograms.md 3).
  */
 
 export module Assistant.ProgramResults;

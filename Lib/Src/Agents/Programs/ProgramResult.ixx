@@ -34,7 +34,7 @@ namespace Mila::Agents
         std::vector<std::string> withheld;
 
         /// How many times a program with a window took the foreground from the person's own windows while it ran
-        /// beside the application (Apps/AssistantWindowPrograms.md 4); 0 for any other run.
+        /// beside the application (Apps/Assistant/AssistantWindowPrograms.md 4); 0 for any other run.
         std::uint32_t foreground_taken{ 0 };
 
         /// Hosts the run asked for and was not connected to, having no public address. Kept where the network goes through

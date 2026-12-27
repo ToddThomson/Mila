@@ -2,7 +2,7 @@
  * @file Tensor.Properties.cpp
  * @brief Introspection tests for Tensor.ixx — shape/strides/size/rank/empty/id.
  *
- * Area file of the Tensor value-type archetype (see Specifications/Testing.Tensors.md).
+ * Area file of the Tensor value-type archetype (see Specifications/Tests/Testing.Tensors.md).
  * These accessors are dtype- and device-independent, so they are exercised once on
  * a CPU FP32 tensor. Covers shape, strides, size, rank, empty vs scalar, isScalar,
  * isValid, and getDeviceId.

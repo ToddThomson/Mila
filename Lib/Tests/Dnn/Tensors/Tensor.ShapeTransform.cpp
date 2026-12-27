@@ -2,7 +2,7 @@
  * @file Tensor.ShapeTransform.cpp
  * @brief Shape-transformation tests for Tensor.ixx — view, reshape, flatten.
  *
- * Area file of the Tensor value-type archetype (see Specifications/Testing.Tensors.md).
+ * Area file of the Tensor value-type archetype (see Specifications/Tests/Testing.Tensors.md).
  * This area had no test file before the Alpha.7 Tensor revival. Shape transforms are
  * dtype/device-independent metadata operations, exercised on CPU here; the device
  * companion (Tensor.ShapeTransform.Cuda.cpp) confirms they work without host access.

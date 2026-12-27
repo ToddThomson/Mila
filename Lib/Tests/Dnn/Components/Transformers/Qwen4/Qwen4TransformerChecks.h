@@ -5,7 +5,7 @@
  * conversation, and the draft head's guesses. Qwen4.Transformer.Cuda.cpp and Qwen4.Transformer.Metal.cpp name the device
  * and the precisions.
  *
- * The gate of Specifications/Models/Qwen4-MoE.md phase C, step 6, and step 7's for the n-gram table in its file. The
+ * The gate of Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md phase C, step 6, and step 7's for the n-gram table in its file. The
  * reference is
  * Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py --variant moe: `full.logits` is HuggingFace's run of the whole
  * sequence with the indexer selecting, so every position from 11 on attends only part of what it sees (Qwen4.md 3.3),
@@ -907,7 +907,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
     }
 
     // ====================================================================
-    // C. The n-gram table in its file (Models/Qwen4-MoE.md 8, step 7)
+    // C. The n-gram table in its file (Dnn/Models/Qwen4/Qwen4-MoE.md 8, step 7)
     // ====================================================================
 
     // Every row read from the file equals the same values held on the device: the capture's prefill, then each decode
@@ -1103,7 +1103,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
     }
 
     // ====================================================================
-    // E. The draft head (Models/Qwen4-MoE.md 9, decision 7)
+    // E. The draft head (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7)
     // ====================================================================
 
     // Every prefix prefilled, in chunks of 13 that end inside an indexer block, then drafted from: the tokens PyTorch's

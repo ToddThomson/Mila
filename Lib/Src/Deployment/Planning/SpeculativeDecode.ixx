@@ -2,7 +2,7 @@
  * @file SpeculativeDecode.ixx
  * @brief A deployment's draft model: the weights that propose tokens and how many it proposes a round.
  *
- * See Specifications/Gemma4Mtp.md section 4.1 and Deployment.md section 2.1.
+ * See Specifications/Dnn/Models/Gemma/Gemma4Mtp.md section 4.1 and Deployment.md section 2.1.
  */
 
 export module Deployment.SpeculativeDecode;

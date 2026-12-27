@@ -1,6 +1,6 @@
 /**
  * @file Qwen4Model.Parity.Cuda.cpp
- * @brief HuggingFace parity for Qwen 4 35B-A3B: layer-streamed at FP32 and BF16 (Specifications/Models/Qwen4-MoE.md 8, step 7),
+ * @brief HuggingFace parity for Qwen 4 35B-A3B: layer-streamed at FP32 and BF16 (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 8, step 7),
  * and whole on one card with Q4_0 experts split between it and pinned host memory (phase F, step 1), first to its top
  * token, then generating, replayed and called, and returning to a saved prompt and a saved conversation (Qwen4.md
  * phase 5).
@@ -648,7 +648,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     // HuggingFace's runs read Mila's weights file, so the values are the same and only the arithmetic differs. Over this
     // prompt the 40 layers grow one FP32 rounding step at the embedding into a tenth of the logits, HuggingFace's own run
     // against itself (qwen4_35b_a3b_long_ref_fp32_nudged.bin), so each attention layer is held to its own input instead,
-    // and the whole stack to HuggingFace's BF16 (Specifications/Models/Qwen4-MoE.md 8, phase D).
+    // and the whole stack to HuggingFace's BF16 (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase D).
     template<TensorDataType TPrecision>
     void Qwen4ParityCudaTests::eachLayerMatchesFromItsOwnInput( std::string_view precision, double most_error, double most_missing )
     {
@@ -709,7 +709,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     }
 
     // The whole model on one card, planned and loaded by Qwen4Model with Q4_0 experts: those the card has room for on it,
-    // the rest in pinned host memory (Models/Qwen4-MoE.md 8, phase F step 1). Its top token on the reference prompt is
+    // the rest in pinned host memory (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1). Its top token on the reference prompt is
     // FP32's; its logit error against FP32 is reported, not bounded, since Q4_0's rounding is not HuggingFace's.
     // Whatever this machine's memory, a plan never pins more than the system says is left, counting its host memory and the
     // load's staging beside it: a long automatic context is shortened, and a long fixed one is either pinned or refused

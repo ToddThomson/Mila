@@ -1222,7 +1222,7 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
     }
 
     // ====================================================================
-    // A Q4_0 bank split between device and pinned host memory (Models/Qwen4-MoE.md 8, phase F step 1, written before
+    // A Q4_0 bank split between device and pinned host memory (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1, written before
     // the first run): where an expert is read from changes nothing the bank computes.
     // ====================================================================
 
@@ -1340,7 +1340,7 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         }
     }
 
-    // A streamed prefill (Models/Qwen4-MoE.md 6, *Prefill streams*) reads each bank's host experts from a copy in a
+    // A streamed prefill (Dnn/Models/Qwen4/Qwen4-MoE.md 6, *Prefill streams*) reads each bank's host experts from a copy in a
     // staging slot. Three banks share two slots, so the third reuses the first's; run in order twice, then out of order,
     // each must equal the bank held whole on the device, and so must a prefill below the staging's minimum, which copies
     // only its routed experts.
@@ -1661,7 +1661,7 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
             << "one-token decode of every expert";
     }
 
-    // Passes run between every two steps of a trade (Models/Qwen4-MoE.md 6.1, decision D): three banks trade in turn while
+    // Passes run between every two steps of a trade (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1, decision D): three banks trade in turn while
     // the experts decode uses keep changing, with decodes of one token and of several, and prefills that copy their routed
     // experts and that stream every one. Every pass equals the bank held whole, and at the end so does every expert's bytes.
     // Paced, each pass finds the trades exactly one step on; unpaced, wherever the copies have got to.
@@ -1761,7 +1761,7 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
         }
     }
 
-    // Copies of experts in a cache's empty rows (Models/Qwen4-MoE.md 6.1): three banks trade and copy while a conversation
+    // Copies of experts in a cache's empty rows (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1): three banks trade and copy while a conversation
     // claims rows, a few at a time and a whole prompt at once, and shorter ones give them back. Claimed rows are filled with
     // NaN on the stream at once, as a cache's writes would fill them with something else, so an expert still read from one
     // changes the output, and a copy that lands in one afterwards is found there. Every pass equals the bank held whole, and

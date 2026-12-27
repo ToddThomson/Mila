@@ -2,7 +2,7 @@
  * @file Qwen4.Config.ixx
  * @brief Network-level configuration for Qwen 4 networks: the four-stream residual, the per-layer embedding, the MoE.
  *
- * Specifications/Qwen4.md section 2 lists the geometry and Specifications/Models/Qwen4-MoE.md the 35B-A3B's.
+ * Specifications/Dnn/Models/Qwen4/Qwen4.md section 2 lists the geometry and Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md the 35B-A3B's.
  */
 
 export module Dnn.Components.Qwen4Config;
@@ -121,7 +121,7 @@ namespace Mila::Dnn
          *        Default 81,920; a vocabulary no larger is drafted from whole.
          *
          * A byte-pair vocabulary is numbered in the order its merges were learned, so the common tokens come first
-         * (Models/Qwen4-MoE.md 9, decision 7). A run capacity, not geometry, and not serialized.
+         * (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7). A run capacity, not geometry, and not serialized.
          */
         template<typename Self>
         decltype(auto) withDraftVocabulary( this Self&& self, dim_t tokens )

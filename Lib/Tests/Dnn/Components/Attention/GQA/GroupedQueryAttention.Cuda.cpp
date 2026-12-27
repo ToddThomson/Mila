@@ -14,7 +14,7 @@
  *     require setState(GqaState) scratch wiring, and the KV-cache lifecycle
  *     normally driven by the owning transformer.
  *
- * Per the component/operation division of labor (Specifications/Testing.md §1),
+ * Per the component/operation division of labor (Specifications/Tests/Testing.md §1),
  * the GQA attention math belongs to an operation-level CudaGqaOp test that owns
  * the GqaState scratch + cache orchestration. Tracked in BACKLOG.
  *

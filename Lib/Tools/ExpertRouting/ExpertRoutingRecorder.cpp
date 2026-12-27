@@ -1,7 +1,7 @@
 /**
  * @file ExpertRoutingRecorder.cpp
  * @brief Records which experts Qwen 4 35B-A3B routes each token to, layer by layer, as .mert traces for
- *        expert_cache_report.py (Specifications/Models/Qwen4-MoE.md 7).
+ *        expert_cache_report.py (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 7).
  *
  * Reads the routers' published ids through the model's observer; nothing in the library records. Decode replay is
  * off while recording, since an observer needs every step called.

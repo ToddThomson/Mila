@@ -1,6 +1,6 @@
 # PG-19
 
-The long-document corpus for Gemma's quality across context lengths (`Mila/Specifications/ModelFamilyParity.md`
+The long-document corpus for Gemma's quality across context lengths (`Mila/Specifications/Dnn/Models/ModelFamilyParity.md`
 8.2, G2). DeepMind's PG-19: Project Gutenberg books published before 1919. The dataset is Apache 2.0 and the
 texts are public domain (https://github.com/google-deepmind/pg19, read 2026-09-26).
 

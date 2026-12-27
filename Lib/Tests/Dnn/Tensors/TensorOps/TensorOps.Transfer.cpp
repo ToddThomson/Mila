@@ -3,7 +3,7 @@
  * @brief Tests for TensorOps copy()/toHost() (Dnn.TensorOps:Transfer).
  *
  * Operation-layer area file of the Tensor value-type archetype (see
- * Specifications/Testing.Tensors.md). Transfer is inherently cross-device (host<->device
+ * Specifications/Tests/Testing.Tensors.md). Transfer is inherently cross-device (host<->device
  * copy with optional dtype conversion), so the device cases are still inline under
  * MILA_HAS_CUDA here pending a clean split into a TensorOps.Transfer.Cuda.cpp companion
  * with its own fixture (tracked in Testing.Tensors.md).

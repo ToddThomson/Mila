@@ -2,7 +2,7 @@
 
 Written by `Lib/Tools/Mxc/Update-MxcDependency.ps1`. MXC is Microsoft's, MIT-licensed (`LICENSE.md`):
 https://github.com/microsoft/mxc, tag `v1.3.0`, commit `6ed7dd96129b1acce9abcf612a353e5ef93cf20c`. Loaded at run time, never linked
-(`Specifications/ContainedPrograms.md` 4.10).
+(`Specifications/Agents/ContainedPrograms.md` 4.10).
 
 | File | Origin | SHA-256 |
 |---|---|---|

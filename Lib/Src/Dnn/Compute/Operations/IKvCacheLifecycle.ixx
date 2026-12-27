@@ -56,7 +56,7 @@ namespace Mila::Dnn::Compute
          * @brief The bytes copyKvCacheOut writes for a cache holding `cached_length` positions.
          *
          * A positional cache's rows [0, cached_length) of every head; a ring's rows up to its capacity, whole once it
-         * has wrapped; and a cache's scales with them (Apps/AssistantMasterSession.md 8.2).
+         * has wrapped; and a cache's scales with them (Apps/Assistant/AssistantMasterSession.md 8.2).
          *
          * Throws before the cache is initialized, as prefill and decode do.
          *

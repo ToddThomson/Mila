@@ -2,7 +2,7 @@
  * @file Session.ixx
  * @brief Everything a program gives an agent, and the conversation: what stays when the model changes.
  *
- * See Specifications/Direction.md section 4.3.
+ * See Specifications/Direction/Direction.md section 4.3.
  */
 
 export module Agents.Session;

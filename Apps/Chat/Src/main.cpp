@@ -132,7 +132,7 @@ namespace
  *
  * Every supported platform must answer this for itself. Falling through to the working directory
  * does not implement the guarantee above, it silently drops it -- which is how a container ended
- * up loading no config at all. See Specifications/ChatConfiguration.md sections 2 and 8.
+ * up loading no config at all. See Specifications/Apps/Chat/ChatConfiguration.md sections 2 and 8.
  */
 static std::filesystem::path executable_directory()
 {

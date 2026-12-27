@@ -2,7 +2,7 @@
  * @file Tensor.MemoryProperties.cpp
  * @brief CPU type-information / interface-compliance tests for Tensor.ixx.
  *
- * Area file of the Tensor value-type archetype (see Specifications/Testing.Tensors.md).
+ * Area file of the Tensor value-type archetype (see Specifications/Tests/Testing.Tensors.md).
  * Covers the ITensor type-info surface — elementSize, getStorageSize, getDataType,
  * getDataTypeName, getDeviceType, getMemoryResource — and the host/device
  * accessibility statics, for CPU memory resources. The TensorDataTypeTraits

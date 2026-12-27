@@ -17,7 +17,7 @@ namespace Mila::Dnn
     /**
      * @brief FP4 everywhere the oracle quantizes, but the FFN down and DeltaNet q/k at three-bit codebooks.
      *
-     * The allocation for agentic use on a 16 GB card at 64K context and more (Specifications/Qwen3.8.md section 5,
+     * The allocation for agentic use on a 16 GB card at 64K context and more (Specifications/Dnn/Models/Qwen/Qwen3.8.md section 5,
      * "fp4-cb3"). Each sub-4-bit role was chosen by measuring it alone against the FP4 oracle on held-out code:
      *
      * | Role cut from FP4            | Saves   | Mean KL to BF16 (FP4: 0.478) | Closing brackets lost (FP4: 2.1%) |

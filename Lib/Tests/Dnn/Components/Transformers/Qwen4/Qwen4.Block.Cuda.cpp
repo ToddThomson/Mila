@@ -3,7 +3,7 @@
  * @brief Qwen4DeltaNetBlock and Qwen4AttentionBlock on CUDA, FP32 and BF16: the Qwen 4 reference gate, the carried
  * state, decode under replay and the memory prediction.
  *
- * The gate (Specifications/Models/Qwen4-MoE.md phase C, step 5) reads the tiny reference produced by
+ * The gate (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md phase C, step 5) reads the tiny reference produced by
  * Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py --variant moe: each layer's stream in and out at both prefill
  * chunks and every decode step, with the weights the converter wrote from the same checkpoint. The capture ran Qwen's
  * sparse attention, and so does the attention block: every row of every layer is gated, layer 3's included, the rows

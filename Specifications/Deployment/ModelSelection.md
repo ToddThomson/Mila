@@ -1,12 +1,12 @@
 # Model Selection
 
 **Status:** design, round 1 (2026-11-13). No code. Every answer below is a recommendation, marked
-provisional, until it is settled round by round as `Apps/AssistantOnboarding.md` is settled.
+provisional, until it is settled round by round as `Apps/Assistant/AssistantOnboarding.md` is settled.
 
 **Area:** how the planner uses Mila's measurements of a model -- to set the context it gives a model, and to choose
 between models for a use case. The numbers come from `ModelEval.md` and `ContextProfile.md`; they are published in
 the manifest (`ModelDistribution.md`); the planner is `Deployment.md`'s. The first consumer is Mila Assistant's
-suggestion (`Apps/AssistantOnboarding.md`, question 3).
+suggestion (`Apps/Assistant/AssistantOnboarding.md`, question 3).
 
 ---
 
@@ -55,7 +55,7 @@ same numbers the planner's, so the program chooses as an informed person would.
   noise.
 - **Older manifests keep loading** (`ModelDistribution.md` *Compatibility*). Every field here is optional, and its
   absence has a stated meaning.
-- **The planner decides; an application chooses nothing** (`Apps/AssistantOnboarding.md` 3).
+- **The planner decides; an application chooses nothing** (`Apps/Assistant/AssistantOnboarding.md` 3).
 
 ## 4. The design, provisional
 

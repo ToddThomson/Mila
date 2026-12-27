@@ -487,7 +487,7 @@ namespace Mila::Agents
          *
          * The run's folders are given to read only, its home is a scratch folder inside the one the application gave,
          * removed when the run ends, and it has no network: it can read the screen (Notebooks/MxcConformance.md 7.5),
-         * so what it reads must have nowhere to go (Apps/AssistantWindowPrograms.md 6). The host is told "end" on stop
+         * so what it reads must have nowhere to go (Apps/Assistant/AssistantWindowPrograms.md 6). The host is told "end" on stop
          * and ends the run when its pipe from Mila breaks or Mila's process ends, so the run ends with Mila. The host is
          * not put in a job of Mila's: a job of its own would nest with MXC's, which is not measured; the pipe and
          * Mila's process are the watchdogs.

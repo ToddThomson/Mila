@@ -1,6 +1,6 @@
 /**
  * @file SavedStateTiming.cpp
- * @brief The measurements of Specifications/Apps/AssistantMasterSession.md 8.4: a conversation's state saved and
+ * @brief The measurements of Specifications/Apps/Assistant/AssistantMasterSession.md 8.4: a conversation's state saved and
  *        restored against the prefill it replaces, and the master's wait for its first token over a working agent.
  *
  * Family-blind and device-blind: a model opened by its store name, on CUDA or on Metal.

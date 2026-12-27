@@ -3,7 +3,7 @@
  * @brief mila-program-host's window mode on Windows: the run started on the person's own desktop, its windows kept
  *        from staying on top and outlined in Mila's blue, and the run ended when Mila asks or Mila ends.
  *
- * Apps/AssistantWindowPrograms.md 5; measured by hand by Notebooks/MxcConformance.md 7.9.
+ * Apps/Assistant/AssistantWindowPrograms.md 5; measured by hand by Notebooks/MxcConformance.md 7.9.
  */
 
 #ifndef WIN32_LEAN_AND_MEAN

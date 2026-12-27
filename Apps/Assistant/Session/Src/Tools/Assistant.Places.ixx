@@ -1,7 +1,7 @@
 /**
  * @file Assistant.Places.ixx
  * @brief `open_place`'s work: the places of the workspace a person's words name, and what the model is told of the one
- *        it opened (Specifications/Apps/AssistantInterface.md 5.2).
+ *        it opened (Specifications/Apps/Assistant/AssistantInterface.md 5.2).
  */
 
 export module Assistant.Places;

@@ -793,7 +793,7 @@ export function programGrantWords( asked )
     const unchecked = 'Mila built this program, and nobody has checked what it does or what it brought in to be built.';
 
     // A program with a window runs on the person's own desktop, where it can read the screen and draw over other
-    // windows, so the sheet says so before the yes (Apps/AssistantWindowPrograms.md 5).
+    // windows, so the sheet says so before the yes (Apps/Assistant/AssistantWindowPrograms.md 5).
     if ( asked.window === true )
     {
         facts.push( [ 'It can', 'Read this project\'s folder, see your screen and draw over other windows' ] );

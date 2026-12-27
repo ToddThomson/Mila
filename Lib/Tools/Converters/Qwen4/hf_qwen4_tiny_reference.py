@@ -16,7 +16,7 @@
 # Three variants. --variant moe is qwen4_exp as written: a routed MoE with a gated shared expert on every
 # layer. --variant dense substitutes the reference's own SwiGLU MLP for every MoE block (Qwen4.md 3.5).
 # --variant a3b is Qwen/Qwen4-35B-A3B's class, qwen4_moe, with that checkpoint's n-gram padding of 512 rows
-# (Specifications/Models/Qwen4-MoE.md, phase A); its modeling code is qwen4_exp's, so at this scale the class,
+# (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md, phase A); its modeling code is qwen4_exp's, so at this scale the class,
 # its config path and the padding are what it adds. Its n-gram base differs so that the padding binds.
 #
 # moe and dense run on transformers 5.16 or later; a3b needs the release that ships qwen4_moe (5.27.1 was read).

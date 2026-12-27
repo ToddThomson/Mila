@@ -2,7 +2,7 @@
  * @file QsaIndexer.ixx
  * @brief Qwen sparse attention's indexer: for each query, the tokens its attention reads.
  *
- * See Specifications/Qwen4.md section 3.3. It reads the attention's input [B, T, H] and returns, per query, the token
+ * See Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.3. It reads the attention's input [B, T, H] and returns, per query, the token
  * positions of its top key blocks and its tail.
  */
 

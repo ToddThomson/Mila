@@ -4,7 +4,7 @@
  *
  * A blob's path is its digest, so a file present in the store has been verified and an interrupted
  * transfer cannot be mistaken for a complete one. Records are what make the store listable, and what
- * removal is refcounted against. See Specifications/ModelDistribution.md.
+ * removal is refcounted against. See Specifications/Distribution/ModelDistribution.md.
  */
 
 export module Distribution.ModelStore;

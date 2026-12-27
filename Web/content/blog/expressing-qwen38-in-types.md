@@ -252,7 +252,7 @@ chassis was written fits it, and the one place it does not fit is a concrete typ
 generic one belonged.** The types were the easy part. The kernels are months.
 
 The work is behind `-DMILA_ENABLE_EXPERIMENTAL=ON`, off by default, and is not part of any
-release. The design is written up in full in `Specifications/Qwen3.8.md`.
+release. The design is written up in full in `Specifications/Dnn/Models/Qwen/Qwen3.8.md`.
 
 Next: sub-four-bit weight storage, measured against Llama 3.2 3B where we have a known-good
 oracle to diff against — because the first thing to establish is not whether two bits fits, but

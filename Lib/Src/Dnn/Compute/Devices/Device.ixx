@@ -66,7 +66,7 @@ namespace Mila::Dnn::Compute
          *
          * A device's index can move from one run to the next -- CUDA's with CUDA_VISIBLE_DEVICES, and it cannot
          * tell two cards of one model apart -- so a setting saved for a device names this instead
-         * (Specifications/Deployment.md 12.8). CUDA's is the UUID as nvidia-smi -L prints it,
+         * (Specifications/Deployment/Deployment.md 12.8). CUDA's is the UUID as nvidia-smi -L prints it,
          * "GPU-8932f937-d72c-4106-c12f-20bd9faed9f6"; a device type with one device names it by its type.
          */
         virtual std::string getStableIdentity() const = 0;
@@ -109,7 +109,7 @@ namespace Mila::Dnn::Compute
         /**
          * @brief The multiple the driver rounds a device allocation larger than 1 MiB up to.
          *
-         * Zero for a device whose allocations are not rounded. See Specifications/MemoryFootprint.md 11.8.
+         * Zero for a device whose allocations are not rounded. See Specifications/Dnn/Core/Components/MemoryFootprint.md 11.8.
          */
         virtual std::size_t getAllocationGranularity() const
         {
@@ -120,7 +120,7 @@ namespace Mila::Dnn::Compute
          * @brief Keep Mila's memory on this device as firmly as `hold` says, now and for what it allocates later.
          *
          * Changed while running: an application holds firmly while it is in use and lets go when it is not
-         * (Specifications/Deployment.md 12.10). Nothing to do for a device whose memory is never paged, which is the
+         * (Specifications/Deployment/Deployment.md 12.10). Nothing to do for a device whose memory is never paged, which is the
          * default.
          */
         virtual void setMemoryHold( [[maybe_unused]] MemoryHold hold )

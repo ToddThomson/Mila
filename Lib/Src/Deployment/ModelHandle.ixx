@@ -3,7 +3,7 @@
  * @brief An opened model, whatever its family, device and precision: the model, its tokenizer, its chat template and
  *        what it can do.
  *
- * The one place a store name becomes a running model. See Specifications/ModelHandle.md.
+ * The one place a store name becomes a running model. See Specifications/Deployment/ModelHandle.md.
  */
 
 export module Deployment.ModelHandle;
@@ -171,7 +171,7 @@ namespace Mila::Deployment
          * @brief Keep the model's memory on its device as firmly as `hold` says, from now on.
          *
          * The application decides when: firmly while the model is in use, nothing while it is not
-         * (Specifications/Deployment.md 12.10). The hold is the device's, so it covers every model open on that device.
+         * (Specifications/Deployment/Deployment.md 12.10). The hold is the device's, so it covers every model open on that device.
          */
         void setMemoryHold( MemoryHold hold );
 

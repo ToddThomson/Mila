@@ -1,6 +1,6 @@
 # Metal Phase 2: the matrix path
 
-Phase 2 of `Specifications/Metal/MetalBackend.md`, on the M1 Pro. It answers two questions: which path does Linear use per
+Phase 2 of `Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md`, on the M1 Pro. It answers two questions: which path does Linear use per
 shape, and why did TensorOps run BF16 at half of FP16's time at a decode-like shape? The gate is written before the run.
 
 True as of its date, on one chip. Not a model run, and it says nothing about FP4 or FP8 weights, which are Phase 5's.
@@ -192,7 +192,7 @@ TensorOps BF16 did not run fast at the decode-like shape. **FP16 ran slow, on on
 
 It reproduces, in all three runs at each row, and data is not the cause. Changing the tile columns or the groups takes FP16 from 2.77 to about 1 ms and leaves BF16 near where it was, so the ratio flips with
 any of them: the slow case is that tile, with that layout, on large K and N. **In Linear's layout it does not occur**: FP16 is 2.1 times BF16's speed, as at every other shape. Why that tile is slow is not known, and Apple
-documents nothing about it. No decision rests on it. What it does change: `Notebooks/MetalPrecisionTiming.md`'s FP16 TensorOps figure at its shape D is this slow tile, and not a fair number for TensorOps.
+documents nothing about it. No decision rests on it. What it does change: `Archived/Dnn/Compute/Devices/Metal/MetalPrecisionTiming.md`'s FP16 TensorOps figure at its shape D is this slow tile, and not a fair number for TensorOps.
 
 ## 5. What went wrong on the way
 
@@ -450,7 +450,7 @@ M1 Pro's peak is about 200. Section 6 found that kernel limited by arithmetic. C
 
 ### 7.1 MLX's one-row shape, for FP4, Q4_0 and six bits
 
-2026-11-09, at `0.21.0-dev+130`. The bar is 0.85 of MLX's decode on the same Mac (`Metal/MetalBackend.md` section 6), and
+2026-11-09, at `0.21.0-dev+130`. The bar is 0.85 of MLX's decode on the same Mac (`Dnn/Compute/Devices/Metal/MetalBackend.md` section 6), and
 `Notebooks/MetalRates.md` 7 found the one-row quantized product 72 to 75% of every quantized model's decode. MLX's one-row
 product was chosen as the design, cited. Built as `linear_quantized_row` (`MetalBackend.md` 4.2 has the shape and the
 citation).

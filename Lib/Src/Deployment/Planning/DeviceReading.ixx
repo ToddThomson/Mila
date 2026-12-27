@@ -3,7 +3,7 @@
  * @brief One reading of a device, taken once by the deployment planner.
  *
  * Every decision a plan makes about a device is made against its reading, and nothing below the
- * planner reads the device again. See Specifications/Deployment.md sections 3.3 and 9.
+ * planner reads the device again. See Specifications/Deployment/Deployment.md sections 3.3 and 9.
  */
 
 export module Deployment.DeviceReading;

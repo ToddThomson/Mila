@@ -215,7 +215,7 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
          *        them; none unless both prefill and decode run the fused kernels.
          *
          * Those read only rows a pass has written, where the unfused decode reads the whole capacity
-         * (Models/Qwen4-MoE.md 6.1). An FP8 cache's scales are not lent.
+         * (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1). An FP8 cache's scales are not lent.
          */
         [[nodiscard]] std::vector<LentCacheRows> lendCacheRows() const
         {

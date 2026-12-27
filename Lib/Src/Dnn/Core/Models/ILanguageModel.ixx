@@ -2,7 +2,7 @@
  * @file ILanguageModel.ixx
  * @brief A loaded language model with its device and precision erased: what a program calls on any model.
  *
- * See Specifications/ModelHandle.md 10.7.
+ * See Specifications/Deployment/ModelHandle.md 10.7.
  */
 
 export module Dnn.ILanguageModel;
@@ -65,7 +65,7 @@ namespace Mila::Dnn
 
         /**
          * @brief Copy the conversation the model holds into `state`, so another can use the model and this one go on
-         *        later as if it had never stopped (Specifications/Apps/AssistantMasterSession.md 8.2).
+         *        later as if it had never stopped (Specifications/Apps/Assistant/AssistantMasterSession.md 8.2).
          *
          * Between generations. Reuses the state's host memory where it fits; complete when it returns. The model
          * keeps its caches as they were, and keeps no saved position for a rewind: that moved into the state.

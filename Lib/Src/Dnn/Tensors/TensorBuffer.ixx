@@ -238,7 +238,7 @@ namespace Mila::Dnn
 		 * @brief Constructs a buffer placed in `arena` rather than allocated alone.
 		 *
 		 * The buffer frees nothing: its bytes belong to the arena, which it holds alive. It cannot be resized.
-		 * See Specifications/MemoryFootprint.md 11.8.1.
+		 * See Specifications/Dnn/Core/Components/MemoryFootprint.md 11.8.1.
 		 *
 		 * @param device_id    Device identifier; the arena must be on the same device.
 		 * @param logical_size Number of logical elements to store in the buffer.

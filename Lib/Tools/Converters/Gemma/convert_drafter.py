@@ -1,7 +1,7 @@
 """Convert Google's Gemma 4 draft model ("assistant") to Mila format.
 
 The drafter is four decoder layers with query projections only -- they attend the target's own cache -- a
-projection in from the target's width, one back out to it, and its own tied head (Specifications/Gemma4Mtp.md
+projection in from the target's width, one back out to it, and its own tied head (Specifications/Dnn/Models/Gemma/Gemma4Mtp.md
 section 2). Its checkpoint is separate from the target's, and so is its Mila file: a deployment that does not
 select the drafter never reads it.
 

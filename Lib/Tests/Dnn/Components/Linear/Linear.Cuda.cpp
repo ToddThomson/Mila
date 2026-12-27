@@ -2,7 +2,7 @@
  * @file Linear.Cuda.cpp
  * @brief Concrete-component tests for Linear<DeviceType::Cuda, {FP32, BF16}>.
  *
- * See Specifications/Testing.md. Unlike
+ * See Specifications/Tests/Testing.md. Unlike
  * Gelu (single CUDA precision), the CUDA LinearOp supports BOTH FP32 and BF16 in
  * the unquantized path, so this is the reference instance of the precision-sweep
  * mechanism the methodology describes: a TYPED_TEST runs the same bodies over

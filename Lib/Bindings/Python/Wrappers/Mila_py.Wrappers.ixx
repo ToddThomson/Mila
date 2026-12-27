@@ -141,7 +141,7 @@ namespace Mila::Bindings
     // different model than the one asked for.
     //
     // A context length of nullopt is automatic: the library's planner chooses the longest that
-    // fits the device (Specifications/Deployment.md). A fixed one that does not fit is refused
+    // fits the device (Specifications/Deployment/Deployment.md). A fixed one that does not fit is refused
     // before anything is allocated, never attempted. kv_cache is "bf16" or "fp8" on every load:
     // the cache is a deployment choice, not a property of the weights.
     //

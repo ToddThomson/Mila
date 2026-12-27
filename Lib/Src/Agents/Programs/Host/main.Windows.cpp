@@ -1,7 +1,7 @@
 /**
  * @file main.Windows.cpp
  * @brief mila-program-host on Windows: runs one program Mila built, contained, in this console window, which the
- *        person reads and types into, and keeps the window open once it ends (Apps/AssistantProjects.md 4.6.1).
+ *        person reads and types into, and keeps the window open once it ends (Apps/Assistant/AssistantProjects.md 4.6.1).
  *
  *     mila-program-host --console <request file> <library> <title>
  *     mila-program-host --beside <request file> <library> <title> <Mila's process id>

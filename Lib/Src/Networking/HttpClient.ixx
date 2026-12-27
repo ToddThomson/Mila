@@ -5,7 +5,7 @@
  * Every decision that used to live inside the libcurl implementation, now written once above
  * any transport and depending on nothing. That matters most for one rule: the authorization
  * header is dropped when the host changes, so no transport can leak a bearer token to a CDN,
- * because no transport is ever told one. See Specifications/HttpClient.md.
+ * because no transport is ever told one. See Specifications/Networking/HttpClient.md.
  */
 
 export module Networking.HttpClient;

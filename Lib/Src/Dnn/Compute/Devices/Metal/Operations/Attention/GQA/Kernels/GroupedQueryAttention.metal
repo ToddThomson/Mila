@@ -27,7 +27,7 @@ struct GqaGeometry
     uint position_offset;
     float attention_scale;
 
-    // How many blocks a decode step splits the keys into (Notebooks/MetalDecodeAttention.md).
+    // How many blocks a decode step splits the keys into (Archived/Dnn/Compute/Devices/Metal/MetalDecodeAttention.md).
     uint decode_blocks;
 
     // The distance between rows of prefill's scores, the context's length, whatever the cache holds.
@@ -402,7 +402,7 @@ template [[host_name("gqa_unpermute_output_bfloat")]] kernel void gqa_unpermute_
     device const bfloat*, device bfloat*, constant GqaGeometry&, uint );
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Decode in two passes (Notebooks/MetalDecodeAttention.md). The partial pass splits the keys over a fixed grid of blocks,
+// Decode in two passes (Archived/Dnn/Compute/Devices/Metal/MetalDecodeAttention.md). The partial pass splits the keys over a fixed grid of blocks,
 // a threadgroup taking one KV head's query heads, a SIMD-group each, so that they read the same rows together; block b takes keys
 // b, b + blocks, ... up to the position, with the softmax kept online. The merge rescales each block's output to the largest score of
 // all. The shape is MLX's two-pass decode (ml-explore/mlx, sdpa_vector.h) and the split with its merge Flash-Decoding's (Dao,

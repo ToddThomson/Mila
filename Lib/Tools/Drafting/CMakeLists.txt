@@ -27,7 +27,7 @@ if(MSVC)
     target_compile_options( Drafting PRIVATE /bigobj )
 endif()
 
-# What Qwen 4's draft head reads, recorded for qwen4_draft_acceptance.py (Specifications/Models/Qwen4-MoE.md, decision 7).
+# What Qwen 4's draft head reads, recorded for qwen4_draft_acceptance.py (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md, decision 7).
 add_executable( mila-qwen4-draft-recorder
     "Qwen4DraftRecorder.cpp" )
 

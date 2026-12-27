@@ -18,7 +18,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 {
     /**
      * @brief The copy stream and two device slots through which a prefill reads the experts a split bank holds in pinned
-     *        host memory (Models/Qwen4-MoE.md 6, *Prefill streams*).
+     *        host memory (Dnn/Models/Qwen4/Qwen4-MoE.md 6, *Prefill streams*).
      *
      * Banks are numbered in the order a prefill runs them, and bank b copies into slot b % 2. release( b ) lets the copy
      * of bank b + 2 start in the slot b read, so that copy runs while bank b + 1 computes. A slot that

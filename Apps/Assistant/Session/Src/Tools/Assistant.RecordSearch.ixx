@@ -1,7 +1,7 @@
 /**
  * @file Assistant.RecordSearch.ixx
  * @brief `search_chats`' work: the passages of the person's past chats that hold their words, each with where it is
- *        (Specifications/Apps/AssistantInterface.md 5.2).
+ *        (Specifications/Apps/Assistant/AssistantInterface.md 5.2).
  */
 
 export module Assistant.RecordSearch;

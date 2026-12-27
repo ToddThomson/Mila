@@ -1,7 +1,7 @@
 /**
  * @file QuantizationDivergence.cpp
  * @brief How far each weight format moves Qwen 4 35B-A3B's next-token distribution from BF16's, by KL divergence
- *        (Specifications/Models/Qwen4-MoE.md 9.2).
+ *        (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 9.2).
  *
  * The model at BF16 is larger than the card and the host together, so one layer is resident at a time and every arm's
  * residual streams cross it side by side, from one reading of the weights. BF16's own hidden states are written to a

@@ -2,7 +2,7 @@
  * @file Agent.ixx
  * @brief An installed model at work in a program: the conversation, its tools and the loop that runs their calls.
  *
- * See Specifications/Direction.md section 4 and Specifications/ToolCalling.md.
+ * See Specifications/Direction/Direction.md section 4 and Specifications/Agents/ToolCalling.md.
  */
 
 export module Agents.Agent;

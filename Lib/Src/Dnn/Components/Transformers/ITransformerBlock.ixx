@@ -7,7 +7,7 @@
  * layer list through this interface -- one virtual call per layer per token step, negligible
  * against the per-layer GEMMs. Implemented by both GemmaBlock instantiations (local sliding /
  * global full attention) and by both Qwen block kinds (attention / DeltaNet); see
- * Specifications/Gemma.md section 8 and Specifications/Qwen3.8.md section 8.
+ * Specifications/Dnn/Models/Gemma/Gemma.md section 8 and Specifications/Dnn/Models/Qwen/Qwen3.8.md section 8.
  *
  * Inference-only: the interface exposes the prefill/decode KV-cache path and the shared GQA
  * workspace wiring, not training forward/backward (those remain on the concrete

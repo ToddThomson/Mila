@@ -34,7 +34,7 @@ export function createMockSession( options )
     const models = scenario.onboarding === undefined ? fixtureModels : [ ...fixtureModels, onboardingModel ];
     const findModel = ( name ) => findFixture( name ) ?? ( scenario.onboarding !== undefined && name.toLowerCase() === onboardingModel.name ? onboardingModel : null );
     let interviewBegun = false;
-    // The mock's programs with a window running beside Mila, by run (Apps/AssistantWindowPrograms.md 5).
+    // The mock's programs with a window running beside Mila, by run (Apps/Assistant/AssistantWindowPrograms.md 5).
     const windowRuns = new Map();
     let nextWindowRun = 1;
     let onboardingAsked = false;

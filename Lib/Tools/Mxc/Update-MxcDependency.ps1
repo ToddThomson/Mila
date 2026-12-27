@@ -122,7 +122,7 @@ $sourceText = @(
     ''
     "Written by ``Lib/Tools/Mxc/Update-MxcDependency.ps1``. MXC is Microsoft's, MIT-licensed (``LICENSE.md``):"
     "https://github.com/microsoft/mxc, tag ``$tag``, commit ``$commit``. Loaded at run time, never linked"
-    '(`Specifications/ContainedPrograms.md` 4.10).'
+    '(`Specifications/Agents/ContainedPrograms.md` 4.10).'
     ''
     '| File | Origin | SHA-256 |'
     '|---|---|---|'

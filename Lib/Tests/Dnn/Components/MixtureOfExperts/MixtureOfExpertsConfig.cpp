@@ -1,6 +1,6 @@
 /**
  * @file MixtureOfExpertsConfig.cpp
- * @brief Config-archetype tests for MixtureOfExpertsConfig (see Specifications/Testing.md).
+ * @brief Config-archetype tests for MixtureOfExpertsConfig (see Specifications/Tests/Testing.md).
  */
 
 #include <gtest/gtest.h>

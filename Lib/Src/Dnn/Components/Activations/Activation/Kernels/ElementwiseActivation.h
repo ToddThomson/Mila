@@ -7,7 +7,7 @@
  * module units that include this header and the nvcc-built CUDA kernels. This is the
  * one sanctioned preprocessor use, confined to this header's global module fragment,
  * and is the single math source of CudaElementwiseActivationOp (see
- * Specifications/FfnAndMoE.md section 5.1).
+ * Specifications/Dnn/Components/FFN/FfnAndMoE.md section 5.1).
  *
  * Design contract:
  *   - POD only: no dependency on Dnn.ActivationType, Tensor, or any module. The

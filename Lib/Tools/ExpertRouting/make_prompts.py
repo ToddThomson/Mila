@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Agentic prompts for mila-expert-routing, tokenized with the checkpoint's own chat template.
 
-Writes one line a prompt: session, role and the token ids, tab separated (Specifications/Models/Qwen4-MoE.md 7: long
+Writes one line a prompt: session, role and the token ids, tab separated (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 7: long
 reads, tool output, summaries, at the template's default thinking). The documents are this repository's own files, so
 nothing private is read. Each prompt is cut to leave the reply room under the context.
 
@@ -60,10 +60,10 @@ def tasks(model_config: Path) -> list[tuple[str, str, str]]:
     return [
         ("read_spec_cache", "long-read",
          "Read this design document and tell me the three decisions that matter most for performance, and what is "
-         "still open.\n\n" + read_text("Specifications/Models/Qwen4-MoE.md")),
+         "still open.\n\n" + read_text("Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md")),
         ("read_spec_attention", "long-read",
          "Explain this specification to a new engineer in a few paragraphs: what the model does differently and why it "
-         "is hard to build.\n\n" + read_text("Specifications/Qwen4.md")),
+         "is hard to build.\n\n" + read_text("Specifications/Dnn/Models/Qwen4/Qwen4.md")),
         ("tool_listing", "tool-output",
          "A tool returned this file listing of a library's source tree. Which parts are largest, and what does the "
          "layout suggest about how the library is organised?\n\n" + file_listing("Lib/Src/Dnn/Components")),

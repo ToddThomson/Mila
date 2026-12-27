@@ -3,7 +3,7 @@
  * @brief PerLayerEmbedding<DeviceType::Cuda, {FP32, BF16}>: its Qwen 4 reference gate, its n-gram table read from an FP8
  * file, and its decode under replay.
  *
- * The gate (Specifications/Models/Qwen4-MoE.md phase B; Specifications/Qwen4.md section 9, Phase 2) reads the tiny
+ * The gate (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md phase B; Specifications/Dnn/Models/Qwen4/Qwen4.md section 9, Phase 2) reads the tiny
  * reference produced by Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py --variant moe: the stream entering
  * layer index 1 and the per-layer embedding's output, at both prefill chunks and every decode step. The file-table
  * tests read the table file Lib/Tools/Converters/Qwen4/convert_weights.py writes from the same checkpoint. Each skips

@@ -3,7 +3,7 @@
  * @brief Plan an installed model by name, whatever its family, and ask which weight formats fit.
  *
  * The family switch every app made for itself, made once, through the architecture list. See
- * Specifications/Deployment.md 8.1 and 12.4.
+ * Specifications/Deployment/Deployment.md 8.1 and 12.4.
  */
 
 export module Deployment.InstalledModelPlanner;

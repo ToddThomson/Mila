@@ -10,7 +10,7 @@ Convert Qwen 3.8 weights from HuggingFace to Mila binary format.
 Target: Qwen/Qwen3.8-27B, the 64-layer hybrid stack that interleaves three Gated
 DeltaNet layers per full-attention layer (`full_attention_interval: 4`). Text only:
 the vision tower and the MTP draft head are out of scope for this chassis
-(Specifications/Qwen3.8.md section 1) and are skipped at the index.
+(Specifications/Dnn/Models/Qwen/Qwen3.8.md section 1) and are skipped at the index.
 
 THIS CONVERTER STREAMS, and that is not a refinement. The checkpoint is 51.8 GiB
 against 31.8 GB of host RAM, so `from_pretrained` -- which every other converter here

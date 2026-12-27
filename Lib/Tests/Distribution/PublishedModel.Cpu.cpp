@@ -4,7 +4,7 @@
  *        open, and a folder of packages served as a hub; against a hub that serves from memory, and a scratch folder.
  *
  * Planning itself needs a device and real weights, so it is checked against the publisher on a machine, not here
- * (Specifications/Apps/AssistantOnboarding.md).
+ * (Specifications/Apps/Assistant/AssistantOnboarding.md).
  */
 
 #include <gtest/gtest.h>

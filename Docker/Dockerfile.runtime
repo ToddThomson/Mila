@@ -163,7 +163,7 @@ RUN apt-get update \
 
 # Ordinary tidiness now, not a correctness requirement. mila-chat reads /proc/self/exe on Linux, so
 # it finds its config and its prompts beside the binary from any working directory --
-# `docker run -w /elsewhere` is fine. See Specifications/ChatConfiguration.md sections 2 and 8.
+# `docker run -w /elsewhere` is fine. See Specifications/Apps/Chat/ChatConfiguration.md sections 2 and 8.
 WORKDIR /opt/mila
 
 COPY --from=builder /out/mila-chat ./mila-chat

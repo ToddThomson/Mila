@@ -3,7 +3,7 @@
  * @brief Configuration for the gated residual (hyper-connections): stream count, width, mixer rank.
  *
  * Qwen 4 carries its residual as n streams of width H and reads each sublayer's input through one of these.
- * See Specifications/Qwen4.md section 3.1.
+ * See Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.1.
  */
 
 export module Dnn.Components.GatedResidualConfig;

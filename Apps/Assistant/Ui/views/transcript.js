@@ -116,7 +116,7 @@ export function createTranscriptView( scroller, container, actions )
     scroller.addEventListener( 'scroll', () => { following = nearBottom(); } );
 
     /**
-     * End on the latest run_program call of each program still open beside Mila (Apps/AssistantWindowPrograms.md 3),
+     * End on the latest run_program call of each program still open beside Mila (Apps/Assistant/AssistantWindowPrograms.md 3),
      * named for the program it ends; hidden on every other.
      */
     function markWindowRuns( state )

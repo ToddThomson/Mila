@@ -317,7 +317,7 @@ export import Dnn.Components.Qwen4DraftHead;
 export import Dnn.Components.Qwen4Transformer;
 
 // ============================================================================
-// Deployment - how a model runs on the hardware in front of it (Specifications/Deployment.md)
+// Deployment - how a model runs on the hardware in front of it (Specifications/Deployment/Deployment.md)
 // ============================================================================
 // A request, the plans that answer it or the refusal that says why none does, and the one decision
 // every family's planDeployment makes. The prefill chunk rule is the part of that decision a
@@ -475,7 +475,7 @@ export import Distribution.ModelResolver;
 export import Distribution.HuggingFaceHub;
 
 // ============================================================================
-// Networking - the outbound HTTP client and its transports (Network/Network.md)
+// Networking - the outbound HTTP client and its transports (Networking/Network.md)
 // ============================================================================
 export import Networking.HttpHeader;
 export import Networking.HttpFetch;

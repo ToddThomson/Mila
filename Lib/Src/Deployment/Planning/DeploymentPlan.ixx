@@ -3,7 +3,7 @@
  * @brief One deployment that can be loaded: the values the planner resolved, what stopped each being larger,
  *        and what it was priced for.
  *
- * A load executes a plan and never re-derives a value it holds. See Specifications/Deployment.md sections 3.3,
+ * A load executes a plan and never re-derives a value it holds. See Specifications/Deployment/Deployment.md sections 3.3,
  * 6 and 7.
  */
 
@@ -156,7 +156,7 @@ namespace Mila::Deployment
 
         /**
          * @brief Routed experts each layer holds in device memory, the rest in pinned host memory; empty for a model
-         *        that holds every expert on the device (Models/Qwen4-MoE.md 8, phase F step 1).
+         *        that holds every expert on the device (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1).
          */
         [[nodiscard]] std::optional<dim_t> expertsOnDevice() const noexcept
         {

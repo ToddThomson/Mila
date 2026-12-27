@@ -2,7 +2,7 @@
  * @file PerLayerEmbedding.ixx
  * @brief Qwen 4's per-layer embedding: hashed n-gram features gated into every residual stream before one layer.
  *
- * See Specifications/Qwen4.md section 3.4. It reads the stream state S [B, T, n * H] and the chunk's token ids, and
+ * See Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.4. It reads the stream state S [B, T, n * H] and the chunk's token ids, and
  * returns S with the embedding added.
  */
 

@@ -2,7 +2,7 @@
  * @file Qwen.Config.ixx
  * @brief Network-level configuration for Qwen 3.8 transformer networks.
  *
- * Carries the published `Qwen/Qwen3.8-27B` geometry (Specifications/Qwen3.8.md section 1).
+ * Carries the published `Qwen/Qwen3.8-27B` geometry (Specifications/Dnn/Models/Qwen/Qwen3.8.md section 1).
  * Two things separate it from GemmaConfig, and both are the reason a distinct family exists:
  *
  *  - The interleave is over MIXERS, not geometries. Gemma alternates two attention layers

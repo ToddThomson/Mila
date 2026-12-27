@@ -37,12 +37,12 @@ namespace Mila::Dnn
      * @brief y = routed( x ) + sigmoid( x . w ) * shared( x ), the feed-forward of every Qwen 4 layer.
      *
      * The router is Qwen's bare chain: the projection, softmax over all experts, top-k, renormalized
-     * (Specifications/Qwen4.md 3.5). It reads the gated residual's output directly; no norm sits between the two.
+     * (Specifications/Dnn/Models/Qwen4/Qwen4.md 3.5). It reads the gated residual's output directly; no norm sits between the two.
      * Children are named as the converter writes them: `router`, `experts`, `shared` and `shared_gate`.
      *
      * @tparam TExpertQuantization The routed bank's weight policy, constrained to those the bank implements.
      * @tparam TDenseQuantization The shared expert's weight policy. The router and the gate stay at the activation
-     *         precision (Models/Qwen4-MoE.md 9, decision 2).
+     *         precision (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 2).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
         WeightQuantPolicy TDenseQuantization = NoWeightQuant>

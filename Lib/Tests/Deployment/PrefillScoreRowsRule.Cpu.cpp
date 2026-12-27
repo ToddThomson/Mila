@@ -2,7 +2,7 @@
  * @file PrefillScoreRowsRule.Cpu.cpp
  * @brief The block of prefill score rows a plan takes: from the memory its context and chunk left, changing neither.
  *
- * Specifications/Deployment.md section 5, against a network the test makes up, so nothing reads or builds on a
+ * Specifications/Deployment/Deployment.md section 5, against a network the test makes up, so nothing reads or builds on a
  * device and every case runs in any build.
  */
 

@@ -5,7 +5,7 @@
 # The POST_BUILD step copies Prompts/ and chat.json next to the binary in /build, and
 # mila-chat finds them itself: executable_directory() reads /proc/self/exe on Linux rather
 # than falling through to the working directory. The cd below is therefore redundant and is
-# kept only until a container run confirms it -- see Specifications/ChatConfiguration.md
+# kept only until a container run confirms it -- see Specifications/Apps/Chat/ChatConfiguration.md
 # sections 2 and 8.
 #
 # Models come from the local Mila store at MILA_CACHE_DIR (/mila/Data/Models/Store, set

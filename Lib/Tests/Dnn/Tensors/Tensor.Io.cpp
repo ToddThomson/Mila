@@ -2,7 +2,7 @@
  * @file Tensor.Io.cpp
  * @brief String-representation tests for Tensor.ixx — toString, operator<<.
  *
- * Area file of the Tensor value-type archetype (see Specifications/Testing.Tensors.md).
+ * Area file of the Tensor value-type archetype (see Specifications/Tests/Testing.Tensors.md).
  * Diagnostics surface; exercised on a host-accessible CPU tensor so buffer content
  * is printable. Covers toString header fields, the showBuffer path, and the
  * stream-insertion operator delegating to toString.

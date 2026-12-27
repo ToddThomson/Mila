@@ -1,7 +1,7 @@
 /**
  * @file Qwen4VerifyCost.cpp
  * @brief Times one pass over several Qwen 4 35B-A3B tokens against a decode of each, along a recorded reply
- *        (Specifications/Models/Qwen4-MoE.md, decision 7).
+ *        (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md, decision 7).
  *
  * The pass is LanguageModelNetwork::decodeTokens, called and replayed, its logits checked against ordinary decodes. The
  * records are Qwen4DraftRecorder's.

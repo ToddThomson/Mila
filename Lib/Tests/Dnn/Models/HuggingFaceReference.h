@@ -3,7 +3,7 @@
  * @brief A model against a HuggingFace capture of it, for any family, device, precision, weight format and cache format.
  *
  * A family gives its capture, its network and its load as a `TFamily` (Llama32Reference.h, Gemma12bReference.h); the
- * checks here are the gates of Notebooks/MetalFirstModel.md and Notebooks/MetalGemma.md. Include after `import Mila;`.
+ * checks here are the gates of Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md and Notebooks/MetalGemma.md. Include after `import Mila;`.
  */
 
 #pragma once

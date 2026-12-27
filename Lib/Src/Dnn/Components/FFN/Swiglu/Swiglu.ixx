@@ -259,7 +259,7 @@ namespace Mila::Dnn
          *
          * The output feature dimension is halved: the input carries gate and value
          * concatenated, and the gated product emits one of them.
-         * See Specifications/MemoryFootprint.md.
+         * See Specifications/Dnn/Core/Components/MemoryFootprint.md.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {

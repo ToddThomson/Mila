@@ -1,7 +1,7 @@
 # Device Assumptions
 
 Where Mila assumes the device is CUDA, swept on 2026-11-07 at `0.21.0-dev+125`, before Chat runs on the Mac
-(`Metal/MetalBackend.md` Phase 8). Each site is sorted as **correct** (a fact about CUDA, or a CUDA-only feature
+(`Dnn/Compute/Devices/Metal/MetalBackend.md` Phase 8). Each site is sorted as **correct** (a fact about CUDA, or a CUDA-only feature
 gated where it should be), **wrong** (it assumes the device is CUDA), or **stale** (text only). The decisions it
 works under are `Deployment.md` 12.8 and `LayerSplit.md` 12.2, agreed the same day; the open one it informs is where
 device and precision are chosen (section 9).
@@ -214,13 +214,13 @@ rebuilt about 530 targets, `Issues/Untriaged.md`), the four on the lookup's rule
 pass-throughs judged not worth a rebuild each. The Mac (M1 Pro, Clang, `macos-clang-release`): builds;
 `MilaTests` 1752 pass, 3 skip (two CUDA-only identity tests, a CUDA buffer test), 7 fail, all filed before this change
 (six Llama FP8 HuggingFace-reference runs, `Issues/Untriaged.md`; the BF16 log-likelihood miss,
-`Notebooks/MetalFirstModel.md` 2); Metal's device reports "metal" and its chip's name; the three other binaries pass.
+`Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md` 2); Metal's device reports "metal" and its chip's name; the three other binaries pass.
 
 **Change 2 built, 2026-11-07, and fix 5 corrected.** Fix 5 treated two kinds of staging as one. Bytes on their way
 to the device take `host_staging_memory_resource` whatever it is: the weight streaming at load in the five
 transformers now does, and their CUDA imports and `#ifdef`s are gone. Bytes the host reads -- Gemma's layer scalar,
 an archive load's buffer -- need `is_host_accessible`, which Metal's shared memory deliberately is not
-(`Metal/MetalBackend.md` 5), so the first build failed on the Mac. They now take `HostReadableStagingMemoryResource`,
+(`Dnn/Compute/Devices/Metal/MetalBackend.md` 5), so the first build failed on the Mac. They now take `HostReadableStagingMemoryResource`,
 beside the traits: pinned on CUDA, the host's own memory where the device's staging memory is not host-readable. So
 nothing moves to shared memory on Metal, where fix 5 said the layer scalar would. `memory_separate_from_host` is the
 one new trait (CUDA true; the CPU and Metal false), asked by Qwen's table residency and `TokenEmbedding`'s check, and

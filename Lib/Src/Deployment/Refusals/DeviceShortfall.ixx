@@ -2,7 +2,7 @@
  * @file DeviceShortfall.ixx
  * @brief Why one allowed device holds no plan, the reading it was decided against, and the numbers that say so.
  *
- * See Specifications/Deployment.md sections 3.3 and 6.
+ * See Specifications/Deployment/Deployment.md sections 3.3 and 6.
  */
 
 export module Deployment.DeviceShortfall;

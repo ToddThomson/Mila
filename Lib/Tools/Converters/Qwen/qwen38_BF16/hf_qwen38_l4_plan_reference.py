@@ -1,4 +1,4 @@
-# HuggingFace reference for Qwen 3.8's four-layer packed build, decoded (Notebooks/MetalQwen.md section 1.2).
+# HuggingFace reference for Qwen 3.8's four-layer packed build, decoded (Archived/Dnn/Compute/Devices/Metal/MetalQwen.md section 1.2).
 #
 # The weights are the ones Mila runs under the package's per-role plan: every codebook tensor decoded as stored, and the
 # roles the plan holds in FP4 but the package stores in BF16 (the attention layer's projections, the head) quantized to

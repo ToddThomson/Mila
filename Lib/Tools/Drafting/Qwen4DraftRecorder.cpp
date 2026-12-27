@@ -1,7 +1,7 @@
 /**
  * @file Qwen4DraftRecorder.cpp
  * @brief Records what Qwen 4 35B-A3B's draft head reads, over real replies, for qwen4_draft_acceptance.py
- *        (Specifications/Models/Qwen4-MoE.md, decision 7).
+ *        (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md, decision 7).
  *
  * For each prompt: the token ids, the last layer's four-stream state and every layer's routed experts, a row a token.
  * All of it comes through the model's observer; nothing in the library records. Decode replay is off while recording,

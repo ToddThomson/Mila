@@ -7,7 +7,7 @@ checkpoint weights; no CUDA kernel is involved. The gate: a scheme must reach
 IQ2_XXS-class generation quality, and the result can reshape or kill a bit allocation
 before any kernel exists.
 
-Written for the Qwen3.8-27B chassis (Specifications/Qwen3.8.md, section 8) and proven
+Written for the Qwen3.8-27B chassis (Specifications/Dnn/Models/Qwen/Qwen3.8.md, section 8) and proven
 on a Llama 3.2 3B proxy; the machinery is not specific to either. Section 8 records the
 results, and this file is how to reproduce them.
 

@@ -34,7 +34,7 @@ change without deploying. The fallout was verified gone on the live site on 2026
 `llama` · `architecture` · `mila-src`
 
 Wanted on 2026-09-29, then overtaken: the CPU's compute operations were deleted on 2026-10-11 and a model path on the CPU was
-rejected with them (`Specifications/Notebooks/CpuOperationsRetirement.md`). It would have needed a token embedding, RoPE,
+rejected with them (`Specifications/Archived/Dnn/Compute/Devices/Cpu/CpuOperationsRetirement.md`). It would have needed a token embedding, RoPE,
 grouped-query attention with a KV cache, and SwiGLU, all at FP32. Memory bandwidth bounds the result, by arithmetic: about 5 GB of
 weights (1B) or 13 GB (3B) read once a token, roughly 10 and 4 tokens a second on desktop memory. The Mac it was also meant for has
 the Metal backend. The CPU device stays, for host tensors.

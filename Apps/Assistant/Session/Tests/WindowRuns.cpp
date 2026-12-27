@@ -1,7 +1,7 @@
 /**
  * @file WindowRuns.cpp
  * @brief Programs with a window running beside Mila: each said as it opens and closes, the person's End reaching only
- *        its own run, a stopped reply ending it, and every run ended as Mila closes (Apps/AssistantWindowPrograms.md 5, 6).
+ *        its own run, a stopped reply ending it, and every run ended as Mila closes (Apps/Assistant/AssistantWindowPrograms.md 5, 6).
  */
 
 #include <gtest/gtest.h>

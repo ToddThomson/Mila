@@ -2,7 +2,7 @@
  * @file DeviceArena.ixx
  * @brief One device allocation that a block's parameter tensors are placed in, so the block rounds once.
  *
- * See Specifications/MemoryFootprint.md 11.8.1.
+ * See Specifications/Dnn/Core/Components/MemoryFootprint.md 11.8.1.
  */
 
 export module Compute.DeviceArena;

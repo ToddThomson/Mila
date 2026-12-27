@@ -3,7 +3,7 @@
  * @brief CPU tests for TensorOps fill() (Dnn.TensorOps:Fill).
  *
  * Operation-layer area file of the Tensor value-type archetype (see
- * Specifications/Testing.Tensors.md). Covers the scalar and vector fill() overloads
+ * Specifications/Tests/Testing.Tensors.md). Covers the scalar and vector fill() overloads
  * on CPU memory resources; the device path is in Fill.Cuda.cpp.
  */
 

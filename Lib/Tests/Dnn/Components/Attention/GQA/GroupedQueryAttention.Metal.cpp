@@ -824,7 +824,7 @@ namespace Mila::Tests::Dnn::Components
     }
 
     // -----------------------------------------------------------------------------------------------------------------
-    // The unfused prefill a block of query positions at a time (Metal/MetalGlobalAttentionPrefill.md section 7): score buffers
+    // The unfused prefill a block of query positions at a time (Archived/Dnn/Compute/Devices/Metal/MetalGlobalAttentionPrefill.md section 7): score buffers
     // that hold fewer rows than the chunk, held to the same reference and bars. A block that reads another block's rows of Q, writes
     // another's rows of the output, or attends from another's offset misses them.
     // -----------------------------------------------------------------------------------------------------------------

@@ -1,7 +1,7 @@
 /**
  * @file Assistant.WindowRuns.ixx
  * @brief The programs with a window running beside Mila: each said to the window and the page as it opens and closes,
- *        ended on the person's End, and ended with Mila (Apps/AssistantWindowPrograms.md 5, 6).
+ *        ended on the person's End, and ended with Mila (Apps/Assistant/AssistantWindowPrograms.md 5, 6).
  */
 
 export module Assistant.WindowRuns;

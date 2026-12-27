@@ -2,7 +2,7 @@
  * @file ProgramKind.cpp
  * @brief A program's kind read from its own header: a Windows program with the graphical subsystem has a window of its
  *        own, one with the console subsystem runs in a console, and a file that is no program is neither
- *        (Apps/AssistantWindowPrograms.md 5).
+ *        (Apps/Assistant/AssistantWindowPrograms.md 5).
  */
 
 #include <gtest/gtest.h>

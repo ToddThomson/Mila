@@ -2,7 +2,7 @@
  * @file FamilySampling.ixx
  * @brief The sampling each family's publisher recommends, for a model whose manifest states none.
  *
- * See Specifications/ChatConfiguration.md section 5.
+ * See Specifications/Apps/Chat/ChatConfiguration.md section 5.
  */
 
 export module Distribution.FamilySampling;

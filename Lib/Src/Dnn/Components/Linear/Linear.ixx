@@ -952,7 +952,7 @@ namespace Mila::Dnn
          *
          * Mirrors initializeParameters() and onBuilding() below. The two must agree; the
          * drift gate in the test suite compares this against getMemoryStats() after a real
-         * build. See Specifications/MemoryFootprint.md section 7.
+         * build. See Specifications/Dnn/Core/Components/MemoryFootprint.md section 7.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {

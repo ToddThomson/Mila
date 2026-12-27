@@ -4,7 +4,7 @@
  * Follows the matvec_decode_bf16_qfp4 pattern (CudaMatVecBias.Bf16.cu): a warp per group
  * of output rows, FP32 accumulation, warp-shuffle reduction. The codebook replaces the
  * FP4 level table -- on SM 8.9 both are a LUT applied in the tile load, which is the bet
- * the whole sub-4-bit plan rests on (Specifications/Qwen3.8.md section 4).
+ * the whole sub-4-bit plan rests on (Specifications/Dnn/Models/Qwen/Qwen3.8.md section 4).
  */
 
 #include "CodebookGemv.cuh"

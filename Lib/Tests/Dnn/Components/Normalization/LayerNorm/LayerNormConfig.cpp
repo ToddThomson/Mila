@@ -2,7 +2,7 @@
  * @file LayerNormConfig.cpp
  * @brief Config-archetype tests for LayerNormConfig.
  *
- * Reference instance of the config archetype (see Specifications/Testing.md):
+ * Reference instance of the config archetype (see Specifications/Tests/Testing.md):
  * the two construction modes (shape / axis), fluent setters (withBias /
  * withEpsilon), validate(), and the metadata round-trip. Device-agnostic, so it
  * rides the MILA_ENABLE_CUDA=OFF CI gate.

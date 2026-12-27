@@ -7,7 +7,7 @@
  * TWeightQuantization). It maps that enum to a functor from the shared
  * ElementwiseActivation library and delegates compute to the
  * ElementwiseActivationOp backend. Added alongside Gelu, which it folds in later
- * (see Specifications/FfnAndMoE.md section 5). Stateless: no trainable parameters.
+ * (see Specifications/Dnn/Components/FFN/FfnAndMoE.md section 5). Stateless: no trainable parameters.
  */
 
 module;
@@ -302,7 +302,7 @@ namespace Mila::Dnn
          *
          * Elementwise, so the output carries the input's shape exactly.
          *
-         * See Specifications/MemoryFootprint.md.
+         * See Specifications/Dnn/Core/Components/MemoryFootprint.md.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {

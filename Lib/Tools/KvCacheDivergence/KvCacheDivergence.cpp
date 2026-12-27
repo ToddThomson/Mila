@@ -1,7 +1,7 @@
 /**
  * @file KvCacheDivergence.cpp
  * @brief How far an FP8 or NVFP4 KV cache moves Qwen 4 35B-A3B's next-token distribution from a BF16 cache's, by KL
- *        divergence at depth (Specifications/Models/Qwen4-MoE.md 9.9).
+ *        divergence at depth (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 9.9).
  *
  * A format is measured before any kernel reads it: the cache stays BF16 and its values are rounded to what the format
  * would hold. After every prefill chunk, and every few decode steps, the network's state is saved to the host, its new

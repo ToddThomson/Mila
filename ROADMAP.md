@@ -149,7 +149,7 @@ Qwen 4's open release is a mixture of experts, `Qwen/Qwen4-35B-A3B`: 35 billion 
 three, built for general work. Its weights are larger than any card Mila is measured
 on. What makes it run there is this release's: attention that reads the keys an indexer chooses, its experts split
 between the card and pinned host memory with the most used on the card, and its lookup table read from the SSD
-(`Models/Qwen4-MoE.md`). The KV cache at FP8 gives the memory it frees to the context and to experts.
+(`Dnn/Models/Qwen4/Qwen4-MoE.md`). The KV cache at FP8 gives the memory it frees to the context and to experts.
 
 **It is built on CUDA first and on Metal in the same release.** How fast it should be is not known from Mila alone, so
 it is measured beside llama.cpp and Strata, an engine made for models larger than the card. Its draft head is built and
@@ -367,7 +367,7 @@ context to that same length, from one script in the repository that reproduces e
 *Mila runs your models on a Mac, through Metal, from the same packages -- everything the Windows version does.*
 
 Mila was CUDA and the CPU until November 2026, when a development Mac arrived and the Metal backend began
-(`Specifications/Metal/MetalBackend.md`). It is the first test of the claim the type axes were built on: a second GPU
+(`Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md`). It is the first test of the claim the type axes were built on: a second GPU
 vendor as a new partition of operations, with the components unchanged. On the M1 Pro Llama 3.2 3B already matches
 HuggingFace in FP16, the M1's precision, and decodes at 0.83 of llama.cpp after 4096 tokens. This theme carries that to
 every model this release publishes and to the things a person installs: Mila Assistant as a Mac app, signed and
@@ -378,7 +378,7 @@ works in the folder a person names and runs commands there, the grant's and the 
 Windows; Qwen 4 35B-A3B and the Gemma 4 26B-A4B run whole on Metal; and a decode step is replayed, as on CUDA. A 16 GB Mac
 holds less than a 16 GB card, since the GPU shares that memory with the Mac, so not every published model fits one, and
 the planner refuses one that does not, as on a card too small. The development Mac, an M1 Pro with 16 GB, holds neither
-of those (arithmetic in `BACKLOG.md` and `Specifications/Models/Qwen4-MoE.md` 5.2), so those
+of those (arithmetic in `BACKLOG.md` and `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 5.2), so those
 two are tested on a Mac with more memory.
 
 **At full parity with Windows, and not drained**: like *The Desktop Agent*, what is not done by
@@ -404,7 +404,7 @@ own version, date, and tag, when it is scheduled.
 
 *Next, and not yet committed: it is promoted when v0.21.0 ships, and its items wait in
 [`Vnext.md`](Issues/Vnext.md) under these themes. The design of record is what remains of
-[`Direction.md`](Specifications/Direction.md) section 5; v0.21.0 ships the rest.*
+[`Direction.md`](Specifications/Direction/Direction.md) section 5; v0.21.0 ships the rest.*
 
 **The release makes one claim.** A program says what it wants a model for, and the plan spends the card on that and
 nothing else. It reads every model format v0.21.0 publishes, and it breaks the API where the binding's per-family
@@ -469,7 +469,7 @@ OpenAI and Anthropic wire shapes -- still pass unchanged.
   use, long tasks, and failure recovery, which is the model an on-device agentic loop actually needs.
   It arrives after v0.22.0, which is `Direction.md` section 5 and adds no new family, because this is
   a second architecture. The
-  [product definition](Specifications/MilaProductFamily.md) already reserves the **Agentic
+  [product definition](Specifications/Direction/MilaProductFamily.md) already reserves the **Agentic
   adaptor** — the loop closing on itself, on-device — as the post-release member of the family, and
   this is the model that makes it real rather than aspirational.
   Its text tower is close enough to Gemma 4 that the chassis carries over: a repeating
@@ -514,7 +514,7 @@ OpenAI and Anthropic wire shapes -- still pass unchanged.
   prerequisite for anything on the critical path, since the Muse Glimmer decoder is dense.
 - **Architecture** — additional attention variants. The Mixture-of-Experts components this entry used
   to describe — the `GatedMLP` reusable gated FFN, the grouped `MoeOp`, `Router` and
-  `MixtureOfExperts`, specified in `Specifications/FfnAndMoE.md` — **landed during v0.20's `rc.1`**
+  `MixtureOfExperts`, specified in `Specifications/Dnn/Components/FFN/FfnAndMoE.md` — **landed during v0.20's `rc.1`**
   and are validated against HuggingFace on the Gemma 4 26B-A4B; what remained was a published package,
   which v0.21.0 takes. Speculative decoding moved with it, since Google's published drafter is what
   makes it concrete rather than general.
@@ -523,7 +523,7 @@ OpenAI and Anthropic wire shapes -- still pass unchanged.
   own two (staging to FP8 so the sub-4-bit projections reach the same tensor-core GEMM the FP4 path
   already uses, and closing the codebook GEMV's bandwidth gap), tensor parallelism, and deterministic
   gradient accumulation. Each of these is a measured gap rather than a suspicion; the numbers behind
-  them live in `Specifications/Qwen3.8.md` and BACKLOG.
+  them live in `Specifications/Dnn/Models/Qwen/Qwen3.8.md` and BACKLOG.
 - **Native low-precision compute (Blackwell+)** — microscaling data-path support, finer per-arch gating
   (sm_120, CUTLASS 4.x), and the "compute precision as a first-class axis" design question.
 - **Compute backends beyond CUDA** — ROCm (AMD) and Metal (Apple silicon) device backends. Both are

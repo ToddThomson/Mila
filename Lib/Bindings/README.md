@@ -5,7 +5,7 @@ Mila from other languages. Each language has a folder:
 | Folder | What it is | Status |
 |---|---|---|
 | [`Python/`](Python/) | The `mila` extension, published to PyPI as `mila-llm` | Shipped |
-| [`DotNet/`](DotNet/README.md) | A C# library over the C interface | Experimental; runs against a mock (`Specifications/DotNetBinding.md`) |
+| [`DotNet/`](DotNet/README.md) | A C# library over the C interface | Experimental; runs against a mock (`Specifications/Bindings/DotNetBinding.md`) |
 | [`Native/`](Native/mila.h) | `mila.h`, the C interface the C# library calls | Experimental |
 
 Every binding is **consumer-blind**, and that is why the bindings live in the library rather than in an app's project:

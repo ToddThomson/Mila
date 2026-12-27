@@ -5,7 +5,7 @@
  * Defines the abstract Sampler class template: a model-owned orchestrator tool
  * (the structural sibling of Optimizer) that selects the next token from a logits
  * tensor. Not a graph Component -- it runs after the network produces logits. See
- * Specifications/TokenSampling.md.
+ * Specifications/Dnn/Samplers/TokenSampling.md.
  */
 
 export module Compute.SamplerBase;

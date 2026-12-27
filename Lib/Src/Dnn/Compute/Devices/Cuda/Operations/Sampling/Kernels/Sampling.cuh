@@ -4,7 +4,7 @@
 // multinomial with optional top-k / top-p truncation. The stochastic path is a
 // multi-block kernel pipeline (histogram threshold refinement + chunked inverse-CDF);
 // the original single-block kernel is retained as the parity reference oracle.
-// See Specifications/TokenSampling.md.
+// See Specifications/Dnn/Samplers/TokenSampling.md.
 
 #include <cuda_runtime.h>
 #include <cuda_bf16.h>

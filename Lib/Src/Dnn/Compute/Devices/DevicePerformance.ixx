@@ -13,7 +13,7 @@ namespace Mila::Dnn::Compute
      * @brief A device's speed facts, raw: nothing here is a score, and nothing ranks devices by them yet.
      *
      * The deployment planner carries them in each reading so a plan records them; ordering devices by speed waits on a
-     * rule that has been measured (Specifications/Deployment.md 12.9). Zero is "not reported", never a measured zero.
+     * rule that has been measured (Specifications/Deployment/Deployment.md 12.9). Zero is "not reported", never a measured zero.
      */
     export struct DevicePerformance
     {

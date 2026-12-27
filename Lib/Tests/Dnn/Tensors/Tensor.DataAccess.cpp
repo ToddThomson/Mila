@@ -2,7 +2,7 @@
  * @file Tensor.DataAccess.cpp
  * @brief CPU element-access tests for Tensor.ixx — item() and operator[].
  *
- * Area file of the Tensor value-type archetype (see Specifications/Testing.Tensors.md).
+ * Area file of the Tensor value-type archetype (see Specifications/Tests/Testing.Tensors.md).
  * Covers scalar item(), the multi-dimensional and variadic operator[] (read/write,
  * row-major flattening, const access), the host-type mapping per data type, and the
  * index/scalar negative paths. CPU memory resource only; pinned/managed host-visible

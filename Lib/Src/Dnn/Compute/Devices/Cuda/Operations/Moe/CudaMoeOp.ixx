@@ -113,7 +113,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
         /**
          * @brief Hold some experts in a second stack the device reads in place, pinned host memory, each expert in one
-         *        of the two (Models/Qwen4-MoE.md 8, phase F step 1). Q4_0 only; before build().
+         *        of the two (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1). Q4_0 only; before build().
          *
          * The stacks bound by setParameters and setWeightScales then hold the other experts, and are absent when this
          * one holds them all. Every stack is [experts it holds, rows, ...], as the whole bank's would be; this one may have
@@ -134,7 +134,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 
         /**
          * @brief Read the host experts of a prefill long enough to stream from @p staging's slot for bank @p bank, the
-         *        position of this bank in the order a prefill runs them (Models/Qwen4-MoE.md 6). Q4_0 only; before
+         *        position of this bank in the order a prefill runs them (Dnn/Models/Qwen4/Qwen4-MoE.md 6). Q4_0 only; before
          *        build(), which registers the host stacks. The kernels and their arithmetic are the in-place read's.
          */
         void setExpertStaging( std::shared_ptr<ExpertStagingType> staging, std::size_t bank ) requires kIsInt4

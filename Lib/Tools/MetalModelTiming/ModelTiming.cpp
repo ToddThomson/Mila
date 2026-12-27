@@ -3,7 +3,7 @@
  * @brief Llama or Gemma on Metal through the family's `load` and `generate`, timed at llama-bench's shapes in FP16 and BF16, with memory;
  * `--prefill-depths` times a prompt added after a held one, as `-p 512 -d N`.
  *
- * Phase 4's measures, in the weights' own stored format; the method is in Specifications/Notebooks/MetalFirstModel.md section 4.
+ * Phase 4's measures, in the weights' own stored format; the method is in Specifications/Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md section 4.
  */
 
 #include <mach/mach.h>

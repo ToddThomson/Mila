@@ -2,7 +2,7 @@
  * @file Qwen4.DraftHead.ixx
  * @brief Qwen 4's multi-token prediction head: the draft model the checkpoint carries beside its layers.
  *
- * See Specifications/Models/Qwen4-MoE.md 9, decision 7.
+ * See Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7.
  */
 
 export module Dnn.Components.Qwen4DraftHead;

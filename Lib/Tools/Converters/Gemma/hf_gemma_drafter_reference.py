@@ -1,4 +1,4 @@
-"""HuggingFace's Gemma 4 drafter on the inputs Mila's drafter used, step by step (Specifications/Gemma4Mtp.md 5.1).
+"""HuggingFace's Gemma 4 drafter on the inputs Mila's drafter used, step by step (Specifications/Dnn/Models/Gemma/Gemma4Mtp.md 5.1).
 
 `Drafting drafter-parity` runs the target over a prompt and the drafter K steps from its state, and dumps each
 step's inputs -- the target's scaled embedding of the step's token and the hidden state it joins -- the target's

@@ -1,4 +1,4 @@
-"""A tiny Qwen 4 draft head with random weights, and the tokens it drafts (Specifications/Models/Qwen4-MoE.md 9, decision 7).
+"""A tiny Qwen 4 draft head with random weights, and the tokens it drafts (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7).
 
 transformers ignores a checkpoint's `mtp.*`, so there is no published forward to capture. The parts are its own -- the
 decoder layer with its indexer, the read-only mixer, the norms -- and only their wiring is written here, the wiring the

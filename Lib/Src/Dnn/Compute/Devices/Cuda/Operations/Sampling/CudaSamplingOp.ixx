@@ -6,7 +6,7 @@
  * never leave the device; the op writes the chosen int32 token into the caller's
  * device buffer. The stochastic path is a multi-block kernel pipeline; the original
  * single-block kernel is reachable via forwardReference() as the parity oracle.
- * See Specifications/TokenSampling.md.
+ * See Specifications/Dnn/Samplers/TokenSampling.md.
  */
 
 module;

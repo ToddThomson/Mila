@@ -2,7 +2,7 @@
  * @file NgramEmbedding.Cuda.cpp
  * @brief NgramEmbedding<DeviceType::Cuda, {FP32, BF16}>, its Qwen 4 reference gate, and its decode under replay.
  *
- * The gate (Specifications/Qwen4.md section 9, Phase 2) is exact: every n-gram id equals the reference's across the
+ * The gate (Specifications/Dnn/Models/Qwen4/Qwen4.md section 9, Phase 2) is exact: every n-gram id equals the reference's across the
  * EOS tokens and the chunk boundary, and every embedding is the table row those ids name. It reads
  * Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py --variant moe and skips when the capture is absent.
  */
@@ -622,7 +622,7 @@ namespace Mila::Tests::Dnn::Components::Embeddings
     }
 
     // ====================================================================
-    // D. The table in an FP8 file (Specifications/Models/Qwen4-MoE.md 5.1)
+    // D. The table in an FP8 file (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 5.1)
     // ====================================================================
 
     // Rows read from the file and dequantized equal the same values held on the device as a table, at every prefill

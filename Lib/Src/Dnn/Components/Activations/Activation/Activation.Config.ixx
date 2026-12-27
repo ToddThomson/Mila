@@ -6,7 +6,7 @@
  * function-specific runtime scalars (LeakyReLU alpha, GELU approximation flavor).
  * The component itself is specialized on a compile-time ActivationType TFn; this
  * config is the data side of the config-describes / type-realizes split documented
- * in Specifications/FfnAndMoE.md section 5. The model factory bridges the runtime
+ * in Specifications/Dnn/Components/FFN/FfnAndMoE.md section 5. The model factory bridges the runtime
  * enum to the compile-time instantiation.
  */
 

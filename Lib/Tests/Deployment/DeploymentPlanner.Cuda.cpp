@@ -2,7 +2,7 @@
  * @file DeploymentPlanner.Cuda.cpp
  * @brief The deployment decision on one device, against readings the test chooses.
  *
- * Specifications/Deployment.md sections 5 and 6 on a synthetic geometry per family: the objective at every
+ * Specifications/Deployment/Deployment.md sections 5 and 6 on a synthetic geometry per family: the objective at every
  * budget, each limit and refusal reason, and G4 (a request fixing a plan's values reproduces it). Nothing
  * here reads the device it plans for, so every case runs wherever CUDA does. The recorded readings of G2 are
  * DeploymentPlanner.G2.Cuda.cpp.

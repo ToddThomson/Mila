@@ -4,7 +4,7 @@
  *        and the devices it was not allowed to use.
  *
  * A returned value rather than an exception: "does not fit" is an answer, not an error. See
- * Specifications/Deployment.md sections 3.3, 6 and 12.8.
+ * Specifications/Deployment/Deployment.md sections 3.3, 6 and 12.8.
  */
 
 export module Deployment.DeploymentRefusal;

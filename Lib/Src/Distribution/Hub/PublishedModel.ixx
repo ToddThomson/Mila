@@ -18,7 +18,7 @@ namespace Mila::Distribution
      * @brief One repository a publisher offers: where it is, and its manifest when that could be read.
      *
      * A model whose manifest could not be read is still listed, by name, so a listing that lost one request does
-     * not lose the model; it cannot be planned or described. See Specifications/Apps/AssistantOnboarding.md.
+     * not lose the model; it cannot be planned or described. See Specifications/Apps/Assistant/AssistantOnboarding.md.
      */
     export class PublishedModel
     {

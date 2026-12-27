@@ -1,7 +1,7 @@
 /**
  * @file Assistant.ProgramTool.ixx
  * @brief Mila Assistant's run_program and program_result tools: a program with a window that a chat built, opened
- *        beside Mila through the call's grant, and how it ended once the person closed it (Apps/AssistantWindowPrograms.md 3).
+ *        beside Mila through the call's grant, and how it ended once the person closed it (Apps/Assistant/AssistantWindowPrograms.md 3).
  */
 
 export module Assistant.ProgramTool;

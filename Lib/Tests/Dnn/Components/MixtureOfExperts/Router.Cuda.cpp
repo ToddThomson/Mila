@@ -577,7 +577,7 @@ namespace Mila::Tests::Dnn::Components::MixtureOfExperts
             std::invalid_argument );
     }
 
-    // A routing trace reads the experts each token chose from the router's published ids (Models/Qwen4-MoE.md 7): they
+    // A routing trace reads the experts each token chose from the router's published ids (Dnn/Models/Qwen4/Qwen4-MoE.md 7): they
     // must be the ids forward() returns, every slot in order.
     TEST_F( RouterCudaTests, Fp32_PublishesTheIdsItRoutesTo )
     {

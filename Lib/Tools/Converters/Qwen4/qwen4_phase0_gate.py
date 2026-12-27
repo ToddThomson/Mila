@@ -1,4 +1,4 @@
-# The Phase 0 gate of Specifications/Qwen4.md section 9, run end to end on the tiny reference.
+# The Phase 0 gate of Specifications/Dnn/Models/Qwen4/Qwen4.md section 9, run end to end on the tiny reference.
 #
 #   1. The capture is deterministic: two runs with the same seed write identical captures and checkpoints --
 #      every tensor bit-equal and the same metadata.

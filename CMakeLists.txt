@@ -92,7 +92,7 @@ option(MILA_ENABLE_COMMIT_CHECKS "Run the pre-commit checks on the working tree 
 option(MILA_ENABLE_OPENMP "Enable OpenMP support." OFF)
 
 # Whether the library reaches the network with a transport of its own; the platform picks which: a vendored libcurl
-# on Windows and Linux, Apple's URL loading and Network.framework on macOS (Specifications/Network/Network.md). OFF
+# on Windows and Linux, Apple's URL loading and Network.framework on macOS (Specifications/Networking/Network.md). OFF
 # drops the transport and nothing else: the store, packaging, install, pull, and every HuggingFace URL, token rule
 # and status meaning are still compiled, so such a build knows everything about the hub except how to reach it --
 # and a caller that supplies its own transport loses nothing at all.
@@ -101,7 +101,7 @@ option(MILA_ENABLE_OPENMP "Enable OpenMP support." OFF)
 # but curl links the system OpenSSL, which is not whitelisted. Vendoring OpenSSL instead means
 # owning its CVEs and shipping a CA bundle, losing the system trust store. So the Linux wheel
 # builds with this OFF and supplies the transport from Python, which already has one.
-# See Specifications/ModelDistribution.md.
+# See Specifications/Distribution/ModelDistribution.md.
 #
 # Until 0.21 this was MILA_ENABLE_LIBCURL. A build directory configured before carries that name in its cache, and a
 # consumer may still pass it, so it is read once into the new name, with a warning, and removed from the cache.
@@ -116,7 +116,7 @@ option(MILA_ENABLE_NETWORKING "Build Mila's own HTTP transport: libcurl on Windo
 
 option(MILA_ENABLE_CUDA "Enable CUDA compute backend" ON)
 
-# Metal is being built (Specifications/Metal/MetalBackend.md) and runs no model yet; the macOS preset turns it on.
+# Metal is being built (Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md) and runs no model yet; the macOS preset turns it on.
 # ROCm is for internal testing only. Please leave it disabled.
 option(MILA_ENABLE_METAL "Enable Metal compute backend (macOS on Apple silicon only)" OFF)
 option(MILA_ENABLE_ROCM "Enable ROCm compute backend" OFF)
@@ -239,7 +239,7 @@ if(NOT COMMAND CPMAddPackage)
     include(${CPM_PATH})
 endif()
 
-# Host code for Metal is C++ through Apple's headers (Specifications/Metal/MetalBackend.md section 7).
+# Host code for Metal is C++ through Apple's headers (Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md section 7).
 if(MILA_HAS_METAL)
     CPMAddPackage(
         NAME metal_cpp
@@ -279,7 +279,7 @@ CPMAddPackage(
 #        "SPM_BUILD_TEST OFF"
 #)
 
-# A Mac's transports are Apple's own and curl is not built there (Specifications/HttpClient.md section 9): their
+# A Mac's transports are Apple's own and curl is not built there (Specifications/Networking/HttpClient.md section 9): their
 # code is C and Objective-C, and every target that links Mila links it, so the languages are enabled here.
 if(MILA_ENABLE_NETWORKING AND APPLE)
     enable_language(C OBJC)
@@ -334,7 +334,7 @@ if(MILA_ENABLE_NETWORKING AND NOT APPLE)
     )
 endif()
 
-# Mila Assistant's history of a project's files (Specifications/Apps/AssistantProjects.md 3.5), for the session and its
+# Mila Assistant's history of a project's files (Specifications/Apps/Assistant/AssistantProjects.md 3.5), for the session and its
 # tests alone. Nothing that reaches a network is built in, and it uses the C++ runtime the rest of the program does.
 if((MILA_ENABLE_APPS AND (MILA_HAS_CUDA OR MILA_HAS_METAL)) OR MILA_ENABLE_TESTING)
     enable_language(C)

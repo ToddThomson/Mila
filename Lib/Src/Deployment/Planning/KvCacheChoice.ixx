@@ -1,7 +1,7 @@
 /**
  * @file KvCacheChoice.ixx
  * @brief Which KV cache a model runs with when the person names none: the uncompressed one, or the FP8 one, which holds
- *        a context in half the memory. See Specifications/Deployment.md 12.11.
+ *        a context in half the memory. See Specifications/Deployment/Deployment.md 12.11.
  */
 
 export module Deployment.KvCacheChoice;

@@ -4,7 +4,7 @@
  *
  * Every model entry point that has to reach a template instantiation from a ModelConfig
  * routes through here, so a newly supported mode is added once rather than per model per
- * entry point. See Specifications/MemoryFootprint.md.
+ * entry point. See Specifications/Dnn/Core/Components/MemoryFootprint.md.
  */
 
 export module Dnn.Models.QuantizationDispatch;

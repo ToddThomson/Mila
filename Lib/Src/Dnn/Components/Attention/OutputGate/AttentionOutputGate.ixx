@@ -4,7 +4,7 @@
  *
  * Qwen 3.8 sets `attn_output_gate: true`, which doubles the query projection to emit
  * [query | gate] and scales the attention output elementwise by the gated half before the
- * output projection (Specifications/Qwen3.8.md section 2).
+ * output projection (Specifications/Dnn/Models/Qwen/Qwen3.8.md section 2).
  *
  * This is NOT Swiglu with a different name. Swiglu splits ONE buffer into gate|value
  * halves, and both halves are the same projection's output; here the gate arrives from the
@@ -236,7 +236,7 @@ namespace Mila::Dnn
          * @brief What onBuilding() would allocate for this context, without allocating.
          *
          * The build context carries ONE input shape; gate and value are the same shape, so
-         * the output matches it directly. See Specifications/MemoryFootprint.md.
+         * the output matches it directly. See Specifications/Dnn/Core/Components/MemoryFootprint.md.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {

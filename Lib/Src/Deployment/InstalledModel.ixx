@@ -3,7 +3,7 @@
  * @brief A model in the local store, by name, with the facts an app needs before it loads anything.
  *
  * The one place a store name becomes a family, a weight format and a set of capabilities, so every app reads the
- * same answer. See Specifications/Deployment.md 8.1.
+ * same answer. See Specifications/Deployment/Deployment.md 8.1.
  */
 
 export module Deployment.InstalledModel;

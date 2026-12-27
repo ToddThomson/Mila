@@ -67,7 +67,7 @@ export function createInitialState()
         // (AssistantProjects.md 4.6): `{key, items}`, `items` each `{path, name, built}`.
         programs: null,
         // The programs with a window running beside Mila, each `{run, project, path, name}`: a project's program shows
-        // End on its row while it runs (Apps/AssistantWindowPrograms.md 5).
+        // End on its row while it runs (Apps/Assistant/AssistantWindowPrograms.md 5).
         windowRuns: [],
         // The person's own git status of the root shown, for the explorer's status column (AssistantProjects.md 4.1):
         // `{key, repository, files}`, `files` each relative path in lower case to `modified` or `new`.
@@ -2691,7 +2691,7 @@ export function messageFocus( state, text, setAside = null )
 
 /**
  * The run of a project's program with a window going beside Mila, shown with End on its row; undefined while none
- * runs (Apps/AssistantWindowPrograms.md 5). `key` is the explorer root's, `path` the program's in it.
+ * runs (Apps/Assistant/AssistantWindowPrograms.md 5). `key` is the explorer root's, `path` the program's in it.
  */
 export function windowRunOf( state, key, path )
 {
@@ -2700,7 +2700,7 @@ export function windowRunOf( state, key, path )
 
 /**
  * The run of a program a chat's run_program opened, while it goes on beside Mila: End shows on its call's line, since
- * the reply no longer waits for it (Apps/AssistantWindowPrograms.md 3). Undefined while none runs.
+ * the reply no longer waits for it (Apps/Assistant/AssistantWindowPrograms.md 3). Undefined while none runs.
  */
 export function chatWindowRunOf( state, chat, path )
 {

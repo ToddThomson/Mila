@@ -12,7 +12,7 @@ namespace Mila::Dnn
     /**
      * @brief A pause point a generation offers between its decode steps, its draft rounds and its prefill chunks, so
      *        another conversation can use the model and this one go on later as if it had never stopped
-     *        (Specifications/Apps/AssistantMasterSession.md 8.3).
+     *        (Specifications/Apps/Assistant/AssistantMasterSession.md 8.3).
      *
      * Given to LanguageModel::generate in GenerateParams. At each pause point the model reads asked(); when it is
      * true the model drains the device, keeps what the reply holds outside the conversation's state -- the token

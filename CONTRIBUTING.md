@@ -38,7 +38,7 @@ sessions, so a before and an after are built from one tree and run alternately i
 to make Mila look better.
 
 **Let evidence decide, including against your own idea.** A hypothesis earns the next step by surviving a test that could
-have refuted it. When it fails, the failure is recorded beside the successes in the specification or notebook that owns
+have refuted it. When it fails, the failure is recorded beside the successes in the specification that owns
 the area, with what it rules out.
 
 **Sources.** Papers are found by searching, read at least to the abstract to confirm they say what is attributed to them,
@@ -240,7 +240,7 @@ enforce (notably full-word identifiers and the blank-line placement rules):
   `:Metal` partition. There are no header guards or `#pragma once` — this
   is a module-based codebase.
 * Resolve operations at compile time via `OperationTraits` rather than runtime registries.
-  See [Specifications/OperationDispatch.md](Specifications/OperationDispatch.md).
+  See [Specifications/Dnn/Compute/OperationDispatch.md](Specifications/Dnn/Compute/OperationDispatch.md).
 * Prefer `nullptr` to `NULL` or `0`
 * Use smart pointers instead of raw pointers when possible
 * Use `const` whenever applicable

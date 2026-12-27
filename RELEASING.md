@@ -95,7 +95,7 @@ The ladder went because four tagged rungs is four releases' worth of mechanics f
 worth of work. The jump went because tenths are a finite ordered resource with `1.0` at the end of
 them: spent at one per release they run out in a few cycles, `1.0` arrives as arithmetic rather than
 as the deliberate API-freeze decision it is meant to be, and the release numbers march straight
-through the era names `Specifications/Direction.md` uses for work that is years out. **The minor now
+through the era names `Specifications/Direction/Direction.md` uses for work that is years out. **The minor now
 steps by one.**
 
 Old tags stay valid and keep sorting correctly, because semver compares the numeric triple before the
@@ -621,7 +621,7 @@ follow the merge rather than precede it — a one-off, called out at release ste
 ## Publishing the models
 
 A model on a user's disk survives an upgrade, and a user on an older Mila can still install one —
-the two rules are in [ModelDistribution.md](Specifications/ModelDistribution.md#compatibility).
+the two rules are in [ModelDistribution.md](Specifications/Distribution/ModelDistribution.md#compatibility).
 Neither was checked before `0.21.0`; on its dev builds, the 12B's `ffn` rename and then its token
 table each stopped an installed model loading.
 

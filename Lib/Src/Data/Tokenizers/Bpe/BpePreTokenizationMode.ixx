@@ -79,7 +79,7 @@ namespace Mila::Data
     // Note: `transformers` 5.12.1 rebuilds Qwen2/3 tokenizers from a hardcoded
     // Qwen2-era pattern lacking \p{M} (tokenization_qwen2.py:33), so ids taken
     // from AutoTokenizer disagree with the checkpoint on those scripts. The
-    // checkpoint is the reference here; see Specifications/Qwen3.8.md.
+    // checkpoint is the reference here; see Specifications/Dnn/Models/Qwen/Qwen3.8.md.
     // =========================================================================
 
     export constexpr const char* QWEN3_PRETOKENIZATION_PATTERN =

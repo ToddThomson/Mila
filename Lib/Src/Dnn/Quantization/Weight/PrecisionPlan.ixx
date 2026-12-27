@@ -30,7 +30,7 @@ namespace Mila::Dnn::Quant::Weight
     //       PerGroupFp4<128>, PerGroupFp4<128>, PerGroupCodebook2<32>, PerGroupCodebook3<64>>;
     //
     // The property being preserved is that the memory strategy of the model is readable at
-    // the declaration site. See Specifications/Qwen3.8.md section 6.
+    // the declaration site. See Specifications/Dnn/Models/Qwen/Qwen3.8.md section 6.
     // -------------------------------------------------------------------------
 
     // -------------------------------------------------------------------------

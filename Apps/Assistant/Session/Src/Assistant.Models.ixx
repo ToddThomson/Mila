@@ -132,7 +132,7 @@ namespace Mila::Assistant
      * @brief Every model the publisher offers, as `models.list` carries it, and the one suggested for this computer,
      *        which is also the one the setup installs (`onboarding`).
      *
-     * Each is planned on this computer for the request given (Specifications/Apps/AssistantOnboarding.md), ranked by
+     * Each is planned on this computer for the request given (Specifications/Apps/Assistant/AssistantOnboarding.md), ranked by
      * the library, and the first it can suggest is named; each costs two small reads of its weights the first time.
      * Asked with no account, so a token found on this computer does not tie the request to the person (4.2).
      *

@@ -1,4 +1,4 @@
-# What a compressed KV cache costs a model's next-token distribution (Specifications/Models/Qwen4-MoE.md 9.9).
+# What a compressed KV cache costs a model's next-token distribution (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 9.9).
 add_executable( mila-kv-cache-divergence
     "KvCacheDivergence.cpp" )
 

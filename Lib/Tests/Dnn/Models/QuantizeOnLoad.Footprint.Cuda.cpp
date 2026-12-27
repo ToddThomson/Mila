@@ -2,7 +2,7 @@
  * @file QuantizeOnLoad.Footprint.Cuda.cpp
  * @brief A model fitted on load from BF16 weights settles at the device footprint of its exported form.
  *
- * Specifications/MemoryFootprint.md Phase 6 step 1, criterion 3. Needs both the BF16 weights and the exported
+ * Specifications/Dnn/Core/Components/MemoryFootprint.md Phase 6 step 1, criterion 3. Needs both the BF16 weights and the exported
  * FP4 weights of each model, so it never runs in CI.
  */
 

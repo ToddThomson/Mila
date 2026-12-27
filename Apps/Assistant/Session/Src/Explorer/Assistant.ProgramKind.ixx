@@ -1,7 +1,7 @@
 /**
  * @file Assistant.ProgramKind.ixx
  * @brief Whether a program a project built opens a window of its own or runs in a console, read from the program's
- *        own header (Apps/AssistantWindowPrograms.md 5).
+ *        own header (Apps/Assistant/AssistantWindowPrograms.md 5).
  */
 
 export module Assistant.ProgramKind;
@@ -26,7 +26,7 @@ namespace Mila::Assistant
      *
      * A Windows program's PE header names its subsystem: the graphical one is a window program, the console one a
      * console program. An ELF or Mach-O program, or a script, runs in a console until its platform's container runs
-     * windows (Apps/AssistantWindowPrograms.md 8). Anything else is Unknown.
+     * windows (Apps/Assistant/AssistantWindowPrograms.md 8). Anything else is Unknown.
      */
     export ProgramKind programKindOf( std::string_view head ) noexcept;
 

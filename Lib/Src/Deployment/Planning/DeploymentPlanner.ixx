@@ -4,7 +4,7 @@
  *        devices a request allows.
  *
  * Each family's planDeployment constructs its graph on each allowed device, takes that device's reading and plans
- * against it. See Specifications/Deployment.md sections 5, 6 and 12.8.
+ * against it. See Specifications/Deployment/Deployment.md sections 5, 6 and 12.8.
  */
 
 export module Deployment.DeploymentPlanner;

@@ -116,7 +116,7 @@ namespace Mila::Dnn
          * @brief Decide how this package would run on the devices the request allows, allocating nothing.
          *
          * Reads the weights header and, for each allowed device, constructs the graph there, takes one reading and
-         * plans against it (Specifications/Deployment.md). Nothing fitting is an answer, not an error: the refusal
+         * plans against it (Specifications/Deployment/Deployment.md). Nothing fitting is an answer, not an error: the refusal
          * names why for each device, and the devices not allowed.
          *
          * @throws std::invalid_argument on a device type mismatch, or a context length past the trained maximum.
@@ -227,7 +227,7 @@ namespace Mila::Dnn
          * Returns measurements only. Whether a given headroom is too tight is a deployment
          * policy and belongs to the adaptor, not here; on Windows in particular WDDM
          * oversubscribes rather than failing, so "fits" is not a property the runtime can
-         * decide. See Specifications/MemoryFootprint.md.
+         * decide. See Specifications/Dnn/Core/Components/MemoryFootprint.md.
          *
          * @throws std::invalid_argument on device type mismatch or zero context length.
          * @throws std::runtime_error    on an unreadable artifact or unsupported quantization.
@@ -250,7 +250,7 @@ namespace Mila::Dnn
          * The second half is what a caller choosing a context length needs and memory alone
          * cannot tell it: the largest context that fits can be one where the chunk has walked
          * down to its floor, because a longer context leaves less of the free memory for the
-         * chunk. See Specifications/MemoryFootprint.md section 11.
+         * chunk. See Specifications/Dnn/Core/Components/MemoryFootprint.md section 11.
          *
          * @throws std::invalid_argument on device type mismatch or zero context length.
          * @throws std::runtime_error    on an unreadable artifact or unsupported quantization.

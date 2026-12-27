@@ -8,7 +8,7 @@
  * needed no server at all.
  *
  * The policy cases below became possible only when the transport was split out
- * (Specifications/HttpClient.md): the hop limit, the cross-host token drop and the
+ * (Specifications/Networking/HttpClient.md): the hop limit, the cross-host token drop and the
  * 200-versus-206 rule used to live inside the libcurl implementation, where reaching them
  * meant a live server.
  *

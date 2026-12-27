@@ -1,7 +1,7 @@
 /**
  * @file Beside.Windows.h
  * @brief mila-program-host's window mode on Windows: runs one program with a window beside Mila, on the person's own
- *        desktop, held to its container and outlined (Apps/AssistantWindowPrograms.md 5).
+ *        desktop, held to its container and outlined (Apps/Assistant/AssistantWindowPrograms.md 5).
  */
 
 #pragma once

@@ -256,7 +256,7 @@ MXC sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY`, upper and lower case, to t
 
 ### 7.4 An interactive console on Windows, 2026-12-07
 
-For a project's program run in the container (`Apps/AssistantProjects.md` 4.6). Mila's `mxc_ffi.dll`
+For a project's program run in the container (`Apps/Assistant/AssistantProjects.md` 4.6). Mila's `mxc_ffi.dll`
 (v1.1.0, unrouted), Windows 11 26300, from Python's `ctypes` (`console-probe`).
 
 **What MXC offers, read from its source at v1.1.0:** `mxc_spawn_pty_json` allocates a pseudo-terminal for Seatbelt,
@@ -350,7 +350,7 @@ program with a window under Seatbelt, which needs `guiAccess` and what that open
 
 ### 7.8 A terminal shared with `INHERIT` on the Mac, 2026-12-09
 
-For R1 on the Mac (`Apps/AssistantProjects.md` 4.6.1). Mila's `libmxc_ffi.dylib` v1.2.0, contract `1.1.0-alpha`,
+For R1 on the Mac (`Apps/Assistant/AssistantProjects.md` 4.6.1). Mila's `libmxc_ffi.dylib` v1.2.0, contract `1.1.0-alpha`,
 macOS 27.2 on the M1 Pro, from Python's `ctypes` in a pseudo-terminal of the measurement's own, as Terminal gives one
 (`mac\r1`: `probe.c`, `inherit_probe.py`, `pty_drive.py`, `tmp_probe.py`). The request is shaped as
 `MxcProgramContainer`'s for a command (`ui` disabled, the clipboard none, no network); the starter handles SIGINT,
@@ -375,7 +375,7 @@ into); whether macOS asks the person if Terminal may reach a project in Document
 
 ### 7.9 A program with a window beside Mila, Windows: automated part passing, hand measurements not made yet
 
-For R2 beside Mila (`Apps/AssistantWindowPrograms.md`), built at `0.21.0-dev+201`. Each row is run on DEV-BUILDER and
+For R2 beside Mila (`Apps/Assistant/AssistantWindowPrograms.md`), built at `0.21.0-dev+201`. Each row is run on DEV-BUILDER and
 its answer written here before R2 is called built. The automated part is `ToolGrant.Programs.cpp`'s window tests with
 `MILA_MXC_LIBRARY` naming a copy of MXC's library with `mila-program-host.exe` beside it, the calculator in
 `Lib/Tests/Agents/Programs/Calculator`; all three passed on 2026-12-19.

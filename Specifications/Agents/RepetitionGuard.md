@@ -332,4 +332,4 @@ Decided 2026-12-05.
 - **`TokenSampling.md`** 3.3 owns the sampler's adjustments, which gain the held token.
 - **`DecodeGraph.md`** owns the rule a held token keeps.
 - **`InferenceServerWire.md`** owns how the server reports the guard's actions.
-- **`../Apps/MilaAssistant.md`** owns what Mila Assistant shows; Chat's console line is Chat's.
+- **`../Apps/Assistant/MilaAssistant.md`** owns what Mila Assistant shows; Chat's console line is Chat's.

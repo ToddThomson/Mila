@@ -4,7 +4,7 @@
  *        one of the two distances Metal is held to.
  *
  * Mila's shipped path on the same weights and capture, so Metal's bars are a measurement and not a guess
- * (Notebooks/MetalQwen.md section 1.2). Each check reports its numbers; CUDA is an accepted run, so only what any run must
+ * (Archived/Dnn/Compute/Devices/Metal/MetalQwen.md section 1.2). Each check reports its numbers; CUDA is an accepted run, so only what any run must
  * hold is asserted. Needs the weights and the capture, so it never runs in CI.
  */
 

@@ -1,7 +1,7 @@
 /**
  * @file Qwen4DraftRate.cpp
  * @brief Times Qwen 4 35B-A3B's replies with and without its draft head, through Qwen4Model::generate as a program runs it
- *        (Specifications/Models/Qwen4-MoE.md, decision 7).
+ *        (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md, decision 7).
  */
 
 #include <algorithm>

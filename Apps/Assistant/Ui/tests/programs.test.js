@@ -1,7 +1,7 @@
 // A project's programs, listed (AssistantProjects.md 4.6; 2026-12-07) and run
 // contained once the person has granted the build (4.6.1): the session lists them, the page keeps them by the root they
 // are of, and the sheet before a run warns and asks. A program with a window runs beside Mila, its sheet saying what
-// that lets it do, and ends from its row (Apps/AssistantWindowPrograms.md 5).
+// that lets it do, and ends from its row (Apps/Assistant/AssistantWindowPrograms.md 5).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

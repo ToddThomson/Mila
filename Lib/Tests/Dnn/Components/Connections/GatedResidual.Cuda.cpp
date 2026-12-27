@@ -2,7 +2,7 @@
  * @file GatedResidual.Cuda.cpp
  * @brief GatedResidual<DeviceType::Cuda, {FP32, BF16}> and its Qwen 4 reference gate.
  *
- * The gate (Specifications/Qwen4.md section 9, Phase 2) reads the tiny reference produced by
+ * The gate (Specifications/Dnn/Models/Qwen4/Qwen4.md section 9, Phase 2) reads the tiny reference produced by
  * Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py --variant moe: every gated residual of every layer, at every
  * prefill chunk and decode step, and the network's final read-only mixer. It skips when the capture is absent.
  */

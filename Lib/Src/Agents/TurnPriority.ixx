@@ -9,7 +9,7 @@ import std;
 
 namespace Mila::Agents
 {
-    /// When an agent over a SharedModel generates (Specifications/Apps/AssistantMasterSession.md 8.3).
+    /// When an agent over a SharedModel generates (Specifications/Apps/Assistant/AssistantMasterSession.md 8.3).
     export enum class TurnPriority : std::uint8_t
     {
         /// As soon as the device is free; an agent generating WhenIdle gives way to it at its next pause point.

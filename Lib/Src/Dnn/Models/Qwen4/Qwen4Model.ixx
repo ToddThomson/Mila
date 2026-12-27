@@ -2,7 +2,7 @@
  * @file Qwen4Model.ixx
  * @brief Qwen 4 inference model: plans and loads a Qwen4Transformer from a weights file and runs its generation loop.
  *
- * Specifications/Models/Qwen4-MoE.md 8, phase C step 7.
+ * Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase C step 7.
  */
 
 export module Dnn.Models.Qwen4Model;
@@ -69,18 +69,18 @@ namespace Mila::Dnn
      *
      * The routed experts load at the activation precision or as Q4_0. Q4_0 experts are split on CUDA: the plan holds as
      * many in device memory as the memory its context left fits, and the rest in pinned host memory, which the device
-     * reads in place (Models/Qwen4-MoE.md 8, phase F step 1). Which ones is read from expert_ranking.safetensors beside
+     * reads in place (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1). Which ones is read from expert_ranking.safetensors beside
      * the weights when it is there, and is otherwise the lowest-numbered; it changes the decode rate, never a reply.
      * As a generation decodes, the experts it uses most move onto the device in exchange for ones it uses less.
      *
      * The KV cache holds BF16, or FP8 codes with a scale a row when the request asks for it (KvCacheCompression::FP8),
-     * at half the memory; the indexer's keys stay at the activation precision (Models/Qwen4-MoE.md 9.9).
+     * at half the memory; the indexer's keys stay at the activation precision (Dnn/Models/Qwen4/Qwen4-MoE.md 9.9).
      *
      * A generation reuses the prompt prefix the last one left, as Qwen 3.8's does: from the state as it stands when
      * the prompt extends every token it holds, or from the position saved at the end of the last prompt or of the prefix
      * it shares with others (GenerateParams::shared_prefix).
      *
-     * With the checkpoint's draft head (DeploymentRequest::withSpeculativeDecode, Models/Qwen4-MoE.md 9, decision 7) a
+     * With the checkpoint's draft head (DeploymentRequest::withSpeculativeDecode, Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7) a
      * reply is written several tokens a pass: the head proposes tokens for as long as it is sure of them, one pass checks
      * them, and the ones the model would have chosen itself stay. The reply is drawn from the model's own distribution.
      *
@@ -107,7 +107,7 @@ namespace Mila::Dnn
          * @brief Decide how this package would run on the devices the request allows, allocating nothing.
          *
          * Reads the weights' header and, for each allowed device, constructs the graph there, takes one reading and
-         * plans against it (Specifications/Deployment.md). Nothing fitting is an answer, not an error.
+         * plans against it (Specifications/Deployment/Deployment.md). Nothing fitting is an answer, not an error.
          *
          * @throws std::invalid_argument on a device type mismatch, a speculative decode this device does not run, or a
          *                               context length past the trained maximum.
@@ -508,7 +508,7 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief Generation with the draft head (Models/Qwen4-MoE.md 9, decision 7): each round the head proposes tokens
+         * @brief Generation with the draft head (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7): each round the head proposes tokens
          *        after the one at `position` until it is unsure of one, one decodeTokens() checks them, and the round keeps
          *        the drafts the model agrees with and the model's own token after them.
          *
@@ -694,7 +694,7 @@ namespace Mila::Dnn
         TokenIndexType draft_tokens_device_;
 
         // How sure the head is of a draft for its last token to be checked, and for another to be drafted: the best of the
-        // rules priced on recorded replies (Models/Qwen4-MoE.md 9, decision 7). The rate is flat for a tenth around each.
+        // rules priced on recorded replies (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7). The rate is flat for a tenth around each.
         static constexpr float kSureToKeep = 0.4f;
         static constexpr float kSureToGoOn = 0.8f;
 
@@ -824,7 +824,7 @@ namespace Mila::Dnn
 
         /**
          * @brief The plan with as many experts a layer on the device as the memory it left holds, the same number in
-         *        every layer (Models/Qwen4-MoE.md 8, phase F step 1). The plan was priced with every expert in host
+         *        every layer (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1). The plan was priced with every expert in host
          *        memory, so its context was decided first. A device that reports no memory holds every expert.
          *
          * @param load_staging What the load pins while it streams the weights, in two buffers.

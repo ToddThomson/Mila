@@ -17,7 +17,7 @@ namespace Mila::Dnn::Compute
      *
      * The layout of every cache Mila keeps: keys and values [B, KV heads, capacity, head size], an FP8 cache's scales
      * [B, KV heads, capacity]. A saved state holds the first rows of every plane, packed plane after plane, tensor
-     * after tensor (Apps/AssistantMasterSession.md 8.2).
+     * after tensor (Apps/Assistant/AssistantMasterSession.md 8.2).
      */
     export struct KvCachePlanes
     {

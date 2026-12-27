@@ -2,7 +2,7 @@
 
 Fits, encodes and gates a sub-4-bit weight quantization scheme, offline. Nothing here is
 specific to one model family: it was written for the Qwen3.8-27B chassis
-(`Specifications/Qwen3.8.md`, section 8) and proven on a Llama 3.2 3B proxy, and the
+(`Specifications/Dnn/Models/Qwen/Qwen3.8.md`, section 8) and proven on a Llama 3.2 3B proxy, and the
 scheme tables are the only part that knows which family it is looking at.
 
 The gate is Phase 0 of that spec: fake-quantization experiments that must pass

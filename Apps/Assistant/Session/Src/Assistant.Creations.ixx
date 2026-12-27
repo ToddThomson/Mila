@@ -1,7 +1,7 @@
 /**
  * @file Assistant.Creations.ixx
  * @brief What Mila made in a chat and where it came from, read from the chat's stored calls, and the file each write
- *        left on disk (Specifications/Apps/AssistantInterface.md 4.9 and 8).
+ *        left on disk (Specifications/Apps/Assistant/AssistantInterface.md 4.9 and 8).
  */
 
 export module Assistant.Creations;

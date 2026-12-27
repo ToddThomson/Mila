@@ -241,7 +241,7 @@ namespace Mila::Dnn::Serialization
          * @brief Every key of the model configuration the weights file carries, as it stores them.
          *
          * For a family whose settings getWeightsMetadata() cannot carry -- per-layer keys, lists -- which reads its own
-         * keys here (Qwen 4: Specifications/Models/Qwen4-MoE.md 8, step 7). An empty object when the file carries none.
+         * keys here (Qwen 4: Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 8, step 7). An empty object when the file carries none.
          */
         const nlohmann::json& getModelSettings() const noexcept
         {
@@ -265,7 +265,7 @@ namespace Mila::Dnn::Serialization
 
         /**
          * @brief Whether the file is a safetensors header with nothing after it: the start of a model's weights,
-         *        fetched to plan the model before it is installed (Specifications/Apps/AssistantOnboarding.md).
+         *        fetched to plan the model before it is installed (Specifications/Apps/Assistant/AssistantOnboarding.md).
          *
          * Everything the header declares reads as for the whole file -- the configuration, the quantization, every
          * tensor's name, type, shape and size -- and no tensor's bytes do, so it can be planned and never loaded.
@@ -395,7 +395,7 @@ namespace Mila::Dnn::Serialization
          *
          * Valid while the reader lives. Reading a byte faults its page in from the file, and the operating system's
          * page cache keeps the pages in use, so a tensor larger than host memory can be read by row (Qwen 4's n-gram
-         * table, Specifications/Models/Qwen4-MoE.md 5.1). On Linux and the Mac the range is advised as randomly
+         * table, Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 5.1). On Linux and the Mac the range is advised as randomly
          * accessed, which turns off read-ahead for it. Windows has no such advice and reads 64 KB on each fault, so a
          * reader of scattered rows asks for them first with prefetchMappedRanges().
          */
@@ -745,7 +745,7 @@ namespace Mila::Dnn::Serialization
 #ifdef __APPLE__
         // On a Mac the device's memory is the host's, so a mapped view would leave each tensor in memory twice: once in
         // the file cache, once in the buffer the consumer copies it into, and macOS compresses the weights just written
-        // to make room (Metal/MetalBackend.md section 5). So each tensor is read with the file cache off, as the whole
+        // to make room (Dnn/Compute/Devices/Metal/MetalBackend.md section 5). So each tensor is read with the file cache off, as the whole
         // pages that hold it. Measured on an M1 Pro, not documented: a read off the page grid still fills the cache.
         template<typename TConsumer>
         void streamTensorBlobsUncached( TConsumer&& consume )

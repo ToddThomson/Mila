@@ -1,6 +1,6 @@
 /**
  * @file Calculator.cpp
- * @brief The test program for a program with a window run beside Mila (Apps/AssistantWindowPrograms.md 9): a plain
+ * @brief The test program for a program with a window run beside Mila (Apps/Assistant/AssistantWindowPrograms.md 9): a plain
  *        Win32 calculator that prints what it shows as it closes.
  *
  * As the person uses it, it is the calculator a chat might build. For the tests it takes:

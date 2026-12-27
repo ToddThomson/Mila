@@ -3,7 +3,7 @@
  * @brief The run_program and program_result tools: a program with a window in the chat's folder opened beside Mila
  *        through the call's grant, the call returning as it opens, and how it ended read once it closed; beside a
  *        console program, a file that is no program and a path outside, each refused in words before anything runs
- *        (Apps/AssistantWindowPrograms.md 3, 5).
+ *        (Apps/Assistant/AssistantWindowPrograms.md 3, 5).
  */
 
 #include <gtest/gtest.h>

@@ -2,7 +2,7 @@
  * @file AllowedDevices.ixx
  * @brief The devices a deployment may use: a set with no order, every device when it names none.
  *
- * See Specifications/Deployment.md 12.8.
+ * See Specifications/Deployment/Deployment.md 12.8.
  */
 
 export module Deployment.AllowedDevices;

@@ -3,7 +3,7 @@
  * @brief Times a Metal matrix product through the library's own function, padded and not, with its copies and encoder changes.
  *
  * mila-metal-matrix-timing times the Metal calls alone; this one answers what padding costs as Linear would really run it.
- * Notebooks/MetalLlamaOperations.md holds the results.
+ * Archived/Dnn/Compute/Devices/Metal/MetalLlamaOperations.md holds the results.
  */
 
 import std;

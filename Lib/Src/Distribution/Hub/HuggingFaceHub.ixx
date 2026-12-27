@@ -6,7 +6,7 @@
  * shapes, the token file, the listing quirks and the meaning of a 403 are knowledge, not
  * transport. It performs no I/O of its own -- an IHttpTransport does that -- so a build with
  * no libcurl still knows everything about HuggingFace and needs only bytes from elsewhere.
- * See Specifications/ModelDistribution.md.
+ * See Specifications/Distribution/ModelDistribution.md.
  */
 
 export module Distribution.HuggingFaceHub;

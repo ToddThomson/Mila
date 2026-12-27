@@ -4,7 +4,7 @@
 Writes expert_ranking.safetensors: one INT32 tensor, expert_ranking [layers, experts], row l being layer l's experts,
 the most used first. Traces recorded with the draft head (mila-expert-routing --head) add a last row for its experts.
 Placed beside a model's weights, it chooses which experts are held in device memory, and which are copied there first
-(Specifications/Models/Qwen4-MoE.md 6.1 and 8, phase F step 2). It changes the speed of a reply and nothing it computes.
+(Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 6.1 and 8, phase F step 2). It changes the speed of a reply and nothing it computes.
 
 Decode only: prefill routes differently, and streams every expert a chunk uses. Each trace counts equally, so a long
 reply does not outweigh a short one.

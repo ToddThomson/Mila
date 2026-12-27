@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What an expert cache of each size would have hit, replayed from expert routing traces.
 
-Reads the .mert files ExpertRoutingRecorder writes (Specifications/MixtureOfExperts.md 8.1) and
+Reads the .mert files ExpertRoutingRecorder writes (Specifications/Dnn/Components/MixtureOfExperts/MixtureOfExperts.md 8.1) and
 replays every routing through simulated caches of expert weights on the GPU: LRU and LFU over one
 pool, LRU with an equal budget per layer, a static set pinned by frequency (ranked on the whole
 trace, or on its first part and scored on the rest), pinned plus LRU, and the offline optimum
@@ -47,11 +47,11 @@ PASS_DECODE = 2
 # Gemma 4 26B-A4B at Q4_0: three 2816 x 704 matrices per expert at 4.5 bits a weight.
 GEMMA_26B_Q4_0_EXPERT_BYTES = 3 * 2816 * 704 * 9 // 16
 
-# Qwen 4 35B-A3B at Q4_0: three 2048 x 512 matrices per expert at 4.5 bits a weight (Models/Qwen4-MoE.md 4); pass it
+# Qwen 4 35B-A3B at Q4_0: three 2048 x 512 matrices per expert at 4.5 bits a weight (Dnn/Models/Qwen4/Qwen4-MoE.md 4); pass it
 # as --expert-bytes.
 QWEN4_35B_Q4_0_EXPERT_BYTES = 3 * 2048 * 512 * 9 // 16
 
-# Host links measured in Specifications/LayerSplit.md 2.1: the 5060 Ti on Gen5 x8, the 4070 on x4.
+# Host links measured in Specifications/Deployment/LayerSplit.md 2.1: the 5060 Ti on Gen5 x8, the 4070 on x4.
 DEFAULT_LINKS = ("5060ti=24", "4070=6.5")
 
 # Gemma 4 26B-A4B's resident decode step on the 5060 Ti (129 tokens a second).

@@ -4,7 +4,7 @@
  *
  * Model-owned orchestrator tool (sibling of the Optimizer facade). Resolves the
  * device SamplingOp through OperationTraits, owns the host RNG, and performs the
- * 4-byte device->host token readback. See Specifications/TokenSampling.md.
+ * 4-byte device->host token readback. See Specifications/Dnn/Samplers/TokenSampling.md.
  */
 
 export module Dnn.Samplers.TokenSampler;

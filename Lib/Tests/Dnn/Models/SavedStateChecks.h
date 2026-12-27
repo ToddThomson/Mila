@@ -1,6 +1,6 @@
 /**
  * @file SavedStateChecks.h
- * @brief The saved-state and paused-reply checks every backend runs (Specifications/Apps/AssistantMasterSession.md 8.2
+ * @brief The saved-state and paused-reply checks every backend runs (Specifications/Apps/Assistant/AssistantMasterSession.md 8.2
  *        to 8.4): a state restored after another conversation goes on as the run never parked, bit for bit, and a
  *        reply paused at its pause points is the reply never paused. SavedState.Cuda.cpp and SavedState.Metal.cpp
  *        name the types and the device.

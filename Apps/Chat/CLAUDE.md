@@ -13,6 +13,6 @@ Key files:
 - `Settings/Chat.SettingsResolution.ixx` — the layered config resolution, compiled defaults included
 - `main.cpp` — entry point and the command line
 
-Models are named by their store name, not by an alias table — `/model <name>` reports, `/model load <name> [quant]` loads, and lookup case-folds. See `Specifications/ChatConfiguration.md` for the layered config resolution.
+Models are named by their store name, not by an alias table — `/model <name>` reports, `/model load <name> [quant]` loads, and lookup case-folds. See `Specifications/Apps/Chat/ChatConfiguration.md` for the layered config resolution.
 
 Every family streams live: each round's reply is read as it arrives by the template's `Conversation::ReplyReader` in the library, which routes reasoning, answer and calls by the template's own markers, and is the same reader `parseReply` runs, so what streamed is what was parsed. The console's stream validator still checks the streamed transcript against the buffered render.

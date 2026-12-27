@@ -125,7 +125,7 @@ bounded-KV ring.
 `api` · `mila-src`
 
 The remaining checkpoint round-trip and distribution phases. Design and phase plan in
-`Specifications/ModelSerialization.md`.
+`Specifications/Dnn/Serialization/ModelSerialization.md`.
 
 ## Retire quantize-on-load — one load shape for every policy
 
@@ -294,7 +294,7 @@ exposed as a per-model query.
 Component-level Gemma/Llama attention has no independent correctness oracle, and
 `GroupedQueryAttention.ixx:177` returns an un-computed `output_view_` on an unreached branch. This
 is the precondition for retiring the legacy GQA path, and it clears the deliberate C4702 with it.
-See `Specifications/GqaMemory.md`.
+See `Specifications/Dnn/Components/Attention/GQA/GqaMemory.md`.
 
 The non-KV-cache fallback at `:299` is stale in the same way — recorded as needing a correctness
 review, with the shape derivation commented out beneath it.
@@ -613,7 +613,7 @@ is kept in step across both wheel presets and `Publishing/dockerhub/publish-imag
 
 `architecture` · `mila-src`
 
-`DeviceType::Rocm` is reserved and unimplemented; Metal, once beside it here, is `Specifications/Metal/MetalBackend.md`. The
+`DeviceType::Rocm` is reserved and unimplemented; Metal, once beside it here, is `Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md`. The
 folder there today is a Vulkan placeholder, and a ROCm build cannot compile: `RocmDevice.ixx` declares `module
 Compute.VulkanDevice` and a `VulkanDevice` returning `DeviceType::Vulkan`, which `DeviceType` does not have, and it is not in
 the ROCm file set; `DeviceRegistrar` calls `RocmDeviceRegistrar::registerDevices()`, which no file defines.
@@ -676,7 +676,7 @@ classified by name): 64 of 455 kernels are FP16, 174 KiB of 1984 KiB device code
 the ninja log (9.8%). For comparison, FP32 is 171 kernels and 778 KiB (39.2%): 260 KiB of that is DeltaNet's
 FP32 instantiations and 150 KiB is training kernels. 2026-09-26: Mila models use BF16, not FP16.
 
-2026-11-04: FP16 stays for Metal (`Specifications/Metal/MetalBackend.md` section 3), so this entry can only mean CUDA's
+2026-11-04: FP16 stays for Metal (`Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` section 3), so this entry can only mean CUDA's
 FP16 rows and their kernels. Its measurements above are all CUDA's and still stand.
 
 ## The dev container's Chat wrapper shares its name with the binary it wraps
@@ -760,7 +760,7 @@ between attention layers. Since then `fp4-cb3` with the FP8 cache and the weight
 65,536 with the FP8 cache, so the pool is only for more context than those, or for FP4 itself. Not measured: the bus
 rate on the 5060 Ti and the decode rate a user would accept.
 
-`Specifications/TieredKvCache.md`
+`Specifications/Dnn/Quantization/KvCache/TieredKvCache.md`
 
 ## Gelu and Residual zero a gradient buffer the CUDA kernels overwrite
 
@@ -816,7 +816,7 @@ it. Llama, Gemma and Qwen sample on the device through `TokenSampler`.
 Every family's model tests -- generation, log-likelihood, decode replay, prefix reuse, multi-token decode -- are
 `.Cuda.cpp`, and the hosted runners have no GPU, so CI never runs a Llama, Gemma or Qwen forward pass. A GPU runner
 would: self-hosted on the development machine, or sponsored compute, which the sponsorship plan already asks for. A CPU path
-for the families was considered and rejected (`Specifications/Notebooks/CpuOperationsRetirement.md` section 2).
+for the families was considered and rejected (`Specifications/Archived/Dnn/Compute/Devices/Cpu/CpuOperationsRetirement.md` section 2).
 
 `Lib/Tests/Dnn/Models/`
 
@@ -840,7 +840,7 @@ this job too. Only text crosses -- a task in, a summary out -- so it is two serv
 is in the orchestration: when to delegate, how far a worker's summary is trusted. Measured as the Hermes set is:
 main model alone against main model with a worker, pass rate and wall time.
 
-`Specifications/LayerSplit.md` · `Lib/Src/Agents/`
+`Specifications/Deployment/LayerSplit.md` · `Lib/Src/Agents/`
 
 ## Mila runs no image-generation model
 
@@ -875,7 +875,7 @@ the link counts as much as the size (the 26B-A4B is 96 minutes at 2.5 MB/s), and
 when Mila publishes a model whose download makes it pay; the threshold is measured then, not guessed now. Round 12's
 code is the starting point (`git show` at `+165`: `Assistant.SetupSteps`, `assess_needs`, `next_model`).
 
-`Specifications/Apps/AssistantOnboarding.md` 4.4
+`Specifications/Apps/Assistant/AssistantOnboarding.md` 4.4
 
 ## A stopped session has no way to ask another model how to go on
 
@@ -919,7 +919,7 @@ road needs a decision again. Not known: whether Metal and CUDA work inside eithe
 and conversations would live, and how a folder the person chooses reaches a confined session on each platform.
 Not decided (to review later): captured here, not v0.21.0 work.
 
-`Apps/Assistant/Session/Src/main.cpp`; `Apps/Assistant/Window/src/main.js` (starts the session); `Specifications/Apps/MilaAssistant.md` section 9 item 4 (*Decided 2026-11-14*, App Sandbox) @ 0.21.0-dev+151
+`Apps/Assistant/Session/Src/main.cpp`; `Apps/Assistant/Window/src/main.js` (starts the session); `Specifications/Apps/Assistant/MilaAssistant.md` section 9 item 4 (*Decided 2026-11-14*, App Sandbox) @ 0.21.0-dev+151
 
 ## Nobody has checked whether CUDA's one-row Q4_0 product is limited by arithmetic, as Metal's was
 
@@ -949,7 +949,7 @@ Found 2026-12-23 on the 5060 Ti: `CudaMoeOp::build: writing the expert table: ou
 
 `architecture` · `mila-src`
 
-**A TensorOp matrix product scoped to one SIMD-group gave wrong values past 128 channels on the M1 Pro, with no error.** Found building the fused prefill, 2026-11-08 (`Specifications/Metal/MetalBackend.md` 4.5): `matmul2d` at `execution_simdgroup`, Q x K^T with K = 256 or 512 and P x V with N = 256 or 512 in the same kernel, FP16 and BF16, returned outputs 0.7 to 1.3 relative error from the reference, nothing reported; at 128 they matched. Summing over 128-channel slices fixed every geometry. Not isolated: which product, K or N, or whether wider scopes (`execution_simdgroups<N>`, which `gqa_value_tiles` uses at N = 16) have the same edge. Apple's MSL specification and `MPPTensorOpsMatMul2d.h` (macOS 27.2 SDK) state no such limit. Untested elsewhere than the M1 Pro.
+**A TensorOp matrix product scoped to one SIMD-group gave wrong values past 128 channels on the M1 Pro, with no error.** Found building the fused prefill, 2026-11-08 (`Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` 4.5): `matmul2d` at `execution_simdgroup`, Q x K^T with K = 256 or 512 and P x V with N = 256 or 512 in the same kernel, FP16 and BF16, returned outputs 0.7 to 1.3 relative error from the reference, nothing reported; at 128 they matched. Summing over 128-channel slices fixed every geometry. Not isolated: which product, K or N, or whether wider scopes (`execution_simdgroups<N>`, which `gqa_value_tiles` uses at N = 16) have the same edge. Apple's MSL specification and `MPPTensorOpsMatMul2d.h` (macOS 27.2 SDK) state no such limit. Untested elsewhere than the M1 Pro.
 
 `Lib/Src/Dnn/Compute/Devices/Metal/Operations/Attention/GQA/Kernels/GroupedQueryAttention.Flash.metal` @ 0.21.0-dev+128
 

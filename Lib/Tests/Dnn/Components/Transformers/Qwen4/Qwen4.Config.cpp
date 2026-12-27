@@ -1,6 +1,6 @@
 /**
  * @file Qwen4.Config.cpp
- * @brief Config-archetype tests for Qwen4Config (see Specifications/Testing.md), on the tiny reference's geometry.
+ * @brief Config-archetype tests for Qwen4Config (see Specifications/Tests/Testing.md), on the tiny reference's geometry.
  *
  * The geometry is the one Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py writes for --variant moe.
  */

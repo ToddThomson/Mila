@@ -55,7 +55,7 @@ namespace Mila::Dnn
      *
      * The mixer is Qwen 3.8's (`QwenDeltaNetBlock`): q and k, v, z, a and b projected from x, the depthwise causal
      * convolutions with SiLU, the delta rule, the gated norm per value head with its raw weight, and out_proj. Qwen 4
-     * reads the gated norm's activation from `output_gate_type` (Specifications/Qwen4.md 3.2); every Qwen 4 read sets
+     * reads the gated norm's activation from `output_gate_type` (Specifications/Dnn/Models/Qwen4/Qwen4.md 3.2); every Qwen 4 read sets
      * sigmoid. The gated residual's norm is the input norm, so the mixer has none of its own.
      *
      * Children carry the converter's names: fc_in_proj_qk, fc_in_proj_v, fc_in_proj_z, fc_in_proj_a, fc_in_proj_b,
@@ -67,7 +67,7 @@ namespace Mila::Dnn
      * @tparam TGateActivation     The gated norm's activation on z.
      * @tparam TTableResidency     Where the per-layer embedding's n-gram table is held (NgramEmbedding).
      * @tparam TDenseQuantization  The weight policy of the layer's other projections; the gated residuals, the router, the
-     *         indexer and the gates hold the activation precision (Models/Qwen4-MoE.md 9, decision 2).
+     *         indexer and the gates hold the activation precision (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 2).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
         ActivationType TGateActivation = ActivationType::Sigmoid,

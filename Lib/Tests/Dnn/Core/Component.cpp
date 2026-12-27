@@ -3,7 +3,7 @@
  * @brief Base-contract tests for the Component<TDeviceType, TPrecision> template.
  *
  * Reference instance of the Mila base-contract test archetype (see
- * Specifications/Testing.md). Exercises the inherited lifecycle, the
+ * Specifications/Tests/Testing.md). Exercises the inherited lifecycle, the
  * execution-context state machine, the runtime/training-mode rules, name
  * validation, and the introspection surface ONCE, through a spy-capable harness
  * subclass. Concrete component tests (e.g. Gelu.Cuda.cpp) inherit this guarantee

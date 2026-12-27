@@ -341,7 +341,7 @@ namespace Mila::Dnn
         /**
          * @brief What onBuilding() would allocate for this context, without allocating.
          *
-         * See Specifications/MemoryFootprint.md.
+         * See Specifications/Dnn/Core/Components/MemoryFootprint.md.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {

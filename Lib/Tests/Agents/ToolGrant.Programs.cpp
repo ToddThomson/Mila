@@ -406,7 +406,7 @@ namespace Mila::Tests::AI
     }
 
     // ================================================================
-    // A program with a window, run beside the application (Apps/AssistantWindowPrograms.md 5)
+    // A program with a window, run beside the application (Apps/Assistant/AssistantWindowPrograms.md 5)
     // ================================================================
 
     TEST_F( ToolGrantProgramsTest, AWindowProgramIsRefusedWithNoContainerBesideOneRunWithItsFinalPathAndItsFoldersReadOnly )
@@ -1101,7 +1101,7 @@ namespace Mila::Tests::AI
         EXPECT_FALSE( timed.stopped );
     }
     // ================================================================
-    // The calculator run beside the application through mila-program-host (Apps/AssistantWindowPrograms.md 9).
+    // The calculator run beside the application through mila-program-host (Apps/Assistant/AssistantWindowPrograms.md 9).
     // These open a window on this desktop for a second or two; they skip where MXC or the host is not here.
     // ================================================================
 

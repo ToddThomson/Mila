@@ -2,7 +2,7 @@
  * @file MLPConfig.cpp
  * @brief Config-archetype tests for MLPConfig.
  *
- * Reference for the config test archetype (see Specifications/Testing.md):
+ * Reference for the config test archetype (see Specifications/Tests/Testing.md):
  * construction defaults, fluent setters, validation throws, and the metadata
  * round-trip. No forward/backward -- that is the concrete-component archetype
  * (MLP.Cuda.cpp).

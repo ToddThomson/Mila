@@ -29,7 +29,7 @@ import Compute.CudaKvCacheCopy;
 namespace Mila::Dnn::Compute::Cuda::Qsa
 {
     /**
-     * @brief The indexer's steps after its query norm (Specifications/Qwen4.md 3.3).
+     * @brief The indexer's steps after its query norm (Specifications/Dnn/Models/Qwen4/Qwen4.md 3.3).
      *
      *   rotateQueries:  q_h = RoPE( q_h ), in place                                     [B, T, heads, head_dim]
      *   compress:       kc[b] = RoPE_at(4b)( RmsNorm_k( mean( k_raw of block b ) ) )    each block completing

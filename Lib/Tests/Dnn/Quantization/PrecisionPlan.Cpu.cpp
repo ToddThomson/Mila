@@ -27,7 +27,7 @@ namespace Mila::Tests::Dnn::Quantization
 
     namespace
     {
-        // The Qwen3.8 allocation from Specifications/Qwen3.8.md section 5, for the
+        // The Qwen3.8 allocation from Specifications/Dnn/Models/Qwen/Qwen3.8.md section 5, for the
         // full-attention block: q (with its output gate), k, v and o are all FP4, so the
         // fused QKV projection carries one policy; the feed-forward pair is where the
         // sub-4-bit formats land, and gate/up is a half-step below down.

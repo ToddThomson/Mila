@@ -2,7 +2,7 @@
  * @file GatedResidual.ixx
  * @brief Gated residual (hyper-connections): n residual streams read into one sublayer input, and written back gated.
  *
- * Qwen 4's residual (Specifications/Qwen4.md section 3.1). Each sublayer reads its H-wide input from the n * H-wide
+ * Qwen 4's residual (Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.1). Each sublayer reads its H-wide input from the n * H-wide
  * stream state through one of these and writes its output back through the same one.
  */
 

@@ -577,7 +577,7 @@ namespace Mila::Dnn
          * The predictive counterpart to getMemoryStats(): what this component would
          * need against what it currently has. Called on a constructed but unbuilt
          * component, which is possible because construction commits no device memory
-         * -- see Specifications/MemoryFootprint.md.
+         * -- see Specifications/Dnn/Core/Components/MemoryFootprint.md.
          *
          * Implementations mirror their own onBuilding(), which is why the two take
          * the same BuildContext: an implementation cannot answer for a different
@@ -714,7 +714,7 @@ namespace Mila::Dnn
         virtual std::vector<ITensor*> getGradients() const = 0;
 
         // ====================================================================
-        // Observation -- Specifications/Observability.md
+        // Observation -- Specifications/Dnn/Compute/Observability.md
         // ====================================================================
 
         /**
@@ -861,7 +861,7 @@ namespace Mila::Dnn
          * a contract, not an artifact of how the constructors happen to be written today.
          *
          * It has to be stated because observation rides on the context
-         * (Specifications/Observability.md 6.3): an observer is installed on the context and
+         * (Specifications/Dnn/Compute/Observability.md 6.3): an observer is installed on the context and
          * every component in the tree publishes through it. An overload accepting an
          * existing context -- a reasonable thing to want, for a CUDA stream shared between
          * two models -- would therefore also merge their observation scopes, and a caller

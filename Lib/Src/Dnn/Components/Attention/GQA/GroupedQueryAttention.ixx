@@ -663,7 +663,7 @@ namespace Mila::Dnn
          *
          * The KV cache -- the dominant, context-scaling term -- is reported by the
          * operation, which is where it is allocated.
-         * See Specifications/MemoryFootprint.md.
+         * See Specifications/Dnn/Core/Components/MemoryFootprint.md.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {

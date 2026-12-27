@@ -529,7 +529,7 @@ type through `OperationTraits<OperationType, TDeviceType, TPrecision, TPolicy>`.
 ([Lib/Src/Dnn/Components/Linear/Linear.ixx](Lib/Src/Dnn/Components/Linear/Linear.ixx)) is
 the reference implementation. Do not add new string-keyed `OperationRegistry`/`*Registrar`
 classes — that path is being removed. See
-[Specifications/OperationDispatch.md](Specifications/OperationDispatch.md).
+[Specifications/Dnn/Compute/OperationDispatch.md](Specifications/Dnn/Compute/OperationDispatch.md).
 
 ### Tests are required
 
@@ -555,8 +555,8 @@ coverage, and new encoding strategies under `Lib/Src/Dnn/Components/Encodings/`.
 - [ROADMAP.md](ROADMAP.md) — the release narrative and trajectory; [BACKLOG.md](BACKLOG.md) for the task breakdown.
 - [CLAUDE.md](CLAUDE.md) — architecture overview, type axes, dispatch, and code style.
 - `Specifications/` — design documents:
-  [OperationDispatch.md](Specifications/OperationDispatch.md),
-  [Quantization.md](Specifications/Quantization.md), and the planned-feature
+  [OperationDispatch.md](Specifications/Dnn/Compute/OperationDispatch.md),
+  [Quantization.md](Specifications/Dnn/Quantization/Quantization.md), and the planned-feature
   specs (PromptCaching, TokenSampling, ToolCalling).
 - API reference: https://mila.toddt.me/api/ (regenerated on every push to master).
 

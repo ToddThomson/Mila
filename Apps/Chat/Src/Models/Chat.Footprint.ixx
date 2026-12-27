@@ -3,7 +3,7 @@
  * @brief The deployment request Chat sends for a load, and the card it asks about.
  *
  * What a load gets -- its context length, its prefill chunk, or a refusal -- is decided by the library's
- * planner (Specifications/Deployment.md); Chat only asks and reports.
+ * planner (Specifications/Deployment/Deployment.md); Chat only asks and reports.
  */
 
 export module Chat.Footprint;

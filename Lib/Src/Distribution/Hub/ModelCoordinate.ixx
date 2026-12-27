@@ -4,7 +4,7 @@
  *
  * This is the *fetch* grammar, not the store's. A model is named by a single flat name; the
  * owner is provenance that a consumer supplies and a user never types. Always compiled, because
- * naming a model is not a network operation. See Specifications/ModelDistribution.md.
+ * naming a model is not a network operation. See Specifications/Distribution/ModelDistribution.md.
  */
 
 export module Distribution.ModelCoordinate;

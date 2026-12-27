@@ -15,7 +15,7 @@ namespace Mila::Dnn
     /**
      * @brief Everything a model needs to go on with a conversation as if it had never stopped: what its caches and
      *        recurrent layers hold, what it keeps for prefix reuse, and its sampling stream
-     *        (Specifications/Apps/AssistantMasterSession.md 8.2).
+     *        (Specifications/Apps/Assistant/AssistantMasterSession.md 8.2).
      *
      * Made by LanguageModel::saveState and put back by LanguageModel::restoreState, on the model that made it and only
      * for the life of that model. A program moves it and asks its size; its members are the model's to write and read.

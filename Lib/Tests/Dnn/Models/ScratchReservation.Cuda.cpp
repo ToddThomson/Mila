@@ -2,7 +2,7 @@
  * @file ScratchReservation.Cuda.cpp
  * @brief A built model reserves the forward scratch its footprint predicts, and generation stays inside it.
  *
- * Specifications/MemoryFootprint.md Phase 6 step 2, criteria 1 and 3. Needs exported weights of each model,
+ * Specifications/Dnn/Core/Components/MemoryFootprint.md Phase 6 step 2, criteria 1 and 3. Needs exported weights of each model,
  * so it never runs in CI.
  */
 

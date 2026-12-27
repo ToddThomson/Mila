@@ -3,7 +3,7 @@
 
 Reads what mila-qwen4-draft-recorder wrote -- the token ids and the last layer's four-stream state, a row a token --
 and runs the draft head over it in PyTorch: at every position of the reply it drafts K tokens from the target's state
-there, and the drafts are compared with the reply the target wrote (Specifications/Models/Qwen4-MoE.md, decision 7).
+there, and the drafts are compared with the reply the target wrote (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md, decision 7).
 
 No published reference of the head's forward was used. Its wiring is read from its tensors' shapes, and --wiring runs
 the other readings of them: a wrong one drafts tokens the target does not write.

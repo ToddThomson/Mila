@@ -1,6 +1,6 @@
 # Metal: Quantized Weights and the KV Cache
 
-Phase 5 of `Metal/MetalBackend.md`. **Question:** does every format in the design's section 1 run correctly, and can
+Phase 5 of `Dnn/Compute/Devices/Metal/MetalBackend.md`. **Question:** does every format in the design's section 1 run correctly, and can
 TensorOps' formats carry Mila's?
 
 **Scope.** Model runs here are Llama's: 3.2 3B in FP8 and FP4, 3.1 8B in FP4. The formats only Gemma and
@@ -9,7 +9,7 @@ models. The FP8 KV cache is reached through `OperationSupported`, as weight form
 
 ## 1. The gate, written before any Metal run
 
-**Machine and rules.** As Phase 4 (`Notebooks/MetalFirstModel.md` section 1): the M1 Pro, macOS 27.2, on AC under
+**Machine and rules.** As Phase 4 (`Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md` section 1): the M1 Pro, macOS 27.2, on AC under
 `caffeinate -dimsu`, the macOS preset, design section 6.
 
 ### 1.1 Each operation
@@ -67,7 +67,7 @@ from another model, not measured on this one, and the result says so.
 
 **Measures, after the gate.** Prefill of 512 and decode, at depth 0 and after 4096, per format, in FP16; memory against the
 planner's budget. llama.cpp on the same Mac, tuned, at its nearest formats, Q8_0 for FP8 and Q4_0 for FP4: these are not
-Mila's formats, and the comparison says so. Method as `Notebooks/MetalFirstModel.md` section 4.
+Mila's formats, and the comparison says so. Method as `Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md` section 4.
 
 **What this cannot say.** As Phase 4: one family, short prompts, a 1024-token sequence. A format whose model is Gemma's or
 Qwen's is proven here as an operation only.

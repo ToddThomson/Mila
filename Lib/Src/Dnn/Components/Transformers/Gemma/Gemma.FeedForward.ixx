@@ -14,7 +14,7 @@ namespace Mila::Dnn
      *
      * A checkpoint decides it (`num_experts` in its metadata), and every block of the network carries the
      * same one. Dense is the 12B's GeGLU; Routed is the 26B-A4B's, a dense GeGLU branch beside a router and
-     * an expert bank, the two branch outputs summed (Specifications/Gemma.md section 10.3).
+     * an expert bank, the two branch outputs summed (Specifications/Dnn/Models/Gemma/Gemma.md section 10.3).
      */
     export enum class GemmaFeedForward
     {

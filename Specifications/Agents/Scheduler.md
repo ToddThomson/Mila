@@ -1,7 +1,7 @@
 # Scheduler: many conversations over one model
 
 **Status:** draft, 2026-12-25. Nothing in it is built. Each statement is *decided*, *current thinking*, *proposed* or
-*open*. The layer below it is `../KvCache/SequencePlaces.md`; why a batch at all is `../Direction/DynamicDeployment.md`.
+*open*. The layer below it is `../Dnn/Quantization/KvCache/SequencePlaces.md`; why a batch at all is `../Direction/DynamicDeployment.md`.
 
 ## 1. Problem
 
@@ -9,10 +9,10 @@ A network can run several conversations in one step, and eight agents in a batch
 (*measured*, `../Direction/DynamicDeployment.md` 14.6). Nothing chooses who is in the step:
 
 - **Mila Assistant's agents take turns.** `SharedModel` gives the device to one generation at a time, the master's first
-  (`../Apps/AssistantMasterSession.md` 8.3).
+  (`../Apps/Assistant/AssistantMasterSession.md` 8.3).
 - **The inference server runs one request at a time,** over one cached conversation. A second request waits for the first
   reply to end, and two conversations that alternate each read their whole prompt again past the start they share
-  (`../PromptCaching.md` 3).
+  (`../Dnn/Core/Generation/PromptCaching.md` 3).
 
 ## 2. What is settled so far
 
@@ -27,7 +27,7 @@ A network can run several conversations in one step, and eight agents in a batch
 5. **The library has no opinion on who matters, and each program brings its own** (*decided* 2026-12-26). The library holds
    conversations, switches between them and respects the priority it is given. Mila Assistant puts the person first, the
    inference server treats every request alike, and a developer's program decides for itself. What a design here gives one of
-   them it gives all three. Between programs a device has one owner (`../Deployment.md` 12.12), so a scheduler never shares
+   them it gives all three. Between programs a device has one owner (`../Deployment/Deployment.md` 12.12), so a scheduler never shares
    its device with another program's unless the owner chose to.
 6. **Agents add at most 50 ms to the master's first token** (*decided* 2026-12-26, a starting value). It is judged by the worst case,
    not the average (section 6.2).
@@ -37,9 +37,9 @@ A network can run several conversations in one step, and eight agents in a batch
 - **Program:** what uses the scheduler: the inference server, Mila Assistant, Chat, a developer's own.
 - **Seat:** one conversation's standing at the model, with its priority. `SharedModel::Seat` today.
 - **Place:** a conversation's share of the device's state. There is a fixed number, each with the full context the model was
-  loaded for (`../KvCache/SequencePlaces.md` 2).
+  loaded for (`../Dnn/Quantization/KvCache/SequencePlaces.md` 2).
 - **Row:** what one step runs for one place. A seat has a row only in the steps it takes part in.
-- **Parked:** a conversation whose state is in host memory and not at a place (`../Apps/AssistantMasterSession.md` 8.2).
+- **Parked:** a conversation whose state is in host memory and not at a place (`../Apps/Assistant/AssistantMasterSession.md` 8.2).
 
 ## 4. The parts (*proposed*)
 
@@ -101,7 +101,7 @@ The server keeps nothing between requests, and does not need to.
 - **Agents that start alike** have the same system prompt and tools. Until they part, any of their free places serves as a start.
   A place with a reply running is not shared, so a second agent sent at the same moment reads the start itself (section 10, 4).
 - **A harness's system prompt and tools are kept** (`GenerateParams::shared_prefix`), which the server does not ask for today.
-  Reading them again at each task's start is most of what the model reads there now (`../PromptCaching.md` 6, *measured*).
+  Reading them again at each task's start is most of what the model reads there now (`../Dnn/Core/Generation/PromptCaching.md` 6, *measured*).
 - **A client that leaves** has its reply stopped, as today, and its place is free.
 - **A request waiting for a place** has its stream open and is sent keepalives, as one waiting for its turn is today.
 
@@ -140,8 +140,8 @@ four to eight agents takes 25 to 40 ms (*measured*). So one long prompt could ho
 - **Its state stays on the device,** so its reply starts with no restore. Turns as built save the worker's state and restore the
   master's first, which misses the bar: a message sent while a worker generates has its first token 109 ms later on Gemma 4 26B-A4B
   and 123 on the 12B than with the master's state in place (*measured* 2026-12-14,
-  `../Apps/AssistantMasterSession.md` 8.4). Qwen 4 is not measured. So the bar needs a place for the master beside the agents'
-  (`../KvCache/SequencePlaces.md`).
+  `../Apps/Assistant/AssistantMasterSession.md` 8.4). Qwen 4 is not measured. So the bar needs a place for the master beside the agents'
+  (`../Dnn/Quantization/KvCache/SequencePlaces.md`).
 - **Agents give way between layers, not only between chunks.** A 4,096-token chunk takes about 1.1 s (6.1). Smaller chunks do not
   help in proportion: of the 0.52 s a 1,023-token prompt takes, 0.42 is copies of expert stacks (*measured*,
   `../Direction/DynamicDeployment.md` 14.6). A stop between two of the 40 layers comes within about 30 ms (*arithmetic*, 1.1 s over
@@ -165,7 +165,7 @@ four to eight agents takes 25 to 40 ms (*measured*). So one long prompt could ho
 **Places trade against context,** while each place has a fixed cache. The same memory is one conversation at 262,144 tokens,
 two at 131,072, four at 65,536 or eight at 32,768. So the server's setting belongs to whoever runs it, and its default keeps
 the context a harness gets today. Even at one place, conversations that alternate are parked and restored in place of read
-again: a restore costs 0.07% to 3% of the prefill it replaces (*measured*, `../Apps/AssistantMasterSession.md` 8.4).
+again: a restore costs 0.07% to 3% of the prefill it replaces (*measured*, `../Apps/Assistant/AssistantMasterSession.md` 8.4).
 
 A long master beside short agents on one card needs places of different lengths, which is what paging gives.
 
@@ -173,12 +173,12 @@ A long master beside short agents on one card needs places of different lengths,
 
 | Needed | Where it is designed | State |
 |---|---|---|
-| A place and a position for each row | `../KvCache/SequencePlaces.md` 3, phase A | Designed |
+| A place and a position for each row | `../Dnn/Quantization/KvCache/SequencePlaces.md` 3, phase A | Designed |
 | Parking and restoring one place | The same, phase C | Built for a whole model only |
-| Sampling settings, held token and penalty for each row | `../TokenSampling.md` | Not designed. Rows are sampled together today, with one setting for all |
-| The draft head's cache kept up through batched steps, so a conversation left alone drafts again | `../Models/Qwen4-MoE.md` 9, decision 7 | Not designed. It is one row behind its model's, and every pass has to feed it. The master does not need it, since it is never in a batch (6) |
-| The number of places in a deployment request, priced by the planner | `../Deployment.md` 2 | Batch is fixed at 1 |
-| A budget for parked states | `../Deployment.md` | The planner does not count them |
+| Sampling settings, held token and penalty for each row | `../Dnn/Samplers/TokenSampling.md` | Not designed. Rows are sampled together today, with one setting for all |
+| The draft head's cache kept up through batched steps, so a conversation left alone drafts again | `../Dnn/Models/Qwen4/Qwen4-MoE.md` 9, decision 7 | Not designed. It is one row behind its model's, and every pass has to feed it. The master does not need it, since it is never in a batch (6) |
+| The number of places in a deployment request, priced by the planner | `../Deployment/Deployment.md` 2 | Batch is fixed at 1 |
+| A budget for parked states | `../Deployment/Deployment.md` | The planner does not count them |
 | `SharedModel` in Python, C and .NET | `Lib/Bindings` | The server uses a session class for each family |
 
 **Host memory is short for parked states.** Qwen 4 pins 10.6 GB on the development machine and leaves about 5.2, a dozen
@@ -187,7 +187,7 @@ the state used longest ago is dropped, and its conversation reads its prompt aga
 
 ## 9. Phases (*proposed*)
 
-Phase 1 needs nothing from below and can come first. The others follow phases A and C of `../KvCache/SequencePlaces.md`, ahead
+Phase 1 needs nothing from below and can come first. The others follow phases A and C of `../Dnn/Quantization/KvCache/SequencePlaces.md`, ahead
 of paging. Each is on CUDA and Metal, and on Windows, macOS and Linux.
 
 | Phase | What | Gate |
@@ -195,7 +195,7 @@ of paging. Each is on CUDA and Metal, and on Windows, macOS and Linux.
 | 1 | `Scheduler` with priorities, over one place | Its rules tested with no device. `SharedModel`'s tests hold with numbers for priorities. One conversation keeps its tokens, its rate and its time to first token |
 | 2 | Several places, batched | At FP32 each reply is the one its conversation has alone, with others joining, leaving and parked beside it. The master's first token at most 50 ms later with agents running than without, at the worst (6.2) |
 | 3 | The inference server through it | Two harnesses at once both finish their tasks. Alternating conversations read only what is new. At one place and one request, replies and rates are today's |
-| 4 | Mila Assistant's master and agents | With phase 3 of `../Apps/AssistantMasterSession.md` 10 |
+| 4 | Mila Assistant's master and agents | With phase 3 of `../Apps/Assistant/AssistantMasterSession.md` 10 |
 
 **An error in a step ends every seat's reply.** The model's state cannot be trusted after one, so the model goes down, as the
 server's does today.
@@ -211,16 +211,16 @@ server's does today.
 4. **Sharing a prompt's start between places.** Agents begin with the same system prompt and tools. A place could be started
    from a copy of another's state at that point, on the device.
 5. **The release.** Direction places the server's rebuild on `Mila::Agents` in v0.22.0.
-6. **Several short prompts in one chunk** (`../KvCache/SequencePlaces.md` 4.2), once the rest runs.
+6. **Several short prompts in one chunk** (`../Dnn/Quantization/KvCache/SequencePlaces.md` 4.2), once the rest runs.
 
 ## 11. Rules it touches
 
-- **"One virtual call per `respond`, none per layer or per token"** (`../Direction.md` 4, principle 4). The model asks what is
+- **"One virtual call per `respond`, none per layer or per token"** (`../Direction/Direction.md` 4, principle 4). The model asks what is
   next once a step, through a virtual call. `GenerationPause` already does so today. Everything under a step stays
   compile-time dispatched.
 - **No hidden execution engine** (CLAUDE.md). The scheduler exists because a program made a `SharedModel`, and
   `ILanguageModel::generate` still runs one conversation with nothing in between.
-- **Not serving many users.** `../Direction.md` 9 keeps accounts, quotas and keeping users apart out. The scheduler serves
+- **Not serving many users.** `../Direction/Direction.md` 9 keeps accounts, quotas and keeping users apart out. The scheduler serves
   whoever calls and tells nobody apart, so a prompt may resume from tokens another caller's prompt left.
 
 ## 12. Alternatives

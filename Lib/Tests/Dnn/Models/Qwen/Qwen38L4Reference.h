@@ -3,7 +3,7 @@
  * @brief Qwen 3.8's four-layer packed build, under its per-role plan, against HuggingFace's FP32 run on its weights as Mila runs them.
  *
  * The capture is Lib/Tools/Converters/Qwen/qwen38_BF16/hf_qwen38_l4_plan_reference.py, and the checks are
- * HuggingFaceReference.h's (Notebooks/MetalQwen.md section 1.2). Include after `import Mila;`.
+ * HuggingFaceReference.h's (Archived/Dnn/Compute/Devices/Metal/MetalQwen.md section 1.2). Include after `import Mila;`.
  */
 
 #pragma once

@@ -143,5 +143,5 @@ Stated here because the limits are documentation, not an omission from it.
 
 - `Apps/Server` — the OpenAI/Anthropic-protocol server built on
   this same binding: what the loop in `chat.py` grows into.
-- `Specifications/PythonBinding.md` — why the binding is shaped this way and
+- `Specifications/Bindings/PythonBinding.md` — why the binding is shaped this way and
   what is planned next.

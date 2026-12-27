@@ -4,7 +4,7 @@
  *
  * The gated FFN (Llama, Mistral, Qwen, ... and MoE experts) projects to a fused
  * 2H gate+up, applies a gated activation, then projects back down. See
- * Specifications/FfnAndMoE.md section 7.
+ * Specifications/Dnn/Components/FFN/FfnAndMoE.md section 7.
  */
 
 export module Dnn.Components.GatedMLP:Config;

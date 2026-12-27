@@ -73,7 +73,7 @@ its own markers out of that list.
 Gate: embedder parity against HuggingFace, then token for token on an image prompt and on an audio
 prompt; Chat answers about an attached image and an attached clip.
 
-`ROADMAP.md`, Gemma 4 Complete success criteria · `Specifications/Gemma4Modality.md`
+`ROADMAP.md`, Gemma 4 Complete success criteria · `Specifications/Dnn/Models/Gemma/Gemma4Modality.md`
 
 #### The 26B-A4B's vision tower is dropped when it loads
 
@@ -87,7 +87,7 @@ selected by a deployment rather than always built, and the memory levers are wha
 selecting. First to drain if the date presses. Gate: tower parity against HuggingFace, then an image
 prompt token-for-token, at a context the plan states.
 
-`ROADMAP.md`, Gemma 4 Complete success criteria · `Specifications/Gemma4Modality.md` section 4
+`ROADMAP.md`, Gemma 4 Complete success criteria · `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
 
 #### Gemma caches each global layer's keys and values separately, though its checkpoint makes them equal
 
@@ -105,7 +105,7 @@ today -- so the bytes buy the 96K it is good for, or its vision tower at a usefu
 Gate: G2's books and recall at depth equal to storing both; the 26B-A4B plans its measured reliable
 depth on the 16 GB card.
 
-`ROADMAP.md`, Gemma 4 Complete success criteria · `Specifications/RopeInAttention.md`
+`ROADMAP.md`, Gemma 4 Complete success criteria · `Specifications/Dnn/Components/Attention/GQA/RopeInAttention.md`
 
 #### A Gemma reply longer than about 1,024 tokens costs the next turn a full prefill
 
@@ -130,7 +130,7 @@ the turn's rendered history ends (`RoundPrompt::rendered_tokens`), which the age
 tell (a framing changed mid-turn); a hint in `GenerateParams` reopens `PromptCaching.md` 3's "no hint", still to decide. The Mac's reading rate is the hardware's, not Mila's: 0.99 of llama.cpp's on the 12B from empty and 0.91 after
 4,096 (`Notebooks/MetalRates.md` 7), so not reading again is the only lever there. Built as the first use of a
 session's saved state (*The Desktop Agent*, "A model reads a conversation again whenever it turns from one
-conversation to another"; `Apps/AssistantMasterSession.md` 8.2), which copies the ring whole. Built: `savePosition`
+conversation to another"; `Apps/Assistant/AssistantMasterSession.md` 8.2), which copies the ring whole. Built: `savePosition`
 copies every ring whole at each prompt's end, and a rewind to that point, or as far before it as a ring rewinds,
 puts them back; `GemmaModel` returns to the previous prompt's end when the rewind its history allows is refused. Left:
 a turn of several rounds saves at its last round's prompt, so a next prompt that parts from the history earlier in
@@ -164,7 +164,7 @@ the model run through Chat, the inference server and the Python binding, tool ca
 Codex and Hermes (`+79`, `+80`) and Chat (`+82`) have run it live; the binding is not checked. Then the
 package, its card and the capability row. A first publish, so it is not held for the 12B's.
 
-`Specifications/ModelFamilyParity.md` §8.2, G6
+`Specifications/Dnn/Models/ModelFamilyParity.md` §8.2, G6
 
 #### Gemma 4 12B at 4 bits predicts worse the longer the context, and Mila cannot run the weights Google trained to prevent it
 
@@ -194,7 +194,7 @@ it (`ModelDistribution.md`, *A model replaced by another*).
 Gate: every Q4_0 tensor bit-identical to `google/gemma-4-12B-it-qat-q4_0-gguf`; then G2 re-run in Mila on the
 Q4_0 build, cost over BF16 by band, on a second book as well as 30312.
 
-`Specifications/ModelFamilyParity.md` §9, item 14 · `Specifications/Quantization.md`, "Q4_0"
+`Specifications/Dnn/Models/ModelFamilyParity.md` §9, item 14 · `Specifications/Dnn/Quantization/Quantization.md`, "Q4_0"
 
 #### Gemma's quality has not been gated across the 262144 tokens the planner may choose
 
@@ -234,7 +234,7 @@ Gate: each Gemma 4 package exported on this tree carries its drafter as a manife
 token-for-token as without it, at the measured speedup, wherever the planned context fits with it resident;
 `PlanEqualsBuild` holds with it; and Chat's setting turns it off.
 
-`ROADMAP.md`, Gemma 4 Complete success criteria · `Specifications/Gemma4Mtp.md` 4.7
+`ROADMAP.md`, Gemma 4 Complete success criteria · `Specifications/Dnn/Models/Gemma/Gemma4Mtp.md` 4.7
 
 ### Qwen 4, a General-Purpose Model
 
@@ -249,7 +249,7 @@ timed before that comparison.
 
 What is left: llama.cpp and Strata on the same test again; the rate with a full cache (6.1); then the card's waits that are left.
 
-`Specifications/Models/Qwen4-MoE.md` sections 6 and 8
+`Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` sections 6 and 8
 
 #### Qwen 4 35B-A3B is known to run on Linux in Chat alone, not in Mila Assistant or the inference server
 
@@ -264,7 +264,7 @@ held to host memory. Mila Assistant's window is not run on Linux in this project
 Gate: in WSL, on the 16 GB card, `mila-session` and `mila-server` each open the installed package by name at their defaults, hold a
 conversation of several turns and complete a tool call; and the window on Linux is still said to be unverified.
 
-`Specifications/Models/Qwen4-MoE.md` section 8
+`Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` section 8
 
 ### Llama 3 Measured
 
@@ -295,7 +295,7 @@ recorded before 2026-10-18 with thinking off are under `Data/Evaluation/qwen38-*
 template writes today's date into every prompt, so `compare_arms.py` refuses a pair whose arms start either side of
 midnight; Phase 1 takes about 2.7 hours an arm, and the template takes a `date_string` when one is given.
 
-`Specifications/ModelEval.md` · `Lib/Tools/Evaluation/README.md` · `reference_server.py:138` ·
+`Specifications/Tools/ModelEval.md` · `Lib/Tools/Evaluation/README.md` · `reference_server.py:138` ·
 `run_arm.py` `lm_eval_arguments`
 
 #### Nobody knows how deep into a conversation each model still finds a fact, obeys its instructions and calls a tool correctly
@@ -339,7 +339,7 @@ Llama 3.1 8B loses a system instruction by 65536 in BF16 and FP8 cache alike, an
 loses it the same way (`Quantization.md` Part III, decision 6's behavioral arm), while its planner may choose up to
 131072. It is the model's, so its profile is where a Llama user is told it.
 
-`ROADMAP.md`, each family's success criteria · `Specifications/ContextProfile.md`
+`ROADMAP.md`, each family's success criteria · `Specifications/Tools/ContextProfile.md`
 
 ### Applications Ship
 
@@ -374,7 +374,7 @@ are not carried. Answered by `cargo tree` on the build of Mila's own that `Conta
 the PC nor WSL has a Rust toolchain, and a lock file read by hand lists every target's crates. Before any build reaches
 a tester, since handing one out is distributing it. No success criterion names it; admitted 2026-11-17.
 
-`NOTICE.md` · `Apps/Assistant/Session/CMakeLists.txt` (`mila_session_licence`) · `Specifications/ContainedPrograms.md` 4.10
+`NOTICE.md` · `Apps/Assistant/Session/CMakeLists.txt` (`mila_session_licence`) · `Specifications/Agents/ContainedPrograms.md` 4.10
 
 #### What a model can do is inferred from its family name, not read from its manifest
 
@@ -495,7 +495,7 @@ address allowed. Gates every item below that runs a tool. Built on Windows (`Too
 what is left is the pair for short 8.3 names and the pair for mount points, which need a volume that makes short
 names and an administrator to create one.
 
-`Specifications/ToolCalling.md` section 3.4
+`Specifications/Agents/ToolCalling.md` section 3.4
 
 #### A model has no tools to read or edit files or to read a web page
 
@@ -509,7 +509,7 @@ addresses. Reads allowed by default, writes and fetches asked. The file tools ex
 Analyze), each through its call's grant; what is left is the rules -- every call is still asked, reads included --
 and the `.mila` folder.
 
-`Specifications/ToolCalling.md` section 5
+`Specifications/Agents/ToolCalling.md` section 5
 
 #### Mila Assistant runs only against a mock
 
@@ -522,7 +522,7 @@ every published model that calls tools. The session process is built (`mila-sess
 on Llama, Gemma and Qwen, with a real install and removal. The window starts it in place of the mock and runs
 scenarios 1 to 11 on Llama, Gemma and a real install; tool calls through `Mila::Agents` and the theme's task remain.
 
-`Specifications/Apps/MilaAssistant.md` sections 6.1, 8
+`Specifications/Apps/Assistant/MilaAssistant.md` sections 6.1, 8
 
 #### Tool calling has never been driven through an app's task on Llama
 
@@ -551,7 +551,7 @@ into `.mila/History` before Mila's first change, up to half the drive's free spa
 written by Mila's connectors, is recorded as the person's change; an outer project's commands can reach the `.mila` of a project whose folder
 lies inside it; and deleting a project leaves its `.mila` in the folder, where `AssistantProjects.md` says the history goes with it.
 
-`Specifications/Apps/AssistantProjects.md` sections 2, 3, phases 1 and 2
+`Specifications/Apps/Assistant/AssistantProjects.md` sections 2, 3, phases 1 and 2
 
 #### A person cannot see a project's files in the window, or place the views where they want them
 
@@ -562,7 +562,7 @@ files Mila wrote, and the window has one fixed sidebar. The design gives the win
 that the sidebar and a Project Explorer move between, the explorer showing the root's whole tree under ignore rules,
 watched while shown by each platform's own mechanism, and the person's own changes in it recorded in the history.
 
-`Specifications/Apps/AssistantProjects.md` sections 4, 5, phases 3 and 4
+`Specifications/Apps/Assistant/AssistantProjects.md` sections 4, 5, phases 3 and 4
 
 #### A person cannot see what Mila has to work with on their computer
 
@@ -606,7 +606,7 @@ parts, shown in a frame that reaches nothing but the window, checked before it r
 in the journal and the project's history; the project's data read through data tools that compute, never the model.
 Windows first with Gemma 4 26B-A4B, Gemma 4 12B measured for computers under 16 GB; then macOS and Linux.
 
-`Specifications/Apps/AssistantProjectApps.md` section 12.2, steps 1 to 5
+`Specifications/Apps/Assistant/AssistantProjectApps.md` section 12.2, steps 1 to 5
 
 #### A person cannot change what a project's app shows by talking to Mila
 
@@ -616,7 +616,7 @@ Admitted on 2026-12-11. The conversation beside the app is its input: Mila answe
 looking at, drives what the app shows through one fixed tool so opening a project costs no prefill, and rewrites the
 app only when it must; a few fixed controls where a touch is quicker, the ones that act through the gate.
 
-`Specifications/Apps/AssistantProjectApps.md` sections 4.7, 12.3 and 12.6
+`Specifications/Apps/Assistant/AssistantProjectApps.md` sections 4.7, 12.3 and 12.6
 
 #### Mila cannot take data from another program's tool server
 
@@ -626,7 +626,7 @@ Admitted on 2026-12-11. There is no MCP client: `ToolCalling.md` section 6 left
 it for later. The client goes in `Mila::Agents`, a server's tools joining the gate with everything it says untrusted,
 and a connector Mila did not write runs in the command's container, on each platform that has one.
 
-`Specifications/Apps/AssistantProjectApps.md` sections 6, 12.4
+`Specifications/Apps/Assistant/AssistantProjectApps.md` sections 6, 12.4
 
 #### A watch plugged into the computer brings nothing into a project
 
@@ -636,7 +636,7 @@ Admitted on 2026-12-11, with running as the example. How the watch appears (a di
 each platform's notice of a device arriving are measured first, on Windows, macOS and Linux; then a connector reads
 its activities into the project that reads them, while Mila is open.
 
-`Specifications/Apps/AssistantProjectApps.md` sections 6, 12.5
+`Specifications/Apps/Assistant/AssistantProjectApps.md` sections 6, 12.5
 
 #### A model reads a conversation again whenever it turns from one conversation to another
 
@@ -652,7 +652,7 @@ on CUDA and Metal, a session restored after another ran continues with nothing i
 to the run never parked, with the save and restore times measured against the prefill they replace. Gemma's ring item above is
 its first use.
 
-`Specifications/Apps/AssistantMasterSession.md` sections 8 and 10, phase 1
+`Specifications/Apps/Assistant/AssistantMasterSession.md` sections 8 and 10, phase 1
 
 #### A person talks to Mila in many chats, and moving between them is theirs to manage
 
@@ -667,7 +667,7 @@ A project's chats update the project when they end.
 Today's chats are not kept. Replaces the held chat, `chat_on_hold` and a chat's home of `AssistantWorkspaceNodes.md`
 5.3. On Windows, macOS and Linux.
 
-`Specifications/Apps/AssistantMasterSession.md` sections 2 to 5, 7 and 10, phase 2
+`Specifications/Apps/Assistant/AssistantMasterSession.md` sections 2 to 5, 7 and 10, phase 2
 
 #### Mila cannot hand a piece of project work to a worker and go on talking
 
@@ -679,7 +679,7 @@ that need the person asked in the chat, parked while its chat is open, and told 
 the chat, or the digest of the next one. The person's message comes first: a worker yields at its next step.
 Quitting with a worker running warns, with *Quit anyway*. On Windows, macOS and Linux.
 
-`Specifications/Apps/AssistantMasterSession.md` sections 4.3, 5, 8.3 and 10, phase 3
+`Specifications/Apps/Assistant/AssistantMasterSession.md` sections 4.3, 5, 8.3 and 10, phase 3
 
 #### On a Mac Mila Assistant cannot run a command in a chat's folder
 
@@ -692,7 +692,7 @@ clipboard and AppleScript are not measured. Stands on the grant's file checks, t
 Silicon*). Admitted 2026-11-17 (`ContainedPrograms.md` decision 12); moved here from *Mila on Apple Silicon*
 by the decision that the Mac version has full parity with Windows in this release (2026-11-27).
 
-`Specifications/ContainedPrograms.md` section 11
+`Specifications/Agents/ContainedPrograms.md` section 11
 
 #### On Linux Mila Assistant cannot run a command
 
@@ -704,7 +704,7 @@ backend, whose accepts and refusals match Windows' (`Notebooks/MxcConformance.md
 program folders for Linux. Tested in WSL; the window there is unverified. Moved from `Issues/Vnext.md` by the
 decision that running commands is a feature of all three platforms (`ContainedPrograms.md` decision 16, 2026-11-26).
 
-`Specifications/ContainedPrograms.md` section 8, phase 4; decision 16
+`Specifications/Agents/ContainedPrograms.md` section 8, phase 4; decision 16
 
 #### Mila Assistant cannot be installed from the Microsoft Store
 
@@ -731,7 +731,7 @@ but the signed download (*Mila on Apple Silicon*): decided 2026-12-02 (`MilaAssi
 channel, such as Flathub, is not decided. Each listing needs a privacy policy, an age rating, the GPU requirement
 stated, and the generative-AI rules of each Store read before submitting.
 
-`Specifications/Apps/MilaAssistant.md` section 9, item 4
+`Specifications/Apps/Assistant/MilaAssistant.md` section 9, item 4
 
 #### A model that falls into a loop thinks or calls the same thing until its context is full, and nothing gets it out
 
@@ -758,7 +758,7 @@ Sealed at rest with a key in each platform's credential store, through the one l
 on Windows, macOS and Linux. Built in one change with the move of that memory into the Workspace's and each project's
 `.mila` (2026-12-06: a project is a container), since both rewrite every memory file once.
 
-`Specifications/Apps/AssistantStoreProtection.md`, `Specifications/Apps/AssistantProjects.md` 10.1
+`Specifications/Apps/Assistant/AssistantStoreProtection.md`, `Specifications/Apps/Assistant/AssistantProjects.md` 10.1
 
 #### Mila's file tools write inside a folder's `.git`
 
@@ -808,7 +808,7 @@ Not decided: whether the accepted terms name the third-party terms the app carri
 Gate: the terms shown before first use are the ones decided for everything the installer carries, a model's licence can be read before it is
 installed, and what a conversation keeps of a search is what Tavily's terms allow.
 
-`Apps/Assistant/Session/Src/Settings/Assistant.MilaLicense.ixx` · `NOTICE.md` *What Mila Assistant carries* · `Specifications/Apps/AssistantOnboarding.md` 4.1
+`Apps/Assistant/Session/Src/Settings/Assistant.MilaLicense.ixx` · `NOTICE.md` *What Mila Assistant carries* · `Specifications/Apps/Assistant/AssistantOnboarding.md` 4.1
 
 #### Mila Assistant cannot work through a long job while the person is away
 
@@ -820,7 +820,7 @@ allowed for that chat. Work, in order: Mila works through the plan by itself, ch
 it; and it picks up after being cut off. Contained commands run unasked first (`AssistantInterface.md` 5.6), which waits on the project's
 history. Beside the item on workers above, which does not name a plan of several tasks. On Windows, macOS and Linux.
 
-`Specifications/Apps/AssistantMasterSession.md` 4.4 · `Apps/Assistant/Session/Src/Tools/Assistant.TaskPlan.ixx`
+`Specifications/Apps/Assistant/AssistantMasterSession.md` 4.4 · `Apps/Assistant/Session/Src/Tools/Assistant.TaskPlan.ixx`
 
 #### Mila can start a second project for work asked for inside one
 
@@ -866,7 +866,7 @@ compaction runs between rounds as well as between responses, since one response 
 (`AgentTasks.md` 7). Compaction in the cache itself (deleting spans in place) is research, outside this item
 (`.internal/Ideas/AgentStreams.md`).
 
-`Lib/Src/Agents/Agent.ixx` · `Specifications/Agents/Compaction.md` · `Specifications/ContextProfile.md` · `Specifications/Agents/AgentTasks.md`
+`Lib/Src/Agents/Agent.ixx` · `Specifications/Agents/Compaction.md` · `Specifications/Tools/ContextProfile.md` · `Specifications/Agents/AgentTasks.md`
 
 #### A program that skips Mila's initialization is told its GPU reports no memory
 
@@ -901,7 +901,7 @@ server runs on them; removing them is v0.22.0's (`Vnext.md`). The grant holds fo
 says so where it refuses. What the agents API adds to the wheel's size has not been measured. Gate: a program that
 installs `mila-llm` alone creates an agent, runs a Python tool under its permissions and reads the plan.
 
-`Lib/Bindings/` · `CMakePresets.json` · `Specifications/Direction.md` decision 2
+`Lib/Bindings/` · `CMakePresets.json` · `Specifications/Direction/Direction.md` decision 2
 
 #### Neither QuickStart shows a program putting a model to work
 
@@ -993,7 +993,7 @@ every model has one.
 
 Gate: the plan is in `ModelDistribution.md`, and `ROADMAP.md`, this file and the model cards agree with it.
 
-`Specifications/ModelDistribution.md` · `Specifications/ModelFamilyParity.md` section 2
+`Specifications/Distribution/ModelDistribution.md` · `Specifications/Dnn/Models/ModelFamilyParity.md` section 2
 
 #### A model installed under v0.20 stops loading when Mila is upgraded
 
@@ -1125,19 +1125,19 @@ the cells do not show.
 
 `in progress` · `architecture` · `quantization` · `mila-src` · `measured`
 
-Phase 4 of the Metal backend passed on Llama 3.2 3B in FP16 and BF16 (`Specifications/Notebooks/MetalFirstModel.md`),
-and its decode attention was rebuilt to 0.83 of llama.cpp after 4096 tokens (`Notebooks/MetalDecodeAttention.md`).
+Phase 4 of the Metal backend passed on Llama 3.2 3B in FP16 and BF16 (`Specifications/Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md`),
+and its decode attention was rebuilt to 0.83 of llama.cpp after 4096 tokens (`Archived/Dnn/Compute/Devices/Metal/MetalDecodeAttention.md`).
 Phase 5 has FP8 and FP4 Linear, quantize at load and the FP8 KV cache on Metal, and Llama 3.2 3B and 3.1 8B run them
 with every greedy token HuggingFace's or CUDA's (`Notebooks/MetalQuantizedWeights.md`); how the model gate judges them
 is decided: HuggingFace FP32 on the format's decoded weights. Q4_0, six bits, GeGLU, the sliding-window ring and the
 mixture of experts' router and bank have Metal operations, each checked against a double-precision reference
 (`Notebooks/MetalGemma.md`), and Gemma 4 12B in Q4_0 passes its HuggingFace gate in FP16 and BF16 with every greedy token
 HuggingFace's (2.2 there). Gemma 4 12B decodes with Google's drafter on Metal, its greedy output that of decoding
-without it (`Metal/MetalBackend.md` section 4.6). The Gemma 26B-A4B, Qwen 4 and decode replay on a Mac are the
+without it (`Dnn/Compute/Devices/Metal/MetalBackend.md` section 4.6). The Gemma 26B-A4B, Qwen 4 and decode replay on a Mac are the
 items below. What remains here: Llama's FP8 and FP4 tests on the decided gate, which still fail on the old one
 (`Notebooks/MetalQuantizedWeights.md` 2.3), and the drafter against HuggingFace and sampled. The planner chooses a context at 99% of a
 Mac's working set, where the model runs and macOS swaps the rest of the Mac out (`MetalFirstModel.md` section 5).
-`Specifications/Metal/MetalBackend.md` section 9.
+`Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` section 9.
 
 #### The Gemma 4 26B-A4B has never run on a Mac
 
@@ -1152,7 +1152,7 @@ Q4_0 weights are 13.5 GiB against the M1 Pro's 11.84 GiB working set, so it is t
 Moved from `Issues/Vnext.md` by the decision of 2026-11-27, with the grouped prefill. No such
 Mac is available to the project today.
 
-`Specifications/Notebooks/Gemma4MoE.md`; `Specifications/Metal/MetalBackend.md` section 9, Phase 6
+`Specifications/Notebooks/Gemma4MoE.md`; `Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` section 9, Phase 6
 
 #### Nobody has run Qwen 4 35B-A3B whole on a Mac
 
@@ -1162,14 +1162,14 @@ Every operation it needs is built on Metal and passes on the tiny reference, whi
 Mac has. Work: the whole model on a Mac with the memory for it, its logits, its rates and its longest context. Its published draft
 head is stored packed since 2026-12-26, the form Metal loads, and has not been loaded there at this size.
 
-`Specifications/Models/Qwen4-MoE.md` section 8, phase C; `Specifications/Metal/MetalBackend.md`
+`Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` section 8, phase C; `Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md`
 
 #### A Mac encodes every kernel of every token again, because Metal does not replay a decode step
 
 `open` · `architecture` · `perf` · `mila-src`
 
 CUDA records a decode step once and replays it every token (`DecodeGraph.md`); on Metal `createDecodeRecording()`
-returns null (`Metal/MetalBackend.md` 4.4), so every network calls each step whole. Each family still turns replay on
+returns null (`Dnn/Compute/Devices/Metal/MetalBackend.md` 4.4), so every network calls each step whole. Each family still turns replay on
 whatever the device (`setDecodeReplay( true )` in `LlamaModel.ixx`, `GemmaModel.ixx`, `QwenModel.ixx`), so the first
 decode of every Metal load warns "replay of the decode step is off for this network -- it could not be recorded",
 words that mean a real failure on CUDA. Work: a recording on Metal, with indirect command buffers (Apple3 and later)
@@ -1177,7 +1177,7 @@ the candidate, its output that of running the step whole, and the self-check on 
 whether a device says it records, or the network tells a null recording from a failed one, is decided with it. Moved
 from `Issues/Vnext.md` by the decision of 2026-11-27.
 
-`Specifications/DecodeGraph.md`; `Specifications/Metal/MetalBackend.md` section 4.4
+`Specifications/Dnn/Compute/DecodeGraph.md`; `Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` section 4.4
 
 #### Mila Assistant for the Mac is neither signed nor notarized, so a person who downloads it cannot open it
 
@@ -1186,9 +1186,9 @@ from `Issues/Vnext.md` by the decision of 2026-11-27.
 Chat and Mila Assistant build and run on a Mac, and the window packages for one (`Apps/Assistant/Window/package.json`,
 `build:mac`, an arm64 app signed ad hoc, which Gatekeeper refuses once it has been downloaded). A Mac app a person downloads is
 signed and notarized under the project's Apple developer account, as a Developer ID disk image (`build:mac:signed`,
-`Specifications/Apps/MilaAssistant.md` section 9, item 4); the build is written and has not yet run with the certificate. The staged session stands alone:
+`Specifications/Apps/Assistant/MilaAssistant.md` section 9, item 4); the build is written and has not yet run with the certificate. The staged session stands alone:
 it carries LLVM's C++ runtime inside itself and reaches the network through macOS's own transports, with no libcurl
-(`Specifications/HttpClient.md` section 9; `otool -L`, 2026-11-14). It reads web pages through the grant's network,
+(`Specifications/Networking/HttpClient.md` section 9; `otool -L`, 2026-11-14). It reads web pages through the grant's network,
 and the files of a folder the person gives it through the grant's file checks, both tested on the Mac. Not labelled experimental where it is offered.
 Not looked at: whether GitHub's macOS
 runners reach Metal for CI.
@@ -1206,7 +1206,7 @@ holds. Not labelled experimental. Admitted 2026-12-26.
 Gate: on a Mac with none of the toolchain installed, the written steps alone build Chat and `mila-store`, install a model and get an answer
 from it.
 
-`getting-started.md` sections 1, 3 and 6 · `CMakePresets.json` (`macos-clang-base`) · `Specifications/Metal/MetalBackend.md` section 9
+`getting-started.md` sections 1, 3 and 6 · `CMakePresets.json` (`macos-clang-base`) · `Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` section 9
 
 #### Mila for Python does not build on a Mac
 
@@ -1222,7 +1222,7 @@ Apple silicon, and none is published. Not labelled experimental on PyPI's page o
 
 Measured on Llama 3.2 3B, Llama 3.1 8B and Gemma 4 12B against llama.cpp b12138 and MLX on the same Mac
 (`Notebooks/MetalRates.md`), by `Lib/Tools/MetalModelTiming`, `llama-bench` and `mlx_lm benchmark` at the same shapes;
-before that on Llama 3.2 3B alone (`Notebooks/MetalFirstModel.md` section 5). The rates of that notebook's section 2
+before that on Llama 3.2 3B alone (`Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md` section 5). The rates of that notebook's section 2
 predate its section 4's decode changes. Not yet: a script in the tree that reruns all three, and a page that shows
 them. Absent: no published surface shows a Mac number.
 
@@ -1240,7 +1240,7 @@ template arguments, so a missing instance is refused when a model loads, not whe
 functions still look their kernel up by name at each call. Considered for the rest: names fixed at compile time from
 each op's template arguments, a Metal tensor carrying its buffer and offset, and one pool a pass. A Metal System Trace
 of Gemma 4 12B's decode shows the GPU busy about 97% of each token and about 2 ms idle between its command buffers,
-which bounds the host's share. `Specifications/Metal/MetalBackend.md` section 4.
+which bounds the host's share. `Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` section 4.
 
 ### Model fixes and parity
 
@@ -1370,7 +1370,7 @@ each allocation a load or a decode step makes under the plan's price.
 Gate: free memory after a load and the first decode steps is at least the margin the plan states, on Qwen 4
 35B-A3B and on Gemma 4 12B; `PlanEqualsBuild` covers the context's own allocations.
 
-`Specifications/ModelFamilyParity.md` 8.3, Q4
+`Specifications/Dnn/Models/ModelFamilyParity.md` 8.3, Q4
 
 #### The FP8 batched path rounds every weight before it scales
 
@@ -1466,7 +1466,7 @@ be finished in this release.
 
 Gate: v0.21.0 is released by the script, from one command, with the maintainer's approvals the only manual steps.
 
-`Publishing/release/release.py` · `Specifications/ReleaseAutomation.md` · `RELEASING.md`
+`Publishing/release/release.py` · `Specifications/Publishing/ReleaseAutomation.md` · `RELEASING.md`
 
 #### The deployment types repeat their namespace in their names
 
@@ -1504,7 +1504,7 @@ Gate: no app or the binding parses `architecture` or `variant`; a model loads or
 Chat, the binding and the inference server; `/model list` and `mila-store` report the planner's answer; a request
 naming no weight format loads every published variant.
 
-`Specifications/Deployment.md` 8.1 · `Apps/Chat/Src/Models/Chat.ModelCatalog.ixx`
+`Specifications/Deployment/Deployment.md` 8.1 · `Apps/Chat/Src/Models/Chat.ModelCatalog.ixx`
 
 #### Chat and the inference server live under a directory named for what they are not, and Mila's commands follow three naming styles
 
@@ -1601,7 +1601,7 @@ at a near-tie its reply depends on what the server ran before -- the case an eng
 server is in. Not checked: how often greedy flips on real prompts, and whether greedy calls should also prefill
 whole.
 
-`Lib/Bindings/Python/Wrappers/Mila_py.Wrappers.cpp` (reuse off only with a seed) · `Specifications/PromptCaching.md` section 5
+`Lib/Bindings/Python/Wrappers/Mila_py.Wrappers.cpp` (reuse off only with a seed) · `Specifications/Dnn/Core/Generation/PromptCaching.md` section 5
 
 #### Library doc comments still describe the retired operation registry and the removed operation bases
 
@@ -1737,4 +1737,4 @@ It is the claim step 1 of 3.7 opens a model with. Admitted 2026-12-26, out of `U
 
 Gate: `Deployment.md` 3.7, H5, on each platform, and a program killed while it owns a card leaves the card free.
 
-`Specifications/Deployment.md` 3.7, 12.12 · `Lib/Src/Deployment/ModelHandle.ixx`
+`Specifications/Deployment/Deployment.md` 3.7, 12.12 · `Lib/Src/Deployment/ModelHandle.ixx`

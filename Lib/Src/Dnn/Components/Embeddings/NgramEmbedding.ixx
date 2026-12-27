@@ -2,7 +2,7 @@
  * @file NgramEmbedding.ixx
  * @brief Hashed n-gram embedding: each token's recent n-grams hashed into one shared table and gathered.
  *
- * Qwen 4's per-layer embedding reads its features from one of these (Specifications/Qwen4.md section 3.4). Like
+ * Qwen 4's per-layer embedding reads its features from one of these (Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.4). Like
  * CausalConv1d it carries a rolling window -- the last ngram_size - 1 token ids -- so chunked prefill and
  * decode compose with one pass over the whole sequence.
  */
@@ -56,7 +56,7 @@ namespace Mila::Dnn
      * `weight_scale`, one FP32 scale for the whole table -- the table as Qwen ships it in its FP8 build. The hash
      * still runs on the device; its ids come back to the host, which copies the rows they name into a pinned
      * staging buffer, and the device dequantizes them. Decode splits that in two, because a decode step must be a
-     * pure function of device memory (Specifications/DecodeGraph.md): prepareDecode() hashes without advancing the
+     * pure function of device memory (Specifications/Dnn/Compute/DecodeGraph.md): prepareDecode() hashes without advancing the
      * history and reads the rows, outside the step; decode() advances the history and dequantizes the rows already
      * on the device, and is what a recording holds. With the table on the device, prepareDecode() does nothing, so a
      * caller can make the same two calls for either.
@@ -164,7 +164,7 @@ namespace Mila::Dnn
          * @brief Start reading the rows of the chunk after the last one, while the device computes the last one.
          *
          * With the table in its file, a chunk whose pages are not in the system's cache waits for the drive with the
-         * device idle: a quarter of a 64K prompt's prefill the first time its text is seen (Models/Qwen4-MoE.md 5.1).
+         * device idle: a quarter of a 64K prompt's prefill the first time its text is seen (Dnn/Models/Qwen4/Qwen4-MoE.md 5.1).
          * The next prefill() must be of these tokens, at the position after the last chunk's; anything else that moves the
          * history drops the read. Waits for the work already on the stream, to read the ids back. Nothing with the table
          * on the device.
@@ -195,7 +195,7 @@ namespace Mila::Dnn
          *        the device does something else. Nothing with the table on the device.
          *
          * A hint: the decode finds its rows itself, in the system's cache if this came in time. The first read of a token's
-         * rows takes about 0.2 ms, which the device would wait for (Models/Qwen4-MoE.md 9, decision 7).
+         * rows takes about 0.2 ms, which the device would wait for (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7).
          *
          * @param token_ids The ids up to and including it, in host memory.
          */

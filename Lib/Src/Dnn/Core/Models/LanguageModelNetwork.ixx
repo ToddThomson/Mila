@@ -543,7 +543,7 @@ namespace Mila::Dnn
          *
          * Never recorded, and run again before each of the self-check's two runs, so it must leave the same device
          * memory however often it runs for one step. Qwen 4 reads the n-gram rows of a table kept in its file here
-         * (Models/Qwen4-MoE.md 8, step 7). Nothing by default.
+         * (Dnn/Models/Qwen4/Qwen4-MoE.md 8, step 7). Nothing by default.
          */
         virtual void onPrepareDecode( const TokenIndexType& input, dim_t position )
         {

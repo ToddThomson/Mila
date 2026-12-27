@@ -3,7 +3,7 @@
  * @brief Linear on Metal, in FP16 and BF16, against a double-precision reference on the weights as stored.
  *
  * Weights arrive as a BF16 blob through loadParameter, as a model hands them: no published model stores FP16. The bars and the
- * shapes are the gate's, in Notebooks/MetalLlamaOperations.md.
+ * shapes are the gate's, in Archived/Dnn/Compute/Devices/Metal/MetalLlamaOperations.md.
  */
 
 #include <gtest/gtest.h>

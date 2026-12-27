@@ -125,7 +125,7 @@ namespace Mila::Dnn::Compute
     {
         // Left to the system and to other programs. Linux has no limit of its own to pinned memory, and in WSL Windows
         // stops it below the memory free: 6 GiB was enough in all six cases measured there, 4 GiB was not
-        // (Specifications/Deployment.md 3.7).
+        // (Specifications/Deployment/Deployment.md 3.7).
         constexpr std::uint64_t kLeftToTheSystem = std::uint64_t{ 6 } << 30;
     }
 

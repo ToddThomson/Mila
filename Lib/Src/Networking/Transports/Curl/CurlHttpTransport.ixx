@@ -6,7 +6,7 @@
  * authorization header across a host change, building a Range, mapping a status -- moved up
  * into HttpClient, where it is written once for every transport. What is left is the part
  * that genuinely needs libcurl: the only module in the library that does, compiled when
- * MILA_ENABLE_NETWORKING is ON on Windows or Linux. See Specifications/HttpClient.md.
+ * MILA_ENABLE_NETWORKING is ON on Windows or Linux. See Specifications/Networking/HttpClient.md.
  */
 
 module;

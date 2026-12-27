@@ -2,7 +2,7 @@
  * @file SpeculativeSampler.ixx
  * @brief The drafting counterpart of TokenSampler: chooses a verified round's tokens on the device.
  *
- * See Specifications/Gemma4Mtp.md section 4.8.
+ * See Specifications/Dnn/Models/Gemma/Gemma4Mtp.md section 4.8.
  */
 
 export module Dnn.Samplers.SpeculativeSampler;

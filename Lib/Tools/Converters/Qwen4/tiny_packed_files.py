@@ -1,5 +1,5 @@
 """The tiny Qwen 4 model and its fitted draft head with their integer weights stored packed, for a backend that reads them
-only as stored (Specifications/Metal/MetalBackend.md 5).
+only as stored (Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md 5).
 
 mila-export plans a context of 512 and the tiny model holds 64, so it cannot write these. Reads the BF16 files that
 convert_weights.py and tiny_draft_head_reference.py wrote and adds beside them, as safetensors:

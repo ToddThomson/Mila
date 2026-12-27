@@ -217,7 +217,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
          * @brief Ceiling on the BF16 staging buffer, in bytes.
          *
          * Expanding a whole matrix costs out_features * in_features * 2 bytes, which at the
-         * Qwen3.8 FFN shape is 170 MiB against the 461 MiB that Specifications/Qwen3.8.md
+         * Qwen3.8 FFN shape is 170 MiB against the 461 MiB that Specifications/Dnn/Models/Qwen/Qwen3.8.md
          * section 5 allots to all activations and scratch. Above this cap the prefill walks
          * the output channels in strips instead, which is bit-identical (see
          * runStagedPrefill) and costs about 1.2x at six strips.

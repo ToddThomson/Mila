@@ -19,7 +19,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
 {
     /**
      * @brief Trades host experts for device experts and copies others into lent cache rows, over every split bank of a
-     *        network, in the background of its decode steps (Models/Qwen4-MoE.md 6.1).
+     *        network, in the background of its decode steps (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1).
      *
      * Each decode step counts the experts it chose. Every interval of tokens the counts are taken, the earlier ones
      * decayed and the new ones added, and each bank trades a host expert for a device expert while the first's score passes
@@ -171,7 +171,7 @@ namespace Mila::Dnn::Compute::Cuda::Moe
         void wait() const noexcept;
 
     private:
-        // Chosen by replaying recorded routing through this rule (Models/Qwen4-MoE.md 6), not by measured speed: the part of
+        // Chosen by replaying recorded routing through this rule (Dnn/Models/Qwen4/Qwen4-MoE.md 6), not by measured speed: the part of
         // a score each choice keeps, the uses a host expert must lead by, and the trades a bank makes from one choice.
         static constexpr float kScoreDecay = 0.8f;
         static constexpr float kTradeMargin = 2.0f;

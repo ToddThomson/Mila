@@ -7,12 +7,12 @@
 """
 Convert Qwen 4 weights from HuggingFace to Mila binary format.
 
-A skeleton (Specifications/Qwen4.md section 9, Phase 0). Its names are the
+A skeleton (Specifications/Dnn/Models/Qwen4/Qwen4.md section 9, Phase 0). Its names are the
 architecture preview's, Qwen/Qwen3.8-Flash-Next, which transformers' qwen4_exp
 saves and Qwen/Qwen4-35B-A3B (qwen4_moe, the same modeling code) shares; it is
 exercised on the tiny reference (hf_qwen4_tiny_reference.py). The Mila-side names
 are proposals: no Mila component reads them until the chassis is built
-(Specifications/Models/Qwen4-MoE.md, phase C).
+(Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md, phase C).
 
 Carried over from the Qwen 3.8 converter unchanged, through common.apply_transform:
 the per-head de-interleave of the gated q_proj, the in_proj_qkv split into [q|k] and
@@ -53,7 +53,7 @@ New for Qwen 4:
 
   7. With --ngram-table-files each n-gram table is written at FP8 to a file of its
      own beside the output, ngram_table.tf_layer_<i>.safetensors, for the component
-     that reads its table from the file (Specifications/Models/Qwen4-MoE.md 5.1). It
+     that reads its table from the file (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 5.1). It
      is streamed a shard at a time, never held whole; an FP8 source's bytes and scale
      are copied unchanged, and a full-precision one is quantized onto one scale.
 
@@ -662,7 +662,7 @@ def _safetensors_header( entries ) -> bytes:
 
 
 def write_ngram_table_file( checkpoint: ShardedCheckpoint, shards, names, path: Path, divisor: int ):
-    """One layer's n-gram table as NgramEmbedding's file residency reads it (Specifications/Models/Qwen4-MoE.md 5.1):
+    """One layer's n-gram table as NgramEmbedding's file residency reads it (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 5.1):
     `weight` [rows, width] FP8 E4M3 and `weight_scale`, one FP32 value, value = byte * scale.
 
     Written a shard at a time in numeric order and padded to the divisor, so the table is never held whole: at 35B-A3B

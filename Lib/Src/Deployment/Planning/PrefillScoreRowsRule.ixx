@@ -2,7 +2,7 @@
  * @file PrefillScoreRowsRule.ixx
  * @brief The one place a block of prefill score rows is chosen, against the memory a context and its chunk left.
  *
- * See Specifications/Deployment.md section 5 and Specifications/Metal/MetalGlobalAttentionPrefill.md section 8.
+ * See Specifications/Deployment/Deployment.md section 5 and Specifications/Archived/Dnn/Compute/Devices/Metal/MetalGlobalAttentionPrefill.md section 8.
  */
 
 export module Deployment.PrefillScoreRowsRule;
@@ -33,7 +33,7 @@ namespace Mila::Deployment
      * A block must fit twice over because one that took the last of the memory did not run: Gemma 4 12B at a context
      * of 262,144 on a 16 GB Mac, given a block of 32 rows, was planned at 98.5% of the working set and its first
      * prefill failed for want of GPU memory, where the same plan without the block, at 96.4%, runs
-     * (Metal/MetalGlobalAttentionPrefill.md fact 14). What the run needs beyond the plan is not found; until it is
+     * (Archived/Dnn/Compute/Devices/Metal/MetalGlobalAttentionPrefill.md fact 14). What the run needs beyond the plan is not found; until it is
      * priced, a block is not what a plan spends its last memory on.
      *
      * @tparam TNetwork A language network exposing `wantsPrefillScoreRows()`.

@@ -6,7 +6,7 @@
  *   logits           = proj( rms_norm_without_scale( x ) * scale * hidden_size^-0.5 )
  *   weights, indices = top_k( softmax( logits ) ), renormalized, times per_expert_scale[ index ]
  *
- * Qwen's (RouterConfig::withLearnedScales( false ), Specifications/Qwen4.md section 3.5):
+ * Qwen's (RouterConfig::withLearnedScales( false ), Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.5):
  *   logits           = proj( x )
  *   weights, indices = top_k( softmax( logits ) ), renormalized
  */
@@ -258,7 +258,7 @@ namespace Mila::Dnn
 
         std::vector<ObservableStage> getObservableStages() const override
         {
-            // The ids are what a routing trace records (Models/Qwen4-MoE.md 7): which experts each token reads.
+            // The ids are what a routing trace records (Dnn/Models/Qwen4/Qwen4-MoE.md 7): which experts each token reads.
             return {
                 { "weights", ComputePassMask{ ComputePass::Forward } },
                 { "indices", ComputePassMask{ ComputePass::Forward } } };

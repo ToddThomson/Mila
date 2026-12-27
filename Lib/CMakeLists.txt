@@ -1203,7 +1203,7 @@ endif()
 # here too, because URL shapes, the token file, the listing quirks and the meaning
 # of a 403 are knowledge, not I/O. A build with no libcurl therefore still knows
 # everything about HuggingFace and needs only bytes supplied from elsewhere -- which
-# is exactly what the Python wheel does. See Specifications/ModelDistribution.md.
+# is exactly what the Python wheel does. See Specifications/Distribution/ModelDistribution.md.
 # ----------------------------------------------------------------------------
 target_sources(Mila
     PUBLIC
@@ -1241,7 +1241,7 @@ target_sources(Mila
 
 # ----------------------------------------------------------------------------
 # Mila::Networking -- the outbound HTTP client, its transports, and the address checks a
-# connection can be held to (Specifications/Network/Network.md). It imports only Utils and
+# connection can be held to (Specifications/Networking/Network.md). It imports only Utils and
 # the root (Publishing/hooks/check_layers.py).
 # ----------------------------------------------------------------------------
 target_sources(Mila
@@ -1267,7 +1267,7 @@ target_sources(Mila
 # is compiled: libcurl's, a Mac's own (Apple), or none. Selecting by source file rather
 # than by #ifdef means the OFF path is compiled code that a build actually checks, and
 # `import Mila;` never varies by a preprocessor define. This is the whole of what libcurl
-# is needed for, and a Mac does not build it (Specifications/HttpClient.md section 9).
+# is needed for, and a Mac does not build it (Specifications/Networking/HttpClient.md section 9).
 # ----------------------------------------------------------------------------
 if(MILA_ENABLE_NETWORKING AND APPLE)
     # Apple's URL loading by default, and Network.framework for a grant's checked network, behind C interfaces in
@@ -1329,7 +1329,7 @@ endif()
 
 # ----------------------------------------------------------------------------
 # Mila::Agents -- a model at work in a program, with its session, its tools and the
-# loop that runs their calls (Specifications/Direction.md 3.2). Nothing else in the
+# loop that runs their calls (Specifications/Direction/Direction.md 3.2). Nothing else in the
 # library imports it (Publishing/hooks/check_layers.py).
 # ----------------------------------------------------------------------------
 target_sources(Mila
@@ -1505,8 +1505,8 @@ if(WIN32)
     # The person's local application data folder, asked of the shell (SHGetKnownFolderPath).
     target_link_libraries(Mila PRIVATE shell32 ole32)
 
-    # The program that runs a program Mila built in a console window of its own (Apps/AssistantProjects.md 4.6.1), or
-    # a program with a window beside Mila (Apps/AssistantWindowPrograms.md 5). An application carries it beside MXC's
+    # The program that runs a program Mila built in a console window of its own (Apps/Assistant/AssistantProjects.md 4.6.1), or
+    # a program with a window beside Mila (Apps/Assistant/AssistantWindowPrograms.md 5). An application carries it beside MXC's
     # library.
     add_executable(mila-program-host
         "Src/Agents/Programs/Host/main.Windows.cpp"

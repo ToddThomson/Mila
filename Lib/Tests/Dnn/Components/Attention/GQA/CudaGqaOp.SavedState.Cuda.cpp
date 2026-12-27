@@ -1,7 +1,7 @@
 /**
  * @file CudaGqaOp.SavedState.Cuda.cpp
  * @brief A cache's state copied out, overwritten by another sequence and copied back in continues as the run that was
- *        never parked, bit for bit (Apps/AssistantMasterSession.md 8.2 and 8.4).
+ *        never parked, bit for bit (Apps/Assistant/AssistantMasterSession.md 8.2 and 8.4).
  *
  * Every cache the BF16 models run: positional and the sliding window's ring, of BF16 and of FP8 codes with their scales,
  * through the flash prefill and fused decode they run in production.

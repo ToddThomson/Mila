@@ -2,7 +2,7 @@
  * @file GeluConfig.cpp
  * @brief Config-archetype tests for GeluConfig.
  *
- * Reference instance of the config test archetype (see Specifications/Testing.md):
+ * Reference instance of the config test archetype (see Specifications/Tests/Testing.md):
  * defaults, fluent setters, validation, and the metadata round-trip. No
  * forward/backward — that is the concrete-component archetype (Gelu.Cuda.cpp).
  */

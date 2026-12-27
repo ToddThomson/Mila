@@ -2,7 +2,7 @@
  * @file Qwen.PrecisionPlan.ixx
  * @brief The Qwen 3.8-27B per-role weight allocation, as a named plan struct.
  *
- * This file IS Specifications/Qwen3.8.md section 5, expressed as types. It is the one
+ * This file IS Specifications/Dnn/Models/Qwen/Qwen3.8.md section 5, expressed as types. It is the one
  * declaration a reader consults to learn what the model spends its 12 GiB on, which is the
  * property the whole per-role mechanism exists to preserve (section 6).
  */

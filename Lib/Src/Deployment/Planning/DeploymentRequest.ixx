@@ -2,7 +2,7 @@
  * @file DeploymentRequest.ixx
  * @brief What a caller asks the deployment planner for, the same on every surface.
  *
- * Each plannable value is either fixed or left to the planner. See Specifications/Deployment.md section 3.3.
+ * Each plannable value is either fixed or left to the planner. See Specifications/Deployment/Deployment.md section 3.3.
  */
 
 export module Deployment.DeploymentRequest;

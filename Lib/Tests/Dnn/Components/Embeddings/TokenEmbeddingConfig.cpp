@@ -2,7 +2,7 @@
  * @file TokenEmbeddingConfig.cpp
  * @brief Config-archetype tests for TokenEmbeddingConfig.
  *
- * Reference instance of the config archetype (see Specifications/Testing.md):
+ * Reference instance of the config archetype (see Specifications/Tests/Testing.md):
  * defaults, fluent setters (withVocabSize / withEmbeddingDim), validate()
  * (including the float4-vectorization embedding_dim % 4 contract), and the
  * metadata round-trip.

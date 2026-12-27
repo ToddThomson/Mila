@@ -275,7 +275,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
     }
     namespace
     {
-        // The card's thinking sampling (Models/Qwen4-MoE.md 2); no presence penalty with thinking on.
+        // The card's thinking sampling (Dnn/Models/Qwen4/Qwen4-MoE.md 2); no presence penalty with thinking on.
         constexpr Measurement::SamplingSettings kThinkingSampling{ 1.0f, 20, 0.95f, 0.0f, 0.0f };
 
         // Room for the reasoning and the answer. A reply that reaches it before its reasoning closes is counted apart.

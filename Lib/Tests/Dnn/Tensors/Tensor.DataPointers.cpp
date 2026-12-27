@@ -2,7 +2,7 @@
  * @file Tensor.DataPointers.cpp
  * @brief CPU data-pointer tests for Tensor.ixx — data() type-safe access.
  *
- * Area file of the Tensor value-type archetype (see Specifications/Testing.Tensors.md).
+ * Area file of the Tensor value-type archetype (see Specifications/Tests/Testing.Tensors.md).
  * Covers the host-type-mapped data() pointer (non-const/const), its row-major layout,
  * null-on-empty / valid-on-scalar contract, interop with C-style and standard
  * algorithms, and consistency with operator[] / item(). CPU memory resource only:

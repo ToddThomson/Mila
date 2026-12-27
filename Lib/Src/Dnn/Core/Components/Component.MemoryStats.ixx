@@ -52,7 +52,7 @@ namespace Mila::Dnn
      *
      * Parameters are allocated in onBuilding(), not in the constructor. That is what
      * lets Component::getRequiredMemory() report a footprint from a constructed but
-     * unbuilt graph. See Specifications/MemoryFootprint.md section 3.1.
+     * unbuilt graph. See Specifications/Dnn/Core/Components/MemoryFootprint.md section 3.1.
      *
      * All sizes are in bytes. Device and host allocations are tracked
      * separately as they represent distinct, independently constrained
@@ -225,7 +225,7 @@ namespace Mila::Dnn
      * Every family takes the largest rung of its table whose whole predicted footprint fits the
      * device's free memory. A longer context, or less free memory, can therefore buy a smaller
      * chunk, and that is the fact this type exists to make askable. See
-     * Specifications/MemoryFootprint.md section 11.
+     * Specifications/Dnn/Core/Components/MemoryFootprint.md section 11.
      */
     export struct PrefillChunking
     {

@@ -93,7 +93,7 @@ Mac signing configuration and packaging, so conversations are not encrypted.
 
 **Confinement.** `Issues/Untriaged.md`: nothing at the operating system's level confines `mila-session`.
 
-**Threat model on record.** `Notebooks/LocalToolService.md` 6.1: the broker design defended against a model steered by
+**Threat model on record.** `Archived/Agents/LocalToolService.md` 6.1: the broker design defended against a model steered by
 what it reads and against a bad tool server, and not against another program running as the same user.
 
 **Model reliability.** `ContextProfile.md`: Gemma 4 12B Q4_0 with thinking on recalled 78 of 80 planted records at 128K,
@@ -103,7 +103,7 @@ confident wrong values.
 **Retrieval.** No specification designs retrieval or an embedding model. `Direction.md` 6.4 says "retrieval stores are an
 application's concern".
 
-**Today's Assistant design.** `Apps/AssistantInterface.md`: nothing outlives a conversation (section 2), one conversation
+**Today's Assistant design.** `Apps/Assistant/AssistantInterface.md`: nothing outlives a conversation (section 2), one conversation
 at a time (section 2), work with the window closed out of the design until phase 11 (section 11, question 9), phases 1 to
 3 built and phase 4, the project store, not.
 

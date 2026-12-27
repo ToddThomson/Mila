@@ -1,7 +1,7 @@
 /**
  * @file Assistant.ConversationSummary.ixx
  * @brief What the workspace reads of a stored conversation: how far its plan came, how its last reply began and ended,
- *        the files its calls wrote and what left the computer (Specifications/Apps/AssistantInterface.md 10).
+ *        the files its calls wrote and what left the computer (Specifications/Apps/Assistant/AssistantInterface.md 10).
  */
 
 export module Assistant.ConversationSummary;

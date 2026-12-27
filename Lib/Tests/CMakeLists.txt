@@ -4,7 +4,7 @@
 # (gated on PROJECT_IS_TOP_LEVEL) before adding this directory. A second call here would be
 # pure redundancy.
 #
-# Test source organization (see Specifications/Testing.md):
+# Test source organization (see Specifications/Tests/Testing.md):
 #   Section 1 - revised to the current test methodology.
 #   Section 2 - active, not yet revisited (pre-methodology).
 #   Section 3 - commented, awaiting revival (retired in place, not deleted).
@@ -45,7 +45,7 @@ add_executable( MilaTests
     "main.cpp"
 
     # ==============================================================
-    # Section 1 - Current test methodology (Specifications/Testing.md)
+    # Section 1 - Current test methodology (Specifications/Tests/Testing.md)
     # ==============================================================
     "Data/Loaders/DataLoader.cpp"
     "Dnn/Components/Activations/Activation/ActivationConfig.cpp"
@@ -147,7 +147,7 @@ add_executable( MilaTests
     "Dnn/Tensors/TensorOps/TensorOps.Transfer.cpp"
 
     # ==============================================================
-    # Section 3 - Disabled, by disposition (see Specifications/Testing.md s1)
+    # Section 3 - Disabled, by disposition (see Specifications/Tests/Testing.md s1)
     # ==============================================================
     # -- DELETE (redundant op-layer mirror): backend ops are implementation detail
     #    (not in import Mila;) and their numerics are reachable through the component,
@@ -230,7 +230,7 @@ if(WIN32)
         "Agents/SecondNameWatch.cpp"
     )
 
-    # The calculator a window-program test runs beside Mila (Apps/AssistantWindowPrograms.md 9), built with the tests.
+    # The calculator a window-program test runs beside Mila (Apps/Assistant/AssistantWindowPrograms.md 9), built with the tests.
     add_subdirectory( "Agents/Programs/Calculator" )
     add_dependencies( MilaTests mila-test-calculator )
 
@@ -413,7 +413,7 @@ if(MILA_ENABLE_CUDA)
         # against HuggingFace. Needs the BF16 weights and a 16 GiB card.
         "Dnn/Models/Gemma/GemmaModel.MixtureOfExperts.Load.Cuda.cpp"
         # Gate B: the reported footprint against cudaMemGetInfo. Both skip without a real
-        # checkpoint, so neither runs in CI -- see Specifications/MemoryFootprint.md 7.
+        # checkpoint, so neither runs in CI -- see Specifications/Dnn/Core/Components/MemoryFootprint.md 7.
         "Dnn/Models/Gemma/GemmaModel.Footprint.Cuda.cpp"
         # Rates, all DISABLED: they exist so Qwen's have a comparator on the same card by
         # the same subtraction. Common/GenerationRates.h is the one implementation.
@@ -442,10 +442,10 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Models/SequenceLogLikelihoodFrom.Cuda.cpp"
         "Dnn/Models/LlaMa/Llama.LogLikelihood.Cuda.cpp"
         # A load that fits BF16 weights settles at its exported form's footprint: the load staging is freed.
-        # Needs both weights of each model -- see Specifications/MemoryFootprint.md Phase 6 step 1.
+        # Needs both weights of each model -- see Specifications/Dnn/Core/Components/MemoryFootprint.md Phase 6 step 1.
         "Dnn/Models/QuantizeOnLoad.Footprint.Cuda.cpp"
         # A built model reserves the scratch its footprint predicts and generation stays inside it.
-        # Needs exported weights -- see Specifications/MemoryFootprint.md Phase 6 step 2.
+        # Needs exported weights -- see Specifications/Dnn/Core/Components/MemoryFootprint.md Phase 6 step 2.
         "Dnn/Models/ScratchReservation.Cuda.cpp"
         # With KV prefix reuse off, a seeded reply does not depend on the prompt run before it -- PromptCaching.md
         # section 5. Needs exported weights.
@@ -491,7 +491,7 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Compute/ExecutionContext/CudaExecutionContext.cpp"
 
         # ----------------------------------------------------------
-        # Section 3 - Disabled, by disposition (see Specifications/Testing.md s1)
+        # Section 3 - Disabled, by disposition (see Specifications/Tests/Testing.md s1)
         # ----------------------------------------------------------
         # -- DELETE (redundant op-layer mirror; see the CPU Section 3 note): these
         #    re-check GEMM / attention numerics reachable through Linear.Cuda /

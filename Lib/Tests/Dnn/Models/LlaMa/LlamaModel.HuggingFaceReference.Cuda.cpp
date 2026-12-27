@@ -4,7 +4,7 @@
  *        format: the distances Metal is held to.
  *
  * Mila's shipped path on the same weights and capture, so Metal's bars are a measurement and not a guess
- * (Notebooks/MetalFirstModel.md, Notebooks/MetalQuantizedWeights.md). Needs the weights and the capture, so it never runs in CI.
+ * (Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md, Notebooks/MetalQuantizedWeights.md). Needs the weights and the capture, so it never runs in CI.
  */
 
 #include <gtest/gtest.h>

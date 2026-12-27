@@ -65,7 +65,7 @@ target_link_libraries( mila-chat PRIVATE Mila )
 # The system prompts are content, and they are the ONLY thing the build places beside the
 # executable: no configuration ships, because the compiled defaults are a working configuration and
 # a shipped file would outrank the user's own. This directory is where a named prompt is searched
-# for after the user's config root -- see Specifications/ChatConfiguration.md section 8.
+# for after the user's config root -- see Specifications/Apps/Chat/ChatConfiguration.md section 8.
 add_custom_command( TARGET mila-chat POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory
         "${CMAKE_CURRENT_SOURCE_DIR}/Prompts"

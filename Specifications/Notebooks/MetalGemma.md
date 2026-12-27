@@ -1,6 +1,6 @@
 # Metal: Gemma 4 12B
 
-Phase 6 of `Metal/MetalBackend.md`, its first model. **Question:** does FP16 hold up on Gemma 4 12B, the first agentic
+Phase 6 of `Dnn/Compute/Devices/Metal/MetalBackend.md`, its first model. **Question:** does FP16 hold up on Gemma 4 12B, the first agentic
 model on Metal, in the format it was trained for?
 
 **Scope.** Gemma 4 12B Instruct in Google's QAT Q4_0, Mila's package
@@ -11,7 +11,7 @@ Chat on macOS follows this gate (design Phase 8).
 
 ## 1. The gate, written before any Metal run
 
-**Machine and rules.** As Phase 4 (`Notebooks/MetalFirstModel.md` section 1): the M1 Pro with 16 GB, macOS 27.2, on AC
+**Machine and rules.** As Phase 4 (`Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md` section 1): the M1 Pro with 16 GB, macOS 27.2, on AC
 under `caffeinate -dimsu`, the macOS preset, design section 6.
 
 ### 1.1 The reference: the package's own weights, decoded
@@ -106,7 +106,7 @@ same through `mila-chat` once Chat runs on macOS.
 **Measures, after the gate.** Prefill of 512 and decode at depth 0 and after 4096, in FP16; memory against the planner's
 budget and `recommendedMaxWorkingSetSize`; first-load compile cost. llama.cpp on the same Mac on Google's own Q4_0 GGUF,
 tuned, like for like: the body's codes are the same, and its table is Q6_K where Mila's is six-bit per 32, which the
-comparison says. Method as `Notebooks/MetalFirstModel.md` section 4.
+comparison says. Method as `Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md` section 4.
 
 **What this cannot say.** One model, a short prompt and a 2048-token sequence, far below the 64K the agentic bar asks.
 Long context on Metal is measured separately, once the model runs.
@@ -144,7 +144,7 @@ double-precision reference in FP16 and BF16, 40 tests in `Router.Metal.cpp`, `Mi
   drafts before it, and walks a speculative round's acceptance on the device.
 
 The multi-token decode through the rest of the network (Linear, attention, the drafter's shared-cache attention) came on
-2026-11-09, and Gemma 4 12B decodes with its drafter on Metal (`Metal/MetalBackend.md` section 4.6).
+2026-11-09, and Gemma 4 12B decodes with its drafter on Metal (`Dnn/Compute/Devices/Metal/MetalBackend.md` section 4.6).
 
 ### 2.2 The model
 

@@ -24,7 +24,7 @@ and produces 2x the tokens. The checkpoint's pattern is the correct one and the
 vocabulary proves it: it contains pieces such as `วัสดี` that span base letters
 and marks, which the stale pattern can never emit, so the trainer used the
 `\\p{M}` form. Both decode back to the same text, so the divergence is invisible
-except as worse output. See the Phase 4 note in `Specifications/Qwen3.8.md`.
+except as worse output. See the Phase 4 note in `Specifications/Dnn/Models/Qwen/Qwen3.8.md`.
 
 Three things differ from Llama 3.x, which is also byte-level BPE:
 

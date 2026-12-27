@@ -3,7 +3,7 @@
  * @brief Qwen4Model on CUDA at FP32: planned and loaded from the tiny model's two packages, the n-gram table in the
  * weights or in its own file, and its greedy generation against a network built and loaded by hand.
  *
- * Specifications/Models/Qwen4-MoE.md 8, phase C step 7. The weights are the converter's files of the tiny reference
+ * Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase C step 7. The weights are the converter's files of the tiny reference
  * (Lib/Tools/Converters/README.md); each test skips when its input is absent.
  */
 

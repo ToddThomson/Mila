@@ -14,7 +14,7 @@
  * tensor's native element type. FP32 here is the MNIST path; BF16 is addable once a
  * CPU read-as-float helper exists (the CPU backend already converts element-wise).
  *
- * Value-type / god-module archetype (see Specifications/Testing.md): the TensorOps
+ * Value-type / god-module archetype (see Specifications/Tests/Testing.md): the TensorOps
  * area split, exhaustive against fill_uniform / fill_normal / xavier. CPU device, so
  * this rides the MILA_ENABLE_CUDA=OFF CI gate; the CUDA cuRAND path (and the known
  * BF16 fill_normal gap) belong in a Random.Cuda.cpp companion.

@@ -11,7 +11,7 @@ Shapes are llama-bench's: a prompt of 512 tokens (prefill), 128 tokens decoded f
 128 decoded after a 4096-token prompt; context 8192; greedy.
 
 - **Mila:** `mila-metal-model-timing --precision fp16`, three loads of five runs, the median of fifteen. The weights'
-  own stored format; FP16, which is what the M1 runs (`Metal/MetalBackend.md` section 3).
+  own stored format; FP16, which is what the M1 runs (`Dnn/Compute/Devices/Metal/MetalBackend.md` section 3).
 - **llama.cpp b12138:** `llama-bench -p 512 -n 128 -d 0,4096 -ngl 99 -fa 0,1 -ctk f16 -ctv f16 -r 5`, the faster
   of flash attention off and on per cell, which was on in every cell but one.
 - **MLX:** `mlx-lm` 0.32.2 on `mlx` 0.32.4, `python -m mlx_lm benchmark -p 512|4096 -g 128 -n 5`, the mean of five.
@@ -77,7 +77,7 @@ what remains, and a faster one is open work (`MetalMatrixPath.md` section 7).
 
 ## 5. Prefill after a held prompt, before fused attention
 
-Measured 2026-11-08 at `0.21.0-dev+128`, as the before-number for a fused prefill (`Metal/MetalBackend.md` section 10).
+Measured 2026-11-08 at `0.21.0-dev+128`, as the before-number for a fused prefill (`Dnn/Compute/Devices/Metal/MetalBackend.md` section 10).
 A prompt of 512 tokens added after a held prompt of 0, 4096 or 16384 tokens, llama-bench's `-p 512 -d N`. Mila:
 `mila-metal-model-timing --precision fp16 --context 20480 --prefill-depths 0,4096,16384`, one load, one run after one
 warm-up per depth, the held prefix reused (the library logged "skipped 4096 of 4608"); FP16. llama.cpp b12138:
@@ -121,7 +121,7 @@ of multiplies as Q x K^T and takes 24% longer.
 
 ## 6. The fused prefill's first build, against the unfused pipeline
 
-Measured 2026-11-08, the build of `Metal/MetalBackend.md` 4.5 before any tuning. The Mac was not idle: the Aerials
+Measured 2026-11-08, the build of `Dnn/Compute/Devices/Metal/MetalBackend.md` 4.5 before any tuning. The Mac was not idle: the Aerials
 wallpaper and its video decoder ran throughout, WindowServer at 25 to 47% of a core, so these rates sit about 15%
 under section 5's and only the comparison within this section is fair.
 
@@ -177,7 +177,7 @@ The fused prefill is faster from an empty cache, by 13 to 16%, and slower after 
 
 ## 7. Decode at `+130` against MLX's bar
 
-The bar is 0.85 of MLX's rate on the same Mac, model and shape (`Metal/MetalBackend.md` section 6).
+The bar is 0.85 of MLX's rate on the same Mac, model and shape (`Dnn/Compute/Devices/Metal/MetalBackend.md` section 6).
 Run 2026-11-09, 11:38 to 12:05, on AC, `0.21.0-dev+130`, by `metal\decode130\run.sh` (log beside it). FP16,
 greedy, context 8192, 128 tokens decoded from a one-token prompt and after a 4096-token one. The sample is smaller than
 section 2's, the configuration the same: Mila two rounds of two runs, the median of four, every spread under 1%; MLX
@@ -225,7 +225,7 @@ is the second gap. Its profile at depth has not been taken; the tool profiles a 
 
 ### 7.1 After the one-row Q4_0 kernel
 
-Same day, same method, after Q4_0's one row moved to MLX's one-row shape (`Metal/MetalBackend.md` 4.2,
+Same day, same method, after Q4_0's one row moved to MLX's one-row shape (`Dnn/Compute/Devices/Metal/MetalBackend.md` 4.2,
 `Notebooks/MetalMatrixPath.md` 7.1); logs `metal\row\row-rates-2.log`. MLX's figures are section 7's.
 
 | Model | Decode | Ratio | Was | After 4096 | Ratio | Was |
@@ -313,7 +313,7 @@ global layers' cache, one KV head of 512 held as K and as V, is 67 MB a token at
 11.5 GB/s at both. The global layers' grid is 32 blocks of one KV head, 32 threadgroups of 16 SIMD-groups, each SIMD-group
 walking its block's keys one after another; their time is linear in the keys held, about 5.7 us a key a block.
 
-**MLX's block count and read-ahead did not move it** (2026-11-09, the change of `Metal/MetalBackend.md` 4.4). The same build
+**MLX's block count and read-ahead did not move it** (2026-11-09, the change of `Dnn/Compute/Devices/Metal/MetalBackend.md` 4.4). The same build
 with and without them, alternated A B A B in one session, Gemma decode tokens a second: from empty 19.96 and 19.95
 without, 19.71 and 19.71 with; after 4096, 17.15 and 17.15 against 16.95 and 16.94; after 16384, 13.13 and 13.17 against
 13.73 and 13.75. Prefill unchanged at 156.7. Earlier runs the same afternoon had shown Mila's prefill 18% lower and its
@@ -335,7 +335,7 @@ bandwidth. So the kernel issues too many loads for the bytes it brings: each lan
 time, and every one of a threadgroup's 16 SIMD-groups loads the same key and value rows. One dispatch a kernel and four
 to 34 samples each; the counters' read bandwidth is not taken as an absolute rate.
 
-**Wide loads** (`Metal/MetalBackend.md` 4.4): each lane reads its run of channels 16 bytes a load, two loads at a head of
+**Wide loads** (`Dnn/Compute/Devices/Metal/MetalBackend.md` 4.4): each lane reads its run of channels 16 bytes a load, two loads at a head of
 512 and one at 256. Profiled, GPU ms a token: the global layers' partial pass 5.79 to 1.93 after 4096 and 23.27 to 7.07
 after 16384, about 37 GB/s now; the sliding layers' 3.55 to 2.30, about 146 GB/s; the whole step 61.8 to 53.9 and 76.4
 to 59.1. Alternated A C A C in one session, tokens a second:
@@ -627,7 +627,7 @@ for attention's keys. On slices of 256 and of 1024, 256 threads and 1024 took th
 The six-bit head, 3840 inputs and 65,536 of its outputs: 1.498 ms on the lanes of `+134`, 136.5 GB/s; 1.245 ms in the
 one-row shape with both planes masked in place, 164.2 GB/s.
 
-**Built** (`Metal/MetalBackend.md` 4.2 and 4.3): the one-row kernel finds each output's addresses once and takes its
+**Built** (`Dnn/Compute/Devices/Metal/MetalBackend.md` 4.2 and 4.3): the one-row kernel finds each output's addresses once and takes its
 group from the format; six bits take it too, their high pairs masked against a second set of prescaled activations;
 RMSNorm reads four values a load, and a slice wider than 1024 takes 1024 threads.
 

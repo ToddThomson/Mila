@@ -3,7 +3,7 @@
  * @brief Config-archetype tests for GatedMLPConfig.
  *
  * Defaults, fluent setters, validation, and the metadata round-trip
- * (Specifications/Testing.md config archetype). GatedMLP's forward/backward needs
+ * (Specifications/Tests/Testing.md config archetype). GatedMLP's forward/backward needs
  * the CUDA-only Swiglu gate, so the functional surface lives in GatedMLP.Cuda.cpp;
  * this CPU-gated file covers the pure-config contract.
  */

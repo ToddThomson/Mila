@@ -1,5 +1,5 @@
 /*
- * mila.h -- the C ABI over Mila's binding surface (Specifications/DotNetBinding.md section 3).
+ * mila.h -- the C ABI over Mila's binding surface (Specifications/Bindings/DotNetBinding.md section 3).
  *
  * Experimental: any signature, struct or constant may change in any commit, and every change bumps
  * MILA_ABI_VERSION. C17; it compiles as C and as C++.

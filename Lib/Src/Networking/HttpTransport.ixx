@@ -2,7 +2,7 @@
  * @file HttpTransport.ixx
  * @brief One HTTP request, moved. No interpretation of the answer.
  *
- * The narrow half of the split described in Specifications/HttpClient.md: a transport moves
+ * The narrow half of the split described in Specifications/Networking/HttpClient.md: a transport moves
  * bytes for one request; HttpClient decides how to ask and how to read the reply. Nothing
  * security-relevant is decided here, which is why a transport can be supplied by a host
  * language without being trusted with a token.

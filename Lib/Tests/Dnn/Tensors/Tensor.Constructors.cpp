@@ -3,7 +3,7 @@
  * @brief CPU construction/lifetime tests for Tensor<TDataType, CpuMemoryResource>.
  *
  * Area file of the Tensor value-type / god-module archetype (see
- * Specifications/Testing.Tensors.md). Covers the construction, move, deleted-copy,
+ * Specifications/Tests/Testing.Tensors.md). Covers the construction, move, deleted-copy,
  * unique-id, and CPU data-type surface of Tensor.ixx. CPU memory resource only, so
  * this rides the MILA_ENABLE_CUDA=OFF CI gate; device-tensor construction
  * (DeviceTensor/Pinned/Universal), the device/memory-resource mismatch throw, and

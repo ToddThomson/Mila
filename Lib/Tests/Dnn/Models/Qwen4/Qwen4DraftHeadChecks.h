@@ -4,7 +4,7 @@
  * model's without the head, through rejections, a second turn, a pause and every way a reply ends, and what the plan
  * counts for it. Qwen4Model.DraftHead.Cuda.cpp and Qwen4Model.DraftHead.Metal.cpp name the device and the formats.
  *
- * Specifications/Models/Qwen4-MoE.md 9, decision 7. The head is tiny_draft_head_reference.py's fitted one: sure of its
+ * Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7. The head is tiny_draft_head_reference.py's fitted one: sure of its
  * drafts on this prompt's reply, and wrong at every fourth position, so a reply holds rounds kept whole, rounds with a
  * draft rejected and rounds not drafted at all. Each test skips when its input is absent.
  *

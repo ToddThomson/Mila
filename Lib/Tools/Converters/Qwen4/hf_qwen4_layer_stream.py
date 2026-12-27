@@ -13,7 +13,7 @@ holds ONE decoder layer resident: it builds layer i from the shards, runs it on 
 four-stream state, frees it and moves on. A layer is ~0.8B parameters, nearly all
 routed experts. The n-gram table (20.5B values, in layer index 1's PLE) is never
 loaded: the rows the prompt's n-gram ids name are read from the shards. Method of
-record: Specifications/Qwen3.8.md s8, as hf_gemma_layer_stream.py applies it.
+record: Specifications/Dnn/Models/Qwen/Qwen3.8.md s8, as hf_gemma_layer_stream.py applies it.
 
 FP8. Qwen's FP8 build is expanded as it is read, each routed expert's weight times
 its block scales and the table's rows times its one scale, by transformers' own

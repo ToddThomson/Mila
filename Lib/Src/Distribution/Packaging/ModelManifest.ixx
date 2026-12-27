@@ -4,7 +4,7 @@
  *
  * One repository is one model is one name. Precision is part of that name rather than a key
  * inside this document, which is why there is no variant map here.
- * See Specifications/ModelDistribution.md.
+ * See Specifications/Distribution/ModelDistribution.md.
  */
 
 export module Distribution.ModelManifest;

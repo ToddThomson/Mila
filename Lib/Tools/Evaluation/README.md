@@ -7,7 +7,7 @@ Gorilla's [BFCL](https://github.com/ShishirPatil/gorilla/tree/main/berkeley-func
 (`bfcl-eval`, pinned, 2026.3.23), since those harnesses are what make a score comparable to anyone
 else's.
 
-The design of record is `Specifications/ModelEval.md`: the phases, the tasks each needs, and
+The design of record is `Specifications/Tools/ModelEval.md`: the phases, the tasks each needs, and
 the open decisions. This page is how to run it.
 
 The first question it answers: **does Mila's BF16 forward pass score the same as HuggingFace
@@ -236,7 +236,7 @@ shows it (`Qwen3.8.md`, 2026-10-18).
 `run_long_job.py` has the same agents do one job of hours, in one of two ways: `--way whole` is one conversation left to
 finish it, and `--way steps` is a conversation that writes a plan, then a new one for each step, given the plan and the notes of
 the steps before it. A step is done when the check its plan names exits 0, and is tried three times. It measures the long
-session of `Specifications/Apps/AssistantMasterSession.md` 4.4 before the library or the app has one.
+session of `Specifications/Apps/Assistant/AssistantMasterSession.md` 4.4 before the library or the app has one.
 
 ```
 python3 run_long_job.py --self-test

@@ -2,7 +2,7 @@
  * @file DeviceRegistryHelpers.ixx
  * @brief Listing the registered devices, and finding one by its stable identity.
  *
- * Choosing among them is the deployment planner's (Specifications/Deployment.md 12.8, 12.9).
+ * Choosing among them is the deployment planner's (Specifications/Deployment/Deployment.md 12.8, 12.9).
  */
 
 export module Compute.DeviceRegistryHelpers;

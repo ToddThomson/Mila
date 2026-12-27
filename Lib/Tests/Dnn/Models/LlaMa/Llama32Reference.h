@@ -4,7 +4,7 @@
  *        format and cache format.
  *
  * The capture is Lib/Tools/Converters/Llama/hf_llama32_3b_reference.py, and the checks are HuggingFaceReference.h's. CUDA's
- * run of each format sets the bars Metal is held to (Notebooks/MetalFirstModel.md, Notebooks/MetalQuantizedWeights.md).
+ * run of each format sets the bars Metal is held to (Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md, Notebooks/MetalQuantizedWeights.md).
  * Include after `import Mila;`.
  */
 

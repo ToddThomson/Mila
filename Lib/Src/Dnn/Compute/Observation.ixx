@@ -2,7 +2,7 @@
  * @file Observation.ixx
  * @brief Vocabulary for activation observation: the compute pass, the stage, the observer.
  *
- * Design of record is Specifications/Observability.md. These types are shared by
+ * Design of record is Specifications/Dnn/Compute/Observability.md. These types are shared by
  * Component (which publishes) and IExecutionContext (which transports).
  */
 

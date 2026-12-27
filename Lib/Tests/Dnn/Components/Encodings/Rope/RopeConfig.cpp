@@ -2,7 +2,7 @@
  * @file RopeConfig.cpp
  * @brief Config-archetype tests for RopeConfig.
  *
- * Reference instance of the config archetype (see Specifications/Testing.md):
+ * Reference instance of the config archetype (see Specifications/Tests/Testing.md):
  * the required-constructor / optional-fluent split (channels, n_heads,
  * n_kv_heads, max_seq_len are structural constructor args; base and rotary_dim
  * are fluent), the derived head_dim accessor, validate() (the full set of

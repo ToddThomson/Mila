@@ -5,7 +5,7 @@
  * Everything that knows a URL shape, an authentication scheme or a listing API lives behind
  * IModelHub, so the store, the digest check and the resume protocol never learn one. The
  * interface depends on no transport, so it is always compiled. See
- * Specifications/ModelDistribution.md.
+ * Specifications/Distribution/ModelDistribution.md.
  */
 
 export module Distribution.ModelHub;

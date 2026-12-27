@@ -1,6 +1,6 @@
 /**
  * @file RouterConfig.cpp
- * @brief Config-archetype tests for RouterConfig (see Specifications/Testing.md).
+ * @brief Config-archetype tests for RouterConfig (see Specifications/Tests/Testing.md).
  */
 
 #include <gtest/gtest.h>

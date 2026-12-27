@@ -13,7 +13,7 @@
  * turns it from a suspicion into a figure derived from the checkpoint itself.
  *
  * Requires a real checkpoint and is skipped without one, so it does not run in CI.
- * See Specifications/MemoryFootprint.md section 7.
+ * See Specifications/Dnn/Core/Components/MemoryFootprint.md section 7.
  */
 
 #include <gtest/gtest.h>

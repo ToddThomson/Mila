@@ -2,7 +2,7 @@
  * @file GatedResidual.Metal.cpp
  * @brief GatedResidual on Metal: each step against double precision, and every residual of Qwen 4's tiny reference.
  *
- * The reference is the CUDA gate's (GatedResidual.Cuda.cpp; Specifications/Qwen4.md section 9, Phase 2), and those tests skip when it
+ * The reference is the CUDA gate's (GatedResidual.Cuda.cpp; Specifications/Dnn/Models/Qwen4/Qwen4.md section 9, Phase 2), and those tests skip when it
  * is absent.
  */
 

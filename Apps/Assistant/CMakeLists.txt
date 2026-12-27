@@ -1,4 +1,4 @@
-# Mila Assistant (Specifications/Apps/MilaAssistant.md): the session process is a C++ target; the window and page are
+# Mila Assistant (Specifications/Apps/Assistant/MilaAssistant.md): the session process is a C++ target; the window and page are
 # Node, packaged by Electron's builder. mila-app joins the two so the app builds as one target, and mila-app-store
 # builds the package a Store is given the same way, so neither can carry a session staged by an earlier build.
 add_subdirectory( Session )

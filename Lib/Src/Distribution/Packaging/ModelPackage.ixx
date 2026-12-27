@@ -3,7 +3,7 @@
  * @brief A package directory: the manifest, the files it declares, and whether they agree.
  *
  * The same directory installs locally and uploads to a hub, so a package that is not
- * self-consistent must never be emitted. See Specifications/ModelDistribution.md.
+ * self-consistent must never be emitted. See Specifications/Distribution/ModelDistribution.md.
  */
 
 export module Distribution.ModelPackage;

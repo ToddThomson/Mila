@@ -12,7 +12,7 @@ diagnostic `MILA0001`; suppress it in your project to acknowledge that:
 
 The library calls `MilaNative`, a native library with a C interface (`Lib/Bindings/Native/mila.h`).
 `MilaNative` over the real Mila library is not built yet; until it is, everything here runs against a
-mock of it that answers with a fixed reply. The design is `Specifications/DotNetBinding.md`.
+mock of it that answers with a fixed reply. The design is `Specifications/Bindings/DotNetBinding.md`.
 
 ## Requirements
 

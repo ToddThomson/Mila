@@ -3,7 +3,7 @@
  * @brief Config-archetype tests for ActivationConfig.
  *
  * Defaults, fluent setters, the elementwise-only validation gate, and the
- * metadata round-trip (Specifications/Testing.md config archetype). No
+ * metadata round-trip (Specifications/Tests/Testing.md config archetype). No
  * forward/backward -- that is Activation.Cuda.cpp.
  */
 

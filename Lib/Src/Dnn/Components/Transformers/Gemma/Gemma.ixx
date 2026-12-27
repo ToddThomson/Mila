@@ -1372,7 +1372,7 @@ namespace Mila::Dnn
          * No context threshold: on CUDA the kernel is 1.4x to 3.7x faster than the cuBLASLt pipeline at the global
          * layers' geometry from a 512-token prompt up (GqaFlashAttention.md 5.7), and has none in FP32. Metal fuses on
          * parity (MetalBackend.md 4.5), except where the operation prefers its unfused pipeline and the build has a
-         * block of score rows for it (Metal/MetalGlobalAttentionPrefill.md section 8).
+         * block of score rows for it (Archived/Dnn/Compute/Devices/Metal/MetalGlobalAttentionPrefill.md section 8).
          *
          * @param score_block resolveScoreBlock()'s answer for the build asked about.
          */

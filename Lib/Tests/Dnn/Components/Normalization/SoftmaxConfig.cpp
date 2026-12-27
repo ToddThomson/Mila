@@ -2,7 +2,7 @@
  * @file SoftmaxConfig.cpp
  * @brief Config-archetype tests for SoftmaxConfig.
  *
- * Reference instance of the config archetype (see Specifications/Testing.md):
+ * Reference instance of the config archetype (see Specifications/Tests/Testing.md):
  * the axis fluent setter, the default (-1 = last dimension), validate() (a no-op
  * for Softmax), and the metadata round-trip. Device-agnostic, rides the CPU gate.
  *

@@ -2,7 +2,7 @@
  * @file ResidualConfig.cpp
  * @brief Config-archetype tests for ResidualConfig.
  *
- * Reference instance of the config archetype (see Specifications/Testing.md):
+ * Reference instance of the config archetype (see Specifications/Tests/Testing.md):
  * defaults, fluent setters (withConnectionType / withScalingFactor), validate(),
  * and the metadata round-trip. Device-agnostic, rides the CPU-only CI gate.
  */

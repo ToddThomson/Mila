@@ -1,7 +1,7 @@
 /**
  * @file ModelHandle.Cuda.cpp
  * @brief A model opened by name runs as its concrete type does, and a name the list cannot open is refused before any
- *        load (Specifications/ModelHandle.md section 6: H1, N1, N2).
+ *        load (Specifications/Deployment/ModelHandle.md section 6: H1, N1, N2).
  *
  * H1 reads installed models from the model store, read only, and skips a family with none installed.
  */

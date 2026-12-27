@@ -95,7 +95,7 @@ namespace Mila::Dnn
          * @brief Decide how this package would run on the devices the request allows, allocating nothing.
          *
          * Reads the weights header and, for each allowed device, constructs the graph there, takes one reading and
-         * plans against it (Specifications/Deployment.md). Nothing fitting is an answer, not an error: the refusal
+         * plans against it (Specifications/Deployment/Deployment.md). Nothing fitting is an answer, not an error: the refusal
          * names why for each device, and the devices not allowed.
          *
          * @throws std::invalid_argument on a device type mismatch, or a context length past the trained maximum.
@@ -208,7 +208,7 @@ namespace Mila::Dnn
          * Reads the artifact header for geometry and constructs the graph, then reports what
          * build() would allocate -- without building it and without reading a weight.
          * Returns measurements only; the fits/does-not verdict is adaptor policy.
-         * See Specifications/MemoryFootprint.md.
+         * See Specifications/Dnn/Core/Components/MemoryFootprint.md.
          *
          * @throws std::invalid_argument on device type mismatch or zero context length.
          * @throws std::runtime_error    on an unreadable artifact or unsupported quantization.
@@ -230,7 +230,7 @@ namespace Mila::Dnn
          *
          * The second half is what a caller choosing a context length needs and memory alone
          * cannot tell it: the scratch cost per chunk row carries a 2 * context_length term, so
-         * a longer context buys a smaller chunk. See Specifications/ChatConfiguration.md
+         * a longer context buys a smaller chunk. See Specifications/Apps/Chat/ChatConfiguration.md
          * section 6.
          *
          * @throws std::invalid_argument on device type mismatch or zero context length.

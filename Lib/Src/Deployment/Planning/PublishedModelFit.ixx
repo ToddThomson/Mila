@@ -1,7 +1,7 @@
 /**
  * @file PublishedModelFit.ixx
  * @brief How a published model would run on this computer, before it is installed, and every published model planned
- *        and ranked: the planner's suggestion of which to install. See Specifications/Apps/AssistantOnboarding.md.
+ *        and ranked: the planner's suggestion of which to install. See Specifications/Apps/Assistant/AssistantOnboarding.md.
  */
 
 export module Deployment.PublishedModelFit;
@@ -21,7 +21,7 @@ namespace Mila::Deployment
     using namespace Mila::Distribution;
 
     /**
-     * @brief The context Mila's agentic verdict is measured at (Specifications/ContextProfile.md): a model is an agent
+     * @brief The context Mila's agentic verdict is measured at (Specifications/Tools/ContextProfile.md): a model is an agent
      *        on this computer only when it is planned at least this long.
      */
     export inline constexpr Mila::Dnn::dim_t kAgenticContextLength = 65536;
@@ -76,12 +76,12 @@ namespace Mila::Deployment
     /**
      * @brief Rank planned models as planPublishedModels does, for a caller that planned some of them on requests of its
      *        own, such as a KV-cache format chosen per model: the planner prices that format, and the caller chooses it
-     *        (Specifications/Deployment.md section 2).
+     *        (Specifications/Deployment/Deployment.md section 2).
      */
     export void rankPublishedModels( std::vector<PublishedModelFit>& fits );
 
     /**
-     * @brief The model Mila Assistant's setup installs on this computer (Specifications/Apps/AssistantOnboarding.md 4.4):
+     * @brief The model Mila Assistant's setup installs on this computer (Specifications/Apps/Assistant/AssistantOnboarding.md 4.4):
      *        of the planned models whose manifest marks them onboarding ready, the first that can be suggested, agentic
      *        here before the rest, the smaller download first within each, so the first chat comes soonest.
      *

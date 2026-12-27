@@ -1,4 +1,4 @@
-# Which experts a model routes each token to, recorded for expert_cache_report.py (Specifications/Models/Qwen4-MoE.md 7).
+# Which experts a model routes each token to, recorded for expert_cache_report.py (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 7).
 add_executable( mila-expert-routing
     "ExpertRoutingRecorder.cpp" )
 

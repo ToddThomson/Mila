@@ -375,7 +375,7 @@ namespace Mila::Dnn
          * @brief What onBuilding() would allocate for this context, without allocating.
          *
          * Mirrors allocateParameters() and onBuilding(), sharing the channel derivation
-         * through resolveNormalizedPartition(). See Specifications/MemoryFootprint.md.
+         * through resolveNormalizedPartition(). See Specifications/Dnn/Core/Components/MemoryFootprint.md.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {
@@ -572,7 +572,7 @@ namespace Mila::Dnn
          *
          * Extracted from allocateParameters() so that it and getRequiredMemory() cannot
          * disagree about geometry. A second derivation would be invisible until a
-         * reported footprint was wrong -- see Specifications/MemoryFootprint.md.
+         * reported footprint was wrong -- see Specifications/Dnn/Core/Components/MemoryFootprint.md.
          */
         struct NormalizedPartition
         {

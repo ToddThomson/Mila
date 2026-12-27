@@ -15,7 +15,7 @@ namespace Mila::Dnn::Quant::Weight
      *
      * Dequantized value: ( code - 32 ) * scale. Q4_0's rule widened to six bits; the layout and the reference
      * rounding are normative in Int6Packing.ixx. Gemma's tied embedding and head table is stored this way
-     * whenever its body is quantized (Specifications/Quantization.md, "The tied table -- six bits per 32").
+     * whenever its body is quantized (Specifications/Dnn/Quantization/Quantization.md, "The tied table -- six bits per 32").
      */
     export template<int kGroupSize = 32>
         struct PerGroupInt6

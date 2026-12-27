@@ -431,7 +431,7 @@ namespace Mila::Dnn::Compute::Metal::Linear
     private:
 
         // Measured on the M1 Pro at Linear's shapes, in FP16: from here up padding won every shape by more than Phase 2's 10%, and below
-        // it one shape won by only 3%. Notebooks/MetalLlamaOperations.md has the table.
+        // it one shape won by only 3%. Archived/Dnn/Compute/Devices/Metal/MetalLlamaOperations.md has the table.
         static constexpr std::int64_t kFewestMultipliesToPad = 50'000'000;
 
         static constexpr int kChunk = 8;

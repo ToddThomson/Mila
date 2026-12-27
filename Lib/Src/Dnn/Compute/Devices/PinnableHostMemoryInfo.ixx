@@ -13,7 +13,7 @@ namespace Mila::Dnn::Compute
      * @brief How much host memory a device could still map, and how much the system lets it map in all.
      *
      * One amount for the computer, however many devices it has. Read from the system, which is asked and gives up
-     * nothing. A total of zero means the system could not say. See Specifications/Deployment.md section 3.7.
+     * nothing. A total of zero means the system could not say. See Specifications/Deployment/Deployment.md section 3.7.
      */
     export struct PinnableHostMemoryInfo
     {

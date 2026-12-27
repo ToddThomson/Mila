@@ -2,7 +2,7 @@
  * @file Qwen4.ixx
  * @brief Qwen 4 decoder-only transformer network over the n-stream residual state (inference: prefill + decode).
  *
- * See Specifications/Qwen4.md 3 and Specifications/Models/Qwen4-MoE.md 8, phase C step 6.
+ * See Specifications/Dnn/Models/Qwen4/Qwen4.md 3 and Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase C step 6.
  */
 
 export module Dnn.Components.Qwen4Transformer;
@@ -71,11 +71,11 @@ namespace Mila::Dnn
      * A layer's per-layer embedding is its block's child `ple`, as the converter names it, and the network runs it
      * before the block's step because it reads the token ids. With its n-gram table in a file (TTableResidency File),
      * mapNgramTables() names the directory the tables are in, and onPrepareDecode() reads each decode step's rows
-     * outside the recorded step (Models/Qwen4-MoE.md 8, step 7).
+     * outside the recorded step (Dnn/Models/Qwen4/Qwen4-MoE.md 8, step 7).
      *
      * With routed experts in pinned host memory, a prefill chunk of at least kMinimumStreamedTokens copies each layer's
      * host experts to one of two device slots, the next layer but one copying while the next computes
-     * (Models/Qwen4-MoE.md 6, *Prefill streams*); a shorter one, and a decode of several tokens, copies only the
+     * (Dnn/Models/Qwen4/Qwen4-MoE.md 6, *Prefill streams*); a shorter one, and a decode of several tokens, copies only the
      * experts it is routed to, each once, and a decode step reads them in place.
      *
      * Each full-attention layer attends the keys its indexer selects (Qwen4.md 3.3). Prefix reuse is a return to the
@@ -83,18 +83,18 @@ namespace Mila::Dnn
      * their host copies, and the attention caches rewind positionally.
      *
      * The rows of the KV caches no conversation has reached hold copies of those experts, so a short conversation reads more
-     * of them from the device than the plan has room for (Models/Qwen4-MoE.md 6.1). Every pass that writes rows claims them
+     * of them from the device than the plan has room for (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1). Every pass that writes rows claims them
      * first (claimCacheRows), which takes the copies out of their way.
      *
      * With a draft head (addDraftHead), every pass hands the head its rows, and draftTokensWhileSure() proposes the next
-     * tokens for decodeTokens() to check (Models/Qwen4-MoE.md 9, decision 7).
+     * tokens for decodeTokens() to check (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7).
      *
      * @tparam TExpertQuantization The routed banks' weight policy.
      * @tparam TTableResidency     Where the per-layer embeddings' n-gram tables are held: on the device, or each in its
      *         own file beside the weights (NgramEmbedding).
      * @tparam TKvCachePolicy      How the full-attention layers' caches hold their keys and values (Qwen4AttentionBlock).
      * @tparam TDenseQuantization  The weight policy of the attention, DeltaNet and shared-expert projections and of the
-     *         output head. Every other weight, the tables included, holds the activation precision (Models/Qwen4-MoE.md
+     *         output head. Every other weight, the tables included, holds the activation precision (Dnn/Models/Qwen4/Qwen4-MoE.md
      *         9, decision 2).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
@@ -134,7 +134,7 @@ namespace Mila::Dnn
         static constexpr bool kTradesExperts = ExpertBankType::kTradesExperts;
 
         /// The tokens decoded between two choices of the experts to move, replayed at every value from 1 to 96
-        /// (Models/Qwen4-MoE.md 6.1, *The exchange's interval*).
+        /// (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1, *The exchange's interval*).
         static constexpr dim_t kExpertTradeInterval = 32;
 
         /// The rows a pass claims past those it writes: a draft's steps write a few, and most decode steps then find their rows
@@ -145,7 +145,7 @@ namespace Mila::Dnn
         static constexpr bool kDraftHeadRuns = TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal;
 
         /// The fewest tokens a prefill chunk copies every host expert at, by the copy engine; a shorter chunk copies only
-        /// the experts it is routed to (Models/Qwen4-MoE.md 8, phase F step 2). One token is a decode step.
+        /// the experts it is routed to (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 2). One token is a decode step.
         static constexpr dim_t kMinimumStreamedTokens = 512;
 
         static constexpr bool kTablesInFiles = ( TTableResidency == EmbeddingTableResidency::File );
@@ -710,7 +710,7 @@ namespace Mila::Dnn
     public:
 
         // ====================================================================
-        // The draft head (Models/Qwen4-MoE.md 9, decision 7)
+        // The draft head (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7)
         // ====================================================================
 
         /**
@@ -794,7 +794,7 @@ namespace Mila::Dnn
 
         /**
          * @brief Hold some routed experts of every layer in device memory and the rest in pinned host memory, before
-         *        build() (Models/Qwen4-MoE.md 8, phase F). Where an expert is read from changes nothing the network
+         *        build() (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F). Where an expert is read from changes nothing the network
          *        computes.
          *
          * @param count   Experts a layer on the device, the same number in every layer.
@@ -864,7 +864,7 @@ namespace Mila::Dnn
 
         /**
          * @brief Count @p tokens decoded, and move the experts decode uses most into device memory in the background, in
-         *        exchange for ones used less or as copies in the KV caches' empty rows (Models/Qwen4-MoE.md 6.1); between two
+         *        exchange for ones used less or as copies in the KV caches' empty rows (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1); between two
          *        decode passes, never during a prefill.
          *
          * It never waits: copies start here and complete while later passes run. Where an expert is read from changes no
@@ -1029,7 +1029,7 @@ namespace Mila::Dnn
          * @brief The chunk rungs choosePrefillChunk() walks for this family, largest first: Qwen 3.8's, whose mixers
          *        these are, and two longer. A chunk copies the experts it uses from host memory once however long it
          *        is, so 2,048 rows prefill 7,558 tokens in 2.4 s against 4.0, and 4,096 rows 3,072 tokens in 0.79 s
-         *        against 1.00 (Models/Qwen4-MoE.md 8). Below 64 rows the GEMM M dimension is tensor-core-hostile, so the
+         *        against 1.00 (Dnn/Models/Qwen4/Qwen4-MoE.md 8). Below 64 rows the GEMM M dimension is tensor-core-hostile, so the
          *        smallest rung is the floor.
          */
         static constexpr dim_t kPrefillChunkRungs[] = { 4096, 2048, 1024, 512, 256, 128, 64 };

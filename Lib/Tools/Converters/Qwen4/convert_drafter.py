@@ -1,7 +1,7 @@
 """Convert the draft head a Qwen 4 checkpoint carries (`mtp.*`) to Mila format.
 
 The head is one full-attention layer over the target's residual streams, with a projection of those streams and one of
-the next token's embedding in front of it and a read-only mixer behind it (Specifications/Models/Qwen4-MoE.md 9,
+the next token's embedding in front of it and a read-only mixer behind it (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 9,
 decision 7). It shares the target's embedding, which is not written here, and its lm_head, which is: the head drafts
 through a copy packed as Q4_0, made here from the checkpoint's weights because the target's may be stored in a format it
 cannot be made from. At float32 the copy is left as it is. With --quantization the experts, and at q4_0-q8_0 the dense

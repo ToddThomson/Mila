@@ -2,7 +2,7 @@
  * @file SwigluConfig.cpp
  * @brief Config-archetype tests for SwigluConfig.
  *
- * Reference instance of the config archetype (see Specifications/Testing.md).
+ * Reference instance of the config archetype (see Specifications/Tests/Testing.md).
  * SwigluConfig is parameterless -- hidden_dim is derived from the input shape at
  * build time -- so the surface is just default construction, the (no-op)
  * validate(), and the metadata round-trip. There are no fluent setters to cover.

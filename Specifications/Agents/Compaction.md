@@ -199,7 +199,7 @@ consumer. The trace (`AgentTasks.md` 6.1) keeps these events later.
 tokens the round's prompt holds, which the agent has already counted for the round's budget; `Agent::contextTokens()`
 counts the conversation as it stands, system prompt and tools included, with no new message, at the cost of a tokenizer
 pass over it; and `Agent::compactionThreshold()` is the prompt length at which the session's policy compacts here, empty
-with no policy. Mila Assistant's header ring is built on the three (`../MilaAssistant.md` 3.5).
+with no policy. Mila Assistant's header ring is built on the three (`../Apps/Assistant/MilaAssistant.md` 3.5).
 
 ## 7. The apps
 

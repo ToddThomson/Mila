@@ -14,7 +14,7 @@ namespace Mila::Dnn::Quant::Weight
      * @brief Packed 4-bit codes with one FP16 scale per group of kGroupSize input channels.
      *
      * Dequantized value: ( code - 8 ) * scale. The layout and the reference rounding are normative in
-     * Int4Packing.ixx; see Specifications/Quantization.md, "Q4_0".
+     * Int4Packing.ixx; see Specifications/Dnn/Quantization/Quantization.md, "Q4_0".
      */
     export template<int kGroupSize = 32>
         struct PerGroupInt4

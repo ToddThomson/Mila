@@ -674,7 +674,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .explorer-count { flex: none; padding: 0 6px; color: var(--faint-text); font-size: 12px; font-weight: 400; }
 
-/* A program running beside Mila ends from its own row (Apps/AssistantWindowPrograms.md 5): small, always shown. */
+/* A program running beside Mila ends from its own row (Apps/Assistant/AssistantWindowPrograms.md 5): small, always shown. */
 .explorer-program-end { flex: none; min-width: 0; margin-left: auto; padding: 1px 8px; font-size: 12px; }
 
 .explorer-row-more { flex: none; width: 22px; height: 22px; opacity: 0; }
@@ -2229,7 +2229,7 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 /* Where a file a call wrote came from. */
 .tool-made { display: block; margin: 4px 0 0 21px; font-size: 12.5px; }
 
-/* End on the call that opened a program still beside Mila (Apps/AssistantWindowPrograms.md 3). */
+/* End on the call that opened a program still beside Mila (Apps/Assistant/AssistantWindowPrograms.md 3). */
 .tool-end { display: block; margin: 4px 0 0 21px; padding: 1px 8px; font-size: 12px; }
 
 /* What Mila made or moved by a call (AssistantInterface.md 5.4 and 6), under its line. */

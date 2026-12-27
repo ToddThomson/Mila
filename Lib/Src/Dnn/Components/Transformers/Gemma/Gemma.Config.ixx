@@ -6,7 +6,7 @@
  * embedding_dim / num_heads (Gemma 4 12B: 3840 / 16 = 240, but head_dim is 256).
  * This config therefore carries head_dim as an explicit, first-class field
  * separate from embedding_dim, where LlamaConfig derives it from the residual
- * dimension. See Specifications/Gemma.md sections 2-3.
+ * dimension. See Specifications/Dnn/Models/Gemma/Gemma.md sections 2-3.
  *
  * Step 0 of the Gemma foundation sequence (Gemma.md section 9) is exactly this
  * decoupling. Gemma-specific axes that arrive in later steps are intentionally

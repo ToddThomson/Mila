@@ -560,7 +560,7 @@ namespace Mila::Dnn
          * Mirrors initializeParameters() and onBuilding(). The table dominates every other
          * allocation in this component, which is what makes an unquantized table in a
          * quantized model visible here without running anything.
-         * See Specifications/MemoryFootprint.md.
+         * See Specifications/Dnn/Core/Components/MemoryFootprint.md.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {

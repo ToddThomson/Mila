@@ -110,7 +110,7 @@ namespace Mila::Dnn
          * @brief Decide how this package would run on the devices the request allows, allocating nothing.
          *
          * Reads the weights header and, for each allowed device, constructs the graph there, takes one reading and
-         * plans against it (Specifications/Deployment.md). Nothing fitting is an answer, not an error: the refusal
+         * plans against it (Specifications/Deployment/Deployment.md). Nothing fitting is an answer, not an error: the refusal
          * names why for each device, and the devices not allowed.
          *
          * @throws std::invalid_argument on a device type mismatch, or a context length past the trained maximum.

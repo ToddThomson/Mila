@@ -2,7 +2,7 @@
  * @file PerLayerEmbedding.Config.ixx
  * @brief Configuration for Qwen 4's per-layer embedding: the stream geometry, the convolution, and its n-gram table.
  *
- * See Specifications/Qwen4.md section 3.4.
+ * See Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.4.
  */
 
 export module Dnn.Components.PerLayerEmbeddingConfig;

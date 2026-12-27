@@ -349,7 +349,7 @@ namespace Mila::Agents
 
         /**
          * @brief Runs a program with a window of its own beside the application's, held to this grant, and waits until
-         *        it ends, the person closes it or stop is requested (Apps/AssistantWindowPrograms.md 5).
+         *        it ends, the person closes it or stop is requested (Apps/Assistant/AssistantWindowPrograms.md 5).
          *
          * The program is named by its path inside the granted folders and starts in the folder that holds it. The
          * container gives it its folders to read only, a scratch home and no network, whatever this grant holds.

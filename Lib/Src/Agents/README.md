@@ -34,5 +34,5 @@ A tool's programs run in Microsoft's MXC container, on by default. Its library f
 `Lib/Deps/mxc` (an unrouted build of Mila's own on Windows, Microsoft's on macOS and Linux), and `MILA_MXC_LIBRARY`
 names another file.
 
-The design is in [Direction.md](../../../Specifications/Direction.md) sections 3.2 and 4 and
-[ToolCalling.md](../../../Specifications/ToolCalling.md).
+The design is in [Direction.md](../../../Specifications/Direction/Direction.md) sections 3.2 and 4 and
+[ToolCalling.md](../../../Specifications/Agents/ToolCalling.md).

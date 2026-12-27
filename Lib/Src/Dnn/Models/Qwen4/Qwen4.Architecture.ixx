@@ -29,7 +29,7 @@ namespace Mila::Dnn
 
         static constexpr bool drafts = true;
 
-        /// The most tokens the draft head proposes a round; it stops sooner where it is unsure (Models/Qwen4-MoE.md 9,
+        /// The most tokens the draft head proposes a round; it stops sooner where it is unsure (Dnn/Models/Qwen4/Qwen4-MoE.md 9,
         /// decision 7).
         static dim_t draftTokens( const std::filesystem::path& )
         {

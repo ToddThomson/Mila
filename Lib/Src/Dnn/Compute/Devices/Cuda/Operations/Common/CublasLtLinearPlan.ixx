@@ -199,7 +199,7 @@ namespace Mila::Dnn::Compute::Cuda
      *                      covering out_features of that matrix's channels writes them in
      *                      place. That is what lets the codebook prefill path dequantize and
      *                      multiply one strip of output channels at a time instead of
-     *                      expanding a whole weight matrix (Specifications/Qwen3.8.md
+     *                      expanding a whole weight matrix (Specifications/Dnn/Models/Qwen/Qwen3.8.md
      *                      sections 5 and 8). Non-quantized path only; a strided C has no
      *                      meaning for the FP8 layout and is rejected.
      */

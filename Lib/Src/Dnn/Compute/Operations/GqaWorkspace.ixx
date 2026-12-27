@@ -23,7 +23,7 @@ namespace Mila::Dnn::Compute
 {
     /**
      * @brief The prefill score buffers a device's unfused attention reads: scores and the attention beside them, or
-     *        on Metal one buffer, whose softmax runs in place (Metal/MetalGlobalAttentionPrefill.md section 8).
+     *        on Metal one buffer, whose softmax runs in place (Archived/Dnn/Compute/Devices/Metal/MetalGlobalAttentionPrefill.md section 8).
      */
     export template<DeviceType TDeviceType>
     inline constexpr int kPrefillScoreBuffers = TDeviceType == DeviceType::Metal ? 1 : 2;

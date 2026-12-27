@@ -2,7 +2,7 @@
  * @file SamplingRecommendation.ixx
  * @brief One sampling setting a model's publisher recommends, and the configuration it applies to.
  *
- * See Specifications/ChatConfiguration.md section 5.
+ * See Specifications/Apps/Chat/ChatConfiguration.md section 5.
  */
 
 export module Distribution.SamplingRecommendation;

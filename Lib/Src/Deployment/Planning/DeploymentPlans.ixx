@@ -3,7 +3,7 @@
  * @brief The planner's answer when anything fits: every plan it would offer, best first.
  *
  * The ranking lives here rather than on a plan, because a loaded model keeps the plan it runs and must not
- * carry plans it is not running. See Specifications/Deployment.md section 3.3.
+ * carry plans it is not running. See Specifications/Deployment/Deployment.md section 3.3.
  */
 
 export module Deployment.DeploymentPlans;

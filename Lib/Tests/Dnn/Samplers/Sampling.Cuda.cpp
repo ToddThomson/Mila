@@ -8,7 +8,7 @@
  * from a double reference), these lock the algorithm by property: greedy = argmax
  * (exact), inverse-CDF boundaries, determinism, top-k / top-p support restriction, and
  * softcap monotonicity. Small, well-separated synthetic logits keep every expectation
- * unambiguous. See Specifications/TokenSampling.md section 7.
+ * unambiguous. See Specifications/Dnn/Samplers/TokenSampling.md section 7.
  *
  * The multi-block stochastic pipeline is additionally locked against the retained
  * single-block reference kernel (forwardReference) by token parity at a Gemma-scale

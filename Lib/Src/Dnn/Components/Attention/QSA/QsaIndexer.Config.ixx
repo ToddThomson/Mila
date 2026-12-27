@@ -3,7 +3,7 @@
  * @brief Configuration for Qwen sparse attention's indexer: its heads, its budget of keys and the rotation it shares
  * with the attention.
  *
- * See Specifications/Qwen4.md section 3.3.
+ * See Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.3.
  */
 
 export module Dnn.Components.QsaIndexerConfig;

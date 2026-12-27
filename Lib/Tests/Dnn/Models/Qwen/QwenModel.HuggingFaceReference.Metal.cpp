@@ -3,7 +3,7 @@
  * @brief Qwen 3.8's four-layer packed build on Metal, in FP16 and BF16, against HuggingFace's FP32 run on its weights as Mila
  *        runs them.
  *
- * MetalBackend.md Phase 6's gate for Qwen, written in Notebooks/MetalQwen.md before the run. Needs the build and the capture,
+ * MetalBackend.md Phase 6's gate for Qwen, written in Archived/Dnn/Compute/Devices/Metal/MetalQwen.md before the run. Needs the build and the capture,
  * so it never runs in CI.
  */
 
@@ -20,7 +20,7 @@ namespace Mila::Tests::Dnn::Models::Qwen38L4
     {
         // Each the further of two accepted BF16 runs of these weights from HuggingFace FP32 on the same capture, 2026-11-07:
         // HuggingFace's own BF16 run (2.844e-3, +5.076e-4, 1.930e-5) and Mila's on CUDA (3.884e-3, +8.226e-4, 5.869e-5), which is
-        // the further on each (Notebooks/MetalQwen.md 1.2).
+        // the further on each (Archived/Dnn/Compute/Devices/Metal/MetalQwen.md 1.2).
         constexpr double kWorstRelativeL2 = 3.884e-3;
         constexpr double kNegativeLogLikelihoodDifference = 8.226e-4;
         constexpr double kPiecesMeanKl = 5.869e-5;

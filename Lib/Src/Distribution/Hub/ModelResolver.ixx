@@ -4,7 +4,7 @@
  *
  * Composes a hub with a store and knows neither one's internals -- no URL appears here, and no
  * filesystem layout. The hub is an interface, so every case runs offline against a fake.
- * See Specifications/ModelDistribution.md.
+ * See Specifications/Distribution/ModelDistribution.md.
  */
 
 export module Distribution.ModelResolver;

@@ -47,7 +47,7 @@ Browse the tree for what is where. What the tree does not tell you:
   call takes to a tool: the arguments checked, the person's rules and question, the call's limits. The model handle
   (`ModelHandle.md`) stays in Mila, in `Lib/Src/Deployment/`: opening a model by name is the model level's.
 - **`Lib/Bindings/`** is the Python projection, and is **consumer-blind**: it knows nothing about Chat or MIS. Session depth only, never components.
-- **The apps are in `Apps/`**, first-class consumers, not samples — `Apps/Chat/` (`mila-chat`, human gate), `Apps/Assistant/` (Mila Assistant, the end-user app: Electron window, page, and `mila-session`, an agent and its session, with settings and prompts of its own) and `Apps/Server/` (MIS, `mila-server`, which imports the binding). `Lib/Store/` is `mila-store`, the model store from the shell. All of them ship; every command a user types is lowercase-hyphenated with the `mila-` prefix. See `Specifications/MilaProductFamily.md`. `Specifications/` and `Issues/` are at the top.
+- **The apps are in `Apps/`**, first-class consumers, not samples — `Apps/Chat/` (`mila-chat`, human gate), `Apps/Assistant/` (Mila Assistant, the end-user app: Electron window, page, and `mila-session`, an agent and its session, with settings and prompts of its own) and `Apps/Server/` (MIS, `mila-server`, which imports the binding). `Lib/Store/` is `mila-store`, the model store from the shell. All of them ship; every command a user types is lowercase-hyphenated with the `mila-` prefix. See `Specifications/Direction/MilaProductFamily.md`. `Specifications/` and `Issues/` are at the top.
 - **`Lib/Samples/`** is teaching code and must run in any user's environment. `QuickStart/Cpp` and `QuickStart/Python` are the paths the website's Get Started tabs link to, so they are a published surface.
 - **`Lib/Tools/`** is developer tooling and **none of it ships** — the wheel excludes it and a FetchContent consumer never configures it. `Tools/README.md` is the index.
 - **`Data/`** holds weights, packages and corpora, all gitignored; only directory READMEs are tracked.
@@ -79,7 +79,7 @@ Each component owns its parameters and gradients, with no shared global state. O
 
 ### Quantization Pipeline
 
-Published weights are exported pre-quantized, and quantize-on-load is a supported user path for FP8 and FP4. Design of record: `Specifications/Quantization.md`.
+Published weights are exported pre-quantized, and quantize-on-load is a supported user path for FP8 and FP4. Design of record: `Specifications/Dnn/Quantization/Quantization.md`.
 
 **Trap:** the `getDeviceScratchBuffer()` grow-on-demand buffer in `ExecutionContext` backs the FP8 dequant staging — **fetch it at `forward()` time and never cache the pointer across calls**, since it is reallocated on grow.
 
@@ -304,6 +304,6 @@ read them before editing one.
 
 ## Key Specifications
 
-`Specifications/README.md` is the index: each document's role (design, notebook, plan, direction) and the area it decides. A decision made in a notebook or a plan is carried to the design that owns the area in the same change. A spec is the **design of record** for its area: where one exists, it decides, and a decision that contradicts it is either wrong or a spec edit — not a silent divergence. `OperationDispatch.md`, `Quantization.md` and `ModelDistribution.md` are the three that most often settle an argument.
+`Specifications/README.md` is the index: each document's role and the area it decides. What the work needs is in the spec, kept current. Beside it, `<Spec>.Journal.md` tells the story of designing and building it, in dated prose entries added as we go; it decides nothing. A decision made in a plan is carried to the design that owns the area in the same change. A spec is the **design of record** for its area: where one exists, it decides, and a decision that contradicts it is either wrong or a spec edit — not a silent divergence. `OperationDispatch.md`, `Quantization.md` and `ModelDistribution.md` are the three that most often settle an argument.
 
 Work is tracked across `ROADMAP.md` / `BACKLOG.md` — see **Work-Tracking Docs** above.

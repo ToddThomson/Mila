@@ -2,7 +2,7 @@
  * @file SharedExpertGate.ixx
  * @brief The shared expert's gate: the routed output plus the shared expert's, scaled by a learned per-token gate.
  *
- * Qwen 4's sparse feed-forward (Specifications/Qwen4.md section 3.5): y = routed + sigmoid( x . w ) * shared( x ).
+ * Qwen 4's sparse feed-forward (Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.5): y = routed + sigmoid( x . w ) * shared( x ).
  */
 
 export module Dnn.Components.SharedExpertGate;

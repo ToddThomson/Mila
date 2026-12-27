@@ -1,4 +1,4 @@
-// What Qwen 4's expert copies and background trades cost (Models/Qwen4-MoE.md 6.1, step 1), before either is built.
+// What Qwen 4's expert copies and background trades cost (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1, step 1), before either is built.
 //
 // A token here is 40 layers of the library's own Q4_0 gather kernels (MoeGather.cu, linked in unchanged) over 8 experts
 // a layer, recorded once and replayed. Each layer has 64 experts in device memory and 64 in pinned host memory, none

@@ -50,7 +50,7 @@ namespace Mila::Tests::Dnn::Components::Transformers::Qwen4
             using KvCache = Quant::KvCache::NoKvCompression;
         };
 
-        // BF16 over the FP8 KV cache, the indexer's keys at BF16 (Models/Qwen4-MoE.md 9.9).
+        // BF16 over the FP8 KV cache, the indexer's keys at BF16 (Dnn/Models/Qwen4/Qwen4-MoE.md 9.9).
         struct Fp8KvCachePrecision
         {
             static constexpr TensorDataType value = TensorDataType::BF16;

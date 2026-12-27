@@ -2,7 +2,7 @@
  * @file GqaConfig.cpp
  * @brief Config-archetype tests for GqaConfig.
  *
- * Reference instance of the config archetype (see Specifications/Testing.md):
+ * Reference instance of the config archetype (see Specifications/Tests/Testing.md):
  * required-constructor fields (model_dim, num_heads, num_kv_heads), the derived
  * head_dim / group_size accessors, validate() (the full documented @throws set),
  * and the metadata round-trip. Device-agnostic, rides the CPU gate.

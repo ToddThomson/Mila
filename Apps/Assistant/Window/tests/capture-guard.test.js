@@ -1,5 +1,5 @@
 // Mila's window hidden from screen capture while any program with a window runs beside it, and shown again after the
-// last (Apps/AssistantWindowPrograms.md 6).
+// last (Apps/Assistant/AssistantWindowPrograms.md 6).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

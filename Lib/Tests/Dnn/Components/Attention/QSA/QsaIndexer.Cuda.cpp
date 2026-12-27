@@ -3,7 +3,7 @@
  * @brief QsaIndexer<DeviceType::Cuda, {FP32, BF16}>: its Qwen 4 reference gate, its choice between equal scores, and its
  * decode under replay.
  *
- * The gate (Specifications/Qwen4.md section 9, Phase 2.4) reads the tiny reference produced by
+ * The gate (Specifications/Dnn/Models/Qwen4/Qwen4.md section 9, Phase 2.4) reads the tiny reference produced by
  * Lib/Tools/Converters/Qwen4/hf_qwen4_tiny_reference.py --variant moe: the attention input of layer index 3 and the
  * indexer's selected tokens, at both prefill chunks and every decode step. Its budget of 8 tokens at a compress ratio of
  * 4 keeps 2 blocks, so from position 11 the selection binds. Each test skips when the reference is absent.

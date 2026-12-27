@@ -1,7 +1,7 @@
 /**
  * @file Gemma.PrefillScoreRows.Metal.cpp
  * @brief A Gemma network built with a block of prefill score rows on Metal: its global layers prefill unfused a block at
- *        a time, and it allocates what it was priced at (Metal/MetalGlobalAttentionPrefill.md section 8).
+ *        a time, and it allocates what it was priced at (Archived/Dnn/Compute/Devices/Metal/MetalGlobalAttentionPrefill.md section 8).
  *
  * The tiny network has a sliding layer (head size 256) and a global one (head size 512), the head size the unfused
  * pipeline is preferred at. The same weights are built without a block, where every layer prefills fused, and the two

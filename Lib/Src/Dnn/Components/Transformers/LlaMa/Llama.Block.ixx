@@ -567,7 +567,7 @@ namespace Mila::Dnn
          * generic recursion over getComponents() would size every one of them against the
          * block's shape. Fetched by name because the member pointers are assigned in
          * onBuilding and are null before a build.
-         * See Specifications/MemoryFootprint.md section 4.4.
+         * See Specifications/Dnn/Core/Components/MemoryFootprint.md section 4.4.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {

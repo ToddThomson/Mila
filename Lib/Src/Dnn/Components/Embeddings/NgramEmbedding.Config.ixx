@@ -2,7 +2,7 @@
  * @file NgramEmbedding.Config.ixx
  * @brief Configuration for the hashed n-gram embedding: n-gram orders, heads, the hash constants and the table.
  *
- * Qwen 4's per-layer embedding reads one of these (Specifications/Qwen4.md section 3.4). The hash constants ship
+ * Qwen 4's per-layer embedding reads one of these (Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.4). The hash constants ship
  * in the checkpoint and arrive through the model's metadata; nothing here derives them.
  */
 

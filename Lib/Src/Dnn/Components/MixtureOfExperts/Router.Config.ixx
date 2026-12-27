@@ -44,7 +44,7 @@ namespace Mila::Dnn
         /**
          * @brief Whether the router learns its input's scale and each expert's: Gemma 4's chain (the default).
          *
-         * Off, the router is the bare projection Qwen routes through (Specifications/Qwen4.md section 3.5): no
+         * Off, the router is the bare projection Qwen routes through (Specifications/Dnn/Models/Qwen4/Qwen4.md section 3.5): no
          * norm, no `scale`, no `per_expert_scale`.
          */
         template<typename Self>

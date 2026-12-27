@@ -3,7 +3,7 @@
  * @brief The one place a prefill chunk is chosen against a reading of free device memory.
  *
  * A language network builds with the chunk it is given and never reads the device itself, so
- * the prediction and the build cannot disagree about it. See Specifications/Deployment.md.
+ * the prediction and the build cannot disagree about it. See Specifications/Deployment/Deployment.md.
  */
 
 export module Deployment.PrefillChunkRule;

@@ -2,7 +2,7 @@
  * @file SharedExpertGate.Config.ixx
  * @brief Configuration for the shared expert's gate: the width of the token it reads.
  *
- * Qwen 4 35B-A3B gates its one shared expert with a single learned dot product per token (Specifications/Qwen4.md
+ * Qwen 4 35B-A3B gates its one shared expert with a single learned dot product per token (Specifications/Dnn/Models/Qwen4/Qwen4.md
  * section 3.5).
  */
 

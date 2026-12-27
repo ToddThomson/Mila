@@ -3,7 +3,7 @@
  * @brief A project's program run only once its build is granted, the grant kept in Mila's workspace and asked again
  *        for a new build, and the run given the project, the program folders, a home of its own and no network
  *        (AssistantProjects.md 4.6.1, R1); one with a window of its own run beside Mila, its project read-only
- *        (Apps/AssistantWindowPrograms.md 5).
+ *        (Apps/Assistant/AssistantWindowPrograms.md 5).
  */
 
 #include <gtest/gtest.h>
@@ -418,7 +418,7 @@ namespace Mila::Tests::Apps::Assistant
 #endif
 #if defined( _WIN32 )
     // Windows alone tells a program with a window from a console one; elsewhere none runs beside Mila yet
-    // (Apps/AssistantWindowPrograms.md 8).
+    // (Apps/Assistant/AssistantWindowPrograms.md 8).
 
     // 2026-12-16: the grant per build names what a window program can do that a console one cannot.
     TEST_F( ProgramRunnerTest, AWindowProgramsSheetSaysItRunsBesideWithTheProjectReadOnlyBesideAConsoleProgramsSheet )

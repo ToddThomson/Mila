@@ -141,7 +141,7 @@ python Gemma/convert_tokenizer.py --model google/gemma-4-12b-it --output <weight
 # Gemma 4 12B
 python Gemma/convert_weights.py --model google/gemma-4-12b-it --output <weights-dir>/gemma/gemma4_12b_it_bf16.bin
 
-# Quantization-aware sources: convert, then ExportArtifact --quantization q4_0 (Specifications/Quantization.md, Q4_0).
+# Quantization-aware sources: convert, then ExportArtifact --quantization q4_0 (Specifications/Dnn/Quantization/Quantization.md, Q4_0).
 # The 26B-A4B is used only in its quantization-aware form.
 python Gemma/convert_weights.py --model google/gemma-4-12B-it-qat-q4_0-unquantized --output <weights-dir>/gemma/gemma4_12b_it_qat_bf16.bin
 python Gemma/convert_weights.py --model google/gemma-4-26B-A4B-it-qat-q4_0-unquantized --output <weights-dir>/gemma/gemma4_26b_a4b_it_qat_bf16.bin
@@ -317,8 +317,8 @@ the packer and the BF16 converter cannot be allowed to disagree about what fuses
 
 ## Qwen 4
 
-The Qwen 4 Mila ports is `Qwen/Qwen4-35B-A3B` (`Specifications/Models/Qwen4-MoE.md`); its `qwen4_moe` class
-runs `qwen4_exp`'s modeling code. This directory is Phase 0 of `Specifications/Qwen4.md` section 9 and the
+The Qwen 4 Mila ports is `Qwen/Qwen4-35B-A3B` (`Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md`); its `qwen4_moe` class
+runs `qwen4_exp`'s modeling code. This directory is Phase 0 of `Specifications/Dnn/Models/Qwen4/Qwen4.md` section 9 and the
 tooling of `Qwen4-MoE.md` phase A: a reference and a converter that need no real weights.
 
 > **Requires transformers 5.16.0 or newer** for `models/qwen4_exp/`, and the release that ships

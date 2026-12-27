@@ -15,7 +15,7 @@ namespace Mila::Dnn::Quant::Weight
      *
      * Dequantized value: code * scale, the code from -127 to 127. The layout and the reference rounding are normative in
      * Int8Packing.ixx. A model whose routed experts are Q4_0 can keep its dense projections this way
-     * (Specifications/Models/Qwen4-MoE.md 9, decision 2).
+     * (Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 2).
      */
     export template<int kGroupSize = 32>
         struct PerGroupInt8

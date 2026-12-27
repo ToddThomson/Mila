@@ -2,7 +2,7 @@
  * @file LlamaModel.HuggingFaceReference.Metal.cpp
  * @brief Llama 3.2 3B Instruct on Metal, in FP16 and BF16 on its BF16 weights, against HuggingFace's FP32 run.
  *
- * MetalBackend.md Phase 4's gate, written in Notebooks/MetalFirstModel.md before the run. Needs the BF16 weights and the
+ * MetalBackend.md Phase 4's gate, written in Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md before the run. Needs the BF16 weights and the
  * capture, so it never runs in CI.
  */
 

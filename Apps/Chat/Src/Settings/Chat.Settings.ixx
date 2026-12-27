@@ -3,7 +3,7 @@
  * @brief One settings document, merged key by key from ranked layers, remembering where each
  *        key came from.
  *
- * Implements the resolution order of Specifications/ChatConfiguration.md sections 3 and 4. The
+ * Implements the resolution order of Specifications/Apps/Chat/ChatConfiguration.md sections 3 and 4. The
  * origin record is not diagnostics: resolving a relative path and reporting a bad value both
  * have to know which layer wrote the key.
  */

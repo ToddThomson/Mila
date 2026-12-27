@@ -52,7 +52,7 @@ namespace Mila::Dnn
     /**
      * @brief One Qwen 4 full-attention layer: two gated residuals around the gated GQA mixer and the MoE feed-forward.
      *
-     * The block reads and writes the n * H residual state (Specifications/Qwen4.md 3.1):
+     * The block reads and writes the n * H residual state (Specifications/Dnn/Models/Qwen4/Qwen4.md 3.1):
      *
      *   x = attn_residual.read( S );  S = attn_residual.inject( S, o_proj( sigmoid( gate ) * attention( x ) ) )
      *   x = mlp_residual.read( S );   S = mlp_residual.inject( S, ffn( x ) )
@@ -71,9 +71,9 @@ namespace Mila::Dnn
      * @tparam TExpertQuantization The routed bank's weight policy.
      * @tparam TTableResidency     Where the per-layer embedding's n-gram table is held (NgramEmbedding).
      * @tparam TKvCachePolicy      How the attention cache holds its keys and values. The indexer's keys stay at the
-     *         activation precision under every policy: 3% of the cache's bytes (Models/Qwen4-MoE.md 9.9).
+     *         activation precision under every policy: 3% of the cache's bytes (Dnn/Models/Qwen4/Qwen4-MoE.md 9.9).
      * @tparam TDenseQuantization  The weight policy of the layer's other projections; the gated residuals, the router, the
-     *         indexer and the gates hold the activation precision (Models/Qwen4-MoE.md 9, decision 2).
+     *         indexer and the gates hold the activation precision (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 2).
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision, WeightQuantPolicy TExpertQuantization = NoWeightQuant,
         EmbeddingTableResidency TTableResidency = EmbeddingTableResidency::Device, KvCachePolicy TKvCachePolicy = NoKvCompression,

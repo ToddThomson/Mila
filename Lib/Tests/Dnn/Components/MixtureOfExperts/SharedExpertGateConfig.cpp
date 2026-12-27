@@ -1,6 +1,6 @@
 /**
  * @file SharedExpertGateConfig.cpp
- * @brief Config-archetype tests for SharedExpertGateConfig (see Specifications/Testing.md).
+ * @brief Config-archetype tests for SharedExpertGateConfig (see Specifications/Tests/Testing.md).
  */
 
 #include <gtest/gtest.h>

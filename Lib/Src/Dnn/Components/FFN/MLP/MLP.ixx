@@ -47,7 +47,7 @@ namespace Mila::Dnn
      * a different 2H -> H shape contract; it is not expressible here and is not a
      * runtime option. A future generalized elementwise Activation component will
      * replace the fixed Gelu child, at which point the activation function becomes a
-     * compile-time parameter (see Specifications/FfnAndMoE.md). Until then MLP is the
+     * compile-time parameter (see Specifications/Dnn/Components/FFN/FfnAndMoE.md). Until then MLP is the
      * dense GELU FFN, full stop.
      *
      * The component composes child components (two Linear projections and a GELU)

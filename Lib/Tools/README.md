@@ -12,7 +12,7 @@ FetchContent never configures it.
 | `Drafting/` | C++ | Whether a draft model pays on its target: what a verify costs, and how many drafts are accepted |
 | `Evaluation/` | Python | Standard benchmarks (IFEval, GSM8K, RULER, BFCL) on Mila, transformers and llama.cpp from the same token ids, compared by document; Hugging Face Hub benchmarks (MMLU-Pro) run to their own definition and written as the model repo's result |
 | `ExportArtifact/` | C++ | Artifact, package and local-store lifecycle |
-| `ExpertRouting/` | C++, Python | `mila-expert-routing` records which experts Qwen 4 35B-A3B routes each token to; `make_expert_ranking.py` ranks each layer's experts from them for the load (`expert_ranking.safetensors` beside the weights); `expert_cache_report.py` replays the traces through expert caches of each size and policy; `make_prompts.py` writes the prompts with the checkpoint's chat template (`Specifications/Models/Qwen4-MoE.md` 7); CUDA |
+| `ExpertRouting/` | C++, Python | `mila-expert-routing` records which experts Qwen 4 35B-A3B routes each token to; `make_expert_ranking.py` ranks each layer's experts from them for the load (`expert_ranking.safetensors` beside the weights); `expert_cache_report.py` replays the traces through expert caches of each size and policy; `make_prompts.py` writes the prompts with the checkpoint's chat template (`Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 7); CUDA |
 | `KvCacheDivergence/` | C++ | `mila-kv-cache-divergence` measures how far an FP8 or NVFP4 KV cache moves Qwen 4 35B-A3B's next-token distribution from a BF16 cache's at a given depth of a text, by KL divergence, with the cache's values rounded on the host between chunks, and last the network built with the FP8 cache |
 | `QuantizationDivergence/` | C++ | `mila-quantization-divergence` measures how far each weight format moves Qwen 4 35B-A3B's next-token distribution from BF16's, by KL divergence, one layer resident at a time; it writes BF16's hidden states to `--reference` once and reuses them |
 | `MetalMatrixTiming/` | C++ | Linear's matrix multiply on Metal, timed by each path and tile, each output checked against a double-precision reference; `mila-metal-product-timing` beside it times the library's own product, padded and not, and `mila-metal-quantized-timing` Linear's operation on FP8 or FP4 weights at a number of rows |
@@ -21,7 +21,7 @@ FetchContent never configures it.
 | `Mxc/` | PowerShell | Writes `Lib/Deps/mxc` for one MXC release, once per Mila release: Windows' library built here from source, unrouted, and macOS's and Linux's from Microsoft's release |
 | `Measurement/` | C++ | Header-only harness: a network built from weights, scored teacher-forced; PG-19 books |
 | `ReplyLatency/` | C++ | `mila-reply-latency`: the wait for a reply's first token when a short message is sent deep in a conversation, at each depth and message length, and which components it goes to, through the library's observation on CUDA and the device's own kernel times on Metal; `--draft-model` drafts, for what that adds to the wait |
-| `SavedStateTiming/` | C++ | `mila-saved-state-timing`: a model's state saved and restored at each depth against the prefill it replaces, and with `--turns` the master's wait for its first token over a working agent (`Specifications/Apps/AssistantMasterSession.md` 8.4); CUDA or Metal |
+| `SavedStateTiming/` | C++ | `mila-saved-state-timing`: a model's state saved and restored at each depth against the prefill it replaces, and with `--turns` the master's wait for its first token over a working agent (`Specifications/Apps/Assistant/AssistantMasterSession.md` 8.4); CUDA or Metal |
 | `Publishing/` | Python | Uploads a model package to the HuggingFace Hub |
 | `Quantization/` | Python | Fits, encodes and gates a sub-4-bit weight quantization scheme |
 | `Tokenize/` | C++ | Trains, encodes and decodes vocabularies |
@@ -44,7 +44,7 @@ the tests link it and build without the tools. Include it after `import Mila;`.
 
 `convert_weights.py` and `convert_tokenizer.py` under `Gpt2/`, `Llama/` and `Gemma/`, over a shared
 `MilaWeightWriter` in `common.py`. `Gemma/convert_drafter.py` converts Google's Gemma 4 draft model into a file of
-its own, `drafter.*` (`Specifications/Gemma4Mtp.md`). Converters always write BF16; quantization is a separate offline
+its own, `drafter.*` (`Specifications/Dnn/Models/Gemma/Gemma4Mtp.md`). Converters always write BF16; quantization is a separate offline
 step — `Quantization/` for the sub-4-bit formats, `ExportArtifact` for FP8 and FP4. Requires PyTorch
 and Transformers — see `Converters/README.md` for the interpreter constraint.
 `Gemma/gemma_4_26b_moe/hf_gemma_router_reference.py` captures the HuggingFace router reference that
@@ -53,7 +53,7 @@ needs no checkpoint download. Beside it, `hf_gemma_experts_reference.py` capture
 expert-bank reference from `Gemma4TextExperts` on seeded synthetic weights, offline, and
 `hf_gemma_moe_model_reference.py` captures the Phase 8 wiring reference: a tiny random Gemma 4 MoE
 model, its logits, and its own checkpoint converted by `Gemma/convert_weights.py` at FP32 and BF16.
-`Qwen4/` is Phase 0 of `Specifications/Qwen4.md` and the tooling of `Specifications/Models/Qwen4-MoE.md`
+`Qwen4/` is Phase 0 of `Specifications/Dnn/Models/Qwen4/Qwen4.md` and the tooling of `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md`
 phase A: `hf_qwen4_tiny_reference.py` captures a tiny random `qwen4_exp` or `qwen4_moe` model per component,
 `convert_weights.py` is the converter skeleton (BF16 or Qwen's FP8 checkpoint), `qwen4_phase0_gate.py`
 runs the phase's gate, and `hf_qwen4_layer_stream.py` is the real model's reference, one decoder layer resident.
@@ -112,14 +112,14 @@ uploads.
 several calls, results out of order, multi-turn, every template variable at each value -- through the
 checkpoint's own `chat_template.jinja` with transformers' `render_jinja_template`, and prints each as a C++
 literal. Those are the goldens `Lib/Tests/Dnn/Models/*/*.ChatProtocol.cpp` hold each protocol to
-(`Specifications/ModelHandle.md` P1). Needs `transformers` and `jinja2`, no PyTorch, and the checkpoint's
+(`Specifications/Deployment/ModelHandle.md` P1). Needs `transformers` and `jinja2`, no PyTorch, and the checkpoint's
 template in the HuggingFace cache.
 
 ## ContextProfile
 
 `ContextProfile list` names the configurations; `ContextProfile run <configuration>` profiles one on the card
 it runs on and writes `<configuration>.json` and a Markdown rendering beside it. Phase 1 of
-`Specifications/ContextProfile.md`: fit at each band (the planner, nothing allocated), loss by band (G2's
+`Specifications/Tools/ContextProfile.md`: fit at each band (the planner, nothing allocated), loss by band (G2's
 protocol on PG-19), and recall at depth (records planted in a conversation of tool results, each asked
 for from the end of it). `--bands`, `--arms`, `--books` and `--conversations` narrow a run; with no
 `--bands` it profiles 16K, 32K, 64K, 128K and the planner's own choice, every one that fits. CUDA-only.
@@ -131,10 +131,10 @@ each `--depths` (default 8192 and 65536), for K from 1 to `--max-draft`. The dec
 runs; the verify is the prefill path from the same rewound position, with the head on the last row and on every
 row. `Drafting drafter-parity` runs Google's draft model from the 12B's state after a PG-19 prompt and dumps each
 step's inputs, both caches and its logits; `Converters/Gemma/hf_gemma_drafter_reference.py --dump <dir>` runs
-HuggingFace's drafter on the same inputs and gates the two. Stage 1 of `Specifications/Gemma4Mtp.md`, section 5.1.
+HuggingFace's drafter on the same inputs and gates the two. Stage 1 of `Specifications/Dnn/Models/Gemma/Gemma4Mtp.md`, section 5.1.
 CUDA-only.
 
-Four more are for Qwen 4 35B-A3B's own draft head (`Specifications/Models/Qwen4-MoE.md`, decision 7).
+Four more are for Qwen 4 35B-A3B's own draft head (`Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md`, decision 7).
 `mila-qwen4-draft-recorder` generates replies and writes the last layer's streams, every layer's routings and the
 tokens, a row a token. `qwen4_draft_acceptance.py`, run in Evaluation's virtual environment, runs the head over those
 records and reports how many of K drafts the reply accepts; given `--pass-ms`, `--draft-ms` and `--undo-ms` it turns
@@ -158,7 +158,7 @@ benchmark's own `eval.yaml`, and `eval_results.py` writes the mila arm's score a
 `.eval_results/<task>.yaml`, which the Hub shows on the model page and in the benchmark's leaderboard.
 `run_hermes_tasks.py` runs Hermes Agent, Codex or Claude Code through MIS on a fixed set of real-world tasks, each with its own check.
 `run_long_job.py` has one of them do a job of hours, in one conversation or a step at a time from a plan it writes.
-`Evaluation/README.md` covers setup and the reading of a report; `Specifications/ModelEval.md` is the design.
+`Evaluation/README.md` covers setup and the reading of a report; `Specifications/Tools/ModelEval.md` is the design.
 
 ## Publishing
 

@@ -56,7 +56,7 @@ const launchMenuMost = 5;
 
 let mainWindow = null;
 
-// Mila's window kept from screen capture while a program with a window runs beside it (Apps/AssistantWindowPrograms.md 6).
+// Mila's window kept from screen capture while a program with a window runs beside it (Apps/Assistant/AssistantWindowPrograms.md 6).
 const captureGuard = createCaptureGuard( ( hidden ) =>
 {
     if ( mainWindow !== null && !mainWindow.isDestroyed() )

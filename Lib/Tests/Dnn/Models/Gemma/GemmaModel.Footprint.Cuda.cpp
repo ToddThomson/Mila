@@ -18,7 +18,7 @@
  * particular machine and runs wherever Mila does.
  *
  * Requires a real checkpoint and is skipped without one, so it does not run in CI.
- * See Specifications/MemoryFootprint.md sections 7 and 11.6.
+ * See Specifications/Dnn/Core/Components/MemoryFootprint.md sections 7 and 11.6.
  */
 
 #include <gtest/gtest.h>

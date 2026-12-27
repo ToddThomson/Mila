@@ -144,7 +144,7 @@ spills, whatever the layout.
 ## `ExpertCopies.cu`
 
 What it costs to keep experts on the card that live in host memory, and to change which are there while a reply is
-written (`Models/Qwen4-MoE.md` 6.1). It links the library's gather kernels unchanged and replays a recorded token of 40
+written (`Dnn/Models/Qwen4/Qwen4-MoE.md` 6.1). It links the library's gather kernels unchanged and replays a recorded token of 40
 layers: `choose` prices the card choosing and copying missing experts in the step, `trade` the time between tokens with
 experts changing places, and `check` compares every arm's outputs and every expert's bytes.
 

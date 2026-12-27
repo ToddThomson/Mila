@@ -2,7 +2,7 @@
  * @file AllowedDevices.Cpu.cpp
  * @brief The devices a request allows, and the planner's choice among them, against devices the test describes.
  *
- * Specifications/Deployment.md 12.8 and section 5 across devices. The per-device plans are made up here, so
+ * Specifications/Deployment/Deployment.md 12.8 and section 5 across devices. The per-device plans are made up here, so
  * nothing reads or builds on a device and every case runs in any build.
  */
 
