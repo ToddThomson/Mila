@@ -106,20 +106,15 @@ namespace Mila::Assistant
             std::tie( settings_.commit_name, settings_.commit_email ) = ProgramSetup::gitIdentity();
         }
 
-        // A plan's change is shown at once, while the reply that made it is still running.
         // The plan's tools and request_folder answer in Mila's own words, so they expose nothing (ToolCalling.md 3.3).
         registerTool( std::string( TaskPlan::kMakeName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
-                std::string result = plan_.make( arguments );
-                sendState();
-
-                return result;
+                return makePlan( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
         registerTool( std::string( TaskPlan::kUpdateName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
-                std::string result = plan_.update( arguments );
-                sendState();
+                std::string result = changePlan( [&arguments]( TaskPlan& steps ) { return steps.update( arguments ); }, false );
 
                 // Asked for in the prompt and called in none of the HelloWorld walks (2026-11-27): the end of a plan
                 // is when a project's note most needs bringing up to date.
@@ -128,7 +123,7 @@ namespace Mila::Assistant
                         return tool.name == kNoteUnderstandingName;
                     } );
 
-                if ( plan_.finished() && notes )
+                if ( plan_.steps.finished() && notes )
                 {
                     result += " Every step is finished. Before you say what you did, call note_understanding with what the "
                         "project now holds, what was decided and what comes next.";
@@ -136,6 +131,16 @@ namespace Mila::Assistant
 
                 return result;
             }, Mila::Agents::ResultOrigin::Application );
+
+        registerTool( std::string( TaskPlan::kChangeName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+            {
+                return changePlan( [&arguments]( TaskPlan& steps ) { return steps.change( arguments ); }, true );
+            }, Mila::Agents::ResultOrigin::Application );
+
+        registerTool( std::string( TaskPlan::kReadName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
+            {
+                return readPlan();
+            }, Mila::Agents::ResultOrigin::Outside );
 
         useMiloTool( Mila::Agents::WebPageReader::tool() );
 

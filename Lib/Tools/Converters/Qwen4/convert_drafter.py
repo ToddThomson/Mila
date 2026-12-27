@@ -4,8 +4,9 @@ The head is one full-attention layer over the target's residual streams, with a 
 the next token's embedding in front of it and a read-only mixer behind it (Specifications/Models/Qwen4-MoE.md 9,
 decision 7). It shares the target's embedding, which is not written here, and its lm_head, which is: the head drafts
 through a copy packed as Q4_0, made here from the checkpoint's weights because the target's may be stored in a format it
-cannot be made from. At float32 the copy is left as it is. Its Mila file is separate from the target's: a deployment that
-does not draft never reads it.
+cannot be made from. At float32 the copy is left as it is. With --quantization the experts, and at q4_0-q8_0 the dense
+projections, are stored packed as the target's are: Metal reads integer weights only as stored. Its Mila file is separate
+from the target's: a deployment that does not draft never reads it.
 
 Mapping (HF -> Mila):
 
@@ -24,6 +25,7 @@ Usage:
     python Qwen4/convert_drafter.py --model Qwen/Qwen4-35B-A3B --output <weights-dir>/Qwen4/qwen4_35b_a3b_drafter_bf16.bin
     python Qwen4/convert_drafter.py --model <checkpoint-dir | file.safetensors> --output <file>
     python Qwen4/convert_drafter.py --model <file with mtp.* alone> --lm-head <safetensors with lm_head.weight> --output <file>
+    python Qwen4/convert_drafter.py --model Qwen/Qwen4-35B-A3B --quantization q4_0-q8_0 --output <file>
 """
 
 import sys
@@ -38,6 +40,7 @@ import torch
 from common import MilaStreamingWeightWriter, TensorMapping, pack_q4_0, shard_header
 from convert_weights import (
     _attention, _feed_forward, _gated_residual, _qwen38, fp8_block_size, fp8_scale_name, output_shape, read_source, transform )
+from packed_weights import QUANTIZATIONS, packed_shapes, packing_of
 
 PREFIX = 'mtp.'
 LAYER = f'{PREFIX}layers.0'
@@ -155,7 +158,11 @@ def _verify( checkpoint: DraftHeadCheckpoint, hidden: int, width: int, head_dim:
             raise ValueError( f'{name}: checkpoint gives {checkpoint.shape( name )}, the others imply {want}' )
 
 
-def convert_drafter( model_name: str, output_path: str, dtype: str = 'bfloat16', lm_head_file: str = None ):
+def convert_drafter( model_name: str, output_path: str, dtype: str = 'bfloat16', lm_head_file: str = None,
+        quantization: str = None ):
+    if quantization is not None and dtype != 'bfloat16':
+        raise ValueError( f'{quantization} is packed from BF16, not {dtype}' )
+
     checkpoint = DraftHeadCheckpoint( model_name, lm_head_file )
     names = checkpoint.names()
 
@@ -194,7 +201,15 @@ def convert_drafter( model_name: str, output_path: str, dtype: str = 'bfloat16',
     } )
 
     for mapping in mappings:
-        writer.declare( mapping.mila, dtype, output_shape( mapping, checkpoint, 1 ) )
+        shape = output_shape( mapping, checkpoint, 1 )
+        packing = packing_of( mapping.mila, quantization ) if quantization else None
+
+        if packing is None:
+            writer.declare( mapping.mila, dtype, shape )
+        else:
+            codes_shape, scales_shape = packed_shapes( packing, shape )
+            writer.declare( mapping.mila, 'uint8', codes_shape )
+            writer.declare( f'{mapping.mila}_scale', 'float16', scales_shape )
 
     for name, stored, values in lm_head_tensors:
         writer.declare( f'drafter.lm_head.{name}', stored, values.shape )
@@ -206,7 +221,15 @@ def convert_drafter( model_name: str, output_path: str, dtype: str = 'bfloat16',
             sources = [ read_source( checkpoint, source, names, block_size ) for source in mapping.sources ]
             consumed.update( mapping.sources )
             consumed.update( scale for scale in ( fp8_scale_name( source, names ) for source in mapping.sources ) if scale )
-            writer.write( mapping.mila, _qwen38._tensor_to_numpy( transform( mapping, sources, head_dim, 1 ), dtype ) )
+            tensor = transform( mapping, sources, head_dim, 1 )
+            packing = packing_of( mapping.mila, quantization ) if quantization else None
+
+            if packing is None:
+                writer.write( mapping.mila, _qwen38._tensor_to_numpy( tensor, dtype ) )
+            else:
+                codes, scales = packing( tensor.to( torch.bfloat16 ).to( torch.float32 ).numpy() )
+                writer.write( mapping.mila, codes )
+                writer.write( f'{mapping.mila}_scale', scales )
 
         for name, _, values in lm_head_tensors:
             writer.write( f'drafter.lm_head.{name}', values )
@@ -214,7 +237,7 @@ def convert_drafter( model_name: str, output_path: str, dtype: str = 'bfloat16',
     if unconsumed := names - consumed:
         raise ValueError( f'{len( unconsumed )} tensors of the head were not consumed: {sorted( unconsumed )[ :10 ]}' )
 
-    print( f'  {len( mappings ) + len( lm_head_tensors )} Mila tensors, {writer.total_data_bytes() / 1024**3:.3f} GiB, every {PREFIX}* tensor consumed' )
+    print( f'  {len( writer.entries )} Mila tensors, {writer.total_data_bytes() / 1024**3:.3f} GiB, every {PREFIX}* tensor consumed' )
     print( f'  Output: {output_path}' )
 
 
@@ -227,6 +250,8 @@ if __name__ == '__main__':
     parser.add_argument( '--output', type=str, required=True, help='Output path for the Mila weight file' )
     parser.add_argument( '--dtype', type=str, default='bfloat16', choices=[ 'float32', 'bfloat16' ],
         help='Target dtype (default: bfloat16)' )
+    parser.add_argument( '--quantization', type=str, choices=QUANTIZATIONS,
+        help='Store the weights packed, in the format of the target they draft for (default: at --dtype)' )
 
     args = parser.parse_args()
-    convert_drafter( args.model, args.output, args.dtype, args.lm_head )
+    convert_drafter( args.model, args.output, args.dtype, args.lm_head, args.quantization )

@@ -19,6 +19,7 @@ import Assistant.Journal;
 import Assistant.IgnoreRules;
 import Assistant.ProjectApp;
 import Assistant.ProjectPlacement;
+import Assistant.ProjectPlan;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
 import Assistant.WorkspaceFolder;
@@ -89,7 +90,7 @@ namespace Mila::Assistant
             { "folder_from_project", conversation_folder_ && conversation_folder_from_project_ },
             // The chat's context: the project it is kept in, or none for the Workspace.
             { "project", conversation_context_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_context_ ) },
-            { "plan", plan_.toJson() },
+            { "plan", conversation_plan_ },
             { "setup", setup_steps_ },
             { "created", conversation_created_ },
             { "updated", timestamp() },
@@ -123,6 +124,8 @@ namespace Mila::Assistant
         conversation_named_ = true;
         conversation_named_by_.clear();
         introduced_projects_.clear();
+        plan_ = {};
+        conversation_plan_ = nullptr;
         conversation_created_.clear();
         conversation_ended_.clear();
         commands_allowed_for_chat_ = false;
@@ -154,6 +157,8 @@ namespace Mila::Assistant
         const bool named = conversation_named_;
         const std::string named_by = conversation_named_by_;
 
+        const bool working = worksOnPlan();
+
         // Ended as endChat ends a chat, but the model's conversation is kept: it stays as compaction left it, the summary
         // first, and only the record is new.
         summarizeProjectSessions();
@@ -172,8 +177,23 @@ namespace Mila::Assistant
         conversation_links_ = nlohmann::json::array();
         conversation_project_sessions_ = nlohmann::json::object();
         introduced_projects_.clear();
+        conversation_plan_ = nullptr;
 
         saveConversation();
+
+        // The chat going on is the one that works on the plan now.
+        if ( working )
+        {
+            try
+            {
+                keepPlan( plan_ );
+            }
+            catch ( const std::exception& failure )
+            {
+                Mila::Logging::Logger::warning( std::format( "The plan could not be passed to {}: {}", conversation_id_, failure.what() ) );
+            }
+        }
+
         Mila::Logging::Logger::info( std::format( "{}: the chat went on as {} after its context was compacted", turn_id_, conversation_id_ ) );
     }
 
@@ -191,6 +211,7 @@ namespace Mila::Assistant
         conversation_links_ = nlohmann::json::array();
         conversation_project_sessions_ = nlohmann::json::object();
         introduced_projects_.clear();
+        conversation_plan_ = nullptr;
         commands_allowed_for_chat_ = false;
 
         conversation_title_ = unnamedTitle( context );
@@ -337,12 +358,16 @@ namespace Mila::Assistant
         const std::optional<nlohmann::json> project = projectOf( project_id );
         const std::string focus = project.has_value() ? project_id : std::string{};
 
-        if ( focus == conversation_project_ )
+        const bool stays = focus == conversation_project_;
+        conversation_project_ = focus;
+
+        // Read again even where the chat stays, since the person may have put another version of the folder back.
+        loadPlan();
+
+        if ( stays )
         {
             return;
         }
-
-        conversation_project_ = focus;
 
         // The focused project's folder at the project's access; in the Workspace, no folder of a project's, a folder the
         // conversation was given itself staying (AssistantMasterSession.md 4.2).
@@ -679,7 +704,7 @@ namespace Mila::Assistant
             usePrompt( prompts_ / std::string( kInterviewPrompt ) );
         }
 
-        plan_.restore( conversation->value( "plan", nlohmann::json( nullptr ) ) );
+        conversation_plan_ = conversation->value( "plan", nlohmann::json( nullptr ) );
         setup_steps_ = conversation->value( "setup", nlohmann::json( nullptr ) );
 
         std::vector<Turn> turns;
@@ -715,6 +740,7 @@ namespace Mila::Assistant
         conversation_ended_ = ended.is_string() ? ended.get<std::string>() : std::string{};
         conversation_project_ = project.has_value() ? project->value( "id", std::string{} ) : std::string{};
         conversation_context_ = conversation_project_;
+        loadPlan();
         conversation_messages_ = conversation->value( "messages", nlohmann::json::array() );
         conversation_links_ = conversation->value( "links_opened", nlohmann::json::array() );
 
@@ -744,6 +770,7 @@ namespace Mila::Assistant
             { "model", conversation->value( "model", std::string{} ) },
             { "folder", conversationFolder() },
             { "project", conversation_project_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_project_ ) },
+            { "plan", conversation_plan_ },
             { "messages", conversation_messages_ } } );
 
         sendState();

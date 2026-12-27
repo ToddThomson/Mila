@@ -111,6 +111,9 @@ namespace Mila::Agents
      * be one inside while another is outside. A file or folder is created only in a folder already opened and
      * checked, and never through a name that already exists, a link included.
      *
+     * An off-limits folder (GrantFolder) is refused in the same way, by where the open file or folder lies, and is
+     * left out of what a list and a walk give.
+     *
      * The network reaches public addresses only (isPublicAddress), decided on each connection as it is made, a
      * redirect's included, and never through a proxy.
      *
@@ -136,8 +139,9 @@ namespace Mila::Agents
          *
          * Each folder's own final path is taken now; everything a tool opens is held to those.
          *
-         * @throws std::invalid_argument for a folder that does not exist, is not a folder, or whose final path the
-         *         operating system cannot report; and for any folder where this build cannot hold a tool to one.
+         * @throws std::invalid_argument for a folder, an off-limits one too, that does not exist, is not a folder, or
+         *         whose final path the operating system cannot report; for an off-limits folder not directly inside a
+         *         granted one; and for any folder where this build cannot hold a tool to one.
          */
         ToolGrant( std::vector<GrantFolder> folders, bool network )
             : ToolGrant( std::move( folders ), network, {}, nullptr )
@@ -173,6 +177,14 @@ namespace Mila::Agents
             {
                 program_home_final_path_ = folderFinalPath( programs.home );
                 program_home_ = std::move( programs.home );
+            }
+
+            for ( GrantFolder& granted : folders_ )
+            {
+                for ( std::filesystem::path& folder : granted.off_limits )
+                {
+                    off_limits_final_paths_.push_back( offLimitsFinalPath( folder ) );
+                }
             }
 
             for ( auto& variable : programs.environment )
@@ -319,6 +331,7 @@ namespace Mila::Agents
             ContainedRun run;
             run.command_line = request.command_line;
             run.start_folder = GrantFileSystem::finalPath( start.get() );
+            run.off_limits = off_limits_final_paths_;
             run.program_folders = program_final_paths_;
             run.environment = program_environment_;
             run.home = program_home_final_path_;
@@ -396,6 +409,7 @@ namespace Mila::Agents
                 run.command_line = "\"" + std::string( interpreter_text.begin(), interpreter_text.end() ) + "\" " + run.command_line;
             }
             run.start_folder = final_path.parent_path();
+            run.off_limits = off_limits_final_paths_;
             run.program_folders = program_final_paths_;
             run.environment = program_environment_;
             run.home = program_home_final_path_;
@@ -507,6 +521,7 @@ namespace Mila::Agents
                         throw std::runtime_error( std::format( "there is no file '{}'", path ) );
                     }
 
+                    requireMayCreate( folder.get(), name, path );
                     opened = GrantFileSystem::createChild( folder.get(), name, true );
                 }
 
@@ -524,6 +539,7 @@ namespace Mila::Agents
                     throw std::runtime_error( std::format( "there is no file '{}'", path ) );
                 }
 
+                requireMayCreate( folder.get(), name, path );
                 opened = GrantFileSystem::createChild( folder.get(), name, false );
             }
 
@@ -562,7 +578,7 @@ namespace Mila::Agents
         }
 
         /**
-         * @brief The names in a folder.
+         * @brief The names in a folder, an off-limits folder's left out.
          *
          * @throws std::invalid_argument for a path in a form the grant refuses.
          * @throws std::runtime_error when there is no folder there or it lies outside every granted folder.
@@ -571,14 +587,15 @@ namespace Mila::Agents
         {
             const ToolGrantDetail::HeldHandle folder = openChecked( path, true );
 
-            return GrantFileSystem::list( folder.get() );
+            return withoutOffLimits( folder.get(), GrantFileSystem::list( folder.get() ) );
         }
 
         /**
          * @brief Every name under a folder, each with its path relative to it, folders entered as visit allows.
          *
          * A folder is entered through its own handle and only when its final path lies within a granted folder; a
-         * link or junction leading outside is not entered, and nor is a folder that cannot be opened or listed.
+         * link or junction leading outside is not entered, and nor is a folder that cannot be opened or listed. An
+         * off-limits folder, and a link to one, is passed over as if it were not there.
          * Files are only listed: opening one is openFile's, with its own check.
          *
          * @return How many folders were not entered because they lead outside or could not be opened or listed.
@@ -655,6 +672,129 @@ namespace Mila::Agents
             }
         }
 
+        /// An off-limits folder's final path, once it is known to lie directly inside every granted folder that holds it.
+        std::filesystem::path offLimitsFinalPath( std::filesystem::path& folder ) const
+        {
+            std::filesystem::path final_path = folderFinalPath( folder );
+            bool held = false;
+
+            for ( const std::filesystem::path& granted : final_paths_ )
+            {
+                if ( !isWithin( final_path, granted ) )
+                {
+                    continue;
+                }
+
+                held = final_path != granted && isWithin( granted, final_path.parent_path() );
+
+                if ( !held )
+                {
+                    break;
+                }
+            }
+
+            if ( !held )
+            {
+                throw std::invalid_argument( std::format(
+                    "'{}' cannot be off limits: it must lie directly inside a granted folder", shown( folder ) ) );
+            }
+
+            return final_path;
+        }
+
+        bool isOffLimits( const std::filesystem::path& final_path ) const
+        {
+            return std::ranges::any_of( off_limits_final_paths_, [&final_path]( const std::filesystem::path& folder )
+                {
+                    return isWithin( final_path, folder );
+                } );
+        }
+
+        /**
+         * Whether an open file or folder is an off-limits folder or lies in one. The reported path decides unless it could
+         * be an off-limits folder's in another case, which a volume that ignores case reports as it was asked for on
+         * Linux: the stored names then decide, and what they cannot be read for is refused.
+         */
+        bool isOffLimits( GrantFileSystem::NativeHandle handle ) const
+        {
+            if ( off_limits_final_paths_.empty() )
+            {
+                return false;
+            }
+
+            const std::filesystem::path reported = GrantFileSystem::finalPath( handle );
+
+            if ( isOffLimits( reported ) )
+            {
+                return true;
+            }
+
+            if ( std::ranges::none_of( off_limits_final_paths_, [&reported]( const std::filesystem::path& folder )
+                {
+                    return mayBeWithin( reported, folder );
+                } ) )
+            {
+                return false;
+            }
+
+            try
+            {
+                return isOffLimits( GrantFileSystem::onDiskPath( handle ) );
+            }
+            catch ( const std::runtime_error& )
+            {
+                return true;
+            }
+        }
+
+        void requireNotOffLimits( GrantFileSystem::NativeHandle handle, std::string_view path ) const
+        {
+            if ( isOffLimits( handle ) )
+            {
+                throw offLimitsRefusal( path );
+            }
+        }
+
+        /// Refuses to make an off-limits folder's name again, should it have been removed since the grant was made.
+        void requireMayCreate( GrantFileSystem::NativeHandle folder, const std::filesystem::path& name, std::string_view path ) const
+        {
+            if ( !off_limits_final_paths_.empty() && isOffLimits( GrantFileSystem::finalPath( folder ) / name ) )
+            {
+                throw offLimitsRefusal( path );
+            }
+        }
+
+        static std::runtime_error offLimitsRefusal( std::string_view path )
+        {
+            return std::runtime_error( std::format( "'{}' is off limits: the application keeps that folder for itself", path ) );
+        }
+
+        std::vector<FolderEntry> withoutOffLimits( GrantFileSystem::NativeHandle folder, std::vector<FolderEntry> entries ) const
+        {
+            if ( off_limits_final_paths_.empty() )
+            {
+                return entries;
+            }
+
+            std::filesystem::path stored;
+
+            try
+            {
+                stored = GrantFileSystem::onDiskPath( folder );
+            }
+            catch ( const std::runtime_error& )
+            {
+                stored = GrantFileSystem::finalPath( folder );
+            }
+
+            std::erase_if( entries, [ this, &stored ]( const FolderEntry& entry )
+                {
+                    return isOffLimits( stored / ToolGrantDetail::pathFromUtf8( entry.name ) );
+                } );
+
+            return entries;
+        }
+
         void requireFolders( std::string_view path ) const
         {
             if ( folders_.empty() )
@@ -700,6 +840,49 @@ namespace Mila::Agents
             }
 
             return text.size() == root.size() || ( !root.empty() && root.back() == separator ) || text[ root.size() ] == separator;
+        }
+
+        /**
+         * Whether a path could lie within a folder on a volume that ignores case. A letter outside ASCII at the first
+         * difference says that it could, since which of those a volume holds equal is the volume's own.
+         */
+        static bool mayBeWithin( const std::filesystem::path& path, const std::filesystem::path& folder )
+        {
+            using Character = std::filesystem::path::value_type;
+
+            const auto& text = path.native();
+            const auto& root = folder.native();
+            const auto outside_ascii = []( Character character ) { return static_cast<std::make_unsigned_t<Character>>( character ) > 127; };
+            const auto lower = []( Character character )
+                {
+                    return character >= 'A' && character <= 'Z' ? static_cast<Character>( character - 'A' + 'a' ) : character;
+                };
+
+            for ( std::size_t index = 0; index < root.size(); ++index )
+            {
+                if ( index == text.size() )
+                {
+                    return outside_ascii( root[ index ] );
+                }
+
+                if ( text[ index ] == root[ index ] )
+                {
+                    continue;
+                }
+
+                if ( outside_ascii( text[ index ] ) || outside_ascii( root[ index ] ) )
+                {
+                    return true;
+                }
+
+                if ( lower( text[ index ] ) != lower( root[ index ] ) )
+                {
+                    return false;
+                }
+            }
+
+            return text.size() == root.size() || text[ root.size() ] == std::filesystem::path::preferred_separator
+                || outside_ascii( text[ root.size() ] );
         }
 
         /// Whether a granted folder holds the path, and whether one granted read-write does.
@@ -758,6 +941,8 @@ namespace Mila::Agents
             {
                 throw std::runtime_error( std::format( "'{}' lies outside the folders this tool was granted", path ) );
             }
+
+            requireNotOffLimits( handle, path );
         }
 
         void requireWritable( GrantFileSystem::NativeHandle handle, std::string_view path ) const
@@ -773,6 +958,8 @@ namespace Mila::Agents
             {
                 throw std::runtime_error( std::format( "'{}' lies in a folder this tool was granted only to read", path ) );
             }
+
+            requireNotOffLimits( handle, path );
         }
 
         static void requireOneName( GrantFileSystem::NativeHandle handle, std::string_view path )
@@ -862,6 +1049,11 @@ namespace Mila::Agents
                         continue;
                     }
 
+                    if ( isOffLimits( child.get() ) )
+                    {
+                        continue;
+                    }
+
                     child_entries = GrantFileSystem::list( child.get() );
                 }
                 catch ( const std::runtime_error& )
@@ -886,6 +1078,9 @@ namespace Mila::Agents
         std::vector<std::filesystem::path> final_paths_;
 
         std::shared_ptr<const Mila::Networking::IHttpTransport> network_;
+
+        // Each off-limits folder's own final path, held for every tool.
+        std::vector<std::filesystem::path> off_limits_final_paths_;
 
         // Given only to a tool that runs programs, as the program folders are.
         std::shared_ptr<const ProgramContainer> container_;

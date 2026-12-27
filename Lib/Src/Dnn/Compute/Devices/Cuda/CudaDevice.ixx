@@ -14,6 +14,7 @@ import Compute.DeviceAllocation;
 import Compute.DeviceId;
 import Compute.DeviceType;
 import Compute.CudaDeviceProps;
+import Compute.CudaPinnableHostMemory;
 import Compute.DeviceRegistry;
 import Cuda.Error;
 
@@ -256,52 +257,9 @@ namespace Mila::Dnn::Compute
             return status == cudaSuccess ? info : DeviceMemoryInfo{};
         }
 
-        std::size_t readPinnableHostBytes( std::span<const std::size_t> blocks ) const override
+        PinnableHostMemoryInfo getPinnableHostMemoryInfo() const override
         {
-            int previous_device = 0;
-
-            if ( cudaGetDevice( &previous_device ) != cudaSuccess )
-            {
-                return 0;
-            }
-
-            const int device_id = getDeviceId().index;
-
-            if ( previous_device != device_id && cudaSetDevice( device_id ) != cudaSuccess )
-            {
-                return 0;
-            }
-
-            std::vector<void*> allocations;
-            std::size_t pinned = 0;
-
-            for ( const std::size_t bytes : blocks )
-            {
-                void* allocation = nullptr;
-
-                // The call CudaPinnedMemoryResource makes, whose allocations these stand for.
-                if ( cudaMallocHost( &allocation, bytes ) != cudaSuccess )
-                {
-                    cudaGetLastError();
-
-                    break;
-                }
-
-                allocations.push_back( allocation );
-                pinned += bytes;
-            }
-
-            for ( void* allocation : allocations )
-            {
-                cudaFreeHost( allocation );
-            }
-
-            if ( previous_device != device_id )
-            {
-                cudaSetDevice( previous_device );
-            }
-
-            return pinned;
+            return readPinnableHostMemory( props_.luid );
         }
 
         /**

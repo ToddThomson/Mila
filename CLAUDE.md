@@ -18,7 +18,7 @@ What can still close the tree is a **release-window hold**: during a release the
 
 One rule outlives the freeze, because it was never really about it: **an app adds no capability to the library**, it only exposes what the library already has. So a gap between what Mila can do and what Chat or MIS reaches is a defect in the demonstration, not a feature request.
 
-Primary validated targets: Llama 3.2 3B Instruct (BF16, FP8, FP4), Llama 3.1 8B Instruct (FP4 default, FP8 alternative), Gemma 4 12B Instruct (FP4), and Qwen 3.8 27B (FP4, and a mixed 2/3-bit codebook build averaging 2.82 bits). The chat harness has **no compiled-in default model** — a fresh store has none, and one is installed by name.
+Primary validated targets: Llama 3.2 3B Instruct (BF16, FP8, FP4), Llama 3.1 8B Instruct (FP4 default, FP8 alternative), Gemma 4 12B Instruct (Q4_0), and Qwen 4 35B-A3B (Q4_0 experts, Q8_0 dense layers). Qwen 3.8 27B is dropped from 0.21 (2026-12-26): its v0.20 FP4 package still loads, and it gets no new work. The chat harness has **no compiled-in default model** — a fresh store has none, and one is installed by name.
 
 ---
 
@@ -247,6 +247,12 @@ models, check which hub each reads first; the fix is the local hub, never a publ
   Only the technical decision and its reason are written down.
 - **Short and plain**, and the answer to the question asked first. Todd often reads on an iPad with no access to
   files, so a message stands on its own.
+- **Before a run or test, say what it is.** In plain words: what it will show, every program taking part by name, which
+  parts of Mila are not in it, and why that setup was chosen. If Mila Assistant or the library could do it instead, say
+  so first. Wait for Todd's yes before a long run.
+- **Say something passed only when its result has been seen.** Otherwise say what was seen and what is assumed.
+- **Say each limit, default or shortcut chosen, and why.** If something Todd was told turns out to be wrong, tell him as
+  soon as it is known.
 - **No dialog questions or answer buttons**; ask in prose.
 - **Name the session's scope at its start**, and say so before leaving it.
 - When the user ends a message with **"Your thoughts?"** — respond with analysis only. No code edits.

@@ -93,6 +93,12 @@ def run_agent(command: list[str], workdir: Path, environment: dict[str, str], ro
             process.wait()
 
             return "timeout"
+        except BaseException:
+            # The run itself is stopping, and the agent has a session of its own that would outlive it.
+            os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+            raise
 
 
 def run_task(task: Task, agent, args: argparse.Namespace) -> dict:

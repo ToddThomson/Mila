@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <format>
+#include <stdexcept>
 #include <string>
 
 import nlohmann.json;
@@ -38,6 +40,8 @@ namespace Mila::Tests::Apps::Assistant
 
         EXPECT_EQ( statusOf( plan, 1 ), "in_progress" );
         EXPECT_EQ( statusOf( plan, 2 ), "pending" );
+        EXPECT_EQ( plan.currentStepNumber(), "1" );
+        EXPECT_EQ( TaskPlan().currentStepNumber(), "" );
         EXPECT_NE( result.find( "step 1 is in progress: do its work now" ), std::string::npos ) << result;
         EXPECT_EQ( result.find( "whether to start" ), std::string::npos ) << result;
     }
@@ -157,5 +161,85 @@ namespace Mila::Tests::Apps::Assistant
 
         (void)plan.update( marking( 2, "skipped" ) );
         EXPECT_TRUE( plan.finished() );
+    }
+
+    TEST( TaskPlan, AChangeKeepsWhatIsFinishedAndReplacesTheRest )
+    {
+        TaskPlan plan;
+        (void)plan.make( R"({"steps":"Measure\nCut\nSand\nPaint"})" );
+        (void)plan.update( marking( 1, "done" ) );
+        (void)plan.update( marking( 2, "skipped" ) );
+
+        const std::string result = plan.change( R"({"steps":"- Paint\n- Hang the door"})" );
+
+        EXPECT_EQ( plan.words(), "1. [done] Measure\n2. [skipped] Cut\n3. [in progress] Paint\n4. [to do] Hang the door" );
+        EXPECT_NE( result.find( "3. [in progress] Paint" ), std::string::npos ) << result;
+    }
+
+    // A model often writes the whole plan again, the finished steps with it.
+    TEST( TaskPlan, AChangeThatNamesAFinishedStepDoesNotRepeatIt )
+    {
+        TaskPlan plan;
+        (void)plan.make( R"({"steps":"Measure\nCut\nPaint"})" );
+        (void)plan.update( marking( 1, "done" ) );
+        (void)plan.change( R"({"steps":"1. Measure\n2. Cut\n3. Sand\n4. Paint"})" );
+
+        EXPECT_EQ( plan.words(), "1. [done] Measure\n2. [in progress] Cut\n3. [to do] Sand\n4. [to do] Paint" );
+
+        // Copied from what read_plan gave, its marks and all.
+        (void)plan.change( R"({"steps":"1. [done] Measure\n2. [in progress] Cut\n3. [to do] Paint\n4. [to do]\n5. [x] Sweep"})" );
+        EXPECT_EQ( plan.words(), "1. [done] Measure\n2. [in progress] Cut\n3. [to do] Paint\n4. [to do] [x] Sweep" );
+    }
+
+    TEST( TaskPlan, AChangeReplacesAFailedStepAndCanEndThePlan )
+    {
+        TaskPlan plan;
+        (void)plan.make( R"({"steps":"Measure\nCut\nPaint"})" );
+        (void)plan.update( marking( 1, "done" ) );
+        (void)plan.update( marking( 2, "failed" ) );
+        EXPECT_TRUE( plan.unfinished() ) << "a failed step is work left";
+
+        (void)plan.change( R"({"steps":"Cut with the other saw\nPaint"})" );
+        EXPECT_EQ( plan.words(), "1. [done] Measure\n2. [in progress] Cut with the other saw\n3. [to do] Paint" );
+
+        (void)plan.change( R"({"steps":""})" );
+        EXPECT_EQ( plan.words(), "1. [done] Measure" );
+        EXPECT_FALSE( plan.unfinished() );
+
+        TaskPlan untouched;
+        EXPECT_THROW( (void)untouched.change( R"({"steps":"Sand\nPaint"})" ), std::runtime_error ) << "there is no plan to change";
+        (void)untouched.make( R"({"steps":"Sand\nPaint"})" );
+        (void)untouched.change( R"({"steps":""})" );
+        EXPECT_TRUE( untouched.empty() );
+    }
+
+    // Work that goes round until its goal is met adds a pass at a time, so finished steps are not held against it.
+    TEST( TaskPlan, APlanGrowsAPassAtATime )
+    {
+        std::string pass;
+
+        for ( int step = 1; step <= 20; ++step )
+        {
+            pass += std::format( "{}try {}", step == 1 ? "" : "\\n", step );
+        }
+
+        TaskPlan plan;
+        (void)plan.make( R"({"steps":")" + pass + R"("})" );
+        (void)plan.update( marking( 20, "done" ) );
+        ASSERT_FALSE( plan.unfinished() );
+
+        (void)plan.change( R"({"steps":"Look at what came out\nTry again"})" );
+        EXPECT_EQ( plan.size(), 22u );
+        EXPECT_EQ( plan.currentStepNumber(), "21" );
+
+        TaskPlan found;
+        found.restore( plan.toJson() );
+        EXPECT_EQ( found.words(), plan.words() );
+
+        const std::string many = pass + "\\none more";
+        TaskPlan fresh;
+        (void)fresh.make( R"({"steps":"Sand\nPaint"})" );
+        EXPECT_THROW( (void)fresh.change( R"({"steps":")" + many + R"("})" ), std::runtime_error );
+        EXPECT_EQ( fresh.words(), "1. [in progress] Sand\n2. [to do] Paint" ) << "a change refused changes nothing";
     }
 }

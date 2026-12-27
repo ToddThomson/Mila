@@ -39,6 +39,10 @@
       "text": "For work of several steps in a project, make a plan the user can see, and mark a step done only when it is. A question or a discussion needs no plan."
     },
     {
+      "when": "change_plan",
+      "text": "A project has one plan. When what is left of it changes, change it with change_plan, which keeps what is finished."
+    },
+    {
       "when": "note_understanding",
       "text": "When this turn changed what you understand of a project, record it with note_understanding before you write your reply."
     },
@@ -69,7 +73,7 @@
   "tools": [
     {
       "name": "make_plan",
-      "description": "Make the plan for a large piece of work: two or more steps, one a line, in order. The user sees it, and its first step starts at once, so go on with the work. Call it again to replace the plan.",
+      "description": "Make the plan for a large piece of work: two or more steps, one a line, in order. The user sees it, and its first step starts at once, so go on with the work. A project has one plan: use change_plan to change the one it has.",
       "summary": "Making a plan",
       "parameters": {
         "type": "object",
@@ -104,6 +108,32 @@
           "step",
           "status"
         ]
+      }
+    },
+    {
+      "name": "change_plan",
+      "description": "Change what is left of the project's plan: steps added, removed, reworded or put in another order. Finished steps stay as they are. For a plan of something else, end this one by giving no steps, then call make_plan.",
+      "summary": "Changing the plan",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "steps": {
+            "type": "string",
+            "description": "Every step still to do, one a line, in order, the one to do now first. Empty when nothing is left to do."
+          }
+        },
+        "required": [
+          "steps"
+        ]
+      }
+    },
+    {
+      "name": "read_plan",
+      "description": "Read the project's plan: its steps, and which are finished.",
+      "summary": "Reading the plan",
+      "parameters": {
+        "type": "object",
+        "properties": {}
       }
     },
     {

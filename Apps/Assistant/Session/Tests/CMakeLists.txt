@@ -31,12 +31,16 @@ add_executable( AssistantSessionTests
     "RoundRecord.cpp"
     "PersonRecord.cpp"
     "TaskPlan.cpp"
+    "ProjectPlan.cpp"
     "ProjectExplorer.cpp"
     "ProgramRunner.cpp"
     "ProgramKind.cpp"
     "WindowRuns.cpp"
     "ProgramTool.cpp"
     "GitStatus.cpp"
+    "ProjectHistory.cpp"
+    "MilaFolder.cpp"
+    "ChangeRecorder.cpp"
     "ProjectData.cpp"
     "RecordMaker.cpp"
     "DataTools.cpp"
@@ -52,6 +56,7 @@ add_executable( AssistantSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/StoreFile.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/RoundRecord.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/PersonRecord.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/ProjectPlan.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/Places.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/RecordSearch.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/Offers.cpp"
@@ -68,6 +73,9 @@ add_executable( AssistantSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/WindowRuns.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/ProgramRunner.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Implementation/GitStatus.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/History/Implementation/ProjectHistory.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/History/Implementation/MilaFolder.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/History/Implementation/ChangeRecorder.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/FilesConnector.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/ProjectData.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/ProjectApp.cpp"
@@ -114,6 +122,7 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.ProjectsFolder.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.RoundRecord.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.PersonRecord.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.ProjectPlan.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_KEY_STORE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.IgnoreRules.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.ProjectTree.ixx"
@@ -125,6 +134,12 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.WindowRuns.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.ProgramRunner.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Explorer/Assistant.GitStatus.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/History/Assistant.VersionOrigin.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/History/Assistant.HistoryVersion.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/History/Assistant.FileChange.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/History/Assistant.ProjectHistory.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/History/Assistant.MilaFolder.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/History/Assistant.ChangeRecorder.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.Connector.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.FilesConnector.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Assistant.ProjectData.ixx"
@@ -145,7 +160,9 @@ if( MSVC )
     target_compile_options( AssistantSessionTests PRIVATE /bigobj )
 endif()
 
-target_link_libraries( AssistantSessionTests PRIVATE Mila gtest gtest_main ${MILA_SESSION_KEY_STORE_LIBRARIES}
+target_include_directories( AssistantSessionTests SYSTEM PRIVATE "${libgit2_SOURCE_DIR}/include" )
+
+target_link_libraries( AssistantSessionTests PRIVATE Mila libgit2package gtest gtest_main ${MILA_SESSION_KEY_STORE_LIBRARIES}
     ${MILA_SESSION_FOLDER_WATCHER_LIBRARIES} )
 
 gtest_discover_tests( AssistantSessionTests

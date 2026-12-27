@@ -4,7 +4,8 @@ How an agent carries a task to its end over many responses, knows how it ended, 
 the task, its budget, the autonomy policy, the trace and the folder that holds them.
 
 **Status:** agreed 2026-11-03 (decisions in section 10). Not scheduled, no code, apart from compaction's seam
-(section 7), which is part of v0.21.0's compaction item. This carries
+(section 7), which is part of v0.21.0's compaction item. v0.21.0's worker (`../Apps/AssistantMasterSession.md` 10, phase 3,
+admitted 2026-12-14) needs phase 2 of section 11 sooner than decision 7 has it. This carries
 `Direction.md` 6.1 and `MilaProductFamily.md` *Agentic* into today's `Mila::Agents`.
 
 ---
@@ -227,6 +228,22 @@ it is kept through compaction and written in `task.json`.
 
 Its contract stays as Mila Assistant has it, with one addition: `finish_task` with steps still pending goes back to the
 model saying which, as a failed check does.
+
+### 8.1 A plan whose steps are tasks (*current thinking*, 2026-12-26)
+
+For a job longer than one context, each step of the plan is a task of its own: its goal, its check, its budget and a new
+conversation. It begins with its part of the plan and the notes of the steps before it, and ends by leaving notes of its own.
+So the plan is written after every step and is enough to go on from, where `conversation.json` serves only a step in progress.
+
+- **`TaskPlan` gains,** for each step, a check and the notes it left, and for the whole plan its goal and the goal's check: work
+  towards a goal takes several passes, each planned from what the last one showed (`../Apps/AssistantMasterSession.md` 4.4).
+- **It already has `change_plan` and `read_plan`** in Mila Assistant (2026-12-26): the steps not finished are replaced and the
+  finished ones stand, and the plan is the project's, kept in its folder.
+- **The library offers it to any program.** Mila Assistant's long session is its first use
+  (`../Apps/AssistantMasterSession.md` 4.4). The inference server has none, since a harness brings its own plan.
+- **The cost is what a new context forgets.** The notes have to carry it and stay short, and whether they do is measured.
+
+### 8.2 Get Things Done
 
 Get Things Done then runs on `run`, and its own plan is deleted. Its person stays present through the asker. The trace
 gives the window nothing new it must show.

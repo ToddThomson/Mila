@@ -243,6 +243,7 @@ namespace Mila::Tests::Apps::Assistant
 
     TEST_F( GitStatusReaderTest, ReadsTheRootReadOnlyWithNoNetworkAndSaysTheFiles )
     {
+        std::filesystem::create_directories( root_ / ".mila" );
         GitStatusReader& status = reader( std::make_shared<CannedContainer>( "1 .M N... 100644 100644 100644 a b main.cpp\0? new.txt\0"s ) );
 
         EXPECT_TRUE( status.handle( { { "type", "project.git_status" }, { "project", "p" } } ) );
@@ -262,6 +263,7 @@ namespace Mila::Tests::Apps::Assistant
         ASSERT_EQ( run.folders.size(), 1u );
         EXPECT_EQ( run.folders.front().access, Mila::Agents::FolderAccess::Read );
         EXPECT_FALSE( run.network );
+        EXPECT_EQ( run.off_limits, std::vector<std::filesystem::path>{ std::filesystem::canonical( root_ ) / ".mila" } );
         EXPECT_FALSE( run.home.empty() );
         EXPECT_EQ( run.program_folders, std::vector<std::filesystem::path>{ tools_ } );
         EXPECT_NE( run.command_line.find( "--no-optional-locks" ), std::string::npos );

@@ -35,8 +35,7 @@ for the models that fit it -- it is a tier, not the ceiling.
 the capabilities above, but how far each model is tuned -- its kernels' efficiency, its long-context
 investigations, its further profiles -- follows the card class it is for. On the 16 GB card that is Gemma 4,
 whose models fit with room to spend on context, a vision tower and a draft model; a 27B fits there with
-none, so Qwen 3.8's tuning (section 8.3, Q9 and the FP4 build's long-context loss) waits in `Vnext.md` for a
-24 or 32 GB card. A capability one family has and another lacks is still a gap; a kernel one family has
+none, and Qwen 3.8's tuning is not done: the model is dropped from 0.21 (2026-12-26, `Qwen3.8.md`). A capability one family has and another lacks is still a gap; a kernel one family has
 tuned and another has not is not.
 
 **Every automatic value is a validated value.** Since `Deployment.md` Phase 3 the planner may choose any
@@ -54,7 +53,8 @@ has been measured; where it has not, the family is not finished.
 | Llama 3.1 8B Instruct | Llama | `Llama-3.1-8B-Instruct-fp4` | 12 GB |
 | Gemma 4 12B | Gemma | `gemma-4-12b-it-fp4` | 12 GB |
 | Gemma 4 26B-A4B | Gemma (mixture of experts) | none -- in `Lib/Src`, gated, unpublished | 16 GB, and not yet at context 8192 (3.6) |
-| Qwen 3.8 27B | Qwen | `Qwen3.8-27B-fp4`; `Qwen3.8-27B-cb2-3` fitted, unpublished | FP4: 16 GB, short of 32K. cb2-3: 12-16 GB (8.3) |
+| Qwen 3.8 27B | Qwen | `Qwen3.8-27B-fp4`; `Qwen3.8-27B-cb2-3` fitted, unpublished | FP4: 16 GB, short of 32K. cb2-3: 12-16 GB (8.3). Dropped from 0.21, 2026-12-26 |
+| Qwen 4 35B-A3B | Qwen 4 (mixture of experts) | none yet -- `qwen4-35b-a3b-q4_0-q8_0`, in the local hub | 16 GB, with about 11 GB of pinned host memory (`Models/Qwen4-MoE.md`) |
 
 ---
 
@@ -759,8 +759,10 @@ llama.cpp's `--reasoning auto` thinks for such a request already. One run per ar
 
 ### 8.3 Qwen 3.8
 
+*The model is dropped from 0.21 (2026-12-26, `Qwen3.8.md`). This section is its history, and nothing in it is scheduled.*
+
 Started 2026-10-03, as Gemma's was: measure first, against llama.cpp, then reconcile. Several of Qwen's
-gaps already have entries under Qwen 3.8 Complete (KV-cache compression, quality beyond 16K, streaming in Chat,
+gaps already had entries in the backlog (KV-cache compression, quality beyond 16K, streaming in Chat,
 the smaller dense members); the stages below add what the measurements found. G1's shared reduction already
 landed, gated by Qwen's scores staying bit-identical.
 
@@ -855,7 +857,7 @@ conversation -- 6.3 s at 8K on FP4, 52 s at 32K on 2.82-bit, each turn. The per-
 `restoreState` exist; a whole-model property does not (`BACKLOG.md`, Mila::Agents, "Qwen refuses prompt-prefix reuse").
 
 **Q6 -- An FP8 KV cache.** A capacity item on 16 GB, not a nicety: 32 KiB a token saved across the 16 cached layers,
-about 1 GB at 32K, which is FP4's whole shortfall there (`BACKLOG.md`, Qwen 3.8 Complete).
+about 1 GB at 32K, which is FP4's whole shortfall there.
 
 **Q7 -- Quality across the planner's range, through ContextProfile.** Measured to 16K only. The 2.82-bit plan puts
 DeltaNet's query and key at 3 bits, the opposite of NVIDIA's choice to keep every attention-side projection at 8,

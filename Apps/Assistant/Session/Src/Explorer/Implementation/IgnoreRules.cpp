@@ -196,10 +196,17 @@ namespace Mila::Assistant
     {
     }
 
-    IgnoreRules IgnoreRules::forFolder( const std::filesystem::path& root, std::string_view folder )
+    IgnoreRules IgnoreRules::defaults()
     {
         IgnoreRules rules;
         rules.add( kDefaults, "" );
+
+        return rules;
+    }
+
+    IgnoreRules IgnoreRules::forFolder( const std::filesystem::path& root, std::string_view folder )
+    {
+        IgnoreRules rules = defaults();
 
         std::vector<std::string> bases{ std::string() };
 

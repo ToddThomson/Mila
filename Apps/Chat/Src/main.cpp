@@ -422,7 +422,8 @@ static void printUsage( const char* prog_name )
         << "                     or the context is full.\n"
         << "\n"
         << "  quantization       none | fp8 | fp4 | q4_0. Quantizes unquantized weights on load;\n"
-        << "                     a name ending -fp4/-fp8/-q4_0 is already quantized and refuses it.\n"
+        << "                     a name ending -fp4/-fp8/-q4_0/-q8_0 is already quantized and\n"
+        << "                     refuses it.\n"
         << "\n";
 
     // What is loadable is what is installed, so the list is read rather than compiled in.

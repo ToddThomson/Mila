@@ -67,11 +67,6 @@ namespace Mila::Assistant
         request.withAllowedDevices( devices_ )
             .withKvCacheCompression( Mila::Dnn::KvCacheCompression::None );
 
-        if ( settings_.pinnable_host_version == Mila::getAPIVersion().toString() )
-        {
-            request.withPinnableHostMemory( settings_.pinnable_host );
-        }
-
         if ( quantization && *quantization != WeightQuantization::None )
         {
             request.withWeightQuantization( *quantization );
@@ -221,28 +216,7 @@ namespace Mila::Assistant
 
         try
         {
-            try
-            {
-                model_.open( name, request, plan );
-            }
-            catch ( const std::bad_alloc& )
-            {
-                // The host memory it was planned on was read by an earlier load, and this computer may have less to pin
-                // now: read again, once, and planned on that.
-                if ( request.getPinnableHostMemory().bytes == 0 )
-                    throw;
-
-                settings_.pinnable_host = {};
-                send( "log", { { "level", "info" }, { "text", std::format( "{} ran out of memory on a plan from an earlier "
-                    "reading of host memory; planned again", name ) } } );
-                model_.open( name, DeploymentRequest( request ).withPinnableHostMemory( {} ) );
-            }
-
-            if ( const auto& found = model_.agent().plan().reading().pinnable_host; found.bytes != 0 )
-            {
-                settings_.pinnable_host = found;
-                settings_.pinnable_host_version = Mila::getAPIVersion().toString();
-            }
+            model_.open( name, request, plan );
         }
         catch ( const Mila::Deployment::OpenRefusedError& error )
         {

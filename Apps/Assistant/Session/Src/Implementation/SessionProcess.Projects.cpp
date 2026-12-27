@@ -18,11 +18,13 @@ import Assistant.Journal;
 import Assistant.IgnoreRules;
 import Assistant.ProjectApp;
 import Assistant.ProjectPlacement;
+import Assistant.ProjectPlan;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
 import Assistant.MemoryHolder;
+import Assistant.MilaFolder;
 import Assistant.MilaLicense;
 import Assistant.Models;
 import Assistant.Offers;
@@ -393,6 +395,7 @@ namespace Mila::Assistant
             {
                 conversation_project_.clear();
                 conversation_folder_from_project_ = false;
+                loadPlan();
             }
         }
 
@@ -435,12 +438,13 @@ namespace Mila::Assistant
         }
         else if ( !made.empty() )
         {
-            std::error_code failed;
-
-            if ( std::filesystem::is_empty( pathFromUtf8( made ), failed ) )
+            // The project's plan goes with it to the folder it works in now.
+            if ( access == Mila::Agents::FolderAccess::ReadWrite )
             {
-                std::filesystem::remove( pathFromUtf8( made ), failed );
+                ProjectPlan::move( pathFromUtf8( made ), pathFromUtf8( folder ) );
             }
+
+            MilaFolder::removeUnused( pathFromUtf8( made ) );
         }
 
         if ( !making )

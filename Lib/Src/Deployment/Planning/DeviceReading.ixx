@@ -12,7 +12,7 @@ import std;
 import Compute.Device;
 import Compute.DeviceId;
 import Compute.DeviceRegistry;
-import Deployment.PinnableHostMemory;
+import Compute.PinnableHostMemoryInfo;
 
 namespace Mila::Deployment
 {
@@ -45,9 +45,9 @@ namespace Mila::Deployment
         /// Recorded with each plan and ranked by nothing yet (Deployment.md 12.9).
         DevicePerformance performance{};
 
-        /// Host memory the device could map, read only for a plan that keeps weights there, and only up to what that
-        /// plan pins (withPinnableHostMemory).
-        PinnableHostMemory pinnable_host{};
+        /// The computer's memory that could still be pinned for the device, as the system says; a total of zero when it
+        /// does not (Deployment.md 3.7).
+        PinnableHostMemoryInfo pinnable_host{};
 
         /// True when the device reported its memory, so a plan can be priced against it.
         [[nodiscard]] bool reportsMemory() const noexcept
@@ -75,6 +75,7 @@ namespace Mila::Deployment
 
                     reading.total_bytes = memory.total_bytes;
                     reading.free_bytes = memory.total_bytes == 0 ? 0 : memory.free_bytes;
+                    reading.pinnable_host = instance->getPinnableHostMemoryInfo();
                     reading.allocation_granularity = instance->getAllocationGranularity();
                     reading.hardware_name = instance->getHardwareName();
                     reading.stable_identity = instance->getStableIdentity();
@@ -84,36 +85,6 @@ namespace Mila::Deployment
             {
                 reading.free_bytes = 0;
                 reading.total_bytes = 0;
-            }
-
-            return reading;
-        }
-
-        /**
-         * @brief This reading with the host memory its device could map, read now by pinning @p blocks.
-         *
-         * A trial: the blocks are pinned and let go, about 2.5 s for 14 GB, so it is read only for a plan that keeps
-         * weights in host memory.
-         *
-         * @param blocks The allocations the plan's load would make (DeploymentPlan::pinnedHostBlocks).
-         */
-        [[nodiscard]] DeviceReading withPinnableHostMemory( std::span<const std::size_t> blocks ) const noexcept
-        {
-            DeviceReading reading = *this;
-            reading.pinnable_host = {};
-
-            try
-            {
-                const std::shared_ptr<Device> instance = DeviceRegistry::instance().getDevice( device );
-
-                if ( instance )
-                {
-                    const std::size_t pinned = instance->readPinnableHostBytes( blocks );
-                    reading.pinnable_host = { .bytes = pinned,
-                        .is_limit = pinned < std::reduce( blocks.begin(), blocks.end(), std::size_t{ 0 } ) };
-                }
-            } catch ( const std::exception& )
-            {
             }
 
             return reading;

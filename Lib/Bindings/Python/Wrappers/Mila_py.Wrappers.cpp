@@ -427,11 +427,11 @@ namespace Mila::Bindings
                 case DeviceShortfall::Reason::HostMemoryDoesNotFit:
                     return std::format(
                         "'{}' does not fit with CUDA device {} at context_length {}: it needs {} of pinned system "
-                        "memory, and this computer pins {}. context_length='auto' chooses the longest "
+                        "memory, and this computer can pin {} now. context_length='auto' chooses the longest "
                         "that fits.",
                         subject, device_index, shortfall.contextLength(),
-                        formatGigabytes( shortfall.pinnedBytes() ),
-                        formatGigabytes( shortfall.reading().pinnable_host.bytes ) );
+                        formatGigabytes( shortfall.hostBytesNeeded() ),
+                        formatGigabytes( shortfall.hostBytesAvailable() ) );
             }
 
             return std::format( "'{}' does not fit on CUDA device {}.", subject, device_index );

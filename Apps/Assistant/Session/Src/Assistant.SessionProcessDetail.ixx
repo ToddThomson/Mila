@@ -7,6 +7,8 @@ export module Assistant.SessionProcessDetail;
 
 import std;
 import nlohmann.json;
+import Assistant.MilaFolder;
+import Assistant.ProjectPlan;
 import Assistant.Settings;
 import Mila;
 
@@ -157,7 +159,7 @@ namespace Mila::Assistant::SessionProcessDetail
         const std::string path = sent.value( "path", std::string{} );
         std::error_code failed;
 
-        if ( !root.value( "made", false ) || !std::filesystem::is_empty( pathFromUtf8( was ), failed ) )
+        if ( !root.value( "made", false ) || !MilaFolder::isUnused( pathFromUtf8( was ) ) )
         {
             problem = "Only the folder Mila made for a project, while it is still empty, can be changed. Move the "
                 "project's folder on disk instead.";
@@ -172,8 +174,9 @@ namespace Mila::Assistant::SessionProcessDetail
             return std::nullopt;
         }
 
-        // Only an empty folder is removed, so nothing anyone put there since is lost.
-        std::filesystem::remove( pathFromUtf8( was ), failed );
+        // Only a folder nothing was put in is removed, so nothing is lost; the project's plan goes with it.
+        ProjectPlan::move( pathFromUtf8( was ), pathFromUtf8( path ) );
+        MilaFolder::removeUnused( pathFromUtf8( was ) );
         root = { { "path", path }, { "access", "read_write" } };
 
         return nlohmann::json{ { "kind", "project.folder_changed" }, { "path", path }, { "from", was } };

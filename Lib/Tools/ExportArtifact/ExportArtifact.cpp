@@ -18,7 +18,7 @@ namespace
         std::cout <<
             "Usage: ExportArtifact <source.bin> <destination.safetensors> [options]\n"
             "\n"
-            "  --quantization <fp4|fp8|q4_0|plan|fp4-cb3|none>\n"
+            "  --quantization <fp4|fp8|q4_0|q4_0-q8_0|plan|fp4-cb3|none>\n"
             "                                 Weight quantization to apply on load\n"
             "                                 (default: fp4). 'plan' is the family's own\n"
             "                                 per-role allocation and needs a source whose\n"

@@ -103,7 +103,7 @@ function reduceMessage( state, message )
     switch ( message.type )
     {
         case 'session.state':
-            return planInTranscript( reduceSessionState( state, message ) );
+            return reduceSessionState( state, message );
 
         case 'models.list':
             return {
@@ -130,7 +130,7 @@ function reduceMessage( state, message )
                 ? { ...item, title: 'New chat' } : item ) ) } );
 
         case 'projects.list':
-            return reduceProjectsList( state, message );
+            return planInTranscript( reduceProjectsList( state, message ) );
 
         case 'activity.list':
             return reduceActivityList( state, message );
@@ -513,7 +513,7 @@ function reduceConversationViewed( state, message )
     if ( message.id === activeId )
         return reduce( state, { type: 'conversation.return' } );
 
-    const shown = reduceConversationLoaded( state, message );
+    const shown = planInTranscript( reduceConversationLoaded( state, message ) );
     const viewing = { activeId, held, project: message.project ?? null, folder: message.folder ?? null, ended: message.ended === true };
     const home = chatContext( state, message );
 
@@ -563,7 +563,7 @@ export function activeChatId( state )
 
 /**
  * The session as the shown chat has it: the session's own, or, for a chat viewed, its project, folder and whether it is
- * the setup's, ended, with nothing allowed and no plan, since the session does not hold it (4.7).
+ * the setup's, ended, with nothing allowed, since the session does not hold it (4.7).
  */
 export function shownSession( state )
 {
@@ -571,51 +571,39 @@ export function shownSession( state )
         return state.session;
 
     return { ...state.session, project: state.viewing.project, folder: state.viewing.folder, folder_access: 'read',
-        folder_from_project: false, ended: state.viewing.ended, plan: null, allowed_for_chat: [] };
+        folder_from_project: false, ended: state.viewing.ended, allowed_for_chat: [] };
 }
 
-/** Whether a call made the chat's plan: `make_plan`, or `propose_plan` in a chat stored before 2026-12-13. */
+/** Whether a call made a plan: `make_plan`, or `propose_plan` in a chat stored before 2026-12-13. */
 export function isPlanCall( name )
 {
     return name === 'make_plan' || name === 'propose_plan';
 }
 
 /**
- * The chat's plan, as the session holds it, kept on the call that proposed it: the conversation shows the plan where it
- * was approved, each step as it stands (MilaAssistant.md 3.1, revised 2026-11-26: no longer pinned above the bar). The
- * session holds the latest plan approved, so it is the latest approved proposal's.
+ * Each project's plan, kept on the call that made it: the conversation shows a plan where it was made, each step as it
+ * stands (MilaAssistant.md 3.1), in the chat under way and in one only viewed. A project has one plan and any of its chats
+ * may have made it, so a call whose plan was replaced keeps what it last showed.
  */
 function planInTranscript( state )
 {
-    const plan = state.session === null || !Array.isArray( state.session.plan ) ? null : state.session.plan;
+    const plans = new Map( state.projects.filter( ( project ) => project.plan ).map( ( project ) => [ project.plan.id, project.plan.steps ] ) );
+    let changed = false;
 
-    // The session's plan is the active chat's, never a chat only viewed (4.7).
-    if ( plan === null || state.viewing !== null )
-        return state;
-
-    for ( let index = state.transcript.length - 1; index >= 0; index = index - 1 )
+    const transcript = state.transcript.map( ( entry ) =>
     {
-        const entry = state.transcript[ index ];
+        const made = madePlan( entry );
+        const plan = made === undefined ? undefined : plans.get( made.planId );
 
-        if ( entry.kind !== 'assistant' )
-            continue;
+        if ( plan === undefined || JSON.stringify( made.plan ?? null ) === JSON.stringify( plan ) )
+            return entry;
 
-        const proposed = entry.blocks.filter( ( block ) => block.kind === 'tool' && isPlanCall( block.name )
-            && block.result !== null && !block.isError && block.decision !== 'deny' ).pop();
+        changed = true;
 
-        if ( proposed === undefined )
-            continue;
+        return updateToolBlock( entry, made.callId, { plan } );
+    } );
 
-        if ( JSON.stringify( proposed.plan ?? null ) === JSON.stringify( plan ) )
-            return state;
-
-        const transcript = state.transcript.slice();
-        transcript[ index ] = updateToolBlock( entry, proposed.callId, { plan } );
-
-        return { ...state, transcript };
-    }
-
-    return state;
+    return changed ? { ...state, transcript } : state;
 }
 
 function readArguments( block )
@@ -1108,7 +1096,7 @@ function syncOffers( state )
 
 function reduceToolResult( turn, message )
 {
-    const change = { result: message.result, isError: message.is_error, choices: null };
+    const change = { result: message.result, isError: message.is_error, choices: null, planId: message.plan_id ?? null };
 
     return updateToolBlock( turn, message.call_id, change );
 }
@@ -1185,7 +1173,22 @@ function reduceConversationLoaded( state, message )
         entries = [ ...entries, assistant ];
     }
 
-    return { ...state, conversationId: message.id, transcript: entries, attachments: [], nextEntryNumber: number };
+    return { ...state, conversationId: message.id, transcript: withOwnPlan( entries, message.plan ), attachments: [], nextEntryNumber: number };
+}
+
+/** A chat stored while a plan was kept with its chat, that plan drawn on the last call that made one. */
+function withOwnPlan( entries, plan )
+{
+    const index = Array.isArray( plan ) ? entries.findLastIndex( ( entry ) => madePlan( entry ) !== undefined ) : -1;
+
+    return index < 0 ? entries : entries.with( index, updateToolBlock( entries[ index ], madePlan( entries[ index ] ).callId, { plan } ) );
+}
+
+/** The last call of a reply that made a plan, or undefined. */
+function madePlan( entry )
+{
+    return entry.kind !== 'assistant' ? undefined : entry.blocks.filter( ( block ) => block.kind === 'tool' && isPlanCall( block.name )
+        && block.result !== null && !block.isError && block.decision !== 'deny' ).pop();
 }
 
 function storedAssistantTurn( identifier, stored )
@@ -1250,7 +1253,8 @@ function storedToolBlock( identifier, call )
         notRun: call.result === null,
         went: call.went ?? null,
         offer: call.offer ?? null,
-        placed: call.placed === true
+        placed: call.placed === true,
+        planId: call.plan_id ?? null
     };
 }
 
@@ -2161,7 +2165,7 @@ function sessionRow( item, session )
     const summary = typeof session.summary === 'string' && session.summary.length > 0 ? session.summary : null;
 
     return { ...item, project: session.project, created: session.started ?? item.created, updated: session.updated ?? item.updated,
-        wrote, progress: session.progress ?? null, plan: session.progress ? item.plan : null, offers: [], sent: [],
+        wrote, progress: session.progress ?? null, plan: session.progress ? session.plan ?? item.plan : null, offers: [], sent: [],
         reply_start: summary ?? sessionRecords( wrote.length, session.commands ?? 0, session.app === true ), summary };
 }
 
@@ -2265,7 +2269,7 @@ function pulseOf( chats, events, now )
 }
 
 /**
- * Every project with what its pages show of it: its state, its chats, what Mila wrote in them, its plans, when it last
+ * Every project with what its pages show of it: its state, its chats, what Mila wrote in them, when it last
  * changed (itself or one of its chats), its latest event and its last fourteen days. The most recently changed first.
  */
 export function projectSummaries( state, now = new Date() )
@@ -2277,14 +2281,12 @@ export function projectSummaries( state, now = new Date() )
         const changes = [ project.updated, ...chats.map( ( item ) => item.updated ) ].filter( Boolean );
         const updated = changes.reduce( ( latest, time ) => ( time > latest ? time : latest ), project.created ?? '' );
         const made = chats.reduce( ( total, item ) => total + filesOf( item ).length, 0 );
-        const plans = chats.filter( ( item ) => Boolean( item.progress ) ).length;
 
         return {
             project,
             state: projectState( state, project.id ),
             chats,
             made,
-            plans,
             updated,
             latest: events.length > 0 ? events[ 0 ] : null,
             pulse: pulseOf( chats, events, now )

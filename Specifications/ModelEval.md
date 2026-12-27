@@ -272,6 +272,8 @@ the Hub's data files): two served arms paired and compared, the result file writ
 
 ### Phase 8 -- Qwen 3.8 27B for agentic work
 
+*Qwen 3.8 is dropped from 0.21 (2026-12-26, `Qwen3.8.md`), so its arms are not run. Which model this phase measures next is not decided.*
+
 The FP4 build and the 2.82-bit build, the latter re-fitted on calibration text that carries tool calls
 (`Qwen3.8.md`, *The 2.82-bit build misnames tools, and the packed path is not why*), each measured as Mila calls a
 model agentic. Agentic work needs at least 64K of context (`Qwen3.8.md`, *Agentic deployment on the 16 GB card*):

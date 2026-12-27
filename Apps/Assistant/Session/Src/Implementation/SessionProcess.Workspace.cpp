@@ -18,6 +18,7 @@ import Assistant.Journal;
 import Assistant.IgnoreRules;
 import Assistant.ProjectApp;
 import Assistant.ProjectPlacement;
+import Assistant.ProjectPlan;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
 import Assistant.WorkspaceFolder;
@@ -148,7 +149,6 @@ namespace Mila::Assistant
             { "project", conversation_project_.empty() ? nlohmann::ordered_json( nullptr ) : nlohmann::ordered_json( conversation_project_ ) },
             { "folder_from_project", conversation_folder_.has_value() && conversation_folder_from_project_ },
             { "ended", !conversation_ended_.empty() },
-            { "plan", plan_.toJson() },
             { "web_search", web_search_.has_value() },
             { "run_commands", settings_.run_commands },
             { "person_name", settings_.person_name },
@@ -243,9 +243,26 @@ namespace Mila::Assistant
         return allowed;
     }
 
-    void SessionProcess::sendConversations()
+    nlohmann::json SessionProcess::chatsListed() const
     {
         nlohmann::json items = store_.list();
+
+        for ( const nlohmann::json& project : projects_.list() )
+        {
+            const std::string folder = madeOrHeldFolder( project );
+
+            if ( const auto plan = folder.empty() ? std::nullopt : ProjectPlan::read( pathFromUtf8( folder ) ) )
+            {
+                givePlan( items, project.value( "id", std::string{} ), plan->conversation, plan->steps );
+            }
+        }
+
+        return items;
+    }
+
+    void SessionProcess::sendConversations()
+    {
+        nlohmann::json items = chatsListed();
 
         // Each file Mila wrote is compared with the disk as the list is drawn (AssistantInterface.md 4.3, *Needs you*).
         const auto compare = [this]( nlohmann::json& holder )
@@ -351,6 +368,14 @@ namespace Mila::Assistant
             const nlohmann::json understanding = projects_.understanding( project.value( "id", std::string{} ) );
             item[ "understanding" ] = understanding.value( "current", nlohmann::json( nullptr ) );
             item[ "waiting" ] = understanding.value( "waiting", nlohmann::json( nullptr ) );
+
+            // Its plan, which its page and the explorer show: the steps, how far they came and the chat that last worked on
+            // them.
+            const std::string folder = madeOrHeldFolder( project );
+            const auto plan = folder.empty() ? std::nullopt : ProjectPlan::read( pathFromUtf8( folder ) );
+            item[ "plan" ] = !plan ? nlohmann::json( nullptr )
+                : nlohmann::json{ { "id", plan->id }, { "updated", plan->updated }, { "conversation", plan->conversation },
+                    { "steps", plan->steps.toJson() }, { "progress", plan->steps.progress() } };
 
             // The project's app by name, or null, so the Workspace can offer every app at a click (2026-12-12:
             // the Workspace shows the projects' apps, to reach them fast).

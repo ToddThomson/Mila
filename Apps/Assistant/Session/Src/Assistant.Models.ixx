@@ -167,18 +167,6 @@ namespace Mila::Assistant
 
         std::vector<Mila::Deployment::PublishedModelFit> plain = Mila::Deployment::planPublishedModels( *hub, owner, request );
 
-        // Host memory the system was found to pin for these, which the next plans, made at once, do not read again.
-        Mila::Deployment::PinnableHostMemory pinnable = request.getPinnableHostMemory();
-
-        for ( const Mila::Deployment::PublishedModelFit& fit : plain )
-        {
-            if ( fit.plans && fit.plans->best().reading().pinnable_host.bytes > pinnable.bytes )
-                pinnable = fit.plans->best().reading().pinnable_host;
-        }
-
-        deep.withPinnableHostMemory( pinnable );
-        compressed.withPinnableHostMemory( pinnable );
-
         std::vector<Mila::Deployment::PublishedModelFit> deep_plain = automatic
             ? Mila::Deployment::planPublishedModels( *hub, owner, deep )
             : std::vector<Mila::Deployment::PublishedModelFit>{};
@@ -443,8 +431,8 @@ namespace Mila::Assistant
 
             case DeviceShortfall::Reason::HostMemoryDoesNotFit:
                 return std::format( "A context of {} needs {} of this computer's memory set aside for the GPU, and it can "
-                    "set aside {}.", shortfall.contextLength(), formatBytes( shortfall.pinnedBytes() ),
-                    formatBytes( shortfall.reading().pinnable_host.bytes ) );
+                    "set aside {}.", shortfall.contextLength(), formatBytes( shortfall.hostBytesNeeded() ),
+                    formatBytes( shortfall.hostBytesAvailable() ) );
         }
 
         return refusal.toString();

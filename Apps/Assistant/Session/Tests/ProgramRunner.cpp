@@ -295,6 +295,8 @@ namespace Mila::Tests::Apps::Assistant
         EXPECT_EQ( run.folders[ 0 ].access, Mila::Agents::FolderAccess::ReadWrite );
         EXPECT_EQ( run.start_folder, root );
         EXPECT_FALSE( run.network );
+        EXPECT_EQ( run.off_limits, std::vector<std::filesystem::path>{ root / ".mila" } );
+        EXPECT_TRUE( std::filesystem::is_directory( root / ".mila" ) ) << "made before the program that could make it";
         EXPECT_EQ( run.program_folders, std::vector<std::filesystem::path>{ base_ / "Tools" } );
         EXPECT_EQ( run.environment, std::vector<std::string>{ "TOOL=1" } );
         EXPECT_FALSE( run.home.empty() );
@@ -397,6 +399,7 @@ namespace Mila::Tests::Apps::Assistant
 
         ASSERT_EQ( container_->runs.size(), 1u );
         EXPECT_EQ( container_->runs[ 0 ].folders[ 0 ].access, Mila::Agents::FolderAccess::Read );
+        EXPECT_FALSE( std::filesystem::exists( root_ / ".mila" ) ) << "nothing is made in a project held to read";
     }
 
 #if defined( __APPLE__ )

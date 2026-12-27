@@ -151,7 +151,8 @@ function anUnfinishedSetupNeedsThePersonWithWhatIsStillToDoAndShowsNoPlan()
 
     // The greeting asks only the name (AssistantPersonRecord.md 6).
     assert.deepEqual( stillToDo( asked ), [ 'What to call you' ] );
-    assert.equal( asked.session.plan, null, 'the setup is not a plan, and none is drawn' );
+    assert.ok( asked.transcript.every( ( entry ) => ( entry.blocks ?? [] ).every( ( block ) => block.plan === undefined ) ),
+        'the setup is not a plan, and none is drawn' );
 
     const waiting = needsYou( asked ).find( ( row ) => row.item.id === asked.session.setup_conversation );
     assert.ok( waiting !== undefined, 'the unfinished setup is under Needs you' );

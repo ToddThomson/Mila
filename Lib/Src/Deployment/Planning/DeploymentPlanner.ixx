@@ -43,6 +43,12 @@ namespace Mila::Deployment
         return available > headroom ? available - headroom : 0;
     }
 
+    /// Host memory a plan may pin: what is left now, or all the system allows when an empty computer is asked about.
+    export std::size_t hostBudget( const DeploymentRequest& request, const DeviceReading& reading ) noexcept
+    {
+        return request.plansAgainstWholeDeviceMemory() ? reading.pinnable_host.total_bytes : reading.pinnable_host.available_bytes;
+    }
+
     /**
      * @brief Plan a request on the device a reading describes, or refuse it.
      *

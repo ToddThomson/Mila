@@ -249,14 +249,15 @@ namespace Mila::Agents
 
         /**
          * @brief Every name a run is denied this time: of a file with a name outside the held folders, or in one held to
-         *        read where this one is written (ContainedPrograms.md 11.3).
+         *        read where this one is written, or in a folder off limits to it (ContainedPrograms.md 11.3).
          *
          * macOS lists no file's names, so they are counted: each folder is walked, and a file whose names found are as many
-         * as its link count has every name inside.
+         * as its link count has every name inside. A name in an off-limits folder counts as outside, and is not listed,
+         * since its folder is denied whole.
          *
          * @return False when the deadline passed or stop was requested first.
          */
-        bool findSecondNames( const std::vector<HeldFolder>& held, std::chrono::steady_clock::time_point deadline,
+        bool findSecondNames( const std::vector<HeldFolder>& held, const std::vector<std::string>& off_limits, std::chrono::steady_clock::time_point deadline,
             const std::stop_token& stop, std::vector<std::string>& denied )
         {
             struct Names
@@ -309,6 +310,11 @@ namespace Mila::Agents
                 }
 
                 if ( entry->fts_info != FTS_F || !S_ISREG( entry->fts_statp->st_mode ) || entry->fts_statp->st_nlink < 2 )
+                {
+                    continue;
+                }
+
+                if ( std::ranges::any_of( off_limits, [entry]( const std::string& folder ) { return holds( folder, entry->fts_path ); } ) )
                 {
                     continue;
                 }
@@ -392,6 +398,18 @@ namespace Mila::Agents
             std::filesystem::path path_;
         };
 
+        std::vector<std::string> offLimits( const ContainedRun& run )
+        {
+            std::vector<std::string> folders;
+
+            for ( const auto& folder : run.off_limits )
+            {
+                folders.push_back( folder.string() );
+            }
+
+            return folders;
+        }
+
         /// The MXC request for one run, in contract 1.1.0-alpha, the one every platform sends (ContainedPrograms.md 11.2,
         /// 4.10); with a proxy, its port is the run's only way to the network (11.4). With no time left given, the run
         /// has no limit.
@@ -407,6 +425,9 @@ namespace Mila::Agents
             }
 
             read_write.push_back( run.home.string() );
+
+            std::vector<std::string> denied_paths = offLimits( run );
+            denied_paths.insert( denied_paths.end(), denied.begin(), denied.end() );
 
             // The person's own tools before the system's, as their own PATH has them.
             std::string path;
@@ -439,7 +460,7 @@ namespace Mila::Agents
                     { "commandLine", run.command_line },
                     { "cwd", run.start_folder.string() },
                     { "env", std::move( environment ) } } },
-                { "filesystem", { { "readwritePaths", read_write }, { "readonlyPaths", read_only }, { "deniedPaths", denied } } },
+                { "filesystem", { { "readwritePaths", read_write }, { "readonlyPaths", read_only }, { "deniedPaths", denied_paths } } },
                 { "network", { { "egress", { { "default", "deny" } } }, { "ingress", { { "default", "deny" }, { "hostLoopback", "deny" } } } } },
                 { "ui", { { "disable", true }, { "clipboard", "none" }, { "injection", false } } },
                 { "telemetry", { { "enabled", false } } },
@@ -599,7 +620,7 @@ namespace Mila::Agents
         const auto deadline = std::chrono::steady_clock::now() + run.time;
         ProgramResult result;
 
-        if ( !findSecondNames( heldFolders( run ), deadline, stop, result.withheld ) )
+        if ( !findSecondNames( heldFolders( run ), offLimits( run ), deadline, stop, result.withheld ) )
         {
             if ( stop.stop_requested() )
             {
@@ -723,7 +744,7 @@ namespace Mila::Agents
         {
             std::vector<std::string> denied;
 
-            if ( !findSecondNames( heldFolders( run ), std::chrono::steady_clock::now() + run.time, {}, denied ) )
+            if ( !findSecondNames( heldFolders( run ), offLimits( run ), std::chrono::steady_clock::now() + run.time, {}, denied ) )
             {
                 return std::unexpected( std::string( "the program's folders are too large to check for files with a second name in time" ) );
             }

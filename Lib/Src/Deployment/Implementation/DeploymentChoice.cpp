@@ -93,12 +93,8 @@ namespace Mila::Deployment
 
             DeploymentRequest fp8_request = asked;
             fp8_request.withKvCacheCompression( KvCacheCompression::FP8 );
-            DeploymentRequest fp8_priced = fp8_request;
 
-            if ( plain.plan && plain.plan->reading().pinnable_host.bytes != 0 )
-                fp8_priced.withPinnableHostMemory( plain.plan->reading().pinnable_host );
-
-            Priced fp8 = priceWith( plan, fp8_priced );
+            Priced fp8 = priceWith( plan, fp8_request );
             const bool chosen = chooseKvCache( priceOf( plain ), priceOf( fp8 ) ) == KvCacheCompression::FP8;
             std::string account = std::format( "{}uncompressed cache {}, FP8 cache {}; runs with the {} cache", at, plain.account,
                 fp8.account, chosen ? "FP8" : "uncompressed" );
@@ -135,9 +131,6 @@ namespace Mila::Deployment
 
             DeploymentRequest asked = drafted;
             asked.withAllowedDevices( chosen.plan->device() );
-
-            if ( chosen.plan->reading().pinnable_host.bytes != 0 )
-                asked.withPinnableHostMemory( chosen.plan->reading().pinnable_host );
 
             Priced priced = priceWith( plan, asked );
 

@@ -10,7 +10,7 @@ import { explorerRoot, windowRunOf, milaFilesInRoot, projectChats, pathInRoot, a
     conversationShowsExchange } from '../state.js';
 import { stateDot } from './place-parts.js';
 import { openViewMenu } from './view-menu.js';
-import { sessionDetails } from '../format.js';
+import { planRows, sessionDetails } from '../format.js';
 
 // Ignored files are shown, dimmed, until the person hides them (walk, 2026-12-07: src/ went from the tree mid-turn
 // when Mila's .gitignore listed it, and nothing said why). Kept under a new name, so a choice made when hiding was the
@@ -104,8 +104,8 @@ export function createExplorerView( root, storage, actions )
     let gitAsked = '';
     const projectsClosed = new Set();
 
-    // The sessions the person opened to their details, and those whose plan they opened, as root key and session id;
-    // closed otherwise.
+    // The chats the person opened to their details, as root key and chat id, and the roots whose plan they opened; closed
+    // otherwise.
     const sessionsOpen = new Set();
     const plansOpen = new Set();
 
@@ -377,9 +377,9 @@ export function createExplorerView( root, storage, actions )
         rerender();
     }
 
-    function togglePlan( identifier )
+    function togglePlan()
     {
-        const key = sessionKey( identifier );
+        const key = shownRoot.key;
 
         if ( plansOpen.has( key ) )
             plansOpen.delete( key );
@@ -533,7 +533,7 @@ export function createExplorerView( root, storage, actions )
 
         if ( action === 'explorer-plan-toggle' )
         {
-            togglePlan( row.dataset.identifier );
+            togglePlan();
 
             return;
         }
@@ -692,9 +692,9 @@ export function createExplorerView( root, storage, actions )
             const open = kind === 'project' ? !projectsClosed.has( shownRoot.key )
                 : kind === 'group' ? !chatsClosed.has( shownRoot.key )
                 : kind === 'chat' ? sessionsOpen.has( sessionKey( row.dataset.identifier ) )
-                : kind === 'plan' ? plansOpen.has( sessionKey( row.dataset.identifier ) ) : openFolders( shownRoot.key ).has( row.dataset.path );
+                : kind === 'plan' ? plansOpen.has( shownRoot.key ) : openFolders( shownRoot.key ).has( row.dataset.path );
 
-            if ( open !== ( event.key === 'ArrowRight' ) )
+            if ( open !== ( event.key === 'ArrowRight' ) && ( kind !== 'chat' || row.hasAttribute( 'aria-expanded' ) ) )
             {
                 event.preventDefault();
 
@@ -705,7 +705,7 @@ export function createExplorerView( root, storage, actions )
                 else if ( kind === 'chat' )
                     toggleSession( row.dataset.identifier );
                 else if ( kind === 'plan' )
-                    togglePlan( row.dataset.identifier );
+                    togglePlan();
                 else
                     toggleFolder( row.dataset.path );
             }
@@ -1088,7 +1088,8 @@ export function createExplorerView( root, storage, actions )
             const line = element( 'div', 'explorer-row explorer-chat' );
             const sessionArrow = element( 'span', 'explorer-arrow' );
             const icon = element( 'span', 'explorer-kind' );
-            const detailsOpen = sessionsOpen.has( sessionKey( item.id ) );
+            const detailed = sessionDetails( item, project ).length > 0;
+            const detailsOpen = detailed && sessionsOpen.has( sessionKey( item.id ) );
 
             line.dataset.action = 'explorer-chat';
             line.dataset.kind = 'chat';
@@ -1099,10 +1100,16 @@ export function createExplorerView( root, storage, actions )
             line.title = item.title;
             line.setAttribute( 'role', 'treeitem' );
             line.setAttribute( 'aria-level', '3' );
-            line.setAttribute( 'aria-expanded', detailsOpen ? 'true' : 'false' );
-            sessionArrow.dataset.action = 'explorer-session-toggle';
-            sessionArrow.title = detailsOpen ? 'Hide what it did' : 'Show what it did';
-            setIcon( sessionArrow, detailsOpen ? 'chevronDown' : 'chevronRight' );
+
+            // An arrow only where there is something under it.
+            if ( detailed )
+            {
+                line.setAttribute( 'aria-expanded', detailsOpen ? 'true' : 'false' );
+                sessionArrow.dataset.action = 'explorer-session-toggle';
+                sessionArrow.title = detailsOpen ? 'Hide what waits for you' : 'Show what waits for you';
+                setIcon( sessionArrow, detailsOpen ? 'chevronDown' : 'chevronRight' );
+            }
+
             setIcon( icon, 'chats' );
             line.append( sessionArrow, element( 'span', 'explorer-status' ), icon );
 
@@ -1126,76 +1133,83 @@ export function createExplorerView( root, storage, actions )
             out.push( line );
 
             if ( detailsOpen )
-                sessionDetailRows( item, project, isBusy( state ) && item.id === activeChatId( state ), out );
+                sessionDetailRows( item, project, out );
         }
     }
 
-    /**
-     * What a session did, under its row (2026-12-01): its plan, folded until the person
-     * opens it, and a note of it waiting for them. A step that has begun opens the session where it began; one not yet
-     * begun has nowhere to open, and is not drawn as if it had. Its step in progress spins while the session is working.
-     */
-    function sessionDetailRows( item, project, working, out )
+    /** The project's plan, folded until the person opens it; its step in progress spins while Mila works on it. */
+    function projectPlanRows( shown, state, out )
     {
-        const base = '\u0001chat/' + item.id + '/';
-        const details = sessionDetails( item, project, plansOpen.has( sessionKey( item.id ) ) );
+        const project = state.projects.find( ( candidate ) => candidate.id === shown.project ) ?? null;
+        const plan = project?.plan ?? null;
 
-        // A session's row is at depth 2, in the project's Sessions; its details' depths count from it.
-        const sessionDepth = 2;
+        if ( plan === null )
+            return;
 
-        if ( details.length === 0 )
-            out.push( noteRow( 'Nothing recorded yet', sessionDepth + 1, base, 'quiet' ) );
+        const stored = state.conversations.some( ( item ) => item.id === plan.conversation );
+        const working = isBusy( state ) && activeChatId( state ) === plan.conversation;
 
-        for ( const detail of details )
+        for ( const detail of planRows( plan, plansOpen.has( shown.key ), stored ) )
+            out.push( detailRow( detail, detail.depth, '\u0001', plan.conversation, project, working ) );
+    }
+
+    /** What waits for the person of a chat, under its row. */
+    function sessionDetailRows( item, project, out )
+    {
+        // A chat's row is at depth 2, in the project's Chats; its details' depths count from it.
+        for ( const detail of sessionDetails( item, project ) )
+            out.push( detailRow( detail, 2 + detail.depth, '\u0001chat/' + item.id + '/', item.id, project, false ) );
+    }
+
+    /**
+     * A row of the plan's or of a chat's details. A step that has begun opens its chat where it began; one not yet begun
+     * has nowhere to open, and is not drawn as if it had.
+     */
+    function detailRow( detail, depth, base, identifier, project, working )
+    {
+        const line = element( 'div', 'explorer-row explorer-detail ' + detail.className );
+        const arrow = element( 'span', 'explorer-arrow' );
+        const kind = element( 'span', 'explorer-kind' );
+
+        const opensAs = ( action, name ) =>
         {
-            const line = element( 'div', 'explorer-row explorer-detail ' + detail.className );
-            const arrow = element( 'span', 'explorer-arrow' );
-            const depth = sessionDepth + detail.depth;
+            line.dataset.action = action;
+            line.dataset.kind = name;
+            line.tabIndex = 0;
+            line.setAttribute( 'role', 'treeitem' );
+            line.setAttribute( 'aria-level', String( depth + 1 ) );
+        };
 
-            line.dataset.identifier = item.id;
-            line.dataset.path = base + detail.key;
-            line.style.setProperty( '--depth', String( depth ) );
-            const kind = element( 'span', 'explorer-kind' );
+        line.dataset.identifier = identifier;
+        line.dataset.path = base + detail.key;
+        line.style.setProperty( '--depth', String( depth ) );
 
-            if ( detail.status !== undefined )
-                kind.append( stepMark( detail.status, working ) );
+        if ( detail.status !== undefined )
+            kind.append( stepMark( detail.status, working ) );
 
-            line.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', detail.text ) );
+        line.append( arrow, element( 'span', 'explorer-status' ), kind, element( 'span', 'explorer-name', detail.text ) );
 
-            if ( detail.title )
-                line.title = detail.title;
+        if ( detail.title )
+            line.title = detail.title;
 
-            if ( detail.toggle === 'plan' )
-            {
-                line.dataset.action = 'explorer-plan-toggle';
-                line.dataset.kind = 'plan';
-                line.tabIndex = 0;
-                line.setAttribute( 'role', 'treeitem' );
-                line.setAttribute( 'aria-level', String( depth + 1 ) );
-                line.setAttribute( 'aria-expanded', detail.open ? 'true' : 'false' );
-                setIcon( arrow, detail.open ? 'chevronDown' : 'chevronRight' );
-            }
-            else if ( detail.opens )
-            {
-                line.dataset.action = 'explorer-step';
-                line.dataset.kind = 'step';
-                line.dataset.step = String( detail.step );
-                line.tabIndex = 0;
-                line.setAttribute( 'role', 'treeitem' );
-                line.setAttribute( 'aria-level', String( depth + 1 ) );
-            }
-            else if ( detail.note )
-            {
-                line.dataset.action = 'explorer-session-note';
-                line.dataset.kind = 'note';
-                line.dataset.project = project.id;
-                line.tabIndex = 0;
-                line.setAttribute( 'role', 'treeitem' );
-                line.setAttribute( 'aria-level', String( depth + 1 ) );
-            }
-
-            out.push( line );
+        if ( detail.toggle === 'plan' )
+        {
+            opensAs( 'explorer-plan-toggle', 'plan' );
+            line.setAttribute( 'aria-expanded', detail.open ? 'true' : 'false' );
+            setIcon( arrow, detail.open ? 'chevronDown' : 'chevronRight' );
         }
+        else if ( detail.opens )
+        {
+            opensAs( 'explorer-step', 'step' );
+            line.dataset.step = String( detail.step );
+        }
+        else if ( detail.note )
+        {
+            opensAs( 'explorer-session-note', 'note' );
+            line.dataset.project = project.id;
+        }
+
+        return line;
     }
 
     /** A folder's rows and those of every folder open beneath it, asking for each that is not listed yet. */
@@ -1337,9 +1351,9 @@ export function createExplorerView( root, storage, actions )
 
         const key = JSON.stringify( [ shown, folded, showing, site, showIgnored, editing === null ? null : [ editing.kind, editing.path ],
             selected, state.creation?.request ?? null,
-            state.conversations.map( ( item ) => [ item.id, item.title, item.project, item.wrote?.length ?? 0,
-                ( item.plan ?? [] ).map( ( step ) => step.status ).join() ] ),
-            state.projects.map( ( project ) => [ project.id, project.name, project.waiting?.id ?? null, project.within ?? null ] ),
+            state.conversations.map( ( item ) => [ item.id, item.title, item.project, item.wrote?.length ?? 0 ] ),
+            state.projects.map( ( project ) => [ project.id, project.name, project.waiting?.id ?? null, project.within ?? null,
+                project.plan?.steps ?? null, project.plan?.conversation ?? null ] ),
             Object.keys( state.appFailures ?? {} ).sort(), state.conversationId, chatShown( state ), state.place, state.projectId,
             Array.from( sessionsOpen ), heldClosed.has( shownRoot?.key ), state.session?.busy === true,
             Array.from( plansOpen ), mainView, chatsClosed.has( shown?.key ), projectsClosed.has( shown?.key ),
@@ -1389,6 +1403,7 @@ export function createExplorerView( root, storage, actions )
             if ( folders.has( '' ) )
                 rowsOf( shown, state, milaFilesInRoot( state, shown ), folders, '', 2, rows );
 
+            projectPlanRows( shown, state, rows );
             chatRows( shown, state, rows );
             programRows( shown, state, rows );
         }

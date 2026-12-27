@@ -19,11 +19,13 @@ import Assistant.Journal;
 import Assistant.IgnoreRules;
 import Assistant.ProjectApp;
 import Assistant.ProjectPlacement;
+import Assistant.ProjectPlan;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
 import Assistant.MemoryHolder;
+import Assistant.MilaFolder;
 import Assistant.MilaLicense;
 import Assistant.Models;
 import Assistant.Offers;
@@ -476,6 +478,7 @@ namespace Mila::Assistant
         {
             conversation_project_.clear();
             conversation_folder_from_project_ = false;
+            loadPlan();
         }
 
         if ( conversation_context_ == id )
@@ -507,10 +510,10 @@ namespace Mila::Assistant
         if ( const std::string root = madeOrHeldFolder( *project );
             !root.empty() && project->value( "root", nlohmann::json::object() ).value( "made", false ) )
         {
-            std::error_code failed;
+            // A plan is the project's, so it goes with the project undone.
+            ProjectPlan::remove( pathFromUtf8( root ) );
 
-            if ( std::filesystem::is_empty( pathFromUtf8( root ), failed ) && std::filesystem::remove( pathFromUtf8( root ), failed )
-                && conversation_folder_ == root )
+            if ( MilaFolder::removeUnused( pathFromUtf8( root ) ) && conversation_folder_ == root )
             {
                 conversation_folder_.reset();
                 conversation_folder_access_ = Mila::Agents::FolderAccess::Read;

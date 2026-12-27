@@ -10,6 +10,7 @@ import std;
 import nlohmann.json;
 import Mila;
 import Assistant.BuildIdentity;
+import Assistant.MilaFolder;
 import Assistant.ProgramKind;
 import Assistant.ProjectPrograms;
 import Assistant.ProjectTree;
@@ -287,6 +288,18 @@ namespace Mila::Assistant
         run.program_folders = setup.programs.folders;
         run.environment = setup.programs.environment;
         run.home = home;
+
+        try
+        {
+            run.off_limits = MilaFolder::offLimits( root, asked.writable && asked.kind != ProgramKind::Window );
+        }
+        catch ( const std::exception& refused )
+        {
+            send_( "error", { { "text", std::format( "{} could not be run: {}", name, refused.what() ) }, { "during", nullptr } } );
+
+            return;
+        }
+
         run.network = false;
         run.time = kCheckTime;
 

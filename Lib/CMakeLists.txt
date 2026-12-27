@@ -307,6 +307,7 @@ PUBLIC
         "Src/Dnn/Compute/Devices/DeviceType.ixx"
         "Src/Dnn/Compute/Devices/DeviceId.ixx"
         "Src/Dnn/Compute/Devices/DeviceMemoryInfo.ixx"
+        "Src/Dnn/Compute/Devices/PinnableHostMemoryInfo.ixx"
         "Src/Dnn/Compute/Devices/DeviceOutOfMemoryError.ixx"
         "Src/Dnn/Compute/Devices/DevicePerformance.ixx"
         "Src/Dnn/Compute/Devices/MemoryHold.ixx"
@@ -509,7 +510,6 @@ PUBLIC
         "Src/Deployment/Planning/PrefillChunkRule.ixx"
         "Src/Deployment/Planning/PrefillScoreRowsRule.ixx"
         "Src/Deployment/Planning/DeviceReading.ixx"
-        "Src/Deployment/Planning/PinnableHostMemory.ixx"
         "Src/Deployment/Planning/SpeculativeDecode.ixx"
         "Src/Deployment/Planning/AllowedDevices.ixx"
         "Src/Deployment/Planning/DeploymentRequest.ixx"
@@ -804,6 +804,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/Kernels/Random.cu"
             "Src/Dnn/Compute/Devices/Cuda/Optimizers/Kernels/CudaAdamW.cu"
             "Src/Dnn/Compute/Devices/Cuda/Kernels/DecodePosition.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Implementation/CudaPinnableHostMemory.cpp"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Implementation/CudaExpertStaging.cpp"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Moe/Implementation/CudaExpertTrader.cpp"
     )
@@ -895,6 +896,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Helpers/CublasLtError.ixx"
                 
                 "Src/Dnn/Compute/Devices/Cuda/CudaDeviceProps.ixx"
+                "Src/Dnn/Compute/Devices/Cuda/CudaPinnableHostMemory.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/CudaDevice.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/CudaDeviceRegistrar.ixx"
 

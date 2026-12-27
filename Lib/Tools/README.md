@@ -157,6 +157,7 @@ against. `run_inspect.py` runs a benchmark registered on the Hugging Face Hub (M
 benchmark's own `eval.yaml`, and `eval_results.py` writes the mila arm's score as the model repo's
 `.eval_results/<task>.yaml`, which the Hub shows on the model page and in the benchmark's leaderboard.
 `run_hermes_tasks.py` runs Hermes Agent, Codex or Claude Code through MIS on a fixed set of real-world tasks, each with its own check.
+`run_long_job.py` has one of them do a job of hours, in one conversation or a step at a time from a plan it writes.
 `Evaluation/README.md` covers setup and the reading of a report; `Specifications/ModelEval.md` is the design.
 
 ## Publishing

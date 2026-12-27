@@ -1705,10 +1705,10 @@ namespace Mila::ChatApp
 
                 case DeviceShortfall::Reason::HostMemoryDoesNotFit:
                     return std::format(
-                        "context {} needs {} of pinned system memory, and this computer pins {}. "
+                        "context {} needs {} of pinned system memory, and this computer can pin {} now. "
                         "An automatic context picks the longest that fits.",
-                        shortfall.contextLength(), formatBytes( shortfall.pinnedBytes() ),
-                        formatBytes( shortfall.reading().pinnable_host.bytes ) );
+                        shortfall.contextLength(), formatBytes( shortfall.hostBytesNeeded() ),
+                        formatBytes( shortfall.hostBytesAvailable() ) );
             }
 
             return refusal.toString();

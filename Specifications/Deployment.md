@@ -257,6 +257,172 @@ Three rules keep it consistent:
 Per family the surface is two entry points, `planDeployment` and `load`, and the types of section 3.3.
 Nothing else is added.
 
+### 3.7 Opening a model: claim, read, plan, take
+
+***Agreed 2026-12-26. Steps 1 and 2, the reading and the plan, are built; steps 3 and 4 are not.*** A device is free, loading or in use, and an opening on one that is not free is refused at
+once (12.12). Host memory has no owner: it is a resource that has what a deployment needs, or does not. Nothing waits.
+
+**What it replaces.** A plan learned how much host memory the system will lock by locking it, up to 15 GiB, and letting it go;
+the load then locked it again. The answer could be stale at
+once, every other program was refused meanwhile, and two plans together each found a part. It rested on a sentence that is
+false, that the system reports no limit. A reading carried from plan to plan, one saved in Mila Assistant's settings, two
+margins and a second trial had been built around it. All of it is gone.
+
+Device memory has the same gap today: a program reads what is free, plans, and takes it later, and nothing tells a second
+program that reads in between.
+
+**The design.** Opening a model:
+
+1. **Claim** the device, which is loading from then on, or be refused at once with its owner named (12.12). With several devices
+   allowed, the ones that are not free are left out.
+2. **Read** from the system the device's free memory and the host memory that can still be locked. Reading takes nothing, and
+   Mila keeps no account of its own of either.
+3. **Plan,** by arithmetic. The host memory a load locks is known exactly, block by block and in order
+   (`DeploymentPlan::pinnedHostBlocks`), so it is a second budget beside the device's in the one search. An automatic context is
+   the longest that this device and the host memory left hold, so it differs between two devices of different memory, and
+   with what is already open. A fixed context fits or is refused.
+4. **Take** all the memory the plan names, on the device and on the host, the buffers the weights are read through included, and
+   keep it. It is all there, or the opening is refused, saying which memory fell short and by how much. Nothing is tried
+   again: the context is the plan's, and the load never changes it.
+
+Then the weights are read into memory already held. The device is in use until the model is closed; the system ends the claim
+when a program ends, however it ends.
+
+`planDeployment` alone claims nothing and takes nothing: its plan is what the computer would hold at that moment. `load( path,
+plan )` does steps 1 and 4. Listing models is planning, so it takes no memory.
+
+**The rule of the arithmetic** (*measured* 2026-12-26 on the PC). An allocation, rounded up to 2 MiB, is taken when twice its
+size is left, and refused when it is not. So a plan's blocks fit when, for each in order, those before it and twice itself are
+within the limit. It predicted the trial's answer exactly for 12 of 12 random mixes of 1 MB to 1.5 GB blocks, and
+explains why 256 MiB blocks stopped at 14.75 GiB and 64 MiB ones at 14.94. No margin is needed beside it.
+
+**Where the number comes from.**
+
+| | The limit | This program's own use | |
+|---|---|---|---|
+| Windows | DXCore, `AdapterMemoryBudget`, the non-local group: 15.13 GiB of 31.76 | the same call | *measured*, 23 ms with its setup |
+| Linux, WSL included | `MemAvailable` in `/proc/meminfo`, ordinary free memory standing in for what can be pinned, less 6 GiB | already taken from it | *measured* in WSL below; **Linux itself not: no such machine here** |
+| macOS | one memory, so there is no second budget | | |
+
+On Windows a card is matched to its DXCore adapter by LUID. A plan against the whole device (`withWholeDeviceMemory`) is held to all the
+system allows instead of what is left. A system that says nothing leaves the device's memory to decide alone.
+
+Built as `Device::getPinnableHostMemoryInfo`, which gives a `PinnableHostMemoryInfo`; its `required` is the rule above, what must be left for a plan's blocks.
+
+**Host memory is one amount for the computer, whatever the number of devices** (*measured* 2026-12-26 on the PC, both cards,
+64 MiB blocks):
+- *One program, both cards:* 14.94 GiB locked through the first, then nothing more through the second. Its own use is reported
+  whole on each adapter, so it is read from one and never added up.
+- *Two programs, a card each:* they share about 16 GiB, half the computer's memory. Windows says how much of it every program
+  holds, Mila's or not (DXCore, `AdapterMemoryUsageBytes`, summed over the adapters), and how much there is
+  (`SharedSystemMemory`, 15.88 GiB). What is left is the difference, and never more than this program's own limit:
+
+| Held by the program on the other card, GiB | 2 | 4 | 6 | 8 | 10 | 12 | 14 |
+|---|---|---|---|---|---|---|---|
+| What is left, *arithmetic* from the system's two numbers | 13.81 | 11.81 | 9.81 | 7.81 | 5.81 | 3.81 | 1.81 |
+| Could be locked, the lower of two directions where both were run | 13.94 | 12.38 | 9.81 | 8.06 | 6.25 | 3.94 | 2.06 |
+
+Two programs on *one* card do not follow this: with 10 GiB held, more than 11 was still taken. One owner a device rules that
+case out between Mila's programs.
+
+**No system has a call for the pinned memory available.** Windows gives the two numbers it follows from. Linux gives neither, and its
+free memory stands in for it: with no Windows beneath, pinned memory should come out of that alone, which is an assumption until
+it is measured on such a machine.
+
+**The margin on Linux** (*measured* 2026-12-26 in WSL on the PC, 21.5 GiB given to it). WSL is Linux to Mila, and its drivers map every
+CUDA call to Windows, whose limit lies below the free memory WSL reports. That free memory does fall by what another WSL
+program pins, so a margin under it holds with two programs too:
+
+| Held by the first program, GiB | 0 | 2 | 4 | 6 | 8 | 10 |
+|---|---|---|---|---|---|---|
+| `MemAvailable` | 20.56 | 18.28 | 16.47 | 14.44 | 12.64 | 10.64 |
+| Could be locked by the second | 14.75 | 14.0 | 12.0 | 10.0 | 8.0 | 6.0 |
+
+Leaving 4 GiB is too little in all six, by 0.3 to 1.8 GiB; leaving 6 is enough in every one. It is one number for every Linux, measured on one computer, and takes much of a
+small one. A WSL given far more than half the computer's memory could still plan past Windows' limit. DXCore can be asked in WSL and was, but
+answers only for the program asking (0x887A0001 for the rest), so a second program planned too much; and `D3DKMTQueryStatistics`, which does say, is
+reserved for the system's own use by Microsoft's documentation.
+
+**Past what is left, nothing can be mended** (*measured* 2026-12-26 on the PC, Windows and WSL, a program on each card). A program that
+passes its own limit is refused and carries on. One that passes what the two together may lock loses its card: the refused
+allocation, and every call to the card after it, answer *out of memory*. Letting everything go, resetting the context, a second context
+made before, a wait, and closing the first program were tried on both and did not help; only a restart of that program did. The same was
+[reported on Windows in 2024](https://forums.developer.nvidia.com/t/program-stucks-on-cudaerrormemoryallocation-after-failing-a-cudamallochost/304270),
+and not resolved. So the plan stays within the reading, and step 4 is no safe place to find out.
+
+| | The first | The second |
+|---|---|---|
+| 8 GiB held, then more than is left asked for on the other card | carries on | loses its card |
+| Each asks for 10 GiB at the same moment | loses its card | loses its card |
+| Each asks for 7 GiB at the same moment | works | works |
+
+It is not Mila's alone. llama.cpp (b13579, WSL, *measured* 2026-12-26) told to pin its weights, 3.9 GiB with about 2.9 left, was given
+them, and its next call to the card answered *out of memory* and ended the program. At its default it maps the file, pins
+little, and ran as usual.
+
+- *Open:* two programs opening on two devices at the same moment both read the same amount as left, and can both lose their cards.
+
+**What it does not cover.** Programs that are not Mila's take memory as they like, so step 4 can refuse for them too. Windows and
+WSL, or a container, do not see each other's claims.
+
+**Alternatives rejected.**
+- *A lock around the trial.* Built and removed 2026-12-26. It keeps the trial, and between the trial and the load the memory is
+  anyone's.
+- *Planning again when the memory is refused.* It is the race, met with a retry.
+- *An owner for host memory.* It would refuse a deployment the computer has room for.
+- *Mila's programs recording the host memory they hold, for each other to subtract.* A second account of what the system already
+  counts: it misses every other program, and can differ from what is there.
+
+**What went:** `Device::readPinnableHostBytes`, `PinnableHostMemory` and its carriers on the request, the reading and the plan,
+`fitPinnedExperts` with `kPinnedMargin` and `kPinnedRoomBlock`, the reading handed on in `chooseDeployment`, and Mila
+Assistant's saved `pinnable_host` with its own plan-again. **What stayed:** `ContextLimit::HostMemory` and
+`HostMemoryDoesNotFit`, now decided by the arithmetic, and each app's words for them.
+
+**Steps,** each built and tested on Windows and in WSL before the next:
+1. The reading: the system's number on each platform, and the rule as a function of its own.
+2. The plan: one search over both budgets; everything named above is deleted.
+3. The load takes all its memory before it reads a weight.
+4. The claim of 12.12.
+
+**Gates, written before the build:**
+- **H1** Planning, listing and pricing lock nothing: the program's own use is the same before and after, and no pinned
+  allocation is made.
+- **H2** The rule is exact: random mixes of blocks, and for Qwen 4 on each card a plan at the limit loads while the next
+  context step is refused by the system as the arithmetic says.
+- **H3** On a quiet machine no context, cache choice, expert count or draft model is worse than today's: 262,144 on the
+  5060 Ti, 47,104 (BF16 cache) and 98,304 (FP8) on the 4070. A better one is reported.
+- **H4** A load asked for while models are being listed plans the same deployment every time, 10 of 10. Today 6 of 15.
+- **H5** Two programs opening on one device at the same moment, 10 times: one opens, and the other is refused at once with the
+  owner's name, while the first is still loading and after. With Qwen 4 open on one device, an automatic opening on the other plans on
+  the host memory left and loads, or is refused by its plan.
+- **H6** Planning takes under 0.1 s; today 2.4 s, and 5.1 on the 4070.
+- **H7** A program killed at each of the four steps leaves the device free to claim.
+
+**Steps 1 and 2 against the gates** (*measured* 2026-12-26 on the PC, Windows):
+- **H1** met: the program's own use is the same before and after three plans, and no plan makes a pinned allocation.
+- **H2** in part: with Q8_0 dense layers on the 4070, 262,144 (FP8 cache) and 159,744 (BF16, held to host memory) both load and answer. The next step
+  being refused by the system was not tried on the model; the rule itself was, above.
+- **H3** met, against the build of 2026-12-23, whose own improvements since are in the difference too. BF16 dense layers, no draft head:
+
+  | | Before | After |
+  |---|---|---|
+  | 5060 Ti, BF16 cache, automatic | 262,144, chunk 1,024, 56 experts a layer | 262,144, chunk 2,048, 60 |
+  | 5060 Ti, FP8 cache, automatic | 262,144, chunk 4,096, 84 | 262,144, chunk 4,096, 92 |
+  | 4070, BF16 cache, automatic | 55,296, chunk 1,024, 56 | 75,776, chunk 1,024, 58 |
+  | 4070, FP8 cache, automatic | 110,592, chunk 1,024, 56 | 147,456, chunk 1,024, 58 |
+
+- **H4** met: 10 of 10 loads asked for while Mila Assistant listed models planned the same full deployment.
+- **H6** met: 0.02 s on the 5060 Ti and 0.035 on the 4070.
+- **H5** and **H7** belong to step 4.
+- *In WSL:* the package that takes 262,144 on the 4070 in Windows takes 114,688 there, held to host memory by the margin; it loads and answers.
+
+**Open:**
+- *Linux itself.* It refuses nothing until its memory is gone and then ends programs, so a plan should stay below what is
+  available, and whether 6 GiB is right there needs a machine to measure on.
+- *A computer with little memory free.* Windows' limit does not fall when programs use ordinary memory, so locking 14 GiB can
+  push them to the page file. The trial did the same. Whether a plan should also stay within the free memory is a choice about
+  the person's computer, not a measurement.
+
 ---
 
 ## 4. Pricing Without A Bound Context
@@ -344,7 +510,7 @@ never phrases it.
 | | `TrainedMaximum` | the model's trained maximum, or the request's ceiling, or the family's own where the request names none (Qwen 4, 262,144 of 1,048,576) |
 | | `FullPrefillChunk` | a longer context would reduce the chunk (section 5, rule 3) |
 | | `DeviceMemory` | a longer context fits at no chunk (rule 4) |
-| | `HostMemory` | a longer context leaves more in host memory than the system would pin (`Models/Qwen4-MoE.md` 6) |
+| | `HostMemory` | a longer context leaves more in host memory than can be pinned (section 3.7) |
 | `PrefillChunkLimit` (`plan.prefillChunkLimitedBy()`) | `LargestTheContextPermits` | memory did not reduce it |
 | | `DeviceMemory` | a larger rung does not fit |
 | `DeploymentRefusal::Reason` | `NoAllowedDeviceFits` | every allowed device was planned and none holds the request |
@@ -354,7 +520,7 @@ never phrases it.
 | | `FixedContextDoesNotFit` | the context the request fixed fits at no chunk |
 | | `NothingAboveTheFloorFits` | no automatic context at or above the request's floor fits |
 | | `DeviceDoesNotReportMemory` | an automatic context has no memory reading to be chosen against |
-| | `HostMemoryDoesNotFit` | what the deployment and its load would pin exceeds what the system pins, read by trial in the load's own allocations (`DeploymentPlan::pinnedHostBlocks`; `pinnedBytes()` against the reading's `pinnable_host`). Never against the whole device (`withWholeDeviceMemory`), where no trial is made |
+| | `HostMemoryDoesNotFit` | what the deployment and its load would pin exceeds what can be pinned (section 3.7): `hostBytesNeeded()` against `hostBytesAvailable()`, what is left now, or all the system allows where the request is against the whole device (`withWholeDeviceMemory`) |
 
 A plan never carries "even the smallest chunk does not fit", which Phase 2's `fits_available_memory == false`
 expresses: under section 12.2 that deployment is a refusal. Phase 5 adds limits for devices and placement
@@ -763,8 +929,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
     - **The context.** An automatic one is asked for at 65,536 or more first, with each cache, since rule 3 of section 5
       otherwise gives up context for a full prefill chunk. A model neither cache takes there is loaded at the most that
       fits, uncompressed. A fixed context, or a ceiling below 65,536, is asked for as it is.
-    - **The cost.** FP8 is priced only for a model short of 65,536 or with split experts, on the first plan's reading of
-      host memory, and the load opens the plan that was chosen.
+    - **The cost.** FP8 is priced only for a model short of 65,536 or with split experts, and the load opens the plan that was chosen.
     - **An explicit setting wins.** Chat's `kv_cache` is `auto` unless set (`ChatConfiguration.md` 6). The inference server and
       the Python binding take the cache they are given, BF16 by default, and do not choose.
     - **What it changes in Chat** (*measured* 2026-12-23, automatic context, each installed model loaded with the old default
@@ -773,6 +938,31 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
       `cb2-3` and `fp4` are as they were on both. The Llama packages installed here predate the template record and do not open.
     - *Open:* a context fixed below 65,536 that fits only with the FP8 cache is refused, since neither case of the rule
       covers it.
+12. **A device has one owner. *Decided 2026-12-26; not built.*** Today a second program plans on whatever memory the first
+    has left. Between programs this decides who has a device; inside one, its own policy decides who runs on it
+    (`Agents/Scheduler.md` 2).
+    - **First come, first served.** The first program to claim a device owns it. It claims only what its deployment needs, so
+      the fewest devices (section 5, rule 2), and gives each back when that deployment ends.
+    - **Exclusive, unless the owner shares it.** Only the owner can open its device to others; a program that arrives later
+      cannot ask its way in.
+    - **A program that comes second is refused at once, and told who the owner is.** It never waits for the device.
+    - **When Mila chose the device and another program's claim changed the choice, it says so:** which device, whose claim, and
+      the context that resulted. A program that named its device gets that one or a refusal, so there is nothing to say. The
+      library gives the facts and each app its words (section 6): the inference server names the device and the context, and
+      Mila Assistant speaks only of a difference the person would notice.
+    - *Current thinking:* an owned device is used whole, since spare memory holds more of Qwen 4's experts. On a shared one each
+      program names the memory it takes. Nothing orders the work of two programs, so where response time matters, one program
+      holds both models. Mila Assistant keeps its device until it is closed.
+    - *Current thinking:* **a claim ends with its program, a crash included.** So the claim is a lock that the system drops when a
+      process ends, and never a record someone has to clear. `Distribution.TransferLock` is that lock already, on Windows,
+      macOS and Linux, for one download at a time: a claim is one for each device, in Mila's folder, named by the device's own
+      identifier. No other program can open the locked file on Windows, so the owner's name goes in a second file beside it.
+    - **What it does not cover.** Programs that are not Mila's take memory as they like. Pinned host memory belongs to no device:
+      Qwen 4 pins 10.6 GB of the 15.8 the development machine allows (`Models/Qwen4-MoE.md` 8), so it does not fit twice there
+      even on two cards. Windows and WSL, or a container, would each see only their own locks.
+    - *Proposed* (section 3.7): a load claims, listing and planning do not, and the claim comes before the reading.
+    - *Open:* how a developer opens a device for sharing; and that on a machine with one device, Chat and Mila Assistant can no
+      longer each hold a model, even two that would fit.
 
 ---
 

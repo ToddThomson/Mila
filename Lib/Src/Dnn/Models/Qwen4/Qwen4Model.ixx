@@ -46,6 +46,7 @@ import Compute.DeviceType;
 import Compute.DeviceTypeTraits;
 import Compute.CpuMemoryResource;
 import Compute.OperationTraits;
+import Compute.PinnableHostMemoryInfo;
 import Compute.IExecutionContext;
 import Serialization.WeightsReader;
 import Serialization.PackageFiles;
@@ -803,12 +804,6 @@ namespace Mila::Dnn
         // that holds experts on the device and the longer prefill chunk; a caller that wants it names it, or a ceiling.
         static constexpr dim_t kAutomaticContextCeiling = 262144;
 
-        // How far a trial's bytes may be from what another plan's allocations would pin: a system rounds each one up, and
-        // a large one needs more left than itself (Models/Qwen4-MoE.md 6). Closer than this, only a trial of the plan's own
-        // says; the longer prefill chunk, which is optional, is not taken.
-        static constexpr std::size_t kPinnedMargin = std::size_t{ 256 } << 20;
-        static constexpr std::size_t kPinnedRoomBlock = std::size_t{ 64 } << 20;
-
         /// @p request with kAutomaticContextCeiling where it leaves the context to the planner and names no ceiling.
         static DeploymentRequest withContextCeiling( DeploymentRequest request )
         {
@@ -890,75 +885,50 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief The plan @p planAt makes for the request, at the longest prefill chunk that costs it no context, and its
-         *        context shortened until what it pins -- its host memory and the load's staging beside it -- is no more
-         *        than the system would pin, or a refusal saying so (Models/Qwen4-MoE.md 6).
+         * @brief The plan @p planAt makes for the request, at the longest prefill chunk that costs it no context, its
+         *        context shortened until what its load pins can be pinned, or a refusal saying so (Deployment.md 3.7).
          *
-         * A system pins well below its free memory and reports no limit, so the limit is read by trial, in the
-         * allocations the load would make, unless the request carries a reading that covers it. An automatic context is
-         * searched by bisection on the context grid: a longer context leaves less device memory for experts, so its
-         * pinned bytes are never fewer. What the search finds is tried in its own allocations before it is planned.
-         *
-         * A request against the whole device asks what an empty one would hold, so no trial is made for it: a model
-         * already loaded may have pinned most of what the system allows.
+         * A longer context leaves less device memory for experts, so its load never pins less, and an automatic context
+         * is searched by bisection on the context grid.
          *
          * @param request The request as the caller made it.
          * @param reading The device reading every plan is priced against.
          * @param planAt  Plans a request within a longest chunk, the experts placed.
          */
         template<typename TPlanAt>
-        static std::expected<DeploymentPlan, DeviceShortfall> fitPinnedExperts(
+        static std::expected<DeploymentPlan, DeviceShortfall> planWithinHostMemory(
             const DeploymentRequest& request, const DeviceReading& reading, const TPlanAt& planAt )
         {
             auto planned = planAt( request, kContextChunk );
 
-            if ( !planned || !reading.reportsMemory() || request.plansAgainstWholeDeviceMemory() )
+            if ( !planned || !reading.reportsMemory() )
                 return planned;
 
-            const std::vector<DeploymentPlan> longer = withLongerChunks( request, *planned, planAt );
+            const std::size_t budget = hostBudget( request, reading );
 
-            // The load's staging is freed before the first prompt, and its room is what the saved positions' host copies
-            // take afterwards: 63 MB each, against staging of up to 512 MB.
-            const std::size_t wanted = planned->pinnedHostBytes();
-
-            // One trial for every chunk: a longer one never pins fewer, and is taken only with room to spare.
-            const std::size_t most_wanted = longer.empty() ? wanted
-                : std::max( wanted, longer.front().pinnedHostBytes() + kPinnedMargin );
-            DeviceReading host = reading;
-            host.pinnable_host = request.getPinnableHostMemory();
-            const bool given = host.pinnable_host.settles( most_wanted );
-
-            if ( !given )
+            // A system that does not say what can be pinned leaves the device's memory to decide alone.
+            const auto fits = [&]( const DeploymentPlan& plan )
             {
-                const std::span<const std::size_t> own = planned->pinnedHostBlocks();
-                std::vector<std::size_t> blocks( own.begin(), own.end() );
+                return reading.pinnable_host.total_bytes == 0
+                    || PinnableHostMemoryInfo::required( plan.pinnedHostBlocks() ) <= budget;
+            };
 
-                for ( std::size_t bytes = wanted; bytes < most_wanted; bytes += blocks.back() )
-                    blocks.push_back( std::min( kPinnedRoomBlock, most_wanted - bytes ) );
-
-                host = reading.withPinnableHostMemory( blocks );
-            }
-
-            for ( const DeploymentPlan& plan : longer )
+            const auto refusal = [&]( const DeploymentPlan& plan )
             {
-                if ( host.pinnable_host.bytes >= plan.pinnedHostBytes() + kPinnedMargin )
-                    return plan.withPinnableHostMemory( host.pinnable_host );
-            }
+                return std::unexpected( DeviceShortfall::hostMemoryDoesNotFit( reading, request.getHeadroom(),
+                    plan.contextLength(), plan.footprint(), PinnableHostMemoryInfo::required( plan.pinnedHostBlocks() ), budget ) );
+            };
 
-            if ( host.pinnable_host.bytes >= wanted )
-                return planned->withPinnableHostMemory( host.pinnable_host );
-
-            const auto refusal = [&]( const DeploymentPlan& plan ) -> std::expected<DeploymentPlan, DeviceShortfall>
+            if ( fits( *planned ) )
             {
-                // Never on a reading the request brought, which may be an old one.
-                if ( given )
+                for ( const DeploymentPlan& longer : withLongerChunks( request, *planned, planAt ) )
                 {
-                    return fitPinnedExperts( DeploymentRequest( request ).withPinnableHostMemory( {} ), reading, planAt );
+                    if ( fits( longer ) )
+                        return longer;
                 }
 
-                return std::unexpected( DeviceShortfall::hostMemoryDoesNotFit( host, request.getHeadroom(),
-                    plan.contextLength(), plan.footprint(), plan.pinnedHostBytes() ) );
-            };
+                return planned;
+            }
 
             if ( !request.isContextLengthAutomatic() )
                 return refusal( *planned );
@@ -974,70 +944,35 @@ namespace Mila::Dnn
                 return planAt( asked, kContextChunk );
             };
 
-            // A reading an earlier plan left is what a plan shortened to it was found to pin, so it needs no margin.
-            const auto pins = [&]( const std::expected<DeploymentPlan, DeviceShortfall>& plan )
+            auto best = planWithCeiling( floor );
+
+            if ( !best )
+                return best;
+
+            if ( !fits( *best ) )
+                return refusal( *best );
+
+            // Ceilings in grid steps: the first can be pinned, the second cannot.
+            dim_t pinned = floor / step;
+            dim_t too_long = planned->contextLength() / step;
+
+            while ( too_long - pinned > 1 )
             {
-                return plan && plan->pinnedHostBytes() + ( given ? 0 : kPinnedMargin ) <= host.pinnable_host.bytes;
-            };
+                const dim_t middle = pinned + ( too_long - pinned ) / 2;
+                auto candidate = planWithCeiling( middle * step );
 
-            const auto shortened = [&]( const DeploymentPlan& plan )
-            {
-                return plan.withContextLimitedBy( DeploymentPlan::ContextLimit::HostMemory )
-                    .withPinnableHostMemory( { .bytes = plan.pinnedHostBytes(), .is_limit = true } );
-            };
-
-            const auto tried = [&]( const DeploymentPlan& plan )
-            {
-                return reading.withPinnableHostMemory( plan.pinnedHostBlocks() );
-            };
-
-            auto at_floor = planWithCeiling( floor );
-
-            if ( !at_floor )
-                return at_floor;
-
-            // Each round lowers the limit to what the last one's own allocations pinned, so it ends at the floor at last.
-            while ( pins( at_floor ) )
-            {
-                // Ceilings in grid steps: fits pins, does_not_fit does not.
-                dim_t fits = floor / step;
-                dim_t does_not_fit = planned->contextLength() / step;
-                std::expected<DeploymentPlan, DeviceShortfall> best = at_floor;
-
-                while ( does_not_fit - fits > 1 )
+                if ( candidate && fits( *candidate ) )
                 {
-                    const dim_t middle = fits + ( does_not_fit - fits ) / 2;
-                    auto candidate = planWithCeiling( middle * step );
-
-                    if ( pins( candidate ) )
-                    {
-                        fits = middle;
-                        best = std::move( candidate );
-                    }
-                    else
-                    {
-                        does_not_fit = middle;
-                    }
+                    pinned = middle;
+                    best = std::move( candidate );
                 }
-
-                if ( given )
-                    return shortened( *best ).withPinnableHostMemory( host.pinnable_host );
-
-                const DeviceReading own = tried( *best );
-
-                if ( !own.pinnable_host.is_limit )
-                    return shortened( *best );
-
-                host = own;
+                else
+                {
+                    too_long = middle;
+                }
             }
 
-            if ( !given && at_floor->pinnedHostBytes() <= host.pinnable_host.bytes + kPinnedMargin
-                && !tried( *at_floor ).pinnable_host.is_limit )
-            {
-                return shortened( *at_floor );
-            }
-
-            return refusal( *at_floor );
+            return best->withContextLimitedBy( DeploymentPlan::ContextLimit::HostMemory );
         }
 
         /// @p planned again at each longer chunk its context leaves room for, the longest first.
@@ -1147,7 +1082,7 @@ namespace Mila::Dnn
                     return placeExperts( network, *planned, asked, config, load_staging );
                 };
 
-                return fitPinnedExperts( request, reading, planAt );
+                return planWithinHostMemory( request, reading, planAt );
             }
             else
             {

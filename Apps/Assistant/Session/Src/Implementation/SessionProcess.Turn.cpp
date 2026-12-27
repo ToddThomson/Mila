@@ -320,9 +320,9 @@ namespace Mila::Assistant
         // no sign of it). A step the reply left open on a question to the person stays open.
         const bool silent = turn_.answer.find_first_not_of( " \t\r\n" ) == std::string::npos && !stop.stop_requested();
 
-        if ( ( lastWorkFailed() || silent ) && plan_.failOpenStep() )
+        if ( lastWorkFailed() || silent )
         {
-            sendState();
+            failOpenStep();
         }
 
         if ( answered.rounds == 0 && answered.status == GenerateStatus::ContextOverflow )
@@ -926,10 +926,11 @@ namespace Mila::Assistant
         const std::string call_id = announced_call_id_.empty() ? announceCall( call.name, call.arguments ) : announced_call_id_;
         announced_call_id_.clear();
 
-        send( "turn.tool_result", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "call_id", call_id },
-            { "result", result }, { "is_error", is_error } } );
-
         nlohmann::json& stored = storedCall( call_id );
+
+        // `plan_id` is the plan a make_plan call made, so the page draws the project's plan on it only while it is that one.
+        send( "turn.tool_result", { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "call_id", call_id },
+            { "result", result }, { "is_error", is_error }, { "plan_id", stored.value( "plan_id", nlohmann::json( nullptr ) ) } } );
         stored[ "result" ] = result;
         stored[ "is_error" ] = is_error;
 
@@ -951,7 +952,7 @@ namespace Mila::Assistant
 
             stored[ "written" ] = fileRecord( file );
             stored[ "model" ] = model_.name();
-            stored[ "step" ] = plan_.currentStep();
+            stored[ "step" ] = worksOnPlan() ? plan_.steps.currentStep() : nlohmann::json( nullptr );
         }
 
         // The call is over and the gate holds none of its tools now, so a change it asked for can replace them.

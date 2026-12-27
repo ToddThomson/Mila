@@ -197,6 +197,10 @@ opened.
   is refused. A new file or folder is created only in a folder already opened and checked, through the handle
   that folder was opened by, and never through a name that already exists, a link included; nothing is truncated
   before the file is checked.
+- **Folders off limits.** An application may keep a folder for itself directly inside one it grants
+  (`GrantFolder::off_limits`, `ContainedPrograms.md` 4.6.1). It is refused by the same final path, for every tool, and
+  left out of a list and a walk. On Linux, where the path reported can be in the case it was asked for, a path that differs
+  from the folder's only in case is decided by the names the volume stores (*Case*, below).
 - **Files on macOS** (designed 2026-11-17 from Apple's man pages on macOS 27.2.1 -- `open(2)`, `fcntl(2)`,
   `stat(2)`, `mkdir(2)` -- and the xnu source, measured the same day, built in 0.21.0-dev+152 as
   `Agents/Grants/GrantFileSystem.Apple.ixx`). The same rule by the platform's own calls, each on a file

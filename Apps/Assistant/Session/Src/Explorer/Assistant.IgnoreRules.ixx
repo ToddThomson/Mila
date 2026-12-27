@@ -41,6 +41,9 @@ namespace Mila::Assistant
          */
         static IgnoreRules forFolder( const std::filesystem::path& root, std::string_view folder );
 
+        /// The default list alone, over which a folder's `.gitignore` files are added from the root down.
+        static IgnoreRules defaults();
+
         /// One `.gitignore`'s text, whose patterns are relative to @p base, the folder it is in (`""` for the root).
         void add( std::string_view text, std::string_view base );
 

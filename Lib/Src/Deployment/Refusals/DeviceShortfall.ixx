@@ -42,8 +42,8 @@ namespace Mila::Deployment
             /// The device reported no memory, so an automatic context length has nothing to be chosen against.
             DeviceDoesNotReportMemory,
 
-            /// What the deployment keeps in host memory, with what its load pins beside it, is more than the system
-            /// would pin, at the fixed context or the floor: pinnedBytes() against the reading's pinnable_host.
+            /// What the deployment keeps in host memory, with what its load pins beside it, is more than can be pinned,
+            /// at the fixed context or the floor: hostBytesNeeded() against hostBytesAvailable().
             HostMemoryDoesNotFit
         };
 
@@ -56,27 +56,35 @@ namespace Mila::Deployment
         }
 
         /**
-         * @brief A shortfall of host memory: the deployment would pin @p pinned_bytes at its peak.
+         * @brief A shortfall of host memory.
          *
-         * @param reading        Its pinnable_host is what the system would pin.
+         * @param reading        What was read of the device.
          * @param headroom_bytes The request's device headroom.
          * @param context_length The context priced: the fixed one, or the floor.
          * @param footprint      What that context would allocate.
-         * @param pinned_bytes   The footprint's host memory and what the load pins beside it.
+         * @param needed         What must be left for the load to pin all it does (PinnableHostMemoryInfo::required).
+         * @param available      What there was for it (hostBudget).
          */
         static DeviceShortfall hostMemoryDoesNotFit( const DeviceReading& reading, std::size_t headroom_bytes,
-            dim_t context_length, const MemoryStats& footprint, std::size_t pinned_bytes )
+            dim_t context_length, const MemoryStats& footprint, std::size_t needed, std::size_t available )
         {
             DeviceShortfall shortfall( Reason::HostMemoryDoesNotFit, reading, headroom_bytes, context_length, footprint );
-            shortfall.pinned_bytes_ = pinned_bytes;
+            shortfall.host_bytes_needed_ = needed;
+            shortfall.host_bytes_available_ = available;
 
             return shortfall;
         }
 
-        /// Host memory the deployment would pin at its peak, the load included; zero unless HostMemoryDoesNotFit.
-        [[nodiscard]] std::size_t pinnedBytes() const noexcept
+        /// Host memory that must be left to pin for the load; zero unless HostMemoryDoesNotFit.
+        [[nodiscard]] std::size_t hostBytesNeeded() const noexcept
         {
-            return pinned_bytes_;
+            return host_bytes_needed_;
+        }
+
+        /// Host memory there was to pin; zero unless HostMemoryDoesNotFit.
+        [[nodiscard]] std::size_t hostBytesAvailable() const noexcept
+        {
+            return host_bytes_available_;
         }
 
         [[nodiscard]] Reason reason() const noexcept
@@ -131,9 +139,8 @@ namespace Mila::Deployment
 
             if ( reason_ == Reason::HostMemoryDoesNotFit )
             {
-                return std::format( "{}: at context {} the deployment would pin {} bytes of host memory, and the system "
-                    "would pin {} for {}", nameOf( reason_ ), context_length_, pinned_bytes_,
-                    reading_.pinnable_host.bytes, reading_.device.toString() );
+                return std::format( "{}: at context {} the load needs {} bytes of host memory left to pin, against {} for {}",
+                    nameOf( reason_ ), context_length_, host_bytes_needed_, host_bytes_available_, reading_.device.toString() );
             }
 
             return std::format(
@@ -150,6 +157,7 @@ namespace Mila::Deployment
         std::size_t headroom_bytes_;
         dim_t context_length_;
         MemoryStats footprint_;
-        std::size_t pinned_bytes_{ 0 };
+        std::size_t host_bytes_needed_{ 0 };
+        std::size_t host_bytes_available_{ 0 };
     };
 }

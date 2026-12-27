@@ -11,6 +11,7 @@ import Compute.DeviceId;
 export import Compute.DeviceMemoryInfo;
 export import Compute.DevicePerformance;
 export import Compute.MemoryHold;
+export import Compute.PinnableHostMemoryInfo;
 
 namespace Mila::Dnn::Compute
 {
@@ -96,19 +97,13 @@ namespace Mila::Dnn::Compute
         }
 
         /**
-         * @brief How many bytes of host memory this device could map now, read by pinning @p blocks in their order until
-         *        one is refused, and letting them go.
+         * @brief How much of the computer's memory could still be pinned for this device, as the system reports it.
          *
-         * A system pins well below its free memory and reports no such limit, so the reading is a trial. What it pins
-         * depends on the sizes asked for, so the blocks are the allocations the caller would make. Zero for a device
-         * that maps no host memory, which is the default.
-         *
-         * @param blocks The bytes of each allocation.
-         * @return The bytes of the blocks pinned before the first refusal.
+         * Reading it pins nothing. Zeros by default, for a device that maps no host memory or a system that does not say.
          */
-        virtual std::size_t readPinnableHostBytes( [[maybe_unused]] std::span<const std::size_t> blocks ) const
+        virtual PinnableHostMemoryInfo getPinnableHostMemoryInfo() const
         {
-            return 0;
+            return {};
         }
 
         /**

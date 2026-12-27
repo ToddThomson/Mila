@@ -334,6 +334,47 @@ if(MILA_ENABLE_NETWORKING AND NOT APPLE)
     )
 endif()
 
+# Mila Assistant's history of a project's files (Specifications/Apps/AssistantProjects.md 3.5), for the session and its
+# tests alone. Nothing that reaches a network is built in, and it uses the C++ runtime the rest of the program does.
+if((MILA_ENABLE_APPS AND (MILA_HAS_CUDA OR MILA_HAS_METAL)) OR MILA_ENABLE_TESTING)
+    enable_language(C)
+
+    # libgit2 caches a C standard of its own, C90, which every other C project of the build would then take.
+    foreach(setting CMAKE_C_STANDARD CMAKE_C_EXTENSIONS)
+        if(NOT DEFINED CACHE{${setting}})
+            list(APPEND MILA_LIBGIT2_CACHED ${setting})
+        endif()
+    endforeach()
+
+    CPMAddPackage(
+        NAME libgit2
+        GITHUB_REPOSITORY libgit2/libgit2
+        GIT_TAG v1.9.8
+        EXCLUDE_FROM_ALL YES
+        SYSTEM YES
+        OPTIONS
+            "BUILD_SHARED_LIBS OFF"
+            "BUILD_TESTS OFF"
+            "BUILD_CLI OFF"
+            "USE_SSH OFF"
+            "USE_HTTPS OFF"
+            "USE_NTLMCLIENT OFF"
+            "USE_GSSAPI OFF"
+            "USE_ICONV OFF"
+            "USE_BUNDLED_ZLIB ON"
+            "REGEX_BACKEND builtin"
+            "STATIC_CRT OFF"
+            # Without them Linux's struct stat has no nanoseconds, which libgit2's build then fails on.
+            "CMAKE_C_EXTENSIONS ON"
+    )
+
+    foreach(setting ${MILA_LIBGIT2_CACHED})
+        unset(${setting} CACHE)
+    endforeach()
+
+    unset(MILA_LIBGIT2_CACHED)
+endif()
+
 if(MILA_ENABLE_PYTHON_BINDINGS)
     CPMAddPackage(
         NAME pybind11

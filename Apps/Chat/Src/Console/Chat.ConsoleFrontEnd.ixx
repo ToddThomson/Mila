@@ -1725,8 +1725,8 @@ Available commands:
 
 Models:         a bare /model <name> reports; loading is spelled out, because it takes
                 seconds and clears the conversation.
-Quantization:   a name ending -fp4/-fp8/-q4_0 is already quantized. For an unquantized model,
-                /model load <name> fp4 quantizes it on load -- same weights, less
+Quantization:   a name ending -fp4/-fp8/-q4_0/-q8_0 is already quantized. For an unquantized
+                model, /model load <name> fp4 quantizes it on load -- same weights, less
                 VRAM, but the full file is still read.
 Thinking:       the model's reasoning mode. Toggling it does not reload weights. Where
                 the model has effort levels, /effort lists and sets them.

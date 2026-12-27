@@ -15,7 +15,6 @@ import Dnn.LanguageModelConfig;
 import Dnn.RuntimeMode;
 import Dnn.TensorTypes;
 import Deployment.DeviceReading;
-import Deployment.PinnableHostMemory;
 export import Deployment.SpeculativeDecode;
 import Serialization.WeightsReader;
 import Compute.DeviceId;
@@ -51,7 +50,7 @@ namespace Mila::Deployment
             /// A longer context fits at no chunk (section 5, rule 4).
             DeviceMemory,
 
-            /// A longer context leaves more weights in host memory than the system would pin.
+            /// A longer context leaves more weights in host memory than can be pinned (Deployment.md 3.7).
             HostMemory
         };
 
@@ -188,15 +187,6 @@ namespace Mila::Deployment
         {
             DeploymentPlan plan = *this;
             plan.context_limit_ = limit;
-
-            return plan;
-        }
-
-        /// This plan, its reading holding the host memory the system was found to pin, which it was fitted to.
-        [[nodiscard]] DeploymentPlan withPinnableHostMemory( const PinnableHostMemory& found ) const
-        {
-            DeploymentPlan plan = *this;
-            plan.reading_.pinnable_host = found;
 
             return plan;
         }

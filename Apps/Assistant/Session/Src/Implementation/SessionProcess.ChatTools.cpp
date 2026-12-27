@@ -23,6 +23,8 @@ import Assistant.ProjectsFolder;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
 import Assistant.MemoryHolder;
+import Assistant.MilaFolder;
+import Assistant.VersionOrigin;
 import Assistant.MilaLicense;
 import Assistant.Models;
 import Assistant.Offers;
@@ -99,6 +101,8 @@ namespace Mila::Assistant
         Mila::Agents::ToolRules rules;
         rules.add( { std::string( TaskPlan::kMakeName ), Mila::Agents::ToolPermission::Allow, {} } );
         rules.add( { std::string( TaskPlan::kUpdateName ), Mila::Agents::ToolPermission::Allow, {} } );
+        rules.add( { std::string( TaskPlan::kChangeName ), Mila::Agents::ToolPermission::Allow, {} } );
+        rules.add( { std::string( TaskPlan::kReadName ), Mila::Agents::ToolPermission::Allow, {} } );
 
         // The interview's tools keep what the person just said in the chat, so nothing is asked of them twice; they are
         // offered by the interview's prompt alone (AssistantOnboarding.md 4.4).
@@ -110,27 +114,49 @@ namespace Mila::Assistant
         rules.add( { std::string( kRememberAboutUserName ), Mila::Agents::ToolPermission::Allow, {} } );
         session().withRules( std::move( rules ) );
 
-        plan_.clear();
+        plan_ = {};
+        conversation_plan_ = nullptr;
         setup_steps_ = nullptr;
     }
 
     void SessionProcess::grantChat()
     {
         std::vector<Mila::Agents::GrantFolder> folders;
+        std::string not_kept;
 
         if ( conversation_folder_ )
         {
-            folders.push_back( { std::filesystem::path( std::u8string( conversation_folder_->begin(), conversation_folder_->end() ) ),
-                conversation_folder_access_ } );
+            const std::filesystem::path folder = pathFromUtf8( *conversation_folder_ );
+            const bool may_change = conversation_folder_from_project_ && conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite;
+            folders.push_back( { folder, conversation_folder_access_ } );
+
+            try
+            {
+                folders.back().off_limits = MilaFolder::offLimits( folder, may_change );
+            }
+            catch ( const std::runtime_error& refused )
+            {
+                not_kept = refused.what();
+            }
         }
 
         if ( const std::optional<std::filesystem::path> home = commandsHome() )
         {
-            std::filesystem::create_directories( *home );
-            writeCommitIdentity( *home, settings_ );
-            session().withGrant( Mila::Agents::ToolGrant( std::move( folders ), true, ProgramSetup::forHome( programs_, *home ), container_ ) );
+            if ( not_kept.empty() )
+            {
+                std::filesystem::create_directories( *home );
+                writeCommitIdentity( *home, settings_ );
+                session().withGrant( Mila::Agents::ToolGrant( std::move( folders ), true, ProgramSetup::forHome( programs_, *home ), container_ ) );
+                commands_withheld_in_.clear();
 
-            return;
+                return;
+            }
+
+            // A command could then reach the project's history, so none runs here; the file tools still work.
+            if ( std::exchange( commands_withheld_in_, *conversation_folder_ ) != *conversation_folder_ )
+            {
+                send( "info", { { "text", std::format( "Mila cannot run commands in {}: {}.", *conversation_folder_, not_kept ) } } );
+            }
         }
 
         session().withGrant( Mila::Agents::ToolGrant( std::move( folders ), true ) );
@@ -277,7 +303,7 @@ namespace Mila::Assistant
         const std::string words = parsed.is_object() ? parsed.value( "place", std::string{} ) : std::string{};
         const std::vector<nlohmann::json> projects = projects_.list();
 
-        return findPlaces( words, projects, store_.list(), conversation_id_ );
+        return findPlaces( words, projects, chatsListed(), conversation_id_ );
     }
 
     std::string SessionProcess::openPlace( const std::string& arguments )
@@ -330,7 +356,7 @@ namespace Mila::Assistant
 
         const std::vector<nlohmann::json> projects = projects_.list();
 
-        return describePlace( place, projects, store_.list(), conversation_id_, names_allowed );
+        return describePlace( place, projects, chatsListed(), conversation_id_, names_allowed );
     }
 
     Mila::Agents::ToolResult SessionProcess::findRecordsIn( const std::string& arguments ) const
@@ -517,6 +543,7 @@ namespace Mila::Assistant
 
             const Mila::Agents::ToolNeeds& needs = handler->second.needs;
             const bool works_in_folder = needs.reads_files || needs.writes_files || needs.runs_programs;
+            const bool changes_files = needs.writes_files;
             const bool needs_folder = works_in_folder || described.name == kRequestFolderName;
 
             if ( needs_folder && !folders_enforced_ )
@@ -535,12 +562,28 @@ namespace Mila::Assistant
                 described.name,
                 described.description,
                 described.parameters,
-                [this, name = described.name, works_in_folder, run = handler->second.run]( std::string_view arguments,
+                [this, name = described.name, works_in_folder, changes_files, run = handler->second.run]( std::string_view arguments,
                     const Mila::Agents::ToolGrant& grant, std::stop_token stop ) -> Mila::Agents::ToolResult
                 {
                     if ( std::optional<std::string> refused = focusRefusal( name, works_in_folder ) )
                     {
                         return Mila::Agents::ToolResult( std::move( *refused ), Mila::Agents::ResultOrigin::Application );
+                    }
+
+                    if ( changes_files && conversation_folder_ && conversation_folder_from_project_
+                        && conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite )
+                    {
+                        // A call allowed without a question has not been announced yet, and its version names it.
+                        if ( announced_call_id_.empty() )
+                        {
+                            announceCall( name, arguments );
+                        }
+
+                        const VersionOrigin origin{ .by_mila = true, .chat = conversation_id_, .call = announced_call_id_,
+                            .model = model_.name(), .step = worksOnPlan() ? plan_.steps.currentStepNumber() : std::string{} };
+
+                        return change_recorder_.run( pathFromUtf8( *conversation_folder_ ), origin, stop,
+                            [&] { return run( std::string( arguments ), grant, stop ); } );
                     }
 
                     return run( std::string( arguments ), grant, stop );
@@ -559,7 +602,7 @@ namespace Mila::Assistant
     std::optional<std::string> SessionProcess::focusRefusal( std::string_view name, bool works_in_folder ) const
     {
         const bool project_tool = works_in_folder || name == kRequestFolderName || name == TaskPlan::kMakeName
-            || name == TaskPlan::kUpdateName || name == kNoteUnderstandingName || name == kReadProjectNotesName
+            || name == TaskPlan::kUpdateName || name == TaskPlan::kChangeName || name == TaskPlan::kReadName || name == kNoteUnderstandingName || name == kReadProjectNotesName
             || DataTools::isDataTool( name ) || name == AppChanges::kReadName || name == AppChanges::kChangeName;
 
         if ( !project_tool )

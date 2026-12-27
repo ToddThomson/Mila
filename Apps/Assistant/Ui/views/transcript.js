@@ -2,7 +2,7 @@
 // and the session's quiet lines. An entry or a block is rebuilt only when the reducer gave it a
 // new object, so a streamed token touches one element.
 
-import { element, button, iconButton, setIcon, clear, previewOrIcon, stepMark } from '../dom.js';
+import { element, button, iconButton, setIcon, clear, previewOrIcon, stepMark, planList } from '../dom.js';
 import { renderMarkdown } from '../markdown.js';
 import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections, isPlanCall, chatWindowRunOf } from '../state.js';
 import { resultView } from './call-results.js';
@@ -173,8 +173,10 @@ export function createTranscriptView( scroller, container, actions )
         const seen = new Set();
         const children = [];
 
-        // The plan a reply works through: the latest proposed before it or in it, whose steps name its sections.
-        let plan = null;
+        // The plan a reply works through: the latest made before it or in it, whose steps name its sections. A chat that
+        // took up the project's plan from another made none, and its sections are named by that one.
+        const taken = state.projects.find( ( project ) => project.plan?.conversation === state.conversationId )?.plan ?? null;
+        let plan = taken === null ? null : taken.steps;
         const busy = state.transcript.some( ( entry ) => entry.kind === 'assistant' && entry.streaming );
 
         for ( const entry of state.transcript )
@@ -1099,18 +1101,7 @@ function updatePlan( built, block, working )
     if ( !listed )
         return;
 
-    const list = element( 'ol', 'plan-steps' );
-
-    for ( const step of steps )
-    {
-        const item = element( 'li', 'plan-step' );
-
-        item.classList.add( step.status );
-        item.append( stepMark( step.status, working ), element( 'span', 'plan-text', step.text ) );
-        list.append( item );
-    }
-
-    built.plan.append( list );
+    built.plan.append( planList( steps, working ) );
 }
 
 /** A move Mila made (5.4, 6), as it stands; one a chat stored before 2026-11-28 left unanswered was never made. */

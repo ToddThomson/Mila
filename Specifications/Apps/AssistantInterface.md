@@ -200,7 +200,7 @@ Seven rules follow, and every section below is held to them:
 - **The store** is one JSON file per conversation in `%LOCALAPPDATA%\Mila\Assistant\Conversations` on Windows
   (`Assistant.ConversationStore.ixx`): its messages, each tool call with its arguments, decision and result, the history
   the model read, and its folder and plan; one stored before phase 3 also carries an activity, which is not read.
-- **A chat has a plan when Mila makes one** (`Assistant.TaskPlan.ixx`): `make_plan` (named `propose_plan` until
+- **A project has a plan when Mila makes one** (`Assistant.TaskPlan.ixx`; the chat's own until 2026-12-26): `make_plan` (named `propose_plan` until
   2026-12-13, since the model makes the plan; a chat stored with the old name keeps its plan) and
   `update_step`, both allowed by rule. *Decided 2026-12-01:* a session in a project proposes one for work of several steps; a chat in no project first asks
   whether the person would like one, unless they asked or Mila made a project for the work in that reply; a discussion
@@ -437,6 +437,9 @@ A project opens on its summary, so the person knows where it stands before anyth
   there is one, the one action that moves it: *Answer and continue*, *Ask Mila to finish*).
 - **Then its contents**: *Chats*, *Made*, *Plans*, *Findings*, *History*. On a wide window a column beside them lists
   *In this project* with counts; the sidebar already lists the other projects.
+
+*The plan, 2026-12-26:* the page lists the project's one plan under *Plan*, its steps as they stand, or one line once it is
+finished; there is no *Plans* figure.
 
 *As built at phase 4:* the head has the name and purpose, each edited in place, the state and the latest event, and a
 menu of *Rename*, *Change what it is for*, *Add a folder* and *Delete project*. Deleting asks, with *Delete, keep its
@@ -988,7 +991,8 @@ Tools of the app's own, offered in every chat:
 A plan can be worked through again; a run cannot. Each run is a record, and a model's runs differ, since it samples. So
 the two are kept apart, and *Run again* makes a new run of the same plan beside the old ones, never a replay.
 
-**Today** a plan belongs to its chat: the goal is the person's request, `make_plan` gives the steps, `update_step` marks
+**Since 2026-12-26 a project has one plan,** saved in its `.mila` and worked on by any of its chats
+(`AssistantMasterSession.md` 4.4); a plan stored in a chat before that stays readable there. **Until then** a plan belonged to its chat: the goal is the person's request, `make_plan` gives the steps, `update_step` marks
 them, and the chat is the run. Each `update_step` divides the calls between steps, so a run's record is read from the
 stored chat with nothing new asked of the model. **One call a step** (walk 10): an approved plan
 starts at step 1, a step marked done or skipped starts the next one pending, and a step marked closes every earlier step

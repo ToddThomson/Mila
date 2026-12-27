@@ -1,10 +1,10 @@
 // All projects and a project (AssistantInterface.md 4.4, 4.5), drawn into the places' pane from the session's records.
 // The places view owns the pane, its clicks and the rows' menus; this draws what a project's places show.
 
-import { element, button, iconButton } from '../dom.js';
+import { element, button, iconButton, planList } from '../dom.js';
 import { matchingProjects, projectFilters, projectSummaries, currentProject, madeInProject, projectNextAction, projectHolder, projectsWithin, projectStateHolding, appFailed,
-    placesForProject, previewedProject } from '../state.js';
-import { whenLabel, folderName, activityText, dayLabel, clockLabel, appProblemLine, fixAppLabel } from '../format.js';
+    placesForProject, previewedProject, isBusy, activeChatId } from '../state.js';
+import { whenLabel, progressLine, folderName, activityText, dayLabel, clockLabel, appProblemLine, fixAppLabel } from '../format.js';
 import { head, section, figure, stateDot, stateWords, pulseStrip, countsLine, helpMark } from './place-parts.js';
 
 const filterWords = { all: 'All', waiting: 'Needs you', active: 'Active', quiet: 'Quiet' };
@@ -332,6 +332,31 @@ function summaryOf( state, local, project, now )
     return parts;
 }
 
+/**
+ * The project's plan (AssistantMasterSession.md 4.4): how far it came and each step as it stands, the step under way
+ * spinning only while Mila works on it. A plan with nothing left to do is one line. None is drawn when there is none.
+ */
+function planOf( state, project )
+{
+    const plan = project.plan ?? null;
+
+    if ( plan === null )
+        return [];
+
+    const shown = section( 'Plan', 'project-plan', null );
+
+    shown.append( element( 'div', 'plan-progress', progressLine( plan.progress ) ) );
+
+    if ( plan.progress.finished < plan.progress.steps )
+    {
+        const working = isBusy( state ) && activeChatId( state ) === plan.conversation;
+
+        shown.append( planList( plan.steps, working ) );
+    }
+
+    return [ shown ];
+}
+
 /** The one action a stopped plan or a reply cut short asks of the person, from the app's records, or null. */
 function nextActionButton( state, project )
 {
@@ -481,12 +506,11 @@ export function renderProject( root, state, local, now, managedRow )
     glance.append(
         figure( summary.chats.length, summary.chats.length === 1 ? 'Chat' : 'Chats', newest, { action: 'show-section', data: { section: 'project-chats' } }, null ),
         figure( summary.made, summary.made === 1 ? 'File created' : 'Files created', '',
-            summary.made === 0 ? { action: null, data: {} } : { action: 'show-section', data: { section: 'project-made' } }, summary.made === 0 ? 'still' : null ),
-        figure( summary.plans, summary.plans === 1 ? 'Plan' : 'Plans', '', { action: null, data: {} }, 'still' ) );
+            summary.made === 0 ? { action: null, data: {} } : { action: 'show-section', data: { section: 'project-made' } }, summary.made === 0 ? 'still' : null ) );
 
     const atGlance = section( 'At a glance', null, null );
     atGlance.append( glance );
-    root.append( atGlance, ...summaryOf( state, local, project, now ) );
+    root.append( atGlance, ...planOf( state, project ), ...summaryOf( state, local, project, now ) );
 
     const folder = section( 'Folder', 'project-folder', null );
     const folderRows = element( 'div', 'rows' );

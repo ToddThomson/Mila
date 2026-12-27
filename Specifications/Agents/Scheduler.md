@@ -22,7 +22,15 @@ A network can run several conversations in one step, and eight agents in a batch
    Anthropic endpoints, and does not guess who is calling or which request matters more.
 3. **A priority queue** (*current thinking*). The master can always get a seat in the batch, and each agent has a priority
    value of its own.
-4. **How far the master's reply may slow down** while agents run beside it is *open* (section 10).
+4. **When the person needs the master, it has the whole device** (*decided* 2026-12-26). Agents on that device are preempted, and
+   go on when it is done. The least latency for the person always comes first. Agents on another device go on working.
+5. **The library has no opinion on who matters, and each program brings its own** (*decided* 2026-12-26). The library holds
+   conversations, switches between them and respects the priority it is given. Mila Assistant puts the person first, the
+   inference server treats every request alike, and a developer's program decides for itself. What a design here gives one of
+   them it gives all three. Between programs a device has one owner (`../Deployment.md` 12.12), so a scheduler never shares
+   its device with another program's unless the owner chose to.
+6. **Agents add at most 50 ms to the master's first token** (*decided* 2026-12-26, a starting value). It is judged by the worst case,
+   not the average (section 6.2).
 
 ## 3. Terms
 
@@ -111,7 +119,8 @@ The server keeps nothing between requests, and does not need to.
 - **Strict, with no ageing.** A low seat waits as long as higher ones have work. That suits a few agents started by one
   master. It changes only if an agent is seen to starve.
 
-**Priority says who runs, not how many.** The master is in every step it wants, but each agent in the step makes it longer.
+**The master is never in a step with agents** (2.4). It runs alone, so it keeps its draft head and its rate, and a batch holds only
+agents.
 
 ### 6.1 Prompts beside replies
 
@@ -122,6 +131,28 @@ four to eight agents takes 25 to 40 ms (*measured*). So one long prompt could ho
 - **A lower seat's prompt waits** until no higher seat is replying.
 - **Between equals they alternate:** a chunk, then decode steps for about as long as the chunk took. Neither stops, and both
   run at about half their speed. The share is to be measured.
+
+### 6.2 Giving way to the master (*proposed*, for 2.4 and 2.6)
+
+- **The master is needed** from the person's message until its reply ends, its tool calls included. A master that waits for its
+  agents is not needed, and they have the device. So one rule serves both modes: with the person away, the master is seldom
+  needed.
+- **Its state stays on the device,** so its reply starts with no restore. Turns as built save the worker's state and restore the
+  master's first, which misses the bar: a message sent while a worker generates has its first token 109 ms later on Gemma 4 26B-A4B
+  and 123 on the 12B than with the master's state in place (*measured* 2026-12-14,
+  `../Apps/AssistantMasterSession.md` 8.4). Qwen 4 is not measured. So the bar needs a place for the master beside the agents'
+  (`../KvCache/SequencePlaces.md`).
+- **Agents give way between layers, not only between chunks.** A 4,096-token chunk takes about 1.1 s (6.1). Smaller chunks do not
+  help in proportion: of the 0.52 s a 1,023-token prompt takes, 0.42 is copies of expert stacks (*measured*,
+  `../Direction/DynamicDeployment.md` 14.6). A stop between two of the 40 layers comes within about 30 ms (*arithmetic*, 1.1 s over
+  40). What the stopped chunk had done is dropped and read again, so the place must go back to where it was before the chunk, its
+  recurrent state included. How many launches may be queued ahead on the device bounds the wait too.
+- **Where preempted agents are kept:** in host memory while the person is there, which leaves the master its context, and at places
+  on the device while the person is away. Copying them out must not hold up the master's first token.
+- **The master never waits for what an agent holds,** such as a file, a history or a running command. Priority on the device does not
+  give it that.
+- **Measured** as the time to the master's first token with agents decoding, and with agents reading a long prompt, against the same
+  message with none, the worst of many.
 
 ## 7. What each program sets
 
@@ -145,7 +176,7 @@ A long master beside short agents on one card needs places of different lengths,
 | A place and a position for each row | `../KvCache/SequencePlaces.md` 3, phase A | Designed |
 | Parking and restoring one place | The same, phase C | Built for a whole model only |
 | Sampling settings, held token and penalty for each row | `../TokenSampling.md` | Not designed. Rows are sampled together today, with one setting for all |
-| The draft head's cache kept up through batched steps, so a conversation left alone drafts again | `../Models/Qwen4-MoE.md` 9, decision 7 | Not designed. It is one row behind its model's, and every pass has to feed it |
+| The draft head's cache kept up through batched steps, so a conversation left alone drafts again | `../Models/Qwen4-MoE.md` 9, decision 7 | Not designed. It is one row behind its model's, and every pass has to feed it. The master does not need it, since it is never in a batch (6) |
 | The number of places in a deployment request, priced by the planner | `../Deployment.md` 2 | Batch is fixed at 1 |
 | A budget for parked states | `../Deployment.md` | The planner does not count them |
 | `SharedModel` in Python, C and .NET | `Lib/Bindings` | The server uses a session class for each family |
@@ -162,7 +193,7 @@ of paging. Each is on CUDA and Metal, and on Windows, macOS and Linux.
 | Phase | What | Gate |
 |---|---|---|
 | 1 | `Scheduler` with priorities, over one place | Its rules tested with no device. `SharedModel`'s tests hold with numbers for priorities. One conversation keeps its tokens, its rate and its time to first token |
-| 2 | Several places, batched | At FP32 each reply is the one its conversation has alone, with others joining, leaving and parked beside it. The master's first token with agents running, against `../Apps/AssistantMasterSession.md` 8.4's table |
+| 2 | Several places, batched | At FP32 each reply is the one its conversation has alone, with others joining, leaving and parked beside it. The master's first token at most 50 ms later with agents running than without, at the worst (6.2) |
 | 3 | The inference server through it | Two harnesses at once both finish their tasks. Alternating conversations read only what is new. At one place and one request, replies and rates are today's |
 | 4 | Mila Assistant's master and agents | With phase 3 of `../Apps/AssistantMasterSession.md` 10 |
 
@@ -171,9 +202,8 @@ server's does today.
 
 ## 10. Open
 
-1. **How far the master's reply may slow down.** With one agent beside it, it writes about 60 tokens/s, and with three about 45,
-   on Qwen 4 and the 5060 Ti (*measured*, undrafted, equal lengths). It is a value the program gives, as a rate or as a number of
-   agents, and changes nothing else here.
+1. **How far the master's reply may slow down.** *Answered 2026-12-26:* not at all; agents are preempted (2.4). In a batch it would
+   write about 60 tokens/s with one agent and 45 with three, against 110 alone (*measured*, Qwen 4, 5060 Ti).
 2. **Two conversations: a batch, or turns?** A batch of two wrote 119 tokens/s in all against 105 for turns that draft, and the
    two were done later on average. A batch is simpler and neither waits.
 3. **How a program with many requests submits them.** `Seat::generate` holds a thread for each. The server may want a call

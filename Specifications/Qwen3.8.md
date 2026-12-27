@@ -1,5 +1,17 @@
 # Mila Qwen3.8-27B Chassis Specification
 
+**Status:** dropped from 0.21, *decided* 2026-12-26. A dense Qwen 4 27B is hoped for as its replacement (`Qwen4.md`), and is not
+published. The FP4 package v0.20 published still loads; `fp4-cb3` is not published, and no work is planned. What was open then, none of it traced:
+
+- **FP4 predicts a long text worse with all of it in context than with its last 1,024 tokens,** from 8K on. Five PG-19 books at 16,384,
+  8K to 16K, nats a token: 3.013 against 2.685. `fp4-cb3` carries it to 64K, 3.452 against 2.760 at 32K to 64K; the 2.82-bit build does
+  not. Ruled out: the prefill chunk, the exported file, and mainly the FP8 activations. The 2.82-bit build's codebooks were fitted by GPTQ
+  where FP4 rounds to nearest. Recall is unhurt, 100% to 64K on `fp4-cb3`.
+- **FP4's perplexity on chat conversations laid end to end rises with context:** 60.0, 223.2 and 534.5 at 4K, 8K and 16K, where on
+  wikitext-2 it falls. The tokenizer and the line endings are ruled out; BF16 was not measured there.
+- **The BF16 parity test's bound measures the prompt,** below, *The drift past the bound is the prompt's, not Mila's*.
+- **The whole model has not run on a Mac;** its operations have, in the four-layer build (`Notebooks/MetalQwen.md`).
+
 ## Overview
 
 This document specifies an **experimental** chassis for `Qwen/Qwen3.8-27B` — a 27B dense

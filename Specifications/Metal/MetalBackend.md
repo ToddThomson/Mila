@@ -861,7 +861,7 @@ weight dispatch builds a plan wherever `OperationSupported` says its Linears exi
 **Passed, 2026-11-07, on the four-layer build:** every operation holds its bar in FP16 and BF16, 30 of 31 forced failures
 are caught, and the build passes the gate against HuggingFace FP32 on its weights as Mila runs them, FP16 about ten times
 closer than either BF16 run. No Qwen 3.8 agentic build fits this Mac's working set, and the whole model has not run here.
-Qwen 3.8 whole on a Mac is v0.21.0 work, on a Mac with the memory to hold it (`BACKLOG.md`; v0.22.0's from 2026-11-09 until then).
+Qwen 3.8 whole on a Mac was v0.21.0 work until the model was dropped from it (2026-12-26, `../Qwen3.8.md`).
 
 **Qwen 4's operations, 2026-12-24:** the n-gram and per-layer embeddings, the gated residual, the indexer, attention over the
 keys it selects, the shared expert's gate, the stream repeat, and a DeltaNet state that takes in only the tokens that stay, which

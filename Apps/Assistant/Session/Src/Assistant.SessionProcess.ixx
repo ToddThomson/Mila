@@ -21,6 +21,8 @@ import Assistant.GitStatus;
 import Assistant.RecordMaker;
 import Assistant.DataTools;
 import Assistant.AppChanges;
+import Assistant.ChangeRecorder;
+import Assistant.ProjectPlan;
 import Assistant.ProjectStore;
 import Assistant.WorkspaceFolder;
 import Assistant.ExposureRecord;
@@ -609,6 +611,39 @@ namespace Mila::Assistant
         /// `project.update` with `understanding`: the person's edit of the current note, or null to clear it.
         void changeUnderstanding( const std::string& project_id, const nlohmann::json& value );
 
+        // ---- The project's plan (AssistantMasterSession.md 4.4) -----------------------------
+
+        /// Takes up the plan of the project in focus as its file holds it now, or none.
+        void loadPlan();
+
+        /**
+         * @brief The project's plan becomes @p changed, last worked on by this chat: written first, then taken up and shown.
+         *
+         * @throws std::runtime_error, std::invalid_argument when it cannot be kept; the plan is then as it was.
+         */
+        void keepPlan( ProjectPlan changed );
+
+        /// make_plan's work. A project has one plan, so one with steps left is ended by change_plan first.
+        std::string makePlan( const std::string& arguments );
+
+        /**
+         * @brief update_step's and change_plan's work: the plan in focus changed by @p change, which gives what the model is
+         *        told.
+         *
+         * @param writes_words Whether the change writes steps, whose words then carry what this chat has read.
+         */
+        std::string changePlan( const std::function<std::string( TaskPlan& )>& change, bool writes_words );
+
+        /// read_plan's work: the plan as it stands, from outside when a chat that had read from outside wrote it, or when
+        /// Mila did not make it in this project, as with a folder that came with a `.mila` of its own.
+        Mila::Agents::ToolResult readPlan();
+
+        /// Whether this chat is the last that worked on the plan, so what it does is the plan's work.
+        bool worksOnPlan() const;
+
+        /// A reply that failed leaves its step failed, not under way.
+        void failOpenStep();
+
         /// A deleted chat takes every project's note that rests on it (AssistantInterface.md 8, *Deleting*).
         void clearNotesFrom( const std::string& conversation_id );
 
@@ -994,6 +1029,9 @@ namespace Mila::Assistant
 
         void sendConversations();
 
+        /// Every stored chat as the lists show it, each project's plan with the chat that last worked on it.
+        nlohmann::json chatsListed() const;
+
         /// `projects.list`: every project's record, the most recently changed first; each project's folder is a root the
         /// Project Explorer may show.
         void sendProjects();
@@ -1176,6 +1214,9 @@ namespace Mila::Assistant
         // How far: read until the person allows a change in it, for this chat only.
         Mila::Agents::FolderAccess conversation_folder_access_{ Mila::Agents::FolderAccess::Read };
 
+        // The folder last said to have no commands, since its `.mila` could not be kept from them; said once.
+        std::string commands_withheld_in_;
+
         // Whether the chat holds its folder because its project does (AssistantInterface.md 10).
         bool conversation_folder_from_project_{ false };
 
@@ -1200,7 +1241,12 @@ namespace Mila::Assistant
                     return false;
                 }
             }();
-        TaskPlan plan_;
+
+        // The plan of the project in focus, as its file holds it (Assistant.ProjectPlan); none in the Workspace.
+        ProjectPlan plan_;
+
+        // The plan a chat stored before 2026-12-26 was kept with, stored again as it was; null for any other chat.
+        nlohmann::json conversation_plan_;
 
         // What the setup has to accomplish, in the setup's own chat (Assistant.SetupSteps' toJson); null in any other.
         nlohmann::json setup_steps_;
@@ -1327,6 +1373,13 @@ namespace Mila::Assistant
 
         // The project's data tools: an app's calls answered on the reading thread, the model's on the reply's (5).
         DataTools data_tools_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
+
+        // Each change Mila makes to a project's files, kept as a version of the project (AssistantProjects.md 3.1).
+        ChangeRecorder change_recorder_{ [this]( std::string text )
+            {
+                Mila::Logging::Logger::warning( text );
+                send( "info", { { "text", std::move( text ) } } );
+            } };
 
         // How many versions of the project's app were refused in this reply, and how many may be before it stops (4.6).
         static constexpr int kMostAppVersionsRefused = 3;

@@ -33,6 +33,7 @@ PUBLIC
         "Src/Store/Assistant.ProjectsFolder.ixx"
         "Src/Store/Assistant.RoundRecord.ixx"
         "Src/Store/Assistant.PersonRecord.ixx"
+        "Src/Store/Assistant.ProjectPlan.ixx"
         "Src/Assistant.ConversationSummary.ixx"
         "Src/Assistant.Creations.ixx"
         "Src/Assistant.ExposureRecord.ixx"
@@ -59,6 +60,12 @@ PUBLIC
         "Src/Explorer/Assistant.WindowRuns.ixx"
         "Src/Explorer/Assistant.ProgramRunner.ixx"
         "Src/Explorer/Assistant.GitStatus.ixx"
+        "Src/History/Assistant.VersionOrigin.ixx"
+        "Src/History/Assistant.HistoryVersion.ixx"
+        "Src/History/Assistant.FileChange.ixx"
+        "Src/History/Assistant.ProjectHistory.ixx"
+        "Src/History/Assistant.MilaFolder.ixx"
+        "Src/History/Assistant.ChangeRecorder.ixx"
         "Src/Data/Assistant.Connector.ixx"
         "Src/Data/Assistant.FilesConnector.ixx"
         "Src/Data/Assistant.ProjectData.ixx"
@@ -88,6 +95,7 @@ target_sources( mila-session PRIVATE
     "Src/Store/Implementation/StoreFile.cpp"
     "Src/Store/Implementation/RoundRecord.cpp"
     "Src/Store/Implementation/PersonRecord.cpp"
+    "Src/Store/Implementation/ProjectPlan.cpp"
     "Src/Implementation/ConversationSummary.cpp"
     "Src/Implementation/Creations.cpp"
     "Src/Implementation/ExposureRecord.cpp"
@@ -107,6 +115,9 @@ target_sources( mila-session PRIVATE
     "Src/Explorer/Implementation/WindowRuns.cpp"
     "Src/Explorer/Implementation/ProgramRunner.cpp"
     "Src/Explorer/Implementation/GitStatus.cpp"
+    "Src/History/Implementation/ProjectHistory.cpp"
+    "Src/History/Implementation/MilaFolder.cpp"
+    "Src/History/Implementation/ChangeRecorder.cpp"
     "Src/Data/Implementation/FilesConnector.cpp"
     "Src/Data/Implementation/ProjectData.cpp"
     "Src/Data/Implementation/ProjectApp.cpp"
@@ -152,7 +163,8 @@ if( MSVC )
 endif()
 
 # Mila carries CUDA's usage requirements when CUDA is on; relisting them would be an error when it is off.
-target_link_libraries( mila-session PRIVATE Mila )
+target_link_libraries( mila-session PRIVATE Mila libgit2package )
+target_include_directories( mila-session SYSTEM PRIVATE "${libgit2_SOURCE_DIR}/include" )
 
 # The activities' prompts, beside the executable where the session looks for them.
 add_custom_command( TARGET mila-session POST_BUILD
@@ -180,6 +192,10 @@ endfunction()
 
 mila_session_licence( nlohmann/json "${nlohmann_json_SOURCE_DIR}/LICENSE.MIT" )
 mila_session_licence( richgel999/miniz "${miniz_SOURCE_DIR}/LICENSE" )
+mila_session_licence( libgit2/libgit2 "${libgit2_SOURCE_DIR}/COPYING" )
+
+# In libgit2, under the LGPL, whose section 6 asks a notice of its use; libgit2's COPYING holds the LGPL and does not name it.
+mila_session_licence( xdiff "${CMAKE_CURRENT_SOURCE_DIR}/Notices/xdiff.txt" )
 
 # As the top level fetches curl: a Mac's transports are its own.
 if( MILA_ENABLE_NETWORKING AND NOT APPLE )

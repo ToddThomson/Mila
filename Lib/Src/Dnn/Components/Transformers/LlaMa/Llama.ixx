@@ -154,7 +154,6 @@ namespace Mila::Dnn
             if ( !this->isBuilt() )
                 throw std::runtime_error( "LlamaTransformer must be built before calling prefill()." );
 
-            const std::int64_t B = input.shape()[ 0 ];
             const std::int64_t T_prompt = input.shape()[ 1 ];
 
             if ( start_offset < 0 || start_offset >= T_prompt )

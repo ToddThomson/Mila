@@ -46,9 +46,7 @@ namespace Mila::Tests::Deployment
                         if ( !price )
                             throw std::runtime_error( "it fits nowhere" );
 
-                        DeviceReading reading{ .device = Compute::DeviceId{ Compute::DeviceType::Cuda, 0 } };
-                        reading.pinnable_host = { .bytes = 1000 };
-
+                        const DeviceReading reading{ .device = Compute::DeviceId{ Compute::DeviceType::Cuda, 0 } };
                         DeploymentPlan plan( reading, price->context_length, DeploymentPlan::ContextLimit::DeviceMemory, {}, {},
                             WeightQuantization::Q4_0, request.getKvCacheCompression(), {}, "q4_0", request.getSpeculativeDecode() );
 
@@ -123,7 +121,7 @@ namespace Mila::Tests::Deployment
         EXPECT_EQ( chosen.plan->contextLength(), 262144 );
     }
 
-    TEST( KvCacheChoiceTest, AModelWhoseExpertsAreSplitIsPlannedWithBothOnOneReadingOfHostMemory )
+    TEST( KvCacheChoiceTest, AModelWhoseExpertsAreSplitIsPlannedWithBoth )
     {
         DescribedModel model( []( const DeploymentRequest& request )
             { return isFp8( request ) ? KvCachePrice{ 262144, 76 } : KvCachePrice{ 229376, 56 }; } );
@@ -132,8 +130,6 @@ namespace Mila::Tests::Deployment
             chooseDeployment( DeploymentRequest().withAutomaticContextLength(), model.planner() );
 
         ASSERT_EQ( model.asked.size(), 2u );
-        EXPECT_EQ( model.asked[ 0 ].getPinnableHostMemory().bytes, 0u );
-        EXPECT_EQ( model.asked[ 1 ].getPinnableHostMemory().bytes, 1000u );
         EXPECT_TRUE( isFp8( chosen.request ) );
         ASSERT_TRUE( chosen.plan.has_value() );
         EXPECT_EQ( chosen.plan->expertsOnDevice(), 76 );
@@ -209,7 +205,6 @@ namespace Mila::Tests::Deployment
         EXPECT_FALSE( isDrafted( model.asked[ 0 ] ) || isDrafted( model.asked[ 1 ] ) ) << "the cache is chosen without it";
         EXPECT_TRUE( isFp8( model.asked[ 2 ] ) );
         EXPECT_EQ( model.asked[ 2 ].getContextFloor(), 262144 ) << "the planner is not left to give up context for it";
-        EXPECT_EQ( model.asked[ 2 ].getPinnableHostMemory().bytes, 1000u );
         ASSERT_TRUE( chosen.plan.has_value() );
         EXPECT_EQ( chosen.plan->speculativeDecode(), kDraft );
         EXPECT_EQ( chosen.request.getSpeculativeDecode(), kDraft );

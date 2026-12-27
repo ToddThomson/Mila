@@ -1,0 +1,19 @@
+Mila Assistant uses LibXDiff, the file differential library, as part of libgit2.
+
+LibXDiff by Davide Libenzi ( File Differential Library )
+Copyright (C) 2003 Davide Libenzi
+
+LibXDiff is free software; you can redistribute it and/or modify it under the terms of the GNU Lesser General Public
+License as published by the Free Software Foundation; either version 2.1 of the License, or (at your option) any later
+version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+
+The text of the GNU Lesser General Public License is at the end of libgit2's licence, beside this one.
+
+LibXDiff's source is in libgit2's, in the folder deps/xdiff:
+
+    https://github.com/libgit2/libgit2/tree/v1.9.8/deps/xdiff
+
+Mila Assistant's source, with what is needed to build it with a changed LibXDiff, is at:
+
+    https://github.com/toddthomson/Mila

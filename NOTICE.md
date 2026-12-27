@@ -34,6 +34,7 @@ what terms?" in one place.
 | [nlohmann/json](https://github.com/nlohmann/json) | 3.12.0 | MIT | Always | Windows and macOS |
 | [miniz](https://github.com/richgel999/miniz) | 3.1.2 | MIT | Always | Windows and macOS |
 | [curl](https://github.com/curl/curl) | curl-8_22_0 | [curl](https://curl.se/docs/copyright.html) (SPDX `curl`) | `MILA_ENABLE_NETWORKING`, not on macOS | Windows |
+| [libgit2](https://github.com/libgit2/libgit2) | v1.9.8 | GPL-2.0 with its linking exception; zlib, PCRE2 (BSD-3-Clause), llhttp (MIT) and xdiff (LGPL-2.1-or-later) in it | `MILA_ENABLE_APPS` with a GPU backend, or tests | Windows and macOS |
 | [pybind11](https://github.com/pybind/pybind11) | v3.1.0 | BSD-3-Clause | `MILA_ENABLE_PYTHON_BINDINGS` | No |
 | [metal-cpp](https://github.com/apple/metal-cpp) | release/metal-cpp_macOS27.0.1_iOS27.0.1 | Apache-2.0 | `MILA_ENABLE_METAL` | macOS |
 | [googletest](https://github.com/google/googletest) | v1.17.0 | BSD-3-Clause | Tests | No |
@@ -65,6 +66,7 @@ and of what it carries beside them:
 | `CUDA` | NVIDIA's cuBLASLt and cuRAND libraries | Windows | NVIDIA CUDA Toolkit EULA; both are distributable under its Attachment A | `CUDA/EULA.txt` |
 | `LLVM` | LLVM's libc++, libc++abi and libunwind, linked into the session | macOS | Apache-2.0 with LLVM Exceptions | `LLVM/LICENSE.TXT` |
 | `MXC` | Microsoft's MXC library, which runs commands in a container | Windows | MIT | `MXC/LICENSE.md` |
+| `xdiff` | LibXDiff, in libgit2 | Windows and macOS | LGPL-2.1-or-later; the session is open source, so it can be built again with a changed one | `xdiff/xdiff.txt`, the notice of its use; the LGPL's text is in `libgit2/libgit2/COPYING` |
 | Visual C++ runtime | Microsoft's runtime libraries, beside the session from Visual Studio's redistributable folder | Windows | Visual Studio's licence terms, *Distributable Code* | None; Visual Studio gives no text with the files |
 | highlight.js | Code colouring in the page | Windows, macOS and Linux | BSD-3-Clause | Not in `Licences/`: `Ui/vendor/highlight.js/LICENSE` in the app's resources, which the window lists from there |
 | Electron and Chromium | The window | Windows and macOS | MIT; Chromium's are many | Not in `Licences/`: `LICENSE.electron.txt` and `LICENSES.chromium.html` at the app's root on Windows and Linux, where electron-builder leaves them, and in its `Resources` on a Mac, where the package puts them back after electron-builder removes them |

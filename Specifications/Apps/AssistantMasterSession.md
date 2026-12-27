@@ -150,6 +150,85 @@ Device: one model, one cache. The master preempts; a parked session's state is s
 - **Kept, parked, while its chat is open**, so the master's next piece of work for it resumes rather than starting
   cold. It finishes when its task ends.
 
+### 4.4 A long session
+
+**Decided 2026-12-26:** for a difficult job the master plans a long session, and it runs once the person decides to start it. It
+can be interrupted, it works in small steps, and its plan is saved in the project. The rest of this section is *current
+thinking*, to be corrected by running real jobs; only the saved plan is built.
+
+**The saved plan, as built** at `0.21.0-dev+225` (`Assistant.ProjectPlan`, `Assistant.TaskPlan`), *decided* 2026-12-26: a project
+has one plan, in its `.mila/Plan.json`, and a chat keeps none.
+
+- **Any chat in the project works on it.** It is written after every change, so it outlives the chat, a crash and the deletion of
+  the chat that made it. A chat with a plan left unfinished in its project is given it at its first message (`read_plan`, placed),
+  and goes on with it only when the person wants that.
+- **The person changes it by telling Mila** (`change_plan`): finished steps stay as they are, and everything else may be reworded,
+  added, removed or put in another order. A plan with steps left is not replaced by `make_plan`; it is ended by `change_plan`
+  first, once the person has agreed. An argument of `make_plan` that said so was tried, and the model set it on a project's first
+  plan, with nothing to replace.
+- **At most 20 steps are still to do.** Finished ones are not counted, so a plan can grow a pass at a time.
+- **It says where its words come from.** A plan written by a chat that had read from outside, or one Mila's own record of the
+  project does not name, as when a folder comes from elsewhere with a `.mila` in it, is read as outside words
+  (`AssistantInterface.md` 5.6).
+- **A project Mila may only read has no plan,** since nothing is written there; Mila says so and works without one.
+- **It is shown** on the project's page and once in the Project Explorer, and in the conversation where it was made.
+
+The files, on Windows, macOS and Linux alike, are written whole or not at all, and never through a link.
+
+**Work towards a goal goes round more than once** (*current thinking*): the steps are done, the result is checked against the goal,
+and the next pass is planned from what was learned, until the goal is met or the person stops it. So a plan needs its goal and the
+goal's check beside its steps, and a limit on its passes that is said when it is reached. These come with the run that works
+through the plan by itself, as does whether each step begins with a clean context, which is *open*.
+
+- **It is one agent working through a plan,** a step at a time, each step a task (`../Agents/AgentTasks.md` 8.1) begun in a
+  clean context. On one device that agent is the master's own model. Several at once is for steps that are independent
+  (`../Direction/DynamicDeployment.md` 14.2).
+- **A step is the smallest piece whose result can be checked.** It is not done until its check passes, so a run stops near a
+  mistake rather than ten steps past it.
+- **The plan is the session's memory, and its contexts are temporary.** Each finished step leaves what it did, what it found
+  out and what later steps must know. The next begins from its own part of the plan and those notes, never from the whole
+  history. Between steps the master checks the result, keeps the notes short and decides whether the plan still holds.
+- **The person can read and correct the plan and its notes** in the window or in words. They are kept in the project's `.mila`,
+  which no file tool and no command reaches (`AssistantProjects.md` 10.1), so a step gives its notes through a tool.
+- **What interrupts it:**
+
+  | Interruption | What happens |
+  |---|---|
+  | The person speaks to Mila | The run gives up the device, Mila answers, and the run goes on by itself |
+  | The person pauses or stops it, by a control in the window or in words | It stays stopped until they say otherwise |
+  | The person changes the plan | What is finished stands; the rest changes |
+  | The app closes, the machine sleeps or restarts | The plan is still in the project, showing how far it got, and is offered again. Quitting still warns first (decision 9) |
+
+- **A step cut off is done again from its start,** the project's files put back to the version it began from
+  (`AssistantProjects.md` 3.3). A change the person made since is theirs, so it is never put back without asking.
+- **What left the project cannot be undone or safely repeated,** a message sent or a command that reached the network. It is
+  recorded as it happens, before the step goes on, and a step done again is told of it.
+
+**What starting one allows** (*decided* 2026-12-26). The person's yes to a long session covers changes to the project's own files,
+and commands held to its folder with no network. Anything beyond that waits for the person. This is what a project's chat has by
+`AssistantInterface.md` 5.6, rule 1's exception, so a long session needs no grant of its own:
+
+- **Files:** a write in the project's own folder at *Read and change* already runs without asking.
+- **Commands:** one with no network runs without asking once history records what it changes. Until then the person is asked, or
+  allows them for the chat. So **history comes first** (`AssistantProjects.md` 12, phase 2, not built), as does a container on
+  each platform; Linux has none yet (`../ContainedPrograms.md` 8, phase 4).
+- **What history does not put back:** `.git`, ignored files such as a `.env` or a build folder, empty folders, and files over its size limit
+  (`AssistantProjects.md` 3.1). A command may change those too. Whether it may write them while the person is away is *open*.
+- **The notes carry the mark.** They are written after reading, so a step that is given them starts exposed (5.6, *What reaches a
+  new chat*), however clean its context.
+
+**The runs are made in Mila Assistant** (*decided* 2026-12-26). One job is done twice by Qwen 4 through Mila Assistant's own
+session: once in one conversation, and once a step at a time, each step a fresh conversation given the plan and the notes. It shows
+whether the steps hold to a plan, whether the notes carry enough, how long real tools take, and what Mila's own agent, prompts,
+tools and history need for it. A run through the inference server and another agent program
+(`Lib/Tools/Evaluation/run_long_job.py`) shows the model alone; one was stopped in step 3 of its 15, the first two having passed their checks.
+
+- **The first job:** a command-line zip program written from nothing in C++, with its tests: reading, inflating, compressing,
+  writing, archives of many files. Each part can be checked, Python's `zipfile` says whether an archive is right, and the
+  checks the run is judged by are kept from the model. Its builds are short.
+- **The second:** a real defect fixed in a throwaway copy of a large program such as Mila, whose builds take minutes. It is the
+  one that shows what waiting on tools costs.
+
 ## 5. A master session's end
 
 Decided 2026-12-14:
@@ -454,7 +533,7 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
    project chat read over its project, a message in another context beginning a new chat, a project made from a
    Workspace chat taking it whole, and the input naming no focus in the Workspace. Not covered by a session test: the
    new chat on a move (`SessionProcess::beginChatIn`), checked in the window.
-3. **Workers:** started when the master decides, waited on or in the background, kept and parked while their chat is
+3. **Workers, and the long session (4.4):** started when the master decides, waited on or in the background, kept and parked while their chat is
    open, their work in the project session, calls needing the person asked through the master, the digest, and the
    warning on quit.
 4. **Workers decoded together, then paging,** only if measurements call for it: phase 1's and 3's, and batched decode

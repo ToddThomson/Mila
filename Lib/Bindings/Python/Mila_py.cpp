@@ -1017,7 +1017,7 @@ static void bind_qwen4_model( py::module_& m )
             py::arg( "path" ),
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
-            py::arg( "quantization" ) = "q4_0",
+            py::arg( "quantization" ) = "q4_0-q8_0",
             py::arg( "kv_cache" ) = "bf16",
             "Load Qwen 4 weights from a Mila weights file, with the package's n-gram table\n"
             "and expert ranking beside it.\n\n"
@@ -1030,8 +1030,9 @@ static void bind_qwen4_model( py::module_& m )
             "                    longest context.\n"
             "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
             "                    the memory, so more of it fits.\n"
-            "    quantization:   'q4_0' (default), 'q4_0-q8_0' or 'bf16'. The second also\n"
-            "                    holds the layers around the experts at 8 bits, in less memory.\n\n"
+            "    quantization:   'q4_0-q8_0' (default), 'q4_0' or 'bf16'. The second holds the\n"
+            "                    layers around the experts at BF16, in more memory; a file stored\n"
+            "                    as 'q4_0-q8_0' loads only as that.\n\n"
             "Prefer from_store(), which reads what the weights already are." )
         .def_static( "from_store",
             []( const std::string& name,
@@ -1053,7 +1054,7 @@ static void bind_qwen4_model( py::module_& m )
             py::arg( "draft_model" ) = true,
             "Load an installed Qwen 4 model by store name, as its weights already are.\n\n"
             "Args:\n"
-            "    name:           Store name, e.g. 'qwen4-35b-a3b-q4_0'.\n"
+            "    name:           Store name, e.g. 'qwen4-35b-a3b-q4_0-q8_0'.\n"
             "    context_length: Tokens the model can hold, prompt and reply together,\n"
             "                    or 'auto' (default) for the longest that fits the GPU.\n"
             "                    The context_length property reports the one chosen.\n"

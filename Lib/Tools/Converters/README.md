@@ -25,6 +25,7 @@ Converters/
     hf_qwen4_tiny_reference.py
     tiny_draft_head_reference.py
     tiny_packed_files.py
+    packed_weights.py     — which tensors Q4_0 and Q8_0 pack, and the packing, for the two files above that store them
     hf_qwen4_layer_stream.py
     qwen4_phase0_gate.py
 ```
@@ -352,6 +353,10 @@ python Qwen4/tiny_packed_files.py --directory <data-dir>/Models/Qwen4/qwen4_tiny
 # The 35B-A3B's draft head, from the hub, a checkpoint directory or one safetensors file holding its mtp.* tensors, with
 # --lm-head naming a safetensors file that has the BF16 lm_head.weight when that one does not
 python Qwen4/convert_drafter.py --model <snapshot> --output <weights-dir>/qwen4/qwen4_35b_a3b_drafter_bf16.bin --dtype bfloat16
+
+# The same head stored packed, as a package carries it: --quantization names the format of the package's weights, and
+# ExportArtifact --transcode makes the .safetensors
+python Qwen4/convert_drafter.py --model <snapshot> --quantization q4_0-q8_0 --output <weights-dir>/qwen4/qwen4_35b_a3b_drafter_q4_0-q8_0.bin
 
 # The real model's reference, one decoder layer resident, from the BF16 or Qwen's FP8 files; prove it first
 python Qwen4/hf_qwen4_layer_stream.py --self-test --work-dir <scratch-dir>

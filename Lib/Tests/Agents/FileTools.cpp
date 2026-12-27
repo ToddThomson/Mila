@@ -274,6 +274,44 @@ namespace Mila::Tests::AI
         EXPECT_EQ( contentOf( outside_ / "secret.txt" ), "secret\n" );
     }
 
+    TEST_F( FileToolsTest, NoToolReachesOrNamesAnOffLimitsFolder )
+    {
+        write( project_ / ".kept" / "record.cpp", "int main() { return 41; }\n" );
+        const ToolGrant granted( { GrantFolder{ project_, FolderAccess::ReadWrite, { project_ / ".kept" } } }, false );
+        const auto answer = [&granted]( std::string_view name, const std::string& arguments ) -> std::string
+            {
+                try
+                {
+                    return toolNamed( name ).run( arguments, granted, {} ).text;
+                }
+                catch ( const std::runtime_error& error )
+                {
+                    return error.what();
+                }
+            };
+
+        for ( const auto& [ name, arguments ] : std::vector<std::pair<std::string, std::string>>{
+            { "read_file", R"({"path":".kept/record.cpp"})" }, { "list_folder", R"({"path":".kept"})" },
+            { "search_text", R"({"text":"main","path":".kept"})" }, { "write_file", R"({"path":".kept/record.cpp","content":"x"})" },
+            { "edit_file", R"({"path":".kept/record.cpp","old_text":"41","new_text":"42"})" } } )
+        {
+            EXPECT_NE( answer( name, arguments ).find( "off limits" ), std::string::npos ) << name << ": " << answer( name, arguments );
+        }
+
+        EXPECT_EQ( answer( "list_folder", R"({"path":"."})" ).find( ".kept" ), std::string::npos );
+
+        const std::string found = answer( "find_files", R"({"pattern":"*.cpp"})" );
+        EXPECT_NE( found.find( "src/main.cpp" ), std::string::npos ) << found;
+        EXPECT_EQ( found.find( "record" ), std::string::npos ) << found;
+        EXPECT_EQ( found.find( "not searched" ), std::string::npos ) << found;
+
+        const std::string searched = answer( "search_text", R"({"text":"return 41"})" );
+        EXPECT_NE( searched.find( "src/main.cpp" ), std::string::npos ) << searched;
+        EXPECT_EQ( searched.find( "record" ), std::string::npos ) << searched;
+
+        EXPECT_EQ( contentOf( project_ / ".kept" / "record.cpp" ), "int main() { return 41; }\n" );
+    }
+
     TEST_F( FileToolsTest, AReadOnlyFolderIsReadAndNotWritten )
     {
         EXPECT_NE( run( "read_file", R"({"path":"notes.txt"})", FolderAccess::Read ).find( "one" ), std::string::npos );

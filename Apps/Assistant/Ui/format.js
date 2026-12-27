@@ -310,32 +310,31 @@ export function readableArguments( text, omitted = [] )
 }
 
 /**
- * A session's details in the project explorer, from its record in the list (2026-12-01: its plan and the
- * rest): its plan, folded under a heading that says how far it came, and its note when that waits for the person. Not
- * its files, which the tree above already lists, nor the commands it ran, whose failures are how a build goes rather
- * than something for the person to do (the same day). Each row is `{key, depth, text, className}`, its depth
- * counted from the session's row; the heading has `toggle` and `open`, a step `step`, its index, `status`, for its
- * mark, and `opens` once the step has begun, and the note `note`.
+ * A project's plan in its explorer: folded under a heading that says how far it came. Each row is `{key, depth, text,
+ * className}`, its depth counted from the project's row; the heading has `toggle` and `open`, a step `step`, its index,
+ * `status`, for its mark, and `opens` once it has begun, while the chat that worked on it, @p stored, is there to open.
  */
-export function sessionDetails( item, project, planOpen = false )
+export function planRows( plan, open = false, stored = true )
 {
-    const rows = [];
-    const plan = Array.isArray( item.plan ) ? item.plan : [];
+    const rows = [ { key: 'plan', depth: 1, text: 'Plan · ' + planProgress( plan.steps ), className: 'heading', toggle: 'plan', open } ];
 
-    if ( plan.length > 0 )
+    if ( open )
     {
-        const finished = plan.filter( ( step ) => step.status === 'done' || step.status === 'skipped' ).length;
-
-        rows.push( { key: 'plan', depth: 1, text: 'Plan · ' + finished + ' of ' + plan.length + ' done', className: 'heading',
-            toggle: 'plan', open: planOpen } );
-
-        if ( planOpen )
-        {
-            plan.forEach( ( step, index ) => rows.push( { key: 'plan/' + index, depth: 2, text: step.text, status: step.status ?? 'pending',
-                className: 'step ' + step.status, title: step.text, step: index, opens: step.status !== 'pending' } ) );
-        }
+        plan.steps.forEach( ( step, index ) => rows.push( { key: 'plan/' + index, depth: 2, text: step.text, status: step.status,
+            className: 'step ' + step.status, title: step.text, step: index, opens: stored && step.status !== 'pending' } ) );
     }
 
+    return rows;
+}
+
+/**
+ * A chat's details in the project explorer: its note when that waits for the person. Not its files, which the tree above
+ * already lists, nor the commands it ran, whose failures are how a build goes rather than something for the person to do
+ * (2026-12-01). Each row is as planRows' are, its depth counted from the chat's row, and the note has `note`.
+ */
+export function sessionDetails( item, project )
+{
+    const rows = [];
     const waiting = project?.waiting ?? null;
 
     if ( waiting !== null && Array.isArray( waiting.derived_from ) && waiting.derived_from.some( ( from ) => from.conversation === item.id ) )
@@ -535,7 +534,8 @@ export function attentionLine( row )
  */
 export function progressLine( progress )
 {
-    if ( progress.current === null )
+    // A plan whose last step failed has no step left to do and is not finished.
+    if ( progress.finished >= progress.steps )
         return 'Finished, ' + progress.steps + ( progress.steps === 1 ? ' step' : ' steps' );
 
     return progress.finished + ' of ' + progress.steps + ' steps done';

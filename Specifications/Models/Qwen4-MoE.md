@@ -930,8 +930,8 @@ by name, Windows only so far: steps 1 and 2 on the 5060 Ti, steps 4 to 7 on both
   - *Not done*: **the whole 35B has not run on a Mac**, since the development Mac's 16 GB cannot hold it (5.2). Metal replays no decode step for any
     model (`BACKLOG.md`).
   - *The published draft head does not load on a Mac.* Metal loads integer weights only as stored, and the head's file holds its experts at BF16.
-    The planner refuses it (`Qwen4DraftHead::requireLoadable`), so a Mac opens the model without drafts. *Open*: storing the head's experts packed in its file,
-    *proposed*, or quantizing them on load on Metal.
+    The planner refuses it (`Qwen4DraftHead::requireLoadable`), so a Mac opened the model without drafts. **Decided and built, 2026-12-25 and 26:** the head is stored packed, its experts Q4_0 and, beside a
+    Q8_0 target, its dense projections Q8_0 (`convert_drafter.py --quantization`), 0.8 GB where it was 2.0. Not yet loaded on a Mac at the 35B's size.
 
   **Linux is built and tested** (2026-12-22, WSL,
   Clang 22, the 5060 Ti): 162 Qwen 4 tests pass, the 6 that need the full weights skipped for want of them there; the
@@ -977,27 +977,17 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
   a load places them before the build. *Open:* an automatic context is decided before the experts, so on this
   card it takes memory the experts could use; a request that fixes the context avoids it.
 - **Which experts.** The lowest-numbered in each layer until phase E's traces choose; the choice changes no result.
-- **The plan checks the host's pinned limit** (2026-12-21). A system pins well below its free memory and reports no
-  limit, so the plan reads it by trial: the device pins the allocations the load would make and lets them go
-  (`DeploymentPlan::pinnedHostBlocks`, `Device::readPinnableHostBytes`, `DeviceReading::withPinnableHostMemory`). What a plan pins is its footprint's host
-  memory and the two staging buffers the load streams the weights through (`WeightsReader::getStreamStagingBytes`).
-  An automatic context is bisected on the context grid down to the longest that pins (`ContextLimit::HostMemory`); a
-  fixed one beyond it is refused, `DeviceShortfall::Reason::HostMemoryDoesNotFit`, and each adaptor says so in its own
-  words. The trial is read once a plan, only when experts are split, and takes about 2.5 s for 14 GB. A caller planning
-  the model several ways gives the first plan's reading to the next (`DeploymentRequest::withPinnableHostMemory`,
-  2026-12-22), and opens the plan it chose, so Mila Assistant reads it once a load. A pinned allocation that still fails names
-  itself: pinned host memory, the CUDA error and the bytes asked for.
+- **The plan stays within the host memory that can be pinned** (2026-12-21, by arithmetic since 2026-12-26). The system is asked what
+  is left, and what a load pins is known block by block (`DeploymentPlan::pinnedHostBlocks`): the token table, each layer's
+  four stacks, the draft head's, the n-gram rows' buffers, then the two staging buffers the weights are streamed through
+  (`WeightsReader::getStreamStagingBytes`). `PinnableHostMemoryInfo::required` says what must be left for them. An automatic
+  context is bisected on the context grid down to the longest that fits (`ContextLimit::HostMemory`); a fixed one beyond it is
+  refused, `DeviceShortfall::Reason::HostMemoryDoesNotFit`, and each adaptor says so in its own words. The longer prefill
+  chunk is taken where it fits too. The design, and the trial it replaced, are in `../Deployment.md` 3.7. A pinned allocation
+  that still fails names itself: pinned host memory, the CUDA error and the bytes asked for.
 - **What Windows shows of it** (2026-12-24, BF16 dense layers with the draft head, the PC's 31.76 GiB of RAM). Task
   Manager counts the pinned experts as the card's *shared GPU memory*: 13.75 GiB in use of the 15.9 it gives as the
-  limit, half the RAM, with 14.98 GiB dedicated. No system memory stands in for the card's here; it is the split bank. The
-  trial's 14.75 GiB is under that limit, so the plan already stays below it.
-- **What the trial found is kept between loads** (2026-12-22). `PinnableHostMemory` holds the bytes and whether the system stopped
-  the trial there. The second fact is the one that saves the time: on the PC the BF16 plan asks for more than the 14.75 GiB
-  the system pins, so the bytes alone never cover it and it would try again at every load. Mila Assistant keeps both in its
-  settings with the version of Mila that found them, and another version reads them again. The plan itself is not kept: it is
-  made anew against the card's free memory, in 0.03 s. An old reading cannot refuse a model, since a plan reads for itself before it refuses, and
-  a load that runs out of memory on one forgets it, plans again and loads once more (tried with the failure forced). Opening
-  Qwen 4 in the app, second launch: planning 0.05 s against 2.4 s, the same plan. Chat and the inference server keep nothing yet and read at each load.
+  limit, half the RAM, with 14.98 GiB dedicated. No system memory stands in for the card's here; it is the split bank.
 - **Where a load's 15 s go** (*measured* 2026-12-22, the PC, 5060 Ti, FP8 cache at 262,144, a CUDA trace of one load). Building
   the network 2.8 s, of which pinning the experts' memory is 1.75; the weights 11.3 s; the rest, about 1 s, is the first run and
   the app. The weights are held by the drive as they are read, one thread through the file cache: the 23.8 GB file read that
@@ -1019,25 +1009,11 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
 
   Metal reads one tensor at a time with the file cache off (`Metal/MetalBackend.md` 5) and is not changed; whether several
   threads help there is not measured, nor is a hard disk or a Linux drive.
-- **The trial read a little high** (*measured* 2026-12-22, the PC, both cards; the card's own memory makes no
-  difference). It pins 256 MiB blocks; a load pins four stacks a layer, the token table, and its two staging buffers
-  last. Of the same bytes, the trial pinned 14.745 GiB and the load's shapes were refused their last 256 MiB buffer
-  at 14.495; at 14.613 both pin. The longer prefill chunk is optional, so it is taken only with a block to spare
-  (phase E, *The 2,048-row chunk*); a plan at 1,024 rows whose context landed in that gap could still fail its load.
-- **The trial pins the load's own allocations** (2026-12-23). *Why the sizes matter (measured, the PC):* the system rounds each
-  allocation up to 2 MiB. Counted so, the load's shapes with 16 MiB blocks after them and 16 MiB blocks alone both stop at
-  15.03 GiB, and a 256 MiB block needs about 0.2 GiB more than itself. The answer for one set of sizes does not move: 18
-  trials at five sizes gave the same bytes every time. So a plan carries what its load pins, the token table, each
-  layer's four stacks, the draft head's, the n-gram rows' buffers, then the two staging buffers, and the trial makes those. For the longer chunk it asks for the rest in 64 MiB
-  blocks and still wants 256 MiB to spare, since those are not the longer plan's own sizes. A context shortened to host
-  memory is planned 256 MiB below what the trial pinned, then tried in its own allocations, and shortened again if it is refused.
-- **A plan against the whole device makes no trial** (2026-12-23). It asks what an empty card holds, and a resident model has
-  pinned most of what the system allows: Chat, which checks a reload this way before it releases the model, refused every
-  `/context` change with Qwen 4 loaded ("this computer pins 512.0 MB").
-- **What the two change** (*measured* 2026-12-23, Chat on the PC, automatic context). On the 5060 Ti the BF16 plan is as it
-  was, 262,144 at 56 experts a layer and 14.63 GiB, and now tried in its own sizes. On the 4070, where host memory is the
-  limit, BF16 plans 47,104 tokens and FP8 98,304, each pinning 14.50 GiB; planning there takes 5.1 s, two trials, and a plan on
-  an earlier reading 0.05. All of them loaded, and each loaded again at 40,960 by `/context`.
+- **The sizes matter** (*measured* 2026-12-23, the PC). The system rounds each allocation up to 2 MiB and wants as much again left
+  for the last large one: the load's shapes stop at 14.495 GiB where 256 MiB blocks alone reach 14.745. So the plan counts the
+  load's own allocations, in their order.
+- **A plan against the whole device** is held to all the host memory the system allows, not to what is left: a resident model has
+  most of it, and Chat checks a reload this way before it releases the model.
 - **Gate, written before the run.** A split bank equals the same bank wholly on the device bit for bit: the grouped
   prefill, a one-token decode and a several-token decode, with the device stack empty, partial and full. The tiny
   model's greedy reply with Q4_0 experts is the same split and unsplit. The bank's existing Q4_0 tests pass through the
@@ -1332,7 +1308,7 @@ tokens copies the ones it is routed to into the slots (decision 7).
 
   *With Q8_0 dense layers, the format nearest llama.cpp's, Mila leads at every length*: reading by about 2.5 times, writing by
   7 to 18% with the draft head and 2 to 6% without. At 250,000 the undrafted ranges overlap (54.6 to 56.3 against 51.1 to 54.9).
-  With BF16 dense layers, the default, it writes at 0.79 of llama.cpp's rate and 0.88 drafting. At `-ub 4096`, one run each,
+  With BF16 dense layers, the default then, it writes at 0.79 of llama.cpp's rate and 0.88 drafting. At `-ub 4096`, one run each,
   llama.cpp reads 60,901 at 1,822, 128,005 at 1,833 and 250,005 at 1,662, and writes as it does at 2,048 or a little slower. The
   texts differ between lengths, so a column shows roughly how an engine slows, and a row compares the engines. Nothing above
   262,144 is tested; the model was trained to 1,048,576.
@@ -1373,6 +1349,8 @@ tokens copies the ones it is routed to into the slots (decision 7).
   day, by the same rule (`../Deployment.md` 12.11): at its defaults it reads the book in 16.2 s, twice of two.
 - **The package carries the head** (2026-12-23): `qwen4_35b_a3b_drafter_bf16.safetensors` as its `drafter`; with the copy of
   `lm_head` it holds since 2026-12-24 it is 2.00 GB, and the package 46.26 GB. From the installed file the head drafts the tokens it drafts from the converter's, 384 of 384.
+  Since 2026-12-26 it is stored packed (*the platforms*, above), in the one package Mila makes of this model,
+  `qwen4-35b-a3b-q4_0-q8_0`, 43.3 GB, *decided* the same day. It is in the local hub only, and published nearer the 0.21 release.
 - **Read in the code first** (2026-12-22, before the run above, which refuted the first: all the expert kernels take 12 ms, not
   33 to 66). *The grouped expert kernel works in tiles of 64 rows* and
   computes all 64 for a segment holding fewer. Sixteen tokens reach at most about 100 experts a layer with one or two rows each
@@ -1634,10 +1612,13 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      Q8_0 is fastest at every count on both. The gated residuals gain from it only at one row on CUDA (1.51 ms against
      2.09; 2.11 against 2.22 at eight), and are the part of the model where it adds the most divergence for its size.
      *Arithmetic:* Q8_0 with the residuals at BF16 takes 7.7 ms for 11.8 at one row and frees 1.7 GiB.
-   - **Built: Q8_0 beside Q4_0 experts, asked for by name** (`WeightQuantization::Q4_0Q8_0`, `q4_0-q8_0`; `../Quantization.md` *Q8_0*).
+   - **Built: Q8_0 beside Q4_0 experts** (`WeightQuantization::Q4_0Q8_0`, `q4_0-q8_0`; `../Quantization.md` *Q8_0*).
      The attention, DeltaNet and shared-expert projections and the output head are Q8_0; the gated residuals, router, indexer,
-     gates and embedding stay BF16. It is made on load from the Q4_0 package, whose dense weights are BF16. BF16 stays the
-     default until the tasks below are measured further. CUDA and Metal run it in the model; Metal reads it only as stored. 5060 Ti, context 262,144, FP8 cache, sampled at the card's settings, two runs of each in turn:
+     gates and embedding stay BF16. It is made on load from the Q4_0 package, whose dense weights are BF16, or read as stored.
+     **It is Qwen 4's default** (*decided* 2026-12-25): it writes 35% faster than BF16, 23% with the draft head (section 8, on `+221`),
+     more experts fit on the card, and none of the tasks below shows a loss larger than chance. The default is the package a person is pointed at,
+     `qwen4-35b-a3b-q4_0-q8_0`, since an installed model runs in the format it is stored in, and Python's `Qwen4Model.load`. CUDA and
+     Metal run it in the model; Metal reads it only as stored. 5060 Ti, context 262,144, FP8 cache, sampled at the card's settings, two runs of each in turn:
 
      | | BF16 | Q8_0 |
      |---|---|---|
@@ -1683,7 +1664,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
        record is given another's value 4 times in 96, against 6 on `+221`.
      - *Run again on `0.21.0-dev+224`*, after the three fixes for a batch (`../Direction/DynamicDeployment.md` 14.6): every stored reply is the
        same text as on `+223`, in all six runs. They run one conversation at a time and say nothing of a batch.
-   - **Set aside** (2026-12-22, *decided*): every dense weight stays BF16. The master conversation puts quality and
+   - **FP8, set aside** (2026-12-22, *decided*; Q8_0, above, was built the day after): every dense weight stays BF16. The master conversation puts quality and
      latency first. FP8 costs a little quality for decode rate, which a reader at about 50 tokens/s does not need, and
      no prefill gain is expected of it, since its weights are expanded to BF16 before the product (not measured). To
      come back to for a model that writes long replies nobody waits on, or if the card's memory runs short: the

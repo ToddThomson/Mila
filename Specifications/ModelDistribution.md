@@ -621,6 +621,9 @@ cannot read the Q4_0, keeps a Gemma to install; at 0.21's publish it is made pri
 restored. Open: whether this becomes the rule for every superseded model (one build of each model on the hub), and
 whether 0.21 still builds the two Gemma readers above or refuses a 0.20 FP4 on disk with the Q4_0's install named.
 
+**Qwen 3.8 27B, decided 2026-12-26:** dropped from 0.21. `Qwen3.8-27B-fp4` keeps loading under the one-minor rule above. Its
+successor would be a dense Qwen 4 27B, which is not published, so `superseded_by` names nothing yet.
+
 A model's own later builds -- a new revision of the same weights, or an input the same weights gain, such as
 the 12B's image and audio embedders -- stay revisions of its repository, under the rule above.
 

@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <memory>
 #include <random>
 #include <stdexcept>
@@ -108,11 +109,11 @@ namespace Mila::Tests::AI
                 std::filesystem::remove_all( root_, error );
             }
 
-            ToolGrant grant( bool network = false, ProgramFolders programs = {} ) const
+            ToolGrant grant( bool network = false, ProgramFolders programs = {}, std::vector<std::filesystem::path> off_limits = {} ) const
             {
                 programs.home = home_;
 
-                return ToolGrant( { GrantFolder{ project_, FolderAccess::ReadWrite }, GrantFolder{ reference_, FolderAccess::Read } },
+                return ToolGrant( { GrantFolder{ project_, FolderAccess::ReadWrite, std::move( off_limits ) }, GrantFolder{ reference_, FolderAccess::Read } },
                     network, std::move( programs ), container_ ).narrowedTo( commandNeeds( network ) );
             }
 
@@ -222,6 +223,61 @@ namespace Mila::Tests::AI
         EXPECT_EQ( result.output, "from the store" ) << result.errors;
         ASSERT_EQ( result.withheld.size(), 1u );
         EXPECT_TRUE( result.withheld.front().ends_with( "secret-name.txt" ) );
+    }
+
+    // Each way in is tried with nothing off limits too, so that a refusal below is the setting's and not a mistake here.
+    TEST_F( AppleContainedRunTest, AnOffLimitsFolderIsNotReachedByAnyNameBesideTheSameWaysInWithNothingOffLimits )
+    {
+        const std::filesystem::path record = project_ / ".kept" / "History" / "record.txt";
+        const std::vector<std::string> ways{ "cat .kept/History/record.txt", "cat .KEPT/history/RECORD.TXT", "mv .kept moved; cat moved/History/record.txt",
+            "mv .kept/History moved; cat moved/record.txt", "ln .kept/History/record.txt second.txt; cat second.txt",
+            "ln -s .kept/History link; cat link/record.txt", "chmod -R 777 .kept; cat .kept/History/record.txt" };
+
+        for ( const bool off_limits : { false, true } )
+        {
+            for ( const std::string& way : ways )
+            {
+                std::filesystem::remove_all( project_ );
+                write( record, "a version" );
+
+                std::vector<std::filesystem::path> kept_folders;
+
+                if ( off_limits )
+                {
+                    kept_folders.push_back( project_ / ".kept" );
+                }
+
+                EXPECT_EQ( contains( run( grant( false, {}, std::move( kept_folders ) ), way ).output, "a version" ), !off_limits ) << way;
+                EXPECT_TRUE( !off_limits || std::filesystem::exists( record ) ) << way;
+            }
+        }
+    }
+
+    TEST_F( AppleContainedRunTest, AnOffLimitsFolderIsNotChangedOrRemovedBesideTheProjectWhichIs )
+    {
+        const std::filesystem::path record = project_ / ".kept" / "History" / "record.txt";
+        write( record, "a version" );
+        write( project_ / "sub" / "gone.txt", "gone" );
+
+        (void)run( grant( false, {}, { project_ / ".kept" } ),
+            "echo changed > .kept/History/record.txt; echo added > .kept/added.txt; rm -rf .kept; rm -rf sub" );
+
+        std::ifstream stream( record );
+        EXPECT_EQ( std::string( std::istreambuf_iterator<char>( stream ), {} ), "a version" );
+        EXPECT_FALSE( std::filesystem::exists( project_ / ".kept" / "added.txt" ) );
+        EXPECT_FALSE( std::filesystem::exists( project_ / "sub" ) ) << "the rest of the project is the run's to change";
+    }
+
+    TEST_F( AppleContainedRunTest, AFileAlsoNamedInAnOffLimitsFolderIsWithheldBesideOneNamedOnlyInTheProject )
+    {
+        write( project_ / ".kept" / "record.txt", "a version" );
+        std::filesystem::create_hard_link( project_ / ".kept" / "record.txt", project_ / "second.txt" );
+
+        const ProgramResult result = run( grant( false, {}, { project_ / ".kept" } ), "cat second.txt; cat inside.txt" );
+
+        ASSERT_EQ( result.withheld.size(), 1u );
+        EXPECT_TRUE( result.withheld.front().ends_with( "project/second.txt" ) ) << result.withheld.front();
+        EXPECT_EQ( result.output, "inside" );
     }
 
     TEST_F( AppleContainedRunTest, AProgramFolderIsReadByTheRunOnlyWhenGranted )

@@ -751,9 +751,21 @@ namespace Mila::Agents
                 held.push_back( { MxcDetail::plain( folder ), FolderAccess::Read } );
             }
 
-            // The most a name is given: ReadWrite when a folder granted to write holds it.
-            const auto access = [&held]( const std::wstring& path ) -> std::optional<FolderAccess>
+            std::vector<std::wstring> off_limits;
+
+            for ( const auto& folder : run.off_limits )
+            {
+                off_limits.push_back( MxcDetail::plain( folder ) );
+            }
+
+            // The most a name is given: ReadWrite when a folder granted to write holds it, nothing when it is off limits.
+            const auto access = [&held, &off_limits]( const std::wstring& path ) -> std::optional<FolderAccess>
                 {
+                    if ( std::ranges::any_of( off_limits, [&path]( const std::wstring& folder ) { return MxcDetail::holds( folder, path ); } ) )
+                    {
+                        return std::nullopt;
+                    }
+
                     std::optional<FolderAccess> best;
 
                     for ( const Held& folder : held )
@@ -853,6 +865,11 @@ namespace Mila::Agents
             }
 
             nlohmann::json denied_paths = nlohmann::json::array();
+
+            for ( const auto& folder : run.off_limits )
+            {
+                denied_paths.push_back( MxcDetail::utf8( std::filesystem::path( MxcDetail::plain( folder ) ) ) );
+            }
 
             for ( const std::wstring& name : denied )
             {

@@ -254,7 +254,6 @@ export function createMockSession( options )
             project: session.project,
             ended: session.conversationId !== null && typeof conversations.get( session.conversationId )?.ended === 'string',
             allowed_for_chat: [ ...allowedTools ],
-            plan: null,
             web_search: session.webSearch,
             person_name: person.person_name,
             person_record: [ ...personRecord ].reverse(),
@@ -308,6 +307,17 @@ export function createMockSession( options )
         return true;
     }
 
+    /** As the session's: a project's one plan is with the chat that last worked on it, and no other chat of the project has one. */
+    function withProjectPlan( summary, conversation )
+    {
+        const plan = projects.get( conversation.project )?.plan ?? null;
+
+        if ( plan === null )
+            return summary;
+
+        return plan.conversation === conversation.id ? { ...summary, plan: plan.steps, progress: plan.progress } : { ...summary, plan: null, progress: null };
+    }
+
     function conversationItem( conversation )
     {
         return {
@@ -321,7 +331,7 @@ export function createMockSession( options )
             folder_from_project: conversation.folderFromProject === true,
             ended: conversation.ended ?? null,
             named: conversation.named !== false,
-            ...summarizeConversation( conversation )
+            ...withProjectPlan( summarizeConversation( conversation ), conversation )
         };
     }
 
@@ -376,7 +386,7 @@ export function createMockSession( options )
             const { changed, ...shown } = project;
 
             return { ...shown, root: project.root === null ? null : { ...project.root }, undo: undoable( project ),
-                understanding: project.understanding ?? null, waiting: project.waiting ?? null };
+                understanding: project.understanding ?? null, waiting: project.waiting ?? null, plan: project.plan ?? null };
         } );
 
         items.sort( ( left, right ) => ( left.updated < right.updated ? 1 : -1 ) );
@@ -1662,7 +1672,7 @@ export function createMockSession( options )
         // As the session's: an earlier chat opens to be read, at once, even while a reply is under way; the person has one
         // conversation, and an earlier stretch of it is never written in again (AssistantMasterSession.md 7).
         emit( { type: 'conversation.loaded', id: conversation.id, title: conversation.title, model: conversation.model,
-            folder: conversation.folder ?? null, project: conversation.project ?? null, messages: conversation.messages,
+            folder: conversation.folder ?? null, project: conversation.project ?? null, messages: conversation.messages, plan: conversation.plan ?? null,
             ended: typeof conversation.ended === 'string', view: true } );
     }
 

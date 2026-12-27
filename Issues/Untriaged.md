@@ -1074,12 +1074,6 @@ Found 2026-12-21 with Qwen 4 35B-A3B as the master: the first message, about the
 
 Found 2026-12-22 in Mila Assistant: `make_project` was called twice with `works_on_files` as `True` and refused as a string, then without it. The value is read as JSON, where only `true` is a boolean. The app's descriptions said "True when"; they now say "true when". Qwen's own template writes `true` (the `configure` golden in `Qwen4.ChatProtocol.cpp`), so the capital form is the model echoing the description, not its trained form. Whether the reader should still take it for a parameter the schema makes a boolean is to be decided; the reader sees no schema today.
 
-## Listing the installed models pins gigabytes of memory for a moment, and a model loading beside it can fail
-
-`Lib/Store/Store.ixx` (`fitOn`), `Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`) @ 0.21.0-dev+211
-
-Found 2026-12-22: `mila-store models` and `mila-store show` plan each model for their GPU FIT column, and a Qwen 4 plan reads the pinned limit by pinning up to what the plan needs, about 15 GB. Run while another process was loading Qwen 4, that load and the two after it were refused pinned memory. Seen once and the cause is inferred from the timing; any app that lists models plans the same way.
-
 ## The setup picks one model for the computer, and could pick one for each role and fetch the rest while the person works
 
 `Apps/Assistant/Session/Src/Assistant.Models.ixx`, `Specifications/Apps/AssistantOnboarding.md` 4.4 @ 0.21.0-dev+211
@@ -1115,12 +1109,6 @@ Found 2026-12-23 in `mila-chat --output-format json`: `"context_limit": "Trained
 `Publishing/hooks/commit_checks.py`, `Publishing/release/version_sites.py` (`command_check`) @ 0.21.0-dev+215
 
 Found 2026-12-23, when a script had emptied the file: "The release version is written consistently" passed, since the check compares the published sites with each other and reads `Version.txt` only under `--expect`. Likely fix: the hook also refuses a `Version.txt` that is not a version.
-
-## Qwen 4 chooses a different context length for the same request when it is handed an earlier reading of the host's memory
-
-`Lib/Src/Dnn/Models/Qwen4/Qwen4Model.ixx` (`fitPinnedExperts`, `pins`), `Lib/Tests/Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp` (`SplitExperts_Q4_0_PlansOnTheHostMemoryAnotherPlanRead`) @ 0.21.0-dev+221
-
-Found 2026-12-24 on the 4070 with an automatic context and an FP8 cache: 98,304 tokens and 58 experts a layer on the card when given the reading the BF16 plan made, 73,728 and 62 when it reads for itself. The test fails every time, four of four, and passed on 2026-12-23, when more memory could be pinned and no plan met the limit. A plan that reads for itself keeps 256 MiB (`kPinnedMargin`) under the limit and one given a reading keeps none; the two plans' pinned memory differs by that much, 14.07 and 13.81 GiB. A comment in the code says a given reading needs no margin, being what a plan shortened to it was found to pin. That holds for the plan that made it, and here another cache format's plan uses it. Not checked: whether the longer plan loads.
 
 ## Claude Code's first request of every session is refused twice by the inference server
 
@@ -1163,3 +1151,90 @@ Found 2026-12-24 with the tiny Qwen 4 network, trained to 64: every export plans
 `Lib/Tools/Evaluation/hermes_tasks/t13_log_trace/task.py` @ 0.21.0-dev+224
 
 Found 2026-12-25 from Codex's failures on Qwen 4: the person who has to be traced is listed under two accounts with a joining date each and no leaving date, and the header says a row is one account "they have belonged to". The task wants the later account. Codex stops to say both may be current, in both runs on `+221`, once on `+224` and in 4 of 8 repeats there. Likely fix: a leaving date on the first account, or a line saying a user is in one account at a time. Passes and failures of this task from before the change are then not comparable with those after it.
+
+## Two Mila programs can take the same card, and the second plans on whatever memory the first has left
+
+`Lib/Src/Deployment/ModelHandle.ixx`, `Lib/Src/Deployment/Planning/` @ 0.21.0-dev+225
+
+Found 2026-12-26 in a design discussion: nothing records which program is using a device, so a second one gets a shorter context or a refusal about memory with no word of the cause, and the two slow each other. The rule is decided in `Specifications/Deployment.md` 12.12: one owner, first come first served, a second program refused with the owner named. Its open points are listed there, among them how a claim ends when a program crashes, on Windows, macOS and Linux.
+
+## Mila Assistant cannot work through a long job while the person is away
+
+`Apps/Assistant/Session/Src/Tools/Assistant.TaskPlan.ixx`, `Specifications/Apps/AssistantMasterSession.md` 4.4 @ 0.21.0-dev+225
+
+Found 2026-12-26 in a design discussion: nothing works through a plan by itself, and its steps have no check and leave no notes. The plan is saved in the project since the same day. A command is asked about until contained commands run unasked (`AssistantInterface.md` 5.6), so a run with nobody there stops at its first command unless commands were allowed for that chat. Beside BACKLOG's item on workers, which does not name a plan of several tasks.
+
+## Gemma 4 12B at Q4_0 falls into a loop inside a call or in markers, and nothing stops it
+
+`Lib/Src/Agents/Implementation/Agent.cpp` (`respond`, the repetition watch), `Specifications/Agents/RepetitionGuard.md` 4.1 and its status line @ 0.21.0-dev+225
+
+Found 2026-12-26 with Gemma 4 12B Q4_0 on the 5060 Ti, in the last two of eight scripted sessions of the same two messages ("make a plan for a bird table", "Good. Draw it."). Tokens came every 20 ms throughout, so nothing hung; two different repetitions, neither seen by the guard:
+
+- **Run 7, inside a call's arguments:** `write_file`'s text drew a table in characters and repeated one leg line for the rest of its 8,972 tokens, until the script stopped it at 180 s. The watch leaves a call's arguments out on purpose, since a file may rightly repeat lines (4.1). `RepetitionGuard.md` already lists this kind as open.
+- **Run 8, in markers:** after two sentences the model wrote `<|channel>` over and over. The reader holds a thought's first line until its newline, to tell the label from reasoning (`ReplyReader::stepReasoningHeader`), so all 5,484 markers waited there and the watch got no text; given the text, it would still find no line to compare.
+
+The round had no reply limit (`budget` null), so only the context, 262,144 tokens, would end it: over an hour at that speed (arithmetic). The person sees Mila working and nothing more. An earlier session stopped at 60 s after the same message was probably the same; its record is gone. The prompt is not the cause as far as its ending goes: Google's template (read 2026-12-26) opens the thought after a tool result as Mila does. Longest block of 1 to 16 lines repeated, over the 2,223 different replies recorded under `D:\Claude`, calls included: run 7's 867 times, a known thinking loop's 16, then 8, in a table drawn rightly; over the repository's own text files, 6. Neither set holds much data, such as tables of zeros.
+
+**Cause, measured 2026-12-26: the model's own choices, likelier with the Q4_0 layers at the two states measured, and not Mila's engine.** HuggingFace at FP32 was run over the recorded tokens of both sessions, on Mila's package, on Google's unquantized QAT weights and on the original instruct weights:
+
+- Every token of the two sessions that was scored (all but the loops past their first 160 tokens) lies within top-k 64 and top-p 0.95 of the package's reference, but one at the boundary (0.954 of the mass above it).
+- Run 7, after the first leg line, the chance that the next 14 lines repeat it: 21% on the package, 0.5% unquantized QAT, 0.3% original. By about the 27th line every set of weights repeats it with about 99.5% or more a line, so nothing ends it.
+- Run 8, the third `<|channel>` in a row: 30% on the package, 1.7% and 4.7% on the others. The first is 3 to 5% on all three. After the third, the next is 95% or more on all three.
+- Mila's INT6 token table is not it: with Google's unquantized table under the same layers the figures are 22% and 29%. The layers' codes equal Google's GGUF bit for bit (`ModelFamilyParity.md` 8.2).
+
+These are two loops, scored on text the Q4_0 model wrote, which favours it; how often loops come on each set of weights is not measured. Not known: whether Qwen 4 loops this way.
+
+**Reported by others** (read 2026-12-26): the model does this in other engines and without quantization. In [discussion 41](https://huggingface.co/google/gemma-4-12B-it/discussions/41) of Google's 12B page it wrote `thought` over and over in about 3 of 5 trials of an agent prompt of some 7,800 tokens at 4 bits, and a second person's 48 seeds at FP16, card sampling, a prompt of some 23,000 tokens and llama.cpp with a q8_0 cache failed 44% of the time (35% with the template then proposed). Google said it had reproduced it and answered with the template of 2026-07-15, whose ending Mila's prompt matches; after it the same person no longer saw that loop, and put its cause down to CUDA before 13.3, unexplained ([discussion 38](https://huggingface.co/google/gemma-4-12B-it/discussions/38)). None of these reports is of `<|channel>` repeated, or of a loop inside a call's text.
+
+## Gemma's misplaced thought markers are fed back to it within a turn
+
+`Lib/Src/Agents/Implementation/Agent.cpp` (`continued_`, set where `closesItsCalls` holds) @ 0.21.0-dev+225
+
+Found 2026-12-26 looking for the cause of the loops above. After a round with calls, the next round's prompt continues the tokens the model wrote, which keeps the prefix in the cache, so an empty thought opened after a closed one stays in what it reads; Google's template would render the turn without it. At one recorded state (HuggingFace at FP32 on Mila's Q4_0 package), the chance of another `<channel|>` with no thought open was 77% with the stray markers in the prompt and 6% with them removed; `<|channel>`, the marker of the loop, was 5% and 6%, so this did not cause the loop. One state only: how often it happens, and what it costs a person, are not measured. Rendering the turn afresh would lose the cached prefix from the first difference on. Google's [prompt formatting page](https://ai.google.dev/gemma/docs/core/prompt-formatting-gemma4) says thoughts must not be removed between the calls of one turn, which Mila keeps to; it says nothing of empty or misplaced ones.
+
+## Mila's Gemma 4 tokenizer lacks a fix Google made for 210 broken tokens
+
+`Data/Models/Gemma/gemma_tokenizer.bin` and the `gemma_tokenizer.bin` of the Gemma packages, `Lib/Tools/Converters/Gemma/` @ 0.21.0-dev+225
+
+Found 2026-12-26 reading the 12B's page: on 2026-10-30 Google merged [a change to `tokenizer.json`](https://huggingface.co/google/gemma-4-12B-it/discussions/55) that removes 239 merges, so that 210 tokens the model never learned are no longer made from text; asked to repeat such a string, the model wrote something else (its example is `adiganik`). Mila's file was made on 2026-06-20 and the checkpoint it can be made from here has the old 514,906 merges against 514,667. No weights or token ids change. The QAT repository the 12B package comes from does not have the change yet. A person would meet it only with one of these rare strings in a message or a file. Not checked: the 26B's repository, and what a chat saved with the old tokenizer needs.
+
+## Mila can start a second project for work asked for inside one
+
+`Apps/Assistant/Prompts/general.json` (the `make_project` passages), `Apps/Assistant/Session/Src/Implementation/SessionProcess.ChatTools.cpp` (`focusRefusal`) @ 0.21.0-dev+225
+
+Found 2026-12-26 in a scripted session with Gemma 4 12B Q4_0: in the project "Shed", asked to make a plan and write its first file, Mila made a project "Shed Planning" without asking, in one of three sessions that began with the same words, and the plan and the file went there. `make_project` is allowed by rule and is not held back while a project is in focus, so only the prompt keeps the work where the person is; the prompt's words about a new piece of work needing its own project fit a request like this one. The person would find the work in a project they did not make, with a folder of its own. With "In this project" in the request it did not happen, in one session. Likely fix: with a project in focus, the call is refused unless the person agreed to a new project, as another plan is refused while one has steps left.
+
+## A file changed just as the Project Explorer opens can be missed on Windows
+
+`Apps/Assistant/Session/Src/Explorer/Assistant.FolderWatcher.Windows.ixx` (constructor, `run`) @ 0.21.0-dev+225
+
+Found 2026-12-26: `ProjectExplorerTest.AChangeInAnOpenFolderIsSaidWhileTheRootIsWatched` fails every time with its folder on a ReFS drive, in a build of 2026-12-23 too, and passes on NTFS. The watcher asks Windows for changes from its own thread, after the constructor has returned, so a file made at once comes before the first request and is never said. With 200 ms between the two it passes, 5 runs of 5. A person would see a file missing from the tree until its folder is read again. Likely fix: the constructor waits until the first request is made. macOS's and Linux's watchers are not checked for the same.
+
+## A project's history: what a first look at real folders has to settle
+
+`Apps/Assistant/Session/Src/History/` @ 0.21.0-dev+225
+
+Found 2026-12-26 building it, none seen in use:
+
+- A project that is a large folder, photographs say, has all of it copied into `.mila/History` before Mila's first change, up to half the drive's free space, and the reply waits meanwhile with nothing said. How long is not measured.
+- `Data/Records`, which Mila's connectors write in the background, is recorded as the person's change.
+- A project whose folder lies inside another project's: the outer one's commands can reach the inner one's `.mila`, since a folder off limits lies directly in the granted folder.
+- Deleting a project leaves its `.mila` in the folder, where `AssistantProjects.md` says the history goes with it.
+
+## Mila says a drawing is finished when its file cannot be opened
+
+`Apps/Assistant/Session`, `Lib/Src/Agents` (`FileTools`' `write_file`) @ 0.21.0-dev+225
+
+Found 2026-12-26 asking Qwen 4 35B-A3B Q8_0 to draw a bird table, in five fresh chats: two of the five SVG files are not valid XML, so a browser shows nothing, and both replies said the drawing was done. One has `--` inside a comment, the other gives a line `x` twice. Both files are byte for byte what the model wrote, so the tool and the reader of its call are not at fault. Nothing checks a file after it is written, and `write_file` answers only that it was created. In one of the three good runs the model checked its file with a command of its own.
+
+This is the check of a step's result that the long session needs (`AssistantMasterSession.md` 4.4): the plan's step was marked done on a file that does not open.
+
+## A plan does not always hold what the person asked for
+
+`Apps/Assistant/Session/Src/Tools/Assistant.TaskPlan.ixx`, `Apps/Assistant/Prompts/general.json` (`make_plan`, `change_plan`) @ 0.21.0-dev+225
+
+Found 2026-12-26 with Qwen 4 35B-A3B Q8_0, one scenario five times and another five times:
+
+- Told to drop the plan and make another, four of five ended it with `change_plan` and called `make_plan`, as the description says. One gave the new steps to `change_plan`, so the dropped plan's two finished steps stay at the head of the new one and the project's page says 2 of 5 finished with nothing of it begun.
+- Asked for a last step to paint the shed, one of five wrote a step that lists the paint instead, and told the person that painting was the last step.
+- Asked for a plan of three named steps, two of five made five steps and one made four. Whether that is wrong is a decision: the added ones were sensible, and the person sees the plan.

@@ -54,8 +54,7 @@ what lets the project's own writes run unasked (`AssistantInterface.md` 5.6, rul
    theirs to use, through commands, asked as commands are, and independent of Mila's (3.5). In the window the words
    are *History*, *Version* and *Restore*; *git*, *commit* and *revert* never appear unless the person's own repository
    is the subject.
-3. **History is git underneath**: git's own format, through libgit2 or a git shipped with the
-   session, chosen once each one's licence is read for the Mac App Store and the Microsoft Store (3.5).
+3. **History is git underneath**: git's own format, through libgit2 linked into the session (3.5).
 4. **The explorer's tree costs what it looks like it costs**: ignore rules, folders read when opened, and watching the
    disk while shown, by each platform's own mechanism from the start (section 4.4).
 5. **Two fixed dock sites**, left and right, and a view moves between them. No general docking framework (section 5).
@@ -139,15 +138,23 @@ A **version** is the state of the root's files at one moment, after one change. 
 
 - **after each change Mila makes:** each `write_file` and `edit_file`, each structure change of section 6, each
   restore, and each command, once it has finished, when it changed any file;
-- **before Mila's first change in a turn, when the person has changed files since the last version**, as a version by
-  *You*, so restoring a version before one of Mila's changes never discards the person's own work silently: the
+- **before each change Mila makes, when the person has changed files since the last version**, as a version by
+  *You*, not only before a turn's first, since they may edit while Mila works; so restoring a version before one of Mila's changes never discards the person's own work silently: the
   person's version is in the history, restorable in turn;
 - **when the person changes files in the explorer** (section 4.3).
 
 Each version records: `id`, `parent`, `time`, `by` (`mila` or `person`), and for Mila's the chat, the call, the model
 and the plan step then in progress, as a stored call keeps today (`AssistantInterface.md` 8); then the files it
 added, changed and removed, each with its SHA-256 and size. The history is a line, one version after another. It
-has no branches.
+has no branches. The step is kept as its number: its text is the conversation's, and the history holds none of that.
+
+**Round one change** (`Assistant.ChangeRecorder`): the person's changes are recorded, the tool runs, and what it changed is
+recorded, also when it failed, since a failed command may have changed files. What the person changes while a command runs is
+recorded with the command's, as the files do not say who wrote them. A stop while the person's changes are being recorded
+makes no version and no change, and the next record goes on from the files already kept.
+
+**A version that cannot be saved does not hold the work up.** The change is made and the person is told once that it cannot
+be undone, and why. So it is when a version's new files would take more than half of the drive's free space.
 
 **What Mila made is read from the history once it exists** (decided 2026-11-28): a version by
 Mila names its chat and call, so a chat's files are the versions it made, and the Made drawer's *every write* is that
@@ -155,7 +162,8 @@ file's versions. Until then, and for a chat in no project, which has no root and
 stored calls (`AssistantInterface.md`, phase 8's decisions).
 
 **What is not recorded:** anything the ignore rules leave out (section 4.2), `.git` and `.mila/History` always, and files over a size
-limit (question C), which are recorded by digest and size only and said to be *not restorable* where they appear.
+limit (question C). A file over the limit, or one another program holds open, is named with the reason and the version keeps it as
+it was last recorded. A file once recorded stays recorded when an ignore rule later names it, as git does.
 
 ### 3.2 How a change is found
 
@@ -177,6 +185,11 @@ moments above are fixed: a fresh C++ project, a build tree beside its sources, a
   the person starts it, and Mila says them in its reply when it restores.
 
 Restoring overwrites files in the root, so it is offered only where the root is *Read and change*.
+
+**A restore never overwrites or removes what the history holds no copy of.** What is there is recorded first; a file that could not
+be, or an ignored one standing where a file is to go back, is left as it is and named. Nor is a file removed that the restored version's own ignore
+rules left out, since that version cannot say it was not there. A restore writes through the project's
+grant and never through a link that leads out of the root, and is run only when no command is running in the project.
 
 ### 3.4 Undo in words
 
@@ -204,12 +217,46 @@ by size and modified time and hashes only what differs (3.2); it reads the root'
 them (4.2); it compresses and deltas small edits; its reference updates are crash-safe; and a person who wants the
 history as a repository already has one.
 
-**Which git, still open:** libgit2 linked into the session, or a git shipped with it. Neither can be the person's
-own: most people have none, and macOS's `/usr/bin/git` offers to install Xcode's tools. Both are GPLv2 (libgit2 with
-a linking exception), and how each meets the Mac App Store's terms is read from the texts before either is chosen.
-Recommended: libgit2, in the session, with no process per change, no helper program to sign, and its configuration
-fully the session's; built per release as MXC is (`../ContainedPrograms.md` 4.10). If neither passes on the Mac, the
-fallback is Mila writing git's object format itself, which keeps the format at most of the cost of a store of its own.
+**Which git: libgit2, linked into the session** (decided 2026-12-26, after the trial below). The person's own git cannot be
+used: most people have none, and macOS's `/usr/bin/git` offers to install Xcode's tools. Shipping a git beside the session
+means a process for each change and a helper to sign. libgit2 is GPLv2 with an exception: its authors "give you unlimited
+permission to link the compiled version of this library into combinations with other programs, and to distribute those
+combinations without any restriction" (its `COPYING`); a change to libgit2 itself would have to be published.
+It holds LibXDiff, under the LGPL, which its `COPYING` does not say: the session's source is open, so it can be built again
+with a changed one, and a notice of its use is carried beside the licence (`Apps/Assistant/Session/Notices/xdiff.txt`). The Mac App
+Store's terms no longer bear on it, since the Mac's channel is the signed download (`MilaAssistant.md` 9, item 4).
+
+**The trial** (2026-12-26, libgit2 1.9.8, a program outside the repository; Windows on NTFS and Linux in WSL on ext4, the Mac not
+tried). It adds about 1.9 MB.
+
+| | Windows, 2,021 files of source, 53 MB | Linux, 3,000 files that do not compress, 150 MB |
+|---|---|---|
+| The first version | 1.7 s | 5.1 s |
+| Looking for changes, none there | 56 ms | 280 ms |
+| One file changed, recorded | 60 ms | 281 ms |
+| The history on disk, after 100 more edits of one file | 18 MB | 155 MB |
+
+As built, each write is also flushed to the disk before the next depends on it, so a power cut leaves the versions before it
+readable: on Windows the first version then takes 2.5 s and a change 63 ms.
+
+What it settles for the design:
+
+- **Mila finds the changes itself, and libgit2 stores them.** libgit2's own "add everything" is faster (21 ms and 5 ms), but refuses
+  the whole version when the folder holds a repository with no commits. Mila's walk uses the explorer's ignore
+  rules, so the tree and the history leave out the same files, compares size and time with the index, and stores each changed
+  file by its bytes. A file changed in the last two seconds is read again at the next version, since a second edit may not
+  move its time.
+- **So a repository nested in the folder is recorded as its files,** never its `.git`, in place of the pointer git would keep.
+- **A file another program holds open is left out of that version and named,** and the rest is recorded.
+- **The repository is bare, and libgit2 is never given the person's folder.** Made with a work tree, libgit2 writes a `.git` file into
+  the person's folder, or refuses where there is a `.git` already.
+- **No rule of the person's changes a byte,** since Mila stores and writes the bytes itself: CRLF under an `eol=lf` rule, mixed endings and a file given to LFS all came back whole.
+- **A restore records first, then writes only what differs** between the two versions, each file under another name and moved into
+  place in the trial, and in the app written through the grant, as Mila's own file tools write. Nothing history never recorded is touched, and a file that cannot be replaced is named.
+- **Came back on both systems:** names in other scripts, paths over 260 characters, binary files; on Linux the executable bit and
+  symbolic links.
+- **Does not come back:** ignored files, as decided, and **empty folders**, which git does not store.
+- **A lock left by a crash stops the next version,** so Mila clears one older than a minute.
 
 **The project's own git, used independently**:
 
@@ -223,18 +270,16 @@ fallback is Mila writing git's object format itself, which keeps the format at m
 - A branch switch, pull or rebase changes files like any other change, and is recorded as a version, the person's or
   Mila's as whoever ran it. Restoring a version across a branch switch leaves files the person's git shows as
   modified; when the root holds a repository, the restore's confirmation says so.
-- A repository nested inside the root, a cloned dependency say, is recorded by git as a pointer, not its files; it is
-  said to be not restorable where it appears.
+- A repository nested inside the root, a cloned dependency say, is recorded as its files, without its `.git`.
 - A crash during a version leaves git's `index.lock`; the next version clears a stale one safely.
 
 ### 3.6 Commands cannot reach `.mila`
 
 History must survive what it undoes. A command runs in its container with the root to read and change, so a
 `git clean -fdx` or `rm -rf` there would take a history in `.mila` with it. **So `.mila` is denied to every command,
-whole**, and Mila's own file tools refuse `.mila/History`. The commands' home, settings and script, which were in
+whole**, and Mila's own file tools refuse it and leave it out of lists and searches. The commands' home, settings and script, which were in
 `.mila`, moved to Mila's store first (`../ContainedPrograms.md` 4.7, built at `0.21.0-dev+171`); the deny itself is
-built with phase 2, and with it the model's own notes, which its prompt keeps in `.mila` today, move where commands
-can still read them. The project's `Sessions`, beside `.mila`, is held to read rather than denied (10.1): the model may
+built with phase 2. The project's `Sessions`, beside `.mila`, is held to read rather than denied (10.1): the model may
 read a session, and only Mila writes one.
 
 **Whole, because the Mac needs it** (measured 2026-11-29 with each sandbox given the rules MXC 1.1.0's documentation
@@ -244,9 +289,20 @@ says its backend writes, not yet through Mila's own container, which macOS and L
 |---|---|---|
 | Linux, bubblewrap | Holds: the mask is a mount, so it is busy to remove or rename, and renaming `.mila` carries it along | Holds |
 | macOS, Seatbelt | **Fails**: rules match paths, so `mv .mila .moved` is allowed and `.moved/History` is then read and deleted | Holds: a denied folder directly in the root cannot be renamed, and the root's own parent is not writable |
-| Windows, MXC process container | Not measured; the deny is set on the folder itself, so it should move with a renamed `.mila` | Not measured |
+| Windows, MXC process container | **Fails** (2026-12-26): `.mila` renamed, the history is read through its new name | Holds |
 
-Windows is measured through `Agents.MxcProgramContainer` before history records anything there.
+**Windows, measured 2026-12-26** with MXC 1.3.0 given the request `Agents.MxcProgramContainer` builds, and the same attempts with
+nothing denied to show that they work. With `.mila` denied, a command could not read it, list it, add to it, change it, delete
+it, rename it or its `History`, reach it by its long form, or take its permissions back, and the history was whole afterwards.
+A hard link and a junction to it were refused with nothing denied too. *Not tried:* its 8.3 short name, which the drive
+tested does not make and a system drive often does. The library has the setting (`GrantFolder::off_limits`,
+`../ContainedPrograms.md` 4.6.1), and these attempts are its tests on Windows and macOS, the short name where the drive makes
+one.
+
+**In Mila Assistant** (`Assistant.MilaFolder`): `.mila` is made before the first command that may write the root, since a folder
+made later is not denied to one already running, and a command could make it itself. A chat's commands, the programs the
+person runs and the git status all name it. Where it cannot be kept from commands, being a file or a link, none runs there and the person is
+told once. A folder Mila made is still removed when nothing was put in it, its unused `.mila` with it.
 
 ### 3.7 In the window
 
@@ -258,15 +314,16 @@ Windows is measured through `Agents.MxcProgramContainer` before history records 
 - **The Made drawer's writes** each gain *Restore this version*.
 - **The transcript** keeps showing each call as today; a restore's line names its version.
 
-### 3.8 History beside the person's git (open, question K)
+### 3.8 History beside the person's git
 
-*Raised 2026-12-08:* Mila's history needs a design session of its own, and for a software project the person's own
-git repository is enough for now. Until that session, a project the person chose git for has git's
-commits and nothing between them, and every other project has no undo; both are as today. Commands stay asked until
-history exists (phase 2), and the explorer's git status (4.1) does not wait for it.
+**Decided 2026-12-26: a project with a git repository of the person's has Mila's history as well.** Git holds what the person
+chose to commit; history holds every change between, uncommitted work included, which git cannot give back. The two are never
+mixed in the window: Mila's appears only as *History*, *Version* and *Restore*. The cost is some disk space and two records of the
+same files. The rest of this section is what led there. Still open: the person's commits as landmarks in *History*.
 
-In a software project the person's repository and Mila's history record the same files. What was said, for that
-session to start from (not decided):
+Commands stay asked until history exists (phase 2), and the explorer's git status (4.1) does not wait for it.
+
+In a software project the person's repository and Mila's history record the same files. What was weighed:
 
 - **The cost of both:** two histories of one tree and two ideas for the person; the disk they take (text compresses
   and deltas well, not measured); a branch switch or pull recorded as one large version; a restore leaving files the
@@ -741,7 +798,8 @@ may be several sessions and no plan, a set of sessions alone:
   `make_project` says whether (`folder`); a project of sessions alone has no root, and a session in it asks for one
   with `request_folder` -- offered there and nowhere else -- when its work comes to need files or commands, the folder
   chosen becoming the project's (2.1). A call that does not say makes a folder.
-- **No plans in a chat.** A plan is one session's steps inside a project: `make_plan` and `update_step`, and the
+- **No plans in a chat.** A plan is a project's, one at a time, kept in its `.mila` and worked on by any of its sessions
+  (`AssistantMasterSession.md` 4.4, since 2026-12-26; one session's steps until then): `make_plan`, `update_step`, `change_plan` and `read_plan`, and the
   passages about plans, reach only a project's sessions. What spans sessions is the project's, in its note and later
   its journal, never a chat's plan.
 
@@ -882,6 +940,7 @@ Documents/Mila/                          the Workspace
             project.json                 name, purpose, instructions, created, updated
             understanding.json           the project's note
             history.jsonl                the project's journal (AssistantWorkspaceNodes.md 3)
+            Plan.json                    the project's one plan (AssistantMasterSession.md 4.4), built
             History/                     its files' versions (3.5)
             .gitignore                   keeps .mila out of the person's repository
         ...                              the work's files, when it has any
@@ -983,14 +1042,13 @@ since history is its own record.
 
 Open:
 
-- **A. History's storage.** *Decided 2026-11-29:* git underneath, in the root's `.mila/History` (3.5). Still
-  open: libgit2 or a git shipped with the session, after each licence is read for the two Stores; recommended,
-  libgit2.
+- **A. History's storage.** *Decided:* git underneath, in the root's `.mila/History` (2026-11-29), through libgit2
+  (2026-12-26, 3.5).
 - **B. Where a new root is proposed.** *Decided 2026-11-29:* a folder named for the project under
   the person's documents folder (`Documents\Mila` on Windows, `~/Documents/Mila` on macOS, the XDG documents folder's
   `Mila` on Linux), the picker free to choose any other; and no project exists without a root, since a project is its
   root.
-- **C. History's limits:** the size over which a file is recorded by digest only (lean: 50 MB), and whether old
+- **C. History's limits:** the size over which a file is not recorded (built at 50 MB, a starting value), and whether old
   versions are ever pruned (lean: never automatically in 0.21.0; the project's page says the history's size).
 - **D. Removal:** in a root, `delete_path` and the explorer's *Delete* remove the file and history restores it; or
   they move it to the platform's trash as well (the Recycle Bin, the macOS Trash, the freedesktop trash), which is one
@@ -1007,8 +1065,8 @@ Open:
   the alternative is that the whole update waits, which asks after nearly every chat.
 - **J. Whether an ended chat may ever be reopened**, for a person who does want to add to one. Lean: no, *Continue
   from this* instead, revisited at the walk-through if it is missed.
-- **K. History beside the person's git** in a software project (3.8): whether both run, how they meet in the window,
-  and when Mila commits. Open until the design session on history; the person's git alone until then.
+- **K. History beside the person's git** in a software project (3.8). *Decided 2026-12-26:* both run, kept apart in the window.
+  Open: the person's commits as landmarks in *History*.
 
 ## 12. Phases
 
@@ -1021,7 +1079,10 @@ lands on Windows, macOS and Linux.
    macOS and Linux compile the same code, built and its tests run on both 2026-12-09, and the session driven with
    projects' roots on the Mac; Linux's `mila-session` is not built there, since WSL's build has no GPU backend.
 2. **History.** Which git (3.5) first, and Windows' deny measured (3.6); then `.mila` denied to commands, recording,
-   the comparison, restore, `read_history`, `restore_version`, and the project's *History*. Needs C and E. With it,
+   the comparison, restore, `read_history`, `restore_version`, and the project's *History*. Needs E. *Under way:* which git
+   chosen, `.mila` denied to commands (3.6), and a version recorded round each file tool, app version and command that changes the
+   root (3.1), their tests run on Windows, macOS and Linux, and driven through `mila-session` with Gemma 4 12B on Windows.
+   Left: the person's actions in the explorer as versions of their own, `read_history`, `restore_version` and the project's *History*. With the phase done,
    commands with no network in the root run without asking, which until then are offered *Allow for this chat*
    (`AssistantInterface.md` 5.6, option B, decided 2026-11-29).
 3. **Dock sites.** The sidebar moved into the left site, the right site, moving a view, sizes and folds, narrow

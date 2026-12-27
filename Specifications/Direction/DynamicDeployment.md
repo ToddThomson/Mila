@@ -36,6 +36,8 @@ the device. More agents means more waiting, not more work done. Decode is fixed 
    person talks to Mila, and a sequence is parked only when the cache is full, not on every switch. *Revised 2026-12-25*
    (*current thinking*, section 14): this holds where the master and its agents share a device. With a second device the
    master has the main one to itself, and the agents are a batch of their own, on a smaller model, on the other.
+   *Replaced 2026-12-26* (*decided*) for a shared device: when the person needs the master, it has the whole device and the
+   agents are preempted (`../Agents/Scheduler.md` 2.4). The master is not in their batch.
 3. **One local person; the experience comes first** (*decided*). Mila Assistant serves a single local person, the
    experience is primary, and latency is kept minimal. Of the master's prefill running alone (workers pause) and mixed
    steps (a prefill chunk plus every worker's decode token), this takes **the master's prefill first, workers paused
@@ -70,6 +72,9 @@ Master, worker and the master's seat are `../Apps/AssistantMasterSession.md` 3's
 
 ### 4.1 One batch, the master first
 
+*Replaced 2026-12-26 where it has the master and its workers stepping together:* the master runs alone when it is needed, and
+the batch is the agents' (`../Agents/Scheduler.md` 6.2). The rest of this section is kept as it was reasoned.
+
 This is the shape of a device that the master and its agents share. Where each has a device of its own (14.2) there are
 two batches, the master's of one, and neither waits for the other.
 
@@ -84,14 +89,14 @@ two batches, the master's of one, and neither waits for the other.
   master decodes.
 - **The master's decode speed caps the batch** (*proposed*): each sequence added makes a step read more, so the
   master's tokens come slower as workers join (7.1). The scheduler would admit workers only while the master stays
-  above a floor and park the rest. The floor is open (9.1).
+  above a floor and park the rest. No floor is needed since 2026-12-26 (9.1).
 
 ### 4.2 Two modes (*proposed*, from 2.4)
 
-- **Interactive:** the person is with Mila. The master comes first, its prefill pauses workers, and only as many
-  workers step as keep the master above its floor.
-- **Procedural:** the person is away, or the master hands off long work. The batch fills to what the device holds,
-  the master is one sequence among many, and work done is the measure.
+- **Interactive:** the person is with Mila. When the person needs the master it has the whole device, and the
+  workers that share it are preempted (*decided* 2026-12-26). They have it the rest of the time.
+- **Procedural:** the person is away, or the master hands off long work. The batch of workers fills to what
+  the device holds, the master runs when a result needs it, and work done is the measure.
 
 What each mode does on one device and on two is 14.2 and 14.3.
 
@@ -292,9 +297,8 @@ Steps 1 to 4 are library work.
 
 ## 9. Open
 
-1. **The master's decode-speed floor:** the slowest master decode, in tokens a second on the 5060 Ti, that is
-   acceptable while workers step. It caps the batch in interactive mode (4.1, 7.1). Asked, not answered. It matters only
-   where the master shares its device (14.2). 14.3 proposes a starting rule for that case.
+1. **The master's decode-speed floor.** *Answered 2026-12-26:* there is none to set. Agents that share its device are preempted
+   while the person needs it, and add at most 50 ms to its first token (`../Agents/Scheduler.md` 2.6).
 2. **The deployment agent and the planner:** the agent sets goals and the planner solves placement, or the agent
    places and the planner checks (5). Asked, not answered. *Proposed* for the agents a master starts: the master names
    the work and the planner solves (14.3).
@@ -543,7 +547,7 @@ Read against `dev` at `0.21.0-dev+222` (`25d6006`).
 | Devices | Person there | Person away |
 |---|---|---|
 | Two | The master, Qwen 4 35B-A3B, has the main device (the 5060 Ti) and drafts. Agents, Gemma 4 12B, are a batch on the other (the 4070) | The same, with the agents' batch as full as it goes. Agents on the main device too is open (9.17) |
-| One | The master, alone for most of the time. Agents join its batch when it hands them work (14.3) | Qwen 4 as several agents, one batch over a paged cache |
+| One | The master, alone for most of the time. Its agents have the device whenever the person does not need it (14.3) | A long session, one step after another (`../Apps/AssistantMasterSession.md` 4.4). Qwen 4 as several agents in one batch where a plan's steps are independent (below) |
 
 These are what deployment would choose on the development machine (4.3), not fixed roles. A Mac is one device, though the
 whole of Qwen 4 has not run on one, so its master is a smaller model today. A wide batch gains less there: against one
@@ -558,6 +562,12 @@ row, Qwen 4's dense products cost 3% more for four rows and 35% more for eight a
 - **On one device the agents are Qwen 4 itself** (*proposed*), not a second model swapped in: a swap loads a model each
   way, and Qwen 4 takes 7.6 s to load (*measured*, `../Models/Qwen4-MoE.md` 8). The agents then also share what the
   master has already read, where their prompts start the same way.
+- **On one device, one step at a time comes first** (*current thinking*, 2026-12-26). A second agent does not fill time the first
+  spends waiting on its tools: over the 102 agent tasks of 2026-12-25 (4,751 s, Hermes, Codex and Claude Code) the model was at
+  work 95.3% of the time and tools took 1.6%, the longest wait about 3 s. Of the model's own time with Q8_0 dense layers, writing
+  was 91% and reading 7% (*fitted* over 382 requests). Writing is what a batch speeds up, so a batch pays by how much of a long
+  job is independent, which is not known. The tasks were short and none built a large program. The inference server is a case
+  of its own: there a batch lets two requests go on together, with none chosen first.
 - **Paging suits Qwen 4:** at 32,768 positions 63 MB an agent does not page and 341 MB does (9.14, FP8). A cache planned
   for 262,144 tokens is eight agents of 32,768 even with no paging (*arithmetic*). What pages add is agents of unequal
   length, a prompt's start held once, and free pages for expert copies.
@@ -573,9 +583,8 @@ row, Qwen 4's dense products cost 3% more for four rows and 35% more for eight a
 - **One device, the master waiting for its agents:** the batch may fill, since nobody is reading the text as it is
   written. Three or four pieces of like length would be written in between half and two thirds of the time that turns
   take (7.3, *arithmetic*).
-- **One device, the person being answered:** each agent slows the reply. One leaves the master at about 71 to 78% of its
-  undrafted speed, three at about 49 to 57% (7.3), and it stops drafting. The starting rule: one agent at most, the rest
-  held until the reply is written. The floor itself is open (9.1).
+- **One device, the person being answered:** the master has the device to itself and drafts; its agents are preempted and go on
+  after the reply (*decided* 2026-12-26, `../Agents/Scheduler.md` 2.4 and 6.2).
 
 Only writing gains from a batch. Agents read their prompts one after another, on Qwen 4 at about 3,700 tokens a second
 (60,901 tokens, *measured* 2026-12-24, `../Models/Qwen4-MoE.md` 8).

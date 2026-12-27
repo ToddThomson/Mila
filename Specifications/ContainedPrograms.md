@@ -81,6 +81,7 @@ grant made with no container cannot run a program, and says so.
 | Folders granted read-only | `filesystem.readonlyPaths` |
 | Program folders (4.6) | `filesystem.readonlyPaths` |
 | Files with more than one name (4.3) | `filesystem.deniedPaths`, for this run |
+| Folders off limits (4.6.1) | `filesystem.deniedPaths`, for every run |
 | No network | `network.egress.default: deny` |
 | The network | `egress.default: allow`, with a deny rule holding every range `PublicAddress` refuses (4.5) |
 | -- | `network.ingress.default: deny`, `hostLoopback: deny` |
@@ -158,6 +159,26 @@ variables those tools need (`ProgramFolders`: a compiler's `INCLUDE`, say), and 
 Neither is ever the model's to choose. Measured in phase 1: with no folder granted, a file under
 `C:\Program Files` is read by its path while the folder cannot be listed, so granting the program folders is what
 lets the tools list and search their own; `C:\ProgramData`, `C:\Users` and other drives are refused.
+
+### 4.6.1 Folders off limits
+
+An application may keep a folder for itself inside one it grants (`GrantFolder::off_limits`): no tool, and no program a
+tool runs, reads, lists, changes, removes or renames it or anything in it. The library attaches no meaning to the folder; Mila
+Assistant names a project's `.mila`, which holds its history (`Apps/AssistantProjects.md` 3.6).
+
+- **A program is held by the container, a file tool by the grant.** A file tool starts no program: it opens the path in the
+  application's own process, so the grant refuses it by where the open file or folder lies, as it refuses one outside
+  (`ToolCalling.md` 3.4). A link and another case lead to the same place and are refused alike. A list and a walk leave the folder
+  out, uncounted.
+
+- **It lies directly inside every granted folder that holds it, or the grant is refused.** The container denies by path,
+  and a program that may write a folder can rename one within it: with `sub/kept` off limits, `sub` renamed gives `kept`
+  a name nothing denies. A folder directly in a granted one is itself what the deny holds, and the granted folder's own
+  parent is not the run's to write. A folder that is not there is refused too, so the application makes it first.
+- **A file with a second name in it is withheld** as one with a name outside is (4.3), on Windows and macOS.
+- **No program starts in it**, and none of its files is run as one.
+- **Linux** has no container of Mila's yet (phase 4), so a program is refused there whatever is named; that phase's
+  container carries this setting from its start. The file tools are held on Linux as on Windows and macOS.
 
 ### 4.7 The environment
 
@@ -532,6 +553,7 @@ window, not Mila, is the run's life line (`Notebooks/MxcConformance.md` 7.8).
 |---|---|
 | Folders granted read-write, read-only; program folders | `readwritePaths`, `readonlyPaths`, as on Windows; MXC resolves symlinks before the profile is made and refuses a dangling one |
 | Files with more than one name | `deniedPaths` (11.3) |
+| Folders off limits | `deniedPaths` (4.6.1) |
 | No network | `egress.default: deny`; `ingress.default: deny`, `hostLoopback: deny` |
 | The network | `egress.default: deny` with `runtimeConfig.networkProxy`, Mila's proxy for the run (11.4) |
 | -- | `containment: seatbelt`; `ui.disable`, no clipboard, no injected input, no `guiAccess`, refused by the kernel, which takes the place of 4.4's desktop |

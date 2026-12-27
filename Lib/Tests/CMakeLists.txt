@@ -136,6 +136,7 @@ add_executable( MilaTests
     "Dnn/Compute/DeviceId.cpp"
     "Dnn/Compute/DeviceTypes.cpp"
     "Dnn/Compute/Devices/Cpu/CpuDevice.cpp"
+    "Dnn/Compute/Devices/PinnableHostMemoryInfo.Cpu.cpp"
     "Dnn/Compute/Devices/Registry/DeviceRegistrar.cpp"
     "Dnn/Compute/Devices/Registry/DeviceRegistry.cpp"
     "Dnn/Compute/Devices/Registry/DeviceRegistryHelpers.cpp"
@@ -486,6 +487,7 @@ if(MILA_ENABLE_CUDA)
         # ----------------------------------------------------------
         "Dnn/Compute/Devices/Cuda/CudaDeviceRegistrar.cpp"
         "Dnn/Compute/Devices/Cuda/CudaDeviceFacts.Cuda.cpp"
+        "Dnn/Compute/Devices/Cuda/PinnedHostMemory.Cuda.cpp"
         "Dnn/Compute/ExecutionContext/CudaExecutionContext.cpp"
 
         # ----------------------------------------------------------

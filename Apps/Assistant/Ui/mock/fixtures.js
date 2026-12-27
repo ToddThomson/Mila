@@ -406,13 +406,7 @@ export function seedConversations( now )
             activity: 'tasks',
             folder: 'C:\\Users\\you\\Projects\\calc',
             age: 5 * hourMilliseconds,
-            plan: [
-                { text: 'Read the tests and list what each covers', status: 'done' },
-                { text: 'Move the parser cases into their own file', status: 'done' },
-                { text: 'Add cases for division by zero', status: 'in_progress' },
-                { text: 'Run the suite and fix what fails', status: 'pending' },
-                { text: 'Summarize the changes', status: 'pending' }
-            ],
+            plan: calculatorPlan,
             messages: [
                 userMessage( 'Tidy the calculator project\'s tests: group them, fill the gaps, make them pass.' ),
                 // A plan agreed in words, then run a step at a time (AssistantInterface.md 7; MilaAssistant.md 3.1).
@@ -502,7 +496,9 @@ export function seedProjects( now )
     const projects = [
         { v: 1, id: 'project-mock-calculator', name: 'Calculator app', purpose: 'A small calculator with a parser and its tests.',
             instructions: '', root: { path: 'C:\\Users\\you\\Projects\\calc', access: 'read_write' },
-            created: at( 9 * dayMilliseconds ), updated: at( 6 * hourMilliseconds ) },
+            created: at( 9 * dayMilliseconds ), updated: at( 6 * hourMilliseconds ),
+            plan: { id: 'plan-mock-calculator', updated: at( 5 * hourMilliseconds ), conversation: 'conversation-6', steps: calculatorPlan,
+                progress: { steps: 5, finished: 2, current: 'Add cases for division by zero' } } },
         { v: 1, id: 'project-mock-kyoto', name: 'Kyoto in November', purpose: 'Three days in Kyoto for the autumn leaves.',
             instructions: '', root: { path: 'C:\\Users\\you\\Documents\\Mila\\Kyoto in November', access: 'read_write', made: true },
             created: at( 4 * dayMilliseconds ), updated: at( 3 * dayMilliseconds ) },
@@ -545,6 +541,15 @@ export function seedRunningProject( now )
 
     return { project, event };
 }
+
+/** The calculator project's plan, stopped partway in the chat that worked on it. */
+export const calculatorPlan = [
+    { text: 'Read the tests and list what each covers', status: 'done' },
+    { text: 'Move the parser cases into their own file', status: 'done' },
+    { text: 'Add cases for division by zero', status: 'in_progress' },
+    { text: 'Run the suite and fix what fails', status: 'pending' },
+    { text: 'Summarize the changes', status: 'pending' }
+];
 
 function storedConversation( seed, now )
 {

@@ -152,6 +152,22 @@ export function stepMark( status, working )
     return mark;
 }
 
+/** A plan's steps, each with its mark, wherever a plan is listed; a step under way spins only while Mila is working. */
+export function planList( steps, working )
+{
+    const list = element( 'ol', 'plan-steps' );
+
+    for ( const step of steps )
+    {
+        const item = element( 'li', 'plan-step ' + step.status );
+
+        item.append( stepMark( step.status, working ), element( 'span', 'plan-text', step.text ) );
+        list.append( item );
+    }
+
+    return list;
+}
+
 /** Mila's mark, the page's own file. */
 export function milaMark( className )
 {

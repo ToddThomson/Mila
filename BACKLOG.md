@@ -236,45 +236,18 @@ token-for-token as without it, at the measured speedup, wherever the planned con
 
 `ROADMAP.md`, Gemma 4 Complete success criteria · `Specifications/Gemma4Mtp.md` 4.7
 
-### Qwen 3.8 Complete
-
-#### End users cannot install the Qwen 3.8 27B build that holds 64K of context on a 16 GB card
-
-`open` · `distribution` · `quantization` · `qwen`
-
-`fp4-cb3` is the Qwen 3.8 this release publishes: FP4 with two measured cuts to three bits,
-FFN down and DeltaNet query/key (`Qwen3.8.md` section 5). With the FP8 KV cache and the weight arena it plans 65,792 on
-the RTX 5060 Ti, loses 2.3% of the closing brackets BF16 gets right (FP4 2.1%, the 2.82-bit build 10.9%), and
-passes the tool-name probes, recall to 64K and the Hermes, Codex and Claude Code sessions. The package is built and lives only on this machine. No card exists:
-the cards under `Tools/ExportArtifact/ModelCards/` are FP4's and the 2.82-bit build's. The 2.82-bit build is not
-published (`Future.md`).
-
-Work: its card, its repository under the model naming rule, the upload, and its manifest. Not decided: whether it
-supersedes the v0.20 FP4 model (`ModelDistribution.md`, *A model replaced by another*). The benchmark and context
-profile criteria name this build.
-
-Gate: `https://huggingface.co/api/models/mila-llm/<its repository>` answers 200 anonymously, and a clean store
-installs and runs it at 64K on the 16 GB card.
-
-`ROADMAP.md`, Qwen 3.8 Complete success criteria · `Specifications/Qwen3.8.md` section 5
-
 ### Qwen 4, a General-Purpose Model
 
-#### Qwen 4 35B-A3B writes its replies more slowly than llama.cpp in the format it runs in unasked
+#### Qwen 4 35B-A3B's rates beside llama.cpp and Strata are from before its replies were made faster
 
 `open` · `qwen` · `moe` · `perf`
 
-On the RTX 5060 Ti with an 8-bit KV cache, Mila reads a long prompt about 2.5 times as fast as llama.cpp. With its dense layers at BF16, the
-default, it writes 54 tokens a second and 66 with its draft head, against llama.cpp's 68 and 75, which holds nearly all of those layers at 8
-bits. With its own at Q8_0 Mila writes 72 and 81, and leads at every length to 250,000 tokens (section 8); the draft head's rounds have since
-been cut, to 109 from 82 timed through the library (decision 7), and the comparison has not been run again. A load can ask for them
-(`q4_0-q8_0`); BF16 is the default until that is decided: tool calls and recall at 128K show no loss larger than chance, and the agents'
-tasks are level (`Models/Qwen4-MoE.md` decision 2).
+On the RTX 5060 Ti with an 8-bit KV cache and Q8_0 dense layers, its default, Mila read a long prompt about 2.5 times as fast as
+llama.cpp and wrote 72 tokens a second and 81 with its draft head, against 68 and 75, leading at every length to 250,000 tokens
+(section 8). The draft head's rounds have since been cut, to 109 from 82 timed through the library (decision 7), and Strata was last
+timed before that comparison.
 
-Over half of a written token is the BF16 dense products, held to the card's memory speed, a fifth is the experts, most of
-that reading host memory, and a tenth is waiting (the account is in decision 7). Every load drafts with the checkpoint's own head where it fits.
-What is left: the default format, and a stored package in it if it becomes Q8_0; the rate with a full cache (6.1); then the card's waits that
-are left; and Strata on the same test again.
+What is left: llama.cpp and Strata on the same test again; the rate with a full cache (6.1); then the card's waits that are left.
 
 `Specifications/Models/Qwen4-MoE.md` sections 6 and 8
 
@@ -291,8 +264,8 @@ MMLU-Pro) on Mila, HuggingFace and llama.cpp from the same token ids, and compar
 
 Work, in `ModelEval.md`'s order: Phase 1, Mila BF16 against HuggingFace BF16 on Llama 3.2 3B, which sets the
 noise floor; Phase 2, each quantized build of that model against the same reference; then every published model
-of every family (Phase 6), which serves the Gemma 4 and Qwen 3.8 criteria as well as Llama's, and `fp4-cb3`, the
-Qwen 3.8 this release publishes, for agentic work (Phase 8). Every model but the
+of every family (Phase 6), which serves the Gemma 4 criteria as well as Llama's, then the agentic models for
+agentic work (Phase 8). Every model but the
 Llama 3B has BF16 weights larger than the 16 GB card, so where their reference runs is decision 1, owed before
 their arms run. The card's table and its sentence follow section 8.
 
@@ -322,7 +295,7 @@ the design is `ContextProfile.md`, a tool under `Lib/Tools/ContextProfile`.
 
 In scope: Phase 1 (fit, loss by band, recall at depth) and Phase 2 (instruction retention, tool-call
 fidelity), for every model the release publishes -- Llama 3.2 3B and 3.1 8B, Gemma 4 12B and 26B-A4B
-in Q4_0, Qwen 3.8 27B as `fp4-cb3` -- at every band each fits on the 16 GB card, against section 9's decisions and
+in Q4_0, Qwen 4 35B-A3B -- at every band each fits on the 16 GB card, against section 9's decisions and
 thresholds, from 16K (section 3). Added 2026-10-04: thinking as a configuration
 axis, profiled off and on (section 4.3), and a recovery arm beside Phase 2's -- whether an agent with the
 tool declared ends up right -- since recall alone measures one unaided lookup.
@@ -518,8 +491,10 @@ narrowed the Models criterion and `README.md`'s Llama section; the theme's crite
 Admitted on 2026-11-28. A project holds a list of folders, and a file Mila writes or
 a command changes is recorded only as the call that wrote it, with no way back to what was there before. The design
 makes a project one root folder and records every change in it as a version that is restored whole or file by file,
-from the project's page or by asking Mila, kept in Mila's store and never in the root or its `.git`. How the history
-is stored is chosen first, after pricing bundled git, libgit2 and a store of Mila's own on all three platforms.
+from the project's page or by asking Mila, kept in the root's own `.mila` and never in the person's `.git`. The session records
+a version round each change Mila or its command makes, the person's own changes first, and keeps `.mila` from commands.
+Left: what the person does in the explorer as versions of its own; `read_history` and `restore_version`; and *History* on
+the project's page.
 
 `Specifications/Apps/AssistantProjects.md` sections 2, 3, phases 1 and 2
 
@@ -821,7 +796,7 @@ the Design page (`Web/content/docs.md`), expanded: the decode recording explaine
 calls, with its off switch (`DecodeGraph.md`), and the typed configuration of components told apart from a load
 mapping a package's declared format to its type -- the section says today that the converter always writes BF16
 and quantization happens on load, which published packages no longer do. Validated gets a page of its own:
-what is checked, against what, at which precision and length, for every model including Qwen 3.8 -- replacing a
+what is checked, against what, at which precision and length, for every model the release publishes -- replacing a
 "token-for-token" claim that is wider than what the parity tests check. Fast's page belongs to the llama.cpp
 entry below. `hugo.toml`'s comment that the claims carry no links is replaced with the reason these do. Written
 late in the cycle, on the numbers the tag ships. The blog post `mis-with-claude-code-and-codex.md` (2026-05-14)
@@ -841,7 +816,7 @@ until the tag: the link to `Lib/Samples/QuickStart/Cpp` in `Web/layouts/index.ht
 Raised 2026-10-19: the message is published to the Mila website within the next two releases. It is the whole
 positioning message, written for the end user, now consistent and achievable by 0.22, and the website, README and
 other marketing need to catch up. The message as refined: a C++ library for compiling modern transformer architecture recipes; only a few
-models represent the best of local AI -- Gemma 4 and Qwen 3.8, then Qwen 4 -- and Mila serves those few deeply rather
+models represent the best of local AI -- Gemma 4 and Qwen 4 -- and Mila serves those few deeply rather
 than many thinly; each published model carries a small set of measured builds; agentic use is quality-first on a 16
 GB card with 64K context as the floor, pushed up along a measured quality curve; developers building on Mila can
 choose their own build; the 0.22 harness serves a model, a card and a workload with the best build the measurements
@@ -866,12 +841,12 @@ Qwen 4 35B-A3B, GPT-2 -- and write down who each is for, on which card and host 
 whether it stays, is superseded and by what, or goes, and at which release; the rule a new model is admitted by; and what
 a person with a dropped model on disk is told.
 
-Decided: Qwen 3.8 27B stays until Qwen 4 27B, the dense model, is published and runs here, and is then dropped. That
-model has been named by its publisher and is not out (2026-12-22); 0.21 is to include it if it comes in time, which
-`Vnext.md`'s entry on it then moves here for. Until then the work on Qwen 3.8 alone is paused: its
-loss on long texts, its first whole run on a Mac, its rates beside llama.cpp, its tuning. Not decided: whether its
-`fp4-cb3` is still published, which `ROADMAP.md`'s *Qwen 3.8 Complete* promises, and whether the hub keeps one build of
-each model.
+Decided 2026-12-26: Qwen 3.8 27B is dropped from 0.21, whether or not a successor is out. `fp4-cb3` is not published, and the
+work on Qwen 3.8 alone ends. Qwen 4 27B, the dense model, is hoped for as its replacement: its publisher has named it and it is not on
+HuggingFace (2026-12-26). 0.21 is to include it if it comes in time, and `Vnext.md`'s entry on it then moves here. The FP4 package v0.20 published still loads (*Upgrades Keep Your Models*). Owed for it at the tag: the README,
+`getting-started.md`, the website, the server's harness guide and the binding's README stop offering it, and Mila Assistant's
+setup no longer suggests it. Decided the same day: Qwen 4 35B-A3B has one build on the hub, `q4_0-q8_0`. Not decided: whether
+every model has one.
 
 Gate: the plan is in `ModelDistribution.md`, and `ROADMAP.md`, this file and the model cards agree with it.
 
@@ -942,19 +917,15 @@ The page is evidence of quality: performance as good as llama.cpp's, measured th
 professional work. The site's Fast claim is a 4070 measurement against llama.cpp under LM Studio at Q4_K_M, from
 before this release's kernels. The measurements that replace it come from the comparison script
 (`Lib/Profiling/Benchmarks/benchmark_comparison.py`), which runs Llama 3.1 8B and Gemma 4 12B today; the
-Llama 3.2 3B row needs its Q4_0 GGUF and the Qwen 3.8 rows a GGUF of their own (llama.cpp knows the
-architecture).
+Llama 3.2 3B row needs its Q4_0 GGUF, and Qwen 4 a row of its own.
 
-For Qwen 3.8 (agreed 2026-10-19): `fp4-cb3` and FP4 against Unsloth's UD-IQ4_XS, about the same size on the
-card, with the 8-bit cache on both sides; both GGUFs are in the HF cache and llama.cpp b11216 loads them. Missing: an
-`fp4-cb3` row, Qwen GGUF paths, and a KV column -- the script always runs llama.cpp with an FP16 cache, so an
-FP8-cache cell cannot be matched with `-ctk q8_0 -ctv q8_0`; `ProfileModel` has no `fp4-cb3` quantization, and its
-help says Qwen refuses an FP8 cache, which the code no longer does. Run internally first, against b11216.
+Missing: a KV column -- the script always runs llama.cpp with an FP16 cache, so an FP8-cache cell cannot be matched with
+`-ctk q8_0 -ctv q8_0`.
 
 One script in the repository drives both engines and writes the data the site shows. The target, fixed 2026-09-29:
 
-- **Rows:** every model published at the tag -- Llama 3.2 3B, Llama 3.1 8B, Gemma 4 12B, Qwen 3.8 27B in FP4 and
-  `fp4-cb3`, the Gemma 4 26B-A4B, and Qwen 4 35B-A3B.
+- **Rows:** every model published at the tag -- Llama 3.2 3B, Llama 3.1 8B, Gemma 4 12B, the Gemma 4
+  26B-A4B, and Qwen 4 35B-A3B.
 - **Prefill:** 512, 2K, 8K and 32K tokens, and the longest context both engines fit.
 - **Generation:** 128 tokens (llama-bench's `tg128`) with an empty context, at 8K and 32K, and at the longest.
 - **The longest cell** is the largest multiple of 8K that both engines load on the card with that cell's KV
@@ -967,8 +938,7 @@ One script in the repository drives both engines and writes the data the site sh
 Each cell is averaged over at least three runs on the 16 GB reference card (RTX 5060 Ti). llama.cpp runs
 `llama-bench` with flash attention, every layer on the GPU and an FP16 KV cache. Where both run the same weights
 in the same format (Gemma 4 12B and Llama 3.1 8B in Q4_0) the cell is a head-to-head; otherwise each engine runs
-the format a user would pick for that model on that card, named in the table. Whether llama.cpp runs Qwen 3.8's
-architecture is checked before its row is promised. Every cell is shown as measured, ahead or behind; a cell where
+the format a user would pick for that model on that card, named in the table. Every cell is shown as measured, ahead or behind; a cell where
 Mila is behind is never dropped from the page, and closing it is not a condition of the release (
 2026-09-29: faster is the aim, not the criterion). The page is what the landing page's performance claim links to,
 with the card, the method and the command that reruns it; its public copy is written in the website's voice once
@@ -1006,25 +976,11 @@ is decided: HuggingFace FP32 on the format's decoded weights. Q4_0, six bits, Ge
 mixture of experts' router and bank have Metal operations, each checked against a double-precision reference
 (`Notebooks/MetalGemma.md`), and Gemma 4 12B in Q4_0 passes its HuggingFace gate in FP16 and BF16 with every greedy token
 HuggingFace's (2.2 there). Gemma 4 12B decodes with Google's drafter on Metal, its greedy output that of decoding
-without it (`Metal/MetalBackend.md` section 4.6). Qwen 3.8, the Gemma 26B-A4B and decode replay on a Mac are the
+without it (`Metal/MetalBackend.md` section 4.6). The Gemma 26B-A4B, Qwen 4 and decode replay on a Mac are the
 items below. What remains here: Llama's FP8 and FP4 tests on the decided gate, which still fail on the old one
 (`Issues/Untriaged.md`), and the drafter against HuggingFace and sampled. The planner chooses a context at 99% of a
 Mac's working set, where the model runs and macOS swaps the rest of the Mac out (`MetalFirstModel.md` section 5).
 `Specifications/Metal/MetalBackend.md` section 9.
-
-#### Qwen 3.8 has never run whole on a Mac
-
-`open` · `qwen` · `architecture` · `mila-src` · `measured`
-
-Qwen 3.8's operations are on Metal, and its four-layer packed build passes its HuggingFace gate in FP16 and BF16
-(`Notebooks/MetalQwen.md`); the whole model has not run on Metal, and Qwen has no Mac rates. No Qwen 3.8 agentic build
-fits the development M1 Pro's 16 GB working set; `cb2-3` fits at a short context. Work: the whole model on Metal in its
-published formats, its gate against HuggingFace FP32 on its decoded weights, and its rates beside llama.cpp's, on a Mac
-with the memory to hold the agentic build. The planner refuses it on a Mac too small, as on a card. Moved from
-`Issues/Vnext.md` by the decision that the Mac version has full parity with Windows in this release (2026-11-27).
-No Mac with more than 16 GB is available to the project today.
-
-`Specifications/Metal/MetalBackend.md` section 9, Phase 6
 
 #### The Gemma 4 26B-A4B has never run on a Mac
 
@@ -1047,8 +1003,7 @@ Mac is available to the project today.
 
 Every operation it needs is built on Metal and passes on the tiny reference, which the M1 Pro holds; the 35B needs more memory than that
 Mac has. Work: the whole model on a Mac with the memory for it, its logits, its rates and its longest context. Its published draft
-head's experts are stored at BF16, which Metal cannot load as Q4_0, so a Mac opens the model without drafts until the file holds them packed
-or Metal quantizes them on load.
+head is stored packed since 2026-12-26, the form Metal loads, and has not been loaded there at this size.
 
 `Specifications/Models/Qwen4-MoE.md` section 8, phase C; `Specifications/Metal/MetalBackend.md`
 
@@ -1148,64 +1103,6 @@ books the 2.82-bit build scored at 74752, the one that is UTF-8 -- 26183, curly 
 Qwen 4 reads the same vocabulary by the same path, so a person's accents, curly quotes and dashes reach it in pieces it
 was not trained on; its first real chat logged the warning (2026-12-21). What that costs its answers is not measured.
 
-#### Qwen 3.8's loss on chat conversations rises with context, where on prose it falls
-
-`open` · `qwen` · `quantization` · `measured`
-
-On 31 Hermes tool-call conversations rendered through Qwen 3.8's own template and laid end to end
-(`Tools/Quantization/calibration_text.py --held-out-tool`, `MILA_QWEN_CORPUS`), the FP4 build's perplexity is 60.0,
-223.2 and 534.5 at 4K, 8K and 16K, and the 2.82-bit build's 0.87-0.93 of that, below FP4 at every length, which the
-test asserts against. The same runs on wikitext-2 test score 6.47, 6.15 and 5.69. Ruled out: line endings (CRLF and
-LF both), and the tokenizer (Mila's ids equal HuggingFace's over the first 30,635 tokens). Scored one conversation at
-a time from its own start (`DISABLED_QualityOnConversations`), FP4 reads 63.8 and HuggingFace's BF16 model 89.7 on the
-same conversations, so the level is the model's own on this text; transformers' own forward and Mila's BF16 stack
-both agree with that reference. Not measured: BF16 laid end to end at 8K and 16K, which is what says whether the rise
-with context is the model's or FP4's.
-
-`Lib/Tests/Dnn/Models/Qwen/QwenModel.Load.Cuda.cpp` `DISABLED_QualityGateAcrossContextLengths`
-
-#### Qwen 3.8 27B at four bits predicts a long text worse with all of it in context than with its last 1,024 tokens
-
-`open` · `qwen` · `quantization` · `measured`
-
-Found 2026-10-03 by the first ContextProfile run of `qwen-3.8-27b-fp4` (RTX 5060 Ti, files `context_profile\
-provisional`, `qwen_loss`). Five PG-19 books at 16384, window 64: gate 1 fails in 9 of 10 book-bands, pooled 2.835 /
-2.739 at 0-8K and 3.013 / 2.685 at 8K-16K (whole book / 1024 tokens of it); book 10356 reads 3.61 / 2.49 at 8K-16K.
-The 2.82-bit build on the same books passes but for 0.015 on one band -- 3.341 / 3.459 on book 10321 at 8K-16K, where
-FP4 reads 3.39-3.46 -- although FP4 has more bits on every role where the two plans differ (feed-forward, DeltaNet
-query/key, value/gate/output); both share FP4 attention and head and BF16 gating. Not the prefill chunk: 64, 256 and
-1024 move it by 0.05. Not the exported file: quantized on load from the BF16 blob it scores identically. Not mainly
-FP8 activations: `QwenPackedArtifactTests.DISABLED_DecodeAgainstPrefillAlongTheBook` (added `+34`) scores 257
-targets by decode (BF16 activations) and by prefill -- book 10356 after 12288 reads 5.10 decode / 5.25 prefill for
-FP4 against 2.59 / 2.59 for the 2.82-bit build; after 2048, 2.87 / 2.87 against 3.03 / 3.02. In August FP4 improved
-with context on wikitext to 16K (`Qwen3.8.md` section 8, 5.686 at 16K), segments scored cold, no chat turn. Recall
-at 11K and 16K is 99-100% on the same build. One difference left between the plans besides bits: the codebooks
-were fitted by GPTQ on calibration text, FP4 is round to nearest. The reference that would separate format from
-defect is HuggingFace BF16 and HuggingFace with the same weights rounded to FP4, layer-streamed
-(`hf_qwen_layer_stream.py` scores one prompt's last token today), at those positions.
-
-The agentic build carries it at the length it is chosen for (2026-10-19, `qwen-3.8-27b-fp4-cb3-fp8-kv`, 5060 Ti, same
-five books at 65,536, chunk 512): whole book / 1024 tokens of it 2.908 / 2.866 at 0-8K, 2.945 / 2.768 at 8K-16K,
-3.061 / 2.773 at 16K-32K and 3.452 / 2.760 at 32K-64K, where the 2.82-bit build falls from 2.980 to 2.809 over the
-same bands. Recall on the same run is 100% at every depth and band, and Hermes, Codex and the tool-name probes pass;
-the longest of those sessions reached about 24K tokens. Related: the chat-conversation loss entry above, on
-different text.
-
-`QwenOraclePrecisionPlan` (`Qwen.PrecisionPlan.ixx:141`) · ContextProfile's loss arm
-
-#### Qwen 3.8's BF16 parity test fails on a longer prompt, though Mila is as close to FP32 as HuggingFace is
-
-`open` · `qwen` · `measured`
-
-`LayerStream_MatchesHuggingFaceReference` bounds Mila's distance from HuggingFace BF16 at 2.0e-2, and on the
-28-token prompt (`MILA_QWEN_PARITY_REFERENCE`) layers 43 to 63 fail it. Against an FP32 reference for the same prompt
-(`MILA_QWEN_PARITY_TRUTH`), the two BF16 stacks are equally far from it, layer by layer and position by position, to
-1,024 tokens (Qwen3.8.md, "The drift past the bound is the prompt's, not Mila's"). The bound measures the prompt.
-What is left is a gate that judges Mila against FP32 relative to HuggingFace's own BF16, and the ratio it allows.
-The FP32 reference has to exist wherever the test runs.
-
-`Lib/Tests/Dnn/Models/Qwen/QwenModel.Parity.Cuda.cpp` `kHiddenStateTolerance`
-
 #### The Gemma 4 26B-A4B leaves Claude Code about 7,000 tokens of working room on a 16 GB card
 
 `open` · `gemma` · `perf` · `measured`
@@ -1216,21 +1113,6 @@ one of the two models Mila calls agentic. Not measured: the 12B's room, or wheth
 for a full prefill chunk as Qwen's was.
 
 `Apps/Server/docs/harnesses.md` *Tested With*
-
-#### The Python binding and Mila's context measurements render Qwen 3.8's prompt differently from its own template in six places
-
-`open` · `qwen` · `apps` · `mila-src`
-
-The template's default effort is `xhigh`, where the free functions call `Medium` the checkpoint's default; it groups
-consecutive tool results into one user turn; it separates a turn's second and later calls with `\n`; it writes tool
-signatures and non-string arguments through `tojson` (`", "`/`": "`, keys in the order given) where the free functions
-write compact, sorted JSON; it trims every message; and with `preserve_thinking` on, its default, it renders past
-reasoning back into history. `QwenChatProtocol` renders all six as the template does, and the inference server
-and Chat (since `+82`) render through it; the binding's wrappers (`Mila_py.Wrappers.cpp:98`) and
-`Tools/ContextProfile` (`ContextProfile.ixx:379`, `:885`) still call the free functions, so a context profile is
-measured on a prompt the model's template would not write. Not measured: how far each moves the model's behaviour.
-
-`Lib/Src/Dnn/Models/Qwen/Qwen.Protocol.ixx` `formatPrompt`, `formatTurn`, `serializeToolSignatures`
 
 #### The Python binding and Mila's context measurements cut a Gemma tool result down to one field, where Google's template gives the model the whole text
 
@@ -1292,16 +1174,16 @@ Defects in the library the user admitted to this release with no ROADMAP criteri
 Measured 2026-10-03 on the RTX 5060 Ti (`ProfileModel --model qwen --quantization fp4`): from the post-initialization
 baseline, Qwen 3.8 27B FP4 consumed 14,962 MiB at context 8192 against a footprint of 14,920; at 16384 the plan left a
 26 MiB margin and the card read zero free after the load -- the condition the planner's exactness exists to prevent.
-Not yet attributed, and `fp4-cb3`, the Qwen this release publishes, was not checked.
+Not attributed. That model is dropped from the release, and whether another shows the gap is not measured.
 
 Two device allocations are known to sit outside every price. `CudaExecutionContext` allocates the decode position
 (`setDecodePosition`, one `int`) on its first decode step and the prefill key bounds (`key_bounds_`, `:456`) on first
 use, each by its own `cudaMalloc`, outside `reserveScratch` and outside every `getMemoryStats` a plan reads; a small
-allocation can cost a whole granule. Work: attribute the Qwen gap, measure `fp4-cb3` the same way, and bring
+allocation can cost a whole granule. Work: measure Qwen 4 35B-A3B and Gemma 4 12B the same way, attribute any gap, and bring
 each allocation a load or a decode step makes under the plan's price.
 
-Gate: free memory after a load and the first decode steps is at least the margin the plan states, on Qwen at both
-builds and on Gemma 4 12B; `PlanEqualsBuild` covers the context's own allocations.
+Gate: free memory after a load and the first decode steps is at least the margin the plan states, on Qwen 4
+35B-A3B and on Gemma 4 12B; `PlanEqualsBuild` covers the context's own allocations.
 
 `Specifications/ModelFamilyParity.md` 8.3, Q4
 

@@ -231,6 +231,26 @@ For Hermes the runner also counts, beside each verdict, the files the agent wrot
 lint found a SyntaxError in: a build that drops brackets can still pass by fixing its slips, and the count is what
 shows it (`Qwen3.8.md`, 2026-10-18).
 
+## Long jobs
+
+`run_long_job.py` has the same agents do one job of hours, in one of two ways: `--way whole` is one conversation left to
+finish it, and `--way steps` is a conversation that writes a plan, then a new one for each step, given the plan and the notes of
+the steps before it. A step is done when the check its plan names exits 0, and is tried three times. It measures the long
+session of `Specifications/Apps/AssistantMasterSession.md` 4.4 before the library or the app has one.
+
+```
+python3 run_long_job.py --self-test
+python3 run_long_job.py --way steps --model qwen4-35b-a3b-q4_0-q8_0 --out ~/long-runs/steps
+python3 run_long_job.py --way whole --model qwen4-35b-a3b-q4_0-q8_0 --out ~/long-runs/whole
+```
+
+`long_jobs/` holds one folder a job: the `SPEC.md` the agent is given, the checks it never sees, and a reference that proves them.
+`zip_program` is a zip program in C++ from nothing, scored by sixteen checks against Python's `zipfile`. `--stop-after 1` does
+the plan and one step. A run that was stopped goes on with the same `--out`: finished steps stand, and the one cut off is done
+again from the files it began with. `state.json` holds the plan, each conversation's time, each check's result and how long it
+took, whether a check already passed before its step began, and the score; `history` is a git directory with a version for each
+step, kept outside the agent's folder.
+
 ## Hugging Face Hub benchmarks
 
 A benchmark registered on the Hub carries an `eval.yaml` that fixes its prompt, solver and scorer. A model repo

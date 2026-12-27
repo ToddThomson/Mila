@@ -97,6 +97,7 @@ namespace Mila::Dnn::Compute
             pciDeviceID = props.pciDeviceID;
             pciDomainID = props.pciDomainID;
             uuid = Detail::formatUuid( props.uuid );
+            luid = std::bit_cast<std::uint64_t>( props.luid );
 
             int clockRateKHz = 0;
             int memoryClockRateKHz = 0;
@@ -131,6 +132,9 @@ namespace Mila::Dnn::Compute
 
         /// The device's UUID as nvidia-smi -L and CUDA_VISIBLE_DEVICES write it: "GPU-" and five hyphenated hex groups.
         std::string uuid;
+
+        /// The identifier Windows gives the card until it restarts, by which its other interfaces know it.
+        std::uint64_t luid{ 0 };
 
         /**
          * @brief Gets compute capability as major/minor version pair.

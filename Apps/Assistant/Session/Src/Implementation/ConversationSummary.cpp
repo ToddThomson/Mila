@@ -12,6 +12,7 @@ import nlohmann.json;
 import Assistant.Creations;
 import Assistant.Offers;
 import Assistant.SetupSteps;
+import Assistant.TaskPlan;
 
 namespace Mila::Assistant
 {
@@ -21,64 +22,20 @@ namespace Mila::Assistant
         constexpr std::size_t kMostThingsSent = 50;
         constexpr std::size_t kReplyStartBytes = 160;
 
-        nlohmann::json planProgress( const nlohmann::json& plan )
+        nlohmann::json planProgress( const nlohmann::json& stored )
         {
-            if ( !plan.is_array() || plan.empty() )
-            {
-                return nullptr;
-            }
+            TaskPlan plan;
+            plan.restore( stored );
 
-            std::int64_t finished = 0;
-            nlohmann::json in_progress = nullptr;
-            nlohmann::json first_pending = nullptr;
-
-            for ( const nlohmann::json& step : plan )
-            {
-                if ( !step.is_object() )
-                {
-                    continue;
-                }
-
-                const std::string status = step.value( "status", std::string( "pending" ) );
-                const nlohmann::json text = step.value( "text", nlohmann::json( nullptr ) );
-
-                if ( status == "done" || status == "skipped" )
-                {
-                    ++finished;
-                }
-                else if ( status == "in_progress" && in_progress.is_null() )
-                {
-                    in_progress = text;
-                }
-                else if ( status == "pending" && first_pending.is_null() )
-                {
-                    first_pending = text;
-                }
-            }
-
-            const nlohmann::json current = in_progress.is_null() ? first_pending : in_progress;
-
-            return { { "steps", plan.size() }, { "finished", finished }, { "current", current } };
+            return plan.progress();
         }
 
-        nlohmann::json planSteps( const nlohmann::json& plan )
+        nlohmann::json planSteps( const nlohmann::json& stored )
         {
-            if ( !plan.is_array() || plan.empty() )
-            {
-                return nullptr;
-            }
+            TaskPlan plan;
+            plan.restore( stored );
 
-            nlohmann::json steps = nlohmann::json::array();
-
-            for ( const nlohmann::json& step : plan )
-            {
-                if ( step.is_object() && step.value( "text", nlohmann::json( nullptr ) ).is_string() )
-                {
-                    steps.push_back( { { "text", step[ "text" ] }, { "status", step.value( "status", std::string( "pending" ) ) } } );
-                }
-            }
-
-            return steps;
+            return plan.toJson();
         }
 
         nlohmann::json lastFinish( const nlohmann::json& messages )
@@ -501,6 +458,40 @@ namespace Mila::Assistant
             { "setup", SetupSteps::outstandingIn( conversation.value( "setup", nlohmann::json( nullptr ) ) ) } };
     }
 
+    void givePlan( nlohmann::json& conversations, std::string_view project, std::string_view conversation, const TaskPlan& steps )
+    {
+        const auto give = [&]( nlohmann::json& holder, bool worked )
+            {
+                holder[ "plan" ] = worked ? steps.toJson() : nlohmann::json( nullptr );
+                holder[ "progress" ] = worked ? steps.progress() : nlohmann::json( nullptr );
+            };
+
+        const nlohmann::json held_in = project;
+
+        for ( nlohmann::json& item : conversations )
+        {
+            const bool worked = item.value( "id", std::string{} ) == conversation;
+
+            if ( worked || item.value( "project", nlohmann::json( nullptr ) ) == held_in )
+            {
+                give( item, worked );
+            }
+
+            if ( !item.contains( "sessions" ) || !item[ "sessions" ].is_array() )
+            {
+                continue;
+            }
+
+            for ( nlohmann::json& session : item[ "sessions" ] )
+            {
+                if ( session.value( "project", nlohmann::json( nullptr ) ) == held_in )
+                {
+                    give( session, worked );
+                }
+            }
+        }
+    }
+
     nlohmann::json viewedConversation( const nlohmann::json& conversation )
     {
         const auto textOrNull = [&conversation]( std::string_view key )
@@ -515,6 +506,6 @@ namespace Mila::Assistant
         return { { "id", textOrNull( "id" ) }, { "title", conversation.value( "title", std::string{} ) },
             { "model", conversation.value( "model", std::string{} ) }, { "folder", textOrNull( "folder" ) },
             { "project", textOrNull( "project" ) }, { "messages", stored.is_array() ? stored : nlohmann::json::array() },
-            { "ended", textOrNull( "ended" ).is_string() }, { "view", true } };
+            { "plan", planSteps( conversation.value( "plan", nlohmann::json( nullptr ) ) ) }, { "ended", textOrNull( "ended" ).is_string() }, { "view", true } };
     }
 }

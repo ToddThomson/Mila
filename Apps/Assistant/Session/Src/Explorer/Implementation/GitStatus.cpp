@@ -8,6 +8,7 @@ module Assistant.GitStatus;
 import std;
 import nlohmann.json;
 import Mila;
+import Assistant.MilaFolder;
 import Assistant.ProgramRunSetup;
 import Assistant.WorkspaceFolder;
 
@@ -365,6 +366,7 @@ namespace Mila::Assistant
 
         try
         {
+            run.off_limits = MilaFolder::offLimits( folder, false );
             result = setup.container->run( run, stop );
         }
         catch ( const std::runtime_error& failed )

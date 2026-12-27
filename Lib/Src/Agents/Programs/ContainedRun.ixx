@@ -27,6 +27,9 @@ namespace Mila::Agents
         /// The granted folders and their access.
         std::vector<GrantFolder> folders;
 
+        /// Folders in the granted ones that the run may not touch, nor any file with a second name in them (4.2).
+        std::vector<std::filesystem::path> off_limits;
+
         /// Folders the program's own tools live in, given to the run to read and to no file tool (4.6).
         std::vector<std::filesystem::path> program_folders;
 

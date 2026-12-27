@@ -92,7 +92,7 @@ namespace Mila::Tests::Apps::Assistant
         const PromptFile prompt = PromptFile::load( shippedPrompts() / "general.json" );
 
         // A chat's name is asked for in a prompt of its own, never by a tool (Agents/QuestionAside.md).
-        EXPECT_EQ( prompt.tools.size(), 30u );
+        EXPECT_EQ( prompt.tools.size(), 32u );
         EXPECT_EQ( std::ranges::find( prompt.tools, "name_chat", &PromptTool::name ), prompt.tools.end() );
 
         for ( const PromptTool& tool : prompt.tools )

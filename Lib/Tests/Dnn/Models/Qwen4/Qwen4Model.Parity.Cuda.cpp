@@ -711,10 +711,10 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     // The whole model on one card, planned and loaded by Qwen4Model with Q4_0 experts: those the card has room for on it,
     // the rest in pinned host memory (Models/Qwen4-MoE.md 8, phase F step 1). Its top token on the reference prompt is
     // FP32's; its logit error against FP32 is reported, not bounded, since Q4_0's rounding is not HuggingFace's.
-    // Whatever this machine's memory, a plan never pins more than the system would, counting its host memory and the
+    // Whatever this machine's memory, a plan never pins more than the system says is left, counting its host memory and the
     // load's staging beside it: a long automatic context is shortened, and a long fixed one is either pinned or refused
     // for host memory.
-    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_PlanPinsNoMoreThanTheSystemWould )
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_PlanPinsNoMoreThanTheSystemSaysIsLeft )
     {
         using ModelType = Qwen4Model<DeviceType::Cuda, P>;
 
@@ -725,12 +725,12 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         const std::size_t load_staging = WeightsReader( weights_ ).getStreamStagingBytes();
 
-        // Tried in the allocations the plan's load makes, which are the ones its footprint and the staging count.
+        // In the allocations the plan's load makes, which are the ones its footprint and the staging count.
         const auto pinnable = [&]( const DeploymentPlan& plan )
         {
             EXPECT_EQ( plan.pinnedHostBytes(), plan.footprint().totalHostBytes() + load_staging );
 
-            return !DeviceReading::take( Device::Cuda( 0 ) ).withPinnableHostMemory( plan.pinnedHostBlocks() ).pinnable_host.is_limit;
+            return plan.reading().pinnable_host.fits( plan.pinnedHostBlocks() );
         };
 
         auto automatic = DeploymentRequest::fromModelConfig( fixed_config ).withAllowedDevices( Device::Cuda( 0 ) );
@@ -775,26 +775,62 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             else
             {
                 EXPECT_EQ( shortfall.reason(), DeviceShortfall::Reason::HostMemoryDoesNotFit );
-                EXPECT_EQ( shortfall.pinnedBytes(), shortfall.footprint().totalHostBytes() + load_staging );
-                EXPECT_GT( shortfall.pinnedBytes(), shortfall.reading().pinnable_host.bytes );
+                EXPECT_GE( shortfall.hostBytesNeeded(), shortfall.footprint().totalHostBytes() + load_staging );
+                EXPECT_EQ( shortfall.hostBytesAvailable(), shortfall.reading().pinnable_host.available_bytes );
+                EXPECT_GT( shortfall.hostBytesNeeded(), shortfall.hostBytesAvailable() );
             }
         }
     }
 
-    // A plan against the whole device asks what an empty one holds, so host memory another model has pinned does not
-    // refuse it: it is not read.
-    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_AWholeDevicePlanReadsNoHostMemory )
+    // A plan against the whole device asks what an empty computer holds, so host memory a model holds now does not shorten
+    // it, and it stays within all the system allows. A plan for now has what is left.
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_AWholeDevicePlanIsWithinAllTheHostMemoryThereIs )
     {
-        Qwen4ModelConfig config( 65536 );
-        config.withWeightQuantization( WeightQuantization::Q4_0 );
+        const auto planOf = [&]( bool whole_device )
+        {
+            Qwen4ModelConfig config( 65536 );
+            config.withWeightQuantization( WeightQuantization::Q4_0 );
 
-        const auto planned = Qwen4Model<DeviceType::Cuda, P>::planDeployment( weights_,
-            DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ).withWholeDeviceMemory()
-                .withPinnableHostMemory( { .bytes = 1, .is_limit = true } ) );
+            auto request = DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
+            request.withAutomaticContextLength();
 
-        ASSERT_TRUE( planned.has_value() ) << planned.error().toString();
-        EXPECT_EQ( planned->best().contextLength(), 65536 );
-        EXPECT_EQ( planned->best().reading().pinnable_host.bytes, 0u );
+            if ( whole_device )
+                request.withWholeDeviceMemory();
+
+            return Qwen4Model<DeviceType::Cuda, P>::planDeployment( weights_, request );
+        };
+
+        const auto empty = planOf( true );
+        ASSERT_TRUE( empty.has_value() ) << empty.error().toString();
+        EXPECT_LE( PinnableHostMemoryInfo::required( empty->best().pinnedHostBlocks() ),
+            empty->best().reading().pinnable_host.total_bytes );
+
+        constexpr std::size_t kHeld = std::size_t{ 2 } << 30;
+
+        if ( !empty->best().reading().pinnable_host.fits( std::array{ kHeld } ) )
+            GTEST_SKIP() << "less than 4 GiB can be pinned now";
+
+        void* held = nullptr;
+        ASSERT_EQ( cudaMallocHost( &held, kHeld ), cudaSuccess );
+
+        const auto beside = planOf( true );
+        const auto now = planOf( false );
+
+        EXPECT_EQ( cudaFreeHost( held ), cudaSuccess );
+
+        ASSERT_TRUE( beside.has_value() ) << beside.error().toString();
+        EXPECT_EQ( beside->best().contextLength(), empty->best().contextLength() );
+        EXPECT_EQ( beside->best().expertsOnDevice(), empty->best().expertsOnDevice() );
+
+        if ( now )
+        {
+            EXPECT_TRUE( now->best().reading().pinnable_host.fits( now->best().pinnedHostBlocks() ) );
+            EXPECT_LE( now->best().contextLength(), empty->best().contextLength() );
+        }
+        else
+        {
+            EXPECT_EQ( now.error().shortfalls().front().reason(), DeviceShortfall::Reason::HostMemoryDoesNotFit );
+        }
     }
 
     // A context with room to spare is prefilled 4,096 rows at a time, its experts still pinned within what the system
@@ -849,18 +885,18 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             EXPECT_EQ( short_context->contextLimitedBy(), DeploymentPlan::ContextLimit::FixedByCaller );
         }
 
-        // Held to host memory, no context much longer is to be had at any chunk: the plan keeps 256 MiB from the limit it
-        // read, which is a few thousand tokens.
+        // Held to host memory, no longer context is to be had at any chunk. Two steps on, since other programs use the same
+        // memory and what is left moves a little between two plans.
         if ( automatic->contextLimitedBy() == DeploymentPlan::ContextLimit::HostMemory )
         {
             EXPECT_EQ( automatic->prefillChunkRows(), 1024 );
-            EXPECT_FALSE( planOf( automatic->contextLength() + 16 * DeploymentRequest::kContextStep ).has_value() );
+            EXPECT_FALSE( planOf( automatic->contextLength() + 2 * DeploymentRequest::kContextStep ).has_value() );
         }
     }
 
     // The FP8 cache takes half the bytes a token, so a plan with it is never shorter, and at one context it leaves room
-    // for more experts on the card.
-    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_Fp8KvCache_PlansALongerContextOrMoreExperts )
+    // for more experts on the card or a longer prefill chunk.
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_Fp8KvCache_PlansALongerContextOrUsesTheRoom )
     {
         using ModelType = Qwen4Model<DeviceType::Cuda, P>;
 
@@ -911,70 +947,55 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         EXPECT_EQ( *planned->best().expertsOnDevice(), *fp8.expertsOnDevice() );
 
         EXPECT_GE( fp8.contextLength(), bf16.contextLength() );
-        EXPECT_GT( *planOf( KvCacheCompression::FP8, bf16.contextLength() ).expertsOnDevice(), *bf16.expertsOnDevice() );
+
+        const auto fp8_at_the_same_context = planOf( KvCacheCompression::FP8, bf16.contextLength() );
+
+        EXPECT_TRUE( *fp8_at_the_same_context.expertsOnDevice() > *bf16.expertsOnDevice()
+            || fp8_at_the_same_context.prefillChunkRows() > bf16.prefillChunkRows() );
     }
 
-    // A plan says what the system was found to pin, and one made with that reading is the plan that reads for itself.
-    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_PlansOnTheHostMemoryAnotherPlanRead )
+    // Planning asks the system and takes nothing: this program holds as much pinned memory after as before, so models can be
+    // listed beside one that is loading, and the same request is the same plan each time.
+    TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_PlanningPinsNothing )
     {
         using ModelType = Qwen4Model<DeviceType::Cuda, P>;
         using Clock = std::chrono::steady_clock;
 
-        const auto requestFor = [&]( KvCacheCompression kv_cache )
+        const auto planned = [&]( KvCacheCompression kv_cache )
         {
             Qwen4ModelConfig config( 65536 );
             config.withWeightQuantization( WeightQuantization::Q4_0 );
             config.withKvCacheCompression( kv_cache );
 
-            return DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) )
-                .withAutomaticContextLength();
-        };
-
-        const auto planned = [&]( const DeploymentRequest& request, const char* what )
-        {
             const auto start = Clock::now();
-            const auto plans = ModelType::planDeployment( weights_, request );
-
-            std::cout << std::format( "[ Qwen 4 Q4_0 split ] {}: planned in {:.2f} s\n", what,
-                std::chrono::duration<double>( Clock::now() - start ).count() ) << std::flush;
+            const auto plans = ModelType::planDeployment( weights_,
+                DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ).withAutomaticContextLength() );
+            const double seconds = std::chrono::duration<double>( Clock::now() - start ).count();
 
             if ( !plans )
                 throw std::runtime_error( std::format( "the plan was refused: {}", plans.error().toString() ) );
 
-            return plans->best();
+            const DeploymentPlan plan = plans->best();
+
+            std::cout << std::format( "[ Qwen 4 Q4_0 split ] {} KV cache: planned in {:.3f} s, {} with {} experts a layer, needs "
+                "{:.2f} GiB left to pin of {:.2f}\n", kv_cache == KvCacheCompression::FP8 ? "FP8" : "BF16", seconds,
+                plan.contextLength(), *plan.expertsOnDevice(),
+                PinnableHostMemoryInfo::required( plan.pinnedHostBlocks() ) / double( 1ull << 30 ),
+                plan.reading().pinnable_host.available_bytes / double( 1ull << 30 ) ) << std::flush;
+
+            return plan;
         };
 
-        const DeploymentPlan bf16 = planned( requestFor( KvCacheCompression::None ), "BF16 KV cache" );
-        const PinnableHostMemory read = bf16.reading().pinnable_host;
+        const DeploymentPlan first = planned( KvCacheCompression::FP8 );
+        planned( KvCacheCompression::None );
+        const DeploymentPlan again = planned( KvCacheCompression::FP8 );
 
-        EXPECT_GE( read.bytes, bf16.footprint().totalHostBytes() + WeightsReader( weights_ ).getStreamStagingBytes() );
-
-        const DeploymentPlan alone = planned( requestFor( KvCacheCompression::FP8 ), "FP8, reading for itself" );
-        const DeploymentPlan given = planned(
-            requestFor( KvCacheCompression::FP8 ).withPinnableHostMemory( read ), "FP8, on the first plan's reading" );
-        const DeploymentPlan too_little = planned(
-            requestFor( KvCacheCompression::FP8 ).withPinnableHostMemory( { .bytes = 1 } ), "FP8, given less than it needs" );
-        const DeploymentPlan bf16_given = planned(
-            requestFor( KvCacheCompression::None ).withPinnableHostMemory( read ), "BF16, on its own earlier reading" );
-
-        // A limit so low that no context fits is not refused on: read again, as one an earlier run left may be old.
-        const DeploymentPlan old_limit = planned( requestFor( KvCacheCompression::FP8 ).withPinnableHostMemory(
-            { .bytes = 1, .is_limit = true } ), "FP8, given a limit nothing fits" );
-
-        // Its reading is the one it was given, so it made none of its own.
-        EXPECT_EQ( given.reading().pinnable_host, read );
-        EXPECT_EQ( bf16_given.reading().pinnable_host, read );
-        EXPECT_EQ( bf16_given.contextLength(), bf16.contextLength() );
-        EXPECT_EQ( *bf16_given.expertsOnDevice(), *bf16.expertsOnDevice() );
-        EXPECT_GT( old_limit.reading().pinnable_host.bytes, std::size_t{ 1 } );
-        EXPECT_GT( too_little.reading().pinnable_host.bytes, std::size_t{ 1 } );
-
-        for ( const DeploymentPlan* plan : { &given, &too_little, &old_limit } )
-        {
-            EXPECT_EQ( plan->contextLength(), alone.contextLength() );
-            EXPECT_EQ( plan->prefillChunkRows(), alone.prefillChunkRows() );
-            EXPECT_EQ( *plan->expertsOnDevice(), *alone.expertsOnDevice() );
-        }
+        // Other programs use this memory too, a window opening among them.
+        EXPECT_NEAR( static_cast<double>( again.reading().pinnable_host.available_bytes ),
+            static_cast<double>( first.reading().pinnable_host.available_bytes ), 128.0 * ( 1 << 20 ) );
+        EXPECT_NEAR( static_cast<double>( again.contextLength() ), static_cast<double>( first.contextLength() ),
+            2.0 * DeploymentRequest::kContextStep );
+        EXPECT_EQ( again.prefillChunkRows(), first.prefillChunkRows() );
     }
 
     TEST_F( Qwen4ParityCudaTests, SplitExperts_Q4_0_WholeModelTopTokenIsFp32s )

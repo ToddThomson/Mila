@@ -315,6 +315,66 @@ namespace Mila::Tests::AI
         EXPECT_EQ( refusal( "INCLUDE=C:\\include" ), "" );
     }
 
+    TEST_F( ToolGrantProgramsTest, AnOffLimitsFolderReachesTheRunByItsFinalPathAndNoProgramStartsInIt )
+    {
+        write( project_ / ".kept" / "record.txt", "kept" );
+        std::filesystem::create_directories( project_ / "sub" );
+
+        const auto container = std::make_shared<RecordingContainer>();
+        const ToolGrant grant( { GrantFolder{ project_, FolderAccess::ReadWrite, { project_ / ".kept" } } }, false, {}, container );
+        const ToolGrant tool = grant.narrowedTo( commandNeeds() );
+
+        (void)tool.runProgram( { "cmd.exe /c echo hi" }, {} );
+        ASSERT_EQ( container->last->off_limits.size(), 1u );
+        EXPECT_TRUE( text( container->last->off_limits[ 0 ] ).ends_with( "\\project\\.kept" ) ) << text( container->last->off_limits[ 0 ] );
+        EXPECT_TRUE( text( container->last->off_limits[ 0 ] ).starts_with( "\\\\?\\" ) ) << "a final path";
+
+        write( project_ / "calc.exe", "program" );
+        (void)tool.runWindowProgram( "calc.exe", {} );
+        EXPECT_EQ( container->last_beside->off_limits, container->last->off_limits );
+
+        EXPECT_THROW( (void)tool.runProgram( { "cmd.exe /c echo hi", ".kept" }, {} ), std::runtime_error );
+        EXPECT_NO_THROW( (void)tool.runProgram( { "cmd.exe /c echo hi", "sub" }, {} ) );
+
+        write( project_ / ".kept" / "calc.exe", "program" );
+        EXPECT_THROW( (void)tool.runWindowProgram( ".kept/calc.exe", {} ), std::runtime_error );
+    }
+
+    // A program that may write a folder can rename one within it, and reach what was denied by the new name.
+    TEST_F( ToolGrantProgramsTest, AnOffLimitsFolderDeeperThanTheGrantedOneIsRefusedBesideOneDirectlyInIt )
+    {
+        for ( const char* name : { ".kept", "sub/.kept", "other" } )
+        {
+            std::filesystem::create_directories( project_ / name );
+        }
+
+        std::filesystem::create_directories( outside_ / ".kept" );
+
+        const auto refusal = [&]( const std::filesystem::path& folder, std::vector<GrantFolder> folders ) -> std::string
+            {
+                try
+                {
+                    folders.front().off_limits = { folder };
+                    (void)ToolGrant( std::move( folders ), false );
+                } catch ( const std::invalid_argument& error ) {
+                    return error.what();
+                }
+
+                return {};
+            };
+
+        const GrantFolder project{ project_, FolderAccess::ReadWrite };
+        const GrantFolder sub{ project_ / "sub", FolderAccess::ReadWrite };
+
+        EXPECT_EQ( refusal( project_ / ".kept", { project } ), "" );
+        EXPECT_EQ( refusal( project_ / "sub" / ".kept", { sub } ), "" );
+        EXPECT_TRUE( contains( refusal( project_ / "sub" / ".kept", { project } ), "directly inside" ) );
+        EXPECT_TRUE( contains( refusal( project_ / "sub" / ".kept", { sub, project } ), "directly inside" ) ) << "the wider grant can rename sub";
+        EXPECT_TRUE( contains( refusal( project_, { project } ), "directly inside" ) );
+        EXPECT_TRUE( contains( refusal( outside_ / ".kept", { project } ), "directly inside" ) );
+        EXPECT_TRUE( contains( refusal( project_ / "absent", { project } ), "does not exist" ) );
+    }
+
     TEST_F( ToolGrantProgramsTest, AStartFolderOutsideIsRefusedBesideOneInside )
     {
         const ToolGrant grant( { GrantFolder{ project_, FolderAccess::ReadWrite } }, false, {}, std::make_shared<RecordingContainer>() );
@@ -508,11 +568,11 @@ namespace Mila::Tests::AI
                 ToolGrantProgramsTest::SetUp();
             }
 
-            ToolGrant grant( bool network = false, ProgramFolders programs = {} ) const
+            ToolGrant grant( bool network = false, ProgramFolders programs = {}, std::vector<std::filesystem::path> off_limits = {} ) const
             {
                 programs.home = home_;
 
-                return ToolGrant( { GrantFolder{ project_, FolderAccess::ReadWrite }, GrantFolder{ reference_, FolderAccess::Read } },
+                return ToolGrant( { GrantFolder{ project_, FolderAccess::ReadWrite, std::move( off_limits ) }, GrantFolder{ reference_, FolderAccess::Read } },
                     network, std::move( programs ), container_ ).narrowedTo( withNetwork( network ) );
             }
 
@@ -711,6 +771,95 @@ namespace Mila::Tests::AI
         ASSERT_EQ( result.withheld.size(), 1u ) << "a write through the project's name would change the read-only folder";
         EXPECT_TRUE( result.withheld.front().ends_with( "writable-name.txt" ) );
         EXPECT_TRUE( contains( result.output, "inside" ) );
+    }
+
+    // Each way in is tried with nothing off limits too, so that a refusal below is the setting's and not a mistake here.
+    TEST_F( ContainedRunTest, AnOffLimitsFolderIsNotReachedByAnyNameBesideTheSameWaysInWithNothingOffLimits )
+    {
+        const std::filesystem::path kept = project_ / ".kept" / "History";
+        const std::filesystem::path record = kept / "record.txt";
+
+        std::array<wchar_t, MAX_PATH> short_name{};
+        write( record, "a version" );
+        const DWORD length = GetShortPathNameW( record.c_str(), short_name.data(), static_cast<DWORD>( short_name.size() ) );
+        const std::string by_short_name = text( std::filesystem::path( std::wstring_view( short_name.data(), length ) ) );
+
+        std::vector<std::pair<std::string, std::string>> ways{
+            { "its name", "type .kept\\History\\record.txt" },
+            { "another case", "type .KEPT\\history\\RECORD.TXT" },
+            { "its extended path", std::format( "type \"\\\\?\\{}\"", text( record ) ) },
+            { "the folder moved", "ren .kept moved & type moved\\History\\record.txt" },
+            { "the folder within moved", "ren .kept\\History moved & type .kept\\moved\\record.txt" },
+            { "a second name", "mklink /H second.txt .kept\\History\\record.txt >nul & type second.txt" },
+            { "its rules reset", "icacls .kept /reset /T >nul 2>&1 & type .kept\\History\\record.txt" } };
+
+        // A drive that makes no short names, as ReFS does not, gives back the long one.
+        if ( contains( by_short_name, "~" ) )
+        {
+            ways.push_back( { "its short name", std::format( "type \"{}\"", by_short_name ) } );
+        }
+
+        for ( const bool off_limits : { false, true } )
+        {
+            for ( const auto& [ way, command ] : ways )
+            {
+                std::filesystem::remove_all( project_ );
+                write( record, "a version" );
+
+                std::vector<std::filesystem::path> kept_folders;
+
+                if ( off_limits )
+                {
+                    kept_folders.push_back( project_ / ".kept" );
+                }
+
+                const bool reached = contains( run( grant( false, {}, std::move( kept_folders ) ), std::format( "cmd.exe /c {}", command ) ).output, "a version" );
+
+                // Windows refuses a contained program a second name whatever is off limits.
+                const bool open = way != "a second name";
+
+                if ( off_limits )
+                {
+                    EXPECT_FALSE( reached ) << way;
+                    EXPECT_TRUE( std::filesystem::exists( record ) ) << way;
+                }
+                else if ( open )
+                {
+                    EXPECT_TRUE( reached ) << way;
+                }
+            }
+        }
+    }
+
+    TEST_F( ContainedRunTest, AnOffLimitsFolderIsNotChangedOrRemovedBesideTheProjectWhichIs )
+    {
+        const std::filesystem::path record = project_ / ".kept" / "History" / "record.txt";
+        write( record, "a version" );
+        write( project_ / "sub" / "gone.txt", "gone" );
+
+        const ToolGrant granted = grant( false, {}, { project_ / ".kept" } );
+
+        (void)run( granted, "cmd.exe /c echo changed> .kept\\History\\record.txt" );
+        (void)run( granted, "cmd.exe /c echo added> .kept\\added.txt" );
+        (void)run( granted, "cmd.exe /c del /f /q .kept\\History\\record.txt & rd /s /q .kept & rd /s /q sub" );
+
+        std::ifstream stream( record );
+        EXPECT_EQ( std::string( std::istreambuf_iterator<char>( stream ), {} ), "a version" );
+        EXPECT_FALSE( std::filesystem::exists( project_ / ".kept" / "added.txt" ) );
+        EXPECT_FALSE( std::filesystem::exists( project_ / "sub" ) ) << "the rest of the project is the run's to change";
+    }
+
+    TEST_F( ContainedRunTest, AFileAlsoNamedInAnOffLimitsFolderIsWithheldBesideOneNamedOnlyInTheProject )
+    {
+        write( project_ / ".kept" / "record.txt", "a version" );
+        std::filesystem::create_hard_link( project_ / ".kept" / "record.txt", project_ / "second.txt" );
+
+        const ProgramResult result = run( grant( false, {}, { project_ / ".kept" } ), "cmd.exe /c type second.txt & type inside.txt" );
+
+        ASSERT_EQ( result.withheld.size(), 1u );
+        EXPECT_TRUE( result.withheld.front().ends_with( "project\\second.txt" ) ) << result.withheld.front();
+        EXPECT_FALSE( contains( result.output, "a version" ) ) << result.output;
+        EXPECT_TRUE( contains( result.output, "inside" ) ) << result.output;
     }
 
     TEST_F( ContainedRunTest, AProgramFolderIsReadByTheRunOnlyWhenGranted )

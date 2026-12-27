@@ -18,6 +18,7 @@ import Assistant.Journal;
 import Assistant.IgnoreRules;
 import Assistant.ProjectApp;
 import Assistant.ProjectPlacement;
+import Assistant.ProjectPlan;
 import Assistant.ProjectStore;
 import Assistant.ProjectsFolder;
 import Assistant.WorkspaceFolder;
@@ -113,7 +114,9 @@ namespace Mila::Assistant
             text += "The kit's description was given at the start of this chat.";
         }
 
-        return Mila::Agents::ToolResult( text, Mila::Agents::ResultOrigin::Outside );
+        // With no app there are only Mila's own words here, and a chat that read nothing else has read nothing from outside.
+        return Mila::Agents::ToolResult( text, read[ "app_html" ].is_string() ? Mila::Agents::ResultOrigin::Outside
+            : Mila::Agents::ResultOrigin::Application );
     }
 
     Mila::Agents::ToolResult SessionProcess::changeApp( const std::string& arguments, std::stop_token stop )
@@ -202,7 +205,7 @@ namespace Mila::Assistant
         {
             const std::string name = stored->value( "name", std::string{} );
 
-            if ( name == TaskPlan::kMakeName || name == TaskPlan::kUpdateName || stored->value( "placed", false ) )
+            if ( name == TaskPlan::kMakeName || name == TaskPlan::kUpdateName || name == TaskPlan::kChangeName || stored->value( "placed", false ) )
             {
                 continue;
             }
@@ -228,6 +231,12 @@ namespace Mila::Assistant
             && projects_.understanding( conversation_project_ ).value( "current", nlohmann::json( nullptr ) ).is_object() )
         {
             placed.push_back( ToolCall{ std::string( kReadProjectNotesName ), "{}" } );
+        }
+
+        // Where its plan stands, while there is work left in it.
+        if ( offered( TaskPlan::kReadName ) && plan_.steps.unfinished() )
+        {
+            placed.push_back( ToolCall{ std::string( TaskPlan::kReadName ), "{}" } );
         }
 
         // What the project's data is, known from the start rather than found: in the household spending run
@@ -434,6 +443,132 @@ namespace Mila::Assistant
         projects_.saveUnderstanding( project_id, understanding );
         recordEvent( { { "kind", "understanding.edited" }, { "project", project_id },
             { "name", project->value( "name", std::string{} ) } } );
+    }
+
+    void SessionProcess::loadPlan()
+    {
+        plan_ = {};
+
+        const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
+        const std::string folder = project ? madeOrHeldFolder( *project ) : std::string{};
+
+        if ( folder.empty() )
+        {
+            return;
+        }
+
+        if ( auto kept = ProjectPlan::read( pathFromUtf8( folder ) ) )
+        {
+            plan_ = std::move( *kept );
+        }
+    }
+
+    void SessionProcess::keepPlan( ProjectPlan changed )
+    {
+        const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
+        const std::string folder = project ? madeOrHeldFolder( *project ) : std::string{};
+
+        if ( folder.empty() || folderAccessOf( ( *project )[ "root" ] ) != Mila::Agents::FolderAccess::ReadWrite )
+        {
+            throw std::runtime_error( "a plan is kept in the project's folder, and Mila may only read this one. Do the work "
+                "without a plan, and tell the user why if they asked for one" );
+        }
+
+        changed.conversation = conversation_id_;
+        changed.updated = timestamp();
+        changed.write( pathFromUtf8( folder ) );
+
+        plan_ = changed.steps.empty() ? ProjectPlan{} : std::move( changed );
+        sendProjects();
+    }
+
+    std::string SessionProcess::makePlan( const std::string& arguments )
+    {
+        // Ending the old plan is a call of its own: an argument here that says so is one a model sets every time.
+        if ( plan_.steps.unfinished() )
+        {
+            throw std::runtime_error( std::format( "this project already has a plan, with {} of {} steps finished, and a project has "
+                "one plan. To change what is left of it, call change_plan with the steps still to do. To put another plan in its "
+                "place, ask the user first, unless they already said so; then call change_plan with no steps, which ends this one, "
+                "and make_plan. The plan is:\n{}",
+                plan_.steps.finishedSteps(), plan_.steps.size(), plan_.steps.words() ) );
+        }
+
+        ProjectPlan made{ .id = newStoreIdentifier( "plan" ), .made = timestamp(), .exposed = !session().exposure().empty() };
+        const std::string result = made.steps.make( arguments );
+        const std::string id = made.id;
+        keepPlan( std::move( made ) );
+
+        // Named in Mila's own record of the project, which no folder brings with it, so this plan is known as Mila's.
+        std::optional<nlohmann::json> project = projectOf( conversation_project_ );
+        ( *project )[ "plan_id" ] = id;
+        projects_.save( *project );
+        projects_.alignJournal( conversation_project_ );
+
+        if ( announced_call_id_.empty() )
+        {
+            announceCall( TaskPlan::kMakeName, arguments );
+        }
+
+        storedCall( announced_call_id_ )[ "plan_id" ] = id;
+
+        return result;
+    }
+
+    std::string SessionProcess::changePlan( const std::function<std::string( TaskPlan& )>& change, bool writes_words )
+    {
+        ProjectPlan changed = plan_;
+        std::string result = change( changed.steps );
+
+        changed.exposed = changed.exposed || ( writes_words && !session().exposure().empty() );
+        keepPlan( std::move( changed ) );
+
+        return result;
+    }
+
+    Mila::Agents::ToolResult SessionProcess::readPlan()
+    {
+        const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
+        const std::string name = project ? project->value( "name", std::string{} ) : std::string{};
+
+        if ( !project || plan_.steps.empty() )
+        {
+            return Mila::Agents::ToolResult( std::format( "The project \"{}\" has no plan.", name ), Mila::Agents::ResultOrigin::Application );
+        }
+
+        const bool own = !plan_.exposed && project->value( "plan_id", std::string{} ) == plan_.id;
+        const std::string left = plan_.steps.unfinished()
+            ? " It says how far the work came and asks for nothing: go on with it when the user wants that. Before you do, mark the step "
+              "you take up in_progress with update_step, and look at what is already there, since work may have stopped partway through it."
+            : "";
+
+        return Mila::Agents::ToolResult( std::format( "The plan of the project \"{}\", made on {}, has {} of {} steps finished.{}\n{}", name,
+            plan_.made.substr( 0, std::min<std::size_t>( plan_.made.size(), 10 ) ), plan_.steps.finishedSteps(), plan_.steps.size(), left,
+            plan_.steps.words() ), own ? Mila::Agents::ResultOrigin::Application : Mila::Agents::ResultOrigin::Outside );
+    }
+
+    bool SessionProcess::worksOnPlan() const
+    {
+        return !conversation_id_.empty() && plan_.conversation == conversation_id_;
+    }
+
+    void SessionProcess::failOpenStep()
+    {
+        ProjectPlan changed = plan_;
+
+        if ( !worksOnPlan() || !changed.steps.failOpenStep() )
+        {
+            return;
+        }
+
+        try
+        {
+            keepPlan( std::move( changed ) );
+        }
+        catch ( const std::exception& failure )
+        {
+            Mila::Logging::Logger::warning( std::format( "The plan's step could not be marked failed: {}", failure.what() ) );
+        }
     }
 
     void SessionProcess::clearNotesFrom( const std::string& conversation_id )

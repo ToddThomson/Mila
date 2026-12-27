@@ -15,21 +15,13 @@ convert_weights.py and tiny_draft_head_reference.py wrote and adds beside them, 
 import argparse
 import json
 import struct
-import sys
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert( 0, str( Path( __file__ ).resolve().parent.parent ) )
+from packed_weights import QUANTIZATIONS, packing_of
 
-from common import pack_q4_0
-
-GROUP = 32
 DTYPES = { 0: 'F32', 1: 'F16', 2: 'BF16', 3: 'I32', 4: 'U8' }
-
-EXPERTS = ( 'ffn.experts.gate_up_proj', 'ffn.experts.down_proj' )
-DENSE = ( 'fc_in_proj_a', 'fc_in_proj_b', 'fc_in_proj_qk', 'fc_in_proj_v', 'fc_in_proj_z', 'fc_o_proj', 'fc_out_proj',
-    'fc_qkv_proj', 'ffn.shared.fc_down', 'ffn.shared.fc_gate_up' )
 
 
 def read_weights( path: Path ):
@@ -84,40 +76,19 @@ def values( tensor ) -> np.ndarray:
     return ( np.frombuffer( data, '<u2' ).astype( '<u4' ) << 16 ).view( '<f4' ).reshape( shape )
 
 
-def pack_q4( tensor ):
-    weight = values( tensor )
-    codes, scales = pack_q4_0( weight.reshape( -1, weight.shape[ -1 ] ).copy() )
-    leading = list( weight.shape[ :-1 ] )
-
-    return ( ( 'U8', [ *leading, weight.shape[ -1 ] // 2 ], codes.tobytes() ),
-        ( 'F16', [ *leading, weight.shape[ -1 ] // GROUP ], scales.astype( '<f2' ).tobytes() ) )
-
-
-def pack_q8( tensor ):
-    """Int8Packing.ixx's rule: a group's largest magnitude at 127, codes rounded half to even against the stored scale."""
-    weight = values( tensor )
-    rows, columns = weight.shape
-    groups = weight.reshape( rows, columns // GROUP, GROUP )
-    scales = ( np.abs( groups ).max( -1 ) / 127 ).astype( '<f2' )
-    divisor = scales[ ..., None ].astype( np.float32 )
-    codes = np.rint( np.divide( groups, divisor, out=np.zeros_like( groups ), where=divisor > 0 ) ).clip( -127, 127 ).astype( np.int8 )
-
-    return ( 'U8', [ rows, columns ], codes.tobytes() ), ( 'F16', [ rows, columns // GROUP ], scales.tobytes() )
-
-
-def packed( tensors: dict, dense: bool ) -> dict:
+def packed( tensors: dict, quantization: str ) -> dict:
     result = {}
 
     for name, tensor in tensors.items():
-        # The draft head's lm_head is packed by convert_drafter.py, whatever the target's format.
-        is_dense = name == 'lm_head.weight' or any( name.endswith( f'.{part}.weight' ) for part in DENSE )
+        packing = packing_of( name, quantization )
 
-        if name.endswith( EXPERTS ):
-            result[ name ], result[ f'{name}_scale' ] = pack_q4( tensor )
-        elif dense and is_dense:
-            result[ name ], result[ f'{name}_scale' ] = pack_q8( tensor )
-        else:
+        if packing is None:
             result[ name ] = tensor
+            continue
+
+        codes, scales = packing( values( tensor ) )
+        result[ name ] = ( 'U8', list( codes.shape ), codes.tobytes() )
+        result[ f'{name}_scale' ] = ( 'F16', list( scales.shape ), scales.tobytes() )
 
     return result
 
@@ -130,14 +101,15 @@ def main():
     for name in ( 'qwen4_tiny_moe', 'qwen4_tiny_moe_drafter_fitted' ):
         config, tensors = read_weights( directory / f'{name}_bf16.bin' )
 
-        for quantization, dense in ( ( 'q4_0', False ), ( 'q4_0_q8_0', True ) ):
+        for quantization in QUANTIZATIONS:
+            stored = quantization.replace( '-', '_' )
             metadata = { 'mila_config': json.dumps( config ) }
 
             # A draft head's file names no format: its tensors do.
             if name == 'qwen4_tiny_moe':
-                metadata[ 'mila_quantization' ] = quantization
+                metadata[ 'mila_quantization' ] = stored
 
-            write_safetensors( directory / f'{name}_{quantization}.safetensors', metadata, packed( tensors, dense ) )
+            write_safetensors( directory / f'{name}_{stored}.safetensors', metadata, packed( tensors, quantization ) )
 
 
 if __name__ == '__main__':

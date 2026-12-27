@@ -595,7 +595,6 @@ namespace Mila::Dnn
 
             validateInputShape( input_shape );
 
-            const dim_t experts = config_.getNumExperts();
             const dim_t hidden = config_.getHiddenSize();
             const dim_t intermediate = config_.getExpertIntermediateSize();
             auto device = this->getExecutionContext()->getDeviceId();

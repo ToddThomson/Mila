@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 import { createInitialState, reduce, explorerRoot, pathInRoot, milaFilesInRoot, treeKey, stepStartBlock, gitStatusOf } from '../state.js';
 import { nameProblem, listedEntries } from '../views/explorer.js';
-import { sessionDetails } from '../format.js';
+import { planRows, sessionDetails } from '../format.js';
 import { createMockSession } from '../mock/session.js';
 import { createClock } from './clock.js';
 
@@ -202,34 +202,31 @@ test( 'the mock answers a project\'s git status, and a file renamed in the explo
     assert.equal( last().files[ 'calc.py' ], undefined );
 } );
 
-// 2026-12-01: a session opens in the explorer to what it did; then the same day: the
-// details folded by default, no commands, and a step that opens nothing not drawn as if it did.
-test( 'a session shows its plan folded and the note it left waiting; a step opens once it has begun', () =>
+// A project has one plan, listed once under the project and folded by default; a step that opens nothing is not drawn as if
+// it did. A chat opens to what waits for the person of it, and never to its commands or files.
+test( 'a project shows its plan folded, and a step opens once it has begun and its chat is stored', () =>
 {
-    const item = {
-        id: 'conversation-1',
-        plan: [ { text: 'Write the sources', status: 'done' }, { text: 'Build', status: 'in_progress' }, { text: 'Commit', status: 'pending' } ],
-        wrote: [ { path: 'hello.cppm' }, { path: 'CMakeLists.txt' } ]
-    };
-    const project = { id: 'project-1', waiting: { id: 'note-1', derived_from: [ { conversation: 'conversation-1' } ] } };
-    const folded = sessionDetails( item, project );
+    const plan = { id: 'plan-1', conversation: 'conversation-1', steps: [ { text: 'Write the sources', status: 'done' },
+        { text: 'Build', status: 'in_progress' }, { text: 'Commit', status: 'pending' } ] };
 
-    assert.deepEqual( folded.map( ( row ) => row.text ), [ 'Plan · 1 of 3 done', 'Note waiting for you' ],
-        'the plan folded, and not its files, which the tree already lists' );
-    assert.equal( folded[ 0 ].toggle, 'plan' );
-    assert.equal( folded[ 0 ].open, false );
-    assert.equal( folded.at( -1 ).note, true );
+    assert.deepEqual( planRows( plan ).map( ( row ) => [ row.text, row.toggle, row.open ] ), [ [ 'Plan · 1 of 3 done', 'plan', false ] ] );
 
-    const open = sessionDetails( item, project, true );
+    const open = planRows( plan, true );
 
-    assert.deepEqual( open.map( ( row ) => row.text ), [ 'Plan · 1 of 3 done', 'Write the sources', 'Build', 'Commit',
-        'Note waiting for you' ], 'a step is its words; its mark is drawn from its status' );
-    assert.deepEqual( open.slice( 1, 4 ).map( ( row ) => [ row.step, row.status, row.opens ] ),
+    assert.deepEqual( open.map( ( row ) => row.text ), [ 'Plan · 1 of 3 done', 'Write the sources', 'Build', 'Commit' ],
+        'a step is its words; its mark is drawn from its status' );
+    assert.deepEqual( open.slice( 1 ).map( ( row ) => [ row.step, row.status, row.opens ] ),
         [ [ 0, 'done', true ], [ 1, 'in_progress', true ], [ 2, 'pending', false ] ] );
+    assert.ok( planRows( plan, true, false ).slice( 1 ).every( ( row ) => !row.opens ), 'its chat was deleted, so there is nowhere to open' );
+} );
 
-    const quiet = sessionDetails( { id: 'conversation-2', commands: { ran: 3, failed: 2, latest: [] } }, project );
+test( 'a chat shows the note it left waiting, and nothing else', () =>
+{
+    const project = { id: 'project-1', waiting: { id: 'note-1', derived_from: [ { conversation: 'conversation-1' } ] } };
+    const own = sessionDetails( { id: 'conversation-1', plan: [ { text: 'Build', status: 'done' } ], wrote: [ { path: 'hello.cppm' } ] }, project );
 
-    assert.deepEqual( quiet, [], 'commands are not details, and the note of another session is not its own' );
+    assert.deepEqual( own.map( ( row ) => [ row.text, row.note ] ), [ [ 'Note waiting for you', true ] ] );
+    assert.deepEqual( sessionDetails( { id: 'conversation-2', commands: { ran: 3, failed: 2, latest: [] } }, project ), [] );
 } );
 
 function planCall( id, name, args, fields = {} )

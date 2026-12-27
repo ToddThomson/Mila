@@ -414,6 +414,118 @@ namespace Mila::Tests::AI
     }
 
     // ================================================================
+    // Off limits
+    // ================================================================
+
+    TEST_F( ToolGrantFilesTest, AnOffLimitsFolderIsReachedByNoNameBesideTheRestOfTheProject )
+    {
+        write( project_ / ".kept" / "History" / "record.txt", "a version" );
+        ASSERT_TRUE( makeFolderLink( project_ / "link", project_ / ".kept" / "History" ) );
+        const ToolGrant granted( { GrantFolder{ project_, FolderAccess::ReadWrite, { project_ / ".kept" } } }, false );
+
+        std::vector<std::string> names{ ".kept/History", text( project_ / ".kept" / "History" ), "link" };
+
+        if ( std::filesystem::exists( project_ / ".KEPT" ) )
+        {
+            names.push_back( ".KEPT/HISTORY" );
+            names.push_back( text( root_ / "PROJECT" / ".Kept" / "history" ) );
+        }
+
+        for ( const std::string& name : names )
+        {
+            expectRefused( [ & ] { (void)granted.openFile( name + "/record.txt" ); }, "off limits" );
+            expectRefused( [ & ] { (void)granted.openFileToWrite( name + "/record.txt", false ); }, "off limits" );
+            expectRefused( [ & ] { (void)granted.openFileToWrite( name + "/added.txt", true ); }, "off limits" );
+            expectRefused( [ & ] { (void)granted.openFileToWrite( name + "/new/added.txt", true ); }, "off limits" );
+            expectRefused( [ & ] { (void)granted.find( name + "/record.txt" ); }, "off limits" );
+            expectRefused( [ & ] { (void)granted.list( name ); }, "off limits" );
+            expectRefused( [ & ] { (void)granted.walk( name, []( std::string_view, const FolderEntry& ) { return true; } ); }, "off limits" );
+        }
+
+        expectRefused( [ & ] { (void)granted.list( ".kept" ); }, "off limits" );
+        expectRefused( [ & ] { (void)granted.openFileToWrite( ".kept/added.txt", true ); }, "off limits" );
+
+        EXPECT_EQ( contentOf( project_ / ".kept" / "History" / "record.txt" ), "a version" );
+        EXPECT_EQ( std::distance( std::filesystem::recursive_directory_iterator( project_ / ".kept" ), std::filesystem::recursive_directory_iterator() ), 2 )
+            << "nothing was added";
+
+        EXPECT_EQ( granted.openFile( "inside.txt" ).read(), "inside" );
+        granted.openFileToWrite( ".kept-too/made.txt", true ).replace( "made" );
+        EXPECT_EQ( contentOf( project_ / ".kept-too" / "made.txt" ), "made" ) << "a name that begins with the folder's is another folder";
+    }
+
+    TEST_F( ToolGrantFilesTest, AnOffLimitsFolderIsLeftOutOfAListAndAWalkAndNotCounted )
+    {
+        write( project_ / ".kept" / "record.txt", "a version" );
+        write( project_ / "sub" / ".kept" / "b.txt", "the project's own" );
+        ASSERT_TRUE( makeFolderLink( project_ / "link", project_ / ".kept" ) );
+        const ToolGrant granted( { GrantFolder{ project_, FolderAccess::Read, { project_ / ".kept" } } }, false );
+
+        std::vector<std::string> starts{ "." };
+
+        if ( std::filesystem::exists( root_ / "PROJECT" ) )
+        {
+            starts.push_back( text( root_ / "PROJECT" ) );
+        }
+
+        for ( const std::string& start : starts )
+        {
+            const std::vector<FolderEntry> entries = granted.list( start );
+            EXPECT_TRUE( std::ranges::none_of( entries, []( const FolderEntry& entry ) { return entry.name == ".kept"; } ) );
+            EXPECT_TRUE( std::ranges::any_of( entries, []( const FolderEntry& entry ) { return entry.name == "sub"; } ) );
+
+            std::set<std::string> seen;
+            const std::size_t not_entered = granted.walk( start, [&seen]( std::string_view relative, const FolderEntry& )
+                {
+                    seen.emplace( relative );
+
+                    return true;
+                } );
+
+            EXPECT_EQ( not_entered, 0u );
+            EXPECT_EQ( seen, ( std::set<std::string>{ "inside.txt", "sub", "sub/.kept", "sub/.kept/b.txt", "sub/a.txt" } ) );
+        }
+    }
+
+    TEST_F( ToolGrantFilesTest, AFolderWhoseNameDiffersFromAnOffLimitsOneOnlyByCaseIsReachedWhereCaseIsHeeded )
+    {
+        write( project_ / ".kept" / "record.txt", "a version" );
+
+        if ( std::filesystem::exists( project_ / ".KEPT" ) )
+        {
+            GTEST_SKIP() << "the temporary folder is on a volume that ignores case";
+        }
+
+        write( project_ / ".KEPT" / "notes.txt", "the project's own" );
+        const ToolGrant granted( { GrantFolder{ project_, FolderAccess::Read, { project_ / ".kept" } } }, false );
+
+        EXPECT_EQ( granted.openFile( ".KEPT/notes.txt" ).read(), "the project's own" );
+        expectRefused( [ & ] { (void)granted.openFile( ".kept/record.txt" ); }, "off limits" );
+    }
+
+    TEST_F( ToolGrantFilesTest, AnOffLimitsFolderRemovedOnceGrantedIsNotMadeAgain )
+    {
+        std::filesystem::create_directories( project_ / ".kept" );
+        const ToolGrant granted( { GrantFolder{ project_, FolderAccess::ReadWrite, { project_ / ".kept" } } }, false );
+        std::filesystem::remove( project_ / ".kept" );
+
+        expectRefused( [ & ] { (void)granted.openFileToWrite( ".kept", true ); }, "off limits" );
+        expectRefused( [ & ] { (void)granted.openFileToWrite( ".kept/added.txt", true ); }, "off limits" );
+        EXPECT_FALSE( std::filesystem::exists( project_ / ".kept" ) );
+    }
+
+    TEST_F( ToolGrantFilesTest, ANarrowedGrantKeepsWhatIsOffLimits )
+    {
+        write( project_ / ".kept" / "record.txt", "a version" );
+        const ToolGrant granted( { GrantFolder{ project_, FolderAccess::ReadWrite, { project_ / ".kept" } } }, false );
+
+        ToolNeeds reads;
+        reads.reads_files = true;
+        expectRefused( [ & ] { (void)granted.narrowedTo( reads ).openFile( ".kept/record.txt" ); }, "off limits" );
+        EXPECT_EQ( granted.narrowedTo( reads ).openFile( "inside.txt" ).read(), "inside" );
+    }
+
+    // ================================================================
     // Narrowing
     // ================================================================
 

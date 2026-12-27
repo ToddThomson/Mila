@@ -18,15 +18,19 @@ The roadmap shows the **release in flight**, plus a **Future** tail. A release i
 this release; the date follows a sizing of that work)
 
 **The release makes one claim: every model Mila publishes is finished, and you can see how good it
-is.** Gemma 4, Qwen 3.8, Qwen 4 and Llama 3 each run every capability their checkpoints carry that the
+is.** Gemma 4, Qwen 4 and Llama 3 each run every capability their checkpoints carry that the
 release names, at the rates and the quality a reader can check against the original model and
 against llama.cpp, from packages that install with `pip` and keep loading when Mila is upgraded.
 
-**Finished means what v0.20 left over.** Qwen 3.8 and Gemma 4 shipped with parts missing — a KV cache left uncompressed on a card the weights already fill, a checkpoint
+**Finished means what v0.20 left over.** Gemma 4 shipped with parts missing — a checkpoint
 whose image and audio weights the loader drops, a 26B-A4B that runs at a fraction of llama.cpp's rates
 and cannot load the weights Google trained it for. Most of that work is built or under way, and this
 release ships it rather than holding it for the API that will sit on top of it. Qwen 4 is the one family that is new
 here, and it is held to the same meaning of finished.
+
+**Qwen 3.8 is not part of this release** (2026-12-26). A dense Qwen 4 27B is hoped for as its replacement, and joins this
+release only if it is published in time. The Qwen 3.8 27B that v0.20
+published still loads, as every model of v0.20's does, and gets no new build and no further work.
 
 **Measured means every family, by the same tools.** Each published model is scored on standard
 benchmarks against its original BF16 weights under one public harness, read against the noise floor
@@ -36,8 +40,7 @@ reported beside the original and never alone. Evaluation is part of each family'
 a theme of its own: a family is not finished until it is measured.
 
 **On the 16 GB card the main effort is Gemma 4**, the family that can spend that
-card's budget on context, modality and a draft model at once. Qwen 3.8 finishes what every family
-shares, and its own tuning waits for a 24 or 32 GB card (`SPONSORING.md`).
+card's budget on context, modality and a draft model at once.
 
 **This release also makes the claim `Direction.md` section 5 was written for: a local model at work inside your
 program in ten lines of C++, and one call from there to the kernel.** Section 5 was split out as v0.22.0 on
@@ -138,53 +141,12 @@ follows a reply of any length resumes the cached conversation without a full pre
 same harness, read against the floor Llama 3.2 3B measures, and has a context profile on the 16 GB card;
 and, tentatively, the 26B-A4B accepts an image through its tower, at a context the plan states.
 
-### Qwen 3.8 Complete
-
-*Everything the family was specced to be, including the parts v0.20 shipped around.*
-
-v0.20 promoted Qwen 3.8 out of a research track and into the release, and the promotion was earned —
-but it shipped the model rather than the family. Its KV cache was uncompressed on a card the weights already
-fill, which is what bounded the context the model was actually sold at. With the cache at FP8 and two
-measured cuts to three bits, `fp4-cb3` holds 65,792 tokens on the 16 GB card and stays close to FP4 on
-agentic code (`Qwen3.8.md` section 5): 64K is the floor for agentic work, and quality comes first. The
-dense members, which reuse Llama blocks rather than the DeltaNet chassis, are new building rather than
-finishing, and wait for v0.22.0, where a member arriving after the handle is the first test of the claim
-that a new model is added in one place.
-
-The user-visible one is smaller and worse: a 27B answers in a single block after a long silence,
-because the per-token router was written against Gemma's four control tokens and Qwen's
-`<think>`/`</think>` pair was never wired to it. It is the longest wait in Mila with nothing on
-screen.
-
-**This release finishes what Qwen shares with the other families, not its tuning.** The 2.82-bit
-build's prefill and generation are measurably less efficient than they could be (`ModelFamilyParity.md`
-8.3, Q9), and that waits in `Vnext.md` for the 24 or 32 GB card where a 27B has room. The FP4 build
-predicts a book worse with more of it in context from 8K on, for a reason not yet known
-(`ContextProfile.md` section 8), and `fp4-cb3` carries it to 64K; finding the reason is this release's,
-under the model fixes. `fp4-cb3` is the Qwen this release publishes. The 2.82-bit build, which a 12 GB
-card would need, is not published: on agentic code it drops a closing bracket of a nested pair. The FP4
-build v0.20 published stays installable.
-
-**Publishing `fp4-cb3` is not release work** — weights publish on their own schedule and a release never
-re-publishes them — but the claims below depend on it, which is why it is named here.
-
-**Measured as the other families are.** A 27B's BF16 weights are about 54 GB, so its benchmark
-reference cannot run on the card Mila measures on; where that reference runs is `ModelEval.md`
-decision 1, and the comparison below waits on it rather than substituting a Mila build for the original.
-
-**Success criteria:** end users install Qwen 3.8 27B from a published package and run it at 64K on the 16 GB card;
-FP8 KV cache compression measured against BF16 at the context the model is claimed for, by the same
-protocol the weight allocation used, priced exactly by the footprint the planner reads, and the freed
-margin spent deliberately rather than absorbed; Qwen streams its reasoning and its answer as separate
-channels; `fp4-cb3` states its benchmark scores beside the original's, from the same harness,
-read against the floor Llama 3.2 3B measures; and it has a context profile on the 16 GB card.
-
 ### Qwen 4, a General-Purpose Model
 
 *A 35-billion-parameter model that thinks, calls tools and holds a long conversation, on one 16 GB card.*
 
 Qwen 4's open release is a mixture of experts, `Qwen/Qwen4-35B-A3B`: 35 billion parameters of which a token uses about
-three, built for general work where Qwen 3.8 is built for code. Its weights are larger than any card Mila is measured
+three, built for general work. Its weights are larger than any card Mila is measured
 on. What makes it run there is this release's: attention that reads the keys an indexer chooses, its experts split
 between the card and pinned host memory with the most used on the card, and its lookup table read from the SSD
 (`Models/Qwen4-MoE.md`). The KV cache at FP8 gives the memory it frees to the context and to experts.
@@ -252,7 +214,7 @@ user from install to a running model.
 files and the web, each call under your rules and kept to the folder you choose -- built from the library alone,
 so a developer's program can do the same.*
 
-Family parity gave this release models that call tools: Gemma 4 and Qwen 3.8 are driven through tool calls today,
+Family parity gave this release models that call tools: Gemma 4 and Qwen 4 are driven through tool calls today,
 and Llama never has been, which this theme closes. The only harnesses that exercise them are other people's, over
 the inference server, and Mila's own Chat runs one stub tool. Mila Assistant's window was built in October against
 a mock; this theme puts it on a real model and makes it an agent harness: the model reads and edits files in a
@@ -386,7 +348,7 @@ model another replaces names its successor wherever the store and Chat show it.
 
 *How Mila performs next to the engine most local users already run, on the models they run.*
 
-The website shows Mila against llama.cpp on Gemma 4, Qwen 3.8 and Llama, on a 16 GB consumer card, for
+The website shows Mila against llama.cpp on Gemma 4, Qwen 4 and Llama, on a 16 GB consumer card, for
 prompt processing and for generation. It is there as evidence of quality: performance as good as the
 engine most local users already run, measured the same way, shows that Mila is professional work. It is
 not the lead, and not a race: being faster is welcome, not the condition. What the release commits to is
@@ -410,10 +372,10 @@ notarized, Mila for Python as a wheel for Apple silicon, and Chat and the model 
 other platform. Published packages do not change; Metal reads the ones CUDA reads. **The Mac version
 of Mila has full parity with the Windows version, and none of it is labelled experimental** (replacing "experimental" of 2026-11-05 and the narrower scope of 2026-11-09): Mila Assistant on a Mac reads web pages,
 works in the folder a person names and runs commands there, the grant's and the container's checks tested there as on
-Windows; Qwen 3.8 and the Gemma 4 26B-A4B run whole on Metal; and a decode step is replayed, as on CUDA. A 16 GB Mac
+Windows; Qwen 4 35B-A3B and the Gemma 4 26B-A4B run whole on Metal; and a decode step is replayed, as on CUDA. A 16 GB Mac
 holds less than a 16 GB card, since the GPU shares that memory with the Mac, so not every published model fits one, and
 the planner refuses one that does not, as on a card too small. The development Mac, an M1 Pro with 16 GB, holds neither
-Qwen 3.8's agentic build nor the 26B-A4B (arithmetic in `Issues/Vnext.md`'s former entry, now `BACKLOG.md`), so those
+of those (arithmetic in `BACKLOG.md` and `Specifications/Models/Qwen4-MoE.md` 5.2), so those
 two are tested on a Mac with more memory.
 
 **At full parity with Windows, and not drained**: like *The Desktop Agent*, what is not done by

@@ -8,6 +8,7 @@ export module Assistant.ConversationSummary;
 
 import std;
 import nlohmann.json;
+import Assistant.TaskPlan;
 
 namespace Mila::Assistant
 {
@@ -17,7 +18,8 @@ namespace Mila::Assistant
      * Returns an object of nine fields, each read from what the store already holds:
      * - `progress`: `{steps, finished, current}` for a plan, `current` the step it was at (the step in progress, else
      *   the first pending) or null once every step is done or skipped; null with no plan.
-     * - `plan`: `[{text, status}]`, the plan's steps in order as they stand; null with no plan.
+     * - `plan`: `[{text, status}]`, the plan's steps in order as they stand; null with no plan. Both are read only from a
+     *   chat stored while a plan was kept with its chat; a project's own plan is given by givePlan().
      * - `finish`: how the last reply ended (`turn.end`'s values), or null before any reply.
      * - `reply_start`: the last reply's answer as its first line on a list would show it, white space run together, at
      *   most 160 bytes and never cut inside a character; null before any reply, or for one with no answer.
@@ -46,8 +48,19 @@ namespace Mila::Assistant
     export nlohmann::json summarizeConversation( const nlohmann::json& conversation );
 
     /**
+     * @brief Give a project's one plan to the chat that last worked on it, in a list of summaries.
+     *
+     * That chat, and its session in the project, take the plan's `plan` and `progress`. Every other chat of the project loses
+     * the one it was stored with, which the project's has replaced.
+     *
+     * @param conversation The chat that last worked on the plan; one no longer stored leaves the plan with no chat.
+     */
+    export void givePlan( nlohmann::json& conversations, std::string_view project, std::string_view conversation, const TaskPlan& steps );
+
+    /**
      * @brief `conversation.loaded` for a chat only viewed, read from the store, the session keeping the active chat
-     *        (AssistantInterface.md 4.7): `id`, `title`, `model`, `folder` (as stored), `project`, `messages`, `ended`
+     *        (AssistantInterface.md 4.7): `id`, `title`, `model`, `folder` (as stored), `project`, `messages`, `plan` (as
+     *        a chat stored with one of its own has it, else null), `ended`
      *        (the setup's chat, which hands off to a new chat) and `view` true.
      */
     export nlohmann::json viewedConversation( const nlohmann::json& conversation );
