@@ -122,9 +122,9 @@ namespace Mila::Tests::AI
             return file + header + std::string( 4, '\0' );
         }
 
-        DeploymentRequest requestOn( int device_index )
+        Deployment::Request requestOn( int device_index )
         {
-            DeploymentRequest request;
+            Deployment::Request request;
             request.withAllowedDevices( DeviceId{ DeviceType::Cuda, device_index } );
             request.withContextLength( kContextLength );
 
@@ -186,7 +186,7 @@ namespace Mila::Tests::AI
 
             for ( int device = 0; device < getDeviceCount( DeviceType::Cuda ); ++device )
             {
-                const DeploymentRequest request = requestOn( device );
+                const Deployment::Request request = requestOn( device );
                 const auto planned = Handle::planFor( *name, request );
 
                 if ( !planned.has_value() )
@@ -324,8 +324,8 @@ namespace Mila::Tests::AI
 
         EXPECT_THROW( (void)Handle::open( "not-installed", requestOn( 0 ), scratch.store() ), std::runtime_error );
 
-        const DeploymentPlan plan( DeviceReading{ .device = DeviceId{ DeviceType::Cuda, 0 } }, kContextLength,
-            DeploymentPlan::ContextLimit::FixedByCaller, PrefillChunking{}, MemoryStats{}, WeightQuantization::None,
+        const Deployment::Plan plan( DeviceReading{ .device = DeviceId{ DeviceType::Cuda, 0 } }, kContextLength,
+            Deployment::Plan::ContextLimit::FixedByCaller, PrefillChunking{}, MemoryStats{}, WeightQuantization::None,
             KvCacheCompression::None, Mila::Dnn::Serialization::WeightsMetadata{}, "" );
 
         EXPECT_THROW( (void)Handle::open( "not-installed", plan, scratch.store() ), OpenRefusedError );
@@ -363,7 +363,7 @@ namespace Mila::Tests::AI
     namespace
     {
         std::optional<Mila::Deployment::OpenRefusal::Reason> checked(
-            const ScratchStore& scratch, const char* name, const DeploymentRequest& request = requestOn( 0 ) )
+            const ScratchStore& scratch, const char* name, const Deployment::Request& request = requestOn( 0 ) )
         {
             return Handle::check( name, request, scratch.store() )
                 .transform( []( const Mila::Deployment::OpenRefusal& refusal ) { return refusal.reason; } );
@@ -402,10 +402,10 @@ namespace Mila::Tests::AI
         scratch.install( "gemma-reference", "gemma" );
         scratch.install( "gemma-q4_0", "gemma", {}, std::string( weightQuantizationName( WeightQuantization::Q4_0 ) ) );
 
-        DeploymentRequest fp4 = requestOn( 0 );
+        Deployment::Request fp4 = requestOn( 0 );
         fp4.withWeightQuantization( WeightQuantization::FP4 );
 
-        DeploymentRequest q4_0 = requestOn( 0 );
+        Deployment::Request q4_0 = requestOn( 0 );
         q4_0.withWeightQuantization( WeightQuantization::Q4_0 );
 
         // Reference weights quantize to FP4 as they load; packed Q4_0 weights are not FP4, and are what they are.
@@ -421,13 +421,13 @@ namespace Mila::Tests::AI
         ScratchStore scratch;
         scratch.install( "gemma-short", "gemma", {}, {}, true, weightsTrainedFor( 8192 ) );
 
-        DeploymentRequest at_maximum = requestOn( 0 );
+        Deployment::Request at_maximum = requestOn( 0 );
         at_maximum.withContextLength( 8192 );
 
-        DeploymentRequest past_maximum = requestOn( 0 );
+        Deployment::Request past_maximum = requestOn( 0 );
         past_maximum.withContextLength( 8193 );
 
-        DeploymentRequest automatic = requestOn( 0 );
+        Deployment::Request automatic = requestOn( 0 );
         automatic.withAutomaticContextLength();
 
         EXPECT_EQ( checked( scratch, "gemma-short", at_maximum ), std::nullopt );
@@ -449,7 +449,7 @@ namespace Mila::Tests::AI
         ScratchStore scratch;
         scratch.install( "gemma-unreadable", "gemma" );
 
-        DeploymentRequest fixed = requestOn( 0 );
+        Deployment::Request fixed = requestOn( 0 );
         fixed.withContextLength( 1 << 30 );
 
         EXPECT_EQ( checked( scratch, "gemma-unreadable", fixed ), std::nullopt );

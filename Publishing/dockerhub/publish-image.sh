@@ -21,7 +21,7 @@ readonly REPOSITORY="toddthomson/mila-llm"
 # The published GPU compatibility list, and the authority for it. SM 8.0 is the floor Mila's own
 # kernels draw: the FP4 W4A16 GEMM gates on major >= 8 (CudaLinearOp.ixx:661) because E2M1 is
 # decoded by a software LUT into BF16 WMMA fragments, and both GQA flash prefill paths THROW below
-# 8.0 rather than falling back (Gqa.Flash.Fa2.cu:513, Gqa.Flash.Wmma.cu:632). Nothing in the
+# 8.0 rather than falling back (Gqa.Flash.Fa2.cu, Gqa.Flash.Packed.cu). Nothing in the
 # runtime reads the capability MINOR at all, so no path can gate on 8.9. Turing therefore ships no
 # kernels -- it carries a refusal the library already implements -- while Ampere runs every
 # published FP4 model, which is all of them but gpt2-small. 120 is Blackwell, listed so those cards

@@ -2,8 +2,7 @@
  * @file Gelu.ixx
  * @brief GELU activation component implementation.
  *
- * Device-templated GELU component that delegates computation to a registered
- * device-specific UnaryOperation backend.
+ * Device-templated GELU component that delegates computation to its device's operation.
  */
 
 export module Dnn.Components.Gelu;
@@ -44,8 +43,8 @@ namespace Mila::Dnn
      * @brief Gaussian Error Linear Unit (GELU) activation component.
      *
      * Device-templated GELU component that performs forward (and optionally
-     * backward) computation by delegating to a registered device-specific
-     * UnaryOperation implementation found via the OperationRegistry.
+     * backward) computation by delegating to the device operation that
+     * OperationTraits resolves at compile time.
      *
      * @tparam TDeviceType Compile-time device identifier (DeviceType::Cuda).
      * @tparam TPrecision  Tensor data precision used by this component.
@@ -69,7 +68,7 @@ namespace Mila::Dnn
      * - Stateless: no trainable parameters; `parameterCount()` returns 0 and
      *   `save()`/`load()` are minimal but include template metadata so a loader
      *   can validate instantiation parameters.
-     * - `forward()` delegates to the backend UnaryOperation. The caller is
+     * - `forward()` delegates to the backend operation. The caller is
      *   responsible for providing device-compatible `ITensor` objects.
      * - `backward()` computes input gradients for GELU activation (no parameter gradients).
      *
@@ -156,7 +155,7 @@ namespace Mila::Dnn
         /**
          * @brief Run the forward computation for this GELU component.
          *
-         * Dispatches to the device-specific UnaryOperation backend via a cached
+         * Dispatches to the device-specific operation via a cached
          * output view. The view is pre-initialized at build time and rebuilt only
          * when the input shape changes (e.g. prefill vs decode). Zero heap
          * allocation in steady-state.
@@ -192,7 +191,7 @@ namespace Mila::Dnn
         /**
          * @brief Compute gradients with respect to the component input.
          *
-         * Delegates to the backend UnaryOperation::backward implementation to compute
+         * Delegates to the backend operation's backward to compute
          * the gradient of GELU with respect to the input. The component owns the
          * input gradient buffer which is allocated during onBuilding().
          *
@@ -475,7 +474,7 @@ namespace Mila::Dnn
          * @brief Hook invoked after ExecutionContext is set.
          *
          * Called by Component::setExecutionContext() after the context is
-         * registered. Creates the backend UnaryOperation using the OperationRegistry.
+         * registered. Creates the backend operation.
          *
          * This hook is triggered in two scenarios:
          * - Standalone mode: Immediately in constructor after owned context creation
@@ -486,7 +485,6 @@ namespace Mila::Dnn
          * - Can be called before build() (operation creation is independent of shape)
          *
          * @throws std::runtime_error if operation creation fails.
-         * @throws std::runtime_error if "GeluOp" is not registered for this device/precision.
          */
         void onExecutionContextSet() override
         {
@@ -496,7 +494,7 @@ namespace Mila::Dnn
         /**
          * @brief Hook invoked during build() to initialize backend operation.
          *
-         * Delegates shape-dependent initialization to the backend UnaryOperation.
+         * Delegates shape-dependent initialization to the backend operation.
          * Must be called before `forward()` or `backward()`.
          *
          * State guards:
@@ -620,13 +618,9 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief Create backend UnaryOperation from OperationRegistry.
-         *
-         * Called by onExecutionContextSet() hook. Looks up "GeluOp" in the
-         * OperationRegistry and creates a device-specific implementation.
+         * @brief Create the backend operation OperationTraits resolves for this device and precision.
          *
          * @throws std::runtime_error if operation creation fails.
-         * @throws std::runtime_error if "GeluOp" is not registered for this device/precision.
          */
         void createOperation()
         {

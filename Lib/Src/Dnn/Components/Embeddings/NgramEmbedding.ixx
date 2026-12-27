@@ -10,6 +10,7 @@
 export module Dnn.Components.NgramEmbedding;
 
 import std;
+import Core.FilePath;
 export import Dnn.Components.NgramEmbeddingConfig;
 export import Dnn.Components.EmbeddingTableResidency;
 
@@ -117,7 +118,7 @@ namespace Mila::Dnn
                 || reader->getTensorShape( "weight" ) != expected )
             {
                 throw std::invalid_argument( std::format(
-                    "NgramEmbedding '{}': {} must hold 'weight' at FP8 E4M3 [{}, {}]", this->getName(), file.string(),
+                    "NgramEmbedding '{}': {} must hold 'weight' at FP8 E4M3 [{}, {}]", this->getName(), Core::utf8FromPath( file ),
                     expected[ 0 ], expected[ 1 ] ) );
             }
 
@@ -125,7 +126,7 @@ namespace Mila::Dnn
                 || reader->getTensorSizeBytes( "weight_scale" ) != sizeof( float ) )
             {
                 throw std::invalid_argument( std::format(
-                    "NgramEmbedding '{}': {} must hold one FP32 'weight_scale'", this->getName(), file.string() ) );
+                    "NgramEmbedding '{}': {} must hold one FP32 'weight_scale'", this->getName(), Core::utf8FromPath( file ) ) );
             }
 
             const auto scale_blob = reader->readTensorBlob<CpuMemoryResource>( "weight_scale" );
@@ -134,7 +135,7 @@ namespace Mila::Dnn
             if ( !std::isfinite( table_scale_ ) || table_scale_ <= 0.0f )
             {
                 throw std::invalid_argument( std::format(
-                    "NgramEmbedding '{}': {} has a table scale of {}", this->getName(), file.string(), table_scale_ ) );
+                    "NgramEmbedding '{}': {} has a table scale of {}", this->getName(), Core::utf8FromPath( file ), table_scale_ ) );
             }
 
             table_bytes_ = reader->mappedTensorBytes( "weight" );

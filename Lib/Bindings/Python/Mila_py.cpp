@@ -328,6 +328,9 @@ static void bind_distribution( py::module_& m )
             &Mila::Bindings::StoredModelInfo::weight_quantization )
         .def_readonly( "instruct", &Mila::Bindings::StoredModelInfo::instruct,
             "Instruction-tuned. Decides the prompt template a consumer applies." )
+        .def_readonly( "capabilities_declared", &Mila::Bindings::StoredModelInfo::capabilities_declared,
+            "False for a model published before models said what they can do: thinking, tools and agentic are then "
+            "unknown, not no." )
         .def_readonly( "thinking", &Mila::Bindings::StoredModelInfo::thinking,
             "The model has a reasoning channel." )
         .def_readonly( "tools", &Mila::Bindings::StoredModelInfo::tools,

@@ -77,6 +77,15 @@ namespace Mila::StoreApp
                     "License: {}. The terms are published with the model.\n",
                     installed.record.license );
             }
+
+            if ( !installed.record.superseded_by.empty() )
+            {
+                const std::string replacement = Mila::Distribution::installName( installed.record.superseded_by );
+
+                std::cout << std::format(
+                    "A newer model replaces this one: {}. Install it with 'mila-store install {}'.\n",
+                    replacement, replacement );
+            }
         }
 
         /**
@@ -234,7 +243,7 @@ namespace Mila::StoreApp
                 return "-";
             }
 
-            Mila::Deployment::DeploymentRequest request;
+            Mila::Deployment::Request request;
             request.withWholeDeviceMemory();
 
             const auto fitting =
@@ -305,11 +314,16 @@ namespace Mila::StoreApp
 
             for ( const auto& model : models )
             {
-                std::cout << std::format( "{:<36}  {:>10}  {}{}\n",
+                const std::string& superseded_by = model.stored().record.superseded_by;
+
+                std::cout << std::format( "{:<36}  {:>10}  {}{}{}\n",
                     model.name(),
                     formatBytes( model.stored().bytes_on_disk ),
                     fitOn<kFitDevice>( model, has_device ),
-                    model.isComplete() ? "" : "  (incomplete)" );
+                    model.isComplete() ? "" : "  (incomplete)",
+                    superseded_by.empty()
+                        ? std::string{}
+                        : std::format( "  (replaced by {})", Mila::Distribution::installName( superseded_by ) ) );
             }
 
             return 0;
@@ -358,6 +372,12 @@ namespace Mila::StoreApp
                 };
 
             field( "Model", model->name() );
+
+            if ( !record.superseded_by.empty() )
+            {
+                field( "Replaced by", Mila::Distribution::installName( record.superseded_by ) );
+            }
+
             field( "Base model", record.base_model );
             field( "License", record.license );
             field( "Attribution", model->attribution() );
@@ -498,7 +518,7 @@ namespace Mila::StoreApp
 
             const auto usage = store.usage();
 
-            std::cout << std::format( "Store            {}\n", store.root().string() );
+            std::cout << std::format( "Store            {}\n", Mila::Core::utf8FromPath( store.root() ) );
             std::cout << std::format( "Models           {}\n", usage.model_count );
             std::cout << std::format( "On disk          {}\n", formatBytes( usage.blob_bytes ) );
 

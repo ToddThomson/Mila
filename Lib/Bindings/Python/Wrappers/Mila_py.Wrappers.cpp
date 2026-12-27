@@ -238,6 +238,7 @@ namespace Mila::Bindings
             info.variant = model.record.variant;
             info.weight_quantization = model.record.weight_quantization;
             info.instruct = capabilities.instruct;
+            info.capabilities_declared = capabilities.declared;
             info.thinking = capabilities.thinking;
             info.tools = capabilities.tools;
             info.agentic = capabilities.agentic;
@@ -250,8 +251,8 @@ namespace Mila::Bindings
             info.repository = model.record.repository;
             info.revision = model.record.revision;
             info.installed_at = model.record.installed_at;
-            info.weights_path = model.weights_path.string();
-            info.tokenizer_path = model.tokenizer_path.string();
+            info.weights_path = Mila::Core::utf8FromPath( model.weights_path );
+            info.tokenizer_path = Mila::Core::utf8FromPath( model.tokenizer_path );
             info.complete = model.complete;
             info.bytes_on_disk = model.bytes_on_disk;
 
@@ -306,7 +307,7 @@ namespace Mila::Bindings
          * Only load() takes one: a store load takes the format the weights are stored in. A format the weights
          * cannot serve is refused by the library's own rule when the load plans.
          */
-        void applyQuantizationName( DeploymentRequest& request, const std::string& name, const std::string& subject )
+        void applyQuantizationName( Deployment::Request& request, const std::string& name, const std::string& subject )
         {
             if ( name == "bf16" || name == "none" )
             {
@@ -352,13 +353,13 @@ namespace Mila::Bindings
          * because it is a deployment decision rather than a property of the weights; a model that cannot
          * serve it is refused by the library when the load plans.
          */
-        DeploymentRequest sessionRequest(
+        Deployment::Request sessionRequest(
             std::optional<std::int64_t> context_length, std::optional<int> device_index, const std::string& kv_cache,
             const std::string& subject )
         {
             // No device named allows every CUDA device, and the planner gives the model the card where it gets the
             // longest context (LayerSplit.md 12.3).
-            DeploymentRequest request;
+            Deployment::Request request;
             request.withAllowedDevices( device_index
                 ? AllowedDevices( DeviceId{ DeviceType::Cuda, *device_index } )
                 : AllowedDevices::parse( deviceTypeToString( DeviceType::Cuda ) ) );
@@ -445,7 +446,7 @@ namespace Mila::Bindings
          * (Deployment.md section 6).
          */
         std::string describeRefusal(
-            const std::string& subject, std::optional<int> device_index, const DeploymentRefusal& refusal )
+            const std::string& subject, std::optional<int> device_index, const Deployment::Refusal& refusal )
         {
             if ( refusal.shortfalls().empty() )
             {
@@ -549,14 +550,14 @@ namespace Mila::Bindings
         /// Plan the request and load its best plan, with a refusal reworded for a Python caller.
         template<typename TModel>
         std::unique_ptr<TModel> loadDeployment(
-            const std::filesystem::path& weights, const DeploymentRequest& request,
+            const std::filesystem::path& weights, const Deployment::Request& request,
             const std::string& subject, std::optional<int> device_index )
         {
             try
             {
                 return TModel::load( weights, request );
             }
-            catch ( const DeploymentRefusedError& error )
+            catch ( const Deployment::RefusedError& error )
             {
                 throw std::runtime_error( describeRefusal( subject, device_index, error.refusal() ) );
             }
@@ -567,11 +568,11 @@ namespace Mila::Bindings
          *        where the library finds it fits (Deployment.md 2.1).
          */
         template<typename TModel>
-        std::unique_ptr<TModel> loadInstalled( const InstalledModel& model, const DeploymentRequest& request, bool draft_model,
+        std::unique_ptr<TModel> loadInstalled( const InstalledModel& model, const Deployment::Request& request, bool draft_model,
             std::optional<int> device_index )
         {
             const ChosenDeployment chosen = chooseDeployment( model.name(), request,
-                DeploymentPreferences{ .kv_cache = request.getKvCacheCompression(), .draft_model = draft_model } );
+                Deployment::Preferences{ .kv_cache = request.getKvCacheCompression(), .draft_model = draft_model } );
 
             const auto load = [&]( const auto& deployment )
             {
@@ -586,7 +587,7 @@ namespace Mila::Bindings
                 // With no plan the request is refused, and the refusal says what does not fit.
                 return chosen.plan ? load( *chosen.plan ) : load( chosen.request );
             }
-            catch ( const DeploymentRefusedError& error )
+            catch ( const Deployment::RefusedError& error )
             {
                 throw std::runtime_error( describeRefusal( model.name(), device_index, error.refusal() ) );
             }
@@ -702,14 +703,14 @@ namespace Mila::Bindings
     ModelStoreHandle::ModelStoreHandle( const std::string& root )
         : impl_( std::make_unique<Impl>( root.empty()
             ? Mila::Distribution::resolveStoreRoot()
-            : std::filesystem::path( root ) ) )
+            : Mila::Core::pathFromUtf8( root ) ) )
     {}
 
     ModelStoreHandle::~ModelStoreHandle() = default;
 
     std::string ModelStoreHandle::root() const
     {
-        return impl_->store.root().string();
+        return Mila::Core::utf8FromPath( impl_->store.root() );
     }
 
     std::vector<StoredModelInfo> ModelStoreHandle::list() const
@@ -772,7 +773,7 @@ namespace Mila::Bindings
         bool move_files )
     {
         const auto package = Mila::Distribution::ModelPackage::open(
-            std::filesystem::path( package_directory ) );
+            Mila::Core::pathFromUtf8( package_directory ) );
 
         Mila::Distribution::InstallOptions options;
         options.name = name;
@@ -839,7 +840,7 @@ namespace Mila::Bindings
     std::shared_ptr<Tokenizer> Tokenizer::loadLlama32( const std::string& path )
     {
         auto impl = std::make_unique<Impl>();
-        impl->tokenizer = BpeTokenizer::loadLlama32( std::filesystem::path( path ) );
+        impl->tokenizer = BpeTokenizer::loadLlama32( Mila::Core::pathFromUtf8( path ) );
 
         return std::shared_ptr<Tokenizer>( new Tokenizer( std::move( impl ) ) );
     }
@@ -847,7 +848,7 @@ namespace Mila::Bindings
     std::shared_ptr<Tokenizer> Tokenizer::loadGemma( const std::string& path )
     {
         auto impl = std::make_unique<Impl>();
-        impl->tokenizer = BpeTokenizer::loadGemma( std::filesystem::path( path ) );
+        impl->tokenizer = BpeTokenizer::loadGemma( Mila::Core::pathFromUtf8( path ) );
 
         return std::shared_ptr<Tokenizer>( new Tokenizer( std::move( impl ) ) );
     }
@@ -855,7 +856,7 @@ namespace Mila::Bindings
     std::shared_ptr<Tokenizer> Tokenizer::loadQwen( const std::string& path )
     {
         auto impl = std::make_unique<Impl>();
-        impl->tokenizer = BpeTokenizer::loadQwen( std::filesystem::path( path ) );
+        impl->tokenizer = BpeTokenizer::loadQwen( Mila::Core::pathFromUtf8( path ) );
 
         return std::shared_ptr<Tokenizer>( new Tokenizer( std::move( impl ) ) );
     }
@@ -936,14 +937,14 @@ namespace Mila::Bindings
         const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
         const std::string& quantization, const std::string& kv_cache )
     {
-        const std::filesystem::path weights( path );
-        DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, "LlamaModel.load" );
+        const std::filesystem::path weights = Mila::Core::pathFromUtf8( path );
+        Deployment::Request request = sessionRequest( context_length, device_index, kv_cache, "LlamaModel.load" );
 
         applyQuantizationName( request, quantization, "LlamaModel.load" );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadDeployment<LlamaCudaBf16>(
-            weights, request, weights.filename().string(), device_index );
+            weights, request, Mila::Core::utf8FromPath( weights.filename() ), device_index );
         impl->sampling = familySessionSampling( "llama" );
 
         return std::unique_ptr<LlamaSession>( new LlamaSession( std::move( impl ) ) );
@@ -956,7 +957,7 @@ namespace Mila::Bindings
         const auto model = requireInstalledModel( name, ModelType::Llama );
 
         // Names no weight format, so the library loads the one the weights are stored in.
-        const DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, name );
+        const Deployment::Request request = sessionRequest( context_length, device_index, kv_cache, name );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadDeployment<LlamaCudaBf16>(
@@ -1033,14 +1034,14 @@ namespace Mila::Bindings
         const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
         const std::string& quantization, const std::string& kv_cache )
     {
-        const std::filesystem::path weights( path );
-        DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, "GemmaModel.load" );
+        const std::filesystem::path weights = Mila::Core::pathFromUtf8( path );
+        Deployment::Request request = sessionRequest( context_length, device_index, kv_cache, "GemmaModel.load" );
 
         applyQuantizationName( request, quantization, "GemmaModel.load" );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadDeployment<GemmaCudaBf16>(
-            weights, request, weights.filename().string(), device_index );
+            weights, request, Mila::Core::utf8FromPath( weights.filename() ), device_index );
         impl->sampling = familySessionSampling( "gemma" );
 
         return std::unique_ptr<GemmaSession>( new GemmaSession( std::move( impl ) ) );
@@ -1053,7 +1054,7 @@ namespace Mila::Bindings
         const auto model = requireInstalledModel( name, ModelType::Gemma );
 
         // Names no weight format, so the library loads the one the weights are stored in.
-        const DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, name );
+        const Deployment::Request request = sessionRequest( context_length, device_index, kv_cache, name );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadInstalled<GemmaCudaBf16>( model, request, draft_model, device_index );
@@ -1134,14 +1135,14 @@ namespace Mila::Bindings
         const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
         const std::string& quantization, const std::string& kv_cache )
     {
-        const std::filesystem::path weights( path );
-        DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, "QwenModel.load" );
+        const std::filesystem::path weights = Mila::Core::pathFromUtf8( path );
+        Deployment::Request request = sessionRequest( context_length, device_index, kv_cache, "QwenModel.load" );
 
         applyQuantizationName( request, quantization, "QwenModel.load" );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadDeployment<QwenCudaBf16>(
-            weights, request, weights.filename().string(), device_index );
+            weights, request, Mila::Core::utf8FromPath( weights.filename() ), device_index );
         impl->sampling = familySessionSampling( "qwen" );
 
         return std::unique_ptr<QwenSession>( new QwenSession( std::move( impl ) ) );
@@ -1154,7 +1155,7 @@ namespace Mila::Bindings
         const auto model = requireInstalledModel( name, ModelType::Qwen );
 
         // Names no weight format, so the library loads the one the weights are stored in.
-        const DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, name );
+        const Deployment::Request request = sessionRequest( context_length, device_index, kv_cache, name );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadDeployment<QwenCudaBf16>(
@@ -1239,14 +1240,14 @@ namespace Mila::Bindings
         const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
         const std::string& quantization, const std::string& kv_cache )
     {
-        const std::filesystem::path weights( path );
-        DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, "Qwen4Model.load" );
+        const std::filesystem::path weights = Mila::Core::pathFromUtf8( path );
+        Deployment::Request request = sessionRequest( context_length, device_index, kv_cache, "Qwen4Model.load" );
 
         applyQuantizationName( request, quantization, "Qwen4Model.load" );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadDeployment<Qwen4CudaBf16>(
-            weights, request, weights.filename().string(), device_index );
+            weights, request, Mila::Core::utf8FromPath( weights.filename() ), device_index );
         impl->sampling = familySessionSampling( "qwen4" );
 
         return std::unique_ptr<Qwen4Session>( new Qwen4Session( std::move( impl ) ) );
@@ -1259,7 +1260,7 @@ namespace Mila::Bindings
         const auto model = requireInstalledModel( name, ModelType::Qwen4 );
 
         // Names no weight format, so the library loads the one the weights are stored in.
-        const DeploymentRequest request = sessionRequest( context_length, device_index, kv_cache, name );
+        const Deployment::Request request = sessionRequest( context_length, device_index, kv_cache, name );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadInstalled<Qwen4CudaBf16>( model, request, draft_model, device_index );

@@ -6,6 +6,7 @@
 export module Serialization.PackageFiles;
 
 import std;
+import Core.FilePath;
 
 namespace Mila::Dnn::Serialization
 {
@@ -118,7 +119,7 @@ namespace Mila::Dnn::Serialization
         /// The files' description in a refusal: the directory, or that they are the store's.
         [[nodiscard]] std::string describe() const
         {
-            return directory_.empty() ? std::string( "the installed package" ) : directory_.string();
+            return directory_.empty() ? std::string( "the installed package" ) : Core::utf8FromPath( directory_ );
         }
 
     private:

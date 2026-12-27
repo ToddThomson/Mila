@@ -28,6 +28,7 @@ export import Mila.Version;
 // ====================================================================
 // Core
 // ====================================================================
+export import Core.FilePath;
 export import Core.RandomGenerator;
 
 // ====================================================================
@@ -327,12 +328,12 @@ export import Deployment.PrefillScoreRowsRule;
 export import Deployment.DeviceReading;
 export import Deployment.SpeculativeDecode;
 export import Deployment.AllowedDevices;
-export import Deployment.DeploymentRequest;
-export import Deployment.DeploymentPlan;
-export import Deployment.DeploymentPlans;
+export import Deployment.Request;
+export import Deployment.Plan;
+export import Deployment.Plans;
 export import Deployment.DeviceShortfall;
-export import Deployment.DeploymentRefusal;
-export import Deployment.DeploymentRefusedError;
+export import Deployment.Refusal;
+export import Deployment.RefusedError;
 export import Deployment.DeploymentPlanner;
 
 // ============================================================================
@@ -401,7 +402,7 @@ export import Deployment.PublishedModelFit;
 export import Deployment.KvCachePrice;
 export import Deployment.ChosenDeployment;
 export import Deployment.KvCacheChoice;
-export import Deployment.DeploymentPreferences;
+export import Deployment.Preferences;
 export import Deployment.DeploymentChoice;
 
 // ============================================================================
@@ -468,7 +469,10 @@ export import Distribution.InstallOptions;
 export import Distribution.CleanOptions;
 export import Distribution.TransferInProgressError;
 export import Distribution.ModelStore;
+export import Distribution.HubModel;
+export import Distribution.HubTag;
 export import Distribution.ModelHub;
+export import Distribution.InstallableBuild;
 export import Distribution.PublishedModel;
 export import Distribution.LocalDirectoryHub;
 export import Distribution.ModelResolver;

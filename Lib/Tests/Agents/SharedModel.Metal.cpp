@@ -28,12 +28,12 @@ namespace Mila::Tests::AI
     namespace
     {
         /// The Mac's GPU, when it holds the model at the test's context.
-        std::optional<DeploymentRequest> metalDeviceThatFits( const std::string& name )
+        std::optional<Deployment::Request> metalDeviceThatFits( const std::string& name )
         {
             if ( getDeviceCount( DeviceType::Metal ) == 0 )
                 return std::nullopt;
 
-            DeploymentRequest request;
+            Deployment::Request request;
             request.withAllowedDevices( DeviceId{ DeviceType::Metal, 0 } ).withContextLength( kContextLength );
 
             if ( Agent::Handle::planFor( name, request ).has_value() )

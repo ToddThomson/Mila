@@ -103,7 +103,9 @@ it (`ModelHandle.md` 3.4), keeping the order the client sent; an id that names n
 400, never rendered under a guessed name. The formatter mints an id for a new call -- for Gemma the existing
 digest of name and arguments (`ModelHandle.md` section 5).
 
-Content given as parts is reduced to its text parts; a part the server cannot pass to the model (an image, a
+Content given as parts is reduced to its text parts, joined with nothing between them on every route and for every
+role, because Google's and Qwen's templates join a message's parts so and the model was trained on what they render; a
+client that wants a break between two parts sends one. A part the server cannot pass to the model (an image, a
 file) is refused with a 400 naming it, never dropped. In v0.21.0 image and audio parts are to pass to a model that
 accepts them (`../../Dnn/Models/Gemma/Gemma4Modality.md` 5.7); until that is built, the tables below refuse them for every
 model.
@@ -281,8 +283,9 @@ Messages:
 | `tool_choice` | honour `auto` and `none`; refuse `any` and `tool` | 10.3 |
 | `tool_choice.disable_parallel_tool_use` | honour | keeps the first call |
 | `thinking.type` | `adaptive` sets the template's `enable_thinking` true, `disabled` sets it false; for a template without the variable, both are met as sent -- the model does not think, which `adaptive` allows. `enabled` needs `budget_tokens`, which is refused | Decided 2026-10-15: `adaptive` is Anthropic's "on", with how much left to the model, and Claude Code sends it on every request; leaving `thinking` out turns it on where the template has the switch (10.6). No template has a thinking budget |
-| `thinking.display` | `omitted` returns the thinking block with empty text and the reasoning in its `signature`, from which a block sent back is read; `summarized` as absent | as Responses carries reasoning in `encrypted_content`: the client never reads it, and the template gets back what the model wrote |
-| `output_config.effort` | honour a level the template's own `reasoning_effort` variable names; refuse any other, and refuse the field for a template without the variable, naming what is accepted | Decided 2026-10-15. Anthropic's effort shapes all output and Qwen's variable only its reasoning: the nearest the template has, by exact name, both being guidance. Claude Code sends it only when an effort is set -- at `auto` it sends none |
+| `system`, a first block that starts `x-anthropic-billing-header:` | left out of the prompt | Claude Code's attribution block: its name, its version and a fingerprint of the conversation. Anthropic's own endpoint removes it when it arrives first, and any other server that keeps it hands it to the model (Claude Code's *LLM gateway protocol*, *System prompt attribution block*) |
+| `thinking.display` | `omitted` returns the thinking block with empty text and the reasoning in its `signature`, from which a block sent back is read; `updates` is met as `omitted`; `summarized` as absent; any other is refused | as Responses carries reasoning in `encrypted_content`: the client never reads it, and the template gets back what the model wrote. Anthropic's `updates` leaves reasoning blocks empty and puts its text in progress-update blocks, which no model here writes; Claude Code sends it |
+| `output_config.effort` | honour a level the template's own `reasoning_effort` variable names; refuse any other, and refuse the field for a template without the variable, naming what is accepted | Decided 2026-10-15. Anthropic's effort shapes all output and Qwen's variable only its reasoning: the nearest the template has, by exact name, both being guidance. Claude Code sends it when an effort is set, and for a model it does not recognise. The refusal begins `output_config.effort: Extra inputs are not permitted.`, Anthropic's words, on which Claude Code sends the request again without it; any other words end its run (its *LLM gateway protocol*, *Automatic retry and error forwarding*) |
 | `output_config.format`, any other `output_config` key | refuse | no constrained decoding, as Responses' `text.format` |
 | `context_management.edits` | `clear_thinking_20251015` with `keep: "all"` sets the template's `preserve_thinking` true, and is met as sent by a template without it; `keep` as a turn count, `clear_tool_uses_20250919` and any other edit are refused | Decided 2026-10-15. Claude Code sends keep-all on every request; `preserve_thinking` is the model's own switch for it. Gemma's keeps the reasoning of earlier turns that called tools, not of those that only answered -- the nearest its format has |
 | image and document blocks, `redacted_thinking` | refuse | 3.1 |
@@ -339,6 +342,12 @@ between.
   server must not lose it by rendering through an option it does not set.
 - **A refusal is a behaviour change for a client that sends a field today and is silently served.** The 400s in
   3.6 are announced in the release notes.
+- **asyncio's default loop on Windows can stop listening while the server stays up.** A client that resets its
+  connection before it is accepted fails the proactor loop's accept with WinError 64, the loop closes the listening
+  socket, and every later connection is refused by a process that looks healthy. The same loop logs a reset of an
+  idle connection as an error with a traceback. `mila-server` therefore runs on the selector loop on Windows, which
+  does neither and holds at most 512 sockets; on Linux uvicorn chooses. `uvicorn mila_llm_server.app:app` run by
+  hand takes uvicorn's default unless given `--loop asyncio:SelectorEventLoop`.
 - **The foreign-harness flows are the regression gate** (`ROADMAP.md`, both releases): Codex CLI and Claude
   Code CLI pass unchanged after every step.
 

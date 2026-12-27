@@ -332,7 +332,7 @@ three places a split breaks, and several it does not.
 
 ### 6.1 Two types
 
-- **Public: the allowed devices,** in the `DeploymentRequest` (`Deployment.md` 3.3): a set, never an
+- **Public: the allowed devices,** in the `Deployment::Request` (`Deployment.md` 3.3): a set, never an
   order, and every device the build sees when the request names none. A user names cards and never counts
   blocks. A single `DeviceId` is the set of one, so it never splits.
 - **`DevicePlacement`** — the ordered stages, each a `DeviceId` and a block count. The plan holds it; the
@@ -394,7 +394,7 @@ therefore puts all of them behind one `StagedTransformerBlock` before any stage 
 
 ## 8. User Surface
 
-Every surface sends the same `DeploymentRequest`; none decides anything itself (`Deployment.md`
+Every surface sends the same `Deployment::Request`; none decides anything itself (`Deployment.md`
 section 8).
 
 - **C++.** `planDeployment( path, request )` with the allowed devices set, or left unset for all of them,

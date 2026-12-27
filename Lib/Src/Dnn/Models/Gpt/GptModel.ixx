@@ -17,6 +17,7 @@
 export module Dnn.Models.GptModel;
 
 import std;
+import Core.FilePath;
 import Dnn.LanguageModel;
 import Dnn.LanguageModelConfig;
 import Dnn.LanguageModelNetwork;
@@ -115,7 +116,7 @@ namespace Mila::Dnn
             // weights carry none either. Without this a pre-quantized file loads its packed
             // bytes as BF16 and generates noise.
             requireStoredQuantizationMatches(
-                "GptModel::load", path.string(), reader.getWeightQuantization(),
+                "GptModel::load", Core::utf8FromPath( path ), reader.getWeightQuantization(),
                 WeightQuantization::None );
 
             GptConfig config = configFromMetadata( metadata );
@@ -157,7 +158,7 @@ namespace Mila::Dnn
                     deviceTypeToString( TDeviceType ),
                     deviceTypeToString( device_id.type ) ) );
 
-            ModelArchive archive( path.string(), std::make_unique<ZipSerializer>(), OpenMode::Read );
+            ModelArchive archive( Core::utf8FromPath( path ), std::make_unique<ZipSerializer>(), OpenMode::Read );
 
             GptConfig config = GptTransformerType::configFromArchive( archive );
 
@@ -211,7 +212,7 @@ namespace Mila::Dnn
             const std::filesystem::path& path,
             SerializationMode mode = SerializationMode::Checkpoint ) const
         {
-            ModelArchive archive( path.string(), std::make_unique<ZipSerializer>(), OpenMode::Write );
+            ModelArchive archive( Core::utf8FromPath( path ), std::make_unique<ZipSerializer>(), OpenMode::Write );
 
             // this-> is required: network_ is a member of a dependent base.
             this->network_->save( archive, mode );

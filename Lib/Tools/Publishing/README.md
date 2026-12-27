@@ -90,6 +90,20 @@ The dry run hashes every declared file and reports what would be uploaded. It is
 own: a manifest that disagrees with the bytes produces a repository that fails verification on every
 download, and hashing 5 GB is cheaper than discovering that after the transfer.
 
+**A build that needs a newer Mila leaves the one it replaces installable.** Before the upload, when the package
+raises the repository's `minimum_mila_version`, the script tags the published commit `mila-<major>.<minor>`,
+after that commit's own minimum, and an older Mila installs that build. A tag that exists already is never moved.
+
+**A model that replaces another** is published in its own repository first, and then the old one names it:
+
+```
+python publish_model.py --repo mila-llm/<old> --superseded-by mila-llm/<new> --dry-run
+python publish_model.py --repo mila-llm/<old> --superseded-by mila-llm/<new>
+```
+
+That is one commit of two files: `superseded_by` in `mila.json`, and one line at the top of the card. The model
+still installs and loads, and `mila-store` and Chat name its replacement.
+
 Small files go first — `mila.json`, `README.md`, `LICENSE`, `NOTICE` — so a mistake in them is visible
 before a multi-gigabyte upload begins.
 

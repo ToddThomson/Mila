@@ -47,15 +47,6 @@ namespace Mila::Data
          * Default: false
          */
         bool verbose_logging = false;
-
-        /**
-         * @brief DEPRECATED: No longer used in refactored implementation.
-         *
-         * The new architecture uses double buffering instead of a queue,
-         * so this parameter has no effect.
-         */
-        [[deprecated("Queue-based architecture replaced with double buffering")]]
-        std::size_t max_queue_size = 2;
     };
 
 }

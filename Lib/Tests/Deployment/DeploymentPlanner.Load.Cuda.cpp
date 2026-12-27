@@ -60,10 +60,10 @@ namespace Mila::Tests::Deployment
         template<typename TModel>
         void expectFp8KvCacheBuiltAsPriced( const fs::path& weights, DeviceId device, std::string_view label )
         {
-            const DeploymentRequest bf16_request =
-                DeploymentRequest{}.withFP4Quantization().withContextLength( 8192 ).withAllowedDevices( device );
-            const DeploymentRequest fp8_request =
-                DeploymentRequest( bf16_request ).withKvCacheCompression( KvCacheCompression::FP8 );
+            const Request bf16_request =
+                Request{}.withFP4Quantization().withContextLength( 8192 ).withAllowedDevices( device );
+            const Request fp8_request =
+                Request( bf16_request ).withKvCacheCompression( KvCacheCompression::FP8 );
 
             const auto bf16_planned = TModel::planDeployment( weights, bf16_request );
             const auto fp8_planned = TModel::planDeployment( weights, fp8_request );
@@ -71,7 +71,7 @@ namespace Mila::Tests::Deployment
             if ( !bf16_planned || !fp8_planned )
                 GTEST_SKIP() << label << " at 8192 does not fit this device";
 
-            const DeploymentPlan& plan = fp8_planned->best();
+            const Plan& plan = fp8_planned->best();
 
             EXPECT_EQ( plan.kvCacheCompression(), KvCacheCompression::FP8 );
 
@@ -83,7 +83,7 @@ namespace Mila::Tests::Deployment
             EXPECT_EQ( built.device_state_bytes, plan.footprint().device_state_bytes );
             EXPECT_EQ( built.device_scratch_bytes, plan.footprint().device_scratch_bytes );
 
-            const DeploymentPlan& bf16_plan = bf16_planned->best();
+            const Plan& bf16_plan = bf16_planned->best();
 
             std::cout << std::format( "[load] {} 8192 state: BF16 KV {} (chunk {}), FP8 KV {} (chunk {})\n", label,
                 bf16_plan.footprint().device_state_bytes, bf16_plan.prefillChunkRows(),
@@ -125,12 +125,12 @@ namespace Mila::Tests::Deployment
         const Common::ScopedCurrentCudaDevice current( ordinal_ );
 
         const auto planned = GemmaCudaModel::planDeployment( gemmaWeights(),
-            DeploymentRequest{}.withFP4Quantization().withContextLength( 8192 ).withAllowedDevices( device_ ) );
+            Request{}.withFP4Quantization().withContextLength( 8192 ).withAllowedDevices( device_ ) );
 
         if ( !planned )
             GTEST_SKIP() << "does not fit CUDA device " << ordinal_ << ": " << planned.error().toString();
 
-        const DeploymentPlan& plan = planned->best();
+        const Plan& plan = planned->best();
         const auto model = GemmaCudaModel::load( gemmaWeights(), plan );
         const MemoryStats built = model->getMemoryStats();
 
@@ -158,7 +158,7 @@ namespace Mila::Tests::Deployment
         const Common::ScopedCurrentCudaDevice current( ordinal_ );
 
         const auto planned = GemmaCudaModel::planDeployment( gemmaWeights(),
-            DeploymentRequest{}.withContextLength( 4096 ).withAllowedDevices( device_ ) );
+            Request{}.withContextLength( 4096 ).withAllowedDevices( device_ ) );
 
         if ( !planned )
             GTEST_SKIP() << "does not fit CUDA device " << ordinal_ << ": " << planned.error().toString();
@@ -166,7 +166,7 @@ namespace Mila::Tests::Deployment
         EXPECT_EQ( planned->best().weightQuantization(), WeightQuantization::FP4 );
 
         EXPECT_THROW( (void)GemmaCudaModel::planDeployment( gemmaWeights(),
-            DeploymentRequest{}.withFullPrecision().withContextLength( 4096 ).withAllowedDevices( device_ ) ),
+            Request{}.withFullPrecision().withContextLength( 4096 ).withAllowedDevices( device_ ) ),
             std::exception );
     }
 
@@ -208,7 +208,7 @@ namespace Mila::Tests::Deployment
             GTEST_SKIP() << "Needs both the Gemma and the Llama weights";
 
         const auto planned = LlamaCudaModel::planDeployment( llamaWeights(),
-            DeploymentRequest{}.withFP4Quantization().withContextLength( 1024 ).withAllowedDevices( device_ ) );
+            Request{}.withFP4Quantization().withContextLength( 1024 ).withAllowedDevices( device_ ) );
 
         if ( !planned )
             GTEST_SKIP() << planned.error().toString();
@@ -242,9 +242,9 @@ namespace Mila::Tests::Deployment
         {
             [[maybe_unused]] auto model = LlamaCudaModel::load( llamaWeights(), config, device_ );
             GTEST_SKIP() << "a 131072 context fits CUDA device " << ordinal_ << "; nothing to refuse";
-        } catch ( const DeploymentRefusedError& error )
+        } catch ( const RefusedError& error )
         {
-            EXPECT_EQ( error.refusal().reason(), DeploymentRefusal::Reason::NoAllowedDeviceFits ) << error.what();
+            EXPECT_EQ( error.refusal().reason(), Refusal::Reason::NoAllowedDeviceFits ) << error.what();
             ASSERT_EQ( error.refusal().shortfalls().size(), 1u );
             EXPECT_EQ( error.refusal().shortfalls().front().reason(), DeviceShortfall::Reason::FixedContextDoesNotFit );
             EXPECT_EQ( error.refusal().shortfalls().front().contextLength(), 131072 );
@@ -260,7 +260,7 @@ namespace Mila::Tests::Deployment
             GTEST_SKIP() << "Not present: " << llamaWeights().string();
 
         const int card_count = static_cast<int>( getDeviceCount( DeviceType::Cuda ) );
-        const DeploymentRequest automatic = DeploymentRequest{}.withFP4Quantization().withAutomaticContextLength();
+        const Request automatic = Request{}.withFP4Quantization().withAutomaticContextLength();
 
         const auto every = LlamaCudaModel::planDeployment( llamaWeights(), automatic );
 
@@ -269,8 +269,8 @@ namespace Mila::Tests::Deployment
 
         for ( std::size_t rank = 1; rank < every->rankedPlans().size(); ++rank )
         {
-            const DeploymentPlan& better = every->rankedPlans()[ rank - 1 ];
-            const DeploymentPlan& worse = every->rankedPlans()[ rank ];
+            const Plan& better = every->rankedPlans()[ rank - 1 ];
+            const Plan& worse = every->rankedPlans()[ rank ];
             const bool better_full = !better.prefillChunking().isMemoryConstrained();
             const bool worse_full = !worse.prefillChunking().isMemoryConstrained();
 
@@ -281,19 +281,19 @@ namespace Mila::Tests::Deployment
 
         const DeviceId last{ DeviceType::Cuda, card_count - 1 };
         const auto named = LlamaCudaModel::planDeployment( llamaWeights(),
-            DeploymentRequest( automatic ).withAllowedDevices( last ) );
+            Request( automatic ).withAllowedDevices( last ) );
 
         ASSERT_TRUE( named.has_value() ) << named.error().toString();
         ASSERT_EQ( named->rankedPlans().size(), 1u );
         EXPECT_EQ( named->best().device(), last );
 
         const auto refused = LlamaCudaModel::planDeployment( llamaWeights(),
-            DeploymentRequest{}.withFP4Quantization().withContextLength( 131072 ).withAllowedDevices( last ) );
+            Request{}.withFP4Quantization().withContextLength( 131072 ).withAllowedDevices( last ) );
 
         if ( refused )
             GTEST_SKIP() << "a 131072 context fits " << last.toString() << "; nothing to refuse";
 
-        ASSERT_EQ( refused.error().reason(), DeploymentRefusal::Reason::NoAllowedDeviceFits );
+        ASSERT_EQ( refused.error().reason(), Refusal::Reason::NoAllowedDeviceFits );
         ASSERT_EQ( refused.error().shortfalls().size(), 1u );
         EXPECT_EQ( refused.error().shortfalls().front().reading().device, last );
         EXPECT_EQ( static_cast<int>( refused.error().notAllowed().size() ), card_count - 1 );
@@ -314,20 +314,20 @@ namespace Mila::Tests::Deployment
             GTEST_SKIP() << "Not present: " << llamaWeights().string();
 
         const DeviceReading description = DeviceReading::describe( device_ );
-        const DeploymentRequest request = DeploymentRequest{}.withFP4Quantization().withContextLength( 1024 );
+        const Request request = Request{}.withFP4Quantization().withContextLength( 1024 );
 
         const auto named = LlamaCudaModel::planDeployment( llamaWeights(),
-            DeploymentRequest( request ).withAllowedDevices( AllowedDevices::parse( description.stable_identity ) ) );
+            Request( request ).withAllowedDevices( AllowedDevices::parse( description.stable_identity ) ) );
 
         ASSERT_TRUE( named.has_value() ) << named.error().toString();
         EXPECT_EQ( named->best().device(), device_ );
 
         const std::string absent = "GPU-00000000-0000-0000-0000-000000000000";
         const auto refused = LlamaCudaModel::planDeployment( llamaWeights(),
-            DeploymentRequest( request ).withAllowedDevices( AllowedDevices::parse( absent ) ) );
+            Request( request ).withAllowedDevices( AllowedDevices::parse( absent ) ) );
 
         ASSERT_FALSE( refused.has_value() );
-        EXPECT_EQ( refused.error().reason(), DeploymentRefusal::Reason::AllowedDeviceAbsent );
+        EXPECT_EQ( refused.error().reason(), Refusal::Reason::AllowedDeviceAbsent );
         ASSERT_EQ( refused.error().absent().size(), 1u );
         EXPECT_EQ( refused.error().absent().front(), absent );
         EXPECT_TRUE( refused.error().shortfalls().empty() ) << "nothing is planned when a named card is absent";

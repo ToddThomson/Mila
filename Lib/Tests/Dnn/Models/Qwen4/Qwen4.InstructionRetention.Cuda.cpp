@@ -197,9 +197,9 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
             return text.size() > 60 ? text.substr( 0, 28 ) + "..." + text.substr( text.size() - 29 ) : text;
         }
 
-        DeploymentRequest request( KvCacheCompression kv_cache = KvCacheCompression::None )
+        Deployment::Request request( KvCacheCompression kv_cache = KvCacheCompression::None )
         {
-            DeploymentRequest asked;
+            Deployment::Request asked;
             asked.withWeightQuantization( WeightQuantization::Q4_0 );
             asked.withKvCacheCompression( kv_cache );
             asked.withAllowedDevices( DeviceId{ DeviceType::Cuda, 0 } );
@@ -219,7 +219,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
             GTEST_SKIP() << "Needs a CUDA device, " << weightsPath().string() << ", the Qwen tokenizer and PG-19";
         }
 
-        DeploymentRequest automatic = request();
+        Deployment::Request automatic = request();
         automatic.withAutomaticContextLength();
 
         const auto planned = ModelType::planDeployment( weightsPath(), automatic );
@@ -227,7 +227,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
 
         const dim_t context = planned->best().contextLength();
 
-        DeploymentRequest fixed = request();
+        Deployment::Request fixed = request();
         fixed.withContextLength( context );
 
         const Serialization::WeightsReader settings( weightsPath() );
@@ -295,7 +295,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
                 GTEST_SKIP() << "Needs a CUDA device, " << weightsPath().string() << ", the Qwen tokenizer and PG-19";
             }
 
-            DeploymentRequest automatic = request( kv_cache );
+            Deployment::Request automatic = request( kv_cache );
             automatic.withAutomaticContextLength();
 
             const auto planned = ModelType::planDeployment( weightsPath(), automatic );
@@ -303,7 +303,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
 
             const dim_t context = planned->best().contextLength();
 
-            DeploymentRequest fixed = request( kv_cache );
+            Deployment::Request fixed = request( kv_cache );
             fixed.withContextLength( context );
 
             const Serialization::WeightsReader settings( weightsPath() );

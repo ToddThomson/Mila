@@ -33,6 +33,7 @@ class FakeRecord:
         self.family = architecture if architecture in ("gemma", "llama", "qwen", "qwen4") else ""
         self.variant = variant
         self.instruct = instruct
+        self.capabilities_declared = True
         self.tools = True
         self.thinking = architecture in ("gemma", "qwen", "qwen4")
         self.base_model = base_model
@@ -215,6 +216,22 @@ def test_qwen_record_selects_the_qwen_session(store, monkeypatch):
 
     card = OpenAIModelsAdapter().format_models_response()["data"][0]
     assert card["capabilities"]["tools"] is True
+
+
+def test_a_model_that_does_not_say_what_it_can_do_is_not_reported_as_unable(store, monkeypatch):
+    # A manifest from before capabilities reads false for each of them, which is not a no.
+    record = FakeRecord()
+    record.capabilities_declared = record.tools = record.thinking = False
+    store["store"] = FakeStore([record])
+    monkeypatch.setattr(settings, "model", record.name)
+
+    ModelWorker()._load()
+
+    from mila_llm_server.protocols.openai.models import OpenAIModelsAdapter
+
+    card = OpenAIModelsAdapter().format_models_response()["data"][0]
+    assert "supports_reasoning" not in card
+    assert "capabilities" not in card
 
 
 def test_qwen4_record_selects_its_own_session(store, monkeypatch):

@@ -249,8 +249,8 @@ Bindings, Samples and Tools hold no reference to either `scoreTokens` or `withLa
 Gemma gains it where the measurement lives, and Qwen's public copy is taken back in the same stage (8.1's
 audit):
 
-- **Off the public surface.** The head width leaves `LanguageModelConfig`, `DeploymentRequest` and
-  `DeploymentPlan`, and `QwenModel::scoreTokens` is deleted. No model class gains a replacement.
+- **Off the public surface.** The head width leaves `LanguageModelConfig`, `Deployment::Request` and
+  `Deployment::Plan`, and `QwenModel::scoreTokens` is deleted. No model class gains a replacement.
 - **At the network layer, renamed.** `LanguageModelNetwork::scoreTokens` becomes `sequenceLogLikelihood`,
   after the type it returns. The head width becomes `withLogLikelihoodWindow` on `QwenConfig` and
   `GemmaConfig`: the positions the output head evaluates per pass during a log-likelihood run. Generation
@@ -1363,6 +1363,10 @@ streaming in Chat.
     after the dot product as its own change, gated at Linear level against exact FP64, and that change sets the
     bound back to 1e-3. The 12B argmax check reports its agreement count; the tiny FP32 model asserts it.
     The analysis as it stood:
+    *Built:* the staged path widens the FP8 codes to BF16, which is exact, and applies each output's scale and
+    bias in FP32 after the GEMM (`Kernels/Fp8Prefill/`), and the window bound is 1e-3 again: windows 1 and 64 differ by 7.632e-08 on the 12B at FP4 (RTX 5060 Ti), where
+    they differed by 1.06e-3. The Linear gate is
+    `PerChannelFp8_ABatchIsExactToTheRoundingOfItsOutputs`.
     (a) *The window bound.* The 1.06e-3 is the FP8 head's staged path rounding each weight to BF16 before the
     GEMM, against a matvec that is already as exact as BF16 logits allow. Fixing the staged path -- scale after
     the dot product, as the matvec does -- would bring window 64 to window 1's accuracy, and the 1e-3 bound

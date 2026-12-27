@@ -39,7 +39,7 @@ same numbers the planner's, so the program chooses as an informed person would.
 - **Reliable depth in the manifest was agreed** (compaction decision 3): an optional field per
   weight format; absent, the context limit alone. The KV cache format was left open. It was not written to a spec
   until this one; `Agents/Compaction.md` uses the depth as its trigger and does not say where it is read from.
-- **The planner ranks plans, not models.** `DeploymentPlans` ranks one model's plans across devices.
+- **The planner ranks plans, not models.** `Deployment::Plans` ranks one model's plans across devices.
   `planPublishedModels` (`+142`) is the first ranking across models.
 - **Nothing is republished until 0.21 development is finished and the release backlog run down**, so published manifests gain these fields after that, whatever is decided here.
 
@@ -139,7 +139,7 @@ model that misses it ranks after all that meet it.
 
 - **`Distribution::ModelMeasurements`**, parsed from the manifest, carried by the store record, and reported by
   `InstalledModel` and `PublishedModel`.
-- **`Deployment::UseCase`**, and `DeploymentRequest::forUseCase( UseCase )`, which sets the automatic context's
+- **`Deployment::UseCase`**, and `Deployment::Request::forUseCase( UseCase )`, which sets the automatic context's
   floor to the use case's minimum.
 - **The ceiling of 4.2** in `DeploymentPlanner`, the one place the automatic context is chosen.
 - **The ranking of 4.3** in `planPublishedModels` and a counterpart over installed models, both given the use case.

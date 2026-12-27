@@ -67,7 +67,7 @@ namespace Mila::Tests::Deployment
         template<typename TNetwork, typename TNetworkConfig>
         void expectRecordedChoices(
             const std::string& label, const fs::path& weights, const TNetworkConfig& network_config,
-            const DeploymentRequest& request, const Recorded& on_4070, const Recorded& on_5060_ti )
+            const Request& request, const Recorded& on_4070, const Recorded& on_5060_ti )
         {
             Serialization::WeightsReader reader( weights );
 
@@ -99,26 +99,26 @@ namespace Mila::Tests::Deployment
 
                 ASSERT_TRUE( planned.has_value() ) << at << ": " << planned.error().toString();
 
-                const DeploymentPlan& best = *planned;
+                const Plan& best = *planned;
 
                 std::cout << std::format( "[G2] {:<22} {:<12} context {:>6} chunk {:>4} limit {}\n", label, card,
-                    best.contextLength(), best.prefillChunkRows(), DeploymentPlan::nameOf( best.contextLimitedBy() ) );
+                    best.contextLength(), best.prefillChunkRows(), Plan::nameOf( best.contextLimitedBy() ) );
 
                 EXPECT_EQ( best.contextLength(), *recorded.context_length ) << at;
                 EXPECT_EQ( best.prefillChunkRows(), recorded.chunk_rows ) << at;
-                EXPECT_EQ( best.contextLimitedBy() == DeploymentPlan::ContextLimit::FullPrefillChunk, recorded.held_back )
-                    << at << ": limit " << DeploymentPlan::nameOf( best.contextLimitedBy() );
+                EXPECT_EQ( best.contextLimitedBy() == Plan::ContextLimit::FullPrefillChunk, recorded.held_back )
+                    << at << ": limit " << Plan::nameOf( best.contextLimitedBy() );
 
                 // G4 on the same reading: fixing the chosen context reproduces the plan.
                 const auto fixed = planOnDevice( network,
-                    DeploymentRequest( request ).withContextLength( best.contextLength() ),
+                    Request( request ).withContextLength( best.contextLength() ),
                     reading, network_config.getMaxSequenceLength(),
                     reader.getWeightsMetadata(), reader.getWeightQuantization() );
 
                 ASSERT_TRUE( fixed.has_value() ) << at;
                 EXPECT_EQ( fixed->prefillChunkRows(), best.prefillChunkRows() ) << at;
                 EXPECT_EQ( fixed->footprint().totalDeviceBytes(), best.footprint().totalDeviceBytes() ) << at;
-                EXPECT_EQ( fixed->contextLimitedBy(), DeploymentPlan::ContextLimit::FixedByCaller ) << at;
+                EXPECT_EQ( fixed->contextLimitedBy(), Plan::ContextLimit::FixedByCaller ) << at;
             }
         }
 
@@ -166,7 +166,7 @@ namespace Mila::Tests::Deployment
         // sized to the context though inference embeds one chunk at a time; a chunk wide, the same reading reaches
         // the trained maximum. The rule that chooses is unchanged.
         expectRecordedChoices<Network>( "gemma-4-12b-it-fp4", weights, networkConfigOf<GemmaCudaModel>( weights ),
-            DeploymentRequest{}.withFP4Quantization().withAutomaticContextLength( 1024, kGemmaAndLlamaCeiling ),
+            Request{}.withFP4Quantization().withAutomaticContextLength( 1024, kGemmaAndLlamaCeiling ),
             Recorded{ kRtx4070FreeBytes, 131072, 1024, false },
             Recorded{ kRtx5060TiFreeBytes, 131072, 1024, false } );
     }
@@ -186,7 +186,7 @@ namespace Mila::Tests::Deployment
         // every block replaced 32 per-block sets, which let the top rung rise to 1024; the token embedding's output
         // sized to one chunk rather than the context took them to these. The rule that chooses is unchanged.
         expectRecordedChoices<Network>( "llama-3.1-8b-instruct-fp4", weights, networkConfigOf<LlamaCudaModel>( weights ),
-            DeploymentRequest{}.withFP4Quantization().withAutomaticContextLength( 1024, kGemmaAndLlamaCeiling ),
+            Request{}.withFP4Quantization().withAutomaticContextLength( 1024, kGemmaAndLlamaCeiling ),
             Recorded{ kRtx4070FreeBytes, 40960, 1024, true },
             Recorded{ kRtx5060TiFreeBytes, 73728, 1024, true } );
     }
@@ -208,7 +208,7 @@ namespace Mila::Tests::Deployment
         // context. It rose again, from 11264, when a block's weights became one allocation and stopped rounding each
         // tensor (MemoryFootprint.md 11.8.1). The rule that chooses is unchanged.
         expectRecordedChoices<Network>( "qwen3.8-27b-fp4", weights, networkConfigOf<QwenCudaModel>( weights ),
-            DeploymentRequest{}.withWeightQuantization( WeightQuantization::FP4 ).withAutomaticContextLength( 1024, kQwenCeiling ),
+            Request{}.withWeightQuantization( WeightQuantization::FP4 ).withAutomaticContextLength( 1024, kQwenCeiling ),
             Recorded{ kRtx4070FreeBytes, std::nullopt },
             Recorded{ kRtx5060TiFreeBytes, 18432, 1024, true } );
     }
@@ -228,7 +228,7 @@ namespace Mila::Tests::Deployment
         // RTX 5060 Ti's by one step more (73728) when RoPE stopped holding a table (MemoryFootprint.md 8.4). Both rose
         // again, from 10240 and 74752, when a block's weights became one allocation (MemoryFootprint.md 11.8.1).
         expectRecordedChoices<Network>( "qwen3.8-27b-cb2-3", weights, networkConfigOf<QwenCudaModel>( weights ),
-            DeploymentRequest{}.withPrecisionPlan().withAutomaticContextLength( 1024, kQwenCeiling ),
+            Request{}.withPrecisionPlan().withAutomaticContextLength( 1024, kQwenCeiling ),
             Recorded{ kRtx4070FreeBytes, 19456, 1024, true },
             Recorded{ kRtx5060TiFreeBytes, 84992, 1024, true } );
     }

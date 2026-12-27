@@ -14,9 +14,9 @@ import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
 import Compute.DeviceType;
 import Deployment.InstalledModel;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
+import Deployment.Request;
+import Deployment.Plans;
+import Deployment.Refusal;
 import Dnn.Models.Architectures;
 import Serialization.PackageFiles;
 
@@ -56,12 +56,12 @@ namespace Mila::Deployment
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision = TensorDataType::BF16>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
-    std::expected<DeploymentPlans, DeploymentRefusal> planDeployment(
-        const InstalledModel& model, const DeploymentRequest& request )
+    std::expected<Plans, Refusal> planDeployment(
+        const InstalledModel& model, const Request& request )
     {
         requirePlannable( model );
 
-        std::optional<std::expected<DeploymentPlans, DeploymentRefusal>> planned;
+        std::optional<std::expected<Plans, Refusal>> planned;
 
         Architectures::visit( model.architecture(), [&]( auto named )
             {
@@ -69,7 +69,7 @@ namespace Mila::Deployment
 
                 if constexpr ( !runsOnDevice<Architecture, TDeviceType>() )
                 {
-                    planned = std::unexpected( DeploymentRefusal( DeploymentRefusal::Reason::NoDeviceToPlanOn, {}, {} ) );
+                    planned = std::unexpected( Refusal( Refusal::Reason::NoDeviceToPlanOn, {}, {} ) );
                 }
                 else
                 {
@@ -100,7 +100,7 @@ namespace Mila::Deployment
     export template<DeviceType TDeviceType, TensorDataType TPrecision = TensorDataType::BF16>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
     std::optional<std::vector<WeightQuantization>> fittingWeightQuantizations(
-        const InstalledModel& model, const DeploymentRequest& request )
+        const InstalledModel& model, const Request& request )
     {
         const std::optional<WeightQuantization> stored = model.storedWeightQuantization();
 
@@ -121,7 +121,7 @@ namespace Mila::Deployment
         {
             for ( const WeightQuantization candidate : candidates )
             {
-                DeploymentRequest asked = request;
+                Request asked = request;
                 asked.withWeightQuantization( candidate );
 
                 if ( planDeployment<TDeviceType, TPrecision>( model, asked ).has_value() )

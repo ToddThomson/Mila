@@ -389,7 +389,7 @@ static void printUsage( const char* prog_name )
         << "Your config is read from, and a named prompt is searched for under:\n"
         << "  " << ( resolveConfigRoot().empty()
                         ? std::string( "(no config directory on this platform)" )
-                        : ( resolveConfigRoot() / "chat.json" ).string() ) << "\n"
+                        : Mila::Core::utf8FromPath( ( resolveConfigRoot() / "chat.json" ) ) ) << "\n"
         << "\n"
         << "Config keys:\n"
         << "  model              Installed model name, used until one is chosen with /model load\n"

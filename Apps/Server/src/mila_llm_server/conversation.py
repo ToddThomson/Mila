@@ -153,8 +153,9 @@ def not_offered(kind: str, name: str | None) -> None:
 
 def text_of(content, *, field_name: str) -> str:
     """
-    The text of a message's content, given as text or as a list of parts. A part the model cannot be given --
-    an image, a file, audio -- is refused rather than dropped.
+    The text of a message's content, given as text or as a list of parts, which join with nothing between them, as
+    the models' own templates join them. A part the model cannot be given -- an image, a file, audio -- is refused
+    rather than dropped.
     """
     if content is None:
         return ""

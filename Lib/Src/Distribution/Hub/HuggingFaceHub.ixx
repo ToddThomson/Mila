@@ -51,11 +51,11 @@ namespace Mila::Distribution
 
         std::filesystem::path home;
 
-        if ( const auto user_profile = readEnvironmentVariable( "USERPROFILE" ) )
+        if ( const auto user_profile = readEnvironmentPath( "USERPROFILE" ) )
         {
             home = *user_profile;
         }
-        else if ( const auto home_variable = readEnvironmentVariable( "HOME" ) )
+        else if ( const auto home_variable = readEnvironmentPath( "HOME" ) )
         {
             home = *home_variable;
         }
@@ -181,6 +181,33 @@ namespace Mila::Distribution
     }
 
     /**
+     * @brief Parse a HuggingFace repository's refs, keeping its tags.
+     *
+     * Exposed as parseHuggingFaceListing is. A body of any other shape has no tags.
+     */
+    export std::vector<HubTag> parseHuggingFaceTags( const std::string& body )
+    {
+        const nlohmann::json json = nlohmann::json::parse( body, nullptr, false );
+
+        std::vector<HubTag> tags;
+
+        if ( json.is_discarded() || !json.is_object() || !json.contains( "tags" ) || !json[ "tags" ].is_array() )
+        {
+            return tags;
+        }
+
+        for ( const auto& entry : json[ "tags" ] )
+        {
+            if ( entry.is_object() )
+            {
+                tags.push_back( { entry.value( "name", std::string{} ), entry.value( "targetCommit", std::string{} ) } );
+            }
+        }
+
+        return tags;
+    }
+
+    /**
      * @brief The HuggingFace hub.
      *
      * The only class in the library that names a huggingface.co URL. It composes an HttpClient
@@ -214,6 +241,12 @@ namespace Mila::Distribution
         std::string fetchManifest( const ModelCoordinate& coordinate ) const override
         {
             return fetchText( fileUrl( coordinate, "mila.json" ) );
+        }
+
+        std::vector<HubTag> listTags( const ModelCoordinate& coordinate ) const override
+        {
+            return parseHuggingFaceTags( fetchText( std::format(
+                "https://huggingface.co/api/models/{}/{}/refs", coordinate.organization, coordinate.repository ) ) );
         }
 
         FetchReport fetchFile(
@@ -359,9 +392,9 @@ namespace Mila::Distribution
      */
     export std::unique_ptr<IModelHub> makeDefaultModelHub( ProgressCallback progress = {} )
     {
-        if ( const auto directory = readEnvironmentVariable( kHubDirectoryVariable ) )
+        if ( const auto directory = readEnvironmentPath( kHubDirectoryVariable ) )
         {
-            return std::make_unique<LocalDirectoryHub>( std::filesystem::path( *directory ), std::move( progress ) );
+            return std::make_unique<LocalDirectoryHub>( *directory, std::move( progress ) );
         }
 
         return std::make_unique<HuggingFaceHub>(
@@ -376,9 +409,9 @@ namespace Mila::Distribution
      */
     export std::unique_ptr<IModelHub> makeAnonymousModelHub( ProgressCallback progress = {} )
     {
-        if ( const auto directory = readEnvironmentVariable( kHubDirectoryVariable ) )
+        if ( const auto directory = readEnvironmentPath( kHubDirectoryVariable ) )
         {
-            return std::make_unique<LocalDirectoryHub>( std::filesystem::path( *directory ), std::move( progress ) );
+            return std::make_unique<LocalDirectoryHub>( *directory, std::move( progress ) );
         }
 
         return std::make_unique<HuggingFaceHub>( makeDefaultHttpTransport(), std::string{}, std::move( progress ) );

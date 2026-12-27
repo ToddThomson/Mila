@@ -2,7 +2,7 @@
  * @file Softmax.ixx
  * @brief Device-templated Softmax activation module.
  *
- * Delegates compute to a UnaryOperation backend. Module is stateless (no trainable
+ * Delegates compute to its device's operation. Module is stateless (no trainable
  * parameters) and exposes configuration to callers.
  */
 
@@ -40,8 +40,7 @@ namespace Mila::Dnn
     /**
      * @brief Softmax activation module (device-templated).
      *
-     * Delegates computation to a device-specific UnaryOperation implementation
-     * registered in the OperationRegistry.
+     * Delegates computation to the device operation that OperationTraits resolves at compile time.
      *
      * Softmax is a stateless activation function with no trainable parameters.
      * The operation computes: softmax(x) = exp(x - max(x)) / sum(exp(x - max(x)))
@@ -344,7 +343,7 @@ namespace Mila::Dnn
          * @brief Hook invoked after ExecutionContext is set.
          *
          * Called by Component::setExecutionContext() after the context is
-         * registered. Creates the backend UnaryOperation using the OperationRegistry.
+         * registered. Creates the backend operation.
          *
          * This hook is triggered in two scenarios:
          * - Standalone mode: Immediately in constructor after owned context creation
@@ -440,10 +439,7 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief Create the backend compute operation.
-         *
-         * Uses the shared ExecutionContext from the base class to request a
-         * device-specific UnaryOperation from the OperationRegistry.
+         * @brief Create the backend operation OperationTraits resolves for this device and precision.
          */
         void createOperation()
         {

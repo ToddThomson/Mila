@@ -7,14 +7,14 @@
 export module Deployment.DeploymentChoice;
 
 import std;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
-import Deployment.DeploymentRequest;
+import Deployment.Plan;
+import Deployment.Plans;
+import Deployment.Refusal;
+import Deployment.Request;
 import Deployment.SpeculativeDecode;
 import Distribution.ModelStore;
 export import Deployment.ChosenDeployment;
-export import Deployment.DeploymentPreferences;
+export import Deployment.Preferences;
 export import Deployment.KvCacheChoice;
 
 namespace Mila::Deployment
@@ -26,13 +26,13 @@ namespace Mila::Deployment
      * Both are worth more than a faster reply. Experts the draft model moves to host memory are not counted: the speedup
      * was measured with them there (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7).
      */
-    export inline bool draftModelFits( const DeploymentPlan& without, const DeploymentPlan& with ) noexcept
+    export inline bool draftModelFits( const Plan& without, const Plan& with ) noexcept
     {
         return with.contextLength() >= without.contextLength() && with.prefillChunkRows() >= without.prefillChunkRows();
     }
 
     /// Plans one model for a request, as ModelHandle::planFor does.
-    export using PlanModel = std::function<std::expected<DeploymentPlans, DeploymentRefusal>( const DeploymentRequest& )>;
+    export using PlanModel = std::function<std::expected<Plans, Refusal>( const Request& )>;
 
     /**
      * @brief The request and plan a model should run with: its KV cache the one preferred or chooseKvCache's, then its draft
@@ -50,11 +50,11 @@ namespace Mila::Deployment
      * @param preferences What the person settled.
      * @param draft       The draft model the package carries, with the tokens it proposes a round; empty for none.
      */
-    export ChosenDeployment chooseDeployment( const DeploymentRequest& request, const PlanModel& plan,
-        const DeploymentPreferences& preferences = {}, const std::optional<SpeculativeDecode>& draft = std::nullopt );
+    export ChosenDeployment chooseDeployment( const Request& request, const PlanModel& plan,
+        const Preferences& preferences = {}, const std::optional<SpeculativeDecode>& draft = std::nullopt );
 
     /// chooseDeployment for an installed model and the draft model its package carries.
-    export ChosenDeployment chooseDeployment( std::string_view name, const DeploymentRequest& request,
-        const DeploymentPreferences& preferences = {},
+    export ChosenDeployment chooseDeployment( std::string_view name, const Request& request,
+        const Preferences& preferences = {},
         const Mila::Distribution::ModelStore& store = Mila::Distribution::ModelStore{} );
 }

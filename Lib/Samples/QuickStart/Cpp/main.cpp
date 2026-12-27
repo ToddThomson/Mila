@@ -182,7 +182,7 @@ int main( int argc, char** argv )
         // No context length is given, so the model loads at the longest one this GPU can
         // hold. withContextLength( 4096 ) fixes it instead.
         auto model = GemmaModel<DeviceType::Cuda, TensorDataType::BF16>::load(
-            installed->weights_path, Mila::Deployment::DeploymentRequest{}.withFP4Quantization() );
+            installed->weights_path, Mila::Deployment::Request{}.withFP4Quantization() );
 
         std::cout << "Context: " << model->getDeploymentPlan().contextLength() << " tokens\n";
 

@@ -112,7 +112,7 @@ Mila library   Mila::Agents: conversation, tool calling, agent core, autonomy po
                                          |
 Mila library   Model handle + factory (architecture -> concrete type, from the manifest)
 (models API)
-               planDeployment -> DeploymentPlan -> load
+               planDeployment -> Deployment::Plan -> load
                (Lib/Src)    Models, Components, Operations, Tensors, Compute
                                          |
                    CUDA / Metal     (CPU: memory and tensors, no operations)
@@ -193,7 +193,7 @@ auto agent = Mila::Agents::Agent::create( "qwen4-35b-a3b-q4_0-q8_0", {}, std::mo
 
 agent.respond( "Why does the parser test fail?", onEvent );
 
-const DeploymentPlan& plan = agent.plan();   // what was decided, and what bound it
+const Deployment::Plan& plan = agent.plan();   // what was decided, and what bound it
 auto& model = agent.model();                 // the handle; from here, the typed model and its components
 ```
 

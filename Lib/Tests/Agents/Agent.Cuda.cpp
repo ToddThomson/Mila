@@ -67,9 +67,9 @@ namespace Mila::Tests::AI
                 } };
         }
 
-        DeploymentRequest requestOn( int device_index )
+        Deployment::Request requestOn( int device_index )
         {
-            DeploymentRequest request;
+            Deployment::Request request;
             request.withAllowedDevices( DeviceId{ DeviceType::Cuda, device_index } );
             request.withContextLength( kContextLength );
 
@@ -91,11 +91,11 @@ namespace Mila::Tests::AI
         }
 
         /// The first CUDA device that holds the model at the test's context, or nothing.
-        std::optional<DeploymentRequest> requestThatFits( const std::string& name )
+        std::optional<Deployment::Request> requestThatFits( const std::string& name )
         {
             for ( int device = 0; device < getDeviceCount( DeviceType::Cuda ); ++device )
             {
-                const DeploymentRequest request = requestOn( device );
+                const Deployment::Request request = requestOn( device );
 
                 if ( Agent::Handle::planFor( name, request ).has_value() )
                 {
@@ -1456,11 +1456,11 @@ namespace Mila::Tests::AI
         session.openConversation( { { Conversation::Role::User, "Hello" }, { Conversation::Role::Assistant, "Hi." } } );
 
         // Headroom no card has: refused by the planner, after the check passed.
-        DeploymentRequest request = *requestThatFits( *name );
+        Deployment::Request request = *requestThatFits( *name );
         request.withHeadroom( std::size_t( 1 ) << 60 );
 
         ASSERT_FALSE( Agent::check( *name, request ).has_value() );
-        EXPECT_THROW( (void)Agent::create( *name, request, std::move( session ) ), DeploymentRefusedError );
+        EXPECT_THROW( (void)Agent::create( *name, request, std::move( session ) ), Deployment::RefusedError );
         EXPECT_EQ( session.conversation().size(), 2u );
     }
 
@@ -1476,7 +1476,7 @@ namespace Mila::Tests::AI
         Session session;
         session.openConversation( { { Conversation::Role::User, "Hello" }, { Conversation::Role::Assistant, "Hi." } } );
 
-        DeploymentRequest request = *requestThatFits( *name );
+        Deployment::Request request = *requestThatFits( *name );
         request.withContextLength( dim_t( 1 ) << 30 );
 
         const std::optional<OpenRefusal> refusal = Agent::check( *name, request );
@@ -1497,7 +1497,7 @@ namespace Mila::Tests::AI
         }
 
         std::vector<std::string> arguments_seen;
-        DeploymentRequest request = *requestThatFits( *name );
+        Deployment::Request request = *requestThatFits( *name );
 
         auto agent = Agent::create( *name, request, Session{}
             .withTool( weatherTool( arguments_seen ) )

@@ -29,7 +29,7 @@ namespace Mila::Tests::Deployment
         {
         public:
 
-            using Answer = std::function<std::optional<KvCachePrice>( const DeploymentRequest& )>;
+            using Answer = std::function<std::optional<KvCachePrice>( const Request& )>;
 
             explicit DescribedModel( Answer answer ) : answer_( std::move( answer ) )
             {
@@ -37,7 +37,7 @@ namespace Mila::Tests::Deployment
 
             PlanModel planner()
             {
-                return [this]( const DeploymentRequest& request ) -> std::expected<DeploymentPlans, DeploymentRefusal>
+                return [this]( const Request& request ) -> std::expected<Plans, Refusal>
                     {
                         asked.push_back( request );
 
@@ -47,24 +47,24 @@ namespace Mila::Tests::Deployment
                             throw std::runtime_error( "it fits nowhere" );
 
                         const DeviceReading reading{ .device = Compute::DeviceId{ Compute::DeviceType::Cuda, 0 } };
-                        DeploymentPlan plan( reading, price->context_length, DeploymentPlan::ContextLimit::DeviceMemory, {}, {},
+                        Plan plan( reading, price->context_length, Plan::ContextLimit::DeviceMemory, {}, {},
                             WeightQuantization::Q4_0, request.getKvCacheCompression(), {}, "q4_0", request.getSpeculativeDecode() );
 
                         if ( price->experts_on_device )
                             plan = plan.withExpertsOnDevice( *price->experts_on_device, {}, {} );
 
-                        return DeploymentPlans( { plan } );
+                        return Plans( { plan } );
                     };
             }
 
-            std::vector<DeploymentRequest> asked;
+            std::vector<Request> asked;
 
         private:
 
             Answer answer_;
         };
 
-        bool isFp8( const DeploymentRequest& request )
+        bool isFp8( const Request& request )
         {
             return request.getKvCacheCompression() == KvCacheCompression::FP8;
         }
@@ -109,10 +109,10 @@ namespace Mila::Tests::Deployment
     // A model the uncompressed cache takes to the depth, no expert left off the device, is planned once.
     TEST( KvCacheChoiceTest, AnAutomaticContextIsAskedForAtTheAgenticDepthAndPlannedOnceWhereItIsReached )
     {
-        DescribedModel model( []( const DeploymentRequest& ) { return KvCachePrice{ 262144 }; } );
+        DescribedModel model( []( const Request& ) { return KvCachePrice{ 262144 }; } );
 
         const ChosenDeployment chosen = chooseDeployment(
-            DeploymentRequest().withAutomaticContextLength().withKvCacheCompression( KvCacheCompression::FP8 ), model.planner() );
+            Request().withAutomaticContextLength().withKvCacheCompression( KvCacheCompression::FP8 ), model.planner() );
 
         ASSERT_EQ( model.asked.size(), 1u );
         EXPECT_EQ( model.asked[ 0 ].getContextFloor(), kAgenticContextLength );
@@ -123,11 +123,11 @@ namespace Mila::Tests::Deployment
 
     TEST( KvCacheChoiceTest, AModelWhoseExpertsAreSplitIsPlannedWithBoth )
     {
-        DescribedModel model( []( const DeploymentRequest& request )
+        DescribedModel model( []( const Request& request )
             { return isFp8( request ) ? KvCachePrice{ 262144, 76 } : KvCachePrice{ 229376, 56 }; } );
 
         const ChosenDeployment chosen =
-            chooseDeployment( DeploymentRequest().withAutomaticContextLength(), model.planner() );
+            chooseDeployment( Request().withAutomaticContextLength(), model.planner() );
 
         ASSERT_EQ( model.asked.size(), 2u );
         EXPECT_TRUE( isFp8( chosen.request ) );
@@ -139,15 +139,15 @@ namespace Mila::Tests::Deployment
     // Neither cache reaches the depth: the load is left the request as it came, with no floor, and no plan.
     TEST( KvCacheChoiceTest, AModelNeitherCacheTakesToTheDepthIsLeftToItsLoad )
     {
-        DescribedModel model( []( const DeploymentRequest& ) { return std::nullopt; } );
+        DescribedModel model( []( const Request& ) { return std::nullopt; } );
 
         const ChosenDeployment chosen =
-            chooseDeployment( DeploymentRequest().withAutomaticContextLength(), model.planner() );
+            chooseDeployment( Request().withAutomaticContextLength(), model.planner() );
 
         EXPECT_EQ( model.asked.size(), 2u );
         EXPECT_FALSE( chosen.plan.has_value() );
         EXPECT_FALSE( isFp8( chosen.request ) );
-        EXPECT_EQ( chosen.request.getContextFloor(), DeploymentRequest::kContextStep );
+        EXPECT_EQ( chosen.request.getContextFloor(), Request::kContextStep );
         EXPECT_NE( chosen.account.find( "it fits nowhere" ), std::string::npos ) << chosen.account;
     }
 
@@ -155,11 +155,11 @@ namespace Mila::Tests::Deployment
     // rescued by it: the person asked for that length, and the load says what does not fit.
     TEST( KvCacheChoiceTest, AFixedContextIsPlannedAsFixed )
     {
-        DescribedModel model( []( const DeploymentRequest& request ) { return KvCachePrice{ request.getContextLength() }; } );
+        DescribedModel model( []( const Request& request ) { return KvCachePrice{ request.getContextLength() }; } );
 
-        const ChosenDeployment chosen = chooseDeployment( DeploymentRequest().withContextLength( 32768 ), model.planner() );
+        const ChosenDeployment chosen = chooseDeployment( Request().withContextLength( 32768 ), model.planner() );
 
-        for ( const DeploymentRequest& asked : model.asked )
+        for ( const Request& asked : model.asked )
             EXPECT_EQ( asked.getContextLength(), 32768 );
 
         EXPECT_EQ( model.asked.size(), 2u );
@@ -171,12 +171,12 @@ namespace Mila::Tests::Deployment
     // A ceiling below the depth is the person's, so no floor is raised past it.
     TEST( KvCacheChoiceTest, ACeilingBelowTheDepthIsKept )
     {
-        DescribedModel model( []( const DeploymentRequest& ) { return KvCachePrice{ 16384 }; } );
+        DescribedModel model( []( const Request& ) { return KvCachePrice{ 16384 }; } );
 
         const ChosenDeployment chosen = chooseDeployment(
-            DeploymentRequest().withAutomaticContextLength( DeploymentRequest::kContextStep, 16384 ), model.planner() );
+            Request().withAutomaticContextLength( Request::kContextStep, 16384 ), model.planner() );
 
-        EXPECT_EQ( model.asked[ 0 ].getContextFloor(), DeploymentRequest::kContextStep );
+        EXPECT_EQ( model.asked[ 0 ].getContextFloor(), Request::kContextStep );
         EXPECT_EQ( model.asked[ 0 ].getContextCeiling(), 16384 );
         EXPECT_FALSE( isFp8( chosen.request ) );
     }
@@ -185,7 +185,7 @@ namespace Mila::Tests::Deployment
     {
         const SpeculativeDecode kDraft{ "draft.safetensors", 6 };
 
-        bool isDrafted( const DeploymentRequest& request )
+        bool isDrafted( const Request& request )
         {
             return request.getSpeculativeDecode().has_value();
         }
@@ -195,11 +195,11 @@ namespace Mila::Tests::Deployment
     // it and 70 with it.
     TEST( DraftModelChoiceTest, ADraftModelThatLeavesTheContextIsUsed )
     {
-        DescribedModel model( []( const DeploymentRequest& request )
+        DescribedModel model( []( const Request& request )
             { return KvCachePrice{ 262144, isDrafted( request ) ? 70 : isFp8( request ) ? 84 : 56 }; } );
 
         const ChosenDeployment chosen =
-            chooseDeployment( DeploymentRequest().withAutomaticContextLength(), model.planner(), {}, kDraft );
+            chooseDeployment( Request().withAutomaticContextLength(), model.planner(), {}, kDraft );
 
         ASSERT_EQ( model.asked.size(), 3u );
         EXPECT_FALSE( isDrafted( model.asked[ 0 ] ) || isDrafted( model.asked[ 1 ] ) ) << "the cache is chosen without it";
@@ -215,7 +215,7 @@ namespace Mila::Tests::Deployment
     {
         for ( const bool refused : { true, false } )
         {
-            DescribedModel model( [&]( const DeploymentRequest& request ) -> std::optional<KvCachePrice>
+            DescribedModel model( [&]( const Request& request ) -> std::optional<KvCachePrice>
                 {
                     if ( !isDrafted( request ) )
                         return KvCachePrice{ 81920 };
@@ -224,7 +224,7 @@ namespace Mila::Tests::Deployment
                 } );
 
             const ChosenDeployment chosen =
-                chooseDeployment( DeploymentRequest().withAutomaticContextLength(), model.planner(), {}, kDraft );
+                chooseDeployment( Request().withAutomaticContextLength(), model.planner(), {}, kDraft );
 
             ASSERT_TRUE( chosen.plan.has_value() );
             EXPECT_EQ( chosen.plan->contextLength(), 81920 );
@@ -239,7 +239,7 @@ namespace Mila::Tests::Deployment
         {
             const DeviceReading reading{ .device = Compute::DeviceId{ Compute::DeviceType::Cuda, 0 } };
 
-            return DeploymentPlan( reading, 65536, DeploymentPlan::ContextLimit::DeviceMemory, { .chunk_rows = chunk }, {},
+            return Plan( reading, 65536, Plan::ContextLimit::DeviceMemory, { .chunk_rows = chunk }, {},
                 WeightQuantization::Q4_0, KvCacheCompression::FP8, {}, "q4_0" );
         };
 
@@ -249,12 +249,12 @@ namespace Mila::Tests::Deployment
 
     TEST( DraftModelChoiceTest, WhatThePersonSettledIsNotChosenAgain )
     {
-        DescribedModel model( []( const DeploymentRequest& ) { return KvCachePrice{ 16384 }; } );
-        const DeploymentRequest request = DeploymentRequest().withAutomaticContextLength();
+        DescribedModel model( []( const Request& ) { return KvCachePrice{ 16384 }; } );
+        const Request request = Request().withAutomaticContextLength();
 
         const ChosenDeployment off = chooseDeployment( request, model.planner(), { .draft_model = false }, kDraft );
 
-        for ( const DeploymentRequest& asked : model.asked )
+        for ( const Request& asked : model.asked )
             EXPECT_FALSE( isDrafted( asked ) );
 
         EXPECT_FALSE( off.plan->speculativeDecode().has_value() );
@@ -264,7 +264,7 @@ namespace Mila::Tests::Deployment
 
         ASSERT_EQ( model.asked.size(), 2u ) << "one plan with the cache named, one with the draft model";
         EXPECT_TRUE( isFp8( model.asked[ 0 ] ) && isFp8( model.asked[ 1 ] ) );
-        EXPECT_EQ( model.asked[ 0 ].getContextFloor(), DeploymentRequest::kContextStep );
+        EXPECT_EQ( model.asked[ 0 ].getContextFloor(), Request::kContextStep );
         EXPECT_EQ( fp8.plan->speculativeDecode(), kDraft );
     }
 }

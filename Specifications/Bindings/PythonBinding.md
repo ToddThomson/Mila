@@ -65,13 +65,13 @@ already FP4 bytes — loads without the caller knowing what it is. `load` keeps 
 quantization argument because a loose artifact is unquantized and the choice is then real; Gemma
 defaults it to FP4 so the 12B loads on a consumer card rather than OOM-ing at BF16.
 
-**Both loads send a `DeploymentRequest`** (`Deployment.md` Phase 4, `0.21.0-dev+7`). `context_length`
+**Both loads send a `Deployment::Request`** (`Deployment.md` Phase 4, `0.21.0-dev+7`). `context_length`
 is a positive number or `"auto"`, the default, which is the library's own default request: the planner
 picks the longest context that fits, headroom zero. It crosses the std-only boundary as
 `std::optional<int64_t>`, nullopt meaning automatic, and `"auto"` is parsed in `Mila_py.cpp` so a bad
 value is a `ValueError` before any file is opened. The `context_length` property reads the loaded model's
-`DeploymentPlan`, since `get_config()["max_sequence_length"]` is the trained maximum. A refusal is caught
-as `DeploymentRefusedError` and rethrown as `RuntimeError` in the binding's own words (`describeRefusal`,
+`Deployment::Plan`, since `get_config()["max_sequence_length"]` is the trained maximum. A refusal is caught
+as `Deployment::RefusedError` and rethrown as `RuntimeError` in the binding's own words (`describeRefusal`,
 `Mila_py.Wrappers.cpp`): the library names the reason and the numbers, the sentence is the presenter's.
 
 **Not exposed:** `GptModel`. This matters more than it looks — see *Weights* below.

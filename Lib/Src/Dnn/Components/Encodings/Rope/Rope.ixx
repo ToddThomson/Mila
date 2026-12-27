@@ -38,8 +38,7 @@ namespace Mila::Dnn
     /**
      * @brief Device-templated RoPE component.
      *
-     * Rotates Q and K in-place using a PairedOperation backend registered
-     * as "RopeOp". The component owns no forward output buffers -- rotation
+     * Rotates Q and K in-place using its device's RoPE operation. The component owns no forward output buffers -- rotation
      * writes directly back into the caller-provided tensors (typically views
      * into a fused QKV projection buffer).
      *
@@ -283,10 +282,8 @@ namespace Mila::Dnn
         /**
          * @brief What onBuilding() would allocate for this context, without allocating.
          *
-         * NOT additive across layers. The cos/sin caches are process-wide and shared
-         * through RopeCacheRegistry, so the operation reports what one owner pays and a
-         * transformer summing its layers must deduplicate by cache key. See
-         * CudaRopeOp::getRequiredStateMemorySize and MemoryFootprint.md section 6.2.
+         * The angles are calculated where they are used and the operation holds no table
+         * (MemoryFootprint.md 8.4), so only a training build allocates: its gradients.
          */
         MemoryStats getRequiredMemory( const BuildContext& context ) const override
         {

@@ -367,7 +367,7 @@ namespace Mila::Tests::Dnn::Models
 
     TEST_F( GemmaDraftModelCudaTests, FamiliesWithoutADraftModelRefuseTheRequest )
     {
-        const auto request = DeploymentRequest().withContextLength( 1024 ).withSpeculativeDecode( "drafter.bin", 3 );
+        const auto request = Deployment::Request().withContextLength( 1024 ).withSpeculativeDecode( "drafter.bin", 3 );
 
         using Llama = LlamaModel<DeviceType::Cuda, TensorDataType::BF16>;
         using Qwen = QwenModel<DeviceType::Cuda, TensorDataType::BF16>;
@@ -375,7 +375,7 @@ namespace Mila::Tests::Dnn::Models
         // Refused before the package is read.
         EXPECT_THROW( ( void )Llama::planDeployment( "absent.safetensors", request ), std::invalid_argument );
         EXPECT_THROW( ( void )Qwen::planDeployment( "absent.safetensors", request ), std::invalid_argument );
-        EXPECT_THROW( ( void )DeploymentRequest().withSpeculativeDecode( "drafter.bin", 8 ), std::invalid_argument );
+        EXPECT_THROW( ( void )Deployment::Request().withSpeculativeDecode( "drafter.bin", 8 ), std::invalid_argument );
     }
 
     // Gemma4Mtp.md 5.2: greedy generation with the draft model gives the tokens greedy generation gives without it,
@@ -405,7 +405,7 @@ namespace Mila::Tests::Dnn::Models
         params.max_new_tokens = 256;
         params.sampling.temperature = 0.0f;
 
-        const auto generate = [&]( const DeploymentRequest& request, bool replay )
+        const auto generate = [&]( const Deployment::Request& request, bool replay )
         {
             auto model = GemmaBf16::load( weights, request );
             model->setDecodeReplay( replay );
@@ -418,10 +418,10 @@ namespace Mila::Tests::Dnn::Models
             return tokens;
         };
 
-        const DeploymentRequest plain_request = DeploymentRequest()
+        const Deployment::Request plain_request = Deployment::Request()
             .withWeightQuantization( WeightQuantization::Q4_0 )
             .withContextLength( 4096 );
-        const DeploymentRequest drafted_request = DeploymentRequest( plain_request ).withSpeculativeDecode( drafter, kDraftTokens );
+        const Deployment::Request drafted_request = Deployment::Request( plain_request ).withSpeculativeDecode( drafter, kDraftTokens );
 
         // One 12B on the card at a time.
         const auto plain = generate( plain_request, true );

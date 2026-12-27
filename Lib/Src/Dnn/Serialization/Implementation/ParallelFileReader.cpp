@@ -22,6 +22,7 @@ module;
 module Serialization.ParallelFileReader;
 
 import std;
+import Core.FilePath;
 
 namespace Mila::Dnn::Serialization
 {
@@ -38,7 +39,7 @@ namespace Mila::Dnn::Serialization
 
                 if ( file == INVALID_HANDLE_VALUE )
                 {
-                    throw std::runtime_error( std::format( "Cannot open {}: error {}", path_.string(), ::GetLastError() ) );
+                    throw std::runtime_error( std::format( "Cannot open {}: error {}", Core::utf8FromPath( path_ ), ::GetLastError() ) );
                 }
 
                 files_.push_back( reinterpret_cast<std::intptr_t>( file ) );
@@ -48,7 +49,7 @@ namespace Mila::Dnn::Serialization
 
             if ( file < 0 )
             {
-                throw std::runtime_error( std::format( "Cannot open {}: error {}", path_.string(), errno ) );
+                throw std::runtime_error( std::format( "Cannot open {}: error {}", Core::utf8FromPath( path_ ), errno ) );
             }
 
             files_.push_back( file );
@@ -173,7 +174,7 @@ namespace Mila::Dnn::Serialization
             if ( !read || got == 0 )
             {
                 throw std::runtime_error( std::format( "Read failed at offset {} ({} of {} bytes) in {}", position, done,
-                    piece.bytes, path_.string() ) );
+                    piece.bytes, Core::utf8FromPath( path_ ) ) );
             }
 
             done += static_cast<std::size_t>( got );

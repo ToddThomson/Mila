@@ -17,6 +17,7 @@ module;
 export module Agents.SecondNameWatch;
 
 import std;
+import Core.FilePath;
 
 namespace Mila::Agents
 {
@@ -97,7 +98,7 @@ namespace Mila::Agents
 
             if ( !GetVolumePathNameW( folder_.c_str(), volume.data(), static_cast<DWORD>( volume.size() ) ) )
             {
-                throw std::runtime_error( std::format( "the volume of '{}' could not be read (error {})", folder.string(), GetLastError() ) );
+                throw std::runtime_error( std::format( "the volume of '{}' could not be read (error {})", Core::utf8FromPath( folder ), GetLastError() ) );
             }
 
             volume.resize( std::wcslen( volume.c_str() ) );
@@ -123,7 +124,7 @@ namespace Mila::Agents
 
             if ( folder_handle_ == INVALID_HANDLE_VALUE )
             {
-                throw std::runtime_error( std::format( "'{}' could not be opened to watch (error {})", folder.string(), GetLastError() ) );
+                throw std::runtime_error( std::format( "'{}' could not be opened to watch (error {})", Core::utf8FromPath( folder ), GetLastError() ) );
             }
 
             read_event_ = CreateEventW( nullptr, TRUE, FALSE, nullptr );
@@ -134,7 +135,7 @@ namespace Mila::Agents
                 const DWORD error = GetLastError();
                 close();
 
-                throw std::runtime_error( std::format( "'{}' cannot be watched (error {})", folder.string(), error ) );
+                throw std::runtime_error( std::format( "'{}' cannot be watched (error {})", Core::utf8FromPath( folder ), error ) );
             }
 
             watcher_ = std::thread( [this] { watch(); } );

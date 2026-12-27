@@ -15,10 +15,18 @@ namespace Mila::Distribution
      * @brief What a model was trained to do, and the input it reads besides text.
      *
      * Declared by the manifest, never inferred from the family, so two models of one family can differ. A manifest
-     * written before these fields existed declares only `instruct`, and none of the rest.
+     * written before these fields existed declares only `instruct`.
      */
     export struct ModelCapabilities
     {
+        /**
+         * @brief The manifest says what the model can do.
+         *
+         * False for one written before capabilities existed: every other field but `instruct` is then unknown, and its
+         * false is not a no.
+         */
+        bool declared{ true };
+
         /// Instruction-tuned: it takes turns and a chat template.
         bool instruct{ false };
 

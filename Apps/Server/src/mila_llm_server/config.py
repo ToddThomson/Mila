@@ -100,7 +100,9 @@ class LoadedModel:
     variant: str = ""
     instruct: bool = True
 
-    # Declared by the manifest, for the model cards a client reads before it drives the model.
+    # Declared by the manifest, for the model cards a client reads before it drives the model. A model published before
+    # manifests said what it can do declares neither, and its card then says nothing rather than no.
+    capabilities_declared: bool = False
     tools: bool = False
     thinking: bool = False
 

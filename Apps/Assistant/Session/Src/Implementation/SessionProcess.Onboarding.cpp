@@ -52,8 +52,6 @@ namespace Mila::Assistant
     using Mila::Dnn::Conversation::Role;
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
-    using Mila::Deployment::DeploymentRequest;
-    using Mila::Deployment::DeploymentRefusedError;
     using Mila::Deployment::InstalledModel;
     using Mila::Agents::AgentEvent;
     using Mila::Agents::ToolAnswer;
@@ -87,7 +85,7 @@ namespace Mila::Assistant
         }
 
         // The request is made here, on the session's thread, which owns the settings it reads.
-        const DeploymentRequest request = requestFor( std::nullopt );
+        const Deployment::Request request = requestFor( std::nullopt );
 
         if ( onboarding_worker_.joinable() )
         {
@@ -97,7 +95,7 @@ namespace Mila::Assistant
         onboarding_worker_ = std::jthread( [this, request, download]() { prepareOnboarding( request, download ); } );
     }
 
-    void SessionProcess::prepareOnboarding( DeploymentRequest request, bool download )
+    void SessionProcess::prepareOnboarding( Deployment::Request request, bool download )
     {
         nlohmann::json listed;
 

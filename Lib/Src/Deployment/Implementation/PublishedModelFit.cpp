@@ -7,9 +7,9 @@
 module Deployment.PublishedModelFit;
 
 import std;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
+import Deployment.Request;
+import Deployment.Plans;
+import Deployment.Refusal;
 import Deployment.ModelHandle;
 import Deployment.OpenRefusal;
 import Deployment.OpenRefusedError;
@@ -36,7 +36,7 @@ namespace Mila::Deployment
             return 3;
         }
 
-        PublishedModelFit planOne( PublishedModel model, const IModelHub& hub, const DeploymentRequest& request,
+        PublishedModelFit planOne( PublishedModel model, const IModelHub& hub, const Request& request,
             const ModelStore& store )
         {
             PublishedModelFit fit{ std::move( model ), std::nullopt, std::nullopt, std::nullopt, {} };
@@ -75,7 +75,7 @@ namespace Mila::Deployment
     }
 
     std::vector<PublishedModelFit> planPublishedModels( const IModelHub& hub, const std::string& owner,
-        const DeploymentRequest& request, const ModelStore& store )
+        const Request& request, const ModelStore& store )
     {
         std::vector<PublishedModelFit> fits;
 

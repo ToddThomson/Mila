@@ -18,9 +18,9 @@ import Dnn.GenerateStatus;
 import Dnn.TensorTypes;
 import Dnn.Models.Conversation.Protocol;
 import Data.BpeTokenizer;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlan;
+import Deployment.Plan;
+import Deployment.Request;
+import Deployment.Plan;
 import Deployment.InstalledModel;
 import Distribution.ModelStore;
 import Distribution.SamplingRecommendation;
@@ -80,7 +80,7 @@ namespace Mila::Agents
          *        would. What create refuses before it reads a file, so a program can ask before it releases a model.
          */
         [[nodiscard]] static std::optional<OpenRefusal> check(
-            std::string_view name, const DeploymentRequest& request = {}, const ModelStore& store = ModelStore{} );
+            std::string_view name, const Deployment::Request& request = {}, const ModelStore& store = ModelStore{} );
 
         /**
          * @brief Open an installed model on the best plan for the request, ready to converse in the session.
@@ -89,13 +89,13 @@ namespace Mila::Agents
          * as it was, conversation included.
          *
          * @throws OpenRefusedError       for every refusal check gives, before anything is loaded.
-         * @throws DeploymentRefusedError as Handle::open.
+         * @throws Deployment::RefusedError as Handle::open.
          */
-        static Agent create( std::string_view name, const DeploymentRequest& request = {}, Session&& session = {},
+        static Agent create( std::string_view name, const Deployment::Request& request = {}, Session&& session = {},
             const ModelStore& store = ModelStore{} );
 
         /// create, on a plan already made for the model (Handle::planFor), planning nothing.
-        static Agent create( std::string_view name, const DeploymentPlan& plan, Session&& session = {},
+        static Agent create( std::string_view name, const Deployment::Plan& plan, Session&& session = {},
             const ModelStore& store = ModelStore{} );
 
         /**
@@ -239,7 +239,7 @@ namespace Mila::Agents
         CompactionOutcome compact( const EventSink& on_event = {}, std::stop_token stop = {} );
 
         /// The plan the model was loaded on.
-        [[nodiscard]] const DeploymentPlan& plan() const noexcept;
+        [[nodiscard]] const Deployment::Plan& plan() const noexcept;
 
         /// The model, and from it the typed model and its components. Shared, it is every agent's: generating
         /// through it directly bypasses the turns.

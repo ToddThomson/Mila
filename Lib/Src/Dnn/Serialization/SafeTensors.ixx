@@ -10,6 +10,7 @@
 export module Serialization.SafeTensors;
 
 import std;
+import Core.FilePath;
 export import Serialization.TensorSavePass;
 
 import nlohmann.json;
@@ -160,16 +161,12 @@ namespace Mila::Dnn::Serialization
                 std::filesystem::create_directories( parent );
             }
 
-            // std::fopen is deprecated by the MSVC CRT and not by the C++ standard, and fopen_s is not portable.
-            // The writer owns the FILE* it opens and never hands it out. Suppressed at the call, since the
-            // deprecation reaches this file from the std module, where no macro defined here can lift it.
-#pragma warning( suppress : 4996 )
-            file_.reset( std::fopen( filepath.string().c_str(), "wb" ) );
+            file_ = Core::openFile( filepath, "wb" );
 
             if ( file_ == nullptr )
             {
                 throw std::runtime_error(
-                    "Cannot open safetensors file for writing: " + filepath.string() );
+                    "Cannot open safetensors file for writing: " + Core::utf8FromPath( filepath ) );
             }
         }
 
@@ -397,7 +394,7 @@ namespace Mila::Dnn::Serialization
             {
                 throw std::runtime_error(
                     std::format( "SafeTensorsWriter: failed writing {} to {}",
-                        description, filepath_.string() ) );
+                        description, Core::utf8FromPath( filepath_ ) ) );
             }
         }
 
@@ -415,7 +412,7 @@ namespace Mila::Dnn::Serialization
         // C stdio rather than std::ofstream: stream I/O instantiated from a module unit
         // trips MSVC's C2079 on basic_istream::sentry, transitively through <fstream>.
         // Same avoidance as WeightsReader and TokenSequenceLoader.
-        std::unique_ptr<std::FILE, int( * )( std::FILE* )> file_{ nullptr, &std::fclose };
+        Core::FileHandle file_{ nullptr, &std::fclose };
 
         std::vector<Entry> entries_;
         std::map<std::string, std::string> metadata_;

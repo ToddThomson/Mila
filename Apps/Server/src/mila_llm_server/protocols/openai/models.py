@@ -17,10 +17,6 @@ class OpenAIModelsAdapter(ModelsCapable):
     def format_models_response(self) -> dict:
         created = int(time.time())
 
-        # What the manifest declares rather than what a family is assumed to do. A client reads this card to
-        # decide how to drive the model -- Codex degrades its whole loop when the card and the server disagree.
-        tool_capable = loaded.tools
-
         card = {
             "id": loaded.name,
             "object": "model",
@@ -30,15 +26,9 @@ class OpenAIModelsAdapter(ModelsCapable):
             # The model has no output limit of its own, so one reply may fill the context.
             "max_output_tokens": loaded.context_length,
             "supports_parallel_tool_calls": False,
-            "supports_reasoning": loaded.thinking,
             "reasoning_summary_format": "none",
             "slug": loaded.name,
             "display_name": loaded.name,
-            "capabilities": {
-                "tools": tool_capable,
-                "apply_patch": tool_capable,
-                "exec_command": tool_capable,
-            },
             # Beyond OpenAI's model object, which carries no lineage. A client that lists
             # models is the one place a served model is presented to a person, so a license
             # requiring displayed attribution is answered here; attribution is empty when
@@ -53,6 +43,17 @@ class OpenAIModelsAdapter(ModelsCapable):
             "mila_version": loaded.mila_version,
             "device": loaded.device,
         }
+
+        # What the manifest declares rather than what a family is assumed to do. A client reads this card to
+        # decide how to drive the model -- Codex degrades its whole loop when the card and the server disagree -- so a
+        # model that declares nothing gets neither field: a false would deny what is only unknown.
+        if loaded.capabilities_declared:
+            card["supports_reasoning"] = loaded.thinking
+            card["capabilities"] = {
+                "tools": loaded.tools,
+                "apply_patch": loaded.tools,
+                "exec_command": loaded.tools,
+            }
 
         return {
             "object": "list",

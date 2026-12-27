@@ -1065,7 +1065,7 @@ namespace Mila::ChatApp
         /// The cache the loaded model runs with, marked when it was chosen for the model rather than set.
         std::string describeKvCache() const
         {
-            const std::optional<DeploymentPlan>& plan = session_.deploymentPlan();
+            const std::optional<Deployment::Plan>& plan = session_.deploymentPlan();
 
             if ( config().kv_cache )
                 return std::string( kvCacheName( *config().kv_cache ) );
@@ -1110,9 +1110,9 @@ namespace Mila::ChatApp
 
             // From the plan this model's own load ran, not a fresh one: a plan made with the model
             // resident would describe a card that still holds it.
-            const std::optional<DeploymentPlan>& plan = session_.deploymentPlan();
+            const std::optional<Deployment::Plan>& plan = session_.deploymentPlan();
 
-            if ( !plan || plan->contextLimitedBy() == DeploymentPlan::ContextLimit::FixedByCaller )
+            if ( !plan || plan->contextLimitedBy() == Deployment::Plan::ContextLimit::FixedByCaller )
             {
                 std::cout << std::format( "  {:<16}not measured (set /context auto to measure it)\n",
                     "Largest fit:" );
@@ -1124,7 +1124,7 @@ namespace Mila::ChatApp
             // specifically -- it is the one place the prefill bound is not noise.
             std::cout << std::format( "  {:<16}{}{}\n",
                 "Largest fit:", plan->contextLength(),
-                plan->contextLimitedBy() == DeploymentPlan::ContextLimit::FullPrefillChunk
+                plan->contextLimitedBy() == Deployment::Plan::ContextLimit::FullPrefillChunk
                     ? "  (held back to keep a full prefill chunk)" : "" );
         }
 
@@ -1480,7 +1480,7 @@ namespace Mila::ChatApp
             // choice: the free memory is the input that moves between runs on a card driving a display.
             if ( config().context_is_automatic && session_.deploymentPlan() )
             {
-                const DeploymentPlan& plan = *session_.deploymentPlan();
+                const Deployment::Plan& plan = *session_.deploymentPlan();
 
                 payload[ "context_measurement" ] = {
                     { "device", plan.device().toString() },
@@ -1488,8 +1488,8 @@ namespace Mila::ChatApp
                     { "device_free_bytes", plan.reading().free_bytes },
                     { "prefill_chunk_rows", plan.prefillChunkRows() },
                     { "unconstrained_chunk_rows", plan.prefillChunking().unconstrained_chunk_rows },
-                    { "bounded_by_prefill", plan.contextLimitedBy() == DeploymentPlan::ContextLimit::FullPrefillChunk },
-                    { "context_limit", std::string( DeploymentPlan::nameOf( plan.contextLimitedBy() ) ) } };
+                    { "bounded_by_prefill", plan.contextLimitedBy() == Deployment::Plan::ContextLimit::FullPrefillChunk },
+                    { "context_limit", std::string( Deployment::Plan::nameOf( plan.contextLimitedBy() ) ) } };
             }
 
             payload[ "tokens_generated" ] = tokens;

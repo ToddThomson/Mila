@@ -8,6 +8,7 @@
 export module Data.CharVocabulary;
 
 import std;
+import Core.FilePath;
 import Data.SpecialTokens;
 import Data.TokenizerVocabulary;
 import Data.CharVocabularyConfig;
@@ -70,7 +71,7 @@ namespace Mila::Data
             std::ifstream file( corpus_path, std::ios::binary );
             if ( !file )
             {
-                throw std::runtime_error( "Cannot open corpus file: " + corpus_path.string() );
+                throw std::runtime_error( "Cannot open corpus file: " + Core::utf8FromPath( corpus_path ) );
             }
 
             std::string corpus( (std::istreambuf_iterator<char>( file )), std::istreambuf_iterator<char>() );
@@ -93,14 +94,14 @@ namespace Mila::Data
 
             if ( !file )
             {
-                throw std::runtime_error( "Cannot open vocabulary file: " + path.string() );
+                throw std::runtime_error( "Cannot open vocabulary file: " + Core::utf8FromPath( path ) );
             }
 
             MilaFileHeader header = MilaFileHeader::read( file );
 
             if ( header.getFileType() != MilaFileType::CharVocabulary )
             {
-                throw std::runtime_error( "File is not a character vocabulary: " + path.string() );
+                throw std::runtime_error( "File is not a character vocabulary: " + Core::utf8FromPath( path ) );
             }
 
             CharVocabularyConfig config;
@@ -144,7 +145,7 @@ namespace Mila::Data
 
             if ( !file )
             {
-                throw std::runtime_error( "Cannot open vocabulary file for writing: " + path.string() );
+                throw std::runtime_error( "Cannot open vocabulary file for writing: " + Core::utf8FromPath( path ) );
             }
 
             SerializationMetadata meta = config_.toMetadata();

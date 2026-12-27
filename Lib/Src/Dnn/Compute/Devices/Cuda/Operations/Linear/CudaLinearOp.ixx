@@ -87,8 +87,8 @@ namespace Mila::Dnn::Compute::Cuda::Linear
      *   Batch (outer_size > 1): two paths selected by kUseW8A16Gemm:
      *     kUseW8A16Gemm=true  -- fused W8A16 GEMM reads FP8 once, dequantizes per-channel
      *       inline in shared memory, writes BF16 output directly (no staging buffer).
-     *     kUseW8A16Gemm=false -- 2-phase: dequantize FP8 -> BF16 staging buffer, then
-     *       standard BF16 cuBLASLt NT GEMM, then cuda_add_bias post-pass.
+     *     kUseW8A16Gemm=false -- 2-phase: widen FP8 -> BF16 staging buffer exactly, then
+     *       standard BF16 cuBLASLt NT GEMM, then the per-channel scales and the bias.
      *   PerGroupFp4 batches mirror the same structure via kUseFusedFp4Gemm (fused
      *   WMMA/tiled kernels vs the default 2-phase dequant-staging + cuBLASLt); FP4
      *   decode (outer_size == 1) stays on the dedicated fused matvec.
@@ -139,7 +139,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
 
         // Toggle between the fused W8A16 GEMM and the baseline 2-phase path for A/B testing.
         //   true  -- cuda_w8a16_gemm: reads FP8 once, dequantizes inline, no staging buffer.
-        //   false -- cuda_fp8_dequantize_to_bf16 -> cuBLASLt BF16 GEMM -> cuda_add_bias (proven path).
+        //   false -- cuda_fp8_widen_to_bf16 -> cuBLASLt BF16 GEMM -> cuda_fp8_apply_per_channel_scales.
         static constexpr bool kUseW8A16Gemm = false;
 
         // Toggle between the fused FP4 GEMM kernels and the 2-phase dequant path for A/B testing.
@@ -1160,10 +1160,8 @@ namespace Mila::Dnn::Compute::Cuda::Linear
             }
             else if constexpr ( kIsPerChannelQuantized )
             {
-                // One scale per output channel, so the strip offset is the channel index.
-                cuda_fp8_dequantize_to_bf16(
-                    staging, strip_weight, weight_scales_ + begin,
-                    rows, cached_in_features_, stream );
+                // The scales are one per output channel, so runStagedPrefill applies them to the GEMM's output.
+                cuda_fp8_widen_to_bf16( staging, strip_weight, rows, cached_in_features_, stream );
             }
             else if constexpr ( kIsInt8Weight )
             {
@@ -1216,7 +1214,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
          *     1. expand that strip's packed weights into the shared BF16 staging buffer
          *     2. standard BF16 cuBLASLt NT row-major GEMM, writing the strip's own columns
          *        of the output in place
-         *   then add bias once over the whole output.
+         *   then add bias once over the whole output, with the FP8 format's per-channel scales.
          *
          * The fused kernels this replaces are compute-bound well below cuBLASLt's BF16
          * GEMM at prefill-shaped M, so the staging traffic -- write and read one BF16 weight
@@ -1273,7 +1271,11 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                     context_->getCublasLtWorkspaceSize() );
             }
 
-            if ( bias_ != nullptr )
+            if constexpr ( kIsPerChannelQuantized )
+            {
+                cuda_fp8_apply_per_channel_scales( output_ptr, weight_scales_, bias_, outer_size, out_features_, stream );
+            }
+            else if ( bias_ != nullptr )
             {
                 cuda_add_bias( output_ptr, bias_, outer_size, out_features_, stream );
             }

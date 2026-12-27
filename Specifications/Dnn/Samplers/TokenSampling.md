@@ -232,6 +232,10 @@ Randomness stays on the host: the `TokenSampler` facade owns the `std::mt19937` 
 `(logits, params, r)`. This avoids device RNG state and makes the parity oracle trivial (inject a
 fixed `r`). The multinomial draw is a prefix-sum threshold against `r`.
 
+All 64 bits of a seed count. `std::mt19937::seed` takes 32, so a seed that fits them is given to it as it is, which keeps
+the reply a recorded seed gives, and both halves of a larger one go through a `std::seed_seq`. OpenAI's -1, which arrives
+as 2^64 - 1, and 4294967295 are therefore two streams.
+
 ### 4.4 Softcap
 
 Gemma applies a final logit softcap `c * tanh(logits / c)` (`c = final_logit_softcap`) that the

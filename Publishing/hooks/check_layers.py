@@ -28,7 +28,7 @@ ALLOWED = {
     "Distribution": {"Networking", "Utils", "(root)"},
     "Data": {"Dnn", "Logging", "Utils"},
     "Dnn": {"Data", "Deployment", "Logging", "Utils"},
-    "Deployment": {"Data", "Distribution", "Dnn"},
+    "Deployment": {"Data", "Distribution", "Dnn", "Utils"},
     "Agents": {"Data", "Deployment", "Distribution", "Dnn", "Networking", "Utils"},
 }
 

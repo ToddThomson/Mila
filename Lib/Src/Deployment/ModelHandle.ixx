@@ -17,10 +17,10 @@ import Dnn.ILanguageModel;
 import Dnn.PromptPrefixReuse;
 import Dnn.Models.Conversation.Protocol;
 import Data.BpeTokenizer;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
+import Deployment.Request;
+import Deployment.Plan;
+import Deployment.Plans;
+import Deployment.Refusal;
 import Deployment.InstalledModel;
 import Distribution.ModelCapabilities;
 import Distribution.ModelStore;
@@ -54,10 +54,10 @@ namespace Mila::Deployment
          * opens: it has no protocol. Whether it fits a device is the planner's answer, not this one.
          */
         [[nodiscard]] static std::optional<OpenRefusal> check(
-            std::string_view name, const DeploymentRequest& request = {}, const ModelStore& store = ModelStore{} );
+            std::string_view name, const Request& request = {}, const ModelStore& store = ModelStore{} );
 
         /// @copydoc check
-        [[nodiscard]] static std::optional<OpenRefusal> check( const InstalledModel& installed, const DeploymentRequest& request );
+        [[nodiscard]] static std::optional<OpenRefusal> check( const InstalledModel& installed, const Request& request );
 
         /**
          * @brief Open an installed model on the best plan for the request.
@@ -66,11 +66,11 @@ namespace Mila::Deployment
          * be conversed with is refused before its load.
          *
          * @throws OpenRefusedError       for every refusal check gives, before anything is loaded.
-         * @throws DeploymentRefusedError when nothing fits the allowed devices, carrying the refusal.
+         * @throws RefusedError when nothing fits the allowed devices, carrying the refusal.
          * @throws std::invalid_argument  when the allowed devices are of more than one device type.
          */
         static ModelHandle open(
-            std::string_view name, const DeploymentRequest& request, const ModelStore& store = ModelStore{} );
+            std::string_view name, const Request& request, const ModelStore& store = ModelStore{} );
 
         /**
          * @brief Open an installed model on a plan already made for it, planning nothing.
@@ -82,15 +82,15 @@ namespace Mila::Deployment
          * @throws std::invalid_argument when the model is not the one the plan was priced for.
          * @throws std::runtime_error    when an allocation finds less memory free than the plan counted on.
          */
-        static ModelHandle open( std::string_view name, const DeploymentPlan& plan, const ModelStore& store = ModelStore{} );
+        static ModelHandle open( std::string_view name, const Plan& plan, const ModelStore& store = ModelStore{} );
 
         /**
          * @brief What open would load, without loading: the plans for the request, or why none fits.
          *
          * @throws OpenRefusedError as open, before any load.
          */
-        static std::expected<DeploymentPlans, DeploymentRefusal> planFor(
-            std::string_view name, const DeploymentRequest& request, const ModelStore& store = ModelStore{} );
+        static std::expected<Plans, Refusal> planFor(
+            std::string_view name, const Request& request, const ModelStore& store = ModelStore{} );
 
         /**
          * @brief Whether a published model would open once installed, from its manifest alone: the reason it would
@@ -108,8 +108,8 @@ namespace Mila::Deployment
          * @throws OpenRefusedError   for every refusal check gives, before anything is read from the hub.
          * @throws std::runtime_error when the start of its weights cannot be read.
          */
-        static std::expected<DeploymentPlans, DeploymentRefusal> planFor( const PublishedModel& published,
-            const DeploymentRequest& request, const IModelHub& hub, const ModelStore& store = ModelStore{} );
+        static std::expected<Plans, Refusal> planFor( const PublishedModel& published,
+            const Request& request, const IModelHub& hub, const ModelStore& store = ModelStore{} );
 
         /**
          * @brief The device type a request's model runs on: that of the devices it allows, or, when it names none
@@ -120,7 +120,7 @@ namespace Mila::Deployment
          *
          * @throws std::invalid_argument when the allowed devices span more than one device type.
          */
-        [[nodiscard]] static std::expected<DeviceType, DeploymentRefusal> deviceTypeFor( const DeploymentRequest& request );
+        [[nodiscard]] static std::expected<DeviceType, Refusal> deviceTypeFor( const Request& request );
 
         /**
          * @brief The weight formats an installed model has a deployment in on the devices the request allows,
@@ -131,7 +131,7 @@ namespace Mila::Deployment
          *         including when no device the request allows is present.
          */
         [[nodiscard]] static std::optional<std::vector<WeightQuantization>> fittingWeightQuantizations(
-            const InstalledModel& model, const DeploymentRequest& request );
+            const InstalledModel& model, const Request& request );
 
         ModelHandle( ModelHandle&& ) noexcept;
         ModelHandle& operator=( ModelHandle&& ) noexcept;
@@ -159,7 +159,7 @@ namespace Mila::Deployment
         [[nodiscard]] PromptPrefixReuse promptPrefixReuse() const noexcept;
 
         /// The plan the model was loaded on: what it runs, not a second derivation of it.
-        [[nodiscard]] const DeploymentPlan& plan() const noexcept;
+        [[nodiscard]] const Plan& plan() const noexcept;
 
         /// What the store recorded: name, lineage, licence, files.
         [[nodiscard]] const InstalledModel& installed() const noexcept;
@@ -182,21 +182,21 @@ namespace Mila::Deployment
             std::unique_ptr<ILanguageModel> model,
             std::shared_ptr<Data::BpeTokenizer> tokenizer,
             std::unique_ptr<Conversation::Protocol> protocol,
-            DeploymentPlan plan,
+            Plan plan,
             PromptPrefixReuse prefix_reuse );
 
         /// The longest context the weights declare, or zero when their header cannot be read.
         static dim_t trainedMaximum( const InstalledModel& installed );
 
         /// The installed model of that name, once check finds nothing to refuse.
-        static InstalledModel checkedNamed( std::string_view name, const DeploymentRequest& request, const ModelStore& store );
+        static InstalledModel checkedNamed( std::string_view name, const Request& request, const ModelStore& store );
 
         InstalledModel installed_;
         ModelCapabilities capabilities_;
         std::unique_ptr<ILanguageModel> model_;
         std::shared_ptr<Data::BpeTokenizer> tokenizer_;
         std::unique_ptr<Conversation::Protocol> protocol_;
-        DeploymentPlan plan_;
+        Plan plan_;
         PromptPrefixReuse prefix_reuse_;
     };
 }

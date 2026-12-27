@@ -215,7 +215,7 @@ namespace
         Qwen4ModelConfig config( options.context );
         config.withWeightQuantization( WeightQuantization::Q4_0 );
 
-        auto request = DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
+        auto request = Mila::Deployment::Request::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
 
         if ( !options.head.empty() )
             request.withSpeculativeDecode( options.head, kDrafts );

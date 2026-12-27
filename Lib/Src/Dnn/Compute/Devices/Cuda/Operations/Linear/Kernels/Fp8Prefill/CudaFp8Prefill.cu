@@ -1,6 +1,6 @@
 /**
  * @file CudaFp8Prefill.cu
- * @brief FP8 prefill CUDA kernels: scale application, dequantization, and the
+ * @brief FP8 prefill CUDA kernels: scale application, weight widening, and the
  * per-token BF16 -> FP8 activation quantizer for the W4A8-FP8 prefill GEMM.
  */
 
@@ -16,44 +16,46 @@ namespace Mila::Dnn::Compute::Cuda::Linear
     // =========================================================================
 
     /**
-     * One thread per output feature; iterates over all outer_size tokens.
-     * Grid: ceil(out_features / kBlockSize) blocks of kBlockSize threads.
+     * One block per token (row); threads stride over out_features, so neighbouring threads read neighbouring
+     * outputs. The bias is folded in so that an output is rounded to BF16 once after the GEMM, not twice.
      */
     __global__ void apply_per_channel_scales_kernel(
         __nv_bfloat16* __restrict__ output,
         const float* __restrict__ scales,
-        int outer_size,
+        const __nv_bfloat16* __restrict__ bias,
         int out_features )
     {
-        const int out = static_cast<int>( blockIdx.x ) * blockDim.x + static_cast<int>( threadIdx.x );
-        if ( out >= out_features )
-            return;
+        __nv_bfloat16* row = output + static_cast<int64_t>( blockIdx.x ) * out_features;
 
-        const float scale = scales[ out ];
-
-        for ( int t = 0; t < outer_size; ++t )
+        for ( int out = static_cast<int>( threadIdx.x ); out < out_features; out += static_cast<int>( blockDim.x ) )
         {
-            const int index = t * out_features + out;
-            output[ index ] = __float2bfloat16( __bfloat162float( output[ index ] ) * scale );
+            float value = __bfloat162float( row[ out ] ) * scales[ out ];
+
+            if ( bias != nullptr )
+            {
+                value += __bfloat162float( bias[ out ] );
+            }
+
+            row[ out ] = __float2bfloat16( value );
         }
     }
 
     void cuda_fp8_apply_per_channel_scales(
         __nv_bfloat16* output,
         const float* scales,
+        const __nv_bfloat16* bias,
         int outer_size,
         int out_features,
         cudaStream_t stream )
     {
         constexpr int kBlockSize = 256;
-        const int grid_size = ( out_features + kBlockSize - 1 ) / kBlockSize;
 
-        apply_per_channel_scales_kernel<<<grid_size, kBlockSize, 0, stream>>>(
-            output, scales, outer_size, out_features );
+        apply_per_channel_scales_kernel<<<static_cast<unsigned int>( outer_size ), kBlockSize, 0, stream>>>(
+            output, scales, bias, out_features );
     }
 
     // =========================================================================
-    // cuda_fp8_dequantize_to_bf16
+    // cuda_fp8_widen_to_bf16
     // =========================================================================
 
     /**
@@ -61,44 +63,38 @@ namespace Mila::Dnn::Compute::Cuda::Linear
      * Threads stride over in_features with step blockDim.x.
      * Grid: out_features blocks of kBlockSize threads.
      */
-    __global__ void dequantize_fp8_to_bf16_kernel(
+    __global__ void widen_fp8_to_bf16_kernel(
         __nv_bfloat16* __restrict__ output,
         const __nv_fp8_e4m3* __restrict__ input,
-        const float* __restrict__ scales,
         int in_features )
     {
         const int output_channel = static_cast<int>( blockIdx.x );
-        const float scale = scales[ output_channel ];
 
         const __nv_fp8_e4m3* row_source = input  + static_cast<ptrdiff_t>( output_channel ) * in_features;
         __nv_bfloat16*        row_dest   = output + static_cast<ptrdiff_t>( output_channel ) * in_features;
 
         for ( int k = static_cast<int>( threadIdx.x ); k < in_features; k += static_cast<int>( blockDim.x ) )
         {
-            // FP8-E4M3 → half → float, apply per-channel scale, store as BF16.
-            const float value = __half2float(
-                __nv_cvt_fp8_to_halfraw( row_source[ k ].__x, __NV_E4M3 ) ) * scale;
-
-            row_dest[ k ] = __float2bfloat16( value );
+            row_dest[ k ] = __float2bfloat16( __half2float(
+                __nv_cvt_fp8_to_halfraw( row_source[ k ].__x, __NV_E4M3 ) ) );
         }
     }
 
-    void cuda_fp8_dequantize_to_bf16(
+    void cuda_fp8_widen_to_bf16(
         __nv_bfloat16* output,
         const __nv_fp8_e4m3* input,
-        const float* scales,
         int out_features,
         int in_features,
         cudaStream_t stream )
     {
         constexpr int kBlockSize = 256;
 
-        dequantize_fp8_to_bf16_kernel<<<
+        widen_fp8_to_bf16_kernel<<<
             static_cast<unsigned int>( out_features ),
             kBlockSize,
             0,
             stream>>>(
-                output, input, scales, in_features );
+                output, input, in_features );
     }
 
     // =========================================================================

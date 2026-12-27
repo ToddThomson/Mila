@@ -41,7 +41,7 @@ namespace Mila::Tests::AI::SharedModelChecks
     inline constexpr const char* kMasterMessage = "What is the capital of Portugal, and what river runs through it?";
 
     /// A request for a device that holds the model at the test's context, or nothing: the backend's to say.
-    using RequestThatFits = std::function<std::optional<DeploymentRequest>( const std::string& name )>;
+    using RequestThatFits = std::function<std::optional<Deployment::Request>( const std::string& name )>;
 
     /// The first of these names installed and runnable here. A Llama installed before architecture_version existed
     /// cannot open, and is passed over as the agent tests pass it over.
@@ -92,7 +92,7 @@ namespace Mila::Tests::AI::SharedModelChecks
     };
 
     /// The worker answers in full and then the master: the replies when the two never overlap.
-    inline Replies oneAfterTheOther( const std::string& name, const DeploymentRequest& request )
+    inline Replies oneAfterTheOther( const std::string& name, const Deployment::Request& request )
     {
         auto shared = std::make_shared<SharedModel>( Agent::Handle::open( name, request ) );
         Agent worker( shared, sessionFor(), TurnPriority::WhenIdle );
@@ -106,7 +106,7 @@ namespace Mila::Tests::AI::SharedModelChecks
     }
 
     /// The master sends while the worker is in the middle of its reply, on another thread.
-    inline Replies overlapping( const std::string& name, const DeploymentRequest& request )
+    inline Replies overlapping( const std::string& name, const Deployment::Request& request )
     {
         auto shared = std::make_shared<SharedModel>( Agent::Handle::open( name, request ) );
         Agent worker( shared, sessionFor(), TurnPriority::WhenIdle );

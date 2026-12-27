@@ -141,7 +141,9 @@ namespace Mila::Dnn::Compute::Cuda
 
             if ( needs_scratch )
             {
-                cudaError_t err = cudaMalloc( &temp_buf, gen_count * sizeof(float) );
+                // As void**, which calls the C function. The header's typed cudaMalloc is a static template, so naming
+                // it here would name an entity private to this translation unit from each one that instantiates this.
+                cudaError_t err = cudaMalloc( reinterpret_cast<void**>( &temp_buf ), gen_count * sizeof(float) );
 
                 if ( err != cudaSuccess )
                 {
@@ -263,7 +265,8 @@ namespace Mila::Dnn::Compute::Cuda
 
             if constexpr ( !kIsFp32 )
             {
-                cudaError_t err = cudaMalloc( &temp_buf, n * sizeof(float) );
+                // As void**, for the reason fill_normal gives.
+                cudaError_t err = cudaMalloc( reinterpret_cast<void**>( &temp_buf ), n * sizeof(float) );
 
                 if ( err != cudaSuccess )
                 {

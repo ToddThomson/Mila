@@ -21,24 +21,24 @@ namespace Mila::Distribution
     export std::filesystem::path resolveMilaFolder()
     {
 #if defined( _WIN32 )
-        if ( const auto local_app_data = readEnvironmentVariable( "LOCALAPPDATA" ) )
+        if ( const auto local_app_data = readEnvironmentPath( "LOCALAPPDATA" ) )
         {
-            return std::filesystem::path( *local_app_data ) / "Mila";
+            return *local_app_data / "Mila";
         }
 #elif defined( __APPLE__ )
-        if ( const auto home = readEnvironmentVariable( "HOME" ) )
+        if ( const auto home = readEnvironmentPath( "HOME" ) )
         {
-            return std::filesystem::path( *home ) / "Library" / "Application Support" / "Mila";
+            return *home / "Library" / "Application Support" / "Mila";
         }
 #else
-        if ( const auto xdg_data = readEnvironmentVariable( "XDG_DATA_HOME" ) )
+        if ( const auto xdg_data = readEnvironmentPath( "XDG_DATA_HOME" ) )
         {
-            return std::filesystem::path( *xdg_data ) / "mila";
+            return *xdg_data / "mila";
         }
 
-        if ( const auto home = readEnvironmentVariable( "HOME" ) )
+        if ( const auto home = readEnvironmentPath( "HOME" ) )
         {
-            return std::filesystem::path( *home ) / ".local" / "share" / "mila";
+            return *home / ".local" / "share" / "mila";
         }
 #endif
 

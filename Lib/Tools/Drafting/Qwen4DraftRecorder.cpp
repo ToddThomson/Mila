@@ -156,7 +156,7 @@ namespace
         config.withWeightQuantization( WeightQuantization::Q4_0 );
 
         const auto plans = ModelType::planDeployment( options.weights,
-            DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
+            Mila::Deployment::Request::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
 
         if ( !plans.has_value() )
             throw std::runtime_error( "the plan was refused: " + plans.error().toString() );

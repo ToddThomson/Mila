@@ -7,9 +7,11 @@
 module Distribution.PublishedModel;
 
 import std;
+import Core.FilePath;
 import Distribution.ModelCoordinate;
 import Distribution.ModelManifest;
 import Distribution.ModelHub;
+import Distribution.InstallableBuild;
 import Distribution.ModelStore;
 
 namespace Mila::Distribution
@@ -60,10 +62,19 @@ namespace Mila::Distribution
             try
             {
                 manifest = parseModelManifest( hub.fetchManifest( coordinate ), model.repository );
+
+                // What an install would take, so the model described is the one that arrives.
+                if ( needsNewerMila( *manifest, model.repository ) )
+                {
+                    InstallableBuild older = findInstallableBuild( hub, { owner, model.repository } );
+                    coordinate = std::move( older.coordinate );
+                    manifest = std::move( older.manifest );
+                }
             }
             catch ( const std::exception& )
             {
-                // One manifest unread costs that model its description, not the whole list.
+                // One manifest unread costs that model its description, not the whole list. One with no build this
+                // Mila reads keeps its newest build's, whose install is refused saying which version it needs.
             }
 
             published.emplace_back( std::move( coordinate ), std::move( manifest ) );
@@ -139,7 +150,8 @@ namespace Mila::Distribution
         std::filesystem::create_directories( path.parent_path() );
 
         // Written beside its final name and renamed, so a header cut short is never read as a whole one.
-        const std::filesystem::path partial = path.string() + ".partial";
+        std::filesystem::path partial = path;
+        partial += ".partial";
 
         {
             std::ofstream output( partial, std::ios::binary | std::ios::trunc );
@@ -148,7 +160,7 @@ namespace Mila::Distribution
 
             if ( !output )
             {
-                throw std::runtime_error( std::format( "'{}': cannot write {}", name(), partial.string() ) );
+                throw std::runtime_error( std::format( "'{}': cannot write {}", name(), Core::utf8FromPath( partial ) ) );
             }
         }
 

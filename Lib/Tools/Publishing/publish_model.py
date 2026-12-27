@@ -10,8 +10,15 @@ and only then made public -- so a partly uploaded model is never reachable. One 
 exists keeps whatever visibility it has: taking a live model private to replace a small file
 would be an outage caused by the tool meant to maintain it.
 
+A build that needs a newer Mila than the one it replaces leaves the replaced commit tagged
+mila-<major>.<minor>, after that commit's own minimum, so an older Mila still installs it.
+
 Usage:
     python publish_model.py <package-dir> --repo <owner>/<name> [--dry-run]
+    python publish_model.py --repo <owner>/<name> --superseded-by <owner>/<name> [--dry-run]
+
+The second form publishes no weights. It names the model that replaces this one in the repository's
+mila.json, and on the first line of its card, in one commit that changes nothing else.
 
 The package directory is the one ExportArtifact --package builds: mila.json and every file it
 declares, plus the model card (README.md) and any NOTICE. It is the only shape accepted -- the
@@ -25,11 +32,12 @@ needs write access to the target repository and is never printed.
 import argparse
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
 
 try:
-    from huggingface_hub import HfApi
+    from huggingface_hub import CommitOperationAdd, HfApi
     from huggingface_hub.errors import HfHubHTTPError
 except ImportError:
     sys.exit(
@@ -153,15 +161,106 @@ def already_current(api: HfApi, repo_id: str, hub_path: str, local: Path) -> boo
     return remote_sha == sha256_of(local)
 
 
+def version_of(text: str) -> tuple:
+    """The (major, minor, patch) of a minimum_mila_version, or None when it states none."""
+    match = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", text or "")
+    return tuple(int(part or 0) for part in match.groups()) if match else None
+
+
+def published_text(api: HfApi, repo_id: str, path: str, revision: str) -> str:
+    return Path(api.hf_hub_download(repo_id=repo_id, filename=path, revision=revision)).read_text(encoding="utf-8")
+
+
+def tag_replaced_build(api: HfApi, repo_id: str, manifest: dict, dry_run: bool = False) -> None:
+    """Tag the published commit when this package raises the Mila its repository needs.
+
+    ModelDistribution.md, "Newer weights, older Mila". Runs before any upload: once main has moved, an
+    older Mila has no build to find until the tag exists. A tag that exists already is left where it is,
+    since installed records may name its commit.
+    """
+    info = api.model_info(repo_id)
+    published = {sibling.rfilename for sibling in info.siblings}
+
+    if "mila.json" not in published:
+        return
+
+    replaced = version_of(json.loads(published_text(api, repo_id, "mila.json", info.sha)).get("minimum_mila_version"))
+    raised = version_of(manifest.get("minimum_mila_version"))
+
+    if replaced is None or raised is None or raised <= replaced:
+        return
+
+    tag = f"mila-{replaced[0]}.{replaced[1]}"
+
+    if tag in {existing.name for existing in api.list_repo_refs(repo_id).tags}:
+        print(f"  tag     {tag} exists and is left where it is")
+        return
+
+    print(f"  tag     {tag} at {info.sha[:12]}, which this build replaces")
+
+    if not dry_run:
+        api.create_tag(repo_id=repo_id, tag=tag, revision=info.sha)
+
+
+def with_successor(manifest_text: str, card: str, successor: str) -> tuple:
+    """The manifest and the card naming the model that replaces this one, everything else as it was."""
+    manifest = json.loads(manifest_text)
+    manifest["superseded_by"] = successor
+    name = successor.split("/", 1)[1]
+    line = f"> **[{name}](https://huggingface.co/{successor}) replaces this model.**"
+
+    # The card opens with its front matter, which the Hub reads only from the first line of the file.
+    front = re.match(r"---\r?\n.*?\r?\n---\r?\n", card, re.DOTALL)
+    head, body = (card[:front.end()], card[front.end():]) if front else ("", card)
+    body = re.sub(r"\A\s*> \*\*\[[^\n]*\) replaces this model\.\*\*\r?\n", "", body)
+
+    return json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", f"{head}\n{line}\n\n{body.lstrip()}"
+
+
+def supersede(api: HfApi, repo_id: str, successor: str, dry_run: bool) -> int:
+    if not re.fullmatch(r"[\w.-]+/[\w.-]+", successor) or successor == repo_id:
+        print(f"--superseded-by takes another model's <owner>/<name>, not '{successor}'", file=sys.stderr)
+        return 2
+
+    if not api.repo_exists(repo_id=successor):
+        print(f"{successor} is not published, so nothing would be named to install", file=sys.stderr)
+        return 2
+
+    sha = api.model_info(repo_id).sha
+    manifest, card = with_successor(
+        published_text(api, repo_id, "mila.json", sha), published_text(api, repo_id, "README.md", sha), successor)
+
+    if dry_run:
+        print(f"Dry run. Would commit to {repo_id}:\n\nmila.json\n{manifest}\nREADME.md begins\n{card[:400]}")
+        return 0
+
+    api.create_commit(
+        repo_id=repo_id,
+        operations=[CommitOperationAdd("mila.json", manifest.encode("utf-8")),
+                    CommitOperationAdd("README.md", card.encode("utf-8"))],
+        commit_message=f"Name {successor} as this model's replacement",
+        parent_commit=sha)
+    print(f"{repo_id} names {successor} as its replacement")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("package", type=Path,
+    parser.add_argument("package", type=Path, nargs="?",
                         help="Package directory built by ExportArtifact --package")
     parser.add_argument("--repo", required=True,
                         help="Target repository as <owner>/<name>")
+    parser.add_argument("--superseded-by", metavar="REPO",
+                        help="Name <owner>/<name> as the model that replaces the one in --repo; takes no package")
     parser.add_argument("--dry-run", action="store_true",
                         help="Validate and report, upload nothing")
     args = parser.parse_args()
+
+    if (args.package is None) == (args.superseded_by is None):
+        parser.error("give a package to publish, or --superseded-by, and not both")
+
+    if args.superseded_by is not None:
+        return supersede(HfApi(), args.repo, args.superseded_by, args.dry_run)
 
     package_dir = args.package.resolve()
     if not package_dir.is_dir():
@@ -238,6 +337,7 @@ def main() -> int:
         api.create_repo(repo_id=repo_id, repo_type=repo_type, private=True, exist_ok=True)
     else:
         print(f"  exists  {repo_id}")
+        tag_replaced_build(api, repo_id, manifest)
 
     # Small files first: a mistake in them is visible before a long transfer.
     for hub_path, local in small_uploads + resolved:

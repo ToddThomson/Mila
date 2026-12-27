@@ -726,15 +726,15 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         const std::size_t load_staging = WeightsReader( weights_ ).getStreamStagingBytes();
 
         // In the allocations the plan's load makes, which are the ones its footprint and the staging count.
-        const auto pinnable = [&]( const DeploymentPlan& plan )
+        const auto pinnable = [&]( const Deployment::Plan& plan )
         {
             EXPECT_EQ( plan.pinnedHostBytes(), plan.footprint().totalHostBytes() + load_staging );
 
             return plan.reading().pinnable_host.fits( plan.pinnedHostBlocks() );
         };
 
-        auto automatic = DeploymentRequest::fromModelConfig( fixed_config ).withAllowedDevices( Device::Cuda( 0 ) );
-        automatic.withAutomaticContextLength( DeploymentRequest::kContextStep, kLong );
+        auto automatic = Deployment::Request::fromModelConfig( fixed_config ).withAllowedDevices( Device::Cuda( 0 ) );
+        automatic.withAutomaticContextLength( Deployment::Request::kContextStep, kLong );
 
         const auto planned = ModelType::planDeployment( weights_, automatic );
 
@@ -744,16 +744,16 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         std::cout << std::format( "[ Qwen 4 Q4_0 split ] automatic context up to {}: {} ({}), {} experts a layer on the "
             "device, {:.2f} GiB pinned\n", kLong, plan.contextLength(),
-            plan.contextLimitedBy() == DeploymentPlan::ContextLimit::HostMemory ? "held to host memory" : "not held",
+            plan.contextLimitedBy() == Deployment::Plan::ContextLimit::HostMemory ? "held to host memory" : "not held",
             *plan.expertsOnDevice(), plan.pinnedHostBytes() / double( 1ull << 30 ) );
 
         EXPECT_TRUE( pinnable( plan ) );
 
-        if ( plan.contextLimitedBy() == DeploymentPlan::ContextLimit::HostMemory )
+        if ( plan.contextLimitedBy() == Deployment::Plan::ContextLimit::HostMemory )
             EXPECT_LT( plan.contextLength(), kLong );
 
         const auto fixed = ModelType::planDeployment( weights_,
-            DeploymentRequest::fromModelConfig( fixed_config ).withAllowedDevices( Device::Cuda( 0 ) ) );
+            Deployment::Request::fromModelConfig( fixed_config ).withAllowedDevices( Device::Cuda( 0 ) ) );
 
         if ( fixed.has_value() )
         {
@@ -791,7 +791,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             Qwen4ModelConfig config( 65536 );
             config.withWeightQuantization( WeightQuantization::Q4_0 );
 
-            auto request = DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
+            auto request = Deployment::Request::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
             request.withAutomaticContextLength();
 
             if ( whole_device )
@@ -840,24 +840,24 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     {
         using ModelType = Qwen4Model<DeviceType::Cuda, P>;
 
-        const auto planOf = [&]( std::optional<dim_t> context ) -> std::optional<DeploymentPlan>
+        const auto planOf = [&]( std::optional<dim_t> context ) -> std::optional<Deployment::Plan>
         {
             constexpr dim_t kLong = 262144;
 
             Qwen4ModelConfig config( context.value_or( kLong ) );
             config.withWeightQuantization( WeightQuantization::Q4_0 );
 
-            auto request = DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
+            auto request = Deployment::Request::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
 
             if ( !context )
-                request.withAutomaticContextLength( DeploymentRequest::kContextStep, kLong );
+                request.withAutomaticContextLength( Deployment::Request::kContextStep, kLong );
 
             const auto planned = ModelType::planDeployment( weights_, request );
 
             if ( !planned )
                 return std::nullopt;
 
-            const DeploymentPlan plan = planned->best();
+            const Deployment::Plan plan = planned->best();
 
             std::cout << std::format( "[ Qwen 4 Q4_0 split ] {}: context {}, chunk {}, {} experts a layer\n",
                 context ? "fixed" : "automatic", plan.contextLength(), plan.prefillChunkRows(), *plan.expertsOnDevice() );
@@ -867,7 +867,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         const auto automatic = planOf( std::nullopt );
         ASSERT_TRUE( automatic.has_value() );
-        EXPECT_NE( automatic->contextLimitedBy(), DeploymentPlan::ContextLimit::FixedByCaller );
+        EXPECT_NE( automatic->contextLimitedBy(), Deployment::Plan::ContextLimit::FixedByCaller );
 
         // A 12 GB card plans less than this at any chunk, and has only the automatic plan to check.
         constexpr dim_t kShort = 32768;
@@ -882,15 +882,15 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             if ( DeviceReading::take( Device::Cuda( 0 ) ).total_bytes > 15ull << 30 )
                 EXPECT_EQ( short_context->prefillChunkRows(), 4096 );
 
-            EXPECT_EQ( short_context->contextLimitedBy(), DeploymentPlan::ContextLimit::FixedByCaller );
+            EXPECT_EQ( short_context->contextLimitedBy(), Deployment::Plan::ContextLimit::FixedByCaller );
         }
 
         // Held to host memory, no longer context is to be had at any chunk. Two steps on, since other programs use the same
         // memory and what is left moves a little between two plans.
-        if ( automatic->contextLimitedBy() == DeploymentPlan::ContextLimit::HostMemory )
+        if ( automatic->contextLimitedBy() == Deployment::Plan::ContextLimit::HostMemory )
         {
             EXPECT_EQ( automatic->prefillChunkRows(), 1024 );
-            EXPECT_FALSE( planOf( automatic->contextLength() + 2 * DeploymentRequest::kContextStep ).has_value() );
+            EXPECT_FALSE( planOf( automatic->contextLength() + 2 * Deployment::Request::kContextStep ).has_value() );
         }
     }
 
@@ -908,17 +908,17 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             config.withWeightQuantization( WeightQuantization::Q4_0 );
             config.withKvCacheCompression( kv_cache );
 
-            auto request = DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
+            auto request = Deployment::Request::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) );
 
             if ( !context )
-                request.withAutomaticContextLength( DeploymentRequest::kContextStep, kLong );
+                request.withAutomaticContextLength( Deployment::Request::kContextStep, kLong );
 
             const auto planned = ModelType::planDeployment( weights_, request );
 
             if ( !planned )
                 throw std::runtime_error( std::format( "the plan was refused: {}", planned.error().toString() ) );
 
-            const DeploymentPlan plan = planned->best();
+            const Deployment::Plan plan = planned->best();
 
             std::cout << std::format( "[ Qwen 4 Q4_0 split ] {} KV cache, {}: context {}, chunk {}, {} experts a layer, "
                 "{:.2f} GiB pinned\n", kv_cache == KvCacheCompression::FP8 ? "FP8" : "BF16", context ? "fixed" : "automatic",
@@ -936,7 +936,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         unbounded_config.withWeightQuantization( WeightQuantization::Q4_0 );
         unbounded_config.withKvCacheCompression( KvCacheCompression::FP8 );
 
-        auto unbounded = DeploymentRequest::fromModelConfig( unbounded_config ).withAllowedDevices( Device::Cuda( 0 ) );
+        auto unbounded = Deployment::Request::fromModelConfig( unbounded_config ).withAllowedDevices( Device::Cuda( 0 ) );
         unbounded.withAutomaticContextLength();
 
         const auto planned = ModelType::planDeployment( weights_, unbounded );
@@ -969,13 +969,13 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
             const auto start = Clock::now();
             const auto plans = ModelType::planDeployment( weights_,
-                DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ).withAutomaticContextLength() );
+                Deployment::Request::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ).withAutomaticContextLength() );
             const double seconds = std::chrono::duration<double>( Clock::now() - start ).count();
 
             if ( !plans )
                 throw std::runtime_error( std::format( "the plan was refused: {}", plans.error().toString() ) );
 
-            const DeploymentPlan plan = plans->best();
+            const Deployment::Plan plan = plans->best();
 
             std::cout << std::format( "[ Qwen 4 Q4_0 split ] {} KV cache: planned in {:.3f} s, {} with {} experts a layer, needs "
                 "{:.2f} GiB left to pin of {:.2f}\n", kv_cache == KvCacheCompression::FP8 ? "FP8" : "BF16", seconds,
@@ -986,15 +986,15 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             return plan;
         };
 
-        const DeploymentPlan first = planned( KvCacheCompression::FP8 );
+        const Deployment::Plan first = planned( KvCacheCompression::FP8 );
         planned( KvCacheCompression::None );
-        const DeploymentPlan again = planned( KvCacheCompression::FP8 );
+        const Deployment::Plan again = planned( KvCacheCompression::FP8 );
 
         // Other programs use this memory too, a window opening among them.
         EXPECT_NEAR( static_cast<double>( again.reading().pinnable_host.available_bytes ),
             static_cast<double>( first.reading().pinnable_host.available_bytes ), 128.0 * ( 1 << 20 ) );
         EXPECT_NEAR( static_cast<double>( again.contextLength() ), static_cast<double>( first.contextLength() ),
-            2.0 * DeploymentRequest::kContextStep );
+            2.0 * Deployment::Request::kContextStep );
         EXPECT_EQ( again.prefillChunkRows(), first.prefillChunkRows() );
     }
 
@@ -1019,7 +1019,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
 
         const auto plan_start = Clock::now();
         const auto plans = ModelType::planDeployment( weights_,
-            DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
+            Deployment::Request::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
 
         ASSERT_TRUE( plans.has_value() ) << "the plan was refused";
         ASSERT_TRUE( plans->best().expertsOnDevice().has_value() );
@@ -1131,7 +1131,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         config.withKvCacheCompression( kv_cache );
 
         const auto plans = ModelType::planDeployment( weights_,
-            DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
+            Deployment::Request::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
 
         ASSERT_TRUE( plans.has_value() ) << "the plan was refused";
 
@@ -1258,7 +1258,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         config.withKvCacheCompression( kv_cache );
 
         const auto plans = ModelType::planDeployment( weights_,
-            DeploymentRequest::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
+            Deployment::Request::fromModelConfig( config ).withAllowedDevices( Device::Cuda( 0 ) ) );
 
         ASSERT_TRUE( plans.has_value() ) << "the plan was refused";
 

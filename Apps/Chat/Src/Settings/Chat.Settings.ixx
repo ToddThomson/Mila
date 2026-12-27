@@ -11,6 +11,7 @@
 export module Chat.Settings;
 
 import std;
+import Mila;
 import nlohmann.json;
 
 namespace Mila::ChatApp
@@ -149,7 +150,7 @@ namespace Mila::ChatApp
                 return "unset";
 
             if ( !origin->file.empty() )
-                return origin->file.string();
+                return Mila::Core::utf8FromPath( origin->file );
 
             return std::string( layerName( origin->layer ) );
         }

@@ -13,10 +13,12 @@
 #include <filesystem>
 #include <format>
 #include <functional>
+#include <map>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <vector>
 
 import Mila;
 
@@ -111,20 +113,23 @@ namespace Mila::Tests::Distribution
 
             std::vector<HubModel> listModels( const std::string& ) const override { return {}; }
 
-            std::string fetchManifest( const ModelCoordinate& ) const override
+            std::string fetchManifest( const ModelCoordinate& coordinate ) const override
             {
                 ++manifest_fetches;
 
-                return manifest_;
+                const auto found = manifests_at.find( coordinate.revision );
+
+                return found == manifests_at.end() ? manifest_ : found->second;
             }
 
             FetchReport fetchFile(
-                const ModelCoordinate&,
+                const ModelCoordinate& coordinate,
                 const std::string& path,
                 uint64_t resume_from,
                 const std::function<bool( const char*, size_t )>& sink ) const override
             {
                 ++file_fetches;
+                files_read_at = coordinate.revision;
 
                 if ( fail_files || ( !fail_path.empty() && path.ends_with( fail_path ) ) )
                 {
@@ -151,9 +156,24 @@ namespace Mila::Tests::Distribution
                 return payload.substr( static_cast<size_t>( first ), static_cast<size_t>( count ) );
             }
 
+            std::vector<HubTag> listTags( const ModelCoordinate& ) const override
+            {
+                ++tag_listings;
+
+                return tags;
+            }
+
             mutable int manifest_fetches{ 0 };
             mutable int file_fetches{ 0 };
+            mutable int tag_listings{ 0 };
             bool fail_files{ false };
+
+            /// The repository's tags, and the manifest at each commit that has one of its own.
+            std::vector<HubTag> tags;
+            std::map<std::string, std::string> manifests_at;
+
+            /// The revision the last file was fetched at.
+            mutable std::string files_read_at;
 
             /// Fails only the file whose path ends so, the others arriving.
             std::string fail_path;
@@ -423,6 +443,98 @@ namespace Mila::Tests::Distribution
         // Better a version comparison than a parse error deep inside the tensor index, which
         // is what a future format change would otherwise look like.
         EXPECT_THROW( resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" ), std::runtime_error );
+        EXPECT_EQ( hub.file_fetches, 0 );
+    }
+
+    // ================================================================
+    // An older build, for a Mila the newest one is too new for
+    // ================================================================
+
+    TEST( ModelResolverTests, PullsTheNewestTaggedBuildThisMilaReadsWhenMainNeedsANewerOne )
+    {
+        const Mila::Version current = Mila::getAPIVersion();
+        const std::string this_minor = std::format( "{}.{}", current.getMajor(), current.getMinor() );
+
+        ScratchStoreRoot scratch;
+        ModelStore store( scratch.path() );
+        FakeHub hub( manifestJson( "99.0.0" ) );
+        // Unordered, as a hub may list them, and beside tags that name no build of this Mila's.
+        hub.tags = { { "mila-0.2", "oldest" }, { "mila-98.0", "too_new" }, { "v1", "unrelated" }, { "mila-", "unnamed" },
+            { "mila-" + this_minor, "newest_readable" }, { "mila-0.10", "older" } };
+        hub.manifests_at[ "newest_readable" ] = manifestJson( this_minor + ".0" );
+        ModelResolver resolver( store, hub );
+
+        const auto pulled = resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" );
+
+        EXPECT_TRUE( pulled.complete );
+        EXPECT_EQ( pulled.record.revision, "newest_readable" );
+        EXPECT_EQ( pulled.record.minimum_mila_version, this_minor + ".0" );
+        EXPECT_EQ( hub.files_read_at, "newest_readable" ) << "the files must be the tagged build's, not main's";
+        EXPECT_EQ( store.locate( "gemma-4-12b-it-fp4" )->record.revision, "newest_readable" );
+    }
+
+    TEST( ModelResolverTests, PassesOverATaggedBuildThatNeedsALaterPatch )
+    {
+        const Mila::Version current = Mila::getAPIVersion();
+        const std::string this_minor = std::format( "{}.{}", current.getMajor(), current.getMinor() );
+
+        ScratchStoreRoot scratch;
+        ModelStore store( scratch.path() );
+        FakeHub hub( manifestJson( "99.0.0" ) );
+        hub.tags = { { "mila-" + this_minor, "later_patch" }, { "mila-0.2", "older" } };
+        hub.manifests_at[ "later_patch" ] = manifestJson( this_minor + ".999" );
+        hub.manifests_at[ "older" ] = manifestJson( "0.2.0" );
+        ModelResolver resolver( store, hub );
+
+        EXPECT_EQ( resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" ).record.revision, "older" );
+    }
+
+    TEST( ModelResolverTests, AsksForNoTagsUntilMainRefuses )
+    {
+        ScratchStoreRoot scratch;
+        ModelStore store( scratch.path() );
+        FakeHub hub( manifestJson() );
+        hub.tags = { { "mila-0.2", "older" } };
+        ModelResolver resolver( store, hub );
+
+        EXPECT_EQ( resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" ).record.revision, "main" );
+        EXPECT_EQ( hub.tag_listings, 0 );
+    }
+
+    TEST( ModelResolverTests, ARevisionAskedForByNameIsThatOneOrARefusal )
+    {
+        ScratchStoreRoot scratch;
+        ModelStore store( scratch.path() );
+        FakeHub hub( manifestJson( "99.0.0" ) );
+        hub.tags = { { "mila-0.2", "older" } };
+        hub.manifests_at[ "older" ] = manifestJson( "0.2.0" );
+        ModelResolver resolver( store, hub );
+
+        EXPECT_THROW( resolver.pull( *parseCoordinate( "mila-llm/gemma-4-12b-it-fp4@v9" ) ), std::runtime_error );
+        EXPECT_EQ( hub.tag_listings, 0 );
+    }
+
+    TEST( ModelResolverTests, TheRecordNamesTheModelThatReplacesAnother )
+    {
+        std::string manifest = manifestJson();
+        manifest.replace( manifest.find( "\"files\"" ), 0, "\"superseded_by\": \"mila-llm/gemma-4-12b-it-q4_0\", " );
+
+        ScratchStoreRoot scratch;
+        ModelStore store( scratch.path() );
+        const FakeHub hub( manifest );
+        ModelResolver resolver( store, hub );
+        resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" );
+
+        const auto located = store.locate( "gemma-4-12b-it-fp4" );
+        ASSERT_TRUE( located.has_value() );
+        EXPECT_EQ( located->record.superseded_by, "mila-llm/gemma-4-12b-it-q4_0" );
+        EXPECT_EQ( installName( located->record.superseded_by ), "gemma-4-12b-it-q4_0" );
+        EXPECT_EQ( installName( "someone/their-model" ), "someone/their-model" );
+        EXPECT_EQ( installName( "" ), "" );
+
+        const FakeHub plain( manifestJson() );
+        ModelResolver again( store, plain );
+        EXPECT_TRUE( again.pull( "gemma-4-12b-it-fp4", "mila-llm" ).record.superseded_by.empty() );
     }
 
     TEST( ModelResolverTests, RejectsAMalformedManifest )

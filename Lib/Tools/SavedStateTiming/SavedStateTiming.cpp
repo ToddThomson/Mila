@@ -296,9 +296,9 @@ namespace
         return options;
     }
 
-    DeploymentRequest requestFor( const Options& options )
+    Mila::Deployment::Request requestFor( const Options& options )
     {
-        DeploymentRequest request;
+        Mila::Deployment::Request request;
 
         if ( options.device )
         {

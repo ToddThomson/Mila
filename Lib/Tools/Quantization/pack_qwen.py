@@ -156,37 +156,6 @@ def codebook_record_shapes(target, shape_of):
     return shapes
 
 
-def fp4_record_shapes(target, shape_of):
-    """{tensor_name: (safetensors_dtype, shape)} for one FP4 target.
-
-    RETIRED -- no caller. This packer writes its FP4 roles through at BF16 and
-    ExportArtifact packs them, so nothing here declares an FP4 record any more. Kept
-    beside its codebook sibling because it is the only Python statement of the FP4
-    record layout, and the fixture that proves byte parity against the CUDA quantizer
-    needs exactly this arithmetic.
-
-    Same arithmetic Linear::initializeParameters uses for PerGroupFp4: two nibbles per
-    byte along the input axis, one FP32 scale per group of 128. Scales are FP32 and not
-    FP16 as the codebook records use -- that is what the FP4 policy allocates, and the
-    two formats are read by different code.
-    """
-    group_size = GPTQ_FORMATS["fp4"][1]
-    out_features = 0
-    in_features = None
-
-    for piece in target.pieces:
-        source = shape_of(piece.source)
-        out_features += (piece.rows[1] - piece.rows[0]) if piece.rows else source[0]
-        in_features = source[1]
-
-    name = target.stem
-
-    return {
-        f"{name}.weight": ("U8", (out_features, in_features // 2)),
-        f"{name}.weight_scale": ("F32", (out_features, in_features // group_size)),
-    }
-
-
 def passthrough_shape(mapping, shape_of, head_dim):
     """The shape a mapping's transform produces, from its source shapes alone."""
     shapes = [shape_of(source) for source in mapping.sources]
@@ -952,7 +921,7 @@ def self_test(device, recipe="cb2-3"):
                       for target in layer_targets
                       if target.policy in qwen_plan.CODEBOOK_POLICIES}
 
-    # FP4 roles are written through at BF16 -- damaged in place, packed by ExportArtifact (fp4_record_shapes) --
+    # FP4 roles are written through at BF16 -- damaged in place, packed by ExportArtifact --
     # so only the codebook roles carry companions here.
     packed_stems = codebook_stems
 

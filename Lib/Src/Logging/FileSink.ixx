@@ -63,8 +63,11 @@ namespace Mila::Logging
 
             if ( !fileStream_.is_open() )
             {
-                throw std::runtime_error(
-                    std::format( "FileSink: failed to open log file '{}'", path_.string() ) );
+                // As UTF-8: string() throws on Windows for a character its ANSI code page lacks.
+                const std::u8string name = path_.u8string();
+
+                throw std::runtime_error( std::format(
+                    "FileSink: failed to open log file '{}'", std::string( name.begin(), name.end() ) ) );
             }
         }
 

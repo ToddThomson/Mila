@@ -209,8 +209,10 @@ only one that is prose.
   deployment knobs, priced by the planner (`Deployment.md` 2.1). Thinking and tool calls are generation
   settings. `instruct` is what the model is, not a setting.
 - **Older manifests keep loading.** A manifest without these fields reads as text only with no capabilities but
-  its top-level `instruct`, which writers keep emitting so an older Mila still reads it. A published model is
-  republished with the fields where that loses something it had.
+  its top-level `instruct`, which writers keep emitting so an older Mila still reads it. **That is unknown, not no:**
+  `ModelCapabilities::declared` is false for it, the store's record leaves the object out as the manifest did, and what
+  presents the model leaves out what it does not know -- the server's `/v1/models` card has no `supports_reasoning` and
+  no `capabilities` then. A published model is republished with the fields where that loses something it had.
 - **Measurements** -- the reliable depth and the task scores behind a verdict such as `agentic` -- are a proposed
   optional `measurements` field, read by the planner (`Deployment/ModelSelection.md` 4.1, round 1, not decided).
 
@@ -585,8 +587,15 @@ nothing.
 
 A pull whose `main` manifest needs a newer Mila lists the repository's tags and takes the highest
 `mila-X.Y` that its own version satisfies, and refuses as it does today when there is none. That is
-one extra request, made only on the path that would otherwise refuse. The record stores the resolved
-commit, as for any pull, so a tag is never moved or deleted once published.
+one extra request, made only on the path that would otherwise refuse. The record stores the tagged
+commit, so a tag is never moved or deleted once published. (A pull of `main` records `main` itself,
+not the commit it was at.)
+
+Built: `findInstallableBuild` (`Hub/InstallableBuild.ixx`) decides it, for a pull and for the listing
+of what a publisher offers alike, so the model described is the one that arrives. A tag names no patch
+version, so a tagged build that asks for a later patch than this Mila is passed over for the next one
+down. A revision asked for by name is that one or a refusal. A hub with no tags of its own, such as a
+folder of packages, answers none (`IModelHub::listTags`). `publish_model.py` writes the tag.
 
 0.20.0 predates the rule and has no fallback: it refuses by version, and the answer it gives is to
 upgrade.
@@ -606,7 +615,7 @@ The model it replaces is **superseded**, and stays published as it is:
 - Its manifest gains `superseded_by`, the successor's hub coordinate, in a commit that changes nothing else.
   Every reader since 0.20 reads a manifest's fields by name and ignores the rest, so the commit leaves
   `minimum_mila_version` alone and tags nothing.
-- Its card opens with one line naming the successor.
+- Its card opens with one line naming the successor. `publish_model.py --superseded-by` commits both.
 - `mila-store` and Chat say so where they show the model -- `list`, `describe`, and a `pull` of it -- and name
   the successor. A superseded model still installs and loads.
 - It gets no further builds. Its weights keep loading under the one-minor rule above; when that reader goes,

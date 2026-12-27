@@ -2,8 +2,8 @@
  * @file Swiglu.ixx
  * @brief SwiGLU activation component implementation.
  *
- * Device-templated SwiGLU component that delegates compute to a registered
- * device-specific UnaryOperation backend (registered as "SwigluOp").
+ * Device-templated SwiGLU component that delegates compute to its
+ * device's operation.
  */
 
 export module Dnn.Components.Swiglu;

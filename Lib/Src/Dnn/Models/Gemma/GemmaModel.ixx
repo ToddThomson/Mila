@@ -8,6 +8,7 @@
 export module Dnn.Models.GemmaModel;
 
 import std;
+import Core.FilePath;
 import Dnn.Models.GemmaModelConfig;
 import Dnn.LanguageModel;
 import Dnn.LanguageModelConfig;
@@ -17,11 +18,11 @@ import Deployment.PrefillChunkRule;
 import Deployment.PrefillScoreRowsRule;
 import Deployment.DeviceReading;
 import Deployment.SpeculativeDecode;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
-import Deployment.DeploymentRefusedError;
+import Deployment.Request;
+import Deployment.Plan;
+import Deployment.Plans;
+import Deployment.Refusal;
+import Deployment.RefusedError;
 import Deployment.DeploymentPlanner;
 import Dnn.Quantization.Weight.Policies;
 import Dnn.Quantization.KvCache.Policy;
@@ -122,16 +123,16 @@ namespace Mila::Dnn
          * @throws std::invalid_argument on a device type mismatch, or a context length past the trained maximum.
          * @throws std::runtime_error    on an unreadable package or an unsupported quantization.
          */
-        static std::expected<DeploymentPlans, DeploymentRefusal> planDeployment(
+        static std::expected<Deployment::Plans, Deployment::Refusal> planDeployment(
             const std::filesystem::path& path,
-            const DeploymentRequest& requested )
+            const Deployment::Request& requested )
         {
-            const DeploymentRequest request =
+            const Deployment::Request request =
                 requested.resolveWeightQuantization( WeightsReader( path ).getWeightQuantization() );
 
             return planOnAllowedDevices( request, TDeviceType, [&]( DeviceId device )
                 {
-                    return dispatchChassis<std::expected<DeploymentPlan, DeviceShortfall>>(
+                    return dispatchChassis<std::expected<Deployment::Plan, DeviceShortfall>>(
                         path, request.getWeightQuantization(), request.getKvCacheCompression(), "GemmaModel::planDeployment",
                         [&]<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>()
                         {
@@ -149,7 +150,7 @@ namespace Mila::Dnn
          */
         static std::unique_ptr<GemmaModel<TDeviceType, TPrecision>> load(
             const std::filesystem::path& path,
-            const DeploymentPlan& plan )
+            const Deployment::Plan& plan )
         {
             requireDevice( "GemmaModel::load", plan.device() );
 
@@ -167,17 +168,17 @@ namespace Mila::Dnn
         /**
          * @brief Plan the request and load its best plan.
          *
-         * @throws DeploymentRefusedError when nothing fits, carrying the refusal.
+         * @throws Deployment::RefusedError when nothing fits, carrying the refusal.
          */
         static std::unique_ptr<GemmaModel<TDeviceType, TPrecision>> load(
             const std::filesystem::path& path,
-            const DeploymentRequest& request )
+            const Deployment::Request& request )
         {
             const auto planned = planDeployment( path, request );
 
             if ( !planned )
             {
-                throw DeploymentRefusedError( "GemmaModel::load", planned.error() );
+                throw Deployment::RefusedError( "GemmaModel::load", planned.error() );
             }
 
             return load( path, planned->best() );
@@ -191,7 +192,7 @@ namespace Mila::Dnn
          * that does not fit is refused rather than attempted (Deployment.md 12.2).
          *
          * @throws std::invalid_argument  on device type mismatch or zero context length.
-         * @throws DeploymentRefusedError when the context length does not fit the device.
+         * @throws Deployment::RefusedError when the context length does not fit the device.
          * @throws std::runtime_error     on load failure or unsupported quantization.
          */
         static std::unique_ptr<GemmaModel<TDeviceType, TPrecision>> load(
@@ -207,11 +208,11 @@ namespace Mila::Dnn
                     "GemmaModel::load: context_length must be greater than zero" );
             }
 
-            return load( path, DeploymentRequest::fromModelConfig( model_config ).withAllowedDevices( device_id ) );
+            return load( path, Deployment::Request::fromModelConfig( model_config ).withAllowedDevices( device_id ) );
         }
 
         /// The plan this model was loaded with: what it runs, not a second derivation of it.
-        const DeploymentPlan& getDeploymentPlan() const noexcept
+        const Deployment::Plan& getDeploymentPlan() const noexcept
         {
             return plan_;
         }
@@ -731,7 +732,7 @@ namespace Mila::Dnn
         explicit GemmaModel(
             std::unique_ptr<LanguageModelNetwork<TDeviceType, TPrecision>> network,
             const GemmaConfig& config,
-            const DeploymentPlan& plan,
+            const Deployment::Plan& plan,
             const WeightsMetadata& source_metadata,
             int fp4_group_size,
             RuntimeMode runtime_mode )
@@ -748,7 +749,7 @@ namespace Mila::Dnn
         }
 
         /// Rows a round checks: the draft and the token before it, or one when no draft model is selected.
-        static dim_t draftRows( const DeploymentPlan& plan ) noexcept
+        static dim_t draftRows( const Deployment::Plan& plan ) noexcept
         {
             return plan.speculativeDecode() ? plan.speculativeDecode()->draft_tokens + 1 : 1;
         }
@@ -800,7 +801,7 @@ namespace Mila::Dnn
                         "{}: weights '{}' store the token table as {}, a format this version of Mila no longer "
                         "reads; it stores the table as six-bit codes. Install the model again, or export these "
                         "weights again from their full-precision source",
-                        caller, path.string(), tensorDataTypeToString( stored ) ) );
+                        caller, Core::utf8FromPath( path ), tensorDataTypeToString( stored ) ) );
                 }
             }
         }
@@ -906,16 +907,16 @@ namespace Mila::Dnn
         }
 
         template<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>
-        static std::expected<DeploymentPlan, DeviceShortfall> planImpl(
+        static std::expected<Deployment::Plan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
-            const DeploymentRequest& request,
+            const Deployment::Request& request,
             DeviceId device_id )
         {
             WeightsReader reader( path );
             const auto& metadata = reader.getWeightsMetadata();
 
             requireStoredQuantizationMatches(
-                "GemmaModel::planDeployment", path.string(), reader.getWeightQuantization(),
+                "GemmaModel::planDeployment", Core::utf8FromPath( path ), reader.getWeightQuantization(),
                 request.getWeightQuantization(), fp4GroupSize( kFeedForward ) );
 
             requireStoredTableMatches<typename ChassisTransformer<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>::TableQuantizationPolicy>(
@@ -933,16 +934,16 @@ namespace Mila::Dnn
         template<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>
         static std::unique_ptr<GemmaModel<TDeviceType, TPrecision>> loadImpl(
             const std::filesystem::path& path,
-            const DeploymentPlan& plan )
+            const Deployment::Plan& plan )
         {
             WeightsReader reader( path );
             const auto& metadata = reader.getWeightsMetadata();
             const int fp4_group_size = fp4GroupSize( kFeedForward );
 
-            plan.requirePricedFor( "GemmaModel::load", path.string(), metadata, reader.getWeightQuantization() );
+            plan.requirePricedFor( "GemmaModel::load", Core::utf8FromPath( path ), metadata, reader.getWeightQuantization() );
 
             requireStoredQuantizationMatches(
-                "GemmaModel::load", path.string(), reader.getWeightQuantization(),
+                "GemmaModel::load", Core::utf8FromPath( path ), reader.getWeightQuantization(),
                 plan.weightQuantization(), fp4_group_size );
 
             requireStoredTableMatches<typename ChassisTransformer<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>::TableQuantizationPolicy>(
@@ -991,7 +992,7 @@ namespace Mila::Dnn
             const auto& metadata = reader.getWeightsMetadata();
 
             requireStoredQuantizationMatches(
-                "GemmaModel::getDeploymentFootprint", path.string(),
+                "GemmaModel::getDeploymentFootprint", Core::utf8FromPath( path ),
                 reader.getWeightQuantization(), model_config.getWeightQuantization(),
                 fp4GroupSize( kFeedForward ) );
 
@@ -1047,7 +1048,7 @@ namespace Mila::Dnn
         GemmaModelConfig model_config_;
 
         // The plan this model executed; reported, never re-derived.
-        DeploymentPlan plan_;
+        Deployment::Plan plan_;
 
         // Device decode-input buffer: the sampler writes the next token here in place,
         // and decode() reads it directly -- no host staging round-trip.

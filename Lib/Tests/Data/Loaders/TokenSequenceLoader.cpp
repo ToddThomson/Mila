@@ -2,6 +2,7 @@
 #include <memory>
 #include <filesystem>
 #include <fstream>
+#include <random>
 #include <vector>
 #include <thread>
 #include <chrono>
@@ -22,7 +23,9 @@ namespace Mila::Data::Tests
 
         void SetUp() override
         {
-            temp_tokens_file_ = std::filesystem::temp_directory_path() / "test_tokens.tokens";
+            // A name of its own, so two runs of this program at once do not write one file.
+            temp_tokens_file_ = std::filesystem::temp_directory_path()
+                / ( "mila_test_tokens_" + std::to_string( std::random_device{}() ) + ".tokens" );
         }
 
         void TearDown() override
@@ -359,7 +362,6 @@ namespace Mila::Data::Tests
 
         TokenSequenceLoaderConfig config;
         config.verbose_logging = true;
-        config.max_queue_size = 5;
 
         testing::internal::CaptureStdout();
 
@@ -494,6 +496,22 @@ namespace Mila::Data::Tests
 
             const auto& inputs = loader.inputs();
             EXPECT_GT( inputs.size(), 0 );
+        }
+    }
+
+    // The producer is about to wait, or waiting, when each loader goes: the destructor's notify must reach it whichever
+    // it is, or join() never returns and the suite stops here.
+    TEST_F( TokenSequenceLoaderTest, ALoaderDestroyedAsItsProducerFallsAsleepReturns )
+    {
+        createTokensFile( num_test_tokens_ );
+
+        for ( int repeat = 0; repeat < 1000; ++repeat )
+        {
+            TokenSequenceLoader<CpuMemoryResource> loader( temp_tokens_file_, 1, 8, true, Device::Cpu() );
+
+            // Spread the moment of destruction over the producer's second batch and its wait.
+            for ( volatile int spin = 0; spin < ( repeat % 50 ) * 40; spin = spin + 1 )
+            {}
         }
     }
 

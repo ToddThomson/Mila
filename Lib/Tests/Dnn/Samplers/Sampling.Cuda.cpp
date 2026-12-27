@@ -1442,6 +1442,30 @@ namespace Mila::Tests::Dnn::Samplers
         EXPECT_THROW( sampler.sample( logits, token, params ), std::logic_error );
     }
 
+    TEST_F( SamplingCudaTests, TokenSampler_EveryBitOfASeedCounts )
+    {
+        TokenSampler<DeviceType::Cuda, TensorDataType::FP32> sampler(
+            ctx_.get(), SamplingConfig{}.withVocabularySize( kVocab ) );
+
+        const auto streamOf = [&sampler]( std::uint64_t seed )
+        {
+            sampler.reseed( seed );
+
+            return std::vector<float>{ sampler.drawUniform(), sampler.drawUniform(), sampler.drawUniform() };
+        };
+
+        // OpenAI's -1, as the binding hands it over, beside the 32-bit value it used to become.
+        EXPECT_NE( streamOf( 0xFFFFFFFFFFFFFFFFull ), streamOf( 0xFFFFFFFFull ) );
+        EXPECT_NE( streamOf( 7 ), streamOf( ( 1ull << 32 ) + 7 ) );
+        EXPECT_EQ( streamOf( ( 1ull << 32 ) + 7 ), streamOf( ( 1ull << 32 ) + 7 ) );
+
+        // A seed of 32 bits gives the stream it always has: recorded runs name their seeds.
+        std::mt19937 engine( 7 );
+        std::uniform_real_distribution<float> uniform( 0.0f, 1.0f );
+        const std::vector<float> recorded{ uniform( engine ), uniform( engine ), uniform( engine ) };
+        EXPECT_EQ( streamOf( 7 ), recorded );
+    }
+
     // A reply begun with a held token never draws it among its first draws, counted across every single-token entry
     // and a speculative round's kept tokens, and a new reply starts its count over (RepetitionGuard.md 5.2).
     TEST_F( SamplingCudaTests, TokenSampler_HoldsATokenForTheReplysFirstDraws )

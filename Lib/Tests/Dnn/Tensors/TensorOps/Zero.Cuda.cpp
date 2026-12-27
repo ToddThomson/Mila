@@ -43,4 +43,26 @@ namespace Mila::Tests::Dnn::Tensors::TensorOps
             EXPECT_FLOAT_EQ( data_ptr[ i ], 0.0f );
         }
     }
+
+    TEST_F( TensorOpsZeroCudaTests, Zero_OfAViewLeavesEveryElementBesideItAlone ) {
+        if ( !has_cuda_ ) {
+            GTEST_SKIP() << "CUDA device not available.";
+        }
+
+        // The view is followed by enough of the buffer that a write of the buffer's whole length would stay inside the
+        // allocation's rounding only by luck, so the elements after the view are what is read.
+        UniversalTensor<TensorDataType::FP32> parent( Device::Cuda( 0 ), shape_t{ 8, 4 } );
+
+        for ( dim_t i = 0; i < parent.size(); ++i ) {
+            parent.data()[ i ] = 5.0f;
+        }
+
+        auto middle = parent.view( shape_t{ 3, 4 }, 8 );
+
+        zero( middle );
+
+        for ( dim_t i = 0; i < parent.size(); ++i ) {
+            EXPECT_FLOAT_EQ( parent.data()[ i ], i >= 8 && i < 20 ? 0.0f : 5.0f ) << "element " << i;
+        }
+    }
 }

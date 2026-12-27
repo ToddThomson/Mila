@@ -104,3 +104,39 @@ Left over from the same change: `projectForMove` (`Assistant.Offers.ixx:48`), ca
 Found 2026-12-27 checking the specifications against the direction. *Llama-lineage CPU operations*, labelled `good first issue`, asks for
 four CPU operations beside the GPT-2 ones. Every CPU compute operation was retired on 2026-10-11, and the files it says to follow are
 gone. [#21](https://github.com/ToddThomson/Mila/issues/21), Llama 3.2's weight tying, still stands.
+
+## A token loader in evaluation mode cannot be read a second time
+
+`Lib/Src/Data/Loaders/TokenSequenceLoader.ixx` (`reset`, `producerThreadFunc`) @ ad5bce89
+
+Found 2026-12-27 fixing the loader's destructor. Read from the code, not run. Outside training the producer thread ends once it has made the
+epoch's last batch, and nothing starts it again. `reset()` then clears both buffers, notifies a thread that has gone and waits, so it throws
+"Failed to reset: timeout waiting for first batch" after the whole timeout. A second pass over a validation set is the ordinary case.
+
+Beside it, in both modes, `reset()` can meet the producer part way through a batch: the producer fills the buffer outside the mutex, then
+marks it ready and writes its own next position over the one `reset()` set, so the first batch after a reset can be the old epoch's.
+
+## A model's name or path typed at the command line loses characters outside Windows' code page
+
+`Apps/Chat/Src/main.cpp:444`, `Lib/Store/main.cpp:12` @ ad5bce89
+
+Found 2026-12-27 making the library open such paths. Both programs take `main`'s narrow `argv`, which Windows has already converted to the
+ANSI code page, so `mila-store install` of a package in a folder named in Greek or Japanese is given question marks. The store's own location
+is not affected: it is read from the environment in UTF-16. A manifest that makes UTF-8 the process's code page is one candidate; it would
+cover every program Mila builds.
+
+## A model pulled from the newest build is recorded as `main`, not as the commit it came from
+
+`Lib/Src/Distribution/Hub/ModelResolver.ixx` (`pull`), `Specifications/Distribution/ModelDistribution.md` *Pull* @ ad5bce89
+
+Found 2026-12-27. The design says a record holds the resolved revision, and `ModelRecord` says the same; a pull of `main` writes `main`. So
+nothing can say which build is installed, or that a newer one has been published, without comparing digests. A pull that falls back to a tagged
+build does record its commit.
+
+## A replaced model names its successor only to a person who pulls it again
+
+`Lib/Src/Distribution/Store/ModelRecord.ixx` (`superseded_by`) @ ad5bce89
+
+Found 2026-12-27 building the field. `list` and `describe` read the store's record, which is written by a pull. Somebody who installed a model
+before it was replaced has a record without the field, so they are told only by the online listing or by installing it again -- and they are
+the people the field is for. Whether an app may ask the hub about installed models, and when, is not decided.

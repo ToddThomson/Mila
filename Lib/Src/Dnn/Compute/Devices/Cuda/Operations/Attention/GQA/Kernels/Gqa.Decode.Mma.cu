@@ -4,7 +4,7 @@
  *
  * A block packs (token, query head) pairs of one KV head into the rows of one m16n8k16 tile and walks one split of the
  * live band; a fixup launch merges the splits. A decode of several tokens (Gemma4Mtp.md 4.7) gives each tile row its
- * own causal end and window start. Supersedes the CUDA-core kernel of Gqa.Decode.Bf16.cu (retired).
+ * own causal end and window start.
  */
 
 #include <cuda_runtime.h>
@@ -139,7 +139,7 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
                 : "r"( a0 ), "r"( a1 ), "r"( a2 ), "r"( a3 ), "r"( b0 ), "r"( b1 ) );
         }
 
-        // Explicit cvta + the .shared qualifier on ldmatrix: see Gqa.Flash.Wmma.cu for why both are load-bearing.
+        // Explicit cvta + the .shared qualifier on ldmatrix: see Gqa.Flash.Packed.cu for why both are load-bearing.
         __device__ __forceinline__ uint32_t shared_address( const void* pointer )
         {
             uint32_t address;

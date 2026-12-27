@@ -123,8 +123,12 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
                 : "r"( a0 ), "r"( a1 ), "r"( a2 ), "r"( a3 ), "r"( b0 ), "r"( b1 ) );
         }
 
-        // Explicit cvta + the .shared qualifier on ldmatrix: see Gqa.Flash.Wmma.cu for why both
-        // are load-bearing.
+        // A generic address becomes a shared-memory offset through explicit PTX, as CUTLASS's
+        // cast_smem_ptr_to_uint does, and ldmatrix below carries the .shared qualifier. Both are
+        // load-bearing. The __cvta_generic_to_shared intrinsic left ldmatrix the generic address, and
+        // without .shared the offset is itself read as a generic address: either way the read is
+        // illegal, yet lands on the right data at small offsets, so a parity test passes and a large
+        // launch crashes.
         __device__ __forceinline__ uint32_t shared_address( const void* pointer )
         {
             uint32_t address;

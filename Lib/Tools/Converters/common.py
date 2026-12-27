@@ -3,6 +3,7 @@
 # Common utilities for weight conversion
 # ============================================================================
 
+import os
 import struct
 import numpy as np
 from dataclasses import dataclass
@@ -467,10 +468,14 @@ class MilaStreamingWeightWriter:
     Declared shapes are checked against what arrives. That check is the reason this
     class validates rather than trusts: a wrong shape would otherwise be discovered by
     Mila as an unexplained offset, hours into a conversion.
+
+    The bytes go to a `.partial` file beside the output, renamed over it once every tensor is
+    written, so a conversion that dies never leaves an incomplete file under the output's name.
     """
 
     def __init__(self, output_path: Path):
         self.output_path = Path(output_path)
+        self.partial_path = self.output_path.with_name(self.output_path.name + '.partial')
         self.entries: List[Tuple[str, str, Tuple[int, ...]]] = []
         self.metadata: Dict = {}
         self._file: BinaryIO = None
@@ -498,7 +503,7 @@ class MilaStreamingWeightWriter:
 
     def __enter__(self):
         self.output_path.parent.mkdir(parents=True, exist_ok=True)
-        self._file = open(self.output_path, 'wb')
+        self._file = open(self.partial_path, 'wb')
 
         f = self._file
         f.write(struct.pack('I', MilaWeightWriter.MAGIC))
@@ -560,12 +565,16 @@ class MilaStreamingWeightWriter:
         self._file = None
 
         if exc_type is not None:
+            self.partial_path.unlink()
             return False
 
         if self._written != len(self.entries):
+            self.partial_path.unlink()
             raise RuntimeError(
                 f'MilaStreamingWeightWriter: declared {len(self.entries)} tensors, '
                 f'wrote {self._written}')
+
+        os.replace(self.partial_path, self.output_path)
 
         print(f'Wrote {self._written} tensors to {self.output_path}')
         print(f'File size: {self.output_path.stat().st_size / 1024**3:.2f} GiB')
@@ -579,6 +588,9 @@ class ShardedCheckpoint:
     Shapes come from the shard headers, which cost one small read each -- so the whole
     output index can be declared before any tensor data is touched. Shared by every
     converter that streams a checkpoint larger than host memory.
+
+    A tensor is read at its offset, never through a mapping of its shard: safe_open maps the
+    whole file, which Windows refused for a 49.9 GB shard.
     """
 
     def __init__(self, root: Path):
@@ -595,13 +607,17 @@ class ShardedCheckpoint:
         self.weight_map = weight_map
         self.shapes = {}
         self.dtypes = {}
+        self._ranges = {}
 
         for shard in sorted(set(weight_map.values())):
+            data_start = shard_data_start(self.root / shard)
+
             for name, entry in shard_header(self.root / shard).items():
+                begin, end = entry['data_offsets']
+
                 self.shapes[name] = tuple(entry['shape'])
                 self.dtypes[name] = entry['dtype']
-
-        self._handles = {}
+                self._ranges[name] = (data_start + begin, end - begin)
 
     def shape(self, name: str):
         if name not in self.shapes:
@@ -610,28 +626,47 @@ class ShardedCheckpoint:
         return self.shapes[name]
 
     def tensor(self, name: str):
-        from safetensors import safe_open
+        offset, nbytes = self._ranges[name]
 
-        shard = self.weight_map[name]
-
-        if shard not in self._handles:
-            self._handles[shard] = safe_open(self.root / shard, framework='pt')
-
-        return self._handles[shard].get_tensor(name)
+        with open(self.root / self.weight_map[name], 'rb') as f:
+            return self._read(f, name, offset, nbytes).reshape(self.shapes[name])
 
     def rows(self, name: str, row_ids):
         """Only the named rows of a 2-D tensor -- an embedding table need not be materialized."""
-        from safetensors import safe_open
         import torch
 
-        shard = self.weight_map[name]
+        offset, nbytes = self._ranges[name]
+        count = self.shapes[name][0]
+        row_bytes = nbytes // count
+        rows = []
 
-        if shard not in self._handles:
-            self._handles[shard] = safe_open(self.root / shard, framework='pt')
+        with open(self.root / self.weight_map[name], 'rb') as f:
+            for i in map(int, row_ids):
+                if not 0 <= i < count:
+                    raise IndexError(f'{name} has {count} rows; row {i} was asked for')
 
-        rows = self._handles[shard].get_slice(name)
+                rows.append(self._read(f, name, offset + i * row_bytes, row_bytes))
 
-        return torch.stack([rows[int(i):int(i) + 1][0] for i in row_ids])
+        return torch.stack(rows).reshape(len(rows), *self.shapes[name][1:])
+
+    def _read(self, f: BinaryIO, name: str, offset: int, nbytes: int):
+        """nbytes of `name` from the file, as a flat tensor of its dtype."""
+        import torch
+
+        dtype = {'BF16': torch.bfloat16, 'F16': torch.float16, 'F32': torch.float32, 'F64': torch.float64,
+                 'I8': torch.int8, 'U8': torch.uint8, 'I16': torch.int16, 'I32': torch.int32,
+                 'I64': torch.int64, 'BOOL': torch.bool}[self.dtypes[name]]
+
+        if nbytes == 0:
+            return torch.empty(0, dtype=dtype)
+
+        data = bytearray(nbytes)
+        f.seek(offset)
+
+        if f.readinto(data) != nbytes:
+            raise EOFError(f"'{name}' ends past the end of its file")
+
+        return torch.frombuffer(data, dtype=dtype)
 
     def state_dict_for(self, prefix: str):
         """Every tensor under `prefix`, keyed relative to it."""
@@ -640,6 +675,12 @@ class ShardedCheckpoint:
 
     def names(self):
         return set(self.weight_map)
+
+
+def shard_data_start(path: Path) -> int:
+    """Where a safetensors file's tensor data begins; its header's offsets count from there."""
+    with open(path, 'rb') as f:
+        return 8 + struct.unpack('<Q', f.read(8))[0]
 
 
 def shard_header(path: Path):

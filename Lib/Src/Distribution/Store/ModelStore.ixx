@@ -10,6 +10,7 @@
 export module Distribution.ModelStore;
 
 import std;
+import Core.FilePath;
 export import Distribution.FetchReport;
 export import Distribution.ModelRecord;
 export import Distribution.StoredModel;
@@ -41,9 +42,9 @@ namespace Mila::Distribution
      */
     export inline std::filesystem::path resolveStoreRoot()
     {
-        if ( const auto explicit_root = readEnvironmentVariable( "MILA_CACHE_DIR" ) )
+        if ( const auto explicit_root = readEnvironmentPath( "MILA_CACHE_DIR" ) )
         {
-            return std::filesystem::path( *explicit_root );
+            return *explicit_root;
         }
 
         return resolveMilaArea( "Store" );
@@ -213,7 +214,7 @@ namespace Mila::Distribution
             if ( !output.is_open() )
             {
                 throw std::runtime_error(
-                    "ModelStore: cannot open " + partial_path.string() + " for writing" );
+                    "ModelStore: cannot open " + Core::utf8FromPath( partial_path ) + " for writing" );
             }
 
             auto sink = [&]( const char* data, std::size_t length ) -> bool
@@ -268,7 +269,8 @@ namespace Mila::Distribution
                 std::error_code size_error;
                 const auto received = std::filesystem::file_size( partial_path, size_error );
 
-                const auto rejected_path = partial_path.string() + ".rejected";
+                std::filesystem::path rejected_path = partial_path;
+                rejected_path += ".rejected";
                 std::filesystem::remove( rejected_path, ignored );
                 std::filesystem::rename( partial_path, rejected_path, ignored );
 
@@ -279,7 +281,7 @@ namespace Mila::Distribution
                     "  bytes received  {}\n"
                     "  kept for inspection at {}",
                     description, expected_sha256_hex, actual,
-                    size_error ? 0 : received, rejected_path ) );
+                    size_error ? 0 : received, Core::utf8FromPath( rejected_path ) ) );
             }
 
             // The rename is what publishes the blob. Until it lands, no reader can see a path
@@ -300,7 +302,7 @@ namespace Mila::Distribution
 
                 throw std::runtime_error( std::format(
                     "ModelStore: cannot publish blob {}: {}",
-                    final_path.string(), rename_error.message() ) );
+                    Core::utf8FromPath( final_path ), rename_error.message() ) );
             }
 
             return final_path;
@@ -363,7 +365,7 @@ namespace Mila::Distribution
                     "  file            {}\n"
                     "  expected sha256 {}\n"
                     "  actual   sha256 {}",
-                    description, source.string(), expected_sha256_hex, actual ) );
+                    description, Core::utf8FromPath( source ), expected_sha256_hex, actual ) );
             }
 
             if ( move_file )
@@ -387,7 +389,7 @@ namespace Mila::Distribution
             if ( copy_error )
             {
                 throw std::runtime_error( std::format(
-                    "ModelStore: cannot stage {}: {}", source.string(), copy_error.message() ) );
+                    "ModelStore: cannot stage {}: {}", Core::utf8FromPath( source ), copy_error.message() ) );
             }
 
             std::error_code rename_error;
@@ -401,7 +403,7 @@ namespace Mila::Distribution
 
                     throw std::runtime_error( std::format(
                         "ModelStore: cannot publish blob {}: {}",
-                        final_path.string(), rename_error.message() ) );
+                        Core::utf8FromPath( final_path ), rename_error.message() ) );
                 }
 
                 std::filesystem::remove( staging, ignored );
@@ -437,13 +439,13 @@ namespace Mila::Distribution
         StoredModel install( const ModelPackage& package, const InstallOptions& options = {} )
         {
             const ModelManifest& manifest = package.manifest();
-            const std::string source = package.directory().string();
+            const std::string source = Core::utf8FromPath( package.directory() );
 
             requireCompatibleMilaVersion( manifest, source );
 
             ModelRecord record;
             record.name = firstNonEmpty(
-                options.name, manifest.name, package.directory().filename().string() );
+                options.name, manifest.name, Core::utf8FromPath( package.directory().filename() ) );
             record.display_name = manifest.display_name;
             record.architecture = manifest.architecture;
             record.architecture_version = manifest.architecture_version;
@@ -452,6 +454,7 @@ namespace Mila::Distribution
             record.minimum_mila_version = manifest.minimum_mila_version;
             record.base_model = manifest.base_model;
             record.license = manifest.license;
+            record.superseded_by = manifest.superseded_by;
             record.capabilities = manifest.capabilities;
             record.sampling = manifest.sampling;
 
@@ -521,7 +524,7 @@ namespace Mila::Distribution
                 if ( !output.is_open() )
                 {
                     throw std::runtime_error(
-                        "ModelStore: cannot open " + staging.string() + " for writing" );
+                        "ModelStore: cannot open " + Core::utf8FromPath( staging ) + " for writing" );
                 }
 
                 output.write( text.data(), static_cast<std::streamsize>( text.size() ) );
@@ -530,7 +533,7 @@ namespace Mila::Distribution
                 if ( !output )
                 {
                     throw std::runtime_error(
-                        "ModelStore: short write for " + staging.string() );
+                        "ModelStore: short write for " + Core::utf8FromPath( staging ) );
                 }
             }
 
@@ -545,7 +548,7 @@ namespace Mila::Distribution
 
                 throw std::runtime_error( std::format(
                     "ModelStore: cannot publish record {}: {}",
-                    destination.string(), rename_error.message() ) );
+                    Core::utf8FromPath( destination ), rename_error.message() ) );
             }
 
             if ( replaced.has_value() )
@@ -777,7 +780,7 @@ namespace Mila::Distribution
                     return report;
                 }
             } else {
-                report.unreadable_records.push_back( record_path.string() );
+                report.unreadable_records.push_back( Core::utf8FromPath( record_path ) );
             }
 
             std::error_code remove_error;
@@ -785,7 +788,7 @@ namespace Mila::Distribution
 
             if ( remove_error )
             {
-                report.retained.push_back( record_path.string() );
+                report.retained.push_back( Core::utf8FromPath( record_path ) );
 
                 return report;
             }
@@ -819,7 +822,7 @@ namespace Mila::Distribution
                         continue;
                     }
 
-                    const std::string name = entry.path().filename().string();
+                    const std::string name = Core::utf8FromPath( entry.path().filename() );
 
                     if ( name.ends_with( ".rejected" ) )
                     {
@@ -916,7 +919,7 @@ namespace Mila::Distribution
                         continue;
                     }
 
-                    const std::string name = entry.path().filename().string();
+                    const std::string name = Core::utf8FromPath( entry.path().filename() );
 
                     if ( !name.starts_with( "sha256-" ) )
                     {
@@ -942,7 +945,7 @@ namespace Mila::Distribution
                         continue;
                     }
 
-                    const std::string name = entry.path().filename().string();
+                    const std::string name = Core::utf8FromPath( entry.path().filename() );
                     const std::uint64_t bytes = std::filesystem::file_size( entry.path(), ignored );
 
                     if ( name.ends_with( ".partial" ) )
@@ -1008,7 +1011,7 @@ namespace Mila::Distribution
 
                     if ( !other.has_value() )
                     {
-                        report.unreadable_records.push_back( entry.path().string() );
+                        report.unreadable_records.push_back( Core::utf8FromPath( entry.path() ) );
 
                         continue;
                     }
@@ -1056,7 +1059,7 @@ namespace Mila::Distribution
             {
                 // Windows refuses to delete a mapped file and POSIX does not; reporting the
                 // platform's answer beats pretending both behave the same.
-                report.retained.push_back( path.string() );
+                report.retained.push_back( Core::utf8FromPath( path ) );
 
                 return;
             }
@@ -1224,6 +1227,11 @@ namespace Mila::Distribution
                 document[ "architecture_version" ] = record.architecture_version;
             }
 
+            if ( !record.superseded_by.empty() )
+            {
+                document[ "superseded_by" ] = record.superseded_by;
+            }
+
             writeCapabilities( document, record.capabilities );
             writeSampling( document, std::span<const SamplingRecommendation>( record.sampling ) );
 
@@ -1251,6 +1259,7 @@ namespace Mila::Distribution
             record.minimum_mila_version = json.value( "minimum_mila_version", std::string{} );
             record.base_model = json.value( "base_model", std::string{} );
             record.license = json.value( "license", std::string{} );
+            record.superseded_by = json.value( "superseded_by", std::string{} );
             record.capabilities = readCapabilities( json );
             record.sampling = readSampling( json );
 

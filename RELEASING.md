@@ -633,8 +633,11 @@ table each stopped an installed model loading.
 2. **Republish at release step 8, after the wheels reach PyPI.** A package that needs this release
    cannot go on `main` before this release can be installed, or every fresh install between the two
    is refused. `Lib/Tools/Publishing/publish_model.py` uploads it. When the new package raises
-   `minimum_mila_version`, the commit it replaces is tagged `mila-<major>.<minor>` first, after that
-   commit's own minimum; a tag is never moved or deleted.
+   `minimum_mila_version`, the script first tags the commit it replaces `mila-<major>.<minor>`, after
+   that commit's own minimum; a tag is never moved or deleted.
+3. **Name each replacement, after its successor is published.** A model whose format or base model
+   changed is a new repository, and the old one names it:
+   `publish_model.py --repo mila-llm/<old> --superseded-by mila-llm/<new>`.
 
 ---
 

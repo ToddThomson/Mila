@@ -58,7 +58,7 @@ namespace Mila::Measurement
      */
     template<typename TNetwork, typename TModel>
     std::unique_ptr<TNetwork> buildQwen4MeasuredNetwork( const std::filesystem::path& weights, const Mila::Dnn::Qwen4Config& config,
-        const Mila::Deployment::DeploymentRequest& request, std::optional<Mila::Dnn::dim_t> prefill_chunk = {},
+        const Mila::Deployment::Request& request, std::optional<Mila::Dnn::dim_t> prefill_chunk = {},
         Mila::Dnn::PrefillChunking* chosen = nullptr )
     {
         using namespace Mila::Dnn;
@@ -68,7 +68,7 @@ namespace Mila::Measurement
         if ( !planned )
             throw std::runtime_error( std::format( "the planner refuses the measured network: {}", planned.error().toString() ) );
 
-        const Mila::Deployment::DeploymentPlan& plan = planned->best();
+        const Mila::Deployment::Plan& plan = planned->best();
         Serialization::WeightsReader reader( weights );
 
         auto network = std::make_unique<TNetwork>( reader.getWeightsMetadata().model_name, config, plan.device() );

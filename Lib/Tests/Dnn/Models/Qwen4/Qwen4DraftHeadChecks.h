@@ -117,9 +117,9 @@ namespace Mila::Tests::Dnn::Models::Qwen4
             std::memcpy( tokens_.data(), blob.data(), tokens_.size() * sizeof( std::int32_t ) );
         }
 
-        static DeploymentRequest request( std::optional<dim_t> drafts )
+        static Deployment::Request request( std::optional<dim_t> drafts )
         {
-            DeploymentRequest request = DeploymentRequest()
+            Deployment::Request request = Deployment::Request()
                 .withWeightQuantization( TFormat::kWeights )
                 .withKvCacheCompression( TFormat::kKvCache )
                 .withContextLength( kContext )
@@ -434,7 +434,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     {
         using ModelType = typename TestFixture::ModelType;
 
-        const DeploymentRequest asked = this->request( std::nullopt )
+        const Deployment::Request asked = this->request( std::nullopt )
             .withSpeculativeDecode( tinyFile( "qwen4_tiny_moe_reference.safetensors" ), kDrafts );
 
         try

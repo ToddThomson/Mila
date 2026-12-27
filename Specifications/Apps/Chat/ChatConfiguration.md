@@ -253,7 +253,7 @@ three consumers fall back to it; the manifest's settings replace it whole, never
 ## 6. `context_length: "auto"`
 
 **Moved into the library at `0.21.0-dev+6` (`Deployment.md` Phase 3).** What `"auto"` resolves to, described
-below, is now decided by the library's deployment planner, unchanged: Chat sends a `DeploymentRequest` --
+below, is now decided by the library's deployment planner, unchanged: Chat sends a `Deployment::Request` --
 the context automatic below the family ceiling, or fixed -- and reports the plan the load ran or the refusal
 it got. G2 reproduced every choice Chat made before the move. MIS and the Python binding reach the same
 planner in Phase 4, and the devices Chat may use join it in Phase 5 (`LayerSplit.md` section 8). One behaviour

@@ -7,6 +7,7 @@
 module Deployment.ModelHandle;
 
 import std;
+import Core.FilePath;
 import Compute.Device;
 import Compute.DeviceRegistry;
 import Compute.DeviceType;
@@ -35,11 +36,11 @@ import Dnn.Models.ChatProtocolForArchitecture;
 import Data.BpeTokenizer;
 import Deployment.AllowedDevices;
 import Deployment.DeviceReading;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
-import Deployment.DeploymentRefusedError;
+import Deployment.Request;
+import Deployment.Plan;
+import Deployment.Plans;
+import Deployment.Refusal;
+import Deployment.RefusedError;
 import Deployment.InstalledModel;
 import Deployment.InstalledModelPlanner;
 import Distribution.ModelCapabilities;
@@ -66,7 +67,7 @@ namespace Mila::Deployment
         struct LoadedModel
         {
             std::unique_ptr<ILanguageModel> model;
-            std::optional<DeploymentPlan> plan;
+            std::optional<Plan> plan;
             PromptPrefixReuse prefix_reuse{};
         };
 
@@ -97,7 +98,7 @@ namespace Mila::Deployment
             }
         }
 
-        /// @tparam TDeployment DeploymentRequest, planned by the load, or DeploymentPlan, loaded as it is.
+        /// @tparam TDeployment Request, planned by the load, or Plan, loaded as it is.
         template<DeviceType TDeviceType, typename TDeployment>
         LoadedModel loadOn( const InstalledModel& installed, const TDeployment& deployment )
         {
@@ -139,12 +140,12 @@ namespace Mila::Deployment
 
         /// The family's planner over weights at a path, reached through the architecture's name.
         template<DeviceType TDeviceType>
-        std::expected<DeploymentPlans, DeploymentRefusal> planWeightsAt( std::string_view architecture,
-            const std::filesystem::path& weights, const Dnn::Serialization::PackageFiles& files, const DeploymentRequest& request )
+        std::expected<Plans, Refusal> planWeightsAt( std::string_view architecture,
+            const std::filesystem::path& weights, const Dnn::Serialization::PackageFiles& files, const Request& request )
         {
             constexpr TensorDataType kPrecision = DeviceTypeTraits<TDeviceType>::language_model_precision;
 
-            std::optional<std::expected<DeploymentPlans, DeploymentRefusal>> planned;
+            std::optional<std::expected<Plans, Refusal>> planned;
 
             Architectures::visit( architecture, [&]( auto named )
                 {
@@ -153,7 +154,7 @@ namespace Mila::Deployment
                     using Model = typename Architecture::template Model<TDeviceType, kPrecision>;
 
                     if constexpr ( !runsOnDevice<Architecture, TDeviceType>() )
-                        planned = std::unexpected( DeploymentRefusal( DeploymentRefusal::Reason::NoDeviceToPlanOn, {}, {} ) );
+                        planned = std::unexpected( Refusal( Refusal::Reason::NoDeviceToPlanOn, {}, {} ) );
                     else if constexpr ( requires { Model::planDeployment( weights, files, request ); } )
                         planned = Model::planDeployment( weights, files, request );
                     else
@@ -194,7 +195,7 @@ namespace Mila::Deployment
     }
 
     std::optional<OpenRefusal> ModelHandle::check(
-        std::string_view name, const DeploymentRequest& request, const ModelStore& store )
+        std::string_view name, const Request& request, const ModelStore& store )
     {
         const std::optional<InstalledModel> installed = InstalledModel::find( name, store );
 
@@ -207,7 +208,7 @@ namespace Mila::Deployment
         return check( *installed, request );
     }
 
-    std::optional<OpenRefusal> ModelHandle::check( const InstalledModel& installed, const DeploymentRequest& request )
+    std::optional<OpenRefusal> ModelHandle::check( const InstalledModel& installed, const Request& request )
     {
         const std::string& name = installed.name();
         const auto& record = installed.stored().record;
@@ -264,7 +265,7 @@ namespace Mila::Deployment
             try
             {
                 requireStoredQuantizationMatches(
-                    "ModelHandle::check", installed.weightsPath().string(), scheme, request.getWeightQuantization() );
+                    "ModelHandle::check", Core::utf8FromPath( installed.weightsPath() ), scheme, request.getWeightQuantization() );
             }
             catch ( const std::runtime_error& error )
             {
@@ -287,7 +288,7 @@ namespace Mila::Deployment
         return std::nullopt;
     }
 
-    std::expected<DeviceType, DeploymentRefusal> ModelHandle::deviceTypeFor( const DeploymentRequest& request )
+    std::expected<DeviceType, Refusal> ModelHandle::deviceTypeFor( const Request& request )
     {
         const std::vector<DeviceReading> present = DeviceReading::describePresent();
         const AllowedDevices& allowed = request.getAllowedDevices();
@@ -312,11 +313,11 @@ namespace Mila::Deployment
         if ( types.empty() )
         {
             std::vector<std::string> absent = allowed.absentFrom( present );
-            const DeploymentRefusal::Reason reason = absent.empty()
-                ? DeploymentRefusal::Reason::NoDeviceToPlanOn
-                : DeploymentRefusal::Reason::AllowedDeviceAbsent;
+            const Refusal::Reason reason = absent.empty()
+                ? Refusal::Reason::NoDeviceToPlanOn
+                : Refusal::Reason::AllowedDeviceAbsent;
 
-            return std::unexpected( DeploymentRefusal( reason, {}, {}, std::move( absent ) ) );
+            return std::unexpected( Refusal( reason, {}, {}, std::move( absent ) ) );
         }
 
         if ( types.size() > 1 )
@@ -329,17 +330,17 @@ namespace Mila::Deployment
         return types.front();
     }
 
-    ModelHandle ModelHandle::open( std::string_view name, const DeploymentRequest& request, const ModelStore& store )
+    ModelHandle ModelHandle::open( std::string_view name, const Request& request, const ModelStore& store )
     {
         const InstalledModel installed = checkedNamed( name, request, store );
         std::unique_ptr<Conversation::Protocol> protocol = protocolOf( installed );
         std::shared_ptr<Data::BpeTokenizer> tokenizer = installed.loadTokenizer();
 
-        const std::expected<DeviceType, DeploymentRefusal> device_type = deviceTypeFor( request );
+        const std::expected<DeviceType, Refusal> device_type = deviceTypeFor( request );
 
         if ( !device_type )
         {
-            throw DeploymentRefusedError( "ModelHandle::open", device_type.error() );
+            throw RefusedError( "ModelHandle::open", device_type.error() );
         }
 
         LoadedModel loaded = onDeviceType<LoadedModel>( *device_type, [&]<DeviceType TDeviceType>()
@@ -351,9 +352,9 @@ namespace Mila::Deployment
             std::move( *loaded.plan ), loaded.prefix_reuse );
     }
 
-    ModelHandle ModelHandle::open( std::string_view name, const DeploymentPlan& plan, const ModelStore& store )
+    ModelHandle ModelHandle::open( std::string_view name, const Plan& plan, const ModelStore& store )
     {
-        const InstalledModel installed = checkedNamed( name, DeploymentRequest{}, store );
+        const InstalledModel installed = checkedNamed( name, Request{}, store );
         std::unique_ptr<Conversation::Protocol> protocol = protocolOf( installed );
         std::shared_ptr<Data::BpeTokenizer> tokenizer = installed.loadTokenizer();
 
@@ -366,18 +367,18 @@ namespace Mila::Deployment
             std::move( *loaded.plan ), loaded.prefix_reuse );
     }
 
-    std::expected<DeploymentPlans, DeploymentRefusal> ModelHandle::planFor(
-        std::string_view name, const DeploymentRequest& request, const ModelStore& store )
+    std::expected<Plans, Refusal> ModelHandle::planFor(
+        std::string_view name, const Request& request, const ModelStore& store )
     {
         const InstalledModel installed = checkedNamed( name, request, store );
-        const std::expected<DeviceType, DeploymentRefusal> device_type = deviceTypeFor( request );
+        const std::expected<DeviceType, Refusal> device_type = deviceTypeFor( request );
 
         if ( !device_type )
         {
             return std::unexpected( device_type.error() );
         }
 
-        return onDeviceType<std::expected<DeploymentPlans, DeploymentRefusal>>( *device_type, [&]<DeviceType TDeviceType>()
+        return onDeviceType<std::expected<Plans, Refusal>>( *device_type, [&]<DeviceType TDeviceType>()
             {
                 return planDeployment<TDeviceType, DeviceTypeTraits<TDeviceType>::language_model_precision>(
                     installed, request );
@@ -429,15 +430,15 @@ namespace Mila::Deployment
         return std::nullopt;
     }
 
-    std::expected<DeploymentPlans, DeploymentRefusal> ModelHandle::planFor( const PublishedModel& published,
-        const DeploymentRequest& request, const IModelHub& hub, const ModelStore& store )
+    std::expected<Plans, Refusal> ModelHandle::planFor( const PublishedModel& published,
+        const Request& request, const IModelHub& hub, const ModelStore& store )
     {
         if ( auto refusal = check( published ) )
         {
             throw OpenRefusedError( std::move( *refusal ) );
         }
 
-        const std::expected<DeviceType, DeploymentRefusal> device_type = deviceTypeFor( request );
+        const std::expected<DeviceType, Refusal> device_type = deviceTypeFor( request );
 
         if ( !device_type )
         {
@@ -454,16 +455,16 @@ namespace Mila::Deployment
 
         const auto files = Dnn::Serialization::PackageFiles::declared( declared );
 
-        return onDeviceType<std::expected<DeploymentPlans, DeploymentRefusal>>( *device_type, [&]<DeviceType TDeviceType>()
+        return onDeviceType<std::expected<Plans, Refusal>>( *device_type, [&]<DeviceType TDeviceType>()
             {
                 return planWeightsAt<TDeviceType>( published.manifest()->architecture, header, files, request );
             } );
     }
 
     std::optional<std::vector<WeightQuantization>> ModelHandle::fittingWeightQuantizations(
-        const InstalledModel& model, const DeploymentRequest& request )
+        const InstalledModel& model, const Request& request )
     {
-        const std::expected<DeviceType, DeploymentRefusal> device_type = deviceTypeFor( request );
+        const std::expected<DeviceType, Refusal> device_type = deviceTypeFor( request );
 
         if ( !device_type )
         {
@@ -508,7 +509,7 @@ namespace Mila::Deployment
         return prefix_reuse_;
     }
 
-    const DeploymentPlan& ModelHandle::plan() const noexcept
+    const Plan& ModelHandle::plan() const noexcept
     {
         return plan_;
     }
@@ -533,7 +534,7 @@ namespace Mila::Deployment
         std::unique_ptr<ILanguageModel> model,
         std::shared_ptr<Data::BpeTokenizer> tokenizer,
         std::unique_ptr<Conversation::Protocol> protocol,
-        DeploymentPlan plan,
+        Plan plan,
         PromptPrefixReuse prefix_reuse )
         : installed_( std::move( installed ) ),
           capabilities_( installed_.capabilities() ),
@@ -557,7 +558,7 @@ namespace Mila::Deployment
         }
     }
 
-    InstalledModel ModelHandle::checkedNamed( std::string_view name, const DeploymentRequest& request, const ModelStore& store )
+    InstalledModel ModelHandle::checkedNamed( std::string_view name, const Request& request, const ModelStore& store )
     {
         std::optional<InstalledModel> installed = InstalledModel::find( name, store );
 

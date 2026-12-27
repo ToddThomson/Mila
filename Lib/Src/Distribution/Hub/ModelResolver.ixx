@@ -14,6 +14,7 @@ import Distribution.ModelCoordinate;
 import Distribution.ModelManifest;
 import Distribution.ModelStore;
 import Distribution.ModelHub;
+import Distribution.InstallableBuild;
 
 namespace Mila::Distribution
 {
@@ -81,6 +82,9 @@ namespace Mila::Distribution
         /**
          * @brief Pull an explicit coordinate, writing its record on success.
          *
+         * When its newest build needs a newer Mila, the newest one this Mila can read is pulled instead
+         * (findInstallableBuild), and the record holds that build's commit.
+         *
          * The record is keyed by the repository name alone -- the owner is provenance, kept in the
          * record and never in the path, so what a user types to pull is what they type to load.
          *
@@ -88,14 +92,11 @@ namespace Mila::Distribution
          * recording, and a record naming a blob that never arrived would make a broken model
          * look installed.
          */
-        StoredModel pull( const ModelCoordinate& coordinate )
+        StoredModel pull( const ModelCoordinate& requested )
         {
-            const std::string source = coordinate.toString();
-
-            const ModelManifest manifest =
-                parseModelManifest( hub_.fetchManifest( coordinate ), source );
-
-            requireCompatibleMilaVersion( manifest, source );
+            const InstallableBuild build = findInstallableBuild( hub_, requested );
+            const ModelCoordinate& coordinate = build.coordinate;
+            const ModelManifest& manifest = build.manifest;
 
             attempted_ = manifest.files;
 
@@ -109,6 +110,7 @@ namespace Mila::Distribution
             record.minimum_mila_version = manifest.minimum_mila_version;
             record.base_model = manifest.base_model;
             record.license = manifest.license;
+            record.superseded_by = manifest.superseded_by;
             record.capabilities = manifest.capabilities;
             record.sampling = manifest.sampling;
             record.hub = hub_.name();

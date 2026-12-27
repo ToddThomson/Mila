@@ -350,7 +350,7 @@ namespace Mila::ChatApp
         // while the resident model is still loaded, so a refusal leaves the session on its working model.
         if ( requested_quantization.has_value() && *requested_quantization != *stored )
         {
-            requireStoredQuantizationMatches( name, installed->weightsPath().string(),
+            requireStoredQuantizationMatches( name, Mila::Core::utf8FromPath( installed->weightsPath() ),
                 *stored == Dnn::WeightQuantization::None ? std::string{} : weightQuantizationName( *stored ),
                 *requested_quantization );
 
@@ -445,7 +445,7 @@ namespace Mila::ChatApp
             return row;
         }
 
-        DeploymentRequest request;
+        Deployment::Request request;
         request.withWholeDeviceMemory();
 
         // The row is answered on the one card the listing names beneath the table.
@@ -456,7 +456,7 @@ namespace Mila::ChatApp
         {
             request.withContextLength( fixed_context_length );
         } else {
-            request.withAutomaticContextLength( DeploymentRequest::kContextStep );
+            request.withAutomaticContextLength( Deployment::Request::kContextStep );
         }
 
         const std::optional<std::vector<Dnn::WeightQuantization>> fitting =
@@ -576,6 +576,17 @@ namespace Mila::ChatApp
                     model.isComplete() ? "" : "  [INCOMPLETE - blobs missing]" ) );
         }
 
+        for ( const auto& model : models )
+        {
+            if ( const std::string& superseded_by = model.stored().record.superseded_by; !superseded_by.empty() )
+            {
+                const std::string replacement = Mila::Distribution::installName( superseded_by );
+
+                listing.notes.push_back( std::format(
+                    "{} is replaced by {}. Install it with /model install {}.", model.name(), replacement, replacement ) );
+            }
+        }
+
         const auto usage = store.usage();
 
         // Disk stays in the total and off the rows. The aggregate is refcounted and answers the
@@ -662,6 +673,7 @@ namespace Mila::ChatApp
                     const auto quantization = parseWeightQuantization( manifest.weight_quantization );
 
                     row.license = manifest.license;
+                    row.replaced_by = Mila::Distribution::installName( manifest.superseded_by );
                     row.quantization = quantization.has_value()
                         ? std::string( quantizationName( *quantization ) )
                         : manifest.weight_quantization;
@@ -796,6 +808,14 @@ namespace Mila::ChatApp
             lines.push_back( "  " + describeDevice( device_name, available_bytes ) );
         }
 
+        for ( const auto& model : models )
+        {
+            if ( !model.replaced_by.empty() )
+            {
+                lines.push_back( std::format( "  {} is replaced by {}.", model.name, model.replaced_by ) );
+            }
+        }
+
         // Gating is known from the listing, so a repository behind terms says so here rather than
         // surfacing as a 403 partway through a multi-gigabyte transfer. Named per repository
         // because a blanket sentence would not say which pull is going to fail.
@@ -840,6 +860,11 @@ namespace Mila::ChatApp
             }
 
             lines.push_back( field( "Model:", model->name() ) );
+
+            if ( !record.superseded_by.empty() )
+            {
+                lines.push_back( field( "Replaced by:", Mila::Distribution::installName( record.superseded_by ) ) );
+            }
 
             if ( !record.base_model.empty() )
             {
@@ -910,6 +935,11 @@ namespace Mila::ChatApp
         }
 
         lines.push_back( field( "Model:", manifest.name.empty() ? name : manifest.name ) );
+
+        if ( !manifest.superseded_by.empty() )
+        {
+            lines.push_back( field( "Replaced by:", Mila::Distribution::installName( manifest.superseded_by ) ) );
+        }
 
         if ( !manifest.base_model.empty() )
         {
@@ -993,6 +1023,14 @@ namespace Mila::ChatApp
             lines.push_back( std::format(
                 "License: {}. The terms are published with the model.",
                 pulled.record.license ) );
+        }
+
+        if ( !pulled.record.superseded_by.empty() )
+        {
+            const std::string replacement = Mila::Distribution::installName( pulled.record.superseded_by );
+
+            lines.push_back( std::format(
+                "A newer model replaces this one: {}. Install it with /model install {}.", replacement, replacement ) );
         }
 
         return lines;

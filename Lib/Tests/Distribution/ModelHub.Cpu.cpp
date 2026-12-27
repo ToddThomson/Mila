@@ -106,6 +106,22 @@ namespace Mila::Tests::Distribution
         EXPECT_EQ( models[ 0 ].repository, "has-one" );
     }
 
+    // The body huggingface.co/api/models/<owner>/<name>/refs answers with.
+    TEST( HuggingFaceTags, ReadsEachTagsNameAndCommit )
+    {
+        const auto tags = parseHuggingFaceTags( R"({
+          "tags": [ { "name": "mila-0.20", "ref": "refs/tags/mila-0.20", "targetCommit": "607a30d783df" } ],
+          "branches": [ { "name": "main", "ref": "refs/heads/main", "targetCommit": "ffff" } ],
+          "converts": [] })" );
+
+        ASSERT_EQ( tags.size(), 1u );
+        EXPECT_EQ( tags[ 0 ].name, "mila-0.20" );
+        EXPECT_EQ( tags[ 0 ].commit, "607a30d783df" );
+
+        EXPECT_TRUE( parseHuggingFaceTags( R"({"tags":[],"branches":[]})" ).empty() );
+        EXPECT_TRUE( parseHuggingFaceTags( "not json" ).empty() );
+    }
+
     TEST( HuggingFaceListing, SurvivesAMalformedBody )
     {
         // A hub is remote and may answer with anything. An empty listing is a legible outcome;

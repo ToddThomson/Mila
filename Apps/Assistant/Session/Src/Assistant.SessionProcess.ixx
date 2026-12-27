@@ -57,8 +57,6 @@ namespace Mila::Assistant
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
     using Mila::Deployment::ChosenDeployment;
-    using Mila::Deployment::DeploymentRequest;
-    using Mila::Deployment::DeploymentRefusedError;
     using Mila::Deployment::InstalledModel;
     using Mila::Agents::AgentEvent;
     using Mila::Agents::ToolAnswer;
@@ -802,7 +800,7 @@ namespace Mila::Assistant
 
         /// The request a load sends: these devices, the context fixed or the longest that fits, and a quantization to
         /// apply as the weights load when one is asked for.
-        DeploymentRequest requestFor( std::optional<WeightQuantization> quantization ) const;
+        Deployment::Request requestFor( std::optional<WeightQuantization> quantization ) const;
 
         /// requestFor's request for one installed model, with the KV cache the library chooses for it from the planner's
         /// prices of both formats (Mila::Deployment::chooseDeployment); the uncompressed cache when it cannot be priced.
@@ -830,8 +828,8 @@ namespace Mila::Assistant
          * @return False, having said why, when nothing could be opened; nothing is resident then, and the session is
          *         held.
          */
-        bool open( const std::string& name, std::optional<WeightQuantization> quantization, const DeploymentRequest& request,
-            const std::optional<Mila::Deployment::DeploymentPlan>& plan = std::nullopt );
+        bool open( const std::string& name, std::optional<WeightQuantization> quantization, const Deployment::Request& request,
+            const std::optional<Mila::Deployment::Plan>& plan = std::nullopt );
 
         void installModel( const std::string& name );
 
@@ -855,7 +853,7 @@ namespace Mila::Assistant
         void startOnboarding( bool download );
 
         /// The worker's whole run: what it finds is handed to the session's thread as internal requests.
-        void prepareOnboarding( DeploymentRequest request, bool download );
+        void prepareOnboarding( Deployment::Request request, bool download );
 
         /// onboarding.download: the person agreed on *Getting Mila Ready*; kept, and the download begins.
         void agreeToDownload();
@@ -920,7 +918,7 @@ namespace Mila::Assistant
          *
          * A request that does not fit puts the model back at the context it had.
          */
-        void reopen( const DeploymentRequest& request, std::string_view done );
+        void reopen( const Deployment::Request& request, std::string_view done );
 
         // ---- Settings ---------------------------------------------------------------------
 

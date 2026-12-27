@@ -243,7 +243,7 @@ namespace Mila::Tests::Dnn::Models
         {
             model = TModel::load( weights, config, device );
         }
-        catch ( const Mila::Deployment::DeploymentRefusedError& refused )
+        catch ( const Mila::Deployment::RefusedError& refused )
         {
             GTEST_SKIP() << label << ": " << refused.what();
         }

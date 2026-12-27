@@ -28,6 +28,7 @@
 
 import Mila;
 
+#include "Common/WholeWeights.h"
 #include "Measurement/LogLikelihoodHarness.h"
 
 namespace Mila::Tests::Dnn::Models
@@ -105,8 +106,8 @@ namespace Mila::Tests::Dnn::Models
 
             weights_ = weightsPath();
 
-            if ( !fs::exists( weights_ ) )
-                GTEST_SKIP() << "Not present: " << weights_.string();
+            if ( const std::string missing = Common::missingWeights( weights_ ); !missing.empty() )
+                GTEST_SKIP() << missing;
         }
 
         // One load serves both halves: quantizing 47 GiB on load is the expensive part, and the footprint it leaves is

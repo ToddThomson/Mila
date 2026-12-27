@@ -13,6 +13,7 @@ module;
 module Distribution.LocalDirectoryHub;
 
 import std;
+import Core.FilePath;
 import Distribution.ModelCoordinate;
 import Distribution.FetchReport;
 import Distribution.ModelHub;
@@ -21,16 +22,13 @@ namespace Mila::Distribution
 {
     namespace
     {
-        using File = std::unique_ptr<std::FILE, int( * )( std::FILE* )>;
+        using File = Core::FileHandle;
 
         // C stdio rather than streams, as WeightsReader reads: MSVC does not complete an istream's sentry instantiated
         // from a module.
         File openForReading( const std::filesystem::path& path )
         {
-#ifdef _MSC_VER
-#pragma warning( suppress : 4996 )
-#endif
-            return File( std::fopen( path.string().c_str(), "rb" ), &std::fclose );
+            return Core::openFile( path, "rb" );
         }
 
         bool seekTo( std::FILE* file, std::uint64_t offset )
@@ -63,7 +61,7 @@ namespace Mila::Distribution
     {
         if ( !std::filesystem::is_directory( root_ ) )
         {
-            throw std::runtime_error( std::format( "{} names no folder of models: {}", kHubDirectoryVariable, root_.string() ) );
+            throw std::runtime_error( std::format( "{} names no folder of models: {}", kHubDirectoryVariable, Core::utf8FromPath( root_ ) ) );
         }
 
         std::vector<HubModel> listed;
@@ -77,14 +75,14 @@ namespace Mila::Distribution
 
             HubModel model;
             model.owner = owner;
-            model.repository = entry.path().filename().string();
+            model.repository = Core::utf8FromPath( entry.path().filename() );
             model.library = "mila";
 
             for ( const auto& file : std::filesystem::directory_iterator( entry.path() ) )
             {
                 if ( file.is_regular_file() )
                 {
-                    model.files.push_back( file.path().filename().string() );
+                    model.files.push_back( Core::utf8FromPath( file.path().filename() ) );
                 }
             }
 
@@ -103,7 +101,7 @@ namespace Mila::Distribution
 
         if ( file == nullptr )
         {
-            throw std::runtime_error( std::format( "{}: no such model in {}", coordinate.repository, root_.string() ) );
+            throw std::runtime_error( std::format( "{}: no such model in {}", coordinate.repository, Core::utf8FromPath( root_ ) ) );
         }
 
         std::string text;
@@ -130,7 +128,7 @@ namespace Mila::Distribution
 
         if ( missing )
         {
-            return { FetchOutcome::Failed, std::format( "{}: {}", source.string(), missing.message() ) };
+            return { FetchOutcome::Failed, std::format( "{}: {}", Core::utf8FromPath( source ), missing.message() ) };
         }
 
         if ( resume_from > total )
@@ -142,7 +140,7 @@ namespace Mila::Distribution
 
         if ( file == nullptr || !seekTo( file.get(), resume_from ) )
         {
-            return { FetchOutcome::Failed, std::format( "{}: cannot be read", source.string() ) };
+            return { FetchOutcome::Failed, std::format( "{}: cannot be read", Core::utf8FromPath( source ) ) };
         }
 
         constexpr std::size_t kChunkBytes = static_cast<std::size_t>( 8 ) * 1024 * 1024;
@@ -167,7 +165,7 @@ namespace Mila::Distribution
 
         if ( received != total )
         {
-            return { FetchOutcome::Failed, std::format( "{}: read {} of {} bytes", source.string(), received, total ) };
+            return { FetchOutcome::Failed, std::format( "{}: read {} of {} bytes", Core::utf8FromPath( source ), received, total ) };
         }
 
         return { FetchOutcome::Complete, {} };
@@ -184,14 +182,14 @@ namespace Mila::Distribution
 
         if ( file == nullptr || !seekTo( file.get(), first ) )
         {
-            throw std::runtime_error( std::format( "{}: cannot be read from byte {}", source.string(), first ) );
+            throw std::runtime_error( std::format( "{}: cannot be read from byte {}", Core::utf8FromPath( source ), first ) );
         }
 
         std::string part( static_cast<std::size_t>( count ), '\0' );
 
         if ( std::fread( part.data(), 1, part.size(), file.get() ) != part.size() )
         {
-            throw std::runtime_error( std::format( "{}: fewer than {} bytes from byte {}", source.string(), count, first ) );
+            throw std::runtime_error( std::format( "{}: fewer than {} bytes from byte {}", Core::utf8FromPath( source ), count, first ) );
         }
 
         return part;

@@ -846,7 +846,7 @@ column after QK, and the V scale of each key multiplies its probability before P
 normalizer sums the unscaled probabilities. At head size 512 (`Gqa.Flash.WideHead.cu`), where PV runs in FP16
 (`GqaFlashAttention.md` 5.8), the V scale is applied instead as the codes widen to FP16, rounding code times scale once
 at 11 bits where P times scale rounded at BF16's 8; the widened tile is transient, the cache keeps codes and scales.
-No scale is ever rounded into a stored value -- the ordering the FP8 head's staged path lacked (`Untriaged.md`, "The FP8 head's batched path rounds every weight before it scales"). Tiles
+No scale is ever rounded into a stored value -- the ordering the FP8 head's staged path has too: it widens the codes exactly and scales each output after its dot product. Tiles
 arrive by `cp.async` as FP8, half the bytes of BF16, into a staging area beside the existing stages, with each
 stage's key scales beside them. The write (`kvcache_write_kv`) quantizes each row -- one head, one token -- with its
 own absmax over 448, one warp per row. The fused decode kernel reads the same way. Both the flash prefill and the

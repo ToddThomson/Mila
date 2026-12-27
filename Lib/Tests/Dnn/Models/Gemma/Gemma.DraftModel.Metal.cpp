@@ -236,7 +236,7 @@ namespace Mila::Tests::Dnn::Models
         params.max_new_tokens = 128;
         params.sampling.temperature = 0.0f;
 
-        const auto generate = [&]( const DeploymentRequest& request )
+        const auto generate = [&]( const Deployment::Request& request )
         {
             auto model = GemmaFp16::load( weights, request );
             std::vector<std::int32_t> tokens;
@@ -247,10 +247,10 @@ namespace Mila::Tests::Dnn::Models
             return tokens;
         };
 
-        const DeploymentRequest plain_request = DeploymentRequest()
+        const Deployment::Request plain_request = Deployment::Request()
             .withWeightQuantization( WeightQuantization::Q4_0 )
             .withContextLength( 4096 );
-        const DeploymentRequest drafted_request = DeploymentRequest( plain_request ).withSpeculativeDecode( drafter, kDraftTokens );
+        const Deployment::Request drafted_request = Deployment::Request( plain_request ).withSpeculativeDecode( drafter, kDraftTokens );
 
         // One 12B in memory at a time.
         const auto plain = generate( plain_request );

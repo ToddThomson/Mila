@@ -8,17 +8,18 @@
 export module Dnn.Models.Qwen4Model;
 
 import std;
+import Core.FilePath;
 import Dnn.Models.Qwen4ModelConfig;
 import Dnn.LanguageModel;
 import Dnn.LanguageModelConfig;
 import Dnn.LanguageModelNetwork;
 import Dnn.Component;
 import Deployment.DeviceReading;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
-import Deployment.DeploymentRefusedError;
+import Deployment.Request;
+import Deployment.Plan;
+import Deployment.Plans;
+import Deployment.Refusal;
+import Deployment.RefusedError;
 import Deployment.DeploymentPlanner;
 import Deployment.SpeculativeDecode;
 import Dnn.Quantization.Weight.Policies;
@@ -80,7 +81,7 @@ namespace Mila::Dnn
      * the prompt extends every token it holds, or from the position saved at the end of the last prompt or of the prefix
      * it shares with others (GenerateParams::shared_prefix).
      *
-     * With the checkpoint's draft head (DeploymentRequest::withSpeculativeDecode, Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7) a
+     * With the checkpoint's draft head (Deployment::Request::withSpeculativeDecode, Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7) a
      * reply is written several tokens a pass: the head proposes tokens for as long as it is sure of them, one pass checks
      * them, and the ones the model would have chosen itself stay. The reply is drawn from the model's own distribution.
      *
@@ -114,9 +115,9 @@ namespace Mila::Dnn
          * @throws std::runtime_error    on an unreadable package, settings this network does not build, or a weight
          *                               or KV-cache setting this model does not carry.
          */
-        static std::expected<DeploymentPlans, DeploymentRefusal> planDeployment(
+        static std::expected<Deployment::Plans, Deployment::Refusal> planDeployment(
             const std::filesystem::path& path,
-            const DeploymentRequest& requested )
+            const Deployment::Request& requested )
         {
             return planDeployment( path, PackageFiles::besideWeights( path ), requested );
         }
@@ -128,17 +129,17 @@ namespace Mila::Dnn
          * @param files     The package's n-gram tables and expert ranking, found by name.
          * @param requested The deployment asked for.
          */
-        static std::expected<DeploymentPlans, DeploymentRefusal> planDeployment(
+        static std::expected<Deployment::Plans, Deployment::Refusal> planDeployment(
             const std::filesystem::path& path,
             const PackageFiles& files,
-            const DeploymentRequest& requested )
+            const Deployment::Request& requested )
         {
-            const DeploymentRequest request =
+            const Deployment::Request request =
                 requested.resolveWeightQuantization( WeightsReader( path ).getWeightQuantization() );
 
             return planOnAllowedDevices( request, TDeviceType, [&]( DeviceId device )
                 {
-                    return dispatchChassis<std::expected<DeploymentPlan, DeviceShortfall>>( path, files,
+                    return dispatchChassis<std::expected<Deployment::Plan, DeviceShortfall>>( path, files,
                         request.getWeightQuantization(), request.getKvCacheCompression(), "Qwen4Model::planDeployment",
                         [&]<typename TNetwork>()
                         {
@@ -155,7 +156,7 @@ namespace Mila::Dnn
          */
         static std::unique_ptr<Qwen4Model<TDeviceType, TPrecision>> load(
             const std::filesystem::path& path,
-            const DeploymentPlan& plan )
+            const Deployment::Plan& plan )
         {
             return load( path, PackageFiles::besideWeights( path ), plan );
         }
@@ -170,7 +171,7 @@ namespace Mila::Dnn
         static std::unique_ptr<Qwen4Model<TDeviceType, TPrecision>> load(
             const std::filesystem::path& path,
             const PackageFiles& files,
-            const DeploymentPlan& plan )
+            const Deployment::Plan& plan )
         {
             validateDeviceType( "Qwen4Model::load", plan.device() );
 
@@ -185,11 +186,11 @@ namespace Mila::Dnn
         /**
          * @brief Plan the request and load its best plan.
          *
-         * @throws DeploymentRefusedError when nothing fits, carrying the refusal.
+         * @throws Deployment::RefusedError when nothing fits, carrying the refusal.
          */
         static std::unique_ptr<Qwen4Model<TDeviceType, TPrecision>> load(
             const std::filesystem::path& path,
-            const DeploymentRequest& request )
+            const Deployment::Request& request )
         {
             return load( path, PackageFiles::besideWeights( path ), request );
         }
@@ -200,18 +201,18 @@ namespace Mila::Dnn
          * @param path    The weights.
          * @param files   The package's n-gram tables and expert ranking, found by name.
          * @param request The deployment asked for.
-         * @throws DeploymentRefusedError when nothing fits, carrying the refusal.
+         * @throws Deployment::RefusedError when nothing fits, carrying the refusal.
          */
         static std::unique_ptr<Qwen4Model<TDeviceType, TPrecision>> load(
             const std::filesystem::path& path,
             const PackageFiles& files,
-            const DeploymentRequest& request )
+            const Deployment::Request& request )
         {
             const auto planned = planDeployment( path, files, request );
 
             if ( !planned )
             {
-                throw DeploymentRefusedError( "Qwen4Model::load", planned.error() );
+                throw Deployment::RefusedError( "Qwen4Model::load", planned.error() );
             }
 
             return load( path, files, planned->best() );
@@ -221,7 +222,7 @@ namespace Mila::Dnn
          * @brief Load at a fixed context length on one device: the request every value of which is fixed.
          *
          * @throws std::invalid_argument  on a device type mismatch or a zero context length.
-         * @throws DeploymentRefusedError when the context length does not fit the device.
+         * @throws Deployment::RefusedError when the context length does not fit the device.
          */
         static std::unique_ptr<Qwen4Model<TDeviceType, TPrecision>> load(
             const std::filesystem::path& path,
@@ -235,11 +236,11 @@ namespace Mila::Dnn
                 throw std::invalid_argument( "Qwen4Model::load: context_length must be greater than zero" );
             }
 
-            return load( path, DeploymentRequest::fromModelConfig( model_config ).withAllowedDevices( device_id ) );
+            return load( path, Deployment::Request::fromModelConfig( model_config ).withAllowedDevices( device_id ) );
         }
 
         /// The plan this model was loaded with: what it runs, not a second derivation of it.
-        const DeploymentPlan& getDeploymentPlan() const noexcept
+        const Deployment::Plan& getDeploymentPlan() const noexcept
         {
             return plan_;
         }
@@ -337,11 +338,11 @@ namespace Mila::Dnn
             {
                 throw std::runtime_error( std::format(
                     "Qwen4Model: '{}' holds {} of its {} n-gram tables; a package holds all of them or none",
-                    path.string(), in_weights, layers ) );
+                    Core::utf8FromPath( path ), in_weights, layers ) );
             }
 
             throw std::runtime_error( std::format( "Qwen4Model: '{}' has no n-gram table '{}' in {}",
-                path.string(), missing_files.front(), files.describe() ) );
+                Core::utf8FromPath( path ), missing_files.front(), files.describe() ) );
         }
 
     protected:
@@ -668,7 +669,7 @@ namespace Mila::Dnn
         Qwen4Model(
             std::unique_ptr<LanguageModelNetwork<TDeviceType, TPrecision>> network,
             const Qwen4Config& config,
-            const DeploymentPlan& plan,
+            const Deployment::Plan& plan,
             const WeightsMetadata& source_metadata,
             bool tables_in_files )
             : ModelBase( std::move( network ), RuntimeMode::Inference, source_metadata, plan.weightQuantization() )
@@ -684,7 +685,7 @@ namespace Mila::Dnn
         }
 
         Qwen4Config config_;
-        DeploymentPlan plan_;
+        Deployment::Plan plan_;
         bool tables_in_files_{ false };
 
         // The sampler writes the next token here and decode() reads it, with no host round trip.
@@ -805,7 +806,7 @@ namespace Mila::Dnn
         static constexpr dim_t kAutomaticContextCeiling = 262144;
 
         /// @p request with kAutomaticContextCeiling where it leaves the context to the planner and names no ceiling.
-        static DeploymentRequest withContextCeiling( DeploymentRequest request )
+        static Deployment::Request withContextCeiling( Deployment::Request request )
         {
             if ( request.isContextLengthAutomatic() && request.getContextCeiling() == 0 )
             {
@@ -830,7 +831,7 @@ namespace Mila::Dnn
          * @param load_staging What the load pins while it streams the weights, in two buffers.
          */
         template<typename TNetwork>
-        static DeploymentPlan placeExperts( TNetwork& network, const DeploymentPlan& plan, const DeploymentRequest& request,
+        static Deployment::Plan placeExperts( TNetwork& network, const Deployment::Plan& plan, const Deployment::Request& request,
             const Qwen4Config& config, std::size_t load_staging )
         {
             const dim_t experts = config.getNumExperts();
@@ -896,8 +897,8 @@ namespace Mila::Dnn
          * @param planAt  Plans a request within a longest chunk, the experts placed.
          */
         template<typename TPlanAt>
-        static std::expected<DeploymentPlan, DeviceShortfall> planWithinHostMemory(
-            const DeploymentRequest& request, const DeviceReading& reading, const TPlanAt& planAt )
+        static std::expected<Deployment::Plan, DeviceShortfall> planWithinHostMemory(
+            const Deployment::Request& request, const DeviceReading& reading, const TPlanAt& planAt )
         {
             auto planned = planAt( request, kContextChunk );
 
@@ -907,13 +908,13 @@ namespace Mila::Dnn
             const std::size_t budget = hostBudget( request, reading );
 
             // A system that does not say what can be pinned leaves the device's memory to decide alone.
-            const auto fits = [&]( const DeploymentPlan& plan )
+            const auto fits = [&]( const Deployment::Plan& plan )
             {
                 return reading.pinnable_host.total_bytes == 0
                     || PinnableHostMemoryInfo::required( plan.pinnedHostBlocks() ) <= budget;
             };
 
-            const auto refusal = [&]( const DeploymentPlan& plan )
+            const auto refusal = [&]( const Deployment::Plan& plan )
             {
                 return std::unexpected( DeviceShortfall::hostMemoryDoesNotFit( reading, request.getHeadroom(),
                     plan.contextLength(), plan.footprint(), PinnableHostMemoryInfo::required( plan.pinnedHostBlocks() ), budget ) );
@@ -921,7 +922,7 @@ namespace Mila::Dnn
 
             if ( fits( *planned ) )
             {
-                for ( const DeploymentPlan& longer : withLongerChunks( request, *planned, planAt ) )
+                for ( const Deployment::Plan& longer : withLongerChunks( request, *planned, planAt ) )
                 {
                     if ( fits( longer ) )
                         return longer;
@@ -933,12 +934,12 @@ namespace Mila::Dnn
             if ( !request.isContextLengthAutomatic() )
                 return refusal( *planned );
 
-            const dim_t step = DeploymentRequest::kContextStep;
+            const dim_t step = Deployment::Request::kContextStep;
             const dim_t floor = request.getContextFloor();
 
             const auto planWithCeiling = [&]( dim_t ceiling )
             {
-                DeploymentRequest asked = request;
+                Deployment::Request asked = request;
                 asked.withAutomaticContextLength( floor, ceiling );
 
                 return planAt( asked, kContextChunk );
@@ -972,18 +973,18 @@ namespace Mila::Dnn
                 }
             }
 
-            return best->withContextLimitedBy( DeploymentPlan::ContextLimit::HostMemory );
+            return best->withContextLimitedBy( Deployment::Plan::ContextLimit::HostMemory );
         }
 
         /// @p planned again at each longer chunk its context leaves room for, the longest first.
         template<typename TPlanAt>
-        static std::vector<DeploymentPlan> withLongerChunks( const DeploymentRequest& request, const DeploymentPlan& planned,
+        static std::vector<Deployment::Plan> withLongerChunks( const Deployment::Request& request, const Deployment::Plan& planned,
             const TPlanAt& planAt )
         {
-            DeploymentRequest asked = request;
+            Deployment::Request asked = request;
             asked.withContextLength( planned.contextLength() );
 
-            std::vector<DeploymentPlan> plans;
+            std::vector<Deployment::Plan> plans;
             dim_t longest = 0;
 
             while ( true )
@@ -1028,18 +1029,18 @@ namespace Mila::Dnn
         }
 
         template<typename TNetwork>
-        static std::expected<DeploymentPlan, DeviceShortfall> planImpl(
+        static std::expected<Deployment::Plan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
-            const DeploymentRequest& requested,
+            const Deployment::Request& requested,
             DeviceId device_id )
         {
-            const DeploymentRequest request = withContextCeiling( requested );
+            const Deployment::Request request = withContextCeiling( requested );
             WeightsReader reader( path );
             const auto& metadata = reader.getWeightsMetadata();
 
             const Qwen4Config config = Qwen4Config::fromModelSettings( reader.getModelSettings() );
 
-            requireStoredQuantizationMatches( "Qwen4Model::planDeployment", path.string(), reader.getWeightQuantization(),
+            requireStoredQuantizationMatches( "Qwen4Model::planDeployment", Core::utf8FromPath( path ), reader.getWeightQuantization(),
                 request.getWeightQuantization() );
             requireContextFits( "Qwen4Model::planDeployment", request.isContextLengthAutomatic() ? 0 : request.getContextLength(),
                 config );
@@ -1059,7 +1060,7 @@ namespace Mila::Dnn
                 const WeightsReader head( head_path );
 
                 if constexpr ( TNetwork::kDraftHeadRuns )
-                    TNetwork::DraftHeadType::requireLoadable( head, head_path.string() );
+                    TNetwork::DraftHeadType::requireLoadable( head, Core::utf8FromPath( head_path ) );
 
                 load_staging = std::max( load_staging, head.getStreamStagingBytes() );
             }
@@ -1068,8 +1069,8 @@ namespace Mila::Dnn
 
             if constexpr ( kSplitsExperts<TNetwork> )
             {
-                const auto planAt = [&]( const DeploymentRequest& asked, dim_t longest_chunk )
-                    -> std::expected<DeploymentPlan, DeviceShortfall>
+                const auto planAt = [&]( const Deployment::Request& asked, dim_t longest_chunk )
+                    -> std::expected<Deployment::Plan, DeviceShortfall>
                 {
                     network.placeExpertsOnDevice( 0 );
 
@@ -1086,7 +1087,7 @@ namespace Mila::Dnn
             }
             else
             {
-                const auto planAt = [&]( const DeploymentRequest& asked, dim_t longest_chunk )
+                const auto planAt = [&]( const Deployment::Request& asked, dim_t longest_chunk )
                 {
                     return planOnDevice( network, asked, reading, config.getMaxSequenceLength(), metadata,
                         reader.getWeightQuantization(), longest_chunk );
@@ -1108,16 +1109,16 @@ namespace Mila::Dnn
         static std::unique_ptr<Qwen4Model<TDeviceType, TPrecision>> loadImpl(
             const std::filesystem::path& path,
             const PackageFiles& files,
-            const DeploymentPlan& plan )
+            const Deployment::Plan& plan )
         {
             WeightsReader reader( path );
             const auto& metadata = reader.getWeightsMetadata();
 
-            plan.requirePricedFor( "Qwen4Model::load", path.string(), metadata, reader.getWeightQuantization() );
+            plan.requirePricedFor( "Qwen4Model::load", Core::utf8FromPath( path ), metadata, reader.getWeightQuantization() );
 
             const Qwen4Config config = Qwen4Config::fromModelSettings( reader.getModelSettings() );
 
-            requireStoredQuantizationMatches( "Qwen4Model::load", path.string(), reader.getWeightQuantization(),
+            requireStoredQuantizationMatches( "Qwen4Model::load", Core::utf8FromPath( path ), reader.getWeightQuantization(),
                 plan.weightQuantization() );
             requireContextFits( "Qwen4Model::load", plan.contextLength(), config );
 
@@ -1194,7 +1195,7 @@ namespace Mila::Dnn
             if ( blob.getMetadata().dtype != TensorDataType::INT32 || ( stored != expected && stored != with_draft_head ) )
             {
                 throw std::runtime_error( std::format( "Qwen4Model: '{}' must rank the experts as INT32 {}, got {} {}",
-                    file.string(), shapeToString( expected ), tensorDataTypeToString( blob.getMetadata().dtype ),
+                    Core::utf8FromPath( file ), shapeToString( expected ), tensorDataTypeToString( blob.getMetadata().dtype ),
                     shapeToString( blob.getMetadata().shape ) ) );
             }
 

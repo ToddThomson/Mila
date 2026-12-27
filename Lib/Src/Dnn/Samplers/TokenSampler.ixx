@@ -250,13 +250,26 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief Reseed the host RNG for reproducible sampling.
+         * @brief Reseed the host RNG for reproducible sampling. Every one of the 64 bits counts.
          *
          * Called once per generation run (not per token) when the caller supplies a seed.
          */
         void reseed( std::uint64_t seed )
         {
-            rng_.seed( static_cast<std::mt19937::result_type>( seed ) );
+            const auto low = static_cast<std::uint32_t>( seed );
+            const auto high = static_cast<std::uint32_t>( seed >> 32 );
+
+            // The engine takes 32 bits. A seed that fits them seeds it directly, so the replies recorded under one
+            // are still what it gives; both halves of a larger seed go through a sequence.
+            if ( high == 0 )
+            {
+                rng_.seed( low );
+
+                return;
+            }
+
+            std::seed_seq halves{ low, high };
+            rng_.seed( halves );
         }
 
         /// The sampling stream as it stands, for a conversation's saved state (ModelState).

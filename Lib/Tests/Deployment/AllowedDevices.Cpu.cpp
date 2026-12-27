@@ -44,7 +44,7 @@ namespace Mila::Tests::Deployment
                 describedCuda( 1, "GPU-bbbbbbbb-0000-0000-0000-000000000000" ) };
         }
 
-        DeploymentPlan planOn( DeviceId device, dim_t context_length, bool full_chunk )
+        Plan planOn( DeviceId device, dim_t context_length, bool full_chunk )
         {
             DeviceReading reading{ .device = device };
             reading.free_bytes = 1;
@@ -53,7 +53,7 @@ namespace Mila::Tests::Deployment
             const PrefillChunking prefill{
                 .chunk_rows = full_chunk ? 1024 : 256, .unconstrained_chunk_rows = 1024, .fits_available_memory = true };
 
-            return DeploymentPlan( reading, context_length, DeploymentPlan::ContextLimit::DeviceMemory, prefill,
+            return Plan( reading, context_length, Plan::ContextLimit::DeviceMemory, prefill,
                 MemoryStats{}, WeightQuantization::None, KvCacheCompression::None, Serialization::WeightsMetadata{}, "" );
         }
 
@@ -67,15 +67,15 @@ namespace Mila::Tests::Deployment
         /// What each card answers, and which cards the planner asked.
         struct Answers
         {
-            std::vector<std::expected<DeploymentPlan, DeviceShortfall>> per_card;
+            std::vector<std::expected<Plan, DeviceShortfall>> per_card;
             std::vector<DeviceId> asked{};
 
-            std::expected<DeploymentPlans, DeploymentRefusal> plan( const DeploymentRequest& request )
+            std::expected<Plans, Refusal> plan( const Request& request )
             {
                 const std::vector<DeviceReading> present = twoCardsAndTheHost();
 
                 return planOnAllowedDevices( request, DeviceType::Cuda, std::span<const DeviceReading>( present ),
-                    [&]( DeviceId device ) -> std::expected<DeploymentPlan, DeviceShortfall>
+                    [&]( DeviceId device ) -> std::expected<Plan, DeviceShortfall>
                     {
                         asked.push_back( device );
 
@@ -152,7 +152,7 @@ namespace Mila::Tests::Deployment
     TEST( AllowedDevicesTests, AFullPrefillChunkOutranksALongerContext )
     {
         Answers answers{ { planOn( Device::Cuda( 0 ), 65536, false ), planOn( Device::Cuda( 1 ), 32768, true ) } };
-        const auto planned = answers.plan( DeploymentRequest{} );
+        const auto planned = answers.plan( Request{} );
 
         ASSERT_TRUE( planned.has_value() );
         ASSERT_EQ( planned->rankedPlans().size(), 2u );
@@ -163,7 +163,7 @@ namespace Mila::Tests::Deployment
     TEST( AllowedDevicesTests, AtEqualChunksTheLongerContextWins )
     {
         Answers answers{ { planOn( Device::Cuda( 0 ), 32768, true ), planOn( Device::Cuda( 1 ), 65536, true ) } };
-        const auto planned = answers.plan( DeploymentRequest{} );
+        const auto planned = answers.plan( Request{} );
 
         ASSERT_TRUE( planned.has_value() );
         EXPECT_EQ( planned->best().device(), Device::Cuda( 1 ) );
@@ -172,7 +172,7 @@ namespace Mila::Tests::Deployment
     TEST( AllowedDevicesTests, PlansEqualOnBothRulesKeepDeviceOrder )
     {
         Answers answers{ { planOn( Device::Cuda( 0 ), 4096, true ), planOn( Device::Cuda( 1 ), 4096, true ) } };
-        const auto planned = answers.plan( DeploymentRequest{} );
+        const auto planned = answers.plan( Request{} );
 
         ASSERT_TRUE( planned.has_value() );
         EXPECT_EQ( planned->best().device(), Device::Cuda( 0 ) ) << "nothing ranks devices by speed yet";
@@ -181,7 +181,7 @@ namespace Mila::Tests::Deployment
     TEST( AllowedDevicesTests, OnlyTheAllowedCardsArePlannedAndACardThatDoesNotFitIsLeftOut )
     {
         Answers answers{ { planOn( Device::Cuda( 0 ), 65536, true ), planOn( Device::Cuda( 1 ), 4096, true ) } };
-        const auto named = answers.plan( DeploymentRequest{}.withAllowedDevices( Device::Cuda( 1 ) ) );
+        const auto named = answers.plan( Request{}.withAllowedDevices( Device::Cuda( 1 ) ) );
 
         ASSERT_TRUE( named.has_value() );
         ASSERT_EQ( named->rankedPlans().size(), 1u );
@@ -189,7 +189,7 @@ namespace Mila::Tests::Deployment
         EXPECT_EQ( answers.asked, std::vector<DeviceId>{ Device::Cuda( 1 ) } ) << "a card not allowed is never planned";
 
         Answers one_short{ { shortfallOn( Device::Cuda( 0 ) ), planOn( Device::Cuda( 1 ), 4096, true ) } };
-        const auto either = one_short.plan( DeploymentRequest{} );
+        const auto either = one_short.plan( Request{} );
 
         ASSERT_TRUE( either.has_value() );
         ASSERT_EQ( either->rankedPlans().size(), 1u );
@@ -203,10 +203,10 @@ namespace Mila::Tests::Deployment
     TEST( AllowedDevicesTests, ARefusalGivesEachAllowedCardsShortfallAndNamesTheCardsNotAllowed )
     {
         Answers answers{ { shortfallOn( Device::Cuda( 0 ) ), shortfallOn( Device::Cuda( 1 ) ) } };
-        const auto refused = answers.plan( DeploymentRequest{}.withAllowedDevices( Device::Cuda( 0 ) ) );
+        const auto refused = answers.plan( Request{}.withAllowedDevices( Device::Cuda( 0 ) ) );
 
         ASSERT_FALSE( refused.has_value() );
-        EXPECT_EQ( refused.error().reason(), DeploymentRefusal::Reason::NoAllowedDeviceFits );
+        EXPECT_EQ( refused.error().reason(), Refusal::Reason::NoAllowedDeviceFits );
         ASSERT_EQ( refused.error().shortfalls().size(), 1u );
         EXPECT_EQ( refused.error().shortfalls().front().reading().device, Device::Cuda( 0 ) );
         ASSERT_EQ( refused.error().notAllowed().size(), 1u );
@@ -214,7 +214,7 @@ namespace Mila::Tests::Deployment
             << "the host is not a device this model runs on, so it is not named";
 
         Answers every{ { shortfallOn( Device::Cuda( 0 ) ), shortfallOn( Device::Cuda( 1 ) ) } };
-        const auto refused_everywhere = every.plan( DeploymentRequest{} );
+        const auto refused_everywhere = every.plan( Request{} );
 
         ASSERT_FALSE( refused_everywhere.has_value() );
         EXPECT_EQ( refused_everywhere.error().shortfalls().size(), 2u );
@@ -225,10 +225,10 @@ namespace Mila::Tests::Deployment
     {
         Answers answers{ { planOn( Device::Cuda( 0 ), 4096, true ), planOn( Device::Cuda( 1 ), 4096, true ) } };
         const auto refused = answers.plan(
-            DeploymentRequest{}.withAllowedDevices( AllowedDevices::parse( "cuda:0,GPU-ffffffff-0000-0000-0000-000000000000" ) ) );
+            Request{}.withAllowedDevices( AllowedDevices::parse( "cuda:0,GPU-ffffffff-0000-0000-0000-000000000000" ) ) );
 
         ASSERT_FALSE( refused.has_value() );
-        EXPECT_EQ( refused.error().reason(), DeploymentRefusal::Reason::AllowedDeviceAbsent );
+        EXPECT_EQ( refused.error().reason(), Refusal::Reason::AllowedDeviceAbsent );
         ASSERT_EQ( refused.error().absent().size(), 1u );
         EXPECT_EQ( refused.error().absent().front(), "GPU-ffffffff-0000-0000-0000-000000000000" );
         EXPECT_TRUE( answers.asked.empty() ) << "a named card is never replaced by another";
@@ -237,19 +237,19 @@ namespace Mila::Tests::Deployment
     TEST( AllowedDevicesTests, NoDeviceOfTheModelsTypeIsARefusal )
     {
         const std::vector<DeviceReading> host_only{ DeviceReading{ .device = DeviceId{ DeviceType::Cpu, 0 } } };
-        const auto refused = planOnAllowedDevices( DeploymentRequest{}, DeviceType::Cuda,
+        const auto refused = planOnAllowedDevices( Request{}, DeviceType::Cuda,
             std::span<const DeviceReading>( host_only ),
-            []( DeviceId device ) -> std::expected<DeploymentPlan, DeviceShortfall> { return planOn( device, 4096, true ); } );
+            []( DeviceId device ) -> std::expected<Plan, DeviceShortfall> { return planOn( device, 4096, true ); } );
 
         ASSERT_FALSE( refused.has_value() );
-        EXPECT_EQ( refused.error().reason(), DeploymentRefusal::Reason::NoDeviceToPlanOn );
+        EXPECT_EQ( refused.error().reason(), Refusal::Reason::NoDeviceToPlanOn );
     }
 
     TEST( AllowedDevicesTests, AllowingAPresentDeviceOfAnotherTypeIsMalformed )
     {
         Answers answers{ { planOn( Device::Cuda( 0 ), 4096, true ), planOn( Device::Cuda( 1 ), 4096, true ) } };
 
-        EXPECT_THROW( (void)answers.plan( DeploymentRequest{}.withAllowedDevices( AllowedDevices::parse( "cuda:0,cpu" ) ) ),
+        EXPECT_THROW( (void)answers.plan( Request{}.withAllowedDevices( AllowedDevices::parse( "cuda:0,cpu" ) ) ),
             std::invalid_argument );
     }
 }

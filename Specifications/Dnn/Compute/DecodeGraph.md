@@ -56,7 +56,7 @@ DeltaNet and convolution layers):
 |---|---|---|
 | `position` as a launch argument | RoPE decode (BF16, FP32); KV-cache write (BF16, FP8) | frozen at the recorded value |
 | `actual_len = position + 1` as a launch argument | fused decode attention (BF16, FP8 cache); the cuBLASLt fallback's decode softmax | frozen |
-| Split count chosen on the host from the band length | `launchDecodeAttention` (`Gqa.Decode.Bf16.cu`) | changes the grid, and whether the fix-up runs, until the band saturates |
+| Split count chosen on the host from the band length | `launchDecodeAttention` (`Gqa.Decode.Mma.cu`) | changes the grid, and whether the fix-up runs, until the band saturates |
 | `cached_seq_len_` advanced on the host | `CudaGqaOp` decode | not advanced by a replay; read by `rewindKvCache` (Gemma's prompt-prefix reuse) |
 
 Not dependent, checked: RoPE calculates its angles from the device position and holds no table; network scratch is reserved

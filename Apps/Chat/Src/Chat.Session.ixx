@@ -612,7 +612,7 @@ namespace Mila::ChatApp
         }
 
         /// The plan the resident model was loaded with, rather than a second derivation of it.
-        const std::optional<DeploymentPlan>& deploymentPlan() const noexcept { return deployment_plan_; }
+        const std::optional<Deployment::Plan>& deploymentPlan() const noexcept { return deployment_plan_; }
 
         /// The tools the system prompt describes, registered or not.
         const std::vector<ToolDefinition>& tools() const noexcept { return system_prompt_config_.tools; }
@@ -1592,21 +1592,21 @@ namespace Mila::ChatApp
          * @brief The request this session's load sends: the model's formats, and the context either fixed
          *        or left to the planner below the model's trained maximum.
          */
-        DeploymentRequest activeDeploymentRequest() const
+        Deployment::Request activeDeploymentRequest() const
         {
             return deploymentRequestAt( config_.quantization_mode, config_.quantization_applied_at_load,
                 config_.context_is_automatic, config_.context_length );
         }
 
-        DeploymentRequest deploymentRequestAt(
+        Deployment::Request deploymentRequestAt(
             Dnn::WeightQuantization quantization, bool quantization_applied_at_load, bool automatic, std::size_t context_length ) const
         {
-            DeploymentRequest request =
+            Deployment::Request request =
                 deploymentRequestFor( quantization, quantization_applied_at_load, config_.devices, config_.kv_cache );
 
             if ( automatic )
             {
-                request.withAutomaticContextLength( DeploymentRequest::kContextStep );
+                request.withAutomaticContextLength( Deployment::Request::kContextStep );
             }
             else
             {
@@ -1625,7 +1625,7 @@ namespace Mila::ChatApp
          * @throws std::runtime_error for weights that cannot be read, as the load would.
          */
         std::optional<std::string> refusalBeforeRelease(
-            const std::string& name, DeploymentRequest request, Dnn::WeightQuantization quantization ) const
+            const std::string& name, Deployment::Request request, Dnn::WeightQuantization quantization ) const
         {
             if ( const auto refusal = Mila::Agents::Agent::check( name, request ) )
             {
@@ -1651,10 +1651,10 @@ namespace Mila::ChatApp
         }
 
         /// How a request is loaded: with what the settings name, and the library's choice for what they leave open.
-        ChosenDeployment deploymentFor( const std::string& name, const DeploymentRequest& request ) const
+        ChosenDeployment deploymentFor( const std::string& name, const Deployment::Request& request ) const
         {
             return chooseDeployment( name, request,
-                DeploymentPreferences{ .kv_cache = config_.kv_cache, .draft_model = config_.draft_model } );
+                Deployment::Preferences{ .kv_cache = config_.kv_cache, .draft_model = config_.draft_model } );
         }
 
         /**
@@ -1665,9 +1665,9 @@ namespace Mila::ChatApp
          * @param whole_card Whether the plan was made against the whole card rather than its free memory.
          */
         std::string describeRefusal(
-            const DeploymentRefusal& refusal, Dnn::WeightQuantization quantization, bool whole_card ) const
+            const Deployment::Refusal& refusal, Dnn::WeightQuantization quantization, bool whole_card ) const
         {
-            if ( refusal.reason() == DeploymentRefusal::Reason::AllowedDeviceAbsent && !refusal.absent().empty() )
+            if ( refusal.reason() == Deployment::Refusal::Reason::AllowedDeviceAbsent && !refusal.absent().empty() )
                 return std::format( "this computer has no GPU {}.", refusal.absent().front() );
 
             // Chat allows one GPU, so a refusal that planned anything planned exactly that one.
@@ -1746,7 +1746,7 @@ namespace Mila::ChatApp
 
                 applyTemplateVariables();
             }
-            catch ( const DeploymentRefusedError& error )
+            catch ( const Deployment::RefusedError& error )
             {
                 deployment_plan_.reset();
 
@@ -1789,7 +1789,7 @@ namespace Mila::ChatApp
 
         // The plan the resident model was loaded with: what /context and the one-shot JSON report,
         // rather than a second derivation of it.
-        std::optional<DeploymentPlan> deployment_plan_;
+        std::optional<Deployment::Plan> deployment_plan_;
         SystemPromptConfig system_prompt_config_;
         // Each tool's declared needs, and its handler.
         std::unordered_map<std::string, std::pair<Mila::Agents::ToolNeeds,

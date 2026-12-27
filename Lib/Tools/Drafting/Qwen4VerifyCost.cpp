@@ -285,12 +285,12 @@ namespace
         model_config.withWeightQuantization( WeightQuantization::Q4_0 ).withKvCacheCompression( KvCacheCompression::FP8 );
 
         const auto plans = ModelType::planDeployment( options.weights,
-            DeploymentRequest::fromModelConfig( model_config ).withAllowedDevices( Device::Cuda( 0 ) ) );
+            Mila::Deployment::Request::fromModelConfig( model_config ).withAllowedDevices( Device::Cuda( 0 ) ) );
 
         if ( !plans.has_value() )
             throw std::runtime_error( "the plan was refused: " + plans.error().toString() );
 
-        const DeploymentPlan& plan = plans->best();
+        const Mila::Deployment::Plan& plan = plans->best();
 
         Serialization::WeightsReader reader( options.weights );
         const Qwen4Config config = Qwen4Config::fromModelSettings( reader.getModelSettings() ).withDecodeTokens( kMostRows );

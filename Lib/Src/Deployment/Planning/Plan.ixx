@@ -1,5 +1,5 @@
 /**
- * @file DeploymentPlan.ixx
+ * @file Plan.ixx
  * @brief One deployment that can be loaded: the values the planner resolved, what stopped each being larger,
  *        and what it was priced for.
  *
@@ -7,7 +7,7 @@
  * 6 and 7.
  */
 
-export module Deployment.DeploymentPlan;
+export module Deployment.Plan;
 
 import std;
 import Dnn.Component;
@@ -31,7 +31,7 @@ namespace Mila::Deployment
      * It exists only when it can be loaded, as of its reading: on a card that drives a display, free memory can
      * still move before the load, which then fails cleanly on allocation (Deployment.md section 9).
      */
-    export class DeploymentPlan
+    export class Plan
     {
     public:
 
@@ -68,7 +68,7 @@ namespace Mila::Deployment
          * @brief Made by a family's planDeployment; a caller who wants particular values fixes them in the
          *        request instead, so they are checked like any other (section 7).
          */
-        DeploymentPlan(
+        Plan(
             const DeviceReading& reading,
             dim_t context_length,
             ContextLimit context_limit,
@@ -183,9 +183,9 @@ namespace Mila::Deployment
          *
          * @param limit What stopped it.
          */
-        [[nodiscard]] DeploymentPlan withContextLimitedBy( ContextLimit limit ) const
+        [[nodiscard]] Plan withContextLimitedBy( ContextLimit limit ) const
         {
-            DeploymentPlan plan = *this;
+            Plan plan = *this;
             plan.context_limit_ = limit;
 
             return plan;
@@ -199,10 +199,10 @@ namespace Mila::Deployment
          * @param footprint          What the build then allocates.
          * @param pinned_host_blocks What its load then pins (pinnedHostBlocks).
          */
-        [[nodiscard]] DeploymentPlan withExpertsOnDevice( dim_t count, const MemoryStats& footprint,
+        [[nodiscard]] Plan withExpertsOnDevice( dim_t count, const MemoryStats& footprint,
             std::vector<std::size_t> pinned_host_blocks ) const
         {
-            DeploymentPlan plan = *this;
+            Plan plan = *this;
             plan.experts_on_device_ = count;
             plan.footprint_ = footprint;
             plan.pinned_host_blocks_ = std::move( pinned_host_blocks );

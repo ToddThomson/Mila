@@ -6,8 +6,8 @@
 export module Deployment.ChosenDeployment;
 
 import std;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentRequest;
+import Deployment.Plan;
+import Deployment.Request;
 
 namespace Mila::Deployment
 {
@@ -16,10 +16,10 @@ namespace Mila::Deployment
      */
     export struct ChosenDeployment
     {
-        DeploymentRequest request;
+        Request request;
 
         /// Empty when nothing was planned for this request: the load plans it, or refuses it.
-        std::optional<DeploymentPlan> plan;
+        std::optional<Plan> plan;
 
         /// What each cache planned and which was chosen, for a log.
         std::string account;

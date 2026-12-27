@@ -21,6 +21,7 @@
 export module Dnn.Models.QwenModel;
 
 import std;
+import Core.FilePath;
 import Dnn.Models.QwenModelConfig;
 import Dnn.LanguageModel;
 import Dnn.LanguageModelConfig;
@@ -28,11 +29,11 @@ import Dnn.LanguageModelNetwork;
 import Deployment.PrefillChunkRule;
 import Deployment.PrefillScoreRowsRule;
 import Deployment.DeviceReading;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
-import Deployment.DeploymentRefusedError;
+import Deployment.Request;
+import Deployment.Plan;
+import Deployment.Plans;
+import Deployment.Refusal;
+import Deployment.RefusedError;
 import Deployment.DeploymentPlanner;
 import Dnn.Quantization.Weight.Policies;
 import Dnn.Quantization.KvCache.Policy;
@@ -117,20 +118,20 @@ namespace Mila::Dnn
          * @throws std::runtime_error    on an unreadable package or a quantization mode this chassis does not
          *                               carry.
          */
-        static std::expected<DeploymentPlans, DeploymentRefusal> planDeployment(
+        static std::expected<Deployment::Plans, Deployment::Refusal> planDeployment(
             const std::filesystem::path& path,
-            const DeploymentRequest& requested )
+            const Deployment::Request& requested )
         {
             if ( requested.getSpeculativeDecode() )
                 throw std::invalid_argument( "QwenModel::planDeployment: Qwen has no draft model to decode with" );
 
             // After the checks the request answers alone, so a malformed one is refused before the package is read.
-            const DeploymentRequest request =
+            const Deployment::Request request =
                 requested.resolveWeightQuantization( WeightsReader( path ).getWeightQuantization() );
 
             return planOnAllowedDevices( request, TDeviceType, [&]( DeviceId device )
                 {
-                    return dispatchChassis<std::expected<DeploymentPlan, DeviceShortfall>>(
+                    return dispatchChassis<std::expected<Deployment::Plan, DeviceShortfall>>(
                         request.getWeightQuantization(), request.getKvCacheCompression(), "QwenModel::planDeployment",
                         [&]<typename TWeightPlan, KvCachePolicy TKvCachePolicy>()
                         {
@@ -148,7 +149,7 @@ namespace Mila::Dnn
          */
         static std::unique_ptr<QwenModel<TDeviceType, TPrecision>> load(
             const std::filesystem::path& path,
-            const DeploymentPlan& plan )
+            const Deployment::Plan& plan )
         {
             validateDeployment( "QwenModel::load", plan.device() );
 
@@ -163,17 +164,17 @@ namespace Mila::Dnn
         /**
          * @brief Plan the request and load its best plan.
          *
-         * @throws DeploymentRefusedError when nothing fits, carrying the refusal.
+         * @throws Deployment::RefusedError when nothing fits, carrying the refusal.
          */
         static std::unique_ptr<QwenModel<TDeviceType, TPrecision>> load(
             const std::filesystem::path& path,
-            const DeploymentRequest& request )
+            const Deployment::Request& request )
         {
             const auto planned = planDeployment( path, request );
 
             if ( !planned )
             {
-                throw DeploymentRefusedError( "QwenModel::load", planned.error() );
+                throw Deployment::RefusedError( "QwenModel::load", planned.error() );
             }
 
             return load( path, planned->best() );
@@ -187,7 +188,7 @@ namespace Mila::Dnn
          * that does not fit is refused rather than attempted (Deployment.md 12.2).
          *
          * @throws std::invalid_argument  on device type mismatch or zero context length.
-         * @throws DeploymentRefusedError when the context length does not fit the device.
+         * @throws Deployment::RefusedError when the context length does not fit the device.
          * @throws std::runtime_error     on load failure or a quantization mode this chassis does not carry.
          */
         static std::unique_ptr<QwenModel<TDeviceType, TPrecision>> load(
@@ -197,11 +198,11 @@ namespace Mila::Dnn
         {
             validateRequest( "QwenModel::load", model_config, device_id );
 
-            return load( path, DeploymentRequest::fromModelConfig( model_config ).withAllowedDevices( device_id ) );
+            return load( path, Deployment::Request::fromModelConfig( model_config ).withAllowedDevices( device_id ) );
         }
 
         /// The plan this model was loaded with: what it runs, not a second derivation of it.
-        const DeploymentPlan& getDeploymentPlan() const noexcept
+        const Deployment::Plan& getDeploymentPlan() const noexcept
         {
             return plan_;
         }
@@ -529,7 +530,7 @@ namespace Mila::Dnn
         explicit QwenModel(
             std::unique_ptr<LanguageModelNetwork<TDeviceType, TPrecision>> network,
             const QwenConfig& config,
-            const DeploymentPlan& plan,
+            const Deployment::Plan& plan,
             const WeightsMetadata& source_metadata,
             RuntimeMode runtime_mode )
             : ModelBase( std::move( network ), runtime_mode,
@@ -552,7 +553,7 @@ namespace Mila::Dnn
         QwenModelConfig model_config_;
 
         // The plan this model executed; reported, never re-derived.
-        DeploymentPlan plan_;
+        Deployment::Plan plan_;
 
         // Device decode-input buffer: the sampler writes the next token here in place, and
         // decode() reads it directly -- no host staging round-trip.
@@ -687,9 +688,9 @@ namespace Mila::Dnn
          * @brief The planning path, once the weight plan and the KV policy are types.
          */
         template<typename TWeightPlan, KvCachePolicy TKvCachePolicy>
-        static std::expected<DeploymentPlan, DeviceShortfall> planImpl(
+        static std::expected<Deployment::Plan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
-            const DeploymentRequest& request,
+            const Deployment::Request& request,
             DeviceId device_id )
         {
             WeightsReader reader( path );
@@ -715,7 +716,7 @@ namespace Mila::Dnn
         template<typename TWeightPlan, KvCachePolicy TKvCachePolicy>
         static std::unique_ptr<QwenModel<TDeviceType, TPrecision>> loadImpl(
             const std::filesystem::path& path,
-            const DeploymentPlan& plan )
+            const Deployment::Plan& plan )
         {
             using ConcreteTransformerType =
                 QwenTransformer<TDeviceType, TPrecision, TWeightPlan, TKvCachePolicy>;
@@ -723,7 +724,7 @@ namespace Mila::Dnn
             WeightsReader reader( path );
             const auto& metadata = reader.getWeightsMetadata();
 
-            plan.requirePricedFor( "QwenModel::load", path.string(), metadata, reader.getWeightQuantization() );
+            plan.requirePricedFor( "QwenModel::load", Core::utf8FromPath( path ), metadata, reader.getWeightQuantization() );
 
             const QwenConfig network_config = configFromMetadata( metadata );
 
@@ -844,7 +845,7 @@ namespace Mila::Dnn
             // Phase 5 FP4 oracle is uniform PerGroupFp4 over the reference blob, and refusing
             // it would put that behind a repack reproducing what the load does anyway.
             requireStoredQuantizationMatches(
-                caller, path.string(), reader.getWeightQuantization(), weight_quantization );
+                caller, Core::utf8FromPath( path ), reader.getWeightQuantization(), weight_quantization );
 
             const auto& metadata = reader.getWeightsMetadata();
 
@@ -853,7 +854,7 @@ namespace Mila::Dnn
                 throw std::runtime_error( std::format(
                     "{}: artifact '{}' carries no full_attention_interval -- it was written "
                     "before the converter emitted the Qwen geometry, and the mixer interleave "
-                    "cannot be guessed", caller, path.string() ) );
+                    "cannot be guessed", caller, Core::utf8FromPath( path ) ) );
             }
 
             if ( context_length > network_config.getMaxSequenceLength() )

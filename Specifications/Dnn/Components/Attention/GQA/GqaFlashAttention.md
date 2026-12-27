@@ -3,7 +3,8 @@
 Status: **shipped.** The tensor-core kernel of 5.3 is every family's BF16 prefill on CUDA since `0.21.0-dev+13`, on
 unbounded layers and the ring alike, wherever `supportsFlashPrefill( head_size )` holds; FP32 builds and head sizes it does
 not serve take the cuBLASLt pipeline, whose extent is `GqaAttentionExtent.md`'s. The status below is Iteration 2's, of July
-2026, kept for why the scalar kernels lost.
+2026, kept for why the scalar kernels lost. The kernels 5.7 replaced, `Gqa.Flash.Bf16.cu` and `Gqa.Flash.Wmma.cu`, are
+deleted, and git history holds them; where a section below names one, it tells that history.
 
 **Iteration 2, superseded:** Iteration 2 (shared-memory K/V tiling, 5.2) implemented and **profiled -- it does
 NOT fix the regression** (5.2.1). Root cause of Iteration 1 was misattributed: the scalar

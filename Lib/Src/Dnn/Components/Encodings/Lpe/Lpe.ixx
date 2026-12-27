@@ -2,7 +2,7 @@
  * @file Lpe.ixx
  * @brief Device-templated Encoder module for token and positional embeddings.
  *
- * Delegates compute to a UnaryOperation backend. Module owns token (wte) and
+ * Delegates compute to its device's operation. Module owns token (wte) and
  * positional (wpe) embedding parameters and exposes them to callers.
  */
 
@@ -49,8 +49,7 @@ namespace Mila::Dnn
     /**
      * @brief Encoder module for token and positional embeddings (device-templated).
      *
-     * Delegates computation to a device-specific UnaryOperation implementation
-     * registered in the OperationRegistry.
+     * Delegates computation to the device operation that OperationTraits resolves at compile time.
      *
      * The Encoder transforms input token IDs into continuous vector representations:
      * 1. Looks up token embeddings from vocabulary table (wte)

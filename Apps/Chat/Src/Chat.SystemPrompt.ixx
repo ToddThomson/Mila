@@ -9,6 +9,7 @@
 export module Chat.SystemPrompt;
 
 import std;
+import Mila;
 import nlohmann.json;
 
 namespace Mila::ChatApp
@@ -119,7 +120,7 @@ namespace Mila::ChatApp
             if ( !file )
             {
                 throw std::runtime_error(
-                    std::format( "SystemPromptLoader: cannot open '{}'", path.string() ) );
+                    std::format( "SystemPromptLoader: cannot open '{}'", Mila::Core::utf8FromPath( path ) ) );
             }
 
             nlohmann::json j;
@@ -132,14 +133,14 @@ namespace Mila::ChatApp
             {
                 throw std::runtime_error(
                     std::format( "SystemPromptLoader: JSON parse error in '{}': {}",
-                        path.string(), e.what() ) );
+                        Mila::Core::utf8FromPath( path ), e.what() ) );
             }
 
             if ( !j.contains( "system_prompt" ) || !j[ "system_prompt" ].is_string() )
             {
                 throw std::runtime_error(
                     std::format( "SystemPromptLoader: '{}' must contain a string 'system_prompt' field",
-                        path.string() ) );
+                        Mila::Core::utf8FromPath( path ) ) );
             }
 
             SystemPromptConfig config;
@@ -175,14 +176,14 @@ namespace Mila::ChatApp
             {
                 throw std::runtime_error(
                     std::format( "SystemPromptLoader: tool in '{}' missing required 'name' field",
-                        path.string() ) );
+                        Mila::Core::utf8FromPath( path ) ) );
             }
 
             if ( !j.contains( "description" ) || !j[ "description" ].is_string() )
             {
                 throw std::runtime_error(
                     std::format( "SystemPromptLoader: tool '{}' in '{}' missing required 'description' field",
-                        j[ "name" ].get<std::string>(), path.string() ) );
+                        j[ "name" ].get<std::string>(), Mila::Core::utf8FromPath( path ) ) );
             }
 
             ToolDefinition tool;

@@ -20,7 +20,8 @@ tag a reader can actually fetch. So the always-true invariant is that the sixtee
 WITH EACH OTHER; equality with Version.txt is true only just after a release-prep
 commit. Hence two checks, not one:
 
-    --check                 the sixteen agree with each other         (CI, every commit)
+    --check                 the sixteen agree with each other, and
+                            Version.txt holds a version               (CI, every commit)
     --check --expect X.Y.Z  ...and name exactly that release          (release step 2)
     --set X.Y.Z             rewrite all sixteen                       (release step 2)
 
@@ -226,7 +227,32 @@ def find_all() -> list[tuple[Site, str]]:
     return found
 
 
+def working_version_problem() -> str | None:
+    """Why Version.txt does not name a version, or None when it does. The build stamps whatever it holds."""
+    path = REPO_ROOT / "Version.txt"
+
+    if not path.is_file():
+        return "Version.txt is missing"
+
+    raw = path.read_text(encoding="utf-8").strip()
+
+    if not raw:
+        return "Version.txt is empty"
+
+    if not re.fullmatch(rf"{WORKING_VERSION_PATTERN}(?:\+\d+)?", raw):
+        return f"Version.txt says '{raw}', which is not X.Y.Z, X.Y.Z-dev or either with +N"
+
+    return None
+
+
 def command_check(expect: str | None) -> int:
+    problem = working_version_problem()
+
+    if problem is not None:
+        print(f"FAIL: {problem}.")
+
+        return 1
+
     found = find_all()
     versions = {version for _, version in found}
 

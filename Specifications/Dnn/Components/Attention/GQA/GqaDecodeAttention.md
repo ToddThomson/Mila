@@ -1,7 +1,7 @@
 # GQA Decode Attention on the Tensor Cores
 
 Status: implemented at `0.21.0-dev+20` (`Kernels/Gqa.Decode.Mma.cu`). The CUDA-core kernel it replaces
-(`Kernels/Gqa.Decode.Bf16.cu`) is retired from the build and kept in-tree. Scope: the fused decode path of
+is deleted. Scope: the fused decode path of
 `CudaGqaOp`, both caches (BF16, FP8 `PerTokenKvFp8`), unbounded and ring. The prefill sibling is
 `GqaFlashAttention.md`; the replay contract every decode op keeps is `DecodeGraph.md`.
 

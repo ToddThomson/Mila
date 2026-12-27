@@ -49,9 +49,9 @@ plan's context stays the ceiling it is today.
 A cache row is read only once written. Rows past the held length are never loaded, whatever the tile shape; a kernel
 that works in whole tiles bounds the last one by the rows held.
 
-- **CUDA keeps this today.** Its flash prefill stages a key tile of `min(kFlashTileKeys, block_max_key - tile_start + 1)`
-  rows into shared memory and reads no other (`Gqa.Flash.Bf16.cu`, lines 152 to 161), its decode zeroes the ragged tail
-  as it stages it (`Gqa.Decode.Bf16.cu`), and it clears no cache.
+- **CUDA keeps this today.** Its flash prefill stages zeros for a key past the last position the block's rows attend to
+  (`load_kv_tile` in `Gqa.Flash.Packed.cu`; the wide-head and ring kernels do the same), its decode stages a key outside
+  its split as zeros (`Gqa.Decode.Mma.cu`), and it clears no cache.
 - **Metal does not, in one case** (fact M5): its fused prefill reads a whole tile past the rows held when fewer than a
   tile's rows are held, and clears the whole cache at build so that those rows are zero. Section 4.2 is the fix.
 - It is what makes uncommitted memory safe to leave uncommitted: nothing reads it.

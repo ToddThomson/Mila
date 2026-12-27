@@ -525,9 +525,9 @@ namespace Mila::Tools::ContextProfile
         std::size_t free_bytes{ 0 };
     };
 
-    DeploymentRequest requestFor( const Configuration& configuration )
+    Deployment::Request requestFor( const Configuration& configuration )
     {
-        DeploymentRequest request;
+        Deployment::Request request;
         request.withWeightQuantization( configuration.weight_quantization );
         request.withKvCacheCompression( configuration.kv_cache_compression );
 
@@ -544,7 +544,7 @@ namespace Mila::Tools::ContextProfile
         FitCell cell;
         cell.json[ "band" ] = context_length;
 
-        DeploymentRequest request = requestFor( configuration );
+        Deployment::Request request = requestFor( configuration );
         request.withContextLength( context_length );
 
         try
@@ -553,13 +553,13 @@ namespace Mila::Tools::ContextProfile
 
             if ( planned )
             {
-                const DeploymentPlan& plan = planned->best();
+                const Deployment::Plan& plan = planned->best();
 
                 cell.fits = true;
                 cell.free_bytes = plan.reading().free_bytes;
                 cell.json[ "fits" ] = true;
                 cell.json[ "prefill_chunk" ] = plan.prefillChunkRows();
-                cell.json[ "prefill_chunk_limited_by" ] = DeploymentPlan::nameOf( plan.prefillChunkLimitedBy() );
+                cell.json[ "prefill_chunk_limited_by" ] = Deployment::Plan::nameOf( plan.prefillChunkLimitedBy() );
                 cell.json[ "footprint" ] = footprintOf( plan.footprint() );
             }
             else
@@ -568,7 +568,7 @@ namespace Mila::Tools::ContextProfile
 
                 if ( planned.error().shortfalls().empty() )
                 {
-                    cell.json[ "refused" ] = DeploymentRefusal::nameOf( planned.error().reason() );
+                    cell.json[ "refused" ] = Deployment::Refusal::nameOf( planned.error().reason() );
                 }
                 else
                 {
@@ -593,7 +593,7 @@ namespace Mila::Tools::ContextProfile
     template<typename TModel>
     std::optional<dim_t> plannedContext( const Configuration& configuration, const fs::path& weights )
     {
-        DeploymentRequest request = requestFor( configuration );
+        Deployment::Request request = requestFor( configuration );
         request.withAutomaticContextLength();
 
         const auto planned = TModel::planDeployment( weights, request );
@@ -614,7 +614,7 @@ namespace Mila::Tools::ContextProfile
     {
         if constexpr ( std::same_as<TModel, Qwen4Cuda> )
         {
-            DeploymentRequest request = requestFor( configuration );
+            Deployment::Request request = requestFor( configuration );
             request.withContextLength( context_length );
 
             return Measurement::buildQwen4MeasuredNetwork<TNetwork, TModel>( weights, config, request, prefill_chunk, chosen );
@@ -1285,7 +1285,7 @@ namespace Mila::Tools::ContextProfile
             if ( !fs::exists( draft_head ) )
                 throw std::runtime_error( std::format( "no draft head at '{}'; --network-replies measures without it", draft_head.string() ) );
 
-            DeploymentRequest request = requestFor( configuration );
+            Deployment::Request request = requestFor( configuration );
             request.withContextLength( context_length ).withSpeculativeDecode( draft_head, Qwen4Architecture::draftTokens( weights ) );
 
             const auto planned = TModel::planDeployment( weights, request );
@@ -1293,7 +1293,7 @@ namespace Mila::Tools::ContextProfile
             if ( !planned )
                 throw std::runtime_error( std::format( "the planner refuses the measured model: {}", planned.error().toString() ) );
 
-            const DeploymentPlan& plan = planned->best();
+            const Deployment::Plan& plan = planned->best();
             chosen = plan.prefillChunking();
             auto model = TModel::load( weights, plan );
 

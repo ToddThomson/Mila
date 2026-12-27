@@ -40,6 +40,9 @@ namespace Mila::Distribution
         std::string base_model;
         std::string license;
 
+        /// The model that replaces this one, as its manifest named it. Empty when it named none.
+        std::string superseded_by;
+
         /// What the model was trained to do, as its manifest declared it.
         ModelCapabilities capabilities;
 

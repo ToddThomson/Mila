@@ -262,7 +262,7 @@ namespace
     {
         const auto prompts = readPrompts( options.prompts );
 
-        DeploymentRequest request = DeploymentRequest()
+        Mila::Deployment::Request request = Mila::Deployment::Request()
             .withWeightQuantization( options.q8_0 ? WeightQuantization::Q4_0Q8_0 : WeightQuantization::Q4_0 )
             .withKvCacheCompression( KvCacheCompression::FP8 )
             .withContextLength( options.context )
@@ -276,7 +276,7 @@ namespace
         if ( !plans.has_value() )
             throw std::runtime_error( "the plan was refused: " + plans.error().toString() );
 
-        const DeploymentPlan& plan = plans->best();
+        const Mila::Deployment::Plan& plan = plans->best();
         std::cout << plan.footprint().toString() << "\n\n";
         const auto loading = Clock::now();
         auto model = ModelType::load( options.weights, plan );

@@ -3,8 +3,7 @@
  * @brief CUDA implementation of the residual (y = x + F(x)) binary operation.
  *
  * Device- and precision-specific implementation of the Residual operation for
- * CUDA devices. Implements the device-agnostic BinaryOperation interface and
- * dispatches to device kernels in the `Detail` namespace based on the native
+ * CUDA devices. Dispatches to device kernels in the `Detail` namespace based on the native
  * compute type (float / half).
  *
  * @since Alpha
@@ -35,7 +34,7 @@ import Compute.CudaTensorDataType;
 namespace Mila::Dnn::Compute::Cuda::Residual
 {
     /**
-     * @brief CUDA Residual operation implementing the BinaryOperation interface.
+     * @brief CUDA Residual operation.
      *
      * @tparam TInputA Precision of first input tensor
      * @tparam TInputB Precision of second input tensor

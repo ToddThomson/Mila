@@ -27,6 +27,31 @@ def _event(name: str, data: dict) -> str:
     return f"event: {name}\ndata: {json.dumps({'type': name, **data})}\n\n"
 
 
+def _without_attribution(system):
+    """
+    The system field without Claude Code's attribution block, a line about the client and its version. Anthropic
+    removes it before the model reads the prompt, when it is the first block (InferenceServerWire.md 3.6).
+    """
+    if isinstance(system, list) and system and isinstance(system[0], dict) \
+            and str(system[0].get("text", "")).startswith("x-anthropic-billing-header:"):
+        return system[1:]
+
+    return system
+
+
+def _effort_variable(protocol, effort) -> tuple[str, str]:
+    """
+    The template's variable an effort sets. Claude Code sends an effort without knowing the model's levels, and on a
+    refusal in Anthropic's own words it sends the request again without one; other words end its run
+    (InferenceServerWire.md 3.6).
+    """
+    try:
+        return template_variable(protocol, "reasoning_effort", effort, field_name="output_config.effort")
+    except RequestError as refusal:
+        raise RequestError(f"output_config.effort: Extra inputs are not permitted. {refusal}",
+                           parameter=refusal.parameter) from refusal
+
+
 def _tool_choice_offers_tools(tool_choice) -> tuple[bool, bool]:
     """Whether tools are offered, and whether more than one call a turn is allowed."""
     if tool_choice is None:
@@ -107,7 +132,7 @@ class AnthropicMessages(ChatEndpoint):
 
     def parse(self, body: dict, protocol) -> ServedRequest:
         turns, names_by_id = [], {}
-        system = body.get("system")
+        system = _without_attribution(body.get("system"))
 
         if system:
             turns.append({"role": "system", "content": text_of(system, field_name="system")})
@@ -142,7 +167,7 @@ class AnthropicMessages(ChatEndpoint):
                         raise RequestError(f"{where}.content[{position}] is a '{kind}' block, which this model cannot be given")
 
                 if texts:
-                    turns.append({"role": "user", "content": "\n".join(texts)})
+                    turns.append({"role": "user", "content": "".join(texts)})
 
             elif role == "assistant":
                 turn = assistant_turn()
@@ -151,7 +176,7 @@ class AnthropicMessages(ChatEndpoint):
                     kind = block.get("type")
 
                     if kind == "text":
-                        turn["content"] = (turn["content"] + "\n" + block.get("text", "")) if turn["content"] else block.get("text", "")
+                        turn["content"] += block.get("text", "")
                     elif kind == "thinking":
                         turn["reasoning"] = block.get("thinking") or block.get("signature") or ""
                     elif kind == "tool_use":
@@ -183,14 +208,14 @@ class AnthropicMessages(ChatEndpoint):
 
         display = thinking.get("display")
 
-        if display not in (None, "summarized", "omitted"):
+        if display not in (None, "summarized", "omitted", "updates"):
             raise RequestError(f"thinking.display '{display}' is not supported by this server")
 
         output_config = body.get("output_config") or {}
 
         for key in output_config:
             if key == "effort":
-                name, value = template_variable(protocol, "reasoning_effort", output_config["effort"], field_name="output_config.effort")
+                name, value = _effort_variable(protocol, output_config["effort"])
                 variables[name] = value
             elif key == "format":
                 raise RequestError("output_config.format is not supported: there is no constrained decoding")
@@ -224,7 +249,8 @@ class AnthropicMessages(ChatEndpoint):
             stop=parse_stop(body.get("stop_sequences")),
             stream=bool(body.get("stream", False)),
             parallel_tool_calls=parallel,
-            wire={"omit_thinking": display == "omitted"},
+            # `updates` leaves reasoning blocks empty and puts its text in progress updates, which no model here writes.
+            wire={"omit_thinking": display in ("omitted", "updates")},
         )
 
     @staticmethod

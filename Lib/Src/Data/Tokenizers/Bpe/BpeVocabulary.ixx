@@ -6,6 +6,7 @@
 export module Data.BpeVocabulary;
 
 import std;
+import Core.FilePath;
 import Data.SpecialTokens;
 import Data.Tokenizer;
 import Data.TokenizerVocabulary;
@@ -79,7 +80,7 @@ namespace Mila::Data
 
             if ( !file )
             {
-                throw std::runtime_error( "Cannot open corpus file: " + corpus_path.string() );
+                throw std::runtime_error( "Cannot open corpus file: " + Core::utf8FromPath( corpus_path ) );
             }
 
             std::string corpus( (std::istreambuf_iterator<char>( file )), std::istreambuf_iterator<char>() );
@@ -104,7 +105,7 @@ namespace Mila::Data
 
             if ( !file )
             {
-                throw std::runtime_error( "Cannot open vocabulary file: " + path.string() );
+                throw std::runtime_error( "Cannot open vocabulary file: " + Core::utf8FromPath( path ) );
             }
 
             MilaFileHeader header = MilaFileHeader::read( file );
@@ -113,7 +114,7 @@ namespace Mila::Data
             {
                 throw std::runtime_error(
                     "File is not a BpeVocabulary (got " +
-                    std::string( toString( header.getFileType() ) ) + "): " + path.string() );
+                    std::string( toString( header.getFileType() ) ) + "): " + Core::utf8FromPath( path ) );
             }
 
             BpeVocabularyConfig config;
@@ -256,7 +257,7 @@ namespace Mila::Data
 
             if ( !file )
             {
-                throw std::runtime_error( "Cannot open vocabulary file for writing: " + path.string() );
+                throw std::runtime_error( "Cannot open vocabulary file for writing: " + Core::utf8FromPath( path ) );
             }
 
             SerializationMetadata meta = config_.toMetadata();
@@ -1091,7 +1092,7 @@ namespace Mila::Data
 
         if ( !file )
         {
-            throw std::runtime_error( "Cannot open GPT-2 tokenizer file: " + tokenizer_path.string() );
+            throw std::runtime_error( "Cannot open GPT-2 tokenizer file: " + Core::utf8FromPath( tokenizer_path ) );
         }
 
         auto read_u32 = [&]( std::uint32_t& out )
@@ -1101,7 +1102,7 @@ namespace Mila::Data
                 if ( !file )
                 {
                     throw std::runtime_error(
-                        "Unexpected EOF reading GPT-2 tokenizer: " + tokenizer_path.string() );
+                        "Unexpected EOF reading GPT-2 tokenizer: " + Core::utf8FromPath( tokenizer_path ) );
                 }
             };
 
@@ -1230,7 +1231,7 @@ namespace Mila::Data
 
         if ( !file )
         {
-            throw std::runtime_error( "Cannot open Llama 3.2 tokenizer file: " + path.string() );
+            throw std::runtime_error( "Cannot open Llama 3.2 tokenizer file: " + Core::utf8FromPath( path ) );
         }
 
         auto read_u32 = [&]( std::uint32_t& out )
@@ -1240,7 +1241,7 @@ namespace Mila::Data
                 if ( !file )
                 {
                     throw std::runtime_error(
-                        "Unexpected EOF reading Llama 3.2 tokenizer: " + path.string() );
+                        "Unexpected EOF reading Llama 3.2 tokenizer: " + Core::utf8FromPath( path ) );
                 }
             };
 
@@ -1367,7 +1368,7 @@ namespace Mila::Data
 
         if ( !file )
         {
-            throw std::runtime_error( "Cannot open Gemma tokenizer file: " + path.string() );
+            throw std::runtime_error( "Cannot open Gemma tokenizer file: " + Core::utf8FromPath( path ) );
         }
 
         auto read_u32 = [&]( std::uint32_t& out )
@@ -1376,7 +1377,7 @@ namespace Mila::Data
 
                 if ( !file )
                 {
-                    throw std::runtime_error( "Unexpected EOF reading Gemma tokenizer: " + path.string() );
+                    throw std::runtime_error( "Unexpected EOF reading Gemma tokenizer: " + Core::utf8FromPath( path ) );
                 }
             };
 
@@ -1553,7 +1554,7 @@ namespace Mila::Data
 
         if ( !file )
         {
-            throw std::runtime_error( "Cannot open Qwen tokenizer file: " + path.string() );
+            throw std::runtime_error( "Cannot open Qwen tokenizer file: " + Core::utf8FromPath( path ) );
         }
 
         auto read_u32 = [&]( std::uint32_t& out )
@@ -1562,7 +1563,7 @@ namespace Mila::Data
 
                 if ( !file )
                 {
-                    throw std::runtime_error( "Unexpected EOF reading Qwen tokenizer: " + path.string() );
+                    throw std::runtime_error( "Unexpected EOF reading Qwen tokenizer: " + Core::utf8FromPath( path ) );
                 }
             };
 

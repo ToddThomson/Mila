@@ -53,17 +53,14 @@ namespace Mila::Assistant
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
     using Mila::Deployment::ChosenDeployment;
-    using Mila::Deployment::DeploymentPlan;
-    using Mila::Deployment::DeploymentRequest;
-    using Mila::Deployment::DeploymentRefusedError;
     using Mila::Deployment::InstalledModel;
     using Mila::Agents::AgentEvent;
     using Mila::Agents::ToolAnswer;
     using namespace SessionProcessDetail;
 
-    DeploymentRequest SessionProcess::requestFor( std::optional<WeightQuantization> quantization ) const
+    Deployment::Request SessionProcess::requestFor( std::optional<WeightQuantization> quantization ) const
     {
-        DeploymentRequest request;
+        Deployment::Request request;
         request.withAllowedDevices( devices_ )
             .withKvCacheCompression( Mila::Dnn::KvCacheCompression::None );
 
@@ -155,7 +152,7 @@ namespace Mila::Assistant
         const bool had_model = model_.resident();
         const std::string previous = model_.name();
         const std::optional<WeightQuantization> previous_quantization = loaded_quantization_;
-        const DeploymentRequest previous_request = had_model ? model_.request() : DeploymentRequest{};
+        const Deployment::Request previous_request = had_model ? model_.request() : Deployment::Request{};
 
         if ( auto refusal = Mila::Agents::Agent::check( name, requestFor( quantization ) ) )
         {
@@ -196,8 +193,8 @@ namespace Mila::Assistant
         }
     }
 
-    bool SessionProcess::open( const std::string& name, std::optional<WeightQuantization> quantization, const DeploymentRequest& request,
-        const std::optional<DeploymentPlan>& plan )
+    bool SessionProcess::open( const std::string& name, std::optional<WeightQuantization> quantization, const Deployment::Request& request,
+        const std::optional<Deployment::Plan>& plan )
     {
         const bool applied_at_load = quantization && *quantization != WeightQuantization::None;
 
@@ -222,7 +219,7 @@ namespace Mila::Assistant
         {
             failure = refusalText( error.refusal() );
         }
-        catch ( const DeploymentRefusedError& error )
+        catch ( const Deployment::RefusedError& error )
         {
             const std::optional<InstalledModel> installed = InstalledModel::find( name );
             const bool quantizable = !applied_at_load && installed
@@ -406,10 +403,10 @@ namespace Mila::Assistant
     }
 
 
-    void SessionProcess::reopen( const DeploymentRequest& request, std::string_view done )
+    void SessionProcess::reopen( const Deployment::Request& request, std::string_view done )
     {
         const std::string name = model_.name();
-        const DeploymentRequest previous = model_.request();
+        const Deployment::Request previous = model_.request();
 
         if ( open( name, loaded_quantization_, request ) )
         {
@@ -434,7 +431,7 @@ namespace Mila::Assistant
             {
                 // With a model resident the list is planned against the whole card, as a listing is (Deployment.md
                 // 12.5), so the memory that model holds does not count against the others.
-                DeploymentRequest request = requestFor( std::nullopt );
+                Deployment::Request request = requestFor( std::nullopt );
 
                 if ( model_.resident() )
                 {

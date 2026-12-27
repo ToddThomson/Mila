@@ -11,11 +11,11 @@ import Dnn.KvCacheCompression;
 import Dnn.TensorTypes;
 import Deployment.AllowedDevices;
 import Deployment.ChosenDeployment;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentPreferences;
-import Deployment.DeploymentRefusal;
-import Deployment.DeploymentRequest;
+import Deployment.Plan;
+import Deployment.Plans;
+import Deployment.Preferences;
+import Deployment.Refusal;
+import Deployment.Request;
 import Deployment.InstalledModel;
 import Deployment.KvCacheChoice;
 import Deployment.KvCachePrice;
@@ -34,18 +34,18 @@ namespace Mila::Deployment
         /// The best plan for one cache, and the words for it.
         struct Priced
         {
-            std::optional<DeploymentPlan> plan;
+            std::optional<Plan> plan;
             std::string account;
         };
 
-        std::string describe( const DeploymentPlan& plan )
+        std::string describe( const Plan& plan )
         {
             return plan.expertsOnDevice()
                 ? std::format( "{} with {} experts a layer on the device", plan.contextLength(), *plan.expertsOnDevice() )
                 : std::to_string( plan.contextLength() );
         }
 
-        Priced priceWith( const PlanModel& plan, const DeploymentRequest& request )
+        Priced priceWith( const PlanModel& plan, const Request& request )
         {
             try
             {
@@ -68,14 +68,14 @@ namespace Mila::Deployment
         }
 
         /// The uncompressed cache or the FP8 one, from the planner's price of each.
-        ChosenDeployment chooseCache( const DeploymentRequest& request, const PlanModel& plan )
+        ChosenDeployment chooseCache( const Request& request, const PlanModel& plan )
         {
-            DeploymentRequest uncompressed = request;
+            Request uncompressed = request;
             uncompressed.withKvCacheCompression( KvCacheCompression::None );
 
             // Unasked, the planner gives up context for a full prefill chunk, which planned Qwen 3.8 fp4-cb3's FP8 cache below
             // the agentic depth, so it ran uncompressed at 32,768; asked for that floor it loads at 79,872 (2026-11-30).
-            DeploymentRequest asked = uncompressed;
+            Request asked = uncompressed;
             const dim_t ceiling = request.getContextCeiling();
             const bool deep = request.isContextLengthAutomatic() && ( ceiling == 0 || ceiling >= kAgenticContextLength );
 
@@ -91,7 +91,7 @@ namespace Mila::Deployment
                     std::format( "{}uncompressed cache {}; runs with it", at, plain.account ) };
             }
 
-            DeploymentRequest fp8_request = asked;
+            Request fp8_request = asked;
             fp8_request.withKvCacheCompression( KvCacheCompression::FP8 );
 
             Priced fp8 = priceWith( plan, fp8_request );
@@ -110,7 +110,7 @@ namespace Mila::Deployment
         }
 
         /// The cache the person named, planned as asked.
-        ChosenDeployment planWithCache( DeploymentRequest request, KvCacheCompression kv_cache, const PlanModel& plan )
+        ChosenDeployment planWithCache( Request request, KvCacheCompression kv_cache, const PlanModel& plan )
         {
             request.withKvCacheCompression( kv_cache );
             Priced priced = priceWith( plan, request );
@@ -122,14 +122,14 @@ namespace Mila::Deployment
         /// The chosen deployment with the draft model beside the model, where that takes nothing from it.
         ChosenDeployment withDraftModel( ChosenDeployment chosen, const SpeculativeDecode& draft, const PlanModel& plan )
         {
-            DeploymentRequest drafted = chosen.request;
+            Request drafted = chosen.request;
             drafted.withSpeculativeDecode( draft.draft_model, draft.draft_tokens );
 
             // Left to itself the planner would give up context for the draft model, so the context it has is the floor.
             if ( drafted.isContextLengthAutomatic() )
                 drafted.withAutomaticContextLength( chosen.plan->contextLength(), drafted.getContextCeiling() );
 
-            DeploymentRequest asked = drafted;
+            Request asked = drafted;
             asked.withAllowedDevices( chosen.plan->device() );
 
             Priced priced = priceWith( plan, asked );
@@ -146,8 +146,8 @@ namespace Mila::Deployment
         }
     }
 
-    ChosenDeployment chooseDeployment( const DeploymentRequest& request, const PlanModel& plan,
-        const DeploymentPreferences& preferences, const std::optional<SpeculativeDecode>& draft )
+    ChosenDeployment chooseDeployment( const Request& request, const PlanModel& plan,
+        const Preferences& preferences, const std::optional<SpeculativeDecode>& draft )
     {
         ChosenDeployment chosen = preferences.kv_cache
             ? planWithCache( request, *preferences.kv_cache, plan )
@@ -159,13 +159,13 @@ namespace Mila::Deployment
         return withDraftModel( std::move( chosen ), *draft, plan );
     }
 
-    ChosenDeployment chooseDeployment( std::string_view name, const DeploymentRequest& request,
-        const DeploymentPreferences& preferences, const Mila::Distribution::ModelStore& store )
+    ChosenDeployment chooseDeployment( std::string_view name, const Request& request,
+        const Preferences& preferences, const Mila::Distribution::ModelStore& store )
     {
         const std::optional<InstalledModel> installed = InstalledModel::find( name, store );
 
         return chooseDeployment( request,
-            [&]( const DeploymentRequest& asked ) { return ModelHandle::planFor( name, asked, store ); }, preferences,
+            [&]( const Request& asked ) { return ModelHandle::planFor( name, asked, store ); }, preferences,
             installed && preferences.draft_model ? installed->speculativeDecode() : std::nullopt );
     }
 }

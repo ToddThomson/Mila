@@ -12,8 +12,8 @@ Mila is built on the published research and open-source contributions of the mac
 
 Mila's attention kernels are informed by the work of Tri Dao and collaborators on IO-aware exact attention. The impact on Mila is hard to overstate — it shapes both phases of inference:
 
-- **Prefill:** the tensor-core flash kernels on Gemma's global and local sliding layers (`Gqa.Flash.Wmma.cu`, `Gqa.Flash.Fa2.cu`) apply FlashAttention's tiled streaming with online softmax, and FlashAttention-2's warp partitioning and work-partitioning ideas. Beyond speed, eliminating the O(sequence × context) score materialization is what makes long context fit on consumer VRAM at all.
-- **Decode:** the fused single-token attention kernel (`Gqa.Decode.Bf16.cu`) applies the Flash-Decoding formulation — split-K parallelization of the key/value sequence across blocks with an online-softmax merge — which is what keeps every SM busy when a layer has few (or one) KV heads.
+- **Prefill:** the tensor-core flash kernels on Gemma's global and local sliding layers (`Gqa.Flash.Packed.cu`, `Gqa.Flash.WideHead.cu`, `Gqa.Flash.Fa2.cu`) apply FlashAttention's tiled streaming with online softmax, and FlashAttention-2's warp partitioning and work-partitioning ideas. Beyond speed, eliminating the O(sequence × context) score materialization is what makes long context fit on consumer VRAM at all.
+- **Decode:** the fused single-token attention kernel (`Gqa.Decode.Mma.cu`) applies the Flash-Decoding formulation — split-K parallelization of the key/value sequence across blocks with an online-softmax merge — which is what keeps every SM busy when a layer has few (or one) KV heads.
 
 Both rest on the online normalizer calculation for softmax introduced by Milakov and Gimelshein.
 

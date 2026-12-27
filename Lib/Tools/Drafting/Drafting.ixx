@@ -28,7 +28,6 @@ namespace Mila::Tools::Drafting
 {
     using namespace Mila::Dnn;
     using namespace Mila::Dnn::Compute;
-    using Mila::Deployment::DeploymentRequest;
 
     namespace fs = std::filesystem;
 
@@ -1807,7 +1806,7 @@ namespace Mila::Tools::Drafting
         const int max_draft = *std::max_element( options.drafts.begin(), options.drafts.end() );
         const dim_t context_length = ( ( longest + options.tokens + max_draft + 64 ) / 1024 + 1 ) * 1024;
 
-        DeploymentRequest request;
+        Deployment::Request request;
         request.withWeightQuantization( WeightQuantization::Q4_0 )
             .withKvCacheCompression( options.fp8_cache ? KvCacheCompression::FP8 : KvCacheCompression::None )
             .withContextLength( context_length );
@@ -1842,7 +1841,7 @@ namespace Mila::Tools::Drafting
         for ( const int draft : options.drafts )
         {
             auto model = GemmaCuda::load( options.weights,
-                DeploymentRequest( request ).withSpeculativeDecode( options.drafter, draft ) );
+                Deployment::Request( request ).withSpeculativeDecode( options.drafter, draft ) );
 
             for ( std::size_t i = 0; i < prompts.size(); ++i )
             {

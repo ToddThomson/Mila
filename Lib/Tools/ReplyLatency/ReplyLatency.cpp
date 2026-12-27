@@ -429,9 +429,9 @@ namespace
         return options;
     }
 
-    DeploymentRequest requestFor( const Options& options )
+    Mila::Deployment::Request requestFor( const Options& options )
     {
-        DeploymentRequest request;
+        Mila::Deployment::Request request;
 
         if ( options.device )
         {
@@ -482,7 +482,7 @@ int main( int argc, char** argv )
         const auto opening = Clock::now();
         ModelHandle handle = ModelHandle::open( options.model, requestFor( options ) );
         const double opened = Milliseconds( Clock::now() - opening ).count();
-        const DeploymentPlan& plan = handle.plan();
+        const Mila::Deployment::Plan& plan = handle.plan();
 
         std::printf( "%s: context %lld, %s KV cache, prefill chunk %lld, opened in %.0f ms\n", options.model.c_str(),
             static_cast<long long>( plan.contextLength() ), options.fp8_cache ? "FP8" : "BF16",

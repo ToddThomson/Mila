@@ -289,14 +289,14 @@ namespace
 
     int runBatch( const Options& options )
     {
-        const auto plans = ModelType::planDeployment( options.weights, DeploymentRequest()
+        const auto plans = ModelType::planDeployment( options.weights, Mila::Deployment::Request()
             .withWeightQuantization( WeightQuantization::Q4_0Q8_0 ).withKvCacheCompression( KvCacheCompression::FP8 )
             .withContextLength( options.context ).withAllowedDevices( Device::Cuda( 0 ) ) );
 
         if ( !plans )
             throw std::runtime_error( "the plan was refused: " + plans.error().toString() );
 
-        const DeploymentPlan& plan = plans->best();
+        const Mila::Deployment::Plan& plan = plans->best();
         Serialization::WeightsReader reader( options.weights );
         const Qwen4Config config = Qwen4Config::fromModelSettings( reader.getModelSettings() );
         const std::size_t budget = plan.footprint().totalDeviceBytes();
@@ -379,11 +379,11 @@ namespace
     /// Each agent's whole reply in turn, its state kept while the others have the device.
     int runTurns( const Options& options )
     {
-        DeploymentRequest request;
+        Mila::Deployment::Request request;
         request.withKvCacheCompression( KvCacheCompression::FP8 ).withContextLength( options.context ).withAllowedDevices( Device::Cuda( 0 ) );
 
         // The choice an application makes: with the package's draft head, which an open by request alone leaves out.
-        const ChosenDeployment chosen = chooseDeployment( options.model, request, DeploymentPreferences{ .kv_cache = KvCacheCompression::FP8, .draft_model = true } );
+        const ChosenDeployment chosen = chooseDeployment( options.model, request, Mila::Deployment::Preferences{ .kv_cache = KvCacheCompression::FP8, .draft_model = true } );
 
         if ( !chosen.plan || !chosen.plan->speculativeDecode() )
             throw std::runtime_error( "the model was not planned with its draft head" );

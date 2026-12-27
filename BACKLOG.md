@@ -253,6 +253,8 @@ Gate: every crate the shipped library compiles in, on each platform, has its tex
 
 `in progress` · `distribution` · `apps` · `mila-src`
 
+Built: the record says whether its manifest declared anything, and `/v1/models` leaves out what is not known. **Left:** the published models.
+
 A manifest declares its model's capabilities and modalities, and the apps read them. Left: a manifest that omits them reads as *no*
 rather than *unknown*, so `/v1/models` says a model that reasons and calls tools does neither, which is also why Codex warns "Model
 metadata not found"; and every published model is still to be published with them, at the tag.
@@ -294,19 +296,12 @@ works.
 
 `Apps/Server/src/mila_llm_server/`
 
-#### The inference server joins the text parts of one message with nothing between them
-
-`open` · `apps`
-
-Claude Code sends its `system` field as three text blocks and Codex sends one `developer` message in two parts; each is joined
-straight onto the next, so the last word of one runs into the first of the other. To check first: how Anthropic and OpenAI join a
-message's parts, and whether Claude Code's first block, a billing header, reaches Anthropic's models.
-
-`Specifications/Apps/Server/InferenceServerWire.md` 3.1 · `Apps/Server/src/mila_llm_server/conversation.py` (`text_of`)
-
 #### Claude Code's first requests to the inference server are refused, and one refusal ends its run
 
-`open` · `apps`
+`in progress` · `apps`
+
+Built: the effort refusal is worded so that Claude Code goes on, `updates` is met as `omitted`, and its billing-header block is dropped.
+**Left:** the gate; the tests pass, and no real Claude Code has been run against it.
 
 **Effort:** for a model it does not recognise Claude Code sends `output_config.effort`, the server refuses it, and the run ends with no
 round. The refusal is by design, since reasoning modes are the template's; only its words change. Claude Code's documentation (*LLM
@@ -317,6 +312,8 @@ progress-update blocks and an empty string in reasoning blocks; no model here wr
 
 Gate: Claude Code, with none of its environment switches set, completes a tool flow against the server, and the server's log holds no
 400 for either setting.
+
+**Next:** run the gate with Claude Code.
 
 `Specifications/Apps/Server/InferenceServerWire.md` 3.6 · `Apps/Server/src/mila_llm_server/protocols/anthropic/messages.py`
 
@@ -722,6 +719,9 @@ Each published v0.20 package is read again through v0.21 (`ModelDistribution.md`
 Gate: every model `mila-llm` published at v0.20 loads on this tree as installed and answers a factual prompt in a piped Chat session; and
 both images pass their scripted checks, which run on those packages.
 
+**Next:** needs a decision, set aside for now: whether v0.21 reads v0.20's Gemma packages at all. If it does not, the rule in
+`ModelDistribution.md` *Older weights, newer Mila* changes, and the release says so.
+
 `Lib/Src/Dnn/Components/Transformers/Gemma/Gemma.Block.ixx` · `Lib/Src/Dnn/Models/Gemma/GemmaModel.ixx`
 
 #### Models a person installed with v0.20 are not found after an upgrade, because the store has moved
@@ -741,24 +741,12 @@ and a move cut off part way loses nothing.
 `Lib/Src/Distribution/Store/ModelStore.ixx` (`resolveStoreRoot`) · `Apps/Chat/Src/Settings/Chat.SettingsResolution.ixx`
 (`resolveConfigRoot`)
 
-#### A Mila one release behind the newest build of a model cannot install it
-
-`open` · `distribution` · `mila-src`
-
-A pull refuses when the manifest on `main` needs a newer Mila, even when an earlier commit in the repository holds a build this Mila reads.
-Two halves: `publish_model.py` tags the commit it replaces `mila-<major>.<minor>`, after that commit's own minimum, before uploading a
-package that raises it; and on that refusal the pull lists the repository's tags and installs the highest one its version satisfies, a query
-`IModelHub` does not have.
-
-Gate: against a hub whose `main` needs 9.0 and that carries a `mila-0.21` tag, a pull installs the tagged commit and records it; with no tag
-it refuses as it does now.
-
-`Specifications/Distribution/ModelDistribution.md`, *Newer weights, older Mila* ·
-`Lib/Src/Distribution/Packaging/ModelManifest.ixx` (`requireCompatibleMilaVersion`) · `Lib/Tools/Publishing/publish_model.py`
-
 #### A user with the Gemma 4 12B FP4 package is never told that a better 12B replaces it
 
-`open` · `distribution` · `gemma` · `apps` · `mila-src`
+`in progress` · `distribution` · `gemma` · `apps` · `mila-src`
+
+Built: the field on the manifest and the record, shown by `mila-store` and Chat, and `publish_model.py --superseded-by`. **Left:** what the
+apps print has not been looked at in a run, and the commit to the published repository.
 
 Nothing in a manifest, the store or Chat can say a model has been replaced. Work: a `superseded_by` hub coordinate on the manifest and the
 store record, read and written like `base_model`; `mila-store list`, `describe` and a `pull` of the model name the successor, and so does
@@ -768,6 +756,8 @@ successor. A superseded model still installs and loads.
 Gate: a manifest carrying `superseded_by` is read by this tree and by v0.20.0's reader alike, its minimum unchanged; `list`, `describe`,
 `pull` and Chat name the successor for it and say nothing for a model without it; `mila-llm/gemma-4-12b-it-fp4` carries the field and the
 card line once `gemma-4-12B-it-q4_0` is published.
+
+**Next:** follows a guide, `RELEASING.md`, once the Q4_0 package is published.
 
 `Specifications/Distribution/ModelDistribution.md`, *A model replaced by another* · `Lib/Src/Distribution/Packaging/ModelManifest.ixx` ·
 `Lib/Store/Store.ixx`
@@ -1005,33 +995,6 @@ context's own allocations.
 
 `Specifications/Dnn/Models/ModelFamilyParity.md` 8.3, Q4 · `CudaExecutionContext.ixx`
 
-#### The FP8 batched path rounds every weight before it scales
-
-`open` · `quantization` · `llama` · `mila-src`
-
-`dequantize_fp8_to_bf16_kernel` stores `fp8 * scale` as BF16, so every staged weight is rounded before the GEMM, where the decode matvec
-multiplies exact values and scales once, in FP32. Llama's FP8 packages still take the path. Decided: scale after the dot product.
-
-Gate: a Linear-level test against exact FP64, and `Gemma.LogLikelihood.Cuda.cpp`'s window bound set back from 2e-3 to 1e-3.
-
-`Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Linear/Kernels/Fp8Prefill/CudaFp8Prefill.cu` · `Specifications/Dnn/Models/ModelFamilyParity.md`
-8.2, G1
-
-#### A model under a Windows path with characters outside the ANSI code page cannot be opened
-
-`open` · `distribution` · `build` · `mila-src`
-
-`WeightsReader`, `SafeTensors`, `LocalDirectoryHub` and `TokenSequenceLoader` open files with `std::fopen( filepath.string().c_str(), ... )`,
-which on Windows converts to the ANSI code page. The store lives under `%LOCALAPPDATA%`, so a user whose profile name has such characters
-cannot load any model. Read from the code, not reproduced. The fix opens by `path::c_str()` without an `#ifdef` in a module; `SafeTensors` and
-`TokenSequenceLoader` can take `<fstream>`, and `WeightsReader` keeps its positioned reads.
-
-Gate: a model installed under a store path with characters outside the code page loads.
-
-**Next:** ready to fix.
-
-`Lib/Src/Dnn/Serialization/` · `Lib/Src/Distribution` (`LocalDirectoryHub`) · `Lib/Src/Data/Loaders/TokenSequenceLoader.ixx`
-
 #### The published binaries and images are built on CUDA 13.3, and v0.21.0 is to ship on 13.5
 
 `in progress` · `build` · `ci` · `distribution`
@@ -1065,27 +1028,6 @@ Gate: v0.21.0 is released by the script, from one command, with the maintainer's
 
 `Publishing/release/release.py` · `Specifications/Publishing/ReleaseAutomation.md` · `RELEASING.md`
 
-#### The deployment types repeat their namespace in their names
-
-`open` · `api` · `mila-src` · `breaking`
-
-`Mila::Deployment::DeploymentPlan`, `DeploymentPlans`, `DeploymentRequest`, `DeploymentRefusal` and `DeploymentRefusedError` drop the prefix.
-v0.21 is the release that first publishes them, so renaming before the tag costs no user a migration. `DeviceReading` is not part of this: its
-name waits on `Deployment.md` 12.5 (`Vnext.md`).
-
-Gate: the types, the bindings' projection and `Deployment.md` use the short names.
-
-`Lib/Src/Deployment/`
-
-#### A 64-bit sampling seed keeps only its low 32 bits
-
-`open` · `mila-src`
-
-`reseed( std::uint64_t )` narrows to what `std::mt19937::seed` takes, so seeds 2^32 apart -- and OpenAI's -1 and 4294967295 -- give the same
-stream while the API says each is a different seed. A `std::seed_seq` of both halves would keep all 64.
-
-`Specifications/Dnn/Samplers/TokenSampling.md` 4.3 · `Lib/Src/Dnn/Samplers/TokenSampler.ixx` (`reseed`)
-
 #### A greedy reply through the inference server can depend on the request before it
 
 `open` · `mila-src` · `binding` · `apps`
@@ -1096,49 +1038,27 @@ prompts, and so whether greedy calls should prefill whole too.
 
 `Lib/Bindings/Python/Wrappers/Mila_py.Wrappers.cpp` · `Specifications/Dnn/Core/Generation/PromptCaching.md` section 5
 
-#### Library doc comments still describe the retired operation registry and the removed operation bases
-
-`open` · `docs` · `mila-src`
-
-The runtime `OperationRegistry` is retired and no `UnaryOperation`, `BinaryOperation` or `PairedOperation` class exists, but the Doxygen of
-Residual, Softmax, Lpe, SoftmaxCrossEntropy, Gelu and others still says they use them. The bounded part of `Vnext.md`'s "Public Doxygen still
-describes a world that was refactored away".
-
-Gate: a grep of `Lib/Src` for the registry and the three bases finds only `Mila.ixx`'s record that they are retired.
-
-**Next:** ready to fix.
-
-`Lib/Src/Dnn/Components/` (`Residual.ixx`, `Softmax.ixx`, `Lpe.ixx`, `Gelu.ixx`, `SoftmaxCrossEntropy.ixx`)
-
-#### Code retired under the old keep-it-in-the-tree rule still sits in the tree
-
-`open` · `mila-src` · `build`
-
-Retired code is deleted and git history is the archive. Whole files, out of the build: `Gqa.Decode.Bf16.cu`, `Gqa.Flash.Wmma.cu`,
-`Gqa.Flash.Bf16.cu`, `CudaRopeOp.Cache.ixx`, `MLP.Dispatch.ixx`, and the tests `CudaRopeOp.Calculated.Cuda.cpp` and
-`Gemma.DelegatedFeedForward.Cuda.cpp`, with their commented-out entries in `Lib/CMakeLists.txt` and `Lib/Tests/CMakeLists.txt`. Retired
-functions inside live modules: `pack_qwen.py` and `artifact.py` in `Tools/Quantization`. Specs that cite a retired file as a reference are
-reread when it goes.
-
-**Next:** ready to fix.
-
-`Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/`
-
 #### A consumer build on Clang warns that a random-fill operation uses a cudaMalloc local to another translation unit
 
-`open` · `mila-src` · `build`
+`in progress` · `mila-src` · `build`
+
+Checked: the header's typed `cudaMalloc` is a `static` template, so each importer names an entity private to another translation unit, which
+the language forbids, though every copy is the same. Changed to the C function through `void**`. MSVC builds it. **Left:** Clang has not.
 
 `fill_uniform` and `fill_normal` instantiate `cudaMalloc<float>`, the CUDA runtime header's template, which the module's global fragment
 declares, and Clang 22 gives four `-Wreference-tu-local-entity-in-other-tu` warnings. Not checked: whether it is only a warning or a real ODR
 hazard.
 
-**Next:** needs a check: whether the warning is a real hazard.
+**Next:** build a consumer with Clang 22.
 
 `Lib/Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/CudaTensorOps.Random.ixx`
 
 #### Three Gemma 4 26B-A4B tests fail instead of skipping when its BF16 weights are a partial file
 
-`open` · `gemma`
+`in progress` · `gemma`
+
+Built: the three tests skip a partial file and say why, seen on both cards; the converters write beside the destination and rename; and
+`ShardedCheckpoint` reads at offsets. **Left:** the weights converted again, about 47 GiB, more than D: has free, and the suite run with them.
 
 A conversion crashed and left a 32 KB weights file, and the tests run whenever the file exists. Work: the 26B's BF16 weights converted again;
 the three tests skip, naming the reason, when the file is not complete; the Gemma converter writes beside its destination and renames on
@@ -1148,13 +1068,16 @@ converter crashed (0xC0000005).
 Gate: the full suite passes with the 26B's BF16 weights absent, partial and complete, and a conversion killed part way leaves no file at its
 destination.
 
-**Next:** ready to fix.
+**Next:** needs disk space for the conversion.
 
 `Lib/Tests/Dnn/Models/Gemma/GemmaModel.MixtureOfExperts.Load.Cuda.cpp` · `Lib/Tools/Converters/`
 
 #### The inference server logs a client's dropped connection on Windows as an error with a traceback
 
-`open` · `apps`
+`in progress` · `apps`
+
+Found worse than described: after such a reset the Windows proactor loop could refuse every later connection. The server now runs the
+selector loop on Windows, and a test that fails on the old loop passes on it. **Left:** Linux has not been looked at.
 
 asyncio's Windows proactor loop reports a peer that reset an idle keep-alive connection as `Exception in callback
 _ProactorBasePipeTransport._call_connection_lost()`, and the next request is served normally. Not checked: whether uvicorn's own loop setting
@@ -1163,13 +1086,16 @@ or a handler for that one exception removes it, and whether it appears on Linux.
 Gate: a client that resets an idle keep-alive connection leaves no error and no traceback in the server's log, and an exception in a request
 still logs one.
 
-**Next:** needs a check: whether uvicorn's loop setting removes it, and whether Linux shows it.
+**Next:** needs a check on Linux.
 
 `Apps/Server/src/mila_llm_server/app.py`
 
 #### Zeroing part of a tensor on CUDA writes past the part, and can run past its memory
 
-`open` · `mila-src`
+`in progress` · `mila-src`
+
+Built: the count is the tensor's own, and the view test passes on both cards. **Left:** `saveParameterToArchive` and
+`saveParameterToWriter` also write `getStorageSize()` bytes, wrong for a view; whether any parameter is a view is not known.
 
 The byte count is `getStorageSize()`, the whole buffer's, while the destination starts at the view's offset, so a view at offset k zeroes k
 elements past the buffer's end. Read from the code, not run on CUDA; the same line failed a test on Metal. Whether any caller zeroes a view,
@@ -1178,36 +1104,9 @@ and whether `getStorageSize`'s other callers make the same mistake, has not been
 Gate: a test zeroes a view in the middle of a tensor on CUDA and finds every element outside it unchanged; each other caller of
 `getStorageSize` is read for views.
 
-**Next:** ready to fix.
+**Next:** needs a check: whether a parameter can be a view.
 
 `Lib/Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/CudaTensorOps.Zero.ixx`
-
-#### Destroying a token loader can hang the program for good
-
-`open` · `training` · `mila-src`
-
-`~TokenSequenceLoader` sets `stop_` and notifies without holding the mutex, so both can fall between the producer's check of `stop_` and its
-untimed wait: the notify is lost and `join` never returns. A full suite once stopped there for two and a half hours; the cause is read from
-the code, not reproduced. The constructor's error path sets it the same way. Beside it, a test sets `max_queue_size`, which the loader no
-longer reads: the field goes, or the test does.
-
-Gate: `stop_` is written under the mutex the producer waits with, and the loader's tests pass a thousand repeats.
-
-**Next:** ready to fix.
-
-`Lib/Src/Data/Loaders/TokenSequenceLoader.ixx` · `Lib/Tests/Data/Loaders/TokenSequenceLoader.cpp`
-
-#### The commit check passes when `Version.txt` is empty
-
-`open` · `ci`
-
-"The release version is written consistently" compares the published sites with each other and reads `Version.txt` only under `--expect`.
-
-Gate: the check refuses a `Version.txt` that is empty or is not a version.
-
-**Next:** ready to fix.
-
-`Publishing/hooks/commit_checks.py` · `Publishing/release/version_sites.py` (`command_check`)
 
 #### Two Mila programs can take the same card, and the second is given whatever memory is left
 

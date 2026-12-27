@@ -53,8 +53,6 @@ namespace Mila::Assistant
     using Mila::Dnn::Conversation::Role;
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
-    using Mila::Deployment::DeploymentRequest;
-    using Mila::Deployment::DeploymentRefusedError;
     using Mila::Deployment::InstalledModel;
     using Mila::Agents::AgentEvent;
     using Mila::Agents::ToolAnswer;

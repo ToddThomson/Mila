@@ -52,8 +52,6 @@ namespace Mila::Assistant
     using Mila::Dnn::Conversation::Role;
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
-    using Mila::Deployment::DeploymentRequest;
-    using Mila::Deployment::DeploymentRefusedError;
     using Mila::Deployment::InstalledModel;
     using Mila::Agents::AgentEvent;
     using Mila::Agents::ToolAnswer;
@@ -202,7 +200,7 @@ namespace Mila::Assistant
 
             // Measured again: the card's free memory may have changed since the model loaded.
             // The cache it was loaded with stays: a context changes, the harness's choice for the model does not.
-            DeploymentRequest automatic = requestFor( loaded_quantization_ );
+            Deployment::Request automatic = requestFor( loaded_quantization_ );
             automatic.withKvCacheCompression( model_.request().getKvCacheCompression() );
             reopen( automatic, " (auto)" );
 
@@ -259,7 +257,7 @@ namespace Mila::Assistant
         const std::optional<dim_t> previous = settings_.context_length;
         settings_.context_length = length;
 
-        DeploymentRequest request = requestFor( loaded_quantization_ );
+        Deployment::Request request = requestFor( loaded_quantization_ );
         request.withKvCacheCompression( model_.request().getKvCacheCompression() );
 
         reopen( request, "" );

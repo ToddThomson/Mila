@@ -10,8 +10,6 @@ import Mila;
 
 namespace Mila::Assistant
 {
-    using Mila::Deployment::DeploymentPlan;
-    using Mila::Deployment::DeploymentRequest;
 
     /**
      * @brief One agent at a time, and the session it holds, which outlives it (Direction.md 4.3).
@@ -59,7 +57,7 @@ namespace Mila::Assistant
         }
 
         /// The request the resident model was opened with. Only while resident().
-        [[nodiscard]] const DeploymentRequest& request() const noexcept
+        [[nodiscard]] const Deployment::Request& request() const noexcept
         {
             return request_;
         }
@@ -82,7 +80,7 @@ namespace Mila::Assistant
          * @throws std::exception for anything that fails after the release -- a model that does not fit the card, a
          *         file that will not read. Nothing is resident then, and the session is held.
          */
-        void open( std::string_view name, const DeploymentRequest& request, const std::optional<DeploymentPlan>& plan = std::nullopt )
+        void open( std::string_view name, const Deployment::Request& request, const std::optional<Deployment::Plan>& plan = std::nullopt )
         {
             if ( auto refusal = Agent::check( name, request ) )
             {
@@ -101,6 +99,6 @@ namespace Mila::Assistant
 
         std::optional<Agent> agent_;
         Mila::Agents::Session held_;
-        DeploymentRequest request_;
+        Deployment::Request request_;
     };
 }

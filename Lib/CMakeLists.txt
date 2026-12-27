@@ -182,6 +182,7 @@ PUBLIC
         "Src/Logging/Logger.ixx"
         "Src/Logging/ConsoleSink.ixx"
         #"Src/Utils/TrainingLogger.ixx"
+        "Src/Utils/FilePath.ixx"
         "Src/Utils/RandomGenerator.ixx"
         "Src/Utils/json.ixx"
 
@@ -287,10 +288,6 @@ PUBLIC
 
         "Src/Dnn/Components/FFN/MLP/MLP.ixx"
         "Src/Dnn/Components/FFN/MLP/MLP.Config.ixx"
-        # MLP.Dispatch.ixx RETIRED: the runtime activation dispatch (mlp_activation_impl)
-        # is gone now that MLP is pinned to a concrete Gelu child. Kept on disk for
-        # reference until the generalized Activation component lands (see FfnAndMoE.md).
-        #"Src/Dnn/Components/FFN/MLP/MLP.Dispatch.ixx"
         "Src/Dnn/Components/FFN/Swiglu/Swiglu.ixx"
         "Src/Dnn/Components/FFN/Swiglu/Swiglu.Config.ixx"
         "Src/Dnn/Components/FFN/GatedMLP/GatedMLP.ixx"
@@ -512,12 +509,12 @@ PUBLIC
         "Src/Deployment/Planning/DeviceReading.ixx"
         "Src/Deployment/Planning/SpeculativeDecode.ixx"
         "Src/Deployment/Planning/AllowedDevices.ixx"
-        "Src/Deployment/Planning/DeploymentRequest.ixx"
-        "Src/Deployment/Planning/DeploymentPlan.ixx"
-        "Src/Deployment/Planning/DeploymentPlans.ixx"
+        "Src/Deployment/Planning/Request.ixx"
+        "Src/Deployment/Planning/Plan.ixx"
+        "Src/Deployment/Planning/Plans.ixx"
         "Src/Deployment/Refusals/DeviceShortfall.ixx"
-        "Src/Deployment/Refusals/DeploymentRefusal.ixx"
-        "Src/Deployment/Refusals/DeploymentRefusedError.ixx"
+        "Src/Deployment/Refusals/Refusal.ixx"
+        "Src/Deployment/Refusals/RefusedError.ixx"
         "Src/Deployment/Planning/DeploymentPlanner.ixx"
 
         # The one runtime-to-compile-time quantization bridge, imported by the models below.
@@ -570,7 +567,7 @@ PUBLIC
         "Src/Deployment/Planning/KvCachePrice.ixx"
         "Src/Deployment/Planning/ChosenDeployment.ixx"
         "Src/Deployment/Planning/KvCacheChoice.ixx"
-        "Src/Deployment/Planning/DeploymentPreferences.ixx"
+        "Src/Deployment/Planning/Preferences.ixx"
         "Src/Deployment/Planning/DeploymentChoice.ixx"
 
         "Src/Dnn/Components/Transformers/LlaMa/Llama.Block.ixx"
@@ -724,16 +721,9 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Decode.Fp32.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Gather.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Selected.cu"
-            # Gqa.Decode.Bf16.cu (the CUDA-core decode kernel) is retired from the build and kept in-tree
-            # for reference: it profiled issue-bound, not bandwidth-bound (GqaDecodeAttention.md). Both
-            # define cuda_gqa_decode_attention_bf16, so exactly one is compiled.
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Decode.Mma.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Prefill.Fp32.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Prefill.Bf16.cu"
-            # Gqa.Flash.Bf16.cu (scalar Iteration 2) and Gqa.Flash.Wmma.cu (Stage 2d) are retired
-            # from the build and kept in-tree for reference: the first profiled LSU-bound
-            # (GqaFlashAttention.md 5.2.1), the second instruction-bound on per-tile overhead (5.7).
-            # All three define cuda_gqa_flash_prefill_bf16, so exactly one is compiled.
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Flash.Packed.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Flash.WideHead.cu"
             # Gqa.Flash.Fa2.cu owns cuda_gqa_flash_prefill_ring_bf16 (the HS=256 local
@@ -941,7 +931,6 @@ if(MILA_HAS_CUDA)
                 
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Encodings/Rope/CudaRopeOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Encodings/Rope/CudaRopeOp.Dispatch.ixx"
-                # CudaRopeOp.Cache.ixx retired 2026-10-01: RoPE angles are calculated, so there is no table to share.
 
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Linear/CudaLinearOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Linear/CodebookGemv.ixx"
@@ -1232,7 +1221,10 @@ target_sources(Mila
             "Src/Distribution/Store/TransferLock.ixx"
             "Src/Distribution/Store/TransferInProgressError.ixx"
             "Src/Distribution/Store/ModelStore.ixx"
+            "Src/Distribution/Hub/HubModel.ixx"
+            "Src/Distribution/Hub/HubTag.ixx"
             "Src/Distribution/Hub/ModelHub.ixx"
+            "Src/Distribution/Hub/InstallableBuild.ixx"
             "Src/Distribution/Hub/PublishedModel.ixx"
             "Src/Distribution/Hub/LocalDirectoryHub.ixx"
             "Src/Distribution/Hub/ModelResolver.ixx"
@@ -1391,11 +1383,13 @@ endif()
 # not everything that imports Mila. The handle's file is where every family's model is instantiated.
 target_sources(Mila
     PRIVATE
+        "Src/Utils/Implementation/FilePath.cpp"
         "Src/Dnn/Serialization/Implementation/MappedFilePrefetch.cpp"
         "Src/Dnn/Serialization/Implementation/ParallelFileReader.cpp"
         "Src/Deployment/Implementation/ModelHandle.cpp"
         "Src/Deployment/Implementation/PublishedModelFit.cpp"
         "Src/Deployment/Implementation/DeploymentChoice.cpp"
+        "Src/Distribution/Implementation/Environment.cpp"
         "Src/Distribution/Implementation/PublishedModel.cpp"
         "Src/Distribution/Implementation/LocalDirectoryHub.cpp"
         "Src/Distribution/Implementation/TransferLock.cpp"

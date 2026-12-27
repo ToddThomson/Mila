@@ -17,10 +17,10 @@ import Compute.DeviceId;
 import Compute.DeviceType;
 import Deployment.AllowedDevices;
 import Deployment.DeviceReading;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlan;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
+import Deployment.Request;
+import Deployment.Plan;
+import Deployment.Plans;
+import Deployment.Refusal;
 import Deployment.PrefillChunkRule;
 import Deployment.PrefillScoreRowsRule;
 import Serialization.WeightsReader;
@@ -35,7 +35,7 @@ namespace Mila::Deployment
      * @brief The device memory a plan may take: the reading's free memory, or its total when the request plans
      *        against the whole device, less the request's headroom.
      */
-    export std::size_t deviceBudget( const DeploymentRequest& request, const DeviceReading& reading ) noexcept
+    export std::size_t deviceBudget( const Request& request, const DeviceReading& reading ) noexcept
     {
         const std::size_t headroom = request.getHeadroom();
         const std::size_t available = request.plansAgainstWholeDeviceMemory() ? reading.total_bytes : reading.free_bytes;
@@ -44,7 +44,7 @@ namespace Mila::Deployment
     }
 
     /// Host memory a plan may pin: what is left now, or all the system allows when an empty computer is asked about.
-    export std::size_t hostBudget( const DeploymentRequest& request, const DeviceReading& reading ) noexcept
+    export std::size_t hostBudget( const Request& request, const DeviceReading& reading ) noexcept
     {
         return request.plansAgainstWholeDeviceMemory() ? reading.pinnable_host.total_bytes : reading.pinnable_host.available_bytes;
     }
@@ -55,7 +55,7 @@ namespace Mila::Deployment
      * The objective, strictly in this order (Deployment.md section 5): honour every value the request fixed;
      * among context lengths that fit, the largest whose prefill chunk memory did not reduce; otherwise the
      * largest that fits; otherwise a refusal. Automatic context lengths are searched from the ceiling down in
-     * steps of DeploymentRequest::kContextStep -- not by bisection, because a footprint need not rise with
+     * steps of Request::kContextStep -- not by bisection, because a footprint need not rise with
      * context -- and the search ends as soon as the weights alone exceed the budget, since no context length
      * shrinks them.
      *
@@ -74,9 +74,9 @@ namespace Mila::Deployment
      *         maximum: a request no memory could satisfy is malformed rather than refused.
      */
     export template<typename TNetwork>
-    std::expected<DeploymentPlan, DeviceShortfall> planOnDevice(
+    std::expected<Plan, DeviceShortfall> planOnDevice(
         const TNetwork& network,
-        const DeploymentRequest& request,
+        const Request& request,
         const DeviceReading& reading,
         dim_t trained_maximum,
         const WeightsMetadata& metadata,
@@ -115,7 +115,7 @@ namespace Mila::Deployment
 
         // The block of score rows is chosen here, for the one context length and chunk the search settled on, so
         // that it can cost no plan either of them.
-        auto planOf = [&]( Priced priced, DeploymentPlan::ContextLimit limit )
+        auto planOf = [&]( Priced priced, Plan::ContextLimit limit )
         {
             const BuildContext chunked = BuildContext( shape_t{ 1, priced.context_length }, RuntimeMode::Inference, false )
                 .withAllocationGranularity( reading.allocation_granularity )
@@ -126,7 +126,7 @@ namespace Mila::Deployment
             if ( priced.prefill.score_rows > 0 )
                 priced.footprint = network.getRequiredMemory( chunked.withPrefillScoreRows( priced.prefill.score_rows ) );
 
-            return DeploymentPlan(
+            return Plan(
                 reading, priced.context_length, limit, priced.prefill, priced.footprint,
                 request.getWeightQuantization(), request.getKvCacheCompression(),
                 metadata, std::string( stored_quantization ), request.getSpeculativeDecode() );
@@ -158,7 +158,7 @@ namespace Mila::Deployment
                     return refusalOf( DeviceShortfall::Reason::FixedContextDoesNotFit, priced );
             }
 
-            return planOf( priced, DeploymentPlan::ContextLimit::FixedByCaller );
+            return planOf( priced, Plan::ContextLimit::FixedByCaller );
         }
 
         const dim_t floor = request.getContextFloor();
@@ -178,7 +178,7 @@ namespace Mila::Deployment
         const dim_t ceiling = request.getContextCeiling() == 0
             ? trained_maximum
             : std::min( request.getContextCeiling(), trained_maximum );
-        const dim_t step = DeploymentRequest::kContextStep;
+        const dim_t step = Request::kContextStep;
         const dim_t top = std::max( ( ceiling / step ) * step, floor );
 
         // The largest context length that fits, held while the search continues for one whose chunk memory did
@@ -203,11 +203,11 @@ namespace Mila::Deployment
 
             if ( !priced.prefill.isMemoryConstrained() )
             {
-                const DeploymentPlan::ContextLimit limit = context_length < largest_fitting->context_length
-                    ? DeploymentPlan::ContextLimit::FullPrefillChunk
+                const Plan::ContextLimit limit = context_length < largest_fitting->context_length
+                    ? Plan::ContextLimit::FullPrefillChunk
                     : context_length == top
-                        ? DeploymentPlan::ContextLimit::TrainedMaximum
-                        : DeploymentPlan::ContextLimit::DeviceMemory;
+                        ? Plan::ContextLimit::TrainedMaximum
+                        : Plan::ContextLimit::DeviceMemory;
 
                 return planOf( priced, limit );
             }
@@ -216,8 +216,8 @@ namespace Mila::Deployment
         if ( largest_fitting )
         {
             return planOf( *largest_fitting, largest_fitting->context_length == top
-                ? DeploymentPlan::ContextLimit::TrainedMaximum
-                : DeploymentPlan::ContextLimit::DeviceMemory );
+                ? Plan::ContextLimit::TrainedMaximum
+                : Plan::ContextLimit::DeviceMemory );
         }
 
         return refusalOf( DeviceShortfall::Reason::NothingAboveTheFloorFits, smallest_priced );
@@ -235,12 +235,12 @@ namespace Mila::Deployment
      * @param device_type    The device type this model's build runs on.
      * @param present        Every device the build sees, described (DeviceReading::describePresent).
      * @param plan_on_device Plans one device -- constructs the graph there, reads the device after it, and calls
-     *                       planOnDevice -- returning std::expected<DeploymentPlan, DeviceShortfall>.
+     *                       planOnDevice -- returning std::expected<Plan, DeviceShortfall>.
      * @throws std::invalid_argument when the request names a present device of another type than device_type.
      */
     export template<typename TPlanOnDevice>
-    std::expected<DeploymentPlans, DeploymentRefusal> planOnAllowedDevices(
-        const DeploymentRequest& request,
+    std::expected<Plans, Refusal> planOnAllowedDevices(
+        const Request& request,
         DeviceType device_type,
         std::span<const DeviceReading> present,
         TPlanOnDevice&& plan_on_device )
@@ -276,22 +276,22 @@ namespace Mila::Deployment
 
         if ( !absent.empty() )
         {
-            return std::unexpected( DeploymentRefusal(
-                DeploymentRefusal::Reason::AllowedDeviceAbsent, {}, std::move( not_allowed ), std::move( absent ) ) );
+            return std::unexpected( Refusal(
+                Refusal::Reason::AllowedDeviceAbsent, {}, std::move( not_allowed ), std::move( absent ) ) );
         }
 
         if ( candidates.empty() )
         {
-            return std::unexpected( DeploymentRefusal(
-                DeploymentRefusal::Reason::NoDeviceToPlanOn, {}, std::move( not_allowed ) ) );
+            return std::unexpected( Refusal(
+                Refusal::Reason::NoDeviceToPlanOn, {}, std::move( not_allowed ) ) );
         }
 
-        std::vector<DeploymentPlan> plans;
+        std::vector<Plan> plans;
         std::vector<DeviceShortfall> shortfalls;
 
         for ( const DeviceId device : candidates )
         {
-            std::expected<DeploymentPlan, DeviceShortfall> planned = plan_on_device( device );
+            std::expected<Plan, DeviceShortfall> planned = plan_on_device( device );
 
             if ( planned )
                 plans.push_back( std::move( *planned ) );
@@ -301,11 +301,11 @@ namespace Mila::Deployment
 
         if ( plans.empty() )
         {
-            return std::unexpected( DeploymentRefusal(
-                DeploymentRefusal::Reason::NoAllowedDeviceFits, std::move( shortfalls ), std::move( not_allowed ) ) );
+            return std::unexpected( Refusal(
+                Refusal::Reason::NoAllowedDeviceFits, std::move( shortfalls ), std::move( not_allowed ) ) );
         }
 
-        std::ranges::stable_sort( plans, []( const DeploymentPlan& left, const DeploymentPlan& right )
+        std::ranges::stable_sort( plans, []( const Plan& left, const Plan& right )
             {
                 const bool left_full = !left.prefillChunking().isMemoryConstrained();
                 const bool right_full = !right.prefillChunking().isMemoryConstrained();
@@ -316,15 +316,15 @@ namespace Mila::Deployment
                 return left.contextLength() > right.contextLength();
             } );
 
-        return DeploymentPlans( std::move( plans ) );
+        return Plans( std::move( plans ) );
     }
 
     /**
      * @brief planOnAllowedDevices against every device the build sees now.
      */
     export template<typename TPlanOnDevice>
-    std::expected<DeploymentPlans, DeploymentRefusal> planOnAllowedDevices(
-        const DeploymentRequest& request,
+    std::expected<Plans, Refusal> planOnAllowedDevices(
+        const Request& request,
         DeviceType device_type,
         TPlanOnDevice&& plan_on_device )
     {

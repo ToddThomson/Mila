@@ -105,8 +105,8 @@ Src/Dnn/Components/
     Activation/   Activation.ixx, Activation.Config.ixx, Activation.Dispatch.ixx   (unified elementwise)
     Gelu/         (retained as reference component; folds into Activation over time)
   FFN/
-    MLP/          MLP.ixx, MLP.Config.ixx, MLP.Dispatch.ixx
-    GatedMLP/     GatedMLP.ixx, GatedMLP.Config.ixx, GatedMLP.Dispatch.ixx
+    MLP/          MLP.ixx, MLP.Config.ixx
+    GatedMLP/     GatedMLP.ixx, GatedMLP.Config.ixx
     Swiglu/       Swiglu.ixx, Swiglu.Config.ixx, Swiglu.Dispatch.ixx               (moved from Activations/)
 ```
 

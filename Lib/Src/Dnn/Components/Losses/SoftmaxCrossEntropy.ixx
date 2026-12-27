@@ -7,10 +7,8 @@
  * CudaSoftmaxCrossEntropyOp on the CUDA path. The operation implements the fused
  * softmax + cross-entropy for numerical stability and performance.
  *
- * STATUS: Component modernized to the current Component lifecycle and migrated off the
- * legacy OperationRegistry. CUDA dispatch is wired (FP32/BF16). Targeted for Llama training
- * support; the component has no live instantiation site yet, so its template body is not
- * exercised by the build until one exists (e.g. a unit test).
+ * CUDA serves FP32 and BF16. No model trains through it and its test is out of the build, so nothing
+ * compiles this template's body.
  */
 
 export module Dnn.Components.SoftmaxCrossEntropy;

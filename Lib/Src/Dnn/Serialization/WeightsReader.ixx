@@ -27,6 +27,7 @@ module;
 export module Serialization.WeightsReader;
 
 import std;
+import Core.FilePath;
 export import Serialization.WeightsMetadata;
 
 import nlohmann.json;
@@ -161,15 +162,11 @@ namespace Mila::Dnn::Serialization
         explicit WeightsReader( const std::filesystem::path& filepath )
             : filepath_( filepath )
         {
-            // std::fopen is deprecated by the MSVC CRT and not by the C++ standard, and fopen_s is not portable.
-            // The reader owns the FILE* it opens and never hands it out. Suppressed at the call, since the
-            // deprecation reaches this file from the std module, where no macro defined here can lift it.
-#pragma warning( suppress : 4996 )
-            file_.reset( std::fopen( filepath.string().c_str(), "rb" ) );
+            file_ = Core::openFile( filepath, "rb" );
 
             if ( file_ == nullptr )
             {
-                throw std::runtime_error( "Cannot open weights file: " + filepath.string() );
+                throw std::runtime_error( "Cannot open weights file: " + Core::utf8FromPath( filepath ) );
             }
 
             if ( isMilaContainer() )
@@ -550,7 +547,7 @@ namespace Mila::Dnn::Serialization
                 {
                     throw std::runtime_error( std::format(
                         "WeightsReader: read failed at offset {} ({}/{} bytes) for {}",
-                        offset, done, nbytes, filepath_.string() ) );
+                        offset, done, nbytes, Core::utf8FromPath( filepath_ ) ) );
                 }
 
                 done += static_cast<std::size_t>( got );
@@ -564,7 +561,7 @@ namespace Mila::Dnn::Serialization
             {
                 throw std::runtime_error( std::format(
                     "WeightsReader: {} holds only the header of its weights, which plans a model and cannot load one",
-                    filepath_.string() ) );
+                    Core::utf8FromPath( filepath_ ) ) );
             }
         }
 
@@ -609,7 +606,7 @@ namespace Mila::Dnn::Serialization
 
             if ( file_handle_ == INVALID_HANDLE_VALUE )
             {
-                throw std::runtime_error( "Cannot memory-map model file: " + filepath_.string() );
+                throw std::runtime_error( "Cannot memory-map model file: " + Core::utf8FromPath( filepath_ ) );
             }
 
             LARGE_INTEGER file_size;
@@ -618,7 +615,7 @@ namespace Mila::Dnn::Serialization
             {
                 CloseHandle( file_handle_ );
                 file_handle_ = INVALID_HANDLE_VALUE;
-                throw std::runtime_error( "Cannot query model file size: " + filepath_.string() );
+                throw std::runtime_error( "Cannot query model file size: " + Core::utf8FromPath( filepath_ ) );
             }
 
             map_size_ = static_cast<std::size_t>( file_size.QuadPart );
@@ -629,7 +626,7 @@ namespace Mila::Dnn::Serialization
             {
                 CloseHandle( file_handle_ );
                 file_handle_ = INVALID_HANDLE_VALUE;
-                throw std::runtime_error( "CreateFileMapping failed for: " + filepath_.string() );
+                throw std::runtime_error( "CreateFileMapping failed for: " + Core::utf8FromPath( filepath_ ) );
             }
 
             void* view = MapViewOfFile( mapping_handle_, FILE_MAP_READ, 0, 0, 0 );
@@ -640,7 +637,7 @@ namespace Mila::Dnn::Serialization
                 mapping_handle_ = nullptr;
                 CloseHandle( file_handle_ );
                 file_handle_ = INVALID_HANDLE_VALUE;
-                throw std::runtime_error( "MapViewOfFile failed for: " + filepath_.string() );
+                throw std::runtime_error( "MapViewOfFile failed for: " + Core::utf8FromPath( filepath_ ) );
             }
 
             map_base_ = static_cast<const std::uint8_t*>( view );
@@ -656,7 +653,7 @@ namespace Mila::Dnn::Serialization
 
             if ( fd_ < 0 )
             {
-                throw std::runtime_error( "Cannot memory-map model file: " + filepath_.string() );
+                throw std::runtime_error( "Cannot memory-map model file: " + Core::utf8FromPath( filepath_ ) );
             }
 
             struct stat file_stat;
@@ -665,7 +662,7 @@ namespace Mila::Dnn::Serialization
             {
                 ::close( fd_ );
                 fd_ = -1;
-                throw std::runtime_error( "Cannot stat model file: " + filepath_.string() );
+                throw std::runtime_error( "Cannot stat model file: " + Core::utf8FromPath( filepath_ ) );
             }
 
             map_size_ = static_cast<std::size_t>( file_stat.st_size );
@@ -676,7 +673,7 @@ namespace Mila::Dnn::Serialization
             {
                 ::close( fd_ );
                 fd_ = -1;
-                throw std::runtime_error( "mmap failed for: " + filepath_.string() );
+                throw std::runtime_error( "mmap failed for: " + Core::utf8FromPath( filepath_ ) );
             }
 
             map_base_ = static_cast<const std::uint8_t*>( view );
@@ -784,13 +781,13 @@ namespace Mila::Dnn::Serialization
 
             if ( descriptor < 0 )
             {
-                throw std::runtime_error( "Cannot open weights file: " + filepath_.string() );
+                throw std::runtime_error( "Cannot open weights file: " + Core::utf8FromPath( filepath_ ) );
             }
 
             if ( ::fcntl( descriptor, F_NOCACHE, 1 ) == -1 )
             {
                 ::close( descriptor );
-                throw std::runtime_error( "Cannot turn off the file cache for: " + filepath_.string() );
+                throw std::runtime_error( "Cannot turn off the file cache for: " + Core::utf8FromPath( filepath_ ) );
             }
 
             void* const staging = ::mmap( nullptr, staging_bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0 );
@@ -799,7 +796,7 @@ namespace Mila::Dnn::Serialization
             {
                 ::close( descriptor );
                 throw std::runtime_error( std::format(
-                    "WeightsReader: cannot allocate {} bytes to stage {}", staging_bytes, filepath_.string() ) );
+                    "WeightsReader: cannot allocate {} bytes to stage {}", staging_bytes, Core::utf8FromPath( filepath_ ) ) );
             }
 
             const auto release = [&]() noexcept
@@ -1011,7 +1008,7 @@ namespace Mila::Dnn::Serialization
             if ( std::fread( destination, 1, nbytes, file_.get() ) != nbytes )
             {
                 throw std::runtime_error(
-                    std::format( "Failed to read {} from {}", description, filepath_.string() ) );
+                    std::format( "Failed to read {} from {}", description, Core::utf8FromPath( filepath_ ) ) );
             }
         }
 
@@ -1027,7 +1024,7 @@ namespace Mila::Dnn::Serialization
         {
             if ( std::fseek( file_.get(), 0, SEEK_SET ) != 0 )
             {
-                throw std::runtime_error( "Failed to rewind " + filepath_.string() );
+                throw std::runtime_error( "Failed to rewind " + Core::utf8FromPath( filepath_ ) );
             }
 
             constexpr std::uint64_t SEEK_STEP_BYTES = static_cast<std::uint64_t>( 1 ) << 30;
@@ -1039,7 +1036,7 @@ namespace Mila::Dnn::Serialization
                 if ( std::fseek( file_.get(), step, SEEK_CUR ) != 0 )
                 {
                     throw std::runtime_error(
-                        std::format( "Failed to seek to offset in {}", filepath_.string() ) );
+                        std::format( "Failed to seek to offset in {}", Core::utf8FromPath( filepath_ ) ) );
                 }
 
                 offset -= static_cast<std::uint64_t>( step );
@@ -1379,6 +1376,8 @@ namespace Mila::Dnn::Serialization
 
         void readTensorIndex()
         {
+            const auto file_size = static_cast<std::uint64_t>( std::filesystem::file_size( filepath_ ) );
+
             for ( std::uint32_t i = 0; i < num_tensors_; ++i )
             {
                 TensorBlobMetadata meta;
@@ -1423,6 +1422,12 @@ namespace Mila::Dnn::Serialization
                     std::format( "offset of '{}'", meta.name ) );
                 readExact( &meta.nbytes, sizeof( meta.nbytes ),
                     std::format( "byte count of '{}'", meta.name ) );
+
+                if ( meta.offset > file_size || meta.nbytes > file_size - meta.offset )
+                {
+                    throw std::runtime_error( std::format( "Tensor '{}' extends past end of file: {} is incomplete",
+                        meta.name, Core::utf8FromPath( filepath_ ) ) );
+                }
 
                 tensor_index_[ meta.name ] = meta;
             }

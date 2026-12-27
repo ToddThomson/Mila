@@ -4,7 +4,7 @@
  *
  * Declares cuda_w8a16_gemm(), a tiled GEMM kernel that loads FP8 weights from global
  * memory and dequantizes them per-channel inline in shared memory. Replaces the
- * 2-phase approach (cuda_fp8_dequantize_to_bf16 + cuBLASLt BF16 GEMM), eliminating
+ * 2-phase approach (cuda_fp8_widen_to_bf16 + cuBLASLt BF16 GEMM), eliminating
  * the BF16 staging buffer and the extra write+read of the full weight matrix.
  *
  * Memory traffic comparison (M = outer_size, N = out_features, K = in_features):

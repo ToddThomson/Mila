@@ -29,6 +29,9 @@ namespace Mila::Bindings
         /// Instruction-tuned. Decides the prompt template a consumer applies.
         bool instruct{ false };
 
+        /// The model says what it can do. False for one published before models did: the four below are then unknown.
+        bool capabilities_declared{ false };
+
         /// A reasoning channel; trained for tool calls; Mila's measured verdict that it works as an agent.
         bool thinking{ false };
         bool tools{ false };

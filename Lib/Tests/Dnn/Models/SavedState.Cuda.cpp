@@ -32,7 +32,6 @@ namespace Mila::Tests::Dnn::Models
     using namespace Mila::Dnn;
     using namespace Mila::Dnn::Compute;
     using namespace SavedStateChecks;
-    using Mila::Deployment::DeploymentRequest;
 
     namespace
     {
@@ -168,7 +167,7 @@ namespace Mila::Tests::Dnn::Models
         if ( !fs::exists( drafter ) || !fs::exists( tokenizer ) )
             GTEST_SKIP() << "Needs " << drafter.string() << " and " << tokenizer.string();
 
-        const DeploymentRequest request = DeploymentRequest()
+        const Deployment::Request request = Deployment::Request()
             .withWeightQuantization( WeightQuantization::Q4_0 )
             .withContextLength( 8192 )
             .withSpeculativeDecode( drafter, 4 );

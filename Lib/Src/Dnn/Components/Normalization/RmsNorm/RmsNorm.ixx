@@ -47,7 +47,7 @@ namespace Mila::Dnn
     /**
      * @brief Device-templated RMS Normalization component.
      *
-     * Delegates heavy compute to a UnaryOperation backend (registered as "RmsNormOp").
+     * Delegates heavy compute to its device's operation.
      * Parameters (weight/bias) and parameter gradients are owned by the component.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision>

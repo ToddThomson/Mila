@@ -3,7 +3,7 @@
  * @brief Fused W8A16 tiled GEMM: FP8_E4M3 weights x BF16 activations -> BF16 output.
  *
  * Single-pass shared-memory tiled GEMM with inline per-channel FP8 dequantization.
- * Replaces the 2-phase path (cuda_fp8_dequantize_to_bf16 + cuBLASLt BF16 GEMM) for
+ * Replaces the 2-phase path (cuda_fp8_widen_to_bf16 + cuBLASLt BF16 GEMM) for
  * the quantized batch forward pass. Weights are read once from VRAM as FP8; the BF16
  * staging buffer (dequant_weight_buffer_) is eliminated entirely.
  *
@@ -95,7 +95,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
                 // Access is coalesced: consecutive tx in a warp maps to consecutive K indices.
                 //
                 // Use __nv_cvt_fp8_to_halfraw + __half2float rather than operator float().
-                // This is the same path used by cuda_fp8_dequantize_to_bf16 (the proven baseline).
+                // This is the same path used by cuda_fp8_widen_to_bf16 (the proven baseline).
                 const int w_row = n_base + ty;
                 const int k_w   = k + tx;
                 const float scale = ( w_row < N ) ? scales[ w_row ] : 1.0f;

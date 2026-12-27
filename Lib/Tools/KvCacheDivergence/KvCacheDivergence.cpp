@@ -339,7 +339,7 @@ namespace
         template<typename TNetwork>
         std::unique_ptr<TNetwork> build( KvCacheCompression kv_cache )
         {
-            Mila::Deployment::DeploymentRequest request;
+            Mila::Deployment::Request request;
             request.withWeightQuantization( WeightQuantization::Q4_0 )
                 .withKvCacheCompression( kv_cache )
                 .withContextLength( ( options_.depth + options_.scored + 1023 ) / 1024 * 1024 );

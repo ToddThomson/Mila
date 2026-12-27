@@ -246,6 +246,7 @@ class ModelWorker:
         loaded.name = record.name
         loaded.variant = record.variant
         loaded.instruct = record.instruct
+        loaded.capabilities_declared = record.capabilities_declared
         loaded.tools = record.tools
         loaded.thinking = record.thinking
         loaded.base_model = record.base_model

@@ -10,6 +10,7 @@
 export module Data.CharTrainer;
 
 import std;
+import Core.FilePath;
 import Data.CharVocabularyConfig;
 import Data.CharTokenizer;
 import Data.CharVocabulary;
@@ -85,7 +86,7 @@ namespace Mila::Data
 
             if ( !file )
             {
-                throw std::runtime_error( "Cannot open corpus file: " + path.string() );
+                throw std::runtime_error( "Cannot open corpus file: " + Core::utf8FromPath( path ) );
             }
 
             addCorpusFromStream( file );

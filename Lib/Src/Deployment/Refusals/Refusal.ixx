@@ -1,5 +1,5 @@
 /**
- * @file DeploymentRefusal.ixx
+ * @file Refusal.ixx
  * @brief The planner's answer when nothing fits what the request allows: why, each allowed device's shortfall,
  *        and the devices it was not allowed to use.
  *
@@ -7,7 +7,7 @@
  * Specifications/Deployment/Deployment.md sections 3.3, 6 and 12.8.
  */
 
-export module Deployment.DeploymentRefusal;
+export module Deployment.Refusal;
 
 import std;
 import Deployment.DeviceReading;
@@ -23,7 +23,7 @@ namespace Mila::Deployment
      * The library never phrases a reason for a user; each adaptor explains it in its own voice. toString() is for a
      * developer reading a log or an exception.
      */
-    export class DeploymentRefusal
+    export class Refusal
     {
     public:
 
@@ -40,7 +40,7 @@ namespace Mila::Deployment
             NoDeviceToPlanOn
         };
 
-        DeploymentRefusal(
+        Refusal(
             Reason reason,
             std::vector<DeviceShortfall> shortfalls,
             std::vector<DeviceReading> not_allowed,

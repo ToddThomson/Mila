@@ -150,6 +150,7 @@ namespace Mila::Tests::Deployment
 
         const ModelManifest read_back = parseModelManifest( toJsonText( manifest ), "test" );
 
+        EXPECT_TRUE( read_back.capabilities.declared );
         EXPECT_TRUE( read_back.capabilities.instruct );
         EXPECT_TRUE( read_back.capabilities.thinking );
         EXPECT_TRUE( read_back.capabilities.tools );
@@ -183,6 +184,12 @@ namespace Mila::Tests::Deployment
         EXPECT_FALSE( manifest.capabilities.tools );
         EXPECT_FALSE( manifest.capabilities.agentic );
         EXPECT_TRUE( manifest.capabilities.modalities.empty() );
+        EXPECT_FALSE( manifest.capabilities.declared );
+
+        // What a store records from it says no more than it did.
+        const std::string written = toJsonText( manifest );
+        EXPECT_EQ( written.find( "\"capabilities\"" ), std::string::npos ) << written;
+        EXPECT_FALSE( parseModelManifest( written, "test" ).capabilities.declared );
     }
 
     // ================================================================
@@ -322,24 +329,24 @@ namespace Mila::Tests::Deployment
 
     TEST( DeploymentRequestWeightFormat, TakesTheStoredFormatWhenTheRequestNamesNone )
     {
-        const DeploymentRequest resolved = DeploymentRequest{}.resolveWeightQuantization( "per_group_fp4_128" );
+        const Request resolved = Request{}.resolveWeightQuantization( "per_group_fp4_128" );
 
         EXPECT_EQ( resolved.getWeightQuantization(), WeightQuantization::FP4 );
-        EXPECT_EQ( DeploymentRequest{}.resolveWeightQuantization( "" ).getWeightQuantization(),
+        EXPECT_EQ( Request{}.resolveWeightQuantization( "" ).getWeightQuantization(),
             WeightQuantization::None );
     }
 
     TEST( DeploymentRequestWeightFormat, KeepsAFormatTheRequestNamesEvenReferenceWeights )
     {
         // Named, so not the package's: the load checks it against the stored one.
-        EXPECT_EQ( DeploymentRequest{}.withFP8Quantization().resolveWeightQuantization( "" ).getWeightQuantization(),
+        EXPECT_EQ( Request{}.withFP8Quantization().resolveWeightQuantization( "" ).getWeightQuantization(),
             WeightQuantization::FP8 );
-        EXPECT_EQ( DeploymentRequest{}.withFullPrecision().resolveWeightQuantization( "q4_0" ).getWeightQuantization(),
+        EXPECT_EQ( Request{}.withFullPrecision().resolveWeightQuantization( "q4_0" ).getWeightQuantization(),
             WeightQuantization::None );
     }
 
     TEST( DeploymentRequestWeightFormat, RefusesAStoredSchemeThisBuildDoesNotRead )
     {
-        EXPECT_THROW( (void)DeploymentRequest{}.resolveWeightQuantization( "per_group_int3_16" ), std::runtime_error );
+        EXPECT_THROW( (void)Request{}.resolveWeightQuantization( "per_group_int3_16" ), std::runtime_error );
     }
 }

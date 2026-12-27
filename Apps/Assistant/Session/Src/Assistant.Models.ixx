@@ -13,7 +13,6 @@ import Mila;
 namespace Mila::Assistant
 {
     using Mila::Dnn::WeightQuantization;
-    using Mila::Deployment::DeploymentRefusal;
     using Mila::Deployment::DeviceShortfall;
     using Mila::Deployment::InstalledModel;
 
@@ -97,7 +96,7 @@ namespace Mila::Assistant
     }
 
     export inline std::string refusalText( const Mila::Deployment::OpenRefusal& refusal );
-    export inline std::string refusalText( const DeploymentRefusal& refusal, bool quantizable );
+    export inline std::string refusalText( const Deployment::Refusal& refusal, bool quantizable );
 
     /// Why a published model is not suggested for this computer, said to the person; empty when it is suggestable.
     std::string whyNotSuggested( const Mila::Deployment::PublishedModelFit& fit )
@@ -138,7 +137,7 @@ namespace Mila::Assistant
      *
      * @throws std::exception when the publisher cannot be listed at all.
      */
-    export inline nlohmann::json publishedModels( const Mila::Deployment::DeploymentRequest& request )
+    export inline nlohmann::json publishedModels( const Mila::Deployment::Request& request )
     {
         nlohmann::json listed = { { "models", nlohmann::json::array() }, { "suggested", nullptr }, { "onboarding", nullptr } };
 
@@ -155,14 +154,14 @@ namespace Mila::Assistant
         // automatic context is asked for at the agentic depth first, as the session's load asks (chooseDeployment), and a
         // model neither cache takes there is listed at the most that fits.
         const bool automatic = request.isContextLengthAutomatic();
-        Mila::Deployment::DeploymentRequest deep = request;
+        Mila::Deployment::Request deep = request;
 
         if ( automatic )
         {
             deep.withAutomaticContextLength( Mila::Deployment::kAgenticContextLength );
         }
 
-        Mila::Deployment::DeploymentRequest compressed = deep;
+        Mila::Deployment::Request compressed = deep;
         compressed.withKvCacheCompression( Mila::Dnn::KvCacheCompression::FP8 );
 
         std::vector<Mila::Deployment::PublishedModelFit> plain = Mila::Deployment::planPublishedModels( *hub, owner, request );
@@ -399,9 +398,9 @@ namespace Mila::Assistant
      *
      * @param quantizable Whether its weights are full precision, so quantized as they load they would need less.
      */
-    export inline std::string refusalText( const DeploymentRefusal& refusal, bool quantizable )
+    export inline std::string refusalText( const Deployment::Refusal& refusal, bool quantizable )
     {
-        if ( refusal.reason() == DeploymentRefusal::Reason::AllowedDeviceAbsent && !refusal.absent().empty() )
+        if ( refusal.reason() == Deployment::Refusal::Reason::AllowedDeviceAbsent && !refusal.absent().empty() )
             return std::format( "This computer has no GPU {}.", refusal.absent().front() );
 
         // The session allows one GPU, so a refusal that planned anything planned exactly that one.

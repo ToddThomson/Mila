@@ -3,8 +3,7 @@
  * @brief Layer Normalization component.
  *
  * Normalizes inputs across specified dimensions and applies learned affine
- * transformation (weight and bias). Delegates compute to a device-specific
- * UnaryOperation backend.
+ * transformation (weight and bias). Delegates compute to its device's operation.
  */
 
 export module Dnn.Components.LayerNorm;
@@ -52,7 +51,7 @@ namespace Mila::Dnn
      * @brief Device-templated Layer Normalization component.
      *
      * Provides forward and backward APIs that operate on concrete Tensor types.
-     * Delegates heavy compute to a UnaryOperation backend. Parameters (weight/bias)
+     * Delegates heavy compute to its device's operation. Parameters (weight/bias)
      * and parameter gradients are owned by the component.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision>

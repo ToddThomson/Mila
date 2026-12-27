@@ -2,8 +2,7 @@
  * @file CudaSoftmaxCrossEntropyOp.ixx
  * @brief Fused CUDA implementation of Softmax + CrossEntropy loss operation.
  *
- * Combines softmax and cross-entropy into a single numerically stable operation
- * following the ExecutionContext / TensorDataType BinaryOperation interface.
+ * Combines softmax and cross-entropy into a single numerically stable operation.
  *
  * Key advantages over separate Softmax + CrossEntropy:
  * - Numerical stability: Uses log-sum-exp trick throughout
@@ -276,7 +275,7 @@ namespace Mila::Dnn::Compute::Cuda::SoftmaxCrossEntropy
         }
 
         // ====================================================================
-        // Forward Pass (BinaryOperation interface)
+        // Forward Pass
         // ====================================================================
 
         /**
@@ -319,7 +318,7 @@ namespace Mila::Dnn::Compute::Cuda::SoftmaxCrossEntropy
         }
 
         // ====================================================================
-        // Backward Pass (BinaryOperation interface)
+        // Backward Pass
         // ====================================================================
 
         /**

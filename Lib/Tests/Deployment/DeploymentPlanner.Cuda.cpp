@@ -78,8 +78,8 @@ namespace Mila::Tests::Deployment
         }
 
         template<typename TNetwork>
-        std::expected<DeploymentPlan, DeviceShortfall> plan(
-            const TNetwork& network, const DeploymentRequest& request, std::size_t free_bytes )
+        std::expected<Plan, DeviceShortfall> plan(
+            const TNetwork& network, const Request& request, std::size_t free_bytes )
         {
             return planOnDevice( network, request, readingOf( free_bytes ), kTrainedMaximum,
                 Serialization::WeightsMetadata{}, "" );
@@ -115,8 +115,8 @@ namespace Mila::Tests::Deployment
             std::vector<Candidate> fitting;
             std::optional<Candidate> weights_exceed;
 
-            for ( dim_t context_length = kTrainedMaximum; context_length >= DeploymentRequest::kContextStep;
-                  context_length -= DeploymentRequest::kContextStep )
+            for ( dim_t context_length = kTrainedMaximum; context_length >= Request::kContextStep;
+                  context_length -= Request::kContextStep )
             {
                 const Candidate candidate = priceAt( network, context_length, budget );
 
@@ -130,7 +130,7 @@ namespace Mila::Tests::Deployment
                     fitting.push_back( candidate );
             }
 
-            const auto planned = plan( network, DeploymentRequest{}, budget );
+            const auto planned = plan( network, Request{}, budget );
             const std::string at = std::format( "budget {}", budget );
 
             if ( weights_exceed )
@@ -151,13 +151,13 @@ namespace Mila::Tests::Deployment
 
             ASSERT_TRUE( planned.has_value() ) << at << ": " << planned.error().toString();
 
-            const DeploymentPlan& best = *planned;
+            const Plan& best = *planned;
             const Candidate& largest = fitting.front();
 
             const Candidate* chosen = &largest;
-            DeploymentPlan::ContextLimit limit = largest.context_length == kTrainedMaximum
-                ? DeploymentPlan::ContextLimit::TrainedMaximum
-                : DeploymentPlan::ContextLimit::DeviceMemory;
+            Plan::ContextLimit limit = largest.context_length == kTrainedMaximum
+                ? Plan::ContextLimit::TrainedMaximum
+                : Plan::ContextLimit::DeviceMemory;
 
             for ( const Candidate& candidate : fitting )
             {
@@ -166,7 +166,7 @@ namespace Mila::Tests::Deployment
                     chosen = &candidate;
 
                     if ( candidate.context_length < largest.context_length )
-                        limit = DeploymentPlan::ContextLimit::FullPrefillChunk;
+                        limit = Plan::ContextLimit::FullPrefillChunk;
 
                     break;
                 }
@@ -174,7 +174,7 @@ namespace Mila::Tests::Deployment
 
             EXPECT_EQ( best.contextLength(), chosen->context_length ) << at;
             EXPECT_EQ( best.prefillChunkRows(), chosen->prefill.chunk_rows ) << at;
-            EXPECT_EQ( best.contextLimitedBy(), limit ) << at << ": " << DeploymentPlan::nameOf( best.contextLimitedBy() );
+            EXPECT_EQ( best.contextLimitedBy(), limit ) << at << ": " << Plan::nameOf( best.contextLimitedBy() );
             EXPECT_EQ( best.footprint().totalDeviceBytes(), chosen->footprint.totalDeviceBytes() ) << at;
         }
 
@@ -185,8 +185,8 @@ namespace Mila::Tests::Deployment
         {
             std::vector<std::size_t> budgets;
 
-            for ( dim_t context_length = kTrainedMaximum; context_length >= DeploymentRequest::kContextStep;
-                  context_length -= DeploymentRequest::kContextStep )
+            for ( dim_t context_length = kTrainedMaximum; context_length >= Request::kContextStep;
+                  context_length -= Request::kContextStep )
             {
                 const BuildContext context = BuildContext( shape_t{ 1, context_length }, RuntimeMode::Inference, false )
                     .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) );
@@ -230,26 +230,26 @@ namespace Mila::Tests::Deployment
     TEST_F( DeploymentPlannerCudaTests, AmpleMemoryPlansTheTrainedMaximumAtTheLargestChunk )
     {
         const GemmaNetwork network( "gemma", gemmaConfig(), Device::Cuda( 0 ) );
-        const auto planned = plan( network, DeploymentRequest{}, kPlenty );
+        const auto planned = plan( network, Request{}, kPlenty );
 
         ASSERT_TRUE( planned.has_value() );
 
-        const DeploymentPlan& best = *planned;
+        const Plan& best = *planned;
 
         EXPECT_EQ( best.contextLength(), kTrainedMaximum );
-        EXPECT_EQ( best.contextLimitedBy(), DeploymentPlan::ContextLimit::TrainedMaximum );
+        EXPECT_EQ( best.contextLimitedBy(), Plan::ContextLimit::TrainedMaximum );
         EXPECT_EQ( best.prefillChunkRows(), 1024 );
-        EXPECT_EQ( best.prefillChunkLimitedBy(), DeploymentPlan::PrefillChunkLimit::LargestTheContextPermits );
+        EXPECT_EQ( best.prefillChunkLimitedBy(), Plan::PrefillChunkLimit::LargestTheContextPermits );
     }
 
     TEST_F( DeploymentPlannerCudaTests, TheRequestCeilingCapsTheContext )
     {
         const GemmaNetwork network( "gemma", gemmaConfig(), Device::Cuda( 0 ) );
-        const auto planned = plan( network, DeploymentRequest{}.withAutomaticContextLength( 1024, 5000 ), kPlenty );
+        const auto planned = plan( network, Request{}.withAutomaticContextLength( 1024, 5000 ), kPlenty );
 
         ASSERT_TRUE( planned.has_value() );
         EXPECT_EQ( planned->contextLength(), 4096 ) << "the grid below the ceiling";
-        EXPECT_EQ( planned->contextLimitedBy(), DeploymentPlan::ContextLimit::TrainedMaximum );
+        EXPECT_EQ( planned->contextLimitedBy(), Plan::ContextLimit::TrainedMaximum );
     }
 
     // The whole objective against an oracle that prices every candidate, at every budget where the answer can
@@ -283,7 +283,7 @@ namespace Mila::Tests::Deployment
         const GemmaNetwork network( "gemma", gemmaConfig(), Device::Cuda( 0 ) );
         const Candidate floor = priceAt( network, 1024, kPlenty );
 
-        const auto planned = plan( network, DeploymentRequest{}, floor.footprint.device_parameter_bytes - 1 );
+        const auto planned = plan( network, Request{}, floor.footprint.device_parameter_bytes - 1 );
 
         ASSERT_FALSE( planned.has_value() );
         EXPECT_EQ( planned.error().reason(), DeviceShortfall::Reason::WeightsExceedDevice );
@@ -294,11 +294,11 @@ namespace Mila::Tests::Deployment
     TEST_F( DeploymentPlannerCudaTests, AFixedContextThatFitsIsPlannedAsFixed )
     {
         const GemmaNetwork network( "gemma", gemmaConfig(), Device::Cuda( 0 ) );
-        const auto planned = plan( network, DeploymentRequest{}.withContextLength( 3000 ), kPlenty );
+        const auto planned = plan( network, Request{}.withContextLength( 3000 ), kPlenty );
 
         ASSERT_TRUE( planned.has_value() );
         EXPECT_EQ( planned->contextLength(), 3000 );
-        EXPECT_EQ( planned->contextLimitedBy(), DeploymentPlan::ContextLimit::FixedByCaller );
+        EXPECT_EQ( planned->contextLimitedBy(), Plan::ContextLimit::FixedByCaller );
         EXPECT_EQ( planned->prefillChunkRows(), 1024 );
     }
 
@@ -314,7 +314,7 @@ namespace Mila::Tests::Deployment
             return Candidate{ 4096, {}, network.getRequiredMemory( context.withPrefillSize( 64 ) ) };
         }();
 
-        const auto planned = plan( network, DeploymentRequest{}.withContextLength( 4096 ),
+        const auto planned = plan( network, Request{}.withContextLength( 4096 ),
             at_floor_rung.footprint.totalDeviceBytes() - 1 );
 
         ASSERT_FALSE( planned.has_value() );
@@ -328,8 +328,8 @@ namespace Mila::Tests::Deployment
         const Candidate top = priceAt( network, kTrainedMaximum, kPlenty );
         const std::size_t exact = top.footprint.totalDeviceBytes();
 
-        const auto without = plan( network, DeploymentRequest{}, exact );
-        const auto with = plan( network, DeploymentRequest{}.withHeadroom( 1 ), exact );
+        const auto without = plan( network, Request{}, exact );
+        const auto with = plan( network, Request{}.withHeadroom( 1 ), exact );
 
         ASSERT_TRUE( without.has_value() );
         ASSERT_TRUE( with.has_value() );
@@ -345,8 +345,8 @@ namespace Mila::Tests::Deployment
     {
         const GemmaNetwork network( "gemma", gemmaConfig(), Device::Cuda( 0 ) );
 
-        const auto automatic = plan( network, DeploymentRequest{}, 0 );
-        const auto fixed = plan( network, DeploymentRequest{}.withContextLength( 2048 ), 0 );
+        const auto automatic = plan( network, Request{}, 0 );
+        const auto fixed = plan( network, Request{}.withContextLength( 2048 ), 0 );
 
         ASSERT_FALSE( automatic.has_value() );
         EXPECT_EQ( automatic.error().reason(), DeviceShortfall::Reason::DeviceDoesNotReportMemory );
@@ -360,9 +360,9 @@ namespace Mila::Tests::Deployment
     {
         const GemmaNetwork network( "gemma", gemmaConfig(), Device::Cuda( 0 ) );
 
-        EXPECT_THROW( (void)plan( network, DeploymentRequest{}.withContextLength( kTrainedMaximum + 1 ), kPlenty ),
+        EXPECT_THROW( (void)plan( network, Request{}.withContextLength( kTrainedMaximum + 1 ), kPlenty ),
             std::invalid_argument );
-        EXPECT_THROW( (void)plan( network, DeploymentRequest{}.withAutomaticContextLength( kTrainedMaximum + 1024 ), kPlenty ),
+        EXPECT_THROW( (void)plan( network, Request{}.withAutomaticContextLength( kTrainedMaximum + 1024 ), kPlenty ),
             std::invalid_argument );
     }
 
@@ -376,12 +376,12 @@ namespace Mila::Tests::Deployment
 
         for ( std::size_t budget : budgetsWhereTheAnswerChanges( network ) )
         {
-            const auto automatic = plan( network, DeploymentRequest{}, budget );
+            const auto automatic = plan( network, Request{}, budget );
 
             if ( !automatic )
             {
                 const auto fixed = plan( network,
-                    DeploymentRequest{}.withContextLength( automatic.error().contextLength() ), budget );
+                    Request{}.withContextLength( automatic.error().contextLength() ), budget );
 
                 ASSERT_FALSE( fixed.has_value() ) << "budget " << budget;
 
@@ -391,14 +391,14 @@ namespace Mila::Tests::Deployment
                 continue;
             }
 
-            const DeploymentPlan& chosen = *automatic;
-            const auto fixed = plan( network, DeploymentRequest{}.withContextLength( chosen.contextLength() ), budget );
+            const Plan& chosen = *automatic;
+            const auto fixed = plan( network, Request{}.withContextLength( chosen.contextLength() ), budget );
 
             ASSERT_TRUE( fixed.has_value() ) << "budget " << budget;
             EXPECT_EQ( fixed->contextLength(), chosen.contextLength() ) << "budget " << budget;
             EXPECT_EQ( fixed->prefillChunkRows(), chosen.prefillChunkRows() ) << "budget " << budget;
             EXPECT_EQ( fixed->footprint().totalDeviceBytes(), chosen.footprint().totalDeviceBytes() ) << "budget " << budget;
-            EXPECT_EQ( fixed->contextLimitedBy(), DeploymentPlan::ContextLimit::FixedByCaller ) << "budget " << budget;
+            EXPECT_EQ( fixed->contextLimitedBy(), Plan::ContextLimit::FixedByCaller ) << "budget " << budget;
         }
     }
 
@@ -408,19 +408,19 @@ namespace Mila::Tests::Deployment
 
     TEST( DeploymentTypesTests, AnEmptyRankingIsRefusedBecauseNoPlanIsARefusal )
     {
-        EXPECT_THROW( DeploymentPlans( std::vector<DeploymentPlan>{} ), std::logic_error );
+        EXPECT_THROW( Plans( std::vector<Plan>{} ), std::logic_error );
     }
 
     TEST( DeploymentTypesTests, AnAutomaticFloorBelowOneStepOrAboveItsCeilingIsMalformed )
     {
-        EXPECT_THROW( DeploymentRequest{}.withAutomaticContextLength( 512 ), std::invalid_argument );
-        EXPECT_THROW( DeploymentRequest{}.withAutomaticContextLength( 8192, 4096 ), std::invalid_argument );
-        EXPECT_NO_THROW( DeploymentRequest{}.withAutomaticContextLength( 4096, 8192 ) );
+        EXPECT_THROW( Request{}.withAutomaticContextLength( 512 ), std::invalid_argument );
+        EXPECT_THROW( Request{}.withAutomaticContextLength( 8192, 4096 ), std::invalid_argument );
+        EXPECT_NO_THROW( Request{}.withAutomaticContextLength( 4096, 8192 ) );
     }
 
     TEST( DeploymentTypesTests, ARequestIsAutomaticUntilAContextLengthIsFixed )
     {
-        DeploymentRequest request;
+        Request request;
 
         EXPECT_TRUE( request.isContextLengthAutomatic() );
 
@@ -436,7 +436,7 @@ namespace Mila::Tests::Deployment
         GemmaModelConfig config( 8192 );
         config.withFP4Quantization().withKvCacheCompression( KvCacheCompression::FP8 );
 
-        const DeploymentRequest request = DeploymentRequest::fromModelConfig( config );
+        const Request request = Request::fromModelConfig( config );
 
         EXPECT_FALSE( request.isContextLengthAutomatic() );
         EXPECT_EQ( request.getContextLength(), 8192 );
@@ -447,11 +447,11 @@ namespace Mila::Tests::Deployment
     // The KV cache format is a deployment choice of its own: a weight preset neither sets it nor clears it.
     TEST( DeploymentTypesTests, AWeightPresetLeavesTheKvCacheFormatAlone )
     {
-        EXPECT_EQ( DeploymentRequest{}.withQ4_0Quantization().getKvCacheCompression(), KvCacheCompression::None );
-        EXPECT_EQ( DeploymentRequest{}.withFP4Quantization().getKvCacheCompression(), KvCacheCompression::None );
-        EXPECT_EQ( DeploymentRequest{}.withFP8Quantization().getKvCacheCompression(), KvCacheCompression::None );
+        EXPECT_EQ( Request{}.withQ4_0Quantization().getKvCacheCompression(), KvCacheCompression::None );
+        EXPECT_EQ( Request{}.withFP4Quantization().getKvCacheCompression(), KvCacheCompression::None );
+        EXPECT_EQ( Request{}.withFP8Quantization().getKvCacheCompression(), KvCacheCompression::None );
 
-        DeploymentRequest request;
+        Request request;
         request.withKvCacheCompression( KvCacheCompression::FP8 ).withQ4_0Quantization();
 
         EXPECT_EQ( request.getKvCacheCompression(), KvCacheCompression::FP8 );

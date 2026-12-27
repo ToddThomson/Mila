@@ -10,6 +10,7 @@
 export module Data.BpeTrainer;
 
 import std;
+import Core.FilePath;
 import Data.BpeVocabularyConfig;
 import Data.BpeVocabulary;
 import Data.TokenizerTrainer;
@@ -86,7 +87,7 @@ namespace Mila::Data
 
             if ( !file )
             {
-                throw std::runtime_error( "Cannot open corpus file: " + path.string() );
+                throw std::runtime_error( "Cannot open corpus file: " + Core::utf8FromPath( path ) );
             }
 
             addCorpusFromStream( file );

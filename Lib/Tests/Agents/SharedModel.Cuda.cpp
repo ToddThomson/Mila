@@ -28,11 +28,11 @@ namespace Mila::Tests::AI
     namespace
     {
         /// The first CUDA device that holds the model at the test's context, or nothing.
-        std::optional<DeploymentRequest> cudaDeviceThatFits( const std::string& name )
+        std::optional<Deployment::Request> cudaDeviceThatFits( const std::string& name )
         {
             for ( int device = 0; device < getDeviceCount( DeviceType::Cuda ); ++device )
             {
-                DeploymentRequest request;
+                Deployment::Request request;
                 request.withAllowedDevices( DeviceId{ DeviceType::Cuda, device } ).withContextLength( kContextLength );
 
                 if ( Agent::Handle::planFor( name, request ).has_value() )

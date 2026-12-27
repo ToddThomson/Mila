@@ -39,6 +39,7 @@
 #include <filesystem>
 #include <format>
 #include <memory>
+#include <random>
 #include <stdexcept>
 #include <string>
 #include <system_error>
@@ -1166,6 +1167,175 @@ namespace Mila::Tests::Dnn::Components::Linear
 
         std::error_code ignored;
         std::filesystem::remove( path, ignored );
+    }
+
+    // A batch goes through a GEMM over widened codes and one row through a matvec. Both apply an output's scale to its
+    // dot product, so a batched output is off the exact one only by the roundings of the output itself: the GEMM's,
+    // and the scaled result's. Rounding each scaled weight to BF16 instead puts the error of the whole sum of
+    // products into every output, which an output smaller than its terms cannot hide.
+    TEST( LinearCudaFlatSaveTests, PerChannelFp8_ABatchIsExactToTheRoundingOfItsOutputs )
+    {
+        using QuantizedLinear =
+            Mila::Dnn::Linear<DeviceType::Cuda, TensorDataType::BF16, Mila::Dnn::Quant::Weight::PerChannelFp8<>>;
+        using DeviceBf16 = Tensor<TensorDataType::BF16, CudaDeviceMemoryResource>;
+
+        constexpr int64_t kIn = 1024;
+        constexpr int64_t kOut = 256;
+        constexpr int64_t kRows = 64;
+
+        std::unique_ptr<IExecutionContext> context;
+        try
+        {
+            context = createExecutionContext( Device::Cuda( 0 ) );
+        }
+        catch ( const std::exception& )
+        {
+            GTEST_SKIP() << "CUDA device not available";
+        }
+
+        std::mt19937 generator( 20261227 );
+        std::uniform_real_distribution<float> distribution( -1.0f, 1.0f );
+
+        const auto toBf16Bits = []( float value )
+            {
+                const uint32_t bits = std::bit_cast<uint32_t>( value );
+                return static_cast<uint16_t>( ( bits + 0x7FFF + ( ( bits >> 16 ) & 1 ) ) >> 16 );
+            };
+
+        const auto fromBf16Bits = []( uint16_t bits )
+            {
+                return std::bit_cast<float>( static_cast<uint32_t>( bits ) << 16 );
+            };
+
+        std::vector<uint16_t> weight_bits( static_cast<size_t>( kOut * kIn ) );
+        for ( uint16_t& bits : weight_bits )
+        {
+            bits = toBf16Bits( 0.1f * distribution( generator ) );
+        }
+
+        std::vector<uint16_t> bias_bits( static_cast<size_t>( kOut ) );
+        for ( uint16_t& bits : bias_bits )
+        {
+            bits = toBf16Bits( distribution( generator ) );
+        }
+
+        const shape_t input_shape{ kRows, kIn };
+        Tensor<TensorDataType::FP32, CpuMemoryResource> host_input( Device::Cpu(), input_shape );
+        for ( dim_t i = 0; i < host_input.size(); ++i )
+        {
+            host_input.data()[ i ] = fromBf16Bits( toBf16Bits( distribution( generator ) ) );
+        }
+
+        DeviceBf16 device_input( Device::Cuda( 0 ), input_shape );
+        copy( host_input, device_input, context.get() );
+        context->synchronize();
+
+        for ( const bool has_bias : { false, true } )
+        {
+            SCOPED_TRACE( has_bias ? "with a bias" : "without a bias" );
+
+            LinearConfig config( kIn, kOut );
+            config.withBias( has_bias );
+
+            QuantizedLinear linear( "proj", config, Device::Cuda( 0 ) );
+            linear.build( BuildContext( input_shape, RuntimeMode::Inference, false ) );
+
+            const size_t weight_bytes = weight_bits.size() * sizeof( uint16_t );
+            linear.loadParameter( "weight", Serialization::TensorBlobView(
+                Serialization::TensorMetadata{ TensorDataType::BF16, shape_t{ kOut, kIn }, weight_bytes },
+                weight_bits.data(), weight_bytes ) );
+
+            if ( has_bias )
+            {
+                const size_t bias_bytes = bias_bits.size() * sizeof( uint16_t );
+                linear.loadParameter( "bias", Serialization::TensorBlobView(
+                    Serialization::TensorMetadata{ TensorDataType::BF16, shape_t{ kOut }, bias_bytes },
+                    bias_bits.data(), bias_bytes ) );
+            }
+
+            context->synchronize();
+
+            const auto path = makeScratchPath( "fp8_batch" );
+
+            {
+                Serialization::SafeTensorsWriter writer( path );
+                linear.saveFlatTensors( writer, "proj", Serialization::TensorSavePass::Declare );
+                writer.beginData();
+                linear.saveFlatTensors( writer, "proj", Serialization::TensorSavePass::Write );
+                writer.close();
+            }
+
+            std::vector<double> weights( static_cast<size_t>( kOut * kIn ) );
+            std::vector<double> scales( static_cast<size_t>( kOut ) );
+
+            {
+                Serialization::WeightsReader reader( path );
+                auto codes = reader.readTensorBlob<CpuMemoryResource>( "proj.weight" );
+                auto stored_scales = reader.readTensorBlob<CpuMemoryResource>( "proj.weight_scale" );
+
+                for ( size_t i = 0; i < weights.size(); ++i )
+                {
+                    weights[ i ] = decodeFp8E4M3( static_cast<const uint8_t*>( codes.data() )[ i ] );
+                }
+
+                for ( size_t o = 0; o < scales.size(); ++o )
+                {
+                    scales[ o ] = static_cast<const float*>( stored_scales.data() )[ o ];
+                }
+            }
+
+            std::error_code ignored;
+            std::filesystem::remove( path, ignored );
+
+            auto& output = linear.forward( device_input );
+            linear.synchronize();
+            auto actual = toHost<TensorDataType::FP32>( output, context.get() );
+            context->synchronize();
+
+            // BF16 keeps 8 significant bits, so rounding to it moves a value by at most this part of itself.
+            constexpr double kBf16Rounding = 1.0 / 256.0;
+
+            double worst = 0.0;
+            int64_t over = 0;
+            int64_t over_with_rounded_weights = 0;
+
+            for ( int64_t row = 0; row < kRows; ++row )
+            {
+                for ( int64_t o = 0; o < kOut; ++o )
+                {
+                    double product = 0.0;
+                    double product_of_rounded_weights = 0.0;
+                    double magnitude = 0.0;
+
+                    for ( int64_t i = 0; i < kIn; ++i )
+                    {
+                        const double term = weights[ o * kIn + i ] * host_input.data()[ row * kIn + i ];
+                        product += term;
+                        magnitude += std::abs( term );
+                        product_of_rounded_weights += host_input.data()[ row * kIn + i ]
+                            * static_cast<double>( fromBf16Bits( toBf16Bits(
+                                static_cast<float>( weights[ o * kIn + i ] * scales[ o ] ) ) ) );
+                    }
+
+                    product *= scales[ o ];
+                    magnitude *= scales[ o ];
+
+                    const double exact = product + ( has_bias ? fromBf16Bits( bias_bits[ o ] ) : 0.0 );
+                    const double error = std::abs( actual.data()[ row * kOut + o ] - exact );
+
+                    // The two roundings, the second on a value the first has already moved, and what FP32 loses in the sum.
+                    const double first = kBf16Rounding * std::abs( product );
+                    const double allowed = first + kBf16Rounding * ( std::abs( exact ) + first ) + 1e-6 * magnitude;
+
+                    worst = std::max( worst, error / allowed );
+                    over += error > allowed;
+                    over_with_rounded_weights += std::abs( product_of_rounded_weights - product ) > allowed;
+                }
+            }
+
+            EXPECT_EQ( over, 0 ) << "of " << kRows * kOut << " outputs; the worst is " << worst << " times what rounding allows";
+            EXPECT_GT( over_with_rounded_weights, 0 ) << "the bound must refuse weights that were rounded after scaling";
+        }
     }
 
     TEST( LinearCudaFlatSaveTests, PerGroupFp4_EmitsNibblePackedWeightAndPerGroupScales )

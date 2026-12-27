@@ -83,7 +83,7 @@ namespace Mila::ChatApp
      */
     export inline AllowedDevices defaultDevices()
     {
-        const std::expected<DeviceType, DeploymentRefusal> type = ModelHandle::deviceTypeFor( DeploymentRequest{} );
+        const std::expected<DeviceType, Deployment::Refusal> type = ModelHandle::deviceTypeFor( Deployment::Request{} );
 
         return type ? AllowedDevices::parse( deviceTypeToString( *type ) ) : AllowedDevices{};
     }
@@ -95,11 +95,11 @@ namespace Mila::ChatApp
      * weights are stored in (Deployment.md 12.6), so Chat never restates what the package already is. The KV
      * cache is the session's setting, or uncompressed until the load chooses one.
      */
-    export inline DeploymentRequest deploymentRequestFor(
+    export inline Deployment::Request deploymentRequestFor(
         Dnn::WeightQuantization quantization, bool quantization_applied_at_load, const AllowedDevices& devices,
         std::optional<Dnn::KvCacheCompression> kv_cache )
     {
-        DeploymentRequest request;
+        Deployment::Request request;
         request.withAllowedDevices( devices ).withKvCacheCompression(
             kv_cache.value_or( Dnn::KvCacheCompression::None ) );
 

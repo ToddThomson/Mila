@@ -210,7 +210,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     TEST_F( Qwen4ModelCudaTests, PlanDeployment_PlansTheRequestedContext )
     {
         const auto plans = ModelType::planDeployment( deviceTablesPath(),
-            DeploymentRequest::fromModelConfig( modelConfig() ).withAllowedDevices( Device::Cuda( 0 ) ) );
+            Deployment::Request::fromModelConfig( modelConfig() ).withAllowedDevices( Device::Cuda( 0 ) ) );
 
         ASSERT_TRUE( plans.has_value() );
         EXPECT_EQ( plans->best().contextLength(), kContext );
@@ -219,16 +219,16 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     // Q4_0 experts and an FP8 KV cache compute at BF16 only, so at FP32 they are refused as a format Qwen 4 does not offer is.
     TEST_F( Qwen4ModelCudaTests, PlanDeployment_RefusesWhatItDoesNotCarry )
     {
-        EXPECT_THROW( (void)ModelType::planDeployment( deviceTablesPath(), DeploymentRequest::fromModelConfig(
+        EXPECT_THROW( (void)ModelType::planDeployment( deviceTablesPath(), Deployment::Request::fromModelConfig(
             modelConfig().withWeightQuantization( WeightQuantization::FP8 ) ).withAllowedDevices( Device::Cuda( 0 ) ) ),
             std::runtime_error );
-        EXPECT_THROW( (void)ModelType::planDeployment( deviceTablesPath(), DeploymentRequest::fromModelConfig(
+        EXPECT_THROW( (void)ModelType::planDeployment( deviceTablesPath(), Deployment::Request::fromModelConfig(
             modelConfig().withWeightQuantization( WeightQuantization::Q4_0 ) ).withAllowedDevices( Device::Cuda( 0 ) ) ),
             std::runtime_error );
-        EXPECT_THROW( (void)ModelType::planDeployment( deviceTablesPath(), DeploymentRequest::fromModelConfig(
+        EXPECT_THROW( (void)ModelType::planDeployment( deviceTablesPath(), Deployment::Request::fromModelConfig(
             modelConfig().withKvCacheCompression( KvCacheCompression::FP8 ) ).withAllowedDevices( Device::Cuda( 0 ) ) ),
             std::runtime_error );
-        EXPECT_THROW( (void)ModelType::planDeployment( deviceTablesPath(), DeploymentRequest::fromModelConfig(
+        EXPECT_THROW( (void)ModelType::planDeployment( deviceTablesPath(), Deployment::Request::fromModelConfig(
             Qwen4ModelConfig( 65 ) ).withAllowedDevices( Device::Cuda( 0 ) ) ), std::invalid_argument );
     }
 

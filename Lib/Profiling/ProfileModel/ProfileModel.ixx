@@ -722,7 +722,7 @@ namespace Mila::Profiling
             phaseName( options.phase ), options.measured_runs, sum_tok_per_s / options.measured_runs, run_tok_per_s );
     }
 
-    void printDeploymentPlan( const Deployment::DeploymentPlan& plan )
+    void printDeploymentPlan( const Deployment::Plan& plan )
     {
         const auto& footprint = plan.footprint();
         constexpr double kMiB = 1024.0 * 1024.0;
@@ -900,7 +900,7 @@ namespace Mila::Profiling
         if ( options.quantization != Quantization::Q4_0 || options.prefill_lengths.empty() )
             throw std::invalid_argument( "--prefill-chunk takes --quantization q4_0 and --prefill-lengths" );
 
-        Mila::Deployment::DeploymentRequest request;
+        Mila::Deployment::Request request;
         request.withWeightQuantization( WeightQuantization::Q4_0 )
             .withKvCacheCompression( options.kv_cache_compression )
             .withContextLength( static_cast<dim_t>( options.context_length ) );

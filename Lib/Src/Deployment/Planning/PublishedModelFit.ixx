@@ -8,9 +8,9 @@ export module Deployment.PublishedModelFit;
 
 import std;
 import Dnn.TensorTypes;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlans;
-import Deployment.DeploymentRefusal;
+import Deployment.Request;
+import Deployment.Plans;
+import Deployment.Refusal;
 import Deployment.OpenRefusal;
 import Distribution.ModelHub;
 import Distribution.ModelStore;
@@ -35,10 +35,10 @@ namespace Mila::Deployment
         PublishedModel model;
 
         /// The planner's plans, best first, when it fits.
-        std::optional<DeploymentPlans> plans;
+        std::optional<Plans> plans;
 
         /// Planned, and nothing fits: the planner's refusal.
-        std::optional<DeploymentRefusal> shortfall;
+        std::optional<Refusal> shortfall;
 
         /// Not planned, because it would not open once installed.
         std::optional<OpenRefusal> refusal;
@@ -71,7 +71,7 @@ namespace Mila::Deployment
      * @throws std::exception when the owner's listing cannot be read.
      */
     export std::vector<PublishedModelFit> planPublishedModels( const IModelHub& hub, const std::string& owner,
-        const DeploymentRequest& request, const ModelStore& store = ModelStore{} );
+        const Request& request, const ModelStore& store = ModelStore{} );
 
     /**
      * @brief Rank planned models as planPublishedModels does, for a caller that planned some of them on requests of its

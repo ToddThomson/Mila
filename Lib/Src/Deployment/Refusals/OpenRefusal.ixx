@@ -12,7 +12,7 @@ namespace Mila::Deployment
     /**
      * @brief The reason a model will not open, and the name it was asked for by (Direction.md 4.3).
      *
-     * Whether the model fits the device is not among them: that is the planner's answer (DeploymentRefusal), read
+     * Whether the model fits the device is not among them: that is the planner's answer (Refusal), read
      * from free memory a resident model still holds. The reason is what an application words for its own reader;
      * the detail is the library's sentence, for a log or a developer.
      */

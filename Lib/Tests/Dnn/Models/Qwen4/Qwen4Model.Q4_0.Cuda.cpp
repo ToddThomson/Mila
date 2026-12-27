@@ -611,9 +611,9 @@ namespace Mila::Tests::Dnn::Models::Qwen4
     TEST_F( Qwen4ModelQ4CudaTests, Plan_HoldsEveryExpertThatFits )
     {
         const auto plans = ModelType::planDeployment( weightsPath(),
-            DeploymentRequest::fromModelConfig( q4ModelConfig() ).withAllowedDevices( Device::Cuda( 0 ) ) );
+            Deployment::Request::fromModelConfig( q4ModelConfig() ).withAllowedDevices( Device::Cuda( 0 ) ) );
         const auto unquantized = ModelType::planDeployment( weightsPath(),
-            DeploymentRequest::fromModelConfig( Qwen4ModelConfig( kContext ) ).withAllowedDevices( Device::Cuda( 0 ) ) );
+            Deployment::Request::fromModelConfig( Qwen4ModelConfig( kContext ) ).withAllowedDevices( Device::Cuda( 0 ) ) );
 
         ASSERT_TRUE( plans.has_value() );
         ASSERT_TRUE( unquantized.has_value() );
@@ -640,7 +640,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         const auto planOf = [&]( const Qwen4ModelConfig& asked )
         {
             return ModelType::planDeployment( weightsPath(),
-                DeploymentRequest::fromModelConfig( asked ).withAllowedDevices( Device::Cuda( 0 ) ) );
+                Deployment::Request::fromModelConfig( asked ).withAllowedDevices( Device::Cuda( 0 ) ) );
         };
 
         const auto fp8 = planOf( config );
@@ -666,7 +666,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         const auto planOf = [&]( const Qwen4ModelConfig& asked )
         {
             return ModelType::planDeployment( weightsPath(),
-                DeploymentRequest::fromModelConfig( asked ).withAllowedDevices( Device::Cuda( 0 ) ) );
+                Deployment::Request::fromModelConfig( asked ).withAllowedDevices( Device::Cuda( 0 ) ) );
         };
 
         const auto q8_0 = planOf( config );

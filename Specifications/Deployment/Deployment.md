@@ -88,7 +88,7 @@ takes the default from the plan and never holds its own -- Chat offers a setting
   are both no smaller. Experts it moves to host memory are not counted: Qwen 4's speedup was measured with them there.
 - **The tokens a round** are the architecture's (`draftTokens`): Gemma 4 12B 3, 26B-A4B 2, Qwen 4 six at most, its head
   stopping sooner where it is unsure. `InstalledModel::speculativeDecode` gives the file and the number.
-- **What the person settled** goes in as `DeploymentPreferences`: the cache, and whether a draft model may be used. Mila
+- **What the person settled** goes in as `Deployment::Preferences`: the cache, and whether a draft model may be used. Mila
   Assistant leaves both open. Chat's `draft_model` is `auto` or `off`; the Python binding's `from_store` takes
   `draft_model=True` for Gemma and Qwen 4, and the inference server `MILA_DRAFT_MODEL`. Both name their cache, BF16 by default.
 - **On the two cards** (*measured*). The 5060 Ti runs Qwen 4 at 262,144 with its head, 70 experts a layer on the card
@@ -137,10 +137,10 @@ them; the two structural decisions below -- a refusal instead of an infeasible p
 the result instead of on a plan -- are the ones to keep.
 
 ```cpp
-std::expected<DeploymentPlans, DeploymentRefusal> planDeployment( path, request );
+std::expected<Deployment::Plans, Deployment::Refusal> planDeployment( path, request );
 ```
 
-- **`DeploymentRequest`** — what the caller asks for. Each plannable knob is either a value or `auto`:
+- **`Deployment::Request`** — what the caller asks for. Each plannable knob is either a value or `auto`:
   the **allowed devices** (a set with no order, every device the build sees when unset; 12.8), placement
   (the planner's, or a `DevicePlacement` the caller fixes, `LayerSplit.md` 6.1), context length (a number, or `auto` between a floor and a ceiling, as
   Chat's `resolveAutomaticContext` already takes them, `Chat.Footprint.ixx:448`). Also
@@ -149,7 +149,7 @@ std::expected<DeploymentPlans, DeploymentRefusal> planDeployment( path, request 
   machine, not a Mila constant.
 - **`DeviceReading`** — one device's identity, free bytes and allocation granularity, taken once by the
   planner.
-- **`DeploymentPlan`** — one deployment that can be loaded: the resolved values (devices,
+- **`Deployment::Plan`** — one deployment that can be loaded: the resolved values (devices,
   `DevicePlacement`, context length, prefill chunk), the readings they were decided against, the
   per-device and total `MemoryStats`, and for each value the **limit** that stopped it being larger
   (section 6). A plan exists only when it can be loaded, so it has no feasibility flag and no field that is
@@ -158,7 +158,7 @@ std::expected<DeploymentPlans, DeploymentRefusal> planDeployment( path, request 
   - **What it was priced for.** The package facts pricing read: architecture, geometry and stored
     weight format. Not a content hash — two packages with the same geometry and format price
     identically, so a plan is valid for either, and invalid for anything else (section 7).
-- **`DeploymentPlans`** — the planner's answer when anything fits: every plan it would offer, ranked by
+- **`Deployment::Plans`** — the planner's answer when anything fits: every plan it would offer, ranked by
   the objective (section 5), never empty. `best()` is `rankedPlans().front()`. Each entry is the best
   plan for one device set the planner considered — each card alone, and the cards together — so a
   caller who prefers "both cards at 65536" to "one card at 8192" loads that entry without planning
@@ -166,7 +166,7 @@ std::expected<DeploymentPlans, DeploymentRefusal> planDeployment( path, request 
   the context (section 5). The ranking lives here rather than on a plan, because a loaded model keeps
   the plan it runs (section 3.6) and must not carry plans it is not running. Until a model splits, each
   allowed device alone is one entry, so a request allowing one device has one.
-- **`DeploymentRefusal`** — the planner's answer when nothing fits what the request allows: the **reason**
+- **`Deployment::Refusal`** — the planner's answer when nothing fits what the request allows: the **reason**
   as an enumerated value (section 6), one **`DeviceShortfall`** per allowed device planned (its reason, its
   reading and the priced footprint that did not fit), the present devices the request did not allow, and any
   name it gave that matches no present device. A device not allowed is described -- id, hardware name, stable
@@ -187,9 +187,9 @@ A plan's parts are consumed at different stages, and each stage receives only it
 | Weight format | dispatch, before construction: it selects the transformer type (`QuantizationDispatch.ixx`) | `WeightQuantization` (existing) |
 | Devices and block placement | construction: execution contexts bind once, here | `DevicePlacement` (`LayerSplit.md` section 4) |
 | Context length, batch, prefill chunk | build | `BuildContext`, which gains the resolved chunk |
-| Readings, footprints, limits | nothing in the graph | `DeploymentPlan`, kept by the model |
+| Readings, footprints, limits | nothing in the graph | `Deployment::Plan`, kept by the model |
 
-A transformer never sees a `DeploymentPlan`. `DeviceId` keeps meaning one device.
+A transformer never sees a `Deployment::Plan`. `DeviceId` keeps meaning one device.
 
 ### 3.5 Alternatives rejected
 
@@ -224,16 +224,16 @@ of it visible:
 
 ```cpp
 // 1. Just run it: every plannable knob auto. A refusal is thrown, naming the reason and the numbers.
-auto model = QwenModel<Cuda, BF16>::load( path, DeploymentRequest{} );
+auto model = QwenModel<Cuda, BF16>::load( path, Deployment::Request{} );
 
 // 2. Look first: plan, inspect, then run exactly that.
 auto planned = QwenModel<Cuda, BF16>::planDeployment( path,
-    DeploymentRequest{}.withHeadroom( 512 * MiB ) );
+    Deployment::Request{}.withHeadroom( 512 * MiB ) );
 
 if ( !planned )
     return report( planned.error().reason(), planned.error().readings(), planned.error().footprint() );
 
-const DeploymentPlan& best = planned->best();    // e.g. 5060 Ti alone, context 4096
+const Deployment::Plan& best = planned->best();    // e.g. 5060 Ti alone, context 4096
 best.contextLimitedBy();                         // ContextLimit::FullPrefillChunk
 
 auto model = QwenModel<Cuda, BF16>::load( path, best );
@@ -250,10 +250,10 @@ throws Mila's own exception carrying the reason and the numbers, and callers of 
 Three rules keep it consistent:
 
 - **One request type for every surface.** C++, Chat, the Python binding and MIS all send a
-  `DeploymentRequest`; no surface has a knob the others cannot express.
+  `Deployment::Request`; no surface has a knob the others cannot express.
 - **Every load is plan, check, execute.** A request with every knob fixed is planned and checked like any
   other, so an explicit deployment and an automatic one cannot diverge (section 7).
-- **A model reports the plan it runs.** A loaded model exposes its `DeploymentPlan`, so what an application
+- **A model reports the plan it runs.** A loaded model exposes its `Deployment::Plan`, so what an application
   shows is the object that ran, not a second derivation of it.
 
 Per family the surface is two entry points, `planDeployment` and `load`, and the types of section 3.3.
@@ -280,7 +280,7 @@ program that reads in between.
 2. **Read** from the system the device's free memory and the host memory that can still be locked. Reading takes nothing, and
    Mila keeps no account of its own of either.
 3. **Plan,** by arithmetic. The host memory a load locks is known exactly, block by block and in order
-   (`DeploymentPlan::pinnedHostBlocks`), so it is a second budget beside the device's in the one search. An automatic context is
+   (`Deployment::Plan::pinnedHostBlocks`), so it is a second budget beside the device's in the one search. An automatic context is
    the longest that this device and the host memory left hold, so it differs between two devices of different memory, and
    with what is already open. A fixed context fits or is refused.
 4. **Take** all the memory the plan names, on the device and on the host, the buffers the weights are read through included, and
@@ -493,7 +493,7 @@ priced a block must fit twice. A network says whether any of its layers
 wants a block (`wantsPrefillScoreRows`), and one that wants none is given none. The planner runs the rule
 once, for the plan it returns, so no plan's context or chunk changes; a request that fixes its context is
 given a block from what that context leaves, as it is given its chunk. The plan records the rows
-(`DeploymentPlan::prefillScoreRows`) and its build context carries them
+(`Deployment::Plan::prefillScoreRows`) and its build context carries them
 (`BuildContext::getPrefillScoreRows`), so a load builds what was priced. Its first use is Gemma's global
 layers on Metal. Design and evidence: `Archived/Dnn/Compute/Devices/Metal/MetalGlobalAttentionPrefill.md` sections 7 and 8.
 
@@ -515,7 +515,7 @@ never phrases it.
 | | `HostMemory` | a longer context leaves more in host memory than can be pinned (section 3.7) |
 | `PrefillChunkLimit` (`plan.prefillChunkLimitedBy()`) | `LargestTheContextPermits` | memory did not reduce it |
 | | `DeviceMemory` | a larger rung does not fit |
-| `DeploymentRefusal::Reason` | `NoAllowedDeviceFits` | every allowed device was planned and none holds the request |
+| `Deployment::Refusal::Reason` | `NoAllowedDeviceFits` | every allowed device was planned and none holds the request |
 | | `AllowedDeviceAbsent` | a device the request named is not present; nothing is planned |
 | | `NoDeviceToPlanOn` | the request named none and the build sees no device the model runs on |
 | `DeviceShortfall::Reason` | `WeightsExceedDevice` | the weights alone exceed the device |
@@ -752,7 +752,7 @@ The `/model list` column still priced capacity then; it has read the planner's a
 
 **Phase 4 — the binding and MIS.** `context_length="auto"` for Python and MIS; samples and documents
 updated. *Exit:* a QuickStart Python session and an MIS request each run with `auto`.
-*Met at `0.21.0-dev+7`:* every session's `load` and `from_store` sends a `DeploymentRequest`, `context_length`
+*Met at `0.21.0-dev+7`:* every session's `load` and `from_store` sends a `Deployment::Request`, `context_length`
 defaulting to `"auto"`, and reports the resolved length as `context_length`; a refusal reaches Python as a
 `RuntimeError` in the binding's words. MIS's `MILA_CONTEXT_LENGTH` defaults to `auto` (the committed `.env` too),
 and its prompt bound and both `/v1/models` cards read the length the load resolved. On the RTX 4070: the Python
@@ -787,7 +787,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
    The package's own weight format was not built until `0.21.0-dev+61` (section 8.1): until then the request
    defaulted to reference weights, so every caller restated the stored format.
 7. **Names and the result shape. DECIDED 2026-09-23**, as the shape to start from and expected to
-   move once real callers use it: `planDeployment` returns `std::expected<DeploymentPlans, DeploymentRefusal>`
+   move once real callers use it: `planDeployment` returns `std::expected<Deployment::Plans, Deployment::Refusal>`
    (section 3.3). Replaced: an always-returned plan marked `feasible` (it let `load` be handed a plan it
    cannot run, and "feasible" overpromises on a display card), `alternatives` on the plan (a loaded model
    would carry plans it is not running; "alternatives" also left unsaid whether the choice was among them)

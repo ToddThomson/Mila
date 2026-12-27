@@ -1,13 +1,14 @@
 /**
- * @file DeploymentRequest.ixx
+ * @file Request.ixx
  * @brief What a caller asks the deployment planner for, the same on every surface.
  *
  * Each plannable value is either fixed or left to the planner. See Specifications/Deployment/Deployment.md section 3.3.
  */
 
-export module Deployment.DeploymentRequest;
+export module Deployment.Request;
 
 import std;
+import Core.FilePath;
 export import Dnn.LanguageModelConfig;
 export import Deployment.SpeculativeDecode;
 export import Deployment.AllowedDevices;
@@ -28,20 +29,20 @@ namespace Mila::Deployment
      * context length is automatic until withContextLength() fixes it. The library default is every plannable value automatic
      * and zero headroom (12.6).
      */
-    export struct DeploymentRequest : LanguageModelConfig<DeploymentRequest>
+    export struct Request : LanguageModelConfig<Request>
     {
         /// The grid the planner searches automatic context lengths on, and the smallest it will choose.
         static constexpr dim_t kContextStep = 1024;
 
-        DeploymentRequest() = default;
+        Request() = default;
 
         /**
          * @brief The same deployment a family's model config describes, with its context length fixed.
          */
         template<typename TConfig>
-        static DeploymentRequest fromModelConfig( const LanguageModelConfig<TConfig>& config )
+        static Request fromModelConfig( const LanguageModelConfig<TConfig>& config )
         {
-            DeploymentRequest request;
+            Request request;
             request.withWeightQuantization( config.getWeightQuantization() )
                 .withKvCacheCompression( config.getKvCacheCompression() );
 
@@ -60,12 +61,12 @@ namespace Mila::Deployment
          *                anyway. Zero means that maximum.
          * @throws std::invalid_argument when the floor is below one grid step or above a nonzero ceiling.
          */
-        DeploymentRequest& withAutomaticContextLength( dim_t floor = kContextStep, dim_t ceiling = 0 )
+        Request& withAutomaticContextLength( dim_t floor = kContextStep, dim_t ceiling = 0 )
         {
             if ( floor < kContextStep || ( ceiling != 0 && floor > ceiling ) )
             {
                 throw std::invalid_argument( std::format(
-                    "DeploymentRequest: automatic context floor {} must be at least {} and not above the ceiling {}",
+                    "Deployment::Request: automatic context floor {} must be at least {} and not above the ceiling {}",
                     floor, kContextStep, ceiling ) );
             }
 
@@ -80,7 +81,7 @@ namespace Mila::Deployment
          * @brief Bytes to leave free on the device: what another process or a display needs, which only the
          *        caller knows.
          */
-        DeploymentRequest& withHeadroom( std::size_t bytes )
+        Request& withHeadroom( std::size_t bytes )
         {
             headroom_bytes_ = bytes;
 
@@ -94,7 +95,7 @@ namespace Mila::Deployment
          * count against the others (Deployment.md 8.1). A plan made this way says what fits an empty card, and a
          * load still plans against free memory.
          */
-        DeploymentRequest& withWholeDeviceMemory()
+        Request& withWholeDeviceMemory()
         {
             whole_device_memory_ = true;
 
@@ -107,7 +108,7 @@ namespace Mila::Deployment
          * One DeviceId is the set of one. The planner chooses the device; a name that matches no present device
          * is refused, never replaced.
          */
-        DeploymentRequest& withAllowedDevices( AllowedDevices devices )
+        Request& withAllowedDevices( AllowedDevices devices )
         {
             allowed_devices_ = std::move( devices );
 
@@ -122,7 +123,7 @@ namespace Mila::Deployment
          *                     number depends on the text: more where the model's next tokens are easy to guess.
          * @throws std::invalid_argument when draft_tokens is out of range.
          */
-        DeploymentRequest& withSpeculativeDecode( const std::filesystem::path& draft_model, dim_t draft_tokens )
+        Request& withSpeculativeDecode( const std::filesystem::path& draft_model, dim_t draft_tokens )
         {
             SpeculativeDecode selection{ draft_model, draft_tokens };
             selection.validate();
@@ -173,9 +174,9 @@ namespace Mila::Deployment
          * @param stored_scheme The scheme the weights header records; empty for reference weights.
          * @throws std::runtime_error when the weights record a scheme this build does not know.
          */
-        [[nodiscard]] DeploymentRequest resolveWeightQuantization( std::string_view stored_scheme ) const
+        [[nodiscard]] Request resolveWeightQuantization( std::string_view stored_scheme ) const
         {
-            DeploymentRequest resolved = *this;
+            Request resolved = *this;
 
             if ( isWeightQuantizationNamed() )
                 return resolved;
@@ -185,7 +186,7 @@ namespace Mila::Deployment
             if ( !stored )
             {
                 throw std::runtime_error( std::format(
-                    "DeploymentRequest: the weights are stored as '{}', which this build of Mila does not read",
+                    "Deployment::Request: the weights are stored as '{}', which this build of Mila does not read",
                     stored_scheme ) );
             }
 
@@ -201,7 +202,7 @@ namespace Mila::Deployment
 
         std::string toString() const
         {
-            std::string result = "DeploymentRequest:\n";
+            std::string result = "Deployment::Request:\n";
             result += baseToString();
             result += std::format( "  context:             {}\n", isContextLengthAutomatic()
                 ? std::format( "automatic, {} to {}", context_floor_,
@@ -213,7 +214,7 @@ namespace Mila::Deployment
             if ( speculative_decode_ )
             {
                 result += std::format( "  speculative_decode:  {} tokens a round from '{}'\n",
-                    speculative_decode_->draft_tokens, speculative_decode_->draft_model.string() );
+                    speculative_decode_->draft_tokens, Core::utf8FromPath( speculative_decode_->draft_model ) );
             }
 
             return result;

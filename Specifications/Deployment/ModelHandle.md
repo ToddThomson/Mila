@@ -71,7 +71,7 @@ One object per opened model, holding:
 - its **tokenizer**;
 - its **protocol**, the grammar it was trained on;
 - its **capabilities**, each read from the one place that knows it;
-- its **plan**, the `DeploymentPlan` it was loaded with;
+- its **plan**, the `Deployment::Plan` it was loaded with;
 - its **record**: name, architecture, variant, lineage.
 
 The family, the device and the precision are erased, each chosen once at load (10.7). The
@@ -368,11 +368,11 @@ As built at `+127` under 10.7; the bodies are in `Lib/Src/Deployment/Implementat
 class ModelHandle
 {
 public:
-    static ModelHandle open( std::string_view name, const DeploymentRequest& request,
+    static ModelHandle open( std::string_view name, const Deployment::Request& request,
                              const ModelStore& store = ModelStore{} );                       // section 3.6
-    static ModelHandle open( std::string_view name, const DeploymentPlan& plan, store );     // section 3.6
-    static std::expected<DeploymentPlans, DeploymentRefusal> planFor( name, request, store );
-    static std::expected<DeviceType, DeploymentRefusal> deviceTypeFor( const DeploymentRequest& );  // 10.7
+    static ModelHandle open( std::string_view name, const Deployment::Plan& plan, store );     // section 3.6
+    static std::expected<Deployment::Plans, Deployment::Refusal> planFor( name, request, store );
+    static std::expected<DeviceType, Deployment::Refusal> deviceTypeFor( const Deployment::Request& );  // 10.7
 
     ILanguageModel& model() noexcept;                                 // descent: generate, observe, save
     template<typename TModel> TModel* as() noexcept;                  // the typed model, or null
@@ -381,7 +381,7 @@ public:
     const Conversation::Protocol* protocol() const noexcept;          // null for a base model
     const ModelCapabilities& capabilities() const noexcept;           // the package's, modalities this build runs
     PromptPrefixReuse promptPrefixReuse() const noexcept;             // the implementation's, read at load (3.1)
-    const DeploymentPlan& plan() const noexcept;
+    const Deployment::Plan& plan() const noexcept;
     const InstalledModel& installed() const noexcept;                 // the store's record: lineage, licence, files
     const std::string& name() const noexcept;
 };
@@ -411,10 +411,10 @@ client, built to the design `ToolCalling.md` replaced, was deleted with the brok
    version this build has no template for is refused here, before any file is read.
 4. The tokenizer, through the descriptor.
 5. `Architecture::Model<D, P>::load( weights, request )`: plan, check, execute (`Deployment.md` section 7). A
-   refusal propagates as `DeploymentRefusedError`; the application words it (`Deployment.md` section 6). The
+   refusal propagates as `Deployment::RefusedError`; the application words it (`Deployment.md` section 6). The
    typed model's plan and prefix reuse are read here, the one point the type is known (3.1).
 
-The factory takes a `DeploymentRequest` rather than a device from the first commit (`ROADMAP.md`), so the
+The factory takes a `Deployment::Request` rather than a device from the first commit (`ROADMAP.md`), so the
 planner is the handle's entry point and not a signature change later. `planFor( name, request )` is steps 1
 and 2 and the family's `planDeployment`, allocating nothing.
 

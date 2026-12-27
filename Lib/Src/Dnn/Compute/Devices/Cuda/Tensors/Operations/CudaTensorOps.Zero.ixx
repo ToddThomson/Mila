@@ -34,7 +34,7 @@ namespace Mila::Dnn::Compute::Cuda
 	export struct ZeroOps
 	{
 		/**
-		 * @brief Zero the contents of a CUDA tensor buffer.
+		 * @brief Zero a CUDA tensor's own elements: for a view, the part of the buffer it names and nothing beside it.
 		 *
 		 * - No-op for empty tensors.
 		 * - Uses cudaMemsetAsync for contiguous device buffers.
@@ -55,7 +55,17 @@ namespace Mila::Dnn::Compute::Cuda
 			requires isValidTensor<TDataType, TMemoryResource>
 		static void zero( Dnn::Tensor<TDataType, TMemoryResource>& tensor, IExecutionContext* exec_context = nullptr )
 		{
-			if ( tensor.getStorageSize() == 0 )
+			// getStorageSize() is the whole buffer's, which from a view's offset runs past the view and off the buffer.
+			constexpr std::size_t bits_per_element = []() constexpr {
+				if constexpr ( requires { TensorDataTypeTraits<TDataType>::bits_per_element; } )
+					return TensorDataTypeTraits<TDataType>::bits_per_element;
+				else
+					return TensorDataTypeTraits<TDataType>::size_in_bytes * std::size_t( 8 );
+				}();
+
+			const std::size_t bytes = ( static_cast<std::size_t>( tensor.size() ) * bits_per_element + 7 ) / 8;
+
+			if ( tensor.getStorageSize() == 0 || bytes == 0 )
 			{
 				return;
 			}
@@ -65,8 +75,6 @@ namespace Mila::Dnn::Compute::Cuda
 				TensorDataTypeTraits<TDataType>::is_float_type || TensorDataTypeTraits<TDataType>::is_integer_type,
 				"Zero fast-path only valid for numeric tensor data types (integer or IEEE floats)."
 			);
-
-			std::size_t bytes = tensor.getStorageSize();
 
 			void* dst = tensor.rawData();
 			if ( dst == nullptr )

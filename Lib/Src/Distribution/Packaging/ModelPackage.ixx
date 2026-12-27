@@ -9,6 +9,7 @@
 export module Distribution.ModelPackage;
 
 import std;
+import Core.FilePath;
 export import Distribution.PackageValidation;
 export import Distribution.PackageRequest;
 
@@ -32,7 +33,7 @@ namespace Mila::Distribution
 
         if ( !input.is_open() )
         {
-            throw std::runtime_error( "cannot open for hashing: " + path.string() );
+            throw std::runtime_error( "cannot open for hashing: " + Core::utf8FromPath( path ) );
         }
 
         Sha256 hash;
@@ -87,11 +88,11 @@ namespace Mila::Distribution
             {
                 throw std::runtime_error( std::format(
                     "{}: not a model package -- no {}",
-                    directory.string(), kManifestFileName ) );
+                    Core::utf8FromPath( directory ), kManifestFileName ) );
             }
 
             return ModelPackage( directory,
-                parseModelManifest( readWholeFile( manifest_path ), directory.string() ) );
+                parseModelManifest( readWholeFile( manifest_path ), Core::utf8FromPath( directory ) ) );
         }
 
         const std::filesystem::path& directory() const noexcept { return directory_; }
@@ -111,7 +112,7 @@ namespace Mila::Distribution
             if ( relative.is_absolute() || relative.has_root_name() )
             {
                 throw std::runtime_error( std::format(
-                    "{}: declared path '{}' is absolute", directory_.string(), file.path ) );
+                    "{}: declared path '{}' is absolute", Core::utf8FromPath( directory_ ), file.path ) );
             }
 
             for ( const auto& component : relative )
@@ -120,7 +121,7 @@ namespace Mila::Distribution
                 {
                     throw std::runtime_error( std::format(
                         "{}: declared path '{}' escapes the package",
-                        directory_.string(), file.path ) );
+                        Core::utf8FromPath( directory_ ), file.path ) );
                 }
             }
 
@@ -241,7 +242,7 @@ namespace Mila::Distribution
 
             if ( !input.is_open() )
             {
-                throw std::runtime_error( "cannot open " + path.string() );
+                throw std::runtime_error( "cannot open " + Core::utf8FromPath( path ) );
             }
 
             std::string contents;
@@ -312,7 +313,7 @@ namespace Mila::Distribution
                 "ModelPackage: {} already describes {}\n"
                 "  packaging \"{}\" here would overwrite it, and one package is one model.\n"
                 "  Use a separate directory, or set replace to rebuild over it deliberately.",
-                manifest_path.string(), existing, incoming_name ) );
+                Core::utf8FromPath( manifest_path ), existing, incoming_name ) );
         }
 
         /**
@@ -340,7 +341,7 @@ namespace Mila::Distribution
 
             ModelFile file;
             file.role = std::move( role );
-            file.path = destination.filename().string();
+            file.path = Core::utf8FromPath( destination.filename() );
             file.bytes = std::filesystem::file_size( destination, ignored );
             file.sha256 = sha256OfFile( destination );
 
@@ -375,7 +376,7 @@ namespace Mila::Distribution
 
             if ( !std::filesystem::exists( source, ignored ) )
             {
-                throw std::runtime_error( std::format( "not found: {}", source.string() ) );
+                throw std::runtime_error( std::format( "not found: {}", Core::utf8FromPath( source ) ) );
             }
 
             const auto destination = directory / name;
@@ -395,7 +396,7 @@ namespace Mila::Distribution
 
             if ( !output.is_open() )
             {
-                throw std::runtime_error( "cannot open " + path.string() + " for writing" );
+                throw std::runtime_error( "cannot open " + Core::utf8FromPath( path ) + " for writing" );
             }
 
             output.write( text.data(), static_cast<std::streamsize>( text.size() ) );
@@ -403,7 +404,7 @@ namespace Mila::Distribution
 
             if ( !output )
             {
-                throw std::runtime_error( "short write for " + path.string() );
+                throw std::runtime_error( "short write for " + Core::utf8FromPath( path ) );
             }
         }
     }
@@ -430,14 +431,14 @@ namespace Mila::Distribution
         if ( !std::filesystem::exists( request.weights, ignored ) )
         {
             throw std::runtime_error( std::format(
-                "weights not found: {}", request.weights.string() ) );
+                "weights not found: {}", Core::utf8FromPath( request.weights ) ) );
         }
 
         std::filesystem::create_directories( request.directory );
 
         ModelManifest manifest;
         manifest.name = request.name.empty()
-            ? request.directory.filename().string() : request.name;
+            ? Core::utf8FromPath( request.directory.filename() ) : request.name;
 
         // Refused before anything is adopted: adoptIntoPackage moves multi-gigabyte weights in,
         // and a refusal that fires after that has already rearranged the caller's disk.
@@ -462,7 +463,7 @@ namespace Mila::Distribution
             if ( !std::filesystem::exists( request.tokenizer, ignored ) )
             {
                 throw std::runtime_error( std::format(
-                    "tokenizer not found: {}", request.tokenizer.string() ) );
+                    "tokenizer not found: {}", Core::utf8FromPath( request.tokenizer ) ) );
             }
 
             manifest.files.push_back( adoptIntoPackage(
@@ -474,7 +475,7 @@ namespace Mila::Distribution
             if ( !std::filesystem::exists( request.drafter, ignored ) )
             {
                 throw std::runtime_error( std::format(
-                    "drafter not found: {}", request.drafter.string() ) );
+                    "drafter not found: {}", Core::utf8FromPath( request.drafter ) ) );
             }
 
             manifest.files.push_back( adoptIntoPackage(
@@ -485,7 +486,7 @@ namespace Mila::Distribution
         {
             if ( !std::filesystem::exists( path, ignored ) )
             {
-                throw std::runtime_error( std::format( "{} not found: {}", role, path.string() ) );
+                throw std::runtime_error( std::format( "{} not found: {}", role, Core::utf8FromPath( path ) ) );
             }
 
             manifest.files.push_back( adoptIntoPackage( request.directory, path, role ) );
@@ -501,7 +502,7 @@ namespace Mila::Distribution
             if ( !std::filesystem::exists( request.license, ignored ) )
             {
                 throw std::runtime_error( std::format(
-                    "license not found: {}", request.license.string() ) );
+                    "license not found: {}", Core::utf8FromPath( request.license ) ) );
             }
 
             manifest.files.push_back( adoptIntoPackageAs(
@@ -513,7 +514,7 @@ namespace Mila::Distribution
             if ( !std::filesystem::exists( request.notice, ignored ) )
             {
                 throw std::runtime_error( std::format(
-                    "notice not found: {}", request.notice.string() ) );
+                    "notice not found: {}", Core::utf8FromPath( request.notice ) ) );
             }
 
             manifest.files.push_back( adoptIntoPackageAs(

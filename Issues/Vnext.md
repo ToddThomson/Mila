@@ -565,7 +565,7 @@ if the v0.20.0 CPM gate trips on it, it is fixed then, in the release.
 
 The supported architecture list is `80;86;89;90;120` on the reasoning that SM 8.0 is the floor
 Mila's kernels draw — the FP4 GEMM gates on `major >= 8` (`CudaLinearOp.ixx:661`) and both GQA
-flash prefill paths throw below it (`Gqa.Flash.Fa2.cu:513`, `Gqa.Flash.Wmma.cu:632`). No one has
+flash prefill paths throw below it (`Gqa.Flash.Fa2.cu`, `Gqa.Flash.Packed.cu`). No one has
 observed it: the dev box has only sm_89 and sm_120. At `rc.1+24` the published "what you need" lines
 (website x5, `getting-started.md`, `Publishing/dockerhub/overview.md`) were narrowed from RTX 30-series
 to RTX 40-series, so a rented A10G or A100 hour is what widens them again.
@@ -1080,7 +1080,7 @@ target is at least 64K at a chunk of at least 512 (`Qwen3.8.md`). 2026-10-18: th
 provided settings -- a value the caller gives is a constraint the plan honours, as the fixed context already is. Not
 checked: what the request, Chat, the server and the binding would each carry.
 
-`Lib/Src/Deployment/Planning/DeploymentRequest.ixx` · `Specifications/Deployment/Deployment.md` section 5
+`Lib/Src/Deployment/Planning/Request.ixx` · `Specifications/Deployment/Deployment.md` section 5
 
 ## Nobody can tell a user when a smaller model beats a larger one quantized harder on their card
 

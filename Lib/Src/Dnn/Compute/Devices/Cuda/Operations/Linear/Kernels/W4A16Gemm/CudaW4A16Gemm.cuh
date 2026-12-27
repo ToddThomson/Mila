@@ -62,7 +62,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
      *
      * Expands the packed FP4 weight tensor into a caller-owned BF16 staging buffer
      * for the 2-phase prefill path (dequantize -> standard BF16 cuBLASLt GEMM),
-     * mirroring cuda_fp8_dequantize_to_bf16. BF16 rounding matches the fused GEMM
+     * as cuda_fp8_widen_to_bf16 does for FP8. BF16 rounding matches the fused GEMM
      * kernels' weight treatment.
      *
      * @param output         Device BF16 staging buffer [out_features x in_features].

@@ -65,6 +65,9 @@ namespace Mila::Distribution
         std::string base_model;
         std::string license;
 
+        /// The model that replaces this one, as a hub coordinate ("mila-llm/<name>"). Empty when nothing does.
+        std::string superseded_by;
+
         /// What the model was trained to do. `instruct` decides the prompt template, which nothing else can infer.
         ModelCapabilities capabilities;
 
@@ -123,8 +126,9 @@ namespace Mila::Distribution
     {
         ModelCapabilities capabilities;
         capabilities.instruct = json.value( "instruct", false );
+        capabilities.declared = json.contains( "capabilities" ) && json[ "capabilities" ].is_object();
 
-        if ( json.contains( "capabilities" ) && json[ "capabilities" ].is_object() )
+        if ( capabilities.declared )
         {
             const auto& declared = json[ "capabilities" ];
 
@@ -151,17 +155,24 @@ namespace Mila::Distribution
 
     /**
      * @brief Write the capabilities and modalities into a manifest or a store record.
+     *
+     * Capabilities the model's own manifest did not declare are left out, so what reads the record finds them unknown
+     * too, not denied.
      */
     export template<typename TJson>
     void writeCapabilities( TJson& json, const ModelCapabilities& capabilities )
     {
         json[ "instruct" ] = capabilities.instruct;
-        json[ "capabilities" ] = {
-            { "instruct", capabilities.instruct },
-            { "thinking", capabilities.thinking },
-            { "tools", capabilities.tools },
-            { "agentic", capabilities.agentic },
-            { "onboarding", capabilities.onboarding } };
+
+        if ( capabilities.declared )
+        {
+            json[ "capabilities" ] = {
+                { "instruct", capabilities.instruct },
+                { "thinking", capabilities.thinking },
+                { "tools", capabilities.tools },
+                { "agentic", capabilities.agentic },
+                { "onboarding", capabilities.onboarding } };
+        }
 
         TJson modalities = TJson::array();
         modalities.push_back( std::string( kTextModality ) );
@@ -341,6 +352,7 @@ namespace Mila::Distribution
         manifest.minimum_mila_version = json.value( "minimum_mila_version", std::string{} );
         manifest.base_model = json.value( "base_model", std::string{} );
         manifest.license = json.value( "license", std::string{} );
+        manifest.superseded_by = json.value( "superseded_by", std::string{} );
         manifest.capabilities = readCapabilities( json );
         manifest.sampling = readSampling( json );
 
@@ -441,6 +453,11 @@ namespace Mila::Distribution
             document = std::move( placed );
         }
 
+        if ( !manifest.superseded_by.empty() )
+        {
+            document[ "superseded_by" ] = manifest.superseded_by;
+        }
+
         writeCapabilities( document, manifest.capabilities );
         writeSampling( document, std::span<const SamplingRecommendation>( manifest.sampling ) );
         document[ "files" ] = files;
@@ -456,7 +473,7 @@ namespace Mila::Distribution
      * not a version is refused instead of read as one this build happens to satisfy. A '-' or '+'
      * suffix is accepted because Mila's own versions carry one.
      */
-    bool parseVersion( std::string_view text, int& major, int& minor, int& patch )
+    export bool parseVersion( std::string_view text, int& major, int& minor, int& patch )
     {
         major = 0;
         minor = 0;
@@ -497,17 +514,15 @@ namespace Mila::Distribution
     }
 
     /**
-     * @brief Refuse an artifact that needs a newer Mila.
+     * @brief Whether a model's weights need a newer Mila than this one.
      *
-     * A version comparison here beats a parse error somewhere inside the tensor index, which is
-     * what a format change would otherwise look like.
+     * @throws std::runtime_error when the manifest's minimum version is not a version.
      */
-    export void requireCompatibleMilaVersion(
-        const ModelManifest& manifest, std::string_view source )
+    export bool needsNewerMila( const ModelManifest& manifest, std::string_view source )
     {
         if ( manifest.minimum_mila_version.empty() )
         {
-            return;
+            return false;
         }
 
         int major = 0;
@@ -529,11 +544,23 @@ namespace Mila::Distribution
             ( static_cast<long long>( current.getMajor() ) * 1000000 )
             + ( current.getMinor() * 1000 ) + current.getPatch();
 
-        if ( current_ordinal < required_ordinal )
+        return current_ordinal < required_ordinal;
+    }
+
+    /**
+     * @brief Refuse a model that needs a newer Mila.
+     *
+     * A version comparison here beats a parse error somewhere inside the tensor index, which is
+     * what a format change would otherwise look like.
+     */
+    export void requireCompatibleMilaVersion(
+        const ModelManifest& manifest, std::string_view source )
+    {
+        if ( needsNewerMila( manifest, source ) )
         {
             throw std::runtime_error( std::format(
                 "{}: requires Mila {} or newer; this build is {}",
-                source, manifest.minimum_mila_version, current.toString() ) );
+                source, manifest.minimum_mila_version, getAPIVersion().toString() ) );
         }
     }
 }

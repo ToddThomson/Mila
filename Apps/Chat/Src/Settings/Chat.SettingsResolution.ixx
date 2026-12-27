@@ -36,27 +36,27 @@ namespace Mila::ChatApp
     export std::filesystem::path resolveConfigRoot()
     {
         using Mila::Distribution::milaArea;
-        using Mila::Distribution::readEnvironmentVariable;
+        using Mila::Distribution::readEnvironmentPath;
 
 #if defined( _WIN32 )
-        if ( const auto app_data = readEnvironmentVariable( "APPDATA" ) )
+        if ( const auto app_data = readEnvironmentPath( "APPDATA" ) )
         {
-            return milaArea( std::filesystem::path( *app_data ) / "Mila", "Chat" );
+            return milaArea( *app_data / "Mila", "Chat" );
         }
 #elif defined( __APPLE__ )
-        if ( readEnvironmentVariable( "HOME" ) )
+        if ( readEnvironmentPath( "HOME" ) )
         {
             return Mila::Distribution::resolveMilaArea( "Chat" );
         }
 #else
-        if ( const auto xdg_config = readEnvironmentVariable( "XDG_CONFIG_HOME" ) )
+        if ( const auto xdg_config = readEnvironmentPath( "XDG_CONFIG_HOME" ) )
         {
-            return milaArea( std::filesystem::path( *xdg_config ) / "mila", "Chat" );
+            return milaArea( *xdg_config / "mila", "Chat" );
         }
 
-        if ( const auto home = readEnvironmentVariable( "HOME" ) )
+        if ( const auto home = readEnvironmentPath( "HOME" ) )
         {
-            return milaArea( std::filesystem::path( *home ) / ".config" / "mila", "Chat" );
+            return milaArea( *home / ".config" / "mila", "Chat" );
         }
 #endif
 
@@ -83,13 +83,13 @@ namespace Mila::ChatApp
         catch ( const nlohmann::json::parse_error& e )
         {
             throw ConfigError( std::format(
-                "Settings: JSON parse error in '{}': {}", path.string(), e.what() ) );
+                "Settings: JSON parse error in '{}': {}", Mila::Core::utf8FromPath( path ), e.what() ) );
         }
 
         if ( !document.is_object() )
         {
             throw ConfigError( std::format(
-                "Settings: '{}' must hold a JSON object of settings.", path.string() ) );
+                "Settings: '{}' must hold a JSON object of settings.", Mila::Core::utf8FromPath( path ) ) );
         }
 
         return document;
@@ -348,7 +348,7 @@ namespace Mila::ChatApp
             for ( const auto& candidate : searched )
             {
                 looked_in += looked_in.empty() ? "" : ", ";
-                looked_in += candidate.string();
+                looked_in += Mila::Core::utf8FromPath( candidate );
             }
 
             throw ConfigError( std::format(
@@ -374,7 +374,7 @@ namespace Mila::ChatApp
         {
             throw ConfigError( std::format(
                 "system_prompt_path ({}): no such file: {}",
-                described_origin, std::filesystem::absolute( resolved ).string() ) );
+                described_origin, Mila::Core::utf8FromPath( std::filesystem::absolute( resolved ) ) ) );
         }
 
         return resolved;
@@ -474,7 +474,7 @@ namespace Mila::ChatApp
             {
                 throw ConfigError( std::format(
                     "Settings file not found: {}",
-                    std::filesystem::absolute( *settings_file ).string() ) );
+                    Mila::Core::utf8FromPath( std::filesystem::absolute( *settings_file ) ) ) );
             }
 
             overrides.push_back( SettingsPatch{
@@ -727,7 +727,7 @@ namespace Mila::ChatApp
             if ( !std::filesystem::is_directory( resolved ) )
             {
                 throw ConfigError( std::format( "folder ({}): no such folder: {}",
-                    settings.describeOrigin( "folder" ), std::filesystem::absolute( resolved ).string() ) );
+                    settings.describeOrigin( "folder" ), Mila::Core::utf8FromPath( std::filesystem::absolute( resolved ) ) ) );
             }
 
             config.tool_folder = std::filesystem::absolute( resolved );

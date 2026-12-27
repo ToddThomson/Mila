@@ -51,19 +51,19 @@ namespace Mila
         /// Gets the major version number.
         /// </summary>
         /// <returns>Major version</returns>
-        int getMajor() { return major_; };
+        int getMajor() const { return major_; }
 
         /// <summary>
         /// Gets the minor version number.
         /// </summary>
         /// <returns>Minor version</returns>
-        int getMinor() { return minor_; };
+        int getMinor() const { return minor_; }
 
         /// <summary>
         /// Gets the patch version number.
         /// </summary>
         /// <returns>Patch version</returns>
-        int getPatch() { return patch_; };
+        int getPatch() const { return patch_; }
 
         /// <summary>
         /// Gets the pre-release tag.

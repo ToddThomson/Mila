@@ -28,6 +28,9 @@ namespace Mila::ChatApp
         /// From the manifest, which is what governs once installed, rather than the listing's tag.
         std::string license;
 
+        /// The model that replaces this one, by the name that installs it. Empty when nothing does.
+        std::string replaced_by;
+
         /// The weight format the manifest declares.
         std::string quantization;
 

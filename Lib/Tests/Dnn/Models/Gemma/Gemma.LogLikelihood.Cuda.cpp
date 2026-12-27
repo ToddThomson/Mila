@@ -57,11 +57,9 @@ namespace Mila::Tests::Dnn::Models
         using MeasuredGemmaQ4_0 = GemmaTransformer<DeviceType::Cuda, TensorDataType::BF16,
             Quant::Weight::PerGroupInt4<32>, GemmaBf16::GemmaSlidingKvPolicy>;
 
-        // ModelFamilyParity.md section 9, items 11 and 13. Set at 1e-3 before the first run, which measured 1.06e-3:
-        // at 64 rows the tied FP8 head stages each weight as bf16( fp8 * scale ) before its GEMM
-        // (CudaFp8Prefill.cu, dequantize_fp8_to_bf16_kernel), where one row applies the scale after the dot
-        // product. Back to 1e-3 in the change that moves the staged path's scale after the dot product.
-        constexpr double kWindowRelativePerplexityTolerance = 2e-3;
+        // ModelFamilyParity.md section 9, items 11 and 13: a window of 64 rows and of one take different paths
+        // through the tied FP8 head, a GEMM and a matvec, and both apply each output's scale after its dot product.
+        constexpr double kWindowRelativePerplexityTolerance = 1e-3;
 
         // <eos> and <end_of_turn>: GemmaModel's own stop set.
         const std::unordered_set<std::int32_t> kGemmaStopTokens{ 1, 106 };

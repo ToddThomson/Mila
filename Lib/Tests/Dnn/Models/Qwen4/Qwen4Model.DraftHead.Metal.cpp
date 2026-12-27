@@ -111,7 +111,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4
         const SpeculativeDecode packed_experts{ tinyFile( "qwen4_tiny_moe_drafter_fitted_q4_0.safetensors" ), kDrafts };
         const SpeculativeDecode packed{ tinyFile( Q8Dense::kHeadFile ), kDrafts };
 
-        const auto planned = []( const DeploymentRequest& asked )
+        const auto planned = []( const Deployment::Request& asked )
         {
             return ModelType::planDeployment( tinyFile( Q8Dense::kWeightsFile ), asked );
         };

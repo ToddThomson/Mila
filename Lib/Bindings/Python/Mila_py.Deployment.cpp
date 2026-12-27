@@ -66,7 +66,7 @@ namespace Mila::Bindings
         const InstalledModel model = requireInstalled( name );
 
         // No device named allows every CUDA device, as a session's load does.
-        DeploymentRequest request;
+        Deployment::Request request;
         request.withAllowedDevices( device_index
             ? AllowedDevices( DeviceId{ DeviceType::Cuda, *device_index } )
             : AllowedDevices::parse( deviceTypeToString( DeviceType::Cuda ) ) );

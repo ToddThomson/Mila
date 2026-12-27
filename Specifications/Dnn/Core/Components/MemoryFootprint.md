@@ -580,13 +580,13 @@ RoPE held an FP32 cos/sin table, one row per context position, `head_dim x 4` by
 geometry, shared across layers by a process-wide registry that each transformer had to correct for in its
 prediction: 3 KiB a token on Gemma 4 (local 256 and global 512), 0.5 KiB on Llama 3.1 8B, 1 KiB on Qwen 3.8. Every
 rotation now calculates its cos and sin where it is used, through one device function (`Rope.Angle.cuh`); the op holds
-no state, the registry is retired (`CudaRopeOp.Cache.ixx`, out of the build), and the transformers' deduplication
+no state, the registry is deleted, and the transformers' deduplication
 went with it.
 
 - **Gate, before the table retired:** the calculated rotation equal to the table's bit for bit, BF16 and FP32, prefill
   and decode, at Llama 3.1 8B's (to 131072), Gemma 4's local and global, and Qwen 3.8's geometries (to 262144),
   decode positions either side of 105615 where `cosf` changes argument reduction. Passed on the final kernel; the
-  test retired with the table (`CudaRopeOp.Calculated.Cuda.cpp`).
+  test went with the table.
 - **Cost, kernel time per op call** (nsys, RTX 5060 Ti, BF16, median of 200). The first calculated kernel, one angle
   per head as the table was read, cost +7 to +56 us a 1024-row prefill chunk and +0.5 to +1.5 us a decode step, a
   layer. The angle depends on the position and the pair, never the head, so the kernel calculates each once per

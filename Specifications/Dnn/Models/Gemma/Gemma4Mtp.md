@@ -473,7 +473,7 @@ decode was launch gaps, and its rows cost 1.07 called decodes. With the verify a
 unchanged, section 3 gave chat 2.0x, code 1.8x, prose 1.5x; replaying both (6b-2, below) measured that.
 
 **The loop in the library -- built 2026-10-05 (6b-1).** A deployment selects the drafter with
-`DeploymentRequest::withSpeculativeDecode( draft_model, draft_tokens )`, K from 1 to 7 and required: the best K
+`Deployment::Request::withSpeculativeDecode( draft_model, draft_tokens )`, K from 1 to 7 and required: the best K
 differs by kind of text (4 for chat and code above, 2 for prose), so a use case supplies it, not the library. The
 plan carries the selection to the load. `GemmaModel` builds the network with K + 1 decode tokens and
 `GemmaTransformer::addDrafter` attaches the drafter as a child (`<network>.drafter`, on the network's context), so

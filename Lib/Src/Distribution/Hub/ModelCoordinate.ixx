@@ -127,4 +127,17 @@ namespace Mila::Distribution
 
         return coordinate;
     }
+
+    /**
+     * @brief What a person types to install the model a coordinate names: its repository, with the owner before it
+     *        only when that is not Mila's own.
+     */
+    export std::string installName( std::string_view spec )
+    {
+        const std::optional<ModelCoordinate> coordinate = parseCoordinate( spec );
+
+        return coordinate.has_value() && coordinate->organization == kDefaultHubOwner
+            ? coordinate->repository
+            : std::string( spec );
+    }
 }

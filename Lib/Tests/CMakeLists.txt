@@ -99,6 +99,7 @@ add_executable( MilaTests
     # MILA file that guards the legacy .bin path no fixture-free test could reach.
     "Dnn/Serialization/SafeTensors.Cpu.cpp"
     "Dnn/Serialization/ParallelFileReader.cpp"
+    "Utils/FilePath.cpp"
     "Dnn/Tensors/Tensor.Constructors.cpp"
     "Dnn/Tensors/Tensor.DataAccess.cpp"
     "Dnn/Tensors/Tensor.DataPointers.cpp"
@@ -360,7 +361,6 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Embeddings/TokenEmbedding.Int6.Cuda.cpp"
         "Dnn/Components/Encodings/Lpe/Lpe.Cuda.cpp"
         "Dnn/Components/Encodings/Rope/Rope.Cuda.cpp"
-        # CudaRopeOp.Calculated.Cuda.cpp retired 2026-10-01 with the table it compared against.
         "Dnn/Components/FFN/GatedMLP/GatedMLP.Cuda.cpp"
         "Dnn/Components/MixtureOfExperts/MixtureOfExperts.Cuda.cpp"
         "Dnn/Components/MixtureOfExperts/Router.Cuda.cpp"
@@ -385,9 +385,6 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Transformers/Llama/Llama.HuggingFaceReference.Cuda.cpp"
         "Dnn/Components/Transformers/Gemma/Gemma.Block.Cuda.cpp"
         "Dnn/Components/Transformers/Gemma/Gemma.Cuda.cpp"
-        # -- RETIRED (ModelFamilyParity.md 8.2, G4): a dense network with a delegated feed-forward, the
-        #    pair it compared, is no longer a type. Kept on disk as the recipe for G4's second change.
-        #"Dnn/Components/Transformers/Gemma/Gemma.DelegatedFeedForward.Cuda.cpp"
         "Dnn/Components/Transformers/Gemma/Gemma.MixtureOfExperts.Cuda.cpp"
         "Dnn/Components/Transformers/Qwen/Qwen.Block.Cuda.cpp"
         "Dnn/Components/Transformers/Qwen/Qwen.DeltaNetBlock.Cuda.cpp"

@@ -2,7 +2,7 @@
 //
 // FlashAttention-2 (row-split) prefill for the Gemma 4 LOCAL sliding-window layers.
 // Head dim 256 -- the ONE regime where classic FA-2 is expressible on Ada. The global
-// layers (head dim 512) stay on the HS-split kernel (Gqa.Flash.Wmma.cu): at 512 the
+// layers (head dim 512) have a kernel of their own (Gqa.Flash.WideHead.cu): at 512 the
 // register-resident O accumulator is 256 f32/thread and spills, which is precisely why
 // that kernel splits the head dimension across warps instead of the query rows.
 //
@@ -101,7 +101,7 @@ namespace Mila::Dnn::Compute::Cuda::Gqa
 
         // Generic -> shared-state-space conversion via explicit PTX (the CUTLASS
         // cast_smem_ptr_to_uint form). The .shared qualifier on ldmatrix below is
-        // load-bearing for the same reason -- see Gqa.Flash.Wmma.cu.
+        // load-bearing for the same reason -- see Gqa.Flash.Packed.cu.
         __device__ __forceinline__ uint32_t shared_address( const void* pointer )
         {
             uint32_t address;

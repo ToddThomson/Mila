@@ -655,8 +655,38 @@ def test_an_effort_the_template_cannot_take_is_refused_by_name(serve, protocol, 
     response = http.post("/v1/messages", json=body)
 
     assert response.status_code == 400
-    assert "output_config.effort" in response.text
+    assert response.json()["error"]["message"].startswith("output_config.effort: Extra inputs are not permitted. ")
+    assert "is not supported by this model" in response.text
     assert fake.prompts == []
+
+
+def test_claude_codes_attribution_block_never_reaches_the_model(serve):
+    http, fake = serve(AnthropicAdapter(), mila.ChatProtocol.gemma(), "Hi.")
+    attribution = {"type": "text", "text": "x-anthropic-billing-header: cc_version=2.1.300; cc_entrypoint=cli;"}
+    rules = {"type": "text", "text": "Be brief."}
+    body = {"max_tokens": 64, "messages": [{"role": "user", "content": "Hi"}]}
+
+    for system in ([attribution, rules], [rules], [attribution], None):
+        assert http.post("/v1/messages", json={**body, "system": system}).status_code == 200
+
+    assert "x-anthropic-billing-header" not in "".join(fake.prompts)
+    assert fake.prompts[0] == fake.prompts[1]
+    assert fake.prompts[2] == fake.prompts[3]
+
+
+def test_a_messages_text_parts_join_with_nothing_between_them_as_the_templates_join_them(serve):
+    parts = [{"type": "text", "text": "One"}, {"type": "text", "text": "two."}]
+    said = [{"role": "user", "content": parts}, {"role": "assistant", "content": parts}, {"role": "user", "content": "Go on."}]
+
+    for protocol in (mila.ChatProtocol.gemma(), mila.ChatProtocol.qwen()):
+        http, fake = serve(AnthropicAdapter(), protocol, "Hi.")
+        assert http.post("/v1/messages", json={"max_tokens": 64, "system": parts, "messages": said}).status_code == 200
+        assert fake.prompts[0].count("Onetwo.") == 3
+
+        http, fake = serve(OpenAIAdapter(), protocol, "Hi.")
+        body = {"messages": [{"role": "system", "content": parts}, *said]}
+        assert http.post("/v1/chat/completions", json=body).status_code == 200
+        assert fake.prompts[0].count("Onetwo.") == 3
 
 
 EARLIER_CALL = {"max_tokens": 64, "messages": [
@@ -711,9 +741,11 @@ def test_a_context_edit_that_would_clear_history_is_refused(serve, edit):
     assert fake.prompts == []
 
 
-def test_omitted_thinking_travels_in_the_signature(serve):
+@pytest.mark.parametrize("display", ["omitted", "updates"])
+def test_omitted_thinking_travels_in_the_signature(serve, display):
+    # Claude Code asks for `updates`, whose reasoning blocks are empty too.
     http, _ = serve(AnthropicAdapter(), mila.ChatProtocol.qwen(), QWEN_ANSWER)
-    body = {"max_tokens": 64, "thinking": {"type": "adaptive", "display": "omitted"},
+    body = {"max_tokens": 64, "thinking": {"type": "adaptive", "display": display},
             "messages": [{"role": "user", "content": "Weather?"}]}
 
     reply = http.post("/v1/messages", json=body).json()

@@ -23,6 +23,8 @@
 
 import Mila;
 
+#include "Common/WholeWeights.h"
+
 namespace Mila::Tests::Dnn::Models
 {
     using namespace Mila::Dnn;
@@ -189,8 +191,8 @@ namespace Mila::Tests::Dnn::Models
 
             for ( const auto& path : { weights_, reference_, truth_ } )
             {
-                if ( !fs::exists( path ) )
-                    GTEST_SKIP() << "Not present: " << path.string()
+                if ( const std::string missing = Common::missingWeights( path ); !missing.empty() )
+                    GTEST_SKIP() << missing
                                  << " -- see Tools/Converters/Gemma/gemma_4_26b_moe/hf_gemma_layer_stream.py";
             }
         }

@@ -5,7 +5,7 @@
  * The `Residual` component implements a residual shortcut y = x + F(x) with
  * configurable connection types (Addition, ScaledAddition, Gated) and optional
  * projection when input/output dimensions differ. Computation is delegated to
- * a device-specific binary operation backend obtained from the OperationRegistry.
+ * the device operation that OperationTraits resolves at compile time.
  */
 
 export module Dnn.Components.Residual;
@@ -105,9 +105,7 @@ namespace Mila::Dnn
          * @brief Execute the forward pass and return component-owned output tensor.
          *
          * The returned pointer is owned by the component and is valid until the
-         * component is destroyed or rebuilt. The backend BinaryOperation signature
-         * is unchanged; the component provides the owned output tensor when
-         * invoking the backend.
+         * component is destroyed or rebuilt.
          *
          * @param input_a Left input tensor.
          * @param input_b Right input tensor.
@@ -376,7 +374,7 @@ namespace Mila::Dnn
         /**
          * @brief Hook invoked after ExecutionContext is set on the base Component.
          *
-         * Create the device-specific BinaryOperation backend via the OperationRegistry.
+         * Creates the backend operation.
          */
         void onExecutionContextSet() override
         {
@@ -473,10 +471,7 @@ namespace Mila::Dnn
         std::unique_ptr<TensorType> input_b_grad_{ nullptr };
 
         /**
-         * @brief Create backend BinaryOperation from OperationRegistry.
-         *
-         * Called by onExecutionContextSet(). Looks up "ResidualOp" in the
-         * OperationRegistry and creates a device-specific implementation.
+         * @brief Create the backend operation OperationTraits resolves for this device and precision.
          *
          * @throws std::runtime_error if operation creation fails.
          */

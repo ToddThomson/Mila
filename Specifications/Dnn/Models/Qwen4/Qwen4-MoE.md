@@ -1013,7 +1013,7 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
   card it takes memory the experts could use; a request that fixes the context avoids it.
 - **Which experts.** The lowest-numbered in each layer until phase E's traces choose; the choice changes no result.
 - **The plan stays within the host memory that can be pinned** (2026-12-21, by arithmetic since 2026-12-26). The system is asked what
-  is left, and what a load pins is known block by block (`DeploymentPlan::pinnedHostBlocks`): the token table, each layer's
+  is left, and what a load pins is known block by block (`Deployment::Plan::pinnedHostBlocks`): the token table, each layer's
   four stacks, the draft head's, the n-gram rows' buffers, then the two staging buffers the weights are streamed through
   (`WeightsReader::getStreamStagingBytes`). `PinnableHostMemoryInfo::required` says what must be left for them. An automatic
   context is bisected on the context grid down to the longest that fits (`ContextLimit::HostMemory`); a fixed one beyond it is
@@ -1796,7 +1796,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      at FP32 all 84 drafts equal and the first of each its probability within 0.1%, after a prefill, between
      decode steps, between rounds with rejections and after a return and a restore, called and replayed; the
      target's logits as they were.
-   - **The loop** (2026-12-23): `DeploymentRequest::withSpeculativeDecode( head, drafts )` and `Qwen4Model::generateWithDraft`,
+   - **The loop** (2026-12-23): `Deployment::Request::withSpeculativeDecode( head, drafts )` and `Qwen4Model::generateWithDraft`,
      Gemma's loop and acceptance rule. The head proposes until it gives a token less than 0.8 (two bars since 2026-12-25, below), `drafts` at most; a round it
      is unsure of from the start is a one-token pass. **Gates**, with a tiny head fitted to be sure and sometimes wrong: at
      FP32 greedy replies equal the ones without the head for 1, 3 and 7 drafts a round, called and replayed, at every

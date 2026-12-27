@@ -158,19 +158,19 @@ namespace
         return precision == TensorDataType::FP16 ? "FP16" : "BF16";
     }
 
-    std::string_view contextLimitName( DeploymentPlan::ContextLimit limit )
+    std::string_view contextLimitName( Mila::Deployment::Plan::ContextLimit limit )
     {
         switch ( limit )
         {
-            case DeploymentPlan::ContextLimit::FixedByCaller:
+            case Mila::Deployment::Plan::ContextLimit::FixedByCaller:
                 return "fixed by the caller";
-            case DeploymentPlan::ContextLimit::TrainedMaximum:
+            case Mila::Deployment::Plan::ContextLimit::TrainedMaximum:
                 return "the trained maximum";
-            case DeploymentPlan::ContextLimit::FullPrefillChunk:
+            case Mila::Deployment::Plan::ContextLimit::FullPrefillChunk:
                 return "a longer context would shrink the prefill chunk";
-            case DeploymentPlan::ContextLimit::DeviceMemory:
+            case Mila::Deployment::Plan::ContextLimit::DeviceMemory:
                 return "device memory";
-            case DeploymentPlan::ContextLimit::HostMemory:
+            case Mila::Deployment::Plan::ContextLimit::HostMemory:
                 return "host memory";
         }
 
@@ -337,7 +337,7 @@ namespace
         return rates;
     }
 
-    void printMemory( std::string_view label, const DeploymentPlan& plan )
+    void printMemory( std::string_view label, const Mila::Deployment::Plan& plan )
     {
         const DeviceReading reading = DeviceReading::take( plan.device() );
         const ProcessMemory process = processMemory();
@@ -392,7 +392,7 @@ namespace
         using Model = typename FamilyModel<TFamily, TPrecision>::type;
 
         // Naming no weight format loads the one the weights are stored in.
-        const DeploymentRequest request = DeploymentRequest().withContextLength( options.context ).withAllowedDevices( Device::Metal( 0 ) );
+        const Mila::Deployment::Request request = Mila::Deployment::Request().withContextLength( options.context ).withAllowedDevices( Device::Metal( 0 ) );
 
         const Clock::time_point start = Clock::now();
         auto model = Model::load( options.weights, request );
@@ -461,7 +461,7 @@ namespace
     {
         using Model = typename FamilyModel<TFamily, TPrecision>::type;
 
-        const DeploymentRequest request = DeploymentRequest().withAutomaticContextLength().withAllowedDevices( Device::Metal( 0 ) );
+        const Mila::Deployment::Request request = Mila::Deployment::Request().withAutomaticContextLength().withAllowedDevices( Device::Metal( 0 ) );
         const auto planned = Model::planDeployment( options.weights, request );
 
         if ( !planned )
@@ -470,7 +470,7 @@ namespace
             return;
         }
 
-        const DeploymentPlan& plan = planned->best();
+        const Mila::Deployment::Plan& plan = planned->best();
 
         std::cout << std::format( "[ planner ] {}: context {}, limited by {}, prefill chunk {}, score rows {}, plan {:.3f} GiB of a working set of {:.3f} GiB "
             "({:.1f}%), free at the reading {:.3f} GiB\n",

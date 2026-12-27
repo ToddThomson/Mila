@@ -7,7 +7,7 @@ export module Deployment.KvCachePrice;
 
 import std;
 import Dnn.TensorTypes;
-import Deployment.DeploymentPlan;
+import Deployment.Plan;
 
 namespace Mila::Deployment
 {
@@ -21,7 +21,7 @@ namespace Mila::Deployment
         /// Empty for a model that holds every expert on the device, or has none.
         std::optional<Mila::Dnn::dim_t> experts_on_device;
 
-        static KvCachePrice of( const DeploymentPlan& plan ) noexcept
+        static KvCachePrice of( const Plan& plan ) noexcept
         {
             return KvCachePrice{ plan.contextLength(), plan.expertsOnDevice() };
         }

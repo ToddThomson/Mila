@@ -85,7 +85,7 @@ namespace Mila::Tests::Deployment
             return reading;
         }
 
-        std::expected<DeploymentPlan, DeviceShortfall> planOf( const MadeUpNetwork& network, DeploymentRequest request, std::size_t free_bytes )
+        std::expected<Plan, DeviceShortfall> planOf( const MadeUpNetwork& network, Request request, std::size_t free_bytes )
         {
             request.withHeadroom( 0 );
 
@@ -150,7 +150,7 @@ namespace Mila::Tests::Deployment
         MadeUpNetwork fused;
         fused.wants_score_rows = false;
 
-        DeploymentRequest automatic;
+        Request automatic;
         automatic.withAutomaticContextLength();
 
         dim_t plans_with_a_block = 0;
@@ -203,7 +203,7 @@ namespace Mila::Tests::Deployment
     {
         const MadeUpNetwork network;
 
-        DeploymentRequest fixed;
+        Request fixed;
         fixed.withContextLength( 8192 );
 
         const std::size_t fused_bytes = bytesAt( network, 8192, 1024, 0 );

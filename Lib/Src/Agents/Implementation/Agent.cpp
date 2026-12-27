@@ -18,8 +18,8 @@ import Dnn.Models.Conversation.Protocol;
 import Dnn.Models.Conversation.RepetitionWatch;
 import Dnn.Models.Conversation.CallCycle;
 import Data.BpeTokenizer;
-import Deployment.DeploymentRequest;
-import Deployment.DeploymentPlan;
+import Deployment.Request;
+import Deployment.Plan;
 import Deployment.InstalledModel;
 import Distribution.ModelStore;
 import Distribution.SamplingRecommendation;
@@ -148,7 +148,7 @@ namespace Mila::Agents
         std::jthread watcher_;
     };
 
-    std::optional<OpenRefusal> Agent::check( std::string_view name, const DeploymentRequest& request, const ModelStore& store )
+    std::optional<OpenRefusal> Agent::check( std::string_view name, const Deployment::Request& request, const ModelStore& store )
     {
         const std::optional<InstalledModel> installed = InstalledModel::find( name, store );
 
@@ -160,7 +160,7 @@ namespace Mila::Agents
         return Handle::check( name, request, store );
     }
 
-    Agent Agent::create( std::string_view name, const DeploymentRequest& request, Session&& session, const ModelStore& store )
+    Agent Agent::create( std::string_view name, const Deployment::Request& request, Session&& session, const ModelStore& store )
     {
         if ( auto refusal = check( name, request, store ) )
         {
@@ -172,9 +172,9 @@ namespace Mila::Agents
         return Agent( std::move( handle ), std::move( session ) );
     }
 
-    Agent Agent::create( std::string_view name, const DeploymentPlan& plan, Session&& session, const ModelStore& store )
+    Agent Agent::create( std::string_view name, const Deployment::Plan& plan, Session&& session, const ModelStore& store )
     {
-        if ( auto refusal = check( name, DeploymentRequest{}, store ) )
+        if ( auto refusal = check( name, Deployment::Request{}, store ) )
         {
             throw OpenRefusedError( std::move( *refusal ) );
         }
@@ -740,7 +740,7 @@ namespace Mila::Agents
         return compactConversation( std::nullopt, emit, stop );
     }
 
-    const DeploymentPlan& Agent::plan() const noexcept
+    const Deployment::Plan& Agent::plan() const noexcept
     {
         return handle().plan();
     }

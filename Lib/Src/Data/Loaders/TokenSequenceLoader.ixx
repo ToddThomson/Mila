@@ -4,6 +4,7 @@ module;
 export module Data.TokenSequenceLoader;
 
 import std;
+import Core.FilePath;
 export import :Config;
 
 import Data.DataLoader;
@@ -95,7 +96,7 @@ namespace Mila::Data
 
             if ( !std::filesystem::exists( tokens_file ) )
             {
-                throw std::runtime_error( "Tokens file not found: " + tokens_file.string() );
+                throw std::runtime_error( "Tokens file not found: " + Core::utf8FromPath( tokens_file ) );
             }
 
             file_size_ = std::filesystem::file_size( tokens_file );
@@ -132,25 +133,12 @@ namespace Mila::Data
 
                 if ( !ready )
                 {
-                    stop_ = true;
-                    cv_producer_.notify_all();
-                    lock.unlock();
-
-                    if ( producer_thread_.joinable() )
-                        producer_thread_.join();
-
-                    cleanupBuffers();
                     throw std::runtime_error( "Failed to initialize first batch within timeout" );
                 }
             }
             catch ( ... )
             {
-                stop_ = true;
-                cv_producer_.notify_all();
-
-                if ( producer_thread_.joinable() )
-                    producer_thread_.join();
-
+                stopProducer();
                 cleanupBuffers();
                 throw;
             }
@@ -158,7 +146,7 @@ namespace Mila::Data
             if ( config_.verbose_logging )
             {
                 std::cout << "TokenSequenceLoader initialized:\n"
-                    << "  File: " << tokens_file << "\n"
+                    << "  File: " << Core::utf8FromPath( tokens_file ) << "\n"
                     << "  Total tokens: " << num_tokens_ << "\n"
                     << "  Window size: " << window_size_tokens_ << " tokens\n"
                     << "  Sequences per window: " << sequences_per_window_ << "\n"
@@ -174,14 +162,7 @@ namespace Mila::Data
 
         ~TokenSequenceLoader() noexcept
         {
-            stop_ = true;
-            cv_producer_.notify_all();
-
-            if ( producer_thread_.joinable() )
-            {
-                producer_thread_.join();
-            }
-
+            stopProducer();
             cleanupBuffers();
         }
 
@@ -499,6 +480,24 @@ namespace Mila::Data
             back_target_tensor_ = std::make_shared<TensorType>( device_, tensor_shape );
         }
 
+        /// Ends the producer thread and waits for it. The caller does not hold mutex_.
+        void stopProducer() noexcept
+        {
+            {
+                // Under the mutex, or the store and the notify can both fall between the producer's check of stop_ and
+                // its wait, which has no timeout: it would then never wake, nor join() return.
+                std::lock_guard<std::mutex> lock( mutex_ );
+                stop_ = true;
+            }
+
+            cv_producer_.notify_all();
+
+            if ( producer_thread_.joinable() )
+            {
+                producer_thread_.join();
+            }
+        }
+
         void cleanupBuffers() noexcept
         {
             front_input_tensor_.reset();
@@ -534,14 +533,13 @@ namespace Mila::Data
                 // seekg/read is instantiated inside a module). fread/fseek do not touch
                 // the sentry template, so the loader compiles cleanly. Same workaround as
                 // MnistDataLoader.
-                std::FILE* file = std::fopen( tokens_file_path_.string().c_str(), "rb" );
+                const Core::FileHandle file_guard = Core::openFile( tokens_file_path_, "rb" );
+                std::FILE* const file = file_guard.get();
 
                 if ( !file )
                 {
                     throw std::runtime_error( "Failed to open tokens file in producer thread" );
                 }
-
-                std::unique_ptr<std::FILE, decltype(&std::fclose)> file_guard( file, &std::fclose );
 
                 auto window_buffer = std::make_unique<TokenId[]>( window_size_tokens_ );
 

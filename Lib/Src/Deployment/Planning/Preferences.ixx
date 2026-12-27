@@ -1,9 +1,9 @@
 /**
- * @file DeploymentPreferences.ixx
+ * @file Preferences.ixx
  * @brief What the person settled of the values chooseDeployment otherwise chooses for a model.
  */
 
-export module Deployment.DeploymentPreferences;
+export module Deployment.Preferences;
 
 import std;
 import Dnn.KvCacheCompression;
@@ -13,7 +13,7 @@ namespace Mila::Deployment
     /**
      * @brief The choices the person made; what is left at its default is chosen for the model.
      */
-    export struct DeploymentPreferences
+    export struct Preferences
     {
         /// How the context is held; empty has it chosen.
         std::optional<Mila::Dnn::KvCacheCompression> kv_cache;

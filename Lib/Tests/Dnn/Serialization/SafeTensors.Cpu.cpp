@@ -730,6 +730,21 @@ namespace Mila::Tests::Dnn::Serialization
         EXPECT_EQ( std::memcmp( blob.data(), values.data(), blob.sizeBytes() ), 0 );
     }
 
+    TEST( SafeTensors, LegacyContainerRejectsATensorExtendingPastEndOfFile )
+    {
+        ScratchFile scratch( "legacy_truncated" );
+
+        const std::vector<float> values{ 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f };
+        writeMilaFormatFile( scratch.path(), R"({"architecture":"gpt2"})", "w", values );
+
+        EXPECT_NO_THROW( WeightsReader reader( scratch.path() ) );
+
+        // A conversion that died part way: the index is whole and the tensors after it are not.
+        std::filesystem::resize_file( scratch.path(), std::filesystem::file_size( scratch.path() ) - sizeof( float ) );
+
+        EXPECT_THROW( WeightsReader reader( scratch.path() ), std::runtime_error );
+    }
+
     TEST( SafeTensors, LegacyContainerStillRejectsAWrongVersion )
     {
         ScratchFile scratch( "legacy_version" );
