@@ -22,7 +22,7 @@ the task-level signal across responses (decision 9).
 
 - **Nothing ends a round that repeats itself.** It runs until the person stops it or the context is full: thinking,
   16,843 tokens in a run of 2026-12-01 and 185,930 characters in 642 s on 2026-11-27; a reply, 2 h 52 min on the
-  Mac on 2026-11-17 (`Issues/Untriaged.md`).
+  Mac on 2026-11-17.
 - **Nothing ends a response that repeats a call.** Two of fifty replays wrote the same file with the same contents 377
   and 547 times; walk 11 made 863 calls until compaction (2026-11-28).
 - **Mila Assistant sets no limits** (`ToolCalling.md` 4: the library sets none and the application sets its own), so

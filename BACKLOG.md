@@ -251,6 +251,21 @@ What is left: llama.cpp and Strata on the same test again; the rate with a full 
 
 `Specifications/Models/Qwen4-MoE.md` sections 6 and 8
 
+#### Qwen 4 35B-A3B is known to run on Linux in Chat alone, not in Mila Assistant or the inference server
+
+`open` · `qwen` · `apps`
+
+The model's own tests pass in WSL, and Chat held a conversation of three turns with file tools there (2026-12-23, RTX 5060 Ti). No run of
+Mila Assistant's session or of the inference server with this model on Linux is recorded; the coding runs through the server do not say which
+system it ran on. Memory is where Linux differs: the package that plans 262,144 tokens on the RTX 4070 under Windows plans 114,688 in WSL,
+held to host memory. Mila Assistant's window is not run on Linux in this project, so its session is what is tested, over stdio. Admitted
+2026-12-26.
+
+Gate: in WSL, on the 16 GB card, `mila-session` and `mila-server` each open the installed package by name at their defaults, hold a
+conversation of several turns and complete a tool call; and the window on Linux is still said to be unverified.
+
+`Specifications/Models/Qwen4-MoE.md` section 8
+
 ### Llama 3 Measured
 
 #### Nobody can say whether a published model scores like its original on standard benchmarks
@@ -430,6 +445,40 @@ checked: how Anthropic and OpenAI join a message's parts, or whether the billing
 
 `Apps/Server/src/mila_llm_server/conversation.py` `text_of`
 
+#### Claude Code's first requests to the inference server are refused, and one refusal ends its run
+
+`open` · `apps`
+
+Two settings Claude Code 2.1.337 sends are refused, each with a 400. **Effort:** for a model it does not recognise it sends
+`output_config.effort`, the server answers that it "is not a setting this model's template has", and the run ends with no round
+(2026-12-05, Gemma 4 26B-A4B). Its documentation (code.claude.com, *LLM gateway protocol*) says it goes on without effort when the
+400 says "Extra inputs are not permitted" naming `output_config.effort`, says the model does not support the effort parameter, or
+begins "Unexpected value(s)" naming `effort-2025-11-24`. The refusal is by design, since reasoning modes are the template's; only its
+words change. **Thinking display:** it sends `thinking.display: "updates"`, the server accepts only `summarized` and `omitted` and
+refuses it twice a session, and the client then drops the setting and works (2026-12-24). Anthropic documents `updates` as text in
+progress-update blocks and an empty string in reasoning blocks; no model here writes progress updates, so it is met as `omitted`.
+Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: Claude Code, with none of its environment switches set, completes a tool flow against the server, and the server's log holds
+no 400 for either setting.
+
+`Apps/Server/src/mila_llm_server/protocols/anthropic/messages.py`
+
+#### The inference server's guide does not say that Qwen 4 works with Codex, Claude Code and Hermes Agent
+
+`open` · `apps` · `docs` · `qwen`
+
+*Tested With* has a column for Qwen 3.8 27B, which this release does not offer, and none for Qwen 4 35B-A3B, which passed the coding tests with
+all three (2026-12-23, `Qwen4-MoE.md` section 8). The advice on context and thinking is written round Qwen 3.8 too, and Claude Code is
+listed at 2.1.300, where 2.1.337 sends settings the server refuses (the first item on Claude Code above). Work: each harness at its current
+version run with every model the release offers that calls tools, on the server as it will ship, and the guide rewritten from those runs,
+Llama included, with what does not work said. It is the text the website's page for the server is made from. Admitted 2026-12-26.
+
+Gate: every model offered that calls tools has a column, every cell comes from a run on the release's server, and Qwen 3.8 is not
+recommended anywhere in the guide.
+
+`Apps/Server/docs/harnesses.md` *Tested With*, *Context Window*, *Thinking*
+
 ### The Desktop Agent
 
 #### Nothing keeps a tool inside the folder it was given, or off local addresses
@@ -475,13 +524,14 @@ scenarios 1 to 11 on Llama, Gemma and a real install; tool calls through `Mila::
 
 `Specifications/Apps/MilaAssistant.md` sections 6.1, 8
 
-#### Tool calling has never been driven end to end on Llama
+#### Tool calling has never been driven through an app's task on Llama
 
 `open` · `llama` · `apps`
 
-Gemma 4 is validated through both applications across plain-chat, single-tool and tool-result-resume flows. Llama
-3.1 8B has never been driven through a single tool call, from Chat or over the wire; the framework is family-neutral,
-and what is missing is the evidence that Llama's grammar reaches it. Moved from `Vnext.md`, where moving it out had
+Gemma 4 is validated through both applications across plain-chat, single-tool and tool-result-resume flows. Llama 3.1 8B and
+3.2 3B have been given one question about the weather, through the agent, the server and Chat (2026-10-25), and did it badly:
+calls promised and not made, calls in a shape the template does not define, a result called made up. The counts are in
+`Issues/Vnext.md`, *What Llama's models do when they are offered a tool*. Neither is recorded finishing a task of several calls. Moved from `Vnext.md`, where moving it out had
 narrowed the Models criterion and `README.md`'s Llama section; the theme's criterion now restates it.
 
 #### Nothing Mila changes in a project's files can be undone, and a project has no folder of its own
@@ -495,6 +545,11 @@ from the project's page or by asking Mila, kept in the root's own `.mila` and ne
 a version round each change Mila or its command makes, the person's own changes first, and keeps `.mila` from commands.
 Left: what the person does in the explorer as versions of its own; `read_history` and `restore_version`; and *History* on
 the project's page.
+
+Four points a first look at real folders has to settle (2026-12-26, none seen in use): a project that is a large folder is copied whole
+into `.mila/History` before Mila's first change, up to half the drive's free space, the reply waiting with nothing said; `Data/Records`,
+written by Mila's connectors, is recorded as the person's change; an outer project's commands can reach the `.mila` of a project whose folder
+lies inside it; and deleting a project leaves its `.mila` in the folder, where `AssistantProjects.md` says the history goes with it.
 
 `Specifications/Apps/AssistantProjects.md` sections 2, 3, phases 1 and 2
 
@@ -639,13 +694,12 @@ by the decision that the Mac version has full parity with Windows in this releas
 
 `Specifications/ContainedPrograms.md` section 11
 
-#### On Linux Mila Assistant cannot run a command, and a tool is held to no folder
+#### On Linux Mila Assistant cannot run a command
 
 `open` · `agents` · `apps` · `mila-src`
 
-The grant's file checks are Windows and macOS only, so on Linux a tool working in a folder is held
-to none and none is offered, and `run_command` has no container there. Work: the grant's file checks on Linux, with
-the same refused-beside-allowed tests; the Linux candidate of `Agents.MxcProgramContainer` over MXC's bubblewrap
+The grant's file checks are built on Linux and tested in WSL (`ToolCalling.md` 3.4), and `run_command` has no container
+there. Work: the Linux candidate of `Agents.MxcProgramContainer` over MXC's bubblewrap
 backend, whose accepts and refusals match Windows' (`Notebooks/MxcConformance.md`); and the environment, shell and
 program folders for Linux. Tested in WSL; the window there is unverified. Moved from `Issues/Vnext.md` by the
 decision that running commands is a feature of all three platforms (`ContainedPrograms.md` decision 16, 2026-11-26).
@@ -705,6 +759,95 @@ on Windows, macOS and Linux. Built in one change with the move of that memory in
 `.mila` (2026-12-06: a project is a container), since both rewrite every memory file once.
 
 `Specifications/Apps/AssistantStoreProtection.md`, `Specifications/Apps/AssistantProjects.md` 10.1
+
+#### Mila's file tools write inside a folder's `.git`
+
+`open` · `agents` · `mila-src`
+
+Nothing refuses a write under `.git`. On 2026-11-28 Gemma 4 26B-A4B wrote `.git/COMMIT_EDITMSG` with `write_file` and ran `git commit
+--amend`, again and again. A repository's own files are git's to change: a write there can break the repository or rewrite its history
+unseen. `GrantFolder::off_limits`, which already keeps `.mila` from the file tools and from commands, is the likely means, with one
+difference to settle: git run as a command has to write there still. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: on Windows, macOS and Linux a file tool is refused a write under `.git` by any name that leads there, a `.git` that is a file
+included, and git run as a command still commits.
+
+`Lib/Src/Agents` (`FileTools`, `ToolGrant`)
+
+#### A tool call once ran in Mila Assistant's window without the person being asked
+
+`open` · `apps` · `agents`
+
+Seen once, 2026-10-24, in the first scripted window run (Llama 3.2 3B FP4, `get_weather`): the call ran and its result was stored while the
+script clicked nothing; a later call in a new conversation did ask. Five later runs each asked, and the first run's files were
+overwritten, so what the page received is not known. The code that asked then, `approveToolCall`, has been replaced by `askAboutCall`,
+and nobody has looked for the fault since. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Work: the paths by which a call that must be asked about can run without an answer, read and tested in today's code.
+
+Gate: a test per path by which a call is answered without the person, each showing the rule that allowed it; and a scripted window run
+of the same two turns, repeated, in which every call that must be asked about is asked.
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` (`askAboutCall`)
+
+#### What a person agrees to in Mila Assistant leaves out the terms of what it carries
+
+`open` · `apps` · `distribution`
+
+A person accepts Mila's `License.md`, which grants rights to Mila's own code and says nothing of the libraries beside it. NVIDIA's CUDA
+EULA (v13.5, 1.1.2 item 5) asks that "the terms under which you distribute your application must be consistent with the terms of this
+Agreement". Visual Studio's *Distributable Code* terms of 2013 and 2015 asked that end users agree to terms that protect that code at
+least as much; the 2026 text has not been read. The installer carries NVIDIA's EULA in `Licences/`. Two more of the same kind:
+
+- **A model's licence** is a name on the first-run card with no way to read its text, since `models.list` carries the manifest's licence
+  name alone. Whether *Install* says the person accepts it is not decided.
+- **Tavily's terms** have not been read for whether a saved conversation may keep search results, as it does today.
+
+Not decided: whether the accepted terms name the third-party terms the app carries, which is a question for counsel. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: the terms shown before first use are the ones decided for everything the installer carries, a model's licence can be read before it is
+installed, and what a conversation keeps of a search is what Tavily's terms allow.
+
+`Apps/Assistant/Session/Src/Settings/Assistant.MilaLicense.ixx` · `NOTICE.md` *What Mila Assistant carries* · `Specifications/Apps/AssistantOnboarding.md` 4.1
+
+#### Mila Assistant cannot work through a long job while the person is away
+
+`in progress` · `apps` · `agents`
+
+Admitted 2026-12-26, a deliberate growth of scope. A project's plan is saved in the project, and nothing
+works through it: its steps have no check and leave no notes, and a run with nobody there stops at its first command unless commands were
+allowed for that chat. Work, in order: Mila works through the plan by itself, checking each step; the person interrupts, pauses or stops
+it; and it picks up after being cut off. Contained commands run unasked first (`AssistantInterface.md` 5.6), which waits on the project's
+history. Beside the item on workers above, which does not name a plan of several tasks. On Windows, macOS and Linux.
+
+`Specifications/Apps/AssistantMasterSession.md` 4.4 · `Apps/Assistant/Session/Src/Tools/Assistant.TaskPlan.ixx`
+
+#### Mila can start a second project for work asked for inside one
+
+`open` · `apps`
+
+In the project "Shed", asked to make a plan and write its first file, Mila made a project "Shed Planning" without asking, in one of three
+sessions that began with the same words (2026-12-26, Gemma 4 12B Q4_0), and the plan and the file went there. `make_project` is allowed by
+rule and is not held back while a project is in focus, so only the prompt keeps the work where the person is. Likely fix: with a project in
+focus the call is refused unless the person agreed to a new project, as another plan is refused while one has steps left. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: with a project in focus, no project is made that the person did not agree to, shown by a test of the refusal.
+
+`Apps/Assistant/Session/Src/Implementation/SessionProcess.ChatTools.cpp` (`focusRefusal`)
+
+#### A file changed just as the Project Explorer opens can be missed on Windows
+
+`open` · `apps`
+
+The watcher asks Windows for changes from its own thread, after its constructor has returned, so a file made at once comes before the first
+request and is never said: the person sees it missing from the tree until its folder is read again.
+`ProjectExplorerTest.AChangeInAnOpenFolderIsSaidWhileTheRootIsWatched` fails every time with its folder on a ReFS drive and passes on NTFS;
+with 200 ms between the two it passes, 5 runs of 5 (2026-12-26). Likely fix: the constructor waits until the first request is made. macOS's
+and Linux's watchers are not checked for the same. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: the test passes on NTFS and on ReFS, and a change made as soon as the watcher returns is said on all three platforms.
+
+`Apps/Assistant/Session/Src/Explorer/Assistant.FolderWatcher.Windows.ixx`
 
 ### A Developer Can Start
 
@@ -872,6 +1015,20 @@ Gate: every model `mila-llm` published at v0.20 loads on this tree as installed,
 prompt in a piped Chat session -- the 12B by the two readers above, the Llama packages likewise, and Qwen
 by confirming that nothing it carries changed.
 
+#### Models a person installed with v0.20 are not found after an upgrade, because the store has moved
+
+`open` · `distribution` · `apps` · `mila-src`
+
+At `0.21.0-dev+163` the store moved from `%LOCALAPPDATA%\Mila` (and `~/.cache/mila`) to the Mila folder's `Store`, and Chat's `chat.json` from
+the top of `%APPDATA%\Mila` (and `~/.config/mila`) to its `Chat`. Nothing moves a v0.20 install's models or settings, so an upgrade shows
+an empty store and downloads again what is on the disk. Proposed, not decided: the library moves an old store into `Store` on first use, and
+Chat does the same for `chat.json`. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: on Windows and Linux, a store and a `chat.json` written by v0.20 are found by v0.21 at its first start, no model is downloaded again, and
+a move cut off part way loses nothing.
+
+`Lib/Src/Distribution/Store/ModelStore.ixx` (`resolveStoreRoot`) · `Apps/Chat/Src/Settings/Chat.SettingsResolution.ixx` (`resolveConfigRoot`)
+
 #### A Mila one release behind the newest build of a model cannot install it
 
 `open` · `distribution` · `mila-src`
@@ -978,7 +1135,7 @@ mixture of experts' router and bank have Metal operations, each checked against 
 HuggingFace's (2.2 there). Gemma 4 12B decodes with Google's drafter on Metal, its greedy output that of decoding
 without it (`Metal/MetalBackend.md` section 4.6). The Gemma 26B-A4B, Qwen 4 and decode replay on a Mac are the
 items below. What remains here: Llama's FP8 and FP4 tests on the decided gate, which still fail on the old one
-(`Issues/Untriaged.md`), and the drafter against HuggingFace and sampled. The planner chooses a context at 99% of a
+(`Notebooks/MetalQuantizedWeights.md` 2.3), and the drafter against HuggingFace and sampled. The planner chooses a context at 99% of a
 Mac's working set, where the model runs and macOS swaps the rest of the Mac out (`MetalFirstModel.md` section 5).
 `Specifications/Metal/MetalBackend.md` section 9.
 
@@ -990,7 +1147,7 @@ Metal has the mixture of experts' router and Q4_0 bank operations, each checked 
 (`Notebooks/MetalGemma.md`), but the 26B-A4B has not loaded on Metal. Work: the whole model on Metal in Q4_0, with the
 FP8 global cache, its gate against HuggingFace FP32, and its rates beside llama.cpp's; the bank's grouped prefill, as
 CUDA's `CudaMoeOp` has (backend parity, `MetalBackend.md` decisions); and the FP8 cache widened inside attention's
-tile, as CUDA does, where Metal widens it in a separate pass (`Issues/Untriaged.md`). Arithmetic, not measured: its
+tile, as CUDA does, where Metal widens it in a separate pass (`gqa_expand_fp8_rows` in `MetalGqaOp.ixx`), against `Quantization.md` KV decision 2. Arithmetic, not measured: its
 Q4_0 weights are 13.5 GiB against the M1 Pro's 11.84 GiB working set, so it is tested on a Mac of 24 to 32 GB or more.
 Moved from `Issues/Vnext.md` by the decision of 2026-11-27, with the grouped prefill. No such
 Mac is available to the project today.
@@ -1035,6 +1192,21 @@ it carries LLVM's C++ runtime inside itself and reaches the network through macO
 and the files of a folder the person gives it through the grant's file checks, both tested on the Mac. Not labelled experimental where it is offered.
 Not looked at: whether GitHub's macOS
 runners reach Metal for CI.
+
+#### Nothing tells a person how to build Mila on a Mac
+
+`open` · `docs` · `build`
+
+The success criterion has Chat and `mila-store` built on a Mac "with the documented toolchain", and `getting-started.md` and the README name
+only Windows and Linux. What a build needs is known and written where only a developer looks: Homebrew's Clang and libc++, Xcode with its
+Metal Toolchain (`xcodebuild -downloadComponent metaltoolchain`), macOS 27, and the `macos-clang-release` preset. Work: the prerequisites, the
+build and the first run of Chat for a Mac in `getting-started.md`, the compiler table's row, the README's platforms, and which models a 16 GB Mac
+holds. Not labelled experimental. Admitted 2026-12-26.
+
+Gate: on a Mac with none of the toolchain installed, the written steps alone build Chat and `mila-store`, install a model and get an answer
+from it.
+
+`getting-started.md` sections 1, 3 and 6 · `CMakePresets.json` (`macos-clang-base`) · `Specifications/Metal/MetalBackend.md` section 9
 
 #### Mila for Python does not build on a Mac
 
@@ -1163,6 +1335,19 @@ Q4_0 kernel changed the order of the sums again: worst 2.14e-2 against the bar o
 `Lib/Tests/Dnn/Models/Gemma/GemmaModel.HuggingFaceReference.Metal.cpp` `AcrossTheWindowEdge`,
 `GemmaModel.HuggingFaceReference.Cuda.cpp` `Q4_0_AcrossTheWindowEdge`
 
+#### Qwen 4 writes a yes or no argument as `True`, and the call is refused
+
+`open` · `qwen` · `agents` · `mila-src`
+
+Seen 2026-12-22 in Mila Assistant: `make_project` was called twice with a boolean written `True`, which is read as JSON, where only `true` is
+a boolean, and so refused as a string. The app's descriptions said "True when" and now say "true when". Qwen's own template writes `true`, so
+the capital form is likely the model echoing the description. To decide: whether the reader takes `True` and `False` for a parameter the
+schema makes a boolean; it sees no schema today. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: a call whose boolean is written `True` runs with the value it means, and a parameter that is text keeps the word `True` as text.
+
+`Lib/Src/Dnn/Models/Qwen/Qwen.Protocol.ixx` (`typedParameterValue`)
+
 ### Internal fixes
 
 Defects in the library the user admitted to this release with no ROADMAP criterion behind them.
@@ -1207,7 +1392,7 @@ FP64, and `Gemma.LogLikelihood.Cuda.cpp`'s window bound set back from 2e-3 to 1e
 
 `open` · `distribution` · `build` · `mila-src`
 
-`WeightsReader` and `SafeTensors` open with `std::fopen( filepath.string().c_str(), ... )`. On Windows
+`WeightsReader`, `SafeTensors` and `LocalDirectoryHub` open with `std::fopen( filepath.string().c_str(), ... )`. On Windows
 `path::string()` converts to the ANSI code page, so a path it cannot represent fails to open, and the store lives
 under `%LOCALAPPDATA%`: a user whose profile name has such characters cannot load any model. Found 2026-09-29
 clearing the `fopen` deprecation warning; not reproduced. The fix opens by `path::c_str()` (wide on Windows) without
@@ -1480,7 +1665,8 @@ QAT checkpoint). Admitted 2026-10-20, out of `Untriaged.md`.
 
 Work: the 26B's BF16 weights reconverted; the three tests skip, naming the reason, when the file is not a complete
 weights file; the Gemma converter writes beside its destination and renames on success, so a converter that dies
-leaves no file.
+leaves no file; and `ShardedCheckpoint` (`Converters/common.py`) reads each tensor at its offset, since `safe_open` could not map
+Google's 49.9 GB shard (os error 1455, 11 GB of commit free), where plain reads worked.
 
 Gate: the full suite passes with the 26B's BF16 weights absent, partial and complete, and a conversion killed part
 way leaves no file at its destination.
@@ -1502,3 +1688,53 @@ Gate: a client that resets an idle keep-alive connection leaves no error and no 
 an exception in a request still logs one.
 
 `Apps/Server/src/mila_llm_server/app.py` (event loop)
+
+#### Zeroing part of a tensor on CUDA writes past the part, and can run past its memory
+
+`open` · `mila-src`
+
+The byte count is `getStorageSize()`, the whole buffer's, while the destination starts at the view's offset, so a view at offset k zeroes k
+elements past the buffer's end. Found by reading, when the same line failed a test on Metal; not run on CUDA. Whether any caller zeroes a
+view, and whether `Tensor::getStorageSize`'s other callers make the same mistake, has not been looked at. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: a test zeroes a view in the middle of a tensor on CUDA and finds every element outside it unchanged; each other caller of
+`getStorageSize` is read for views.
+
+`Lib/Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/CudaTensorOps.Zero.ixx:69`
+
+#### Destroying a token loader can hang the program for good
+
+`open` · `training` · `mila-src`
+
+A full suite stopped at `Reset_Functionality` for two and a half hours on 2026-11-04. `~TokenSequenceLoader` sets `stop_` and notifies without
+holding the mutex, so it can fall between the producer's check of `stop_` and its untimed wait: the notify is lost and `join` never returns. The
+cause is read from the code, not reproduced; 123 repeats alone passed. Likely fix: `stop_` set under the lock. Beside it, a test sets
+`max_queue_size`, which the loader no longer reads and Clang warns about; the field goes, or the test does. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: `stop_` is written under the mutex the producer waits with, and the loader's tests pass a thousand repeats.
+
+`Lib/Src/Data/Loaders/TokenSequenceLoader.ixx` · `Lib/Tests/Data/Loaders/TokenSequenceLoader.cpp`
+
+#### The commit check passes when `Version.txt` is empty
+
+`open` · `ci`
+
+"The release version is written consistently" passed on 2026-12-23 after a script had emptied the file, since the check compares the published
+sites with each other and reads `Version.txt` only under `--expect`. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: the check refuses a `Version.txt` that is empty or is not a version.
+
+`Publishing/hooks/commit_checks.py` · `Publishing/release/version_sites.py` (`command_check`)
+
+#### Two Mila programs can take the same card, and the second is given whatever memory is left
+
+`open` · `architecture` · `apps` · `mila-src`
+
+Nothing records which program is using a device, so a second one gets a shorter context, or a refusal about memory that does not name the cause,
+and the two slow each other. Decided in `Deployment.md` 12.12: a card has one owner, first come first served, and a second program is refused at
+once with the owner named. That section lists its open points, among them how a claim ends when a program crashes, on Windows, macOS and Linux.
+It is the claim step 1 of 3.7 opens a model with. Admitted 2026-12-26, out of `Untriaged.md`.
+
+Gate: `Deployment.md` 3.7, H5, on each platform, and a program killed while it owns a card leaves the card free.
+
+`Specifications/Deployment.md` 3.7, 12.12 · `Lib/Src/Deployment/ModelHandle.ixx`

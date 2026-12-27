@@ -152,8 +152,8 @@ between the card and pinned host memory with the most used on the card, and its 
 (`Models/Qwen4-MoE.md`). The KV cache at FP8 gives the memory it frees to the context and to experts.
 
 **It is built on CUDA first and on Metal in the same release.** How fast it should be is not known from Mila alone, so
-it is measured beside llama.cpp and Strata, an engine made for models larger than the card, and what that shows
-decides whether its draft head and NVFP4 experts are built here.
+it is measured beside llama.cpp and Strata, an engine made for models larger than the card. Its draft head is built and
+used by default; whether NVFP4 experts are built here waits on what those measurements show.
 
 **Success criteria:** a person installs Qwen 4 35B-A3B by name and talks to it in Mila Assistant, Chat and through the
 inference server, on Windows and Linux, on the 16 GB card, and a plan Mila accepts loads; its logits match HuggingFace's
@@ -263,9 +263,10 @@ on Gemma, Llama and Qwen by changing only the model's name, `plan()` and `model(
 the agents API is in the Mila library, built on the rest of it, and nothing else in the library imports it; a program changes its model, or its context, and keeps its tools, rules, grant and conversation; Mila Assistant and
 Chat each build on `Mila::Agents` alone, neither linking the other's code, and neither holds code that knows which family
 a model belongs to; no dispatch site in `Mila::Agents` carries a
-per-family branch; and across a multi-turn tool session, prefill tokens per turn equal the tokens the turn added,
-measured, for every family that permits prefix reuse, Qwen from the position it saved at the end of the previous
-turn; and on Windows 11 26H2, on macOS 15 or later and on Linux, with commands on as they are by default, Mila Assistant runs a
+per-family branch; and across a multi-turn tool session, measured for every family, a round within a reply
+prefills only the results it adds, and the next message prefills only what the model's template renders differently from
+what the model holds, such as the reasoning it drops, Qwen from the position it saved at the end of the previous
+prompt; and on Windows 11 26H2, on macOS 15 or later and on Linux, with commands on as they are by default, Mila Assistant runs a
 command in the chosen folder, asked first, and a test per kind of access the container refuses -- a file outside, a
 name inside for a file outside, a file also in a denied folder, a write to a read-only folder, the network with none
 granted, a private address with it granted, the person's screen -- shows it refused beside the same access inside
@@ -283,7 +284,9 @@ Linux, the person talks to Mila Assistant in one conversation, moving between th
 switch; Mila's work in a project, its own or a worker's, is that project's session, restored in one step from its
 history; and Mila's chat and a worker take turns on one model with no prefill of what each held, its tokens equal
 to a fresh prefill's, on every family and both backends, the save and restore times measured
-(`AssistantMasterSession.md`); and, tentatively (`MilaVision.md` 9.1),
+(`AssistantMasterSession.md`); and on Windows, macOS and Linux, once the person starts it, Mila works through a project's
+plan by itself, checking each step before the next; the person can interrupt, pause or stop it; and a run cut off goes on
+from the last step finished (`AssistantMasterSession.md` 4.4); and, tentatively (`MilaVision.md` 9.1),
 on Windows, macOS and Linux, Settings shows each device, each model that runs there and what it is measured to do; a
 second model resident beside the agent does Mila Assistant's background work where the machine has room, with what it
 costs the agent measured; and a frontier model is asked only on the person's explicit request, off by default, each

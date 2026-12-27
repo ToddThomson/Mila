@@ -865,7 +865,7 @@ by name, Windows only so far: steps 1 and 2 on the 5060 Ti, steps 4 to 7 on both
   - Rewind, a saved position and the log-likelihood path, which `../Qwen4.md` phase 5 extends to the per-layer
     embedding's state.
   - A network's `resetKvCache` leaves the attention refusing the next prefill, in every family. Filed in
-    `Issues/Untriaged.md`; the test builds a network per prompt.
+    `Issues/Vnext.md`; the test builds a network per prompt.
 - **Step 7, up to the real checkpoint.**
   - *The geometry from the weights.* `WeightsReader::getModelSettings()` gives the settings the file stores, every
     key, and `Qwen4Config::fromModelSettings` reads the converter's keys from it. It refuses a file that is not
@@ -1033,7 +1033,7 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
   layer fit (14.66 GiB device, 8.07 GiB pinned), the load takes 54 s and leaves 0.13 GiB free, and the top token on
   step 7's prompt is FP32's, 760; logit error against FP32 3.4e-1, HuggingFace's BF16 1.9e-1. The tiny network's
   logits are unchanged at every step; 318 Qwen, MoE and residual tests pass on the 5060 Ti and all but one on the
-  4070, a Qwen 3.8 27B test that does not fit a 12 GB card (`Issues/Untriaged.md`). Mutants: the workspace left out
+  4070, a Qwen 3.8 27B test that does not fit a 12 GB card (`Issues/Vnext.md`). Mutants: the workspace left out
   of the network's price failed its footprint test; one projection writing another's slot failed every logit test;
   the attention blocks not given the workspace failed the test that every block writes the same memory. Linux
   followed on 2026-12-22 (phase C, *the platforms*); Metal's bank has no host stack yet.

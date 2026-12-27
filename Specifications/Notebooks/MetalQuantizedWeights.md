@@ -102,7 +102,7 @@ E4M3's smallest codes. **The first build missed by one code in 0.04% of the 3B's
 with every scale equal: Metal compiles with fast math by default, which may turn `w * (1 / scale)` into `w / scale`. Each
 quantize kernel's body is now compiled in safe math (`#pragma METAL fp math_mode(safe)`, MSL section 1.6.3), scoped to the
 body since the library's sources are compiled as one. A weight that is not finite is refused with the tensor's name;
-CUDA's quantize writes a code for it (`Issues/Untriaged.md`).
+CUDA's quantize writes a code for it (`Issues/Vnext.md`).
 
 **Attention with an FP8 cache.** Within the attention bar against a reference over the cache as it stores each row, in
 prefill and decode, at every head size the models use and two that are off a tile, every grouping, three batches, a
@@ -170,6 +170,17 @@ draws of that small difference, and is close to a coin flip at the worst step. H
 weights instead fails on FP4 for CUDA's FP8 activations, above. Raised 2026-11-05: keep the bar and record the
 misses; or capture HuggingFace FP32 on each format's weights decoded to full precision, the exact model a format defines,
 and hold every engine to Phase 4's bars against it. The second is likely the best choice; noted for a later session.
+
+**The FP8 cache's log-likelihood has moved since.** Its distance from HuggingFace, against the bar of 0.0009:
+
+| Version | FP16 | BF16 |
+|---|---|---|
+| `+126` | 0.0010 | |
+| `+128`, prefill unfused | 0.0019 | 0.0025 |
+| `+128`, prefill fused (2026-11-08) | 0.0028 | 0.0015 |
+| `+215` (2026-12-23) | 0.0031 | 0.0027 |
+
+Every argmax is unchanged. Which change after `+126` moved it is not known. At `+215` the same six tests miss.
 
 ## 3. Forced failures
 

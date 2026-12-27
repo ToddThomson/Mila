@@ -450,8 +450,8 @@ workspace's first chat.
   areas (section 5: work, their files, organization, research, mail and messages, getting things done). The last
   earns its place as an input to the model's decision, not as a survey.
 - **What is read, never asked:** the date, the time and time zone, the language and the region's formats, from the
-  operating system on Windows, macOS and Linux, following the person when a laptop travels. None of it reaches the
-  model today on Gemma or Qwen (`Issues/Untriaged.md`, 2026-11-25), which comes before any question.
+  operating system on Windows, macOS and Linux, following the person when a laptop travels. The model
+  reads it through `where_and_when`.
 - **Location:** no precise location at the setup. Each platform asks the person for it through its own prompt, and it
   is among the most sensitive facts on the machine. A home area the person offers in words is kept; otherwise Mila asks
   when a request first needs it ("Which city?") and offers to remember it. A search that carries it is an outward
@@ -721,7 +721,7 @@ said yes; the app's line ended the setup and the chat closed. What fell short: t
 downloading, though people understand *model*; the chat showed no progress of the download; a new chat pressed before
 it finished would have run on the 12B without a word; and the chat ended abruptly. The first chat on the 26B-A4B,
 asked *"Are you ready with the new model?"*, searched the person's chats for *new model*, found nothing, as the
-interview never said *model*, and asked whether they meant a machine learning model (`Issues/Untriaged.md`). And the
+interview never said *model*, and asked whether they meant a machine learning model (`Issues/Vnext.md`). And the
 two-step's gain is small where the larger model fits: at 10 MB/s the 12B's
 6.96 GB is about 12 minutes, the 26B-A4B's 14.41 GB about 24, and both together about 36 (arithmetic), so the first
 chat came 12 minutes sooner and the person waited 12 more in all, with their first conversation on the weaker model.

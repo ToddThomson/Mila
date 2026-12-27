@@ -225,7 +225,7 @@ Seven rules follow, and every section below is held to them:
 - **Against rules 6 and 7, today:** a person can allow `read_web_page` and `web_search` for a whole chat; a link in a
   reply opens on one click with its address shown only on hover; a folder given to a chat is read-write at once; nothing
   records where a chat's content came from; and no view lists what Mila may reach or what left the computer
-  (`../Notebooks/MilaVisionEvidence.md` 4, filed in `../../Issues/Untriaged.md`).
+  (`../Notebooks/MilaVisionEvidence.md` 4).
 
 ## 3. The concepts
 
@@ -822,7 +822,7 @@ context after a one-round reply less its tokens); the first chat after a load to
 tools and 9.3 s with every tool, and every later chat 0.7 to 0.75 s in all four, as the session keeps the prompt's start
 from chat to chat. Given a page's address, every-tool read it 6 times in 6; the Mac's set proposed a plan first 5 times
 in 6, until the prompt said *a question that one page or one tool call answers needs no plan*, then read it 6 in 6, still
-0 in 26 needing none. Get Things Done's prompt ran one reply into a loop of 132,843 tokens (`Issues/Untriaged.md`).
+0 in 26 needing none. Get Things Done's prompt ran one reply into a loop of 132,843 tokens (`../Agents/RepetitionGuard.md` 1).
 Not yet measured: `request_folder`'s own pull on questions needing no files, and every model's final run; until then
 every model is offered the same.
 
@@ -936,7 +936,7 @@ from the tool's declared needs, so a developer's program gets the same rule.
 |---|---|---|
 | `read_web_page` | The whole address | Asked each time. A redirect to another host, or from `https` to `http`, does not follow: it returns to the model, and going there is a new call and a new question. `http` is said to be unencrypted |
 | `web_search` | The exact words, and that they go to the search provider | Asked each time |
-| `run_command` with the network | The command, and that it can send anything from the folder to any address | Asked each time. The question cannot show what will be sent (`../../Issues/Untriaged.md`) |
+| `run_command` with the network | The command, and that it can send anything from the folder to any address | Asked each time. The question cannot show what will be sent (`../../Issues/Vnext.md`) |
 | A link in a reply | The whole address, host first, or a `mailto:` address's recipient, subject and body, in full and never shortened | A click opens a sheet in the page with *Open* and *Cancel*, every time |
 | Listing and installing models | `AssistantOnboarding.md` 4.2 | Only on the person's press |
 | The window's proxy discovery | Nothing, because it stops | The window uses no network and looks for no proxy |
@@ -1548,7 +1548,7 @@ The rest, in the proposed order:
   asked about), and a plain question calling nothing. On FP4 the offer gathered only the quotes chat while Mila's
   reply said it held the worktops too, and asked to file a second chat into Garden it opened *All projects* instead,
   so the move made and said ran in the tests only; one run's reply ran over seven minutes after a `search_chats`
-  result and was stopped (`../../Issues/Untriaged.md`, the reply that runs to the context). macOS: the session and its
+  result and was stopped (`../Agents/RepetitionGuard.md`). macOS: the session and its
   tests built, 102 passing and the key store's skipped as before, the page's 149, and the same stdio run on Gemma 4
   12B **Q4_0** with the same results in the store: the offer gathered all three kitchen chats, searching for the
   worktops itself. There too the second chat for Garden drew no move but a wander through `search_chats`, `open_place`
@@ -1575,7 +1575,7 @@ The rest, in the proposed order:
   change: a call that changed what the chat is offered (`request_folder`, and now a move into a project) replaced the
   gate's tools while the gate was running one of them; the tools are now replaced once the call's result is in. Checked
   on Windows: the session's tests, 113, 10 new; the page's, 155, 6 new; the library's agent, gate and session tests, 137
-  with Llama 3.1 8B's two skipped (its package predates `architecture_version`, `../../Issues/Untriaged.md`), among
+  with Llama 3.1 8B's two skipped (its package predates `architecture_version`, `../../BACKLOG.md`), among
   them a placed call answered from on Gemma 4 12B FP4 and Qwen 3.8 27B FP4; mock scenario 20 in the window over the
   mock at 1280x800, 900 and 860 px in light and dark, clean; and the real session over stdio on Gemma 4 12B FP4 in a
   seeded workspace: a new chat in Garden given its note and following its instructions, a decision there noted resting

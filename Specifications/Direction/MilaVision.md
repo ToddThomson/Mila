@@ -448,7 +448,7 @@ LLM Agents against Prompt Injections" (arXiv 2506.08837) surveys such patterns a
 | Connectors | Mail, calendars and other sources, equal on all three platforms | App, perhaps through MCP | MCP is later (`../ToolCalling.md` section 6) |
 | Sign-in tokens the model cannot reach | Connectors hold a person's most valuable secrets | App, operating system | Later (`../ToolCalling.md` section 6) |
 | Encryption at rest | Section 6 | App, operating system | None |
-| Confinement of the session itself | A defect in the grant should not reach everything the person can | App, operating system | Filed in `../../Issues/Untriaged.md` |
+| Confinement of the session itself | A defect in the grant should not reach everything the person can | App, operating system | Filed in `../../Issues/Future.md` |
 
 ### 9.1 The intelligence Mila can use (2026-11-26)
 
@@ -580,8 +580,8 @@ Windows only.
 | The gate is the one path to a tool, and each question shows every argument (`../ToolCalling.md` 3.3) | In place, and the base for section 8 |
 | Tool network connections go through the grant's checked transport, to public addresses only | A place to hold the promise; it checks the address, not what is being sent |
 | Only `update_step` runs by rule, and other calls that can run are asked about | Protects today, does not scale |
-| The person can answer *allow for this conversation* for every tool except `run_command` and `request_folder` (`Assistant.SessionProcess.ixx`, `askAboutCall`) | Conflicts with "that specific thing" for `read_web_page` and `web_search` |
-| `web_search` can be allowed for a conversation, though `../MilaAssistant.md` 3.7 and `../Apps/AssistantInterface.md` 5.5 say every search is asked | **A defect today,** filed in `../../Issues/Untriaged.md` |
+| The person can answer *allow for this conversation* for every tool except `run_command` and `request_folder` (`Assistant.SessionProcess.ixx`, `askAboutCall`) | Conflicted with "that specific thing" for `read_web_page` and `web_search`, which are asked every time now |
+| `web_search` can be allowed for a conversation, though `../MilaAssistant.md` 3.7 and `../Apps/AssistantInterface.md` 5.5 say every search is asked | **Fixed since:** a call that reaches the network is asked every time |
 | A link the model wrote opens on one click, with its address visible only on hover | **The most serious gap found:** private text could leave in the address |
 | A folder given to a chat can be read and changed at once (`Assistant.SessionProcess.ixx`, `grantChat`) | Short of a source starting read-only (section 7) |
 | An approved page read may follow redirects to hosts not shown, and may use `http` | Short of "that specific thing" |

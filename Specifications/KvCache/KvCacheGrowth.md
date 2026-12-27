@@ -256,7 +256,7 @@ keeps regardless. The host device has no compute operations (`CpuDeviceTypeTrait
 ## 7. Not in this design
 
 - **What the planner offers as Metal's free memory.** `getMemoryInfo` offers the whole recommended working set, as though
-  nothing else on the Mac needed memory (`Issues/Untriaged.md`). *2026-11-12:* this is the cause, not a separate change;
+  nothing else on the Mac needed memory (`Issues/Vnext.md`). *2026-11-12:* this is the cause, not a separate change;
   it comes before any growth (`Deployment.md` 12.10).
 - **The weights' load on Metal.** Reading each tensor from the file into its buffer without the file cache took Chat's
   load from about 10 s to about 2 s (2026-11-11, an arm on the Mac's copy). Its own change, MLX's way of loading

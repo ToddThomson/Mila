@@ -320,7 +320,7 @@ memory. **No product is wider than 128 channels.** Measured on the M1 Pro: Q x K
 TensorOp over a head of 256 or 512 returned wrong values with no error (relative error 0.7 to 1.3 in FP16), where 128
 matched the reference; with Q x K^T summed over 128-channel slices and P x V written 128 columns at a time, every
 geometry passes. Which of the two products, and which dimension, breaks was not isolated, and Apple's documentation
-states no such limit (`Issues/Untriaged.md`). At head size 512 the kernel is given at most 384 threads a threadgroup, so
+states no such limit (`Issues/Future.md`). At head size 512 the kernel is given at most 384 threads a threadgroup, so
 Gemma's group of 16 query heads is split over threadgroups, halved until it fits what the device reports. The cache is
 cleared when built and holds at least one tile of rows, since a tile reads whole rows and some are not yet written; an
 FP8 cache expands a KV head's K and V side by side in the context's scratch, twice what the unfused pipeline expanded. A
@@ -654,7 +654,7 @@ development Mac (M1 Pro, 16 GB, macOS 27.2.1).
 (`MetalDevice::getMemoryInfo`), which is a limit and not what is free (W4), and the whole of a plan is wired when used.
 Phase 4 measured how near it a model can run: at 99% of it Llama 3.2 3B runs within 3% of its rate, and macOS swaps the
 rest of the Mac out to make room (`Notebooks/MetalFirstModel.md` 5). On a 16 GB Mac that makes Gemma 4 12B's first
-prompt wait 1 to 8 s (`Issues/Untriaged.md`). How a Mac's memory is budgeted, on a machine shared with the user's work or
+prompt wait 1 to 8 s (`Issues/Vnext.md`). How a Mac's memory is budgeted, on a machine shared with the user's work or
 one given to the model, is `Deployment.md` 12.10: a direction, not decided.
 
 **Weights.** Read past the file cache, built at `0.21.0-dev+137`. On a Mac, `WeightsReader` reads each tensor with the

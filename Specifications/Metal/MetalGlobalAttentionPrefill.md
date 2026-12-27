@@ -121,7 +121,7 @@ global layer after 16K, for a 33.5 MB cache).
     runs with the +131 binary before, between and after). At a context of 262,144 the plan without a block is 11.408 GiB,
     96.4% of the 11.840 GiB working set, and runs. Given a block of 32 rows it is 11.658 GiB, 98.5%, loads, and its first
     prefill of 512 fails: `kIOGPUCommandBufferCallbackErrorOutOfMemory`. What the run needs beyond the plan is not found
-    (`Issues/Untriaged.md`).
+    (`Issues/Vnext.md`).
 
 ## 4. Options not yet tried (inference; none designed)
 
@@ -161,7 +161,7 @@ global layer after 16K, for a 33.5 MB cache).
 ## 6. Starting point
 
 The kernel files are as committed at `0.21.0-dev+131`; none of the arms above is in the tree. A related parity gap is
-filed in `Issues/Untriaged.md`: Metal widens the FP8 cache in a separate pass where CUDA widens it inside the tile
+filed in `BACKLOG.md`: Metal widens the FP8 cache in a separate pass where CUDA widens it inside the tile
 (`Quantization.md` KV decision 2).
 
 **The Mac's copy is checked by hash before a build, not assumed.** On 2026-11-10 the PC's tree was at HEAD and the Mac's

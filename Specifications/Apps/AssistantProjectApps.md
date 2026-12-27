@@ -212,7 +212,7 @@ checks, each made to fail once by removing what it checks):
 **Measured on macOS, the same checks, 2026-12-12** (M1 Pro, Electron 44): all 42 pass, the window's refusal of
 WebRTC included; the looping app left the page's largest gap at 10 ms. Each run printed Chromium's
 `sandbox_extension_issue_file failed ... Electron Helper.app/Contents/Resources: 1 (Operation not permitted)`, as the
-packaged Mila Desktop did at `+138`; what it says about the helpers' own sandbox is not yet known (`Issues/Untriaged.md`).
+packaged Mila Desktop did at `+138`; what it says about the helpers' own sandbox is not yet known (`Issues/Vnext.md`).
 
 Not measured: a name looked up by a WebRTC server address, which goes to the proxy unresolved if Chromium does as its
 SOCKS 5 handling says; the operating system's own sandbox around a frame's process, on any platform; and the frame's
@@ -723,7 +723,7 @@ Reads are not journalled (4.5, decided the same day).
   *This page could not be drawn.* to the person, the kit's words going to the window's log and to Mila, who is told
   the page failed and why in place of what it is about. *The ninth try* made no app: three versions refused for the
   model's own JavaScript (a destructured arrow parameter without parentheses twice, a `format.currency` the kit does
-  not have), and Mila told the person plainly what it had tried. Runs six to eight made one; `Issues/Untriaged.md`
+  not have), and Mila told the person plainly what it had tried. Runs six to eight made one; `Issues/Vnext.md`
   holds the two habits. *Checked:* the page's tests (310), the session's (247), the frame (47), check (9) and reader
   (19) suites, the window's (25); every new rule broken once by a mutant and caught.
 

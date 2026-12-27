@@ -777,7 +777,7 @@ interrupted the reply printed after the trace line; the renderer now writes it f
 4. **Distribution.** An installer, code signing (an unsigned download is warned on by SmartScreen on
    Windows; macOS needs a Developer ID and notarization) and updates. An end user installs no toolkit, so
    the app carries the CUDA runtime its session needs, under NVIDIA's redistribution terms, and states the
-   GPU it needs before the download (`Untriaged.md`, 2026-10-24). *Decided 2026-10-26:* the
+   GPU it needs before the download. *Decided 2026-10-26:* the
    installer carries them, as Ollama's Windows package does -- no separate download and no download on first
    run. The build copies the CUDA libraries the session loads from the build machine's toolkit to beside the
    session program: at CUDA 13.4 `cublasLt64_13.dll` (about 470 MiB) and `curand64_10.dll` (about 57 MiB), the

@@ -501,7 +501,7 @@ Each phase leaves a working Mila Assistant on Windows, macOS and Linux (Linux's 
    person writes, the message staying on the page it was written on, its focus; an earlier chat opens to be read, and
    what is written there goes on in the current chat; *New chat* begins one in no project; *Chats* lists the current
    chat first; the Navigator's Chat is the current chat; the held chat's line and *Move to* are gone. Open: how an
-   unfinished setup interview goes on, an earlier chat being read only (`Issues/Untriaged.md`).
+   unfinished setup interview goes on, an earlier chat being read only (`Issues/Vnext.md`).
    **Steps 2 to 5 (2026-12-15), on Windows:** the tools and the system prompt are the same in the Workspace and in
    every project, so a move reads nothing again (4.1): a project's tools are offered everywhere, and a call that needs
    what the focus lacks says so in its result, the person never asked about it; the prompt's project passages are

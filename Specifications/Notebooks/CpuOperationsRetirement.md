@@ -137,5 +137,5 @@ Two findings change the order of work:
    test passing by luck of the global seed: at width 4 a 1e-2 step misses the gradient for some weights, and
    `RandomCpuTests` pins one of them. It now pins that seed itself and steps 1e-3.
 
-The CPU device's memory reading (`Untriaged.md`, 2026-10-11) goes at triage: with no CPU compute backend, the
+The CPU device reports no memory, and that is no longer an open item: with no CPU compute backend, the
 planner never offers the CPU.

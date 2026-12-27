@@ -441,8 +441,8 @@ All six decided 2026-10-27, each as recommended:
    showed it holds: the thread.
 4. **The shell is Windows PowerShell 5.1:** on every Windows 11, and it starts on Mila's desktop (measured).
 5. **The grant keeps its own hard-link rule for v0.21.0** (`ToolCalling.md` 3.4); accepting a file whose names all
-   lie inside is filed in `Untriaged.md`.
-6. **Microsoft is told after this design** (`Untriaged.md`).
+   lie inside is filed in `Vnext.md`.
+6. **Microsoft is told after this design** (`Vnext.md`).
 
 Decided 2026-10-31 (options 7c and 8a, the bound, 9 and 10), after phase 1:
 
@@ -456,7 +456,7 @@ Decided 2026-10-31 (options 7c and 8a, the bound, 9 and 10), after phase 1:
    other file system the folders are walked whole before every run. Not chosen: reading NTFS's change journal
    between runs, whose unprivileged read is unmeasured (a later speed-up); a known gap on NTFS.
 8. **The registry is a known gap** (4.9), stated where the setting is beside the hard-link one, and told to
-   Microsoft with the other two findings (`Untriaged.md`). The person's saved credentials are refused, `HKCU`
+   Microsoft with the other two findings (`Vnext.md`). The person's saved credentials are refused, `HKCU`
    cannot be written, and the run's own environment is Mila's (4.7). Not chosen: keeping the shell out until MXC
    can refuse it.
 9. **The program folders reach only the program** (4.6): `runProgram` gives them to the run, and no file tool
@@ -472,7 +472,7 @@ Decided 2026-10-31 (off by default, in two steps):
     asks for each new one (their documentation, read 2026-10-31). Phase 3 asks per call, by the `network` argument.
     A list of hosts allowed per project, asked for each new host, follows it: MXC's rules match addresses only and
     no name (its networking document), so that list needs MXC's proxy mode and a proxy of Mila's own, measured
-    first (`Untriaged.md`). Not chosen: the network on for every command, which lets any allowed command send what
+    first (`Vnext.md`). Not chosen: the network on for every command, which lets any allowed command send what
     it reads.
 
 Decided 2026-11-17:

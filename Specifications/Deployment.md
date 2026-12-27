@@ -846,7 +846,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
     GPU's memory is the machine's (`Metal/MetalBackend.md` 5, W1 to W5): what a plan holds is wired whenever it is
     used, taken from the user's other work, and the figure the planner reads, `recommendedMaxWorkingSetSize` less
     what Mila holds, is a limit and not what is free. Gemma 4 12B at an automatic context on a 16 GB Mac plans 262,144
-    and 12.8 GB, and its first prompt waits 1 to 8 s while macOS compresses and swaps (`Issues/Untriaged.md`).
+    and 12.8 GB, and its first prompt waits 1 to 8 s while macOS compresses and swaps (`Issues/Vnext.md`).
 
     - **The planner makes the decision**. An application states how the machine is used, as an input of the
       request, and holds no budget of its own: **desktop**, the machine is the user's and shared with their work
@@ -915,7 +915,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
       the request keeps buffers of a model's size wired on the M1 Pro and macOS 27.2.1, and what renewing costs (keeping
       memory wired); **C**, whether the collector also unwires under pressure while the GPU is busy, dropped unless a
       decision needs it. About 30 to 45 minutes of machine time (estimate, not timed).
-    - **Folded in:** the first prompt that fails at 98.5% of the working set (`Issues/Untriaged.md`), the prefill
+    - **Folded in:** the first prompt that fails at 98.5% of the working set (`Issues/Vnext.md`), the prefill
       score rows rule's margin of a block that fits twice (section 5), and `getMemoryInfo`'s entry.
     - **Before it:** the weights' load, which held the weights twice, read past the file cache since `0.21.0-dev+137`
       (`Metal/MetalBackend.md` 5, *Weights*), so that a reading taken after a load is not the file cache's copy. A

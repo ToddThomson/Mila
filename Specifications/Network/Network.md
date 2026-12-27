@@ -210,7 +210,7 @@ Each phase is its own change.
    named it now name them. The page reader's tests pass unchanged; `ToolGrant.Network.cpp` changed only by the
    rename. The page reader's bodies moved to `Agents/ProvidedTools/Implementation/WebPageReader.cpp`, by `CLAUDE.md`'s
    rule for a plain class, since the change rewrote its fetch. Web search has no test, and nothing lets one give it
-   a scripted server (`Issues/Untriaged.md`).
+   a scripted server (`Issues/Vnext.md`).
 4. **The build option's name.** `MILA_ENABLE_LIBCURL` named the wrong thing on a Mac (`HttpClient.md` 8), where ON
    selects Apple's transports and no libcurl is built. With networking a layer, the option says whether the library
    reaches the network with a transport of its own, and the platform picks which: `MILA_ENABLE_NETWORKING`.

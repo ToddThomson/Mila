@@ -523,7 +523,7 @@ Bounds written before any run; each gate forced to fail once. All in the maintai
 - **H4. The manifest wins over the family.** A Qwen manifest declaring `reasoning: false` opens with no
   reasoning capability, and its protocol renders the thinking-off primer.
 - **H5. Adding an architecture is one list entry.** GPT-2 was to be the proof, and cannot be: it has no
-  planner and no `load( path, request )`, so it cannot be an entry (`Issues/Untriaged.md`, 2026-10-25).
+  planner and no `load( path, request )`, so it cannot be an entry (`Issues/Vnext.md`).
   As built, H5 is the structure plus N1: every `Lib/Src` site that named a family goes through the list
   (3.3), and a name the list lacks is refused rather than routed.
 - **H6. A composed network meets the contract.** A test builds a small `LanguageModel` subclass from
