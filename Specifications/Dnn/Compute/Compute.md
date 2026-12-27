@@ -20,9 +20,9 @@ Mila supports the following `TensorDataType` values for CUDA compute:
 |----------------------|---------------------|---------------------|-----------------|------------------------------|
 | `TensorDataType::FP32`     | `float`             | FP32                | FP32            | Baseline, fully validated    |
 | `TensorDataType::BF16`     | `__nv_bfloat16`     | BF16                | FP32            | Primary inference + training |
-| `TensorDataType::FP16`     | `__half`            | FP16                | FP32            | Deferred — no current need   |
-| `TensorDataType::FP8_E4M3` | `__nv_fp8_e4m3`     | FP8                 | FP32            | Future                       |
-| `TensorDataType::FP8_E5M2` | `__nv_fp8_e5m2`     | FP8                 | FP32            | Future                       |
+| `TensorDataType::FP16`     | `__half`            | FP16                | FP32            | Not used on CUDA; it is what Metal computes in (`Devices/Metal/MetalBackend.md` 3) |
+| `TensorDataType::FP8_E4M3` | `__nv_fp8_e4m3`     | —                   | —               | Storage: weights and the KV cache (`../Quantization/Quantization.md`) |
+| `TensorDataType::FP8_E5M2` | `__nv_fp8_e5m2`     | —                   | —               | Not used                     |
 
 **BF16 is the primary reduced-precision target.** It has the same dynamic range as FP32
 (same exponent width), which makes it numerically stable for both inference and training
@@ -141,8 +141,8 @@ projections. Mila uses explicit separate projections so the contiguous layout is
 
 **Batch size:** decode serves one conversation at a time today, B=1, and the vectorized kernels
 are correct for B=1 by construction. Several rows a step exist for drafting, all of one
-conversation. Decoding several conversations together is designed, not yet a
-requirement; what it asks of the kernels is `Dnn/Quantization/KvCache/SequencePlaces.md`, and who runs in each step
+conversation. Several conversations decode in one batch on Qwen 4, as many as a load is built for
+(`Direction/DynamicDeployment.md` 14.6); sharing the cache's rows between them is not built. What that asks of the kernels is `Dnn/Quantization/KvCache/SequencePlaces.md`, and who runs in each step
 is `Agents/Scheduler.md`'s (draft).
 
 ---
@@ -266,9 +266,8 @@ __nv_bfloat162 result = __float22bfloat162_rn( result_f );
 | FP32                   | BF16                  | FP32                 |
 
 **Rationale:** FP32 gradients are the canonical format at the optimizer boundary.
-Both CUDA Adam (on-device) and CPU Adam (offloaded) consume FP32 gradients.
-CPU Adam is the practical path for users who offload optimizer state to host RAM
-to extend effective VRAM — a first-class use case for Mila.
+`AdamWOptimizer` runs on CUDA alone and consumes FP32 gradients. The CPU one that offloaded
+optimizer state to host memory was retired with the CPU's compute operations (2026-10-11).
 
 The backward kernel signature for all BF16 ops follows this pattern:
 
@@ -292,7 +291,7 @@ FP32 master weights
   → cast to BF16 for forward pass
   → BF16 activations through forward
   → FP32 gradients through backward
-  → FP32 Adam optimizer step (CUDA or CPU)
+  → FP32 Adam optimizer step (CUDA)
   → update FP32 master weights
   → repeat
 ```
@@ -304,10 +303,6 @@ FP32 master weights
 - Weight updates (`w -= lr * grad`) can be vanishingly small relative to `w` in BF16
 - FP32 master weights make Mila's training results directly comparable to the literature
 - At 16GB the standard recipe is viable for Llama 1B with gradient checkpointing
-
-**CPU Adam offload:** Users with 16GB VRAM and sufficient system RAM can offload
-FP32 master weights and Adam moments to CPU, extending effective training capacity
-well beyond 1B parameters. This is a first-class supported configuration.
 
 **`REVIEW:`** Stochastic rounding on BF16 weight updates is a future consideration
 for training stability without FP32 master weights. Not a current kernel concern but

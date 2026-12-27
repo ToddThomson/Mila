@@ -4,7 +4,11 @@ Specification and implementation plan for running one model's transformer blocks
 one CUDA device, so that a model too large for any single card in the machine runs on the cards
 together.
 
-Draft, 2026-09-16. Post-v0.20; nothing here is committed to a release.
+**Status:** draft, 2026-09-16, in no release: `ROADMAP.md` places it after v0.22.0. Phase 0 is measured, and of section 8 the
+allowed devices are built (`Deployment.md` 12.8). **Two things have changed under it (2026-12-27).** Every gate that names
+Qwen 3.8 27B needs another model when the work is taken up, that model being deprecated; the gates' method stands, and V3's
+figures stay as evidence. And a mixture-of-experts model too large for a card now runs on one card with its experts in host
+memory (`../Dnn/Models/Qwen4/Qwen4-MoE.md`), so what a split alone brings is a dense model, or more experts on the cards.
 
 **This spec is the mechanism; `Deployment.md` is the decision.** Whether a model is split, across which
 devices, and where the cut falls are chosen by the deployment planner, as one dimension of the plan
@@ -14,7 +18,7 @@ alongside context length and prefill chunk. Nothing here chooses a device on its
 
 ## 1. Problem Statement
 
-Every model Mila runs has to fit on one card. Today the machine holds two separate pools, and a
+Every dense model Mila runs has to fit on one card. The machine holds two separate pools, and a
 model that fits neither is refused even when the two together would hold it with room to spare.
 
 That limit decides which models Mila can target at all, so it matters most for the models Mila
@@ -22,7 +26,7 @@ wants next:
 
 | Model | Weights at the build Mila would ship | One 16 GiB card | Both cards (~26 GiB) |
 |---|---|---|---|
-| Gemma 4 26B-A4B, experts FP4, rest BF16 | 15.76 GiB (`Gemma.md` §10.5) | does not fit | fits, with context |
+| Gemma 4 26B-A4B, experts FP4, rest BF16 | 15.76 GiB (`Gemma.md` §10.5) | does not fit whole | fits, with context |
 | Gemma 4 26B-A4B, `PerGroupFp4<64>` throughout | 13.54 GiB | fits at context 8192 only at chunk 256, 12 MiB spare | fits, at long context |
 | Muse Glimmer 30B (dense, text and vision), FP4 | ~16 GiB before KV | does not fit | fits |
 | Qwen 3.8 27B, `PerGroupFp4` | 12.71 GiB resident | fits at context 8192 | fits, at long context |
@@ -316,7 +320,7 @@ its workspaces, its scratch and its boundary buffer. A single-device placement i
 the same computation and must reproduce today's numbers exactly.
 
 **`MemoryStats` becomes per device.** A network with more than one stage reports one `MemoryStats`
-per device, and the total. The plan carries the same structure (`Deployment.md` 3.3), so an adaptor
+per device, and the total. The plan carries the same structure (`Deployment.md` 3.3), so an application
 can say which card is short.
 
 ---
@@ -391,7 +395,7 @@ therefore puts all of them behind one `StagedTransformerBlock` before any stage 
 ## 8. User Surface
 
 Every surface sends the same `DeploymentRequest`; none decides anything itself (`Deployment.md`
-section 8). Adaptor work is outside the feature freeze by definition.
+section 8).
 
 - **C++.** `planDeployment( path, request )` with the allowed devices set, or left unset for all of them,
   then `load( path, plan )`. A single `DeviceId` still works. A request that cannot be met by the allowed

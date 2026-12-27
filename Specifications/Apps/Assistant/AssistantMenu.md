@@ -2,12 +2,11 @@
 
 **Status:** design, round 1 (2026-11-29). **Decided** (after walk 17): the window has a menu at
 its top, on Windows in the window's own title bar and on macOS the system's standard menu bar, holding File, Edit,
-View and Help. **Built on Windows** (phase 1, section 8); macOS and Linux not yet.
+View and Help. **Built on Windows** (phase 1, section 8); macOS and Linux not yet, so it is not done. Its look is left to
+sessions in the window (`Apps/Assistant/CLAUDE.md`).
 
-The menu is where every command the window has can be found and read, with its key. Today they are spread over the
-sidebar's head and foot, the bar over the pane, views' own *...* menus and keys nobody is shown. Walk 17 also found the
-sidebar's *Projects* about to be replaced by the Project Explorer (`AssistantProjects.md` 4), which leaves the question
-of how a person moves between projects, chats and activity, which this round leaves to that discussion.
+The menu is where every command the window has can be found and read, with its key. How a person moves between projects,
+chats and activity is the Navigator's and the explorers' (`AssistantWorkspaceNodes.md` 5.1, `AssistantProjects.md` 4).
 
 ## 1. Where it is, on each platform
 
@@ -90,9 +89,7 @@ The page's menu behaves as the system's does on Windows, so a person who knows o
 **While the first-run setup shows**, File holding only Exit, and Edit, as a setup assistant's menus are
 (`AssistantOnboarding.md` 4.1).
 
-Nothing here is new capability: each item does what a button, a key or a view's menu already does. *Go* (the places
-the sidebar opens) is not in this round; where a person moves between projects, chats and activity is still to be
-discussed with the explorer replacing the sidebar's *Projects*.
+Nothing here is new capability: each item does what a button, a key or a view's menu already does.
 
 ## 6. What it changes in the window
 
@@ -151,8 +148,7 @@ built now, Linux after them, and the feature is not done while Linux is missing.
 
 - **What is listed:** File's *Open Recent*'s own list, which the page sends the window as `launch.recents`
   (`projects`, `chats`, each `{id, name}`) whenever it changes, never during the setup nor before the session has listed
-  both: the five most recent projects, and the five most recent chats, a chat being a session in no project (since
-  2026-12-01 File's list holds no project's sessions either). File shows each group under its heading, *Projects* and
+  both: the five most recent projects, and the five most recent of the Workspace's own chats. File shows each group under its heading, *Projects* and
   *Chats*, each name as written with no number and no access key (2026-12-01: chats and projects apart, and no
   numbers); a heading is passed over by the arrows and letters.
 - **Windows:** the taskbar's jump list, two custom categories, *Projects* and *Chats*, each item a task that starts

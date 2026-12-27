@@ -65,3 +65,42 @@ Found 2026-12-26 with Qwen 4 35B-A3B Q8_0, one scenario five times and another f
 - Told to drop the plan and make another, four of five ended it with `change_plan` and called `make_plan`, as the description says. One gave the new steps to `change_plan`, so the dropped plan's two finished steps stay at the head of the new one and the project's page says 2 of 5 finished with nothing of it begun.
 - Asked for a last step to paint the shed, one of five wrote a step that lists the paint instead, and told the person that painting was the last step.
 - Asked for a plan of three named steps, two of five made five steps and one made four. Whether that is wrong is a decision: the added ones were sensible, and the person sees the plan.
+
+## A model packaged in FP32 may load instead of being refused
+
+`Lib/Src/Deployment/Planning/InstalledModelPlanner.ixx` (`requirePlannable`), `Specifications/Deployment/Deployment.md` 8.1 @ 98bb430d
+
+Found 2026-12-27 checking the backlog against the code. The design says an installed FP32 model is refused, since FP32 is GPT-2's precision. The planner refuses missing files and an unknown architecture, and nothing found under `Lib/Src/Deployment` looks at the precision. Read from the code; no such package was tried.
+
+## The inference server's README says streaming tool calls are unfinished on the Anthropic route
+
+`Apps/Server/README.md:227`, `Apps/Server/src/mila_llm_server/protocols/anthropic/messages.py:299` @ 98bb430d
+
+Found 2026-12-27 the same way. The README says `tool_use` works on `/v1/messages` for requests that do not stream, streaming being "a work-in-progress (see `BACKLOG.md`)". The backlog has no such item, and the route's `stream_reply` sends `input_json_delta` events. Claude Code streams, and its tool flows pass.
+
+## Two code comments say things that are no longer so
+
+`CMakeLists.txt:119`, `Lib/Src/Dnn/Components/Attention/GQA/GroupedQueryAttention.ixx:177` @ 98bb430d
+
+Found 2026-12-27 checking the specifications against the code. The root `CMakeLists.txt` says Metal "runs no model yet"; it runs Llama and Gemma 4 12B. `GroupedQueryAttention` says whether its dead `forward()` branch is retired or wired is tracked in `BACKLOG.md`, where no such entry exists, so nothing tracks it.
+
+## Mila is told to use a tool that no longer exists when a project's name is taken
+
+`Apps/Assistant/Session/Src/Tools/Implementation/Offers.cpp:153` @ 98bb430d
+
+Found 2026-12-27 checking the Mila Assistant specifications against the code. When `make_project` is given the name of a project that
+exists, its result says "move_to_project moves this chat into it". That tool went on 2026-12-14, when a chat came to have one context
+(`AssistantMasterSession.md` 4.2), so the model is sent to a call it is not offered. What it does then has not been tried.
+
+Left over from the same change: `projectForMove` (`Assistant.Offers.ixx:48`), called only by its own tests; the tool's name in
+`Creations.cpp:22` and in three file headers; and the stand-in session's `Ui/mock/offers.js` and `fixtures.js`. Beside it,
+`SessionProcess.Offers.cpp:271` says a project's instructions end every session's system prompt, where they have been placed with
+`where_and_when` after the message since the same change (`SessionProcess.Conversations.cpp`).
+
+## A GitHub issue offers contributors work that no longer exists
+
+[#22](https://github.com/ToddThomson/Mila/issues/22) @ 98bb430d
+
+Found 2026-12-27 checking the specifications against the direction. *Llama-lineage CPU operations*, labelled `good first issue`, asks for
+four CPU operations beside the GPT-2 ones. Every CPU compute operation was retired on 2026-10-11, and the files it says to follow are
+gone. [#21](https://github.com/ToddThomson/Mila/issues/21), Llama 3.2's weight tying, still stands.

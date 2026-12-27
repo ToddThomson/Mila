@@ -8,12 +8,12 @@ whose bank does not fit could do about it. It extends `FfnAndMoE.md` §8/§9
 (decision B), and it **corrects three assumptions** in that spec that reading a
 real checkpoint falsified (Section 3).
 
-**One model runs on it: Gemma 4 26B-A4B.** That model's own facts —
+**Two models run on it: Gemma 4 26B-A4B and Qwen 4 35B-A3B.** Qwen 4's facts, its shared experts and its
+bank split between the card and host memory are `../../Models/Qwen4/Qwen4-MoE.md`. Gemma's —
 configuration, weight inventory, block topology, format, memory, chassis deltas
 and the bar it is held to — are `Gemma.md` §10, the Gemma family's design. How
-it was built and gated is the notebook `Notebooks/Gemma4MoE.md`. The next
-families the path is meant for are Qwen3-30B-A3B and gpt-oss-20b
-(`Issues/Future.md`, "Architecture / MoE").
+it was built and gated is the notebook `Notebooks/Gemma4MoE.md`. Other
+families the path could carry are in `Issues/Future.md`, "Architecture / MoE".
 
 **Split 2026-09-29.** Until then this document was both the MoE design and the
 26B-A4B's. Sections 3, 5, 6 and 7.1-7.5 kept their numbers, which other
@@ -221,9 +221,9 @@ and the expert bank obey its contract: no per-token value as a launch argument,
 no host state a later call reads, no allocation or device-to-host read after the
 first call. `DecodeGraph.md` §3 traced the routed decode path and found no
 per-token dependency, and `GemmaModel` turns replay on for every load, the 26B
-included. **No test replays a routed network** — `DecodeReplay.Cuda.cpp` covers
-Llama, a dense Gemma and Qwen — so the contract is traced on this path, not
-gated. Any kernel that replaces the Phase 6 one inherits the contract.
+included. Qwen 4's routed network is gated: its replayed decode equals its called one
+(`Qwen4.Transformer.Cuda.cpp`). **No test replays Gemma's routed network** — `DecodeReplay.Cuda.cpp`
+covers a dense Gemma — so on that model the contract is traced, not gated. Any kernel that replaces the Phase 6 one inherits the contract.
 
 ---
 
@@ -532,8 +532,11 @@ result"). Every kernel in it is Mila's own:
 pinned host memory, device slots read beside mapped host memory so decode replays. Gemma 4 26B-A4B stays wholly
 resident. What proves family-neutral there is carried back here.
 
-Every fit analysis so far assumes the whole expert bank is resident. That
-assumption is worth challenging rather than inheriting, because the **working
+*What follows was written 2026-09, before that design, and is kept for its arithmetic. Qwen 4 has since answered its three
+questions: the most used experts are kept on the card, a miss is read from host memory within the step, and a prefill stages the
+host's experts through the card (`Qwen4-MoE.md` 5 and 6).*
+
+A model that fits keeps its whole expert bank on the card. The **working
 set is far smaller than the resident set**: in Gemma 4 26B-A4B, top-8 of 128
 means a token touches 6.25% of each layer's experts.
 

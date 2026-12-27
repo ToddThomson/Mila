@@ -14,7 +14,7 @@ Mila Assistant today has many chats -- in the Workspace and in each project -- a
 chats puts the other chat's turns into the session (`SessionProcess::openConversation`), and the model reads that
 conversation again from its start: prefix reuse keeps only what the two have in common, the system prompt
 (`../../Dnn/Core/Generation/PromptCaching.md`). On the Mac that is the experience's worst moment: 60 s before the first token after a long
-reply in a 6,300-token chat (BACKLOG, the Gemma ring item, measured 2026-12-02). On CUDA it is shorter and still grows
+reply in a 6,300-token chat (measured 2026-12-02, section 8.2). On CUDA it is shorter and still grows
 with the chat.
 
 Many chats over one model has also kept adding mechanism, each a fix for the last: a request that leaves no chat, one
@@ -210,7 +210,7 @@ and commands held to its folder with no network. Anything beyond that waits for 
 
 - **Files:** a write in the project's own folder at *Read and change* already runs without asking.
 - **Commands:** one with no network runs without asking once history records what it changes. Until then the person is asked, or
-  allows them for the chat. So **history comes first** (`AssistantProjects.md` 12, phase 2, not built), as does a container on
+  allows them for the chat. So **history comes first** (`AssistantProjects.md` 12, phase 2: changes are recorded, and nothing restores them yet), as does a container on
   each platform; Linux has none yet (`../../Agents/ContainedPrograms.md` 8, phase 4).
 - **What history does not put back:** `.git`, ignored files such as a `.env` or a build folder, empty folders, and files over its size limit
   (`AssistantProjects.md` 3.1). A command may change those too. Whether it may write them while the person is away is *open*.
@@ -267,7 +267,8 @@ told to the next chat.
 
 ## 7. The window
 
-Build first, tuned in the window (CLAUDE.md, *Mila Assistant's UI and UX*); this is the starting point.
+This is the starting point, as built. The window's look and layout are changed in sessions of their own, in the window itself
+(`Apps/Assistant/CLAUDE.md`), and this section follows their result.
 
 - **The resting state** is the place the person is looking at and the input beneath it. The left side holds the
   explorers and *Chats*; the right holds properties, folded unless the place has some.
@@ -317,8 +318,12 @@ Build first, tuned in the window (CLAUDE.md, *Mila Assistant's UI and UX*); this
   positional and need nothing. The copy is each ring whole once it has wrapped, `window + prefill chunk - 1` rows: by
   arithmetic about 670 MB on the 12B at a chunk of 1,024 (320 KB a position, 2,047 rows), roughly 30 ms into pinned
   memory over PCIe 4, where a whole state at 128K is gigabytes every turn. Taken only where the caller asks for prefix
-  reuse. It is the first thing built, on the ops' copies below (BACKLOG, "A Gemma reply longer than about 1,024
-  tokens").
+  reuse. It is the first thing built, on the ops' copies below. By the same arithmetic the 26B-A4B's ring is 200 KB a
+  position. *What it is for, measured on the Mac before it* (2026-12-02, 12B Q4_0, chunk 1,024): the first message after a
+  turn that wrote about 1,300 tokens in 21 rounds waited 60 s for its first token, its whole prompt of about 6,300 read
+  again; the two after it, following short replies, waited 3.0 s and 2.5 s. *Left:* a turn of several rounds saves at its
+  last round's prompt, so a next prompt that parts from the history earlier in the turn still reads again
+  (`../../Dnn/Core/Generation/PromptCaching.md` section 6; BACKLOG, "A Gemma reply longer than about 1,024 tokens").
 
 **The interface** (agreed 2026-12-14), from the bottom:
 
@@ -564,9 +569,8 @@ between working itself and using a worker, the quiet gap's length, and the windo
   conversation's home) are superseded by sections 4 and 5. What stands: the conversation always in the main area, a
   click and a double click in the Workspace Explorer, Mila naming a chat on its first message, the date, time and place
   placed after every message, the system notification when work finishes away.
-- `AssistantProjects.md` 7 -- a chat's lifetime in a project becomes a project session's; 7.2's update at its end and
-  7.3's classes carry over to project sessions; 8's timeline of chats is the project's *Chats*.
-- `AssistantInterface.md` -- its chats that need no project become the master chat's chats.
+- `AssistantProjects.md` 7 and 8 -- what a chat leaves in a project, and what its end updates.
+- `AssistantInterface.md` -- going somewhere by asking, what content may cause, and what leaves the computer.
 - `../../Agents/AgentTasks.md` -- a worker is a task.
 - `../../Agents/Compaction.md` -- a full master session rolls over with its summary.
 - `../../Agents/QuestionAside.md` -- names a chat as its first reply ends.

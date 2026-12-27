@@ -2,16 +2,18 @@
 
 Implementation Contract for Device-Side Logit Sampling in Mila's Decode Loop
 
+*Status: built, and every family's sampler, on CUDA and Metal. Sections 1 and 2 describe the host sampling it replaced.*
+
 ---
 
 ## 1. Overview
 
 Every `LanguageModel`'s `onGenerating` (`LlamaModel`, `GemmaModel`, `GptModel`) currently
-performs token sampling entirely on the CPU via `sampleFromLogits` → `sampleToken` — three
+performed token sampling entirely on the CPU via `sampleFromLogits` → `sampleToken` — three
 near-identical copies of the same host code. Each requires a device-to-host transfer of the
 full logits tensor (`[1, 1, vocab_size]`) on every decode step, followed by CPU-side softmax,
 top-k sort, and weighted sampling. The transfer is vocab-dependent: ~512 KB for Llama
-(~128 K vocab × FP32), ~1 MB for Gemma 4 (~256 K vocab) — the default chat model.
+(~128 K vocab × FP32), ~1 MB for Gemma 4 (~256 K vocab).
 
 This specification introduces a `TokenSampler` **orchestrator tool** (owned by the
 `LanguageModel` base, not a graph `Component`) and a corresponding backend operation
@@ -84,8 +86,7 @@ The `LanguageModel` base owns the single `TokenSampler`, replacing the three cop
 
 The device implementation is resolved through the unified `OperationTraits` table — the same
 mechanism graph operations use, **not** the legacy `std::conditional_t` + `#ifdef MILA_HAS_CUDA`
-facade dispatch that `AdamWOptimizer` currently uses (that path is being migrated onto
-`OperationTraits`; see BACKLOG → "Migrate Optimizer dispatch onto OperationTraits"):
+facade dispatch that `AdamWOptimizer` uses (`Issues/Vnext.md` has its move onto `OperationTraits`):
 
 ```cpp
 using SamplingOpType = typename OperationTraits<

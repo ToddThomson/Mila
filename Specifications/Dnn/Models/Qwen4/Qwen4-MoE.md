@@ -22,8 +22,8 @@ belongs to one of them is carried to it in the same change.
 - **Its role is measured** (*open*). The master is the most responsive model for interactive use; the supervisor is
   larger and slower and runs on a schedule (`../../../Direction/DynamicDeployment.md` 13). Qwen 4 is the first candidate for
   the supervisor on the development machine, and a candidate for the master: with its Q4_0 experts split between the
-  card and pinned host memory, the most used on the card, it decodes at about 50 to 57 tokens/s on the 5060 Ti
-  (*measured* 2026-12-21, section 8 phase F).
+  card and pinned host memory, the most used on the card, it decodes at about 55 to 109 tokens/s on the 5060 Ti by
+  what it writes and how much it has read, with its draft head and Q8_0 dense layers (*measured* 2026-12-25, section 8).
 - **Its place among Mila's agents** (*current thinking*, 2026-12-25, `../../../Direction/DynamicDeployment.md` 14): the
   interactive master on the 5060 Ti, with agents of a smaller dense model on the 4070. Where there is one device, it does
   scheduled work as several agents over a paged cache. Neither is built.
@@ -31,7 +31,8 @@ belongs to one of them is carried to it in the same change.
   caching. Expert caching is for a model too large for the card, Qwen 4 the first.
 - **Rate is measured, not assumed away** (*decided*). Latency and decode rate are measured, in each role considered,
   before either is relied on.
-- **No Qwen 4 27B is assumed.** None is published, and the 35B MoE is expected to be the only Qwen 4 model.
+- **Qwen 4 27B is a model of its own** (*decided* 2026-12-27): the dense model that replaces Qwen 3.8, with no official
+  release yet. Nothing here waits for it (`Qwen4.md`).
 
 ---
 
@@ -53,7 +54,7 @@ with 128 x 128 block-scaled FP8.
 | N-gram embedding | ~20.5B parameters, before layer index 2 (`ple_layer_ids` [2], 1-based) | `ngram_vocab_size_base` 10,000,000; 16 heads of 128; 128 shards |
 | Vocabulary; context | 248,320; 1,048,576 native | `tie_word_embeddings` false |
 | MTP | 1 layer, full attention, "trained with multi-steps" | Converted to a file of its own by `convert_drafter.py`; drafts on CUDA (decision 7) |
-| Vision tower | 27 layers, width 1152 | Out of scope |
+| Vision tower | 27 layers, width 1152 | In v0.21.0 (*decided* 2026-12-27), not built (2.1) |
 | Parameters | "35B with 3B activated, plus 20B n-gram embedding and 2B MTP" | 56,823,261,843 in the files |
 | Released format | BF16 (113.6 GB); Qwen's own FP8 (60.2 GB) | No QAT. BF16 is the format it was trained in |
 | FP8 build | Routed experts at FP8 E4M3, 128 x 128 block scales; the n-gram table at FP8 with one per-tensor scale; everything else BF16 | Read from its `quantization_config` and index (8, phase A) |
@@ -61,6 +62,40 @@ with 128 x 128 block-scaled FP8.
 | Sampling | Thinking: temperature 1.0, top_p 0.95, top_k 20. Not thinking: 0.7, 0.8, 20, presence penalty 1.5 | Measured at these (CLAUDE.md, *Measurement*) |
 
 Not on the card: a tool-calling format, and the `transformers` version it requires.
+
+### 2.1 The vision tower (*decided* 2026-12-27, not built)
+
+The model accepts images, and v0.21.0 gives it image input. The path from an application to the prompt is Gemma's
+(`../Gemma/Gemma4Modality.md` 5): the decoded image as the boundary, a prompt that carries media, prefix reuse by content,
+and what each application offers. This section holds what is this model's. Video, which the model also accepts, is not in
+this release, as for Gemma.
+
+Read 2026-12-27 from the published `vision_config` and `modeling_qwen4_moe.py` at `transformers` 5.27.1:
+
+- **Patches:** 16 x 16 pixels by 2 frames, projected to 1152, plus a learned 48 x 48 position grid resampled bilinearly to
+  the image's own grid.
+- **27 blocks:** LayerNorm, attention with 16 heads of 72 and a two-dimensional rotary embedding, LayerNorm, a plain GELU MLP
+  of width 4304; every linear layer has a bias. Attention is bidirectional within one image.
+- **Merger:** each 2 x 2 group of patches becomes one token, through 4608 to the decoder's 2048. So one token covers
+  32 x 32 pixels.
+- **Size:** 333 tensors, 446,571,248 parameters (*arithmetic*, from the config): about 893 MB at BF16, about 447 MB if its
+  weights run at FP8.
+
+Where the decoder differs from Gemma's with an image:
+
+- **Positions have three parts** (`mrope_section` [11, 11, 10], interleaved): an image token carries its time, row and
+  column, and the text after an image continues from the largest position used, plus one. So a token's position is no longer
+  its row in the cache, and the difference is per conversation: it is saved with the conversation's state, and a replayed
+  decode step reads it from device memory (`../../Compute/DecodeGraph.md`).
+- **Image tokens attend causally**, as text does. Gemma's two-way mask is not used.
+- **The n-gram embedding reads token ids**, so at an image it sees the placeholder's id repeated.
+
+**Not known yet:** the resize, the pixel limits and the normalization, which are in the processor's configuration and are read
+before the tower is built; the tokens a typical image costs at those limits; and what the tower's bytes cost on the 16 GB card,
+where they compete with the context and with the experts held there.
+
+*Gate:* the tower's output against HuggingFace on the same pixel tensors; an image prompt token for token; the plan states the
+context with the tower and without it.
 
 ---
 
@@ -915,7 +950,7 @@ by name, Windows only so far: steps 1 and 2 on the 5060 Ti, steps 4 to 7 on both
     - *BF16, the median of eight such runs* where the layers end: final mixer 0.183 on the 5060 Ti and 0.173 on the 4070,
       HuggingFace's BF16 0.200; bound 1.25 times.
 - **Not yet done in step 7.**
-  - *Opening it by name* (built 2026-12-21; run from the store by Mila Assistant, and by no other app yet). The model
+  - *Opening it by name* (built 2026-12-21; run from the store by Mila Assistant, Chat and the inference server). The model
     states `PromptPrefixReuse::SavedPosition`, since 30 of its 40 layers are linear attention. Its chat protocol is built (`Qwen4ChatProtocol`, 2026-12-21: the template's 17 recorded
     renderings byte for byte). The store gives the load its tables and ranking by name (`PackageFiles`).
 - **The platforms. Metal is built** (2026-12-24): the n-gram and per-layer embeddings, the gated residual, the indexer, the selected
@@ -982,7 +1017,7 @@ runs on the 5060 Ti; dense attention is exact for prompts within the indexer's 2
   four stacks, the draft head's, the n-gram rows' buffers, then the two staging buffers the weights are streamed through
   (`WeightsReader::getStreamStagingBytes`). `PinnableHostMemoryInfo::required` says what must be left for them. An automatic
   context is bisected on the context grid down to the longest that fits (`ContextLimit::HostMemory`); a fixed one beyond it is
-  refused, `DeviceShortfall::Reason::HostMemoryDoesNotFit`, and each adaptor says so in its own words. The longer prefill
+  refused, `DeviceShortfall::Reason::HostMemoryDoesNotFit`, and each application says so in its own words. The longer prefill
   chunk is taken where it fits too. The design, and the trial it replaced, are in `../../../Deployment/Deployment.md` 3.7. A pinned allocation
   that still fails names itself: pinned host memory, the CUDA error and the bytes asked for.
 - **What Windows shows of it** (2026-12-24, BF16 dense layers with the draft head, the PC's 31.76 GiB of RAM). Task
@@ -1664,7 +1699,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
        record is given another's value 4 times in 96, against 6 on `+221`.
      - *Run again on `0.21.0-dev+224`*, after the three fixes for a batch (`../../../Direction/DynamicDeployment.md` 14.6): every stored reply is the
        same text as on `+223`, in all six runs. They run one conversation at a time and say nothing of a batch.
-   - **FP8, set aside** (2026-12-22, *decided*; Q8_0, above, was built the day after): every dense weight stays BF16. The master conversation puts quality and
+   - **FP8, set aside** (2026-12-22, *decided*; Q8_0, above, was built the day after and is the default since 2026-12-25): every dense weight stayed BF16 then. The master conversation puts quality and
      latency first. FP8 costs a little quality for decode rate, which a reader at about 50 tokens/s does not need, and
      no prefill gain is expected of it, since its weights are expanded to BF16 before the product (not measured). To
      come back to for a model that writes long replies nobody waits on, or if the card's memory runs short: the
@@ -1864,7 +1899,7 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      for a swap would gain another 0.1 ms a token, so the rule is unchanged.
    - **At equal formats** (*arithmetic* from the tables above and FP8's kernel price below). Dense weights at 8 bits would take about 5.6 ms off
      a token and leave room for 32 more experts a layer, about 1.8 ms: near 72 tokens a second without the head, where llama.cpp
-     wrote 66 with 92% of its own at Q8_0. By that the gap in writing speed is mostly the format's; it is not measured on the model. Mila's dense weights stay BF16 (decision 2).
+     wrote 66 with 92% of its own at Q8_0. By that the gap in writing speed is mostly the format's; it is not measured on the model. Mila's dense weights were BF16 when this was written; at Q8_0 the comparison is section 8's (decision 2).
    - **BF16 in 12 bits, priced** (the same day; a kernel on its own, not in the library). Neighbouring weights have
      neighbouring exponents: the exponent's entropy is 2.6 to 2.9 bits in every dense role of this package. Eight weights in
      twelve bytes: a sign, the whole 7-bit mantissa and a 3-bit exponent step each, and one exponent for the eight. On normally

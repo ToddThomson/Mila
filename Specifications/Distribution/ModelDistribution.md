@@ -621,8 +621,9 @@ cannot read the Q4_0, keeps a Gemma to install; at 0.21's publish it is made pri
 restored. Open: whether this becomes the rule for every superseded model (one build of each model on the hub), and
 whether 0.21 still builds the two Gemma readers above or refuses a 0.20 FP4 on disk with the Q4_0's install named.
 
-**Qwen 3.8 27B, decided 2026-12-26:** dropped from 0.21. `Qwen3.8-27B-fp4` keeps loading under the one-minor rule above. Its
-successor would be a dense Qwen 4 27B, which is not published, so `superseded_by` names nothing yet.
+**Qwen 3.8 27B, decided 2026-12-26 and 2026-12-27:** dropped from 0.21, and deprecated. `Qwen3.8-27B-fp4` keeps loading under
+the one-minor rule above. Its successor is Qwen 4 27B, which has no official release yet, so `superseded_by` names nothing until
+Mila publishes it.
 
 A model's own later builds -- a new revision of the same weights, or an input the same weights gain, such as
 the 12B's image and audio embedders -- stay revisions of its repository, under the rule above.
@@ -845,6 +846,7 @@ The publishing story is not uniform, and assuming it is would be the first mista
 |---|---|---|
 | Gemma 4 | Apache 2.0 | Yes, public and ungated |
 | Gemma 3 and earlier | Gemma Terms of Use | Terms propagate; gate to match Google |
+| Qwen 4 35B-A3B | Apache 2.0 | Yes, public and ungated |
 | Llama 3.1 / 3.2 | Llama Community License | Propagates; Meta gates the source |
 
 Gemma 4's Apache 2.0 still requires the license text, attribution, and a statement that changes were
@@ -859,7 +861,7 @@ destination with the reason rather than failing at a 403.
 
 ## Direction -- the family is the name
 
-Added 2026-09-09. **Nothing in this section is implemented or committed to v0.20.** It records a
+Added 2026-09-09. **Nothing in this section is in a release.** It records a
 direction and, more usefully, the two things that gate it, so the gates are known before anyone
 starts.
 
@@ -889,14 +891,14 @@ The hub names stay as they are. The naming on HuggingFace is poor across the who
 does not get to fix that; what Mila gets to fix is the string its own users type. Concretely:
 
 ```
-qwen3.8-27b   gemma-4-12b   llama-3.2-3b   llama-3.1-8b   gpt2
+qwen4-35b-a3b   gemma-4-12b   gemma-4-26b-a4b   llama-3.2-3b   llama-3.1-8b
 ```
 
 The tuning suffix dissolves here rather than being dropped by fiat. `-it` and `-Instruct` are
 upstream's strings and belong to the hub coordinate; in Mila's own namespace over a curated list the
 card states the checkpoint is instruction-tuned, which is already how Qwen is handled.
 
-**A flat friendly namespace is only safe because the catalogue is curated.** Five families cannot
+**A flat friendly namespace is only safe because the catalogue is curated.** A handful of families cannot
 collide, and a name that means one thing everywhere is what the store's uniqueness rule already
 requires. Curation is what earns the good names, and this scheme does not survive a catalogue that
 grows without bound.
@@ -907,15 +909,15 @@ The substrate is further along than the absence of the feature suggests.
 
 - **The family key is plumbed end to end.** `base_model` is on the published manifest
   (`Distribution/Packaging/ModelManifest.ixx:65`), on the store record (`Distribution/Store/ModelStore.ixx:131`), and
-  on Chat's resolved model (`Chat.ModelCatalog.ixx:514`). Every installed model already declares which
+  on the library's `InstalledModel` (`../Deployment/Deployment.md` 8.1). Every installed model already declares which
   family it realizes, so grouping variants by family needs no new field.
 - **Nothing loads by name.** The loader reads `variant` from the manifest, never the name, so
   changing what a user types costs no caller anything.
 - **Runtime selection across compile-time policies already has a mechanism.**
   `Models/QuantizationDispatch.ixx` keys on `LanguageModelConfig`'s own enum, so a resolver's output
   is a value for that enum rather than a new dispatch layer.
-- **The fit half of the ranking is computed.** `Chat.Footprint.ixx` answers what a model would
-  allocate at a context length without allocating it.
+- **The fit half of the ranking is computed.** The planner answers what a model would
+  allocate, and at which context, without allocating it (`../Deployment/Deployment.md`).
 
 ### The two gates
 
@@ -934,7 +936,8 @@ reference and a measurement program behind it.
 The distinction worth keeping: **fit is mechanical, best is not.** A resolver that only answers "what
 will run here" is buildable from what exists. A resolver that answers "what should run here" is
 blocked on measurement, and shipping the second while only having evidence for the first would be a
-quality claim Mila cannot support.
+quality claim Mila cannot support. How the measured half would enter the planner is
+`../Deployment/ModelSelection.md`.
 
 ### Rejected, so they are not re-proposed
 
@@ -955,7 +958,7 @@ each is attractive on first contact.
   quantizer can improve without a rename, is the same name denoting different bytes over time.
 - **A memory budget in the repository name** (`Qwen3.8-27B-Mila-12GB`). Footprint is not a property of
   the weights. It is weights plus context length plus KV-cache policy, which is why
-  `Chat.Footprint.ixx` is a separate calculation, so a repository named `-12GB` makes a promise the
+  the planner computes it for each computer, so a repository named `-12GB` makes a promise the
   bytes cannot keep at a longer context.
 - **Publishing only base weights and compressing on the user's machine.** Codebook fitting is an
   offline calibration run; moving it to load time is a workflow Mila deliberately does not have. See
@@ -963,13 +966,11 @@ each is attractive on first contact.
 
 ### Staging
 
-Family resolution is demonstrable in Chat with no `Lib/Src` change and no feature-freeze question:
-group installed records by `base_model`, rank the candidates on footprint against the selected
+Family resolution belongs in the library, beside the installed model's lookup (`../Deployment/Deployment.md` 8.1), so every app
+resolves a name alike: group installed records by `base_model`, rank the candidates on footprint against the selected
 device, load the winner. The quality half starts as a static per-family ordering, labelled as such.
 
-Promotion into `Lib/Src` as a library capability, multi-device selection, and the measurement
-program behind a real quality score are post-v0.20. Neither half is committed work until it appears
-in `BACKLOG.md`.
+Neither half is committed work until it appears in `BACKLOG.md`.
 
 ---
 

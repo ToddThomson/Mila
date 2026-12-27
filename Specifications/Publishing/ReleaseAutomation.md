@@ -5,8 +5,9 @@ continuous integration off GitHub-hosted runners and onto the maintainer's own m
 GitHub only the three things that genuinely need to be there: the release build's public evidence,
 the Pages deploy, and a weekly pin report.
 
-Draft, 2026-09-19. Post-v0.20; nothing here is committed to a release, and v0.20.0 ships on the
-procedure in [RELEASING.md](../../RELEASING.md) unchanged.
+Draft, 2026-09-19; nothing here is committed to a release but what the text says was acted on. [RELEASING.md](../../RELEASING.md) is
+the procedure. **It covers the library's wheels and images alone.** v0.21.0 also ships on macOS, and ships Mila Assistant's
+packages on three platforms; where their builds, signing and checks run is not decided here yet.
 
 ---
 
@@ -43,8 +44,7 @@ nothing. So the release never depended on this workflow for an answer, only for 
 reached that conclusion without anyone drawing it.
 
 **What survives is not about releases at all.** `pull_request: dev` covers the one case no maintainer
-machine can: a contributor's fork. CONTRIBUTING.md directs PRs at `dev`, and the work the project
-actually offers is CPU-operation work — issue #22 is the standing example — so the likely author has
+machine can: a contributor's fork. CONTRIBUTING.md directs PRs at `dev`, and a contributor may well have
 no CUDA Toolkit and cannot discover that they broke the CUDA tree. This run is the only thing that
 can tell them. That reframes the job's reliability from a
 convenience into a first impression, which is why the NVML load-time dependency and the missing

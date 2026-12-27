@@ -7,6 +7,10 @@ work (gate 1 = Weight Tying, `WeightTying.md`, shipped 0.20.0-alpha.6+77). The
 delivered target is **Gemma 4 12B**; the bounded ring is reused later by the
 Ministral sliding-window Future Direction.
 
+*Status: built, v0.20, on CUDA; on Metal since v0.21.0's cycle. What follows is the design as written before it, with these since
+changed: `PerChannelKvFp8` is `PerTokenKvFp8`; a sliding layer's prefill runs on flash attention, Option B's kernel over
+Option A's ring; and an FP8 ring exists as an operation (`SlidingWindowKvFp8.ixx`) that no model's load builds.*
+
 ---
 
 ## 1. Problem Statement

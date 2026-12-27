@@ -257,7 +257,7 @@ thing that wants them, `GptModel` is the only model exposing them, and `save` al
 refuses a model reconstructed from a checkpoint (`LanguageModel.ixx:364`). And where the ~46 test
 usages across 10 files that construct a `ZipSerializer` go — that round-trip coverage is real and
 should move rather than evaporate. `ModelSerialization.md` is the design of record and needs amending
-either way — its Phase 7 is stale for a different reason, recorded below.
+either way.
 
 **miniz goes with it** (moved from the v0.20 backlog at `rc.1+21`; the pin at 3.1.2 is current
 upstream, which already meets the release's vendored-dependency criterion). Delete `ZipSerializer.ixx`
@@ -267,18 +267,6 @@ include directories at `Lib/CMakeLists.txt:962` and `:971-973` — which is what
 consumer's `import Mila;` recompile a module that includes `<miniz.h>`. Pinning before removal was
 declined: a different miniz revision fails the build loudly or yields a
 serializer no published path reaches, so it cannot silently change a shipped artifact.
-
-## `ModelSerialization.md` Phase 7 describes shipped work as unwritten
-
-`docs` · `distribution`
-
-The distribution path exists end to end — `LanguageModel::save` (`LanguageModel.ixx:173`), the
-`mila_quantization` metadata key, the reader, the policy check, `Linear`'s pre-packed load branch,
-and `Tools/ExportArtifact` driving the whole thing. The phase text still calls it unwritten, and the
-freeze-boundary table still lists it out of bounds.
-
-A specification is the design of record, so a stale one misleads whoever reads it next. Deferred
-because no user meets this file.
 
 ## `gpt2-small`'s installed record predates the licence role
 
@@ -440,16 +428,14 @@ combination instead of an incomplete-type puzzle. That is the half v0.20 claims.
 
 What remains is the worse failure mode: a specialization that **exists** but maps to a kernel whose
 own constraints fail, so the dispatch table advertises a capability the backend does not have and
-the diagnostic is a cascade deep inside the kernel that never names the cause. §12's motivating case
-is `OperationTraits<GeluOp, Cuda, BF16>` mapping to a `cuda_gelu_impl` constrained to
-`float || half`. The fix is §12 **B**, one authoritative `OperationSupported` predicate that the
-kernel constraint, the traits specialization and a component-level assert all reference, so the two
-places that can drift become one. §12 **C**, naming the kernel concepts, is marginal and free as
+the diagnostic is a cascade deep inside the kernel that never names the cause. The fix is the rest of
+§12 **B**. Its predicate, `OperationSupported`, exists and the weight and KV-cache dispatches ask it, but
+no kernel constraint references it, so the row and the kernel can still drift apart. §12's motivating
+case, a BF16 row for a `cuda_gelu_impl` constrained to `float || half`, has been removed from the table. §12 **C**, naming the kernel concepts, is marginal and free as
 each op is touched.
 
-**Its intended carrier is gone.** §12's Adoption note proposed pairing this with the FP16 removal,
-when each op's supported-precision set would be made explicit anyway — but FP16 is not used in Mila,
-so this needs its own pass or a new pairing.
+**It needs a pass of its own.** §12's Adoption note once paired this with the FP16 removal; FP16 stays, since
+Metal computes in it.
 
 ## The authored test suite is green except for the files still commented out
 
@@ -619,7 +605,6 @@ that still shows an unexplained blank.
 
 It belongs at `/verbose all`, matching `reportFootprintBeforeLoad`. The listing does not currently
 receive the detail level, so that has to be threaded through first.
-[[feedback_absent_output_is_evidence]]
 
 ## Sampling knobs are reachable in a session but not from the command line
 
@@ -702,7 +687,6 @@ mixed-capacity machine can be the smaller one. A load sized for the larger card 
 about two seconds with no diagnostic, and reads as a model defect rather than a device choice.
 
 The finding is an absence, not a location: a note wherever the default device is documented.
-[[project_cuda_index_is_not_nvidia_smi_index]]
 
 ## Mila cannot import the format most quantized models on the Hub are published in
 
@@ -711,8 +695,7 @@ The finding is an absence, not a location: a note wherever the default device is
 Moved out of v0.21.0 on 2026-09-23 when the release widened. The Gemma 4 QAT build it was first meant
 for was admitted to v0.21.0 on 2026-09-27 without it: `google/gemma-4-12b-it-qat-w4a16-ct` (read
 2026-09-17) is `pack-quantized`, `int`, `num_bits` 4, `symmetric`, group 32, `lm_head` and the embedders
-ignored, and the release may source that build from Google's BF16 QAT checkpoint instead (`BACKLOG.md`,
-"Gemma 4 12B at 4 bits predicts worse the longer the context...").
+ignored, and the release made that build from Google's BF16 QAT checkpoint instead (`Quantization.md`, "Q4_0").
 
 compressed-tensors (the vLLM project's format) is safetensors plus a `quantization_config` in
 `config.json`: a `format` (`pack-quantized`, `int-quantized`, `float-quantized`,
@@ -804,7 +787,7 @@ deleted. Gemma's 12B leaves the path for Q4_0 in v0.21; Llama's FP4 packages sta
 total memory and allocation granularity, taken once after the graph is built; every plan and refusal holds one,
 Chat's `-p` JSON reports its fields, and `Deployment.md` 3.3 and 9 use the word. The name waits on the rest of
 `Deployment.md` 12.5, planning for hardware that is not present: a described device is not a reading. (The model
-list's pricing against whole memory, once part of this entry, moved to `BACKLOG.md` with `Deployment.md` 8.1.)
+list's pricing against whole memory, once part of this entry, was built with `Deployment.md` 8.1.)
 
 ## A process's second automatic load chooses a shorter context than its first
 
@@ -897,7 +880,7 @@ offline greedy simulation that prices it before anything is built.
 `WeightsMetadata.ixx` (`import nlohmann.json;`) with `json.hpp(20512): error C2678: binary '!=': no operator found
 which takes a left-hand operand of type 'nullptr'`; the Release CUDA builds compile the same file, and a Release
 build of the same directory passes. Not isolated: whether Debug or CUDA-off is the variable, and whether it is the
-module/header interaction of GitHub #30, whose fix BACKLOG.md carries. Found 2026-09-29.
+module/header interaction of GitHub #30, before every module took `import std;`. Found 2026-09-29.
 
 ## A model loads with every feature its loader supports, and the caller cannot choose which
 
@@ -970,8 +953,8 @@ The finding is an absence; nothing selects features yet (the entry under Deploym
 An agent works only while `respond()` runs, and a reply with no call ends that, whether the model finished, gave up or
 asked a question. Nothing holds a goal across responses, spends a budget across them, sees a loop or keeps a record, and
 Mila Assistant's plan is private to it. The library owns the answer: a task, its budget and policy, a
-versioned trace and a task folder, with `agent.run( task )` on top of `respond()`. The design is agreed; it comes after
-v0.22.0, and only compaction's seam for it is in v0.21.0.
+versioned trace and a task folder, with `agent.run( task )` on top of `respond()`. The design is agreed. The task itself
+(its phase 2) comes in v0.21.0 with Mila Assistant's workers (`BACKLOG.md`); the rest comes after v0.22.0.
 
 `Specifications/Agents/AgentTasks.md` · `Lib/Src/Agents/Agent.ixx`
 
@@ -980,8 +963,7 @@ v0.22.0, and only compaction's seam for it is in v0.21.0.
 `apps` · `build` · `breaking`
 
 Rebuilt as a consumer of `Mila::Agents`, reaching anything beneath it only through `model()`: the server keeps the
-wire shapes and per-request statelessness. The move out of `Mila/Adaptors/` is not part of this: it is v0.21.0 work
-(`BACKLOG.md`, Internal fixes). Nor is Chat, whose tool calling and model-specific code go in v0.21.0
+wire shapes and per-request statelessness. Chat is not part of this: its tool calling and model-specific code go in v0.21.0
 (`BACKLOG.md`, *The Desktop Agent*; Chat's half moved there 2026-10-27). Gate: the server contains no
 model-specific code, and the Codex CLI and Claude Code CLI tool flows still pass unchanged.
 
@@ -1014,19 +996,19 @@ tool-result-resume only.
 
 The family shipped as the 3.8-27B hybrid alone, so "Qwen 3.8" names one model rather than a family.
 The dense members reuse the Llama blocks rather than the DeltaNet chassis, which is what makes them
-cheap next to everything already landed. Built after the handle, it is the first model added through
-it, and so the first test of "a new architecture is added in one place".
+cheap next to everything already landed. Qwen 3.8 has since been deprecated (2026-12-27), so whether this is still
+wanted is to be decided.
 
 The finding is an absence — there is no partial implementation to point at. Gate: a dense member
 decodes token-for-token against HuggingFace at BF16 and FP8.
 
-## Qwen 4 27B has not been published, and what is built is the 35B-A3B
+## Qwen 4 27B, which replaces Qwen 3.8, has not been released
 
 `qwen` · `architecture` · `mila-src`
 
-The Qwen 4 architecture is built and runs the 35B-A3B MoE on CUDA (`Dnn/Models/Qwen4/Qwen4-MoE.md`). A dense 27B would need the
-dense feed-forward in the same blocks and `Qwen4.md` section 10's questions answered from its `config.json`; none has been
-published and none is assumed.
+Qwen 3.8 27B is deprecated and Qwen 4 27B, the dense model, replaces it (2026-12-27). It has no official release yet, so no release of
+Mila can be named for it. The Qwen 4 architecture is built and runs the 35B-A3B MoE on CUDA (`Dnn/Models/Qwen4/Qwen4-MoE.md`); a dense
+27B would need the dense feed-forward in the same blocks and `Qwen4.md` section 10's questions answered from its `config.json`.
 
 Two defects in the tiny reference:
 
@@ -1666,7 +1648,7 @@ turn ended with no file written. The same prompt run again wrote the file with c
 model stored `{"path":"=\".\""}` and `{"path":"=\"notes.txt\""}` before recovering. Not
 seen on the Mac's Q4_0 in one run. Whether the model writes this or the reading takes it so is not known.
 
-`Lib/Src/Models/Gemma` (Gemma's chat protocol, its tool-call reading); `Apps/Assistant/Session` @ 0.21.0-dev+158
+`Lib/Src/Dnn/Models/Gemma` (Gemma's chat protocol, its tool-call reading); `Apps/Assistant/Session` @ 0.21.0-dev+158
 
 ## Mila Assistant's commands: four things that can mislead the model
 
@@ -1690,7 +1672,7 @@ path stats the drive's root, which is refused, so every `node` and `npm` run fai
 paths; a pnpm project under those options is not measured. `dotnet build`'s first run in the container also reports
 installing a development certificate; where it lands is not measured.
 
-`Apps/Assistant/Session/Src/Tools/Assistant.ProgramSetup.ixx` (`NODE_OPTIONS`) @ 7cf45bdd
+`Apps/Assistant/Session/Src/Tools/Assistant.ProgramSetup.Windows.ixx` (`NODE_OPTIONS`) @ 7cf45bdd
 
 ## A Python program with a tkinter window does not start beside Mila on Windows: Tcl says it cannot find init.tcl
 
@@ -1747,6 +1729,17 @@ Found 2026-11-30 pinning the developer-signed MSIX installed 2026-11-28: a grey 
 Raised 2026-11-30; set aside to finish the Navigator. Today a file from the explorer opens read-only in the Made drawer, Markdown rendered and code as unhighlighted text. Candidates named from recall, documentation not yet read: Monaco (VS Code's editor; heavy, uses workers the page's CSP would have to allow) and CodeMirror 6 (modular, light). Leaning, not decided: CodeMirror 6, the file in the main view as the Navigator implies, viewing first and editing after, since editing meets the project's history (phase 2) and Mila writing the same file. Either adds a shipped dependency (NOTICE.md).
 
 `Apps/Assistant/Ui/views/made.js` (`contentsOf`) and the explorer's open @ 0.21.0-dev+174
+
+## What Mila remembers of a person and their work is kept on disk as plain text
+
+`apps`
+
+The person record, chats, round records and project notes are plain JSON, readable from any copy of the folder: a backup, a synced
+folder, a disk taken out of the computer. Whether Mila Assistant encrypts them is undecided and needs more thought (2026-12-27);
+v0.21.0 is not expected to have it. A design is proposed, a setting the person turns on or off, the same on Windows, macOS and Linux,
+through the one layer that owns those files, and its section 9 lists what has to be decided first.
+
+`Specifications/Apps/Assistant/AssistantStoreProtection.md`
 
 ## A chat cannot be shared with someone who does not have Mila
 

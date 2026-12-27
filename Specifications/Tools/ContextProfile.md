@@ -1,14 +1,14 @@
 # Context Profile
 
-**Status:** Draft, 2026-10-03. Agreed the same day. Section 9 decided the same day. Phase 1 in
-progress from `+34`; the tool is `Lib/Tools/ContextProfile`, and section 8 holds what it has measured.
+**Status:** Agreed 2026-10-03, and section 9 decided the same day. The fit, loss, recall and tool-call arms are built; instruction
+retention runs as each family's own test, and the recovery arm is not built. The tool is `Lib/Tools/ContextProfile`, and section 8 holds what it has measured.
 Admitted to v0.21 the same day for every family in `ModelFamilyParity.md`: Phases 1 and 2, for every model the
 release publishes (`ROADMAP.md`, the family themes' success criteria). Compaction in
 `Mila::Agents` is to read these profiles (`Agents/Compaction.md` decision 3).
 
 **Area:** measuring what a model configuration is worth to an agent at each context length it can hold, and what
-it costs there. Its uses: the reliable depth at which `Mila::Agents` compacts a conversation; choosing between Gemma 4
-26B-A4B and Qwen 3.8 27B for agentic work on the 16 GB card; and the measured reason K = V needs before it is built
+it costs there. Its uses: the reliable depth at which `Mila::Agents` compacts a conversation; choosing between models
+for agentic work on the 16 GB card, today Qwen 4 35B-A3B and Gemma 4 26B-A4B; and the measured reason K = V needs before it is built
 (`RopeInAttention.md`) -- storing the 26B-A4B's global keys once raises what fits from 80K to 128K, which is worth
 discussing only if the profile's reliable depth runs past 80K.
 
@@ -325,8 +325,8 @@ evidence is above: thinking, the 12B reached for the tool exactly where its memo
 Recall's misses at depth argue the other way -- the 26B's at 128K were 30 confident wrong values of 35, which give a
 model no reason to check.
 
-**Phase 3 -- turn cost**, after Qwen's prefix reuse lands, so Qwen's cells measure the model rather than the
-missing reuse. Until then its cells run and say what they measured.
+**Phase 3 -- turn cost.** It waited for the Qwen families to reuse a prompt's prefix, which both now do from a saved position
+(`Dnn/Core/Generation/PromptCaching.md`).
 
 **Phase 4 -- a llama.cpp column** for loss by band, through `llama_cpp_long_context_loss.py`, on the GGUFs of
 `benchmark_comparison.py`'s rows.

@@ -3,8 +3,8 @@
 How Mila Assistant learns about the person it works for, keeps it, and gives it to the chats that need it: the overall
 half of the context Mila builds, beside each project's journal (`../../Direction/MilaVision.md` 1.1 and 6).
 
-**Status:** direction decided 2026-12-06 (section 1); the design below is *proposed*, phase 1 being built the same
-day on Windows, macOS and Linux alike (nothing in it is platform-specific). Phases 2 and 3 are not built.
+**Status:** direction decided 2026-12-06 (section 1); phase 1 built the same day, with nothing in it platform-specific.
+Phases 2 and 3 are *proposed* and not built.
 
 ## 1. Decided
 
@@ -29,7 +29,7 @@ One record per workspace: a list of entries, each
 | `by` | who wrote it: the model's name, or `person` |
 | `time` | when, ISO 8601 in UTC |
 
-*Where:* built first as `person.json` beside `settings.json`; it moves to the Workspace's `.mila`, the Workspace's
+*Where:* `person.json` in the Assistant area, beside `settings.json`; it is to move to the Workspace's `.mila`, the Workspace's
 memory, with the chats (`AssistantProjects.md` 10.1).
 
 The name Mila calls the person stays the setting it is (`person_name`), since the app uses it itself. A full name
@@ -47,9 +47,9 @@ deletion and the person's own entry, or the model's new one. The record is the p
   nothing outside Mila and the person sees the call in the chat and the entry in Settings. Not kept: anything the
   person asks Mila to forget or calls private, secrets such as passwords, and what is about someone else alone.
 - **Phase 2, at the end of a chat** (*proposed, not built*). Said is best caught when it is said; inferred is best
-  drawn from a whole exchange. When a chat is left -- another opened, or the app idle -- a pass reads it and the record,
-  and adds, or proposes deleting, inferred entries. What counts as the end of a chat is part of this phase: a chat has
-  no end today.
+  drawn from a whole exchange. When a chat ends, a pass reads it and the record,
+  and adds, or proposes deleting, inferred entries. When a chat ends is `AssistantMasterSession.md` 5's, and Mila already writes
+  a project's summary there, while the chat is still in the cache.
 - **Phase 3, across the workspace** (*proposed, not built*). Scheduled processes, the supervisor's among them
   (`../../Direction/MilaVision.md` 9.3), read the projects' journals and chats and write what they find, `from` naming the
   process. These are inferred by nature.
@@ -92,9 +92,8 @@ once, and leaves the settings.
 
 ## 7. Protection
 
-The record is among the most sensitive files Mila keeps. The vision's promise is encryption at rest with the platform's
-key store (`../../Direction/MilaVision.md` 6); no store of Mila Assistant's has it yet, this one included. Admitted to
-v0.21.0 for every file Mila remembers: `AssistantStoreProtection.md`.
+The record is among the most sensitive files Mila keeps, and it is plain JSON, as every file Mila Assistant keeps is.
+Whether they are encrypted is undecided (2026-12-27): `AssistantStoreProtection.md`.
 
 ## 8. Modules
 
@@ -106,6 +105,6 @@ v0.21.0 for every file Mila remembers: `AssistantStoreProtection.md`.
 
 - Whether an inferred entry is shown to the person for a yes before every chat is given it, or kept and shown in
   Settings as phase 1 does.
-- What phase 2 counts as the end of a chat, and which model runs its pass.
+- Which model runs phase 2's pass.
 - The budget, once a record is large enough to measure what a model does with it.
 - Whether a project keeps entries about the person that matter only there, or its journal is enough.

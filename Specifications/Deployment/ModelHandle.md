@@ -14,7 +14,8 @@ so.
 
 ## 1. Problem Statement
 
-A model's name becomes a running model in three places, in two languages, each its own way, and each also
+*As it stood on 2026-09-25; Chat is on the handle since `+94`, and the inference server and the binding's family sessions are
+not yet.* A model's name becomes a running model in three places, in two languages, each its own way, and each also
 re-derives what the model can do from which family it belongs to.
 
 | Consumer | Erasure | Per-family sites today |
@@ -41,7 +42,7 @@ address" with a switch on the family, so two models of one family cannot differ.
 
 ### 1.1 The grammar is not where `Direction.md` 3.1 says it is
 
-The model's native grammar is `Lib/Src`'s by rule (`Direction.md` 3.1). Today:
+The model's native grammar is `Lib/Src`'s by rule (`Direction.md` 3.1). On the same date:
 
 | Family | In `Lib/Src` | Elsewhere |
 |---|---|---|
@@ -118,7 +119,7 @@ code, they come from three different places, and putting each in the wrong one r
 | Input modalities | the weights carry them; Mila must also load them | manifest `modalities` (new), intersected with what the family's loader reads | `["text"]` |
 | Draft model | the package carries one, or does not | manifest (new, 2026-10-04), naming the draft's weights in the package | none |
 | Prompt-prefix reuse | Mila's implementation of the architecture | the model type (3.1) | n/a |
-| Template variables (thinking, effort, kept reasoning) | the checkpoint's template | the protocol (3.4), by the template's own names, values and defaults: Qwen 3.8 `enable_thinking` (true), `reasoning_effort` (`xhigh`, `medium`, `low`) and `preserve_thinking` (true); Gemma 4 `enable_thinking` (false) and `preserve_thinking` (false); Llama 3 none | n/a |
+| Template variables (thinking, effort, kept reasoning) | the checkpoint's template | the protocol (3.4), by the template's own names, values and defaults, each model's own; for example Qwen 3.8 `enable_thinking` (true), `reasoning_effort` (`xhigh`, `medium`, `low`) and `preserve_thinking` (true); Gemma 4 `enable_thinking` (false) and `preserve_thinking` (false); Llama 3 none | n/a |
 | Streaming by channel | the application's display | stays in the application (`ROADMAP.md`, Model Handle) | n/a |
 | Default context | the application's configuration | stays in the application (Chat layer 1) | n/a |
 
@@ -206,9 +207,8 @@ the families it names, and reads the architecture string the manifest reader pro
 
 A virtual interface in `Dnn.Models.Conversation`'s namespace, implemented once per **template** -- the chat
 template ships with the weights, and the tool grammar is part of it, so it is not stable within a family
-(Gemma 3 had no tool tokens, Qwen 2.5 wrote JSON inside `<tool_call>`, Llama 3.1 and 3.2 differ). Today each
-family has one, and the architecture picks it (decided 2026-10-14); a package naming its own handler
-waits for a family that ships a second template.
+(Gemma 3 had no tool tokens, Qwen 2.5 wrote JSON inside `<tool_call>`, Llama 3.1 and 3.2 differ). The architecture
+and the package's `architecture_version` pick it (`+94`): Llama 3.1 and 3.2 are two handlers of one family.
 
 ```cpp
 class Protocol
@@ -320,7 +320,7 @@ and a history ending on a `Tool` turn resumes that turn open; both follow from t
 **Why virtual rather than a concept.** The handle holds one protocol chosen by name at run time, so a concept
 would need a variant again. The call is once per turn, never per token.
 
-**Why in `Lib/Src` rather than `Mila/AI/`.** `Direction.md` 3.1: the model's native grammar is the
+**Why in the models API rather than in `Mila::Agents`.** `Direction.md` 3.1: the model's native grammar is the
 library's and consumer-blind. The interface holds no conversation and dispatches no tool; those are the agent
 core's.
 
@@ -482,7 +482,7 @@ would be a lie the library then believed.
 **A registrar the families call at start-up.** String-keyed and run-time, the pattern `OperationRegistry`
 is being retired from; a missing family is then a run-time miss rather than a compile error.
 
-**The protocol in `Mila/AI/`.** It would make the grammar the agent layer's, and the binding's
+**The protocol in `Mila::Agents`.** It would make the grammar the agent layer's, and the binding's
 `qwen_format_prompt` would then depend on `Mila::Agents` for a template. The grammar is the model's.
 
 **A concept for the protocol.** Needs a variant to hold one chosen at run time; see 3.4.
@@ -570,7 +570,7 @@ there.
 ## 8. Non-Goals
 
 - Choosing a package for a base-model name, or naming an intent (`Direction.md` 6.5).
-- Opening a loose weights file with no store record. `Direction.md` 4.2 rule 7: in v0.22.0 a model is named.
+- Opening a loose weights file with no store record. `Direction.md` 4.2 rule 7: a model is named.
 - Conversation state, tool dispatch, the splice, and the autonomy policy: `Mila::Agents` and the agent core.
 
 ---

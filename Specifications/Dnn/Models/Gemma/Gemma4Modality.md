@@ -1,12 +1,12 @@
 # Gemma 4 Modality
 
 Image and audio input for Gemma 4: the 12B's image and audio paths, the 26B-A4B's vision tower, and how
-an image or a clip reaches the model from Chat.
+an image or a clip reaches the model from every application.
 
-*Status: design, 2026-10-04; the mask (5.4) is built, the rest is not. Section 1 answers the two questions that
+*Status: design, 2026-10-04; the mask (5.4) is built on CUDA, the rest is not. Everything here is built on CUDA and on Metal. Section 1 answers the two questions that
 sized Gemma's image path, which closed their BACKLOG entry; the work is `BACKLOG.md`'s "Gemma 4 12B is multimodal
-and Mila drops its image and audio weights" and "The 26B-A4B's vision tower is dropped when it loads". Chat accepts
-images and audio.*
+and Mila drops its image and audio weights" and "The 26B-A4B's vision tower is dropped when it loads". Every
+application takes images and audio, for every model that accepts them (5.7, decided 2026-12-27).*
 
 ---
 
@@ -104,8 +104,9 @@ new piece, and it runs at prefill only.
 ### 5.1 Where each step lives
 
 - **The application decodes files.** A PNG or JPEG becomes RGB pixels, a WAV becomes 16 kHz mono samples,
-  in the application: Chat in C++, the inference server in Python. A vendored decoder is a `NOTICE.md`
-  entry.
+  in the application: Chat and Mila Assistant's session in C++, the inference server in Python. A vendored decoder is
+  a `NOTICE.md` entry. Two C++ applications decode the same files, so whether the decoder is theirs or
+  `Mila::Agents`' (`../../../Direction/Direction.md` 3.3) is decided with the API of 5.7.
 - **The library does everything the model defines.** Resize, patchify, merge, framing, the embedder, the
   placement and the mask are the model's, so they live in `Lib/Src` beside it, and every application
   gets the same result from the same pixels. The boundary type is a decoded image (width, height, RGB8)
@@ -167,6 +168,9 @@ another chunk.
 the 12B Q4_0 through ProfileModel against a build of `+34`, alternating two rounds of five runs: 8K +0.45%, 32K
 -0.27%, inside the 1.5% the baseline itself moved between rounds (RTX 5060 Ti).
 
+**Not built on Metal.** Its execution context keeps the base's `setPrefillKeyBounds`, which refuses bounds, so an image
+cannot run on a Mac. Attention's prefill there needs the same bound for each row, under the same gate.
+
 ### 5.5 Weights
 
 The converter keeps `model.vision_embedder.`, `model.embed_vision.` and `model.embed_audio.`
@@ -184,15 +188,21 @@ The 26B's tower also prices its encoder's activations over 2,520 patches.
 
 ### 5.7 Applications
 
-- **Chat** accepts an image or an audio clip and attaches it to the next message: `/image <path>` and
-  `/audio <path>` (PNG and JPEG; WAV at any rate, mixed to mono and resampled to 16 kHz in Chat).
-  For a model whose manifest declares no such modality, Chat refuses the attachment by name. Chat renders
-  Gemma's prompt through the library's template (since `+82`), which is what expands the runs.
-- **The inference server** accepts image and audio content blocks in both wire protocols.
-- **The Python binding** passes media with the prompt.
-- In v0.21.0 all three pass media to the model directly. Reaching it through `Mila::Agents`, and selecting a
-  modality in a deployment request (5.3), are v0.22.0's (decided 2026-10-20: the release split of
-  2026-10-10 put `Mila::Agents` and the deployment request in v0.22.0).
+**Every application takes images and audio, for every model it runs that accepts them** (*decided* 2026-12-27, for
+v0.21.0). For a model whose manifest declares no such modality, each refuses the attachment by name.
+
+- **`Mila::Agents`** carries media in a message, since Chat and Mila Assistant reach a model through it alone, and a
+  developer's program then has it too. This replaces 2026-10-20's placing of it in v0.22.0, made when the whole
+  agents API was that release's. *Its design is not written*, and comes before the applications: how a message holds
+  its media, what the session keeps of it, and what compaction does with it.
+- **Mila Assistant** attaches an image or a clip dropped on the window or picked (`../../../Apps/Assistant/MilaAssistant.md` 6.4),
+  and shows it in the conversation.
+- **Chat** attaches one to the next message: `/image <path>` and `/audio <path>` (PNG and JPEG; WAV at any rate,
+  mixed to mono and resampled to 16 kHz). Chat renders Gemma's prompt through the library's template (since `+82`),
+  which is what expands the runs.
+- **The inference server** accepts image and audio content blocks in both wire protocols, over the Python binding,
+  which passes media with the prompt.
+- **Selecting a modality in a deployment request** (5.3) stays v0.22.0's, with the rest of a deployment's features.
 
 ## 6. Gates
 
@@ -206,19 +216,22 @@ The 26B's tower also prices its encoder's activations over 2,520 patches.
   recorded. A bicubic resize is not bit-reproducible across libraries, so it is gated by its effect: the
   answer to an image prompt with Mila's pixels against the answer with HuggingFace's.
 - **Prefix reuse:** two prompts that differ only in their image never reuse each other's cache.
-- **The applications:** Chat answers about an attached image and an attached clip; the inference server
-  and the binding do the same.
+- **The applications:** Mila Assistant, Chat and the inference server, over the binding, each answer about an
+  attached image and an attached clip, and each refuse one by name on a model that takes none.
 - **The 26B's tower:** tower parity against HuggingFace, then an image prompt token for token, at a
   context the plan states.
 
 ## 7. Phasing
 
-1. **The mask**, across every prefill path, on synthetic runs; no weights involved.
+1. **The mask**, across every prefill path, on synthetic runs; no weights involved. Built on CUDA; Metal's is left.
 2. **The 12B's image path:** converter, embedder, placement, the prompt with media, prefix reuse by
    content. Parity, then token for token.
 3. **Audio:** a framing and one `MultimodalEmbedder`.
-4. **The applications:** Chat's `/image` and `/audio`, the inference server, the binding.
-5. **The 26B's tower**, first to drain if the date presses (`ROADMAP.md`).
+4. **The applications:** media in a `Mila::Agents` message; then Mila Assistant's attachments, Chat's `/image` and
+   `/audio`, the binding and the inference server.
+5. **The 26B's tower.** Committed to v0.21.0 (decided 2026-12-27; it was the first work to drain).
+
+Qwen 4 35B-A3B's tower follows on what phases 2 and 4 build; its facts and its own work are `../Qwen4/Qwen4-MoE.md` 2.1.
 
 ## 8. Decisions
 

@@ -2,7 +2,7 @@
 
 Speculative decoding for Gemma 4 12B and 26B-A4B, each with the draft model Google trained for it.
 
-*Status: design, 2026-10-04. Stage 1 is built and measured for both models (5.1): the drafter component, its
+*Status: built, but for the packages. Designed 2026-10-04. Stage 1 is built and measured for both models (5.1): the drafter component, its
 parity with HuggingFace, its acceptance and the verify cost. The 12B's loop is built, greedy and sampled, and
 replayed (4.7); the 26B-A4B's is built and measured, 1.1x to 1.26x at K = 1 to 2 (4.7, step 5); the speculative sampler, which draws every
 row at once and walks acceptance on the device, is built (4.8). Supersedes `SpeculativeDecoding.md` for Gemma: that document
@@ -180,7 +180,7 @@ drafter's full layer reads through the same path. The two land in either order; 
 
 ### 4.4 Sampling
 
-Chat samples by default (temperature 0.8, top-k 40), so a greedy-only loop would not reach Chat's default use.
+Chat samples by default, at the model's own recommended settings, so a greedy-only loop would not reach Chat's default use.
 The lossless sampled rule (Leviathan et al., *Fast Inference from Transformers via Speculative Decoding*,
 arXiv 2211.17192): accept `d_i` with probability `min(1, p_i(d_i) / q_i(d_i))`, where `p` is the 12B's
 distribution and `q` the drafter's; on the first rejection, sample from `normalize(max(0, p_i - q_i))`; if all
@@ -483,8 +483,8 @@ category by category (`Lib/Tests/Dnn/Models/Gemma/Gemma.DraftModel.Cuda.cpp`). T
 device, the hidden state taken from the row of the last pass the caller names -- then `decodeTokens`, then the
 sampler at every row (4.4); `GemmaModel::generate` runs it whenever the plan selected a drafter. The draft's argmax
 op is created at the first draft, as the model's own sampler is at its first token, so its vocabulary-wide scratch
-(about 1 MB) is outside the footprint like the sampler's. Llama and Qwen refuse the request; so does the 26B-A4B
-until its expert bank decodes several tokens (step 5). Greedy generation of 256 tokens through `GemmaModel` with the
+(about 1 MB) is outside the footprint like the sampler's. Llama and Qwen 3.8 refuse the request; so did the 26B-A4B
+until its expert bank decoded several tokens (step 5). Greedy generation of 256 tokens through `GemmaModel` with the
 drafter equals it without on the RTX 5060 Ti (the same test file, the 12B); on the RTX 4070 the reply parts at token
 104, where the plain run's top two logits are 29.125 and 28.75 -- a near-tie that card's arithmetic rounds the other
 way, measured the same before and after 6b-2. Through `GemmaModel::generate` (`Tools/Drafting generate`,

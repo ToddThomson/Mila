@@ -3,9 +3,9 @@
 How an agent carries a task to its end over many responses, knows how it ended, and leaves a record of every step:
 the task, its budget, the autonomy policy, the trace and the folder that holds them.
 
-**Status:** agreed 2026-11-03 (decisions in section 10). Not scheduled, no code, apart from compaction's seam
-(section 7), which is part of v0.21.0's compaction item. v0.21.0's worker (`../Apps/Assistant/AssistantMasterSession.md` 10, phase 3,
-admitted 2026-12-14) needs phase 2 of section 11 sooner than decision 7 has it. This carries
+**Status:** agreed 2026-11-03 (decisions in section 10); no code, apart from compaction's seam (section 7), built in v0.21.0.
+**Phase 2 of section 11 is v0.21.0 work** since 2026-12-14, for Mila Assistant's workers
+(`../Apps/Assistant/AssistantMasterSession.md` 10, phase 3); the rest follows decision 7. This carries
 `Direction.md` 6.1 and `MilaProductFamily.md` *Agentic* into today's `Mila::Agents`.
 
 ---
@@ -27,9 +27,9 @@ Read from `Lib/Src/Agents/` on 2026-11-03:
 - **Limits are per response.** `AgentLimits` holds no budget across responses.
 - **The record leaves with the event.** `AgentEvent` is the record of a call, and where it is kept is the
   application's (`ToolCalling.md` decision 5). Nothing is written down by the library.
-- **Mila Assistant has already written part of this for itself.** `Assistant.TaskPlan` holds the steps of Get Things Done,
+- **Mila Assistant has already written part of this for itself.** `Assistant.TaskPlan` holds the steps of a project's plan,
   and the loop never reads them. Chat and a developer's program cannot reach it, which is the gap `Direction.md` 3.3
-  names. `MilaAssistant.md` leaves open what Get Things Done needs of `Mila::Agents`; this is the answer proposed.
+  names. This is the answer proposed.
 
 One thing is already right. A new response re-renders the conversation and the model skips what its KV cache holds:
 `reuse_kv_prefix` is on by default and the agent leaves it on, read in each family's `generate`.
@@ -214,7 +214,7 @@ replace it.** Two requirements on compaction keep this design open without any o
    goal and the plan as it stands. Compaction stays mechanism: what a summary keeps is already the application's policy
    (`ROADMAP.md`).
 2. **It runs between rounds, not only between responses.** With no round cap one response can fill the context by
-   itself, as Build & Code's do, so a boundary between responses comes too late. The in-flight continuation is dropped
+   itself, as one that builds software does, so a boundary between responses comes too late. The in-flight continuation is dropped
    when it happens, and the next round renders the conversation again.
 
 Compacting costs a prefill of everything past the system prompt's cached prefix. It should appear in the trace with what
@@ -222,8 +222,8 @@ it cost, since prefill per turn is what `Direction.md` 6.1 measures.
 
 ## 8. The plan moves to the library
 
-`Assistant.TaskPlan` becomes `TaskPlan` in `Mila::Agents`, with its two tools provided as the file and web tools are:
-`make_plan`, asked, and `update_step`, allowed. A program chooses whether to offer them. The plan belongs to the task:
+`Assistant.TaskPlan` becomes `TaskPlan` in `Mila::Agents`, with its four tools provided as the file and web tools are:
+`make_plan`, `update_step`, `change_plan` and `read_plan`. A program chooses whether to offer them. The plan belongs to the task:
 it is kept through compaction and written in `task.json`.
 
 Its contract stays as Mila Assistant has it, with one addition: `finish_task` with steps still pending goes back to the
@@ -243,20 +243,20 @@ So the plan is written after every step and is enough to go on from, where `conv
   (`../Apps/Assistant/AssistantMasterSession.md` 4.4). The inference server has none, since a harness brings its own plan.
 - **The cost is what a new context forgets.** The notes have to carry it and stay short, and whether they do is measured.
 
-### 8.2 Get Things Done
+### 8.2 Mila Assistant
 
-Get Things Done then runs on `run`, and its own plan is deleted. Its person stays present through the asker. The trace
-gives the window nothing new it must show.
+A plan's steps then run on `run`, and Mila Assistant's own `Assistant.TaskPlan` is deleted; the plan stays the project's, in its
+`.mila`. The person stays present through the asker.
 
 ## 9. Costs and risks
 
 - **Autonomy amplifies model weakness** (`MilaProductFamily.md`, *Honest Risk*). How often a model ends a task too early
   or never ends it is unmeasured. `finish_task` may be called too soon, or never. A check limits the first, and the
   policy limits the second. Neither makes a weak model good.
-- **Unattended commands are not solved here.** `run_command` is always asked, and no rule allows it
-  (`ContainedPrograms.md` 5), so a Build & Code task with no person stops at its first command. The container is
-  experimental, Windows only, with known gaps. Whether a person may allow commands for a whole task is its own decision,
-  for that spec.
+- **Unattended commands are not solved here.** `run_command` is always asked (`ContainedPrograms.md` 5), so a task with no
+  person stops at its first command. In Mila Assistant the person's yes to a long session is to cover commands held to the
+  project's folder with no network, once history can restore what they change and each platform has a container
+  (`../Apps/Assistant/AssistantMasterSession.md` 4.4).
 - **Library-written prompts.** The "go on or finish" message and the tools' descriptions are text the library puts in
   front of the model, and they change what it does. They are the policy's to replace, and the defaults are measured.
 - **Format promise.** A versioned trace and `task.json` are a compatibility surface from the first published minor.
@@ -277,7 +277,7 @@ All decided 2026-11-03 (2 to 7 as recommended):
 5. **The name is "task folder"** (6). "Workspace" would be one word for two concepts.
 6. **`run` works on a model not measured as agentic,** and the outcome reports the model's tag.
 7. **The release stays after v0.22.0,** where `ROADMAP.md` holds it, since v0.22.0's claim is deployment. `Vnext.md`
-   carries it.
+   carries it. *Moved in part 2026-12-14:* phase 2 of section 11 is v0.21.0's, for Mila Assistant's workers.
 
 ## 11. Measurement and phases
 
@@ -291,7 +291,7 @@ in a final run. No number is promised until a phase has measured it.
    do models finish, and do they ask, on the task set?
 3. **The record:** the trace and the task folder, then resume, then the task surviving a change of model.
 4. **The policy:** loop detection, measured against runs known to perseverate.
-5. **The plan:** `TaskPlan` into the library, and Get Things Done onto `run`.
+5. **The plan:** `TaskPlan` into the library, and Mila Assistant's plan onto `run`.
 
 Modules, one type each, under `Lib/Src/Agents/Tasks/`: `Agents.Task`, `Agents.TaskBudget`, `Agents.TaskEnd`,
 `Agents.TaskOutcome`, `Agents.TaskPolicy`, `Agents.TaskFolder`, `Agents.TaskStep`, `Agents.TaskTrace`, `Agents.TaskPlan`.
@@ -304,4 +304,4 @@ Modules, one type each, under `Lib/Src/Agents/Tasks/`: `Agents.Task`, `Agents.Ta
 - **`ToolCalling.md`** owns the gate and the grant, which this uses unchanged, and the call's record, which the trace keeps.
 - **`ContainedPrograms.md`** 5 keeps a command always asked (section 9).
 - **`ContextProfile.md`** gives the reliable depth compaction triggers at.
-- **`MilaAssistant.md`** 3.1 and its open question on Get Things Done change at phase 5.
+- **`AssistantMasterSession.md`** 4.3 and 4.4 are the first uses: a worker, and a long session.

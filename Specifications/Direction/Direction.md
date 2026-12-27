@@ -50,7 +50,7 @@ demoted to an implementation detail of the models Mila ships.
 Faced 2026-09-27, once Mila and llama.cpp could load the same files. llama.cpp owns breadth: every device and
 format, and an ecosystem of applications. Mila does not race it there. Mila is a readable, typed, composable
 library for harnessing intelligence rather than a runtime you call; it trains as well as infers; the product family
-sits on top of it; it goes deep on NVIDIA rather than wide; and measurement is a feature of its own — the
+sits on top of it; it goes deep on few devices, NVIDIA's cards and Apple silicon, rather than wide; and measurement is a feature of its own — the
 long-context protocol that found a loss in a published build (`ModelFamilyParity.md` 8.2, G2) could not run on
 llama.cpp's own tools. It is not a shift: it is where Mila must go to be a useful tool to an engineer or a
 researcher. Speed beside llama.cpp is evidence that the work is professional, never the race (section 9).
@@ -115,8 +115,11 @@ Mila library   Model handle + factory (architecture -> concrete type, from the m
                planDeployment -> DeploymentPlan -> load
                (Lib/Src)    Models, Components, Operations, Tensors, Compute
                                          |
-                   CUDA / CPU
+                   CUDA / Metal     (CPU: memory and tensors, no operations)
 ```
+
+Beneath both levels, for either to use: `Mila::Networking`, the library's one way to the network, and the model store
+(`Lib/Src/Distribution`).
 
 ### 3.1 The model level (`Lib/Src`)
 
@@ -156,7 +159,7 @@ acquires it one convenience class at a time.
 
 Mila Assistant, Chat, MIS, a developer's program and a Python script are the same kind of thing: a
 consumer of `Mila::Agents`. What makes each distinct is its own concern and nothing more. For Mila Assistant
-that is the window, its conversations and the person's approval of each tool call; for Chat it is
+that is the window, the workspace and its projects, and the person's rules and approvals for tool calls; for Chat it is
 terminal rendering and the human approval gate; for MIS it is the HTTP wire shapes and per-request
 statelessness.
 
@@ -174,7 +177,7 @@ measurement (section 6).
 ### 4.1 Shape
 
 ```cpp
-auto agent = Mila::Agents::Agent::create( "gemma-4-12b-it-fp4" );
+auto agent = Mila::Agents::Agent::create( "gemma-4-12b-it-q4_0" );
 
 auto response = agent.respond( "Explain transformer attention." );
 std::cout << response.text;
@@ -186,7 +189,7 @@ With tools, streaming, and a look underneath:
 Mila::Agents::Session session;
 session.withTool( readFile ).withTool( runTests ).onAsk( askThePerson );
 
-auto agent = Mila::Agents::Agent::create( "Qwen3.8-27B-fp4", {}, std::move( session ) );
+auto agent = Mila::Agents::Agent::create( "qwen4-35b-a3b-q4_0-q8_0", {}, std::move( session ) );
 
 agent.respond( "Why does the parser test fail?", onEvent );
 
@@ -222,7 +225,8 @@ the typed model itself, beneath the agent. Until `0.21.0-dev+127` `Agent` was `B
    family's, the device's and the precision's together: one virtual call per `respond`, none per layer or per
    token. Everything beneath it is compile-time dispatched exactly as today.
 5. **Other languages project it; they define nothing.** Python gains `mila.Agent` with the same contract
-   and the same plan. The per-family session classes are retired. A .NET projection, if it comes,
+   and the same plan. The per-family session classes stay beside it in v0.21.0, since the inference server
+   runs on them, and go when it is rebuilt in v0.22.0. The .NET projection (`Bindings/DotNetBinding.md`)
    follows the same rule.
 6. **A composed model is a first-class model.** The handle's contract is one a network built from
    components can meet, so `Mila::Agents` can be created over a developer's own model as well as over a
@@ -298,11 +302,12 @@ written.
 lines of C++, *and* one call takes you from there to the kernel. The first half without the second is
 a wrapper; the second without the first is v0.20.
 
-It adds no new family. Every workstream proves the contract on the four families v0.20 already
-validates, and the next architecture then arrives in one place (section 6.2). The same release
-finishes Qwen 3.8 and Gemma 4 — including Qwen's dense members, which reuse Llama's blocks, and
-Gemma's image input, which enters through an embedder rather than a tower — so the contract is proven
-on families with nothing left over. The ROADMAP carries that half and its criteria.
+Every workstream proves the contract on the families the release publishes, Gemma 4, Llama 3 and
+Qwen 4, and the next architecture then arrives in one place (section 6.2). The same release finishes
+those families, Gemma's image and audio input included, which every application takes, so the contract
+is proven on families with nothing left over. Qwen 4 35B-A3B is the one new here. Qwen 3.8 is deprecated
+(2026-12-27) and Qwen 4 27B replaces it, in this release or a later one, since it has no official release
+yet. The ROADMAP carries that half and its criteria.
 
 ### 5.1 One model handle
 
@@ -321,9 +326,9 @@ dispatch site carries a per-family branch.
 
 ### 5.2 Deployment planning on one device
 
-`Deployment.md` Phases 1 to 4: pricing without a bound context, the build executing the chunk it is
-given, `planDeployment` on one device, then the binding and MIS. Phase 5 (devices) comes after
-v0.21.0 (6.3).
+`Deployment.md` Phases 1 to 4, all built: pricing without a bound context, the build executing the chunk
+it is given, `planDeployment` on one device, then the binding and MIS. Selecting a deployment's features
+(its 2.1) is v0.22.0's, and placing a model across devices (its Phase 5) comes after (6.3).
 
 *Success:* `Deployment.md` gates G1 to G4 and negatives N1 to N4; Chat's `"auto"` choices are
 reproduced by the planner on the measured models before Chat's own code is deleted.
@@ -352,7 +357,7 @@ The object in section 4, on the handle, the plan and the core.
 
 *Success:* one ten-line program runs Gemma, Llama and Qwen by changing only the name, streaming and
 calling a tool; `plan()` and `model()` reach the objects that actually ran; and a sample creates an
-`AI` over a network it composed from components itself, with no factory registration.
+agent over a network it composed from components itself, with no factory registration.
 
 ### 5.5 Chat and MIS rebuilt as applications
 
@@ -405,10 +410,9 @@ turns, **prefill tokens per turn**, wall-clock, and termination split into "stop
 ### 6.2 The next agentic model
 
 The selection rule is unchanged: the leading open models that suit an agentic workflow on hardware the
-user has. The named candidates are Muse Glimmer 30B and a dense Qwen member; which ships does not
-change the plan. Both break two v0.20 assumptions: a second family with a reasoning channel, and (for
-Muse Glimmer) a vision tower feeding the text model. v0.21.0's handle is what lets each arrive in one
-place.
+user has. The named candidates are Muse Glimmer 30B and Qwen 4 27B, which replaces Qwen 3.8 and may be
+published in time for v0.21.0; which ships does not change the plan. Muse Glimmer has a vision tower
+feeding the text model, as Gemma 4 26B-A4B and Qwen 4 do by then. v0.21.0's handle is what lets each arrive in one place.
 
 *Success:* greedy decode token-for-token against the reference; image-conditioned generation validated
 against the same oracle; the model passes the 6.1 measurement as an agent.
@@ -424,7 +428,9 @@ alternatives across device sets. Required by 6.2 wherever one card cannot hold t
 
 An `Agent` saves its session, the conversation and the KV cache (and Qwen's recurrent state), and
 restores it later without paying the prefill again. Memory in Mila means the state the model already
-has, kept; retrieval stores are an application's concern.
+has, kept; retrieval stores are an application's concern. Within one process this is built: a session's
+state is saved to host memory and restored with no prefill, so that several take turns on one model
+(`Apps/Assistant/AssistantMasterSession.md` 8, 2026-12-14). What is left is keeping it across launches.
 
 *Success:* a restored session produces the same next tokens as one that was never interrupted, with
 zero prefill on restore.
@@ -433,7 +439,8 @@ zero prefill on restore.
 
 - **Two agents in one process.** Cooperating agents on one machine is first a memory question, and the
   planner is the one thing that can answer it. This reverses `Deployment.md`'s non-goal "two models
-  sharing devices in one process", on purpose and in that spec.
+  sharing devices in one process", on purpose and in that spec. Many agents over one model, decoded
+  together, and agents on a second device beside a master are `DynamicDeployment.md`'s.
 - **Naming a base model.** `Deployment.md` 12.1's recorded direction: the caller names "Gemma 4 12B" and
   the planner chooses among that model's installed packages. It needs a stated rule for ranking a
   quality difference against memory.
@@ -474,7 +481,8 @@ What it needs, none of it designed:
 
 - **The barrier grows with the audience.** A reader will fight a toolchain to read something
   remarkable; an application developer will not. v0.20's toolchain (VS 2026 18.6.2+, CUDA 13, C++23
-  modules, an NVIDIA card) is unchanged. C++23 module interfaces are not portable between compilers,
+  modules, an NVIDIA card) is unchanged on Windows and Linux, and a Mac needs one of its own
+  (`Dnn/Compute/Devices/Metal/MetalBackend.md`). C++23 module interfaces are not portable between compilers,
   so a prebuilt C++ distribution is not available the way a C library's is. Source consumption through
   CMake is the v0.21.0 answer; whether a C ABI at the `Mila::Agents` boundary is needed is decision 3.
 - **The field above the model is crowded.** "Create an assistant, give it tools" exists elsewhere. Mila
@@ -487,8 +495,8 @@ What it needs, none of it designed:
   path, and the tests for components are not traded for tests of `Mila::Agents`.
 - **Autonomy amplifies model weakness.** Carried from `MilaProductFamily.md` unchanged: guardrails and
   loop detection are what make an edge-sized model survivable unsupervised, not polish.
-- **One developer.** Each release is sized to one maintainer. v0.21.0 completes the families and v0.22.0 is
-  section 5, each bounded by a fixed date whose scope drains rather
+- **One developer.** Each release is sized to one maintainer. v0.21.0 completes the families and ships most of
+  section 5, and v0.22.0 the rest of it, each bounded by a fixed date whose scope drains rather
   than by its list (`ROADMAP.md`). The releases after it take section 6 a subsection at a time. An
   item that cannot name its success bar in this document does not enter any of them.
 
@@ -535,7 +543,8 @@ Settled 2026-09-23, each on the leaning this section recorded, when section 5 be
 6. **Tool registration: a compiled-in registry** — a callable plus a schema, registered on the agent.
    Declarative subprocess tools alongside it remain open for section 6, carried from
    `MilaProductFamily.md` Open Decision 5. **Tool calling is `Mila::Agents`'s structure** (`ToolCalling.md`): every call passes its permissions and runs under a grant, the models API has no
-   tools, and the agents API provides those two applications offer, each offered by the application's choice. MCP and tools in processes of their own come later. A per-user tool broker
+   tools, and the agents API provides those two applications offer, each offered by the application's choice. An MCP client comes in v0.21.0 for a project app's connectors
+   (`Apps/Assistant/AssistantProjectApps.md` 6); other tools in processes of their own come later. A per-user tool broker
    (`ToolBroker.md`, 2026-10-24) is at most an application built on those pieces, needed only when the rules must
    hold against the application itself.
 7. **How a composed model meets the handle: a C++ concept** the model satisfies — no registration,
@@ -576,8 +585,9 @@ Settled 2026-09-23, each on the leaning this section recorded, when section 5 be
   application's, as 6.4 says.
 - `MilaProductFamily.md` — v0.20's definition. Its Agentic design, measurement and open decisions carry
   into section 6.1 by reference; its adaptor layering is replaced by section 3.
-- `Deployment.md` — Phases 1 to 4 are v0.21.0 (5.2), Phase 5 comes after it (6.3); its non-goal on
-  shared devices is reversed by 6.5.
+- `Deployment.md` — Phases 1 to 4 are v0.21.0's (5.2), selecting a deployment's features is v0.22.0's, and Phase 5
+  comes after (6.3); its non-goal on shared devices is reversed by 6.5.
+- `DynamicDeployment.md` — many agents with their own state on the devices a machine has (6.5).
 - `ModelHandle.md` — the handle and factory of 3.2 and 5.1.
 - `ModelFamilyParity.md` — the definition of a finished family, which 5's "families that are finished"
   is held to, and the 16 GB reference card.

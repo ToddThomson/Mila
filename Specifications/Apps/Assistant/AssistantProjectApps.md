@@ -306,7 +306,7 @@ is driven by its controls; a project's app is driven by talking with Mila, and i
 - **No database: records, in JSON** (*decided* 2026-12-12, 12.1 decision 4): a database is a tool that once fitted and
   is now too restrictive, and data tools over JSON are lighter and fit one person's own data better. An app grows from one person's own data, so nothing fixes a schema ahead of it: no tables
   designed per source, no query engine underneath.
-- **The project's data is in a visible `Data/`** (*decided* 2026-12-12), beside `App/` and `Sessions/` and under the same rule: the model reads it, only Mila writes
+- **The project's data is in a visible `Data/`** (*decided* 2026-12-12), beside `App/` and under the same rule: the model reads it, only Mila writes
   it. What Mila makes from the originals is the person's data in another shape, not Mila's memory, so it is not kept
   in `.mila`, which is Mila's own and may be removed without the project losing anything it relies on. It travels with
   the project, so an app opened elsewhere has its data at once, and the person can open any record and see what Mila
@@ -371,7 +371,7 @@ is driven by its controls; a project's app is driven by talking with Mila, and i
   a disk, which Windows reads natively and macOS and Linux need a library for; Garmin publishes an SDK for its FIT
   format, whose licence is read before it is used. Each is measured on all three platforms before the phase is planned.
 - **While the window is closed,** a connector would need Mila running in the background, which `AssistantInterface.md`
-  keeps out of the design until its phase 11 (question H). Until then a device plugged in is read when Mila is open, and
+  leaves undecided (question H). Until then a device plugged in is read when Mila is open, and
   one plugged in earlier is read when Mila next opens.
 
 ## 7. A Mila MCP server, later
@@ -443,11 +443,11 @@ session's work; that is a guess from the size of earlier steps, not a timing. A 
 for anything the person sees, a look in the window (UI work is built first and settled by use). Each step names
 its part on every platform; a step is not done while one is missing.
 
-**Windows first, with Gemma 4 26B-A4B.** Each step is built and tested on Windows, and its macOS and Linux parts follow as the nodes' did
-(`AssistantWorkspaceNodes.md` 8); until they do, the step's entry says they are missing. The working model for every
-model-driven check is Gemma 4 26B-A4B in its Q4_0 format, at its defaults, and **Gemma 4 12B is the test model for a
-computer with less than 16 GB**; the Mac
-here, with 16 GB, runs the 12B today, and the 26B-A4B there is `BACKLOG.md` work needing more memory.
+**Windows first.** Each step is built and tested on Windows, and its macOS and Linux parts follow as the nodes' did
+(`AssistantWorkspaceNodes.md` 8); until they do, the step's entry says they are missing. Steps 1 to 4 were
+checked with Gemma 4 26B-A4B Q4_0; since 2026-12-26 a model-driven check runs on Qwen 4 35B-A3B Q8_0 at its defaults, and step 5
+measures the models its gate names, **Gemma 4 12B standing for a computer with less than 16 GB**. The Mac
+here, with 16 GB, runs the 12B, and a larger model there is `BACKLOG.md` work needing more memory.
 
 **What a smaller computer offers falls out of the measurements:** Mila may limit features by compute. Step 5 measures both models, and what the 12B does well enough --
 writing apps, changing them, only driving what an app shows (4.7) -- decides what a computer that runs only the 12B
@@ -736,8 +736,7 @@ loading, the fixes it needed, tokens and time -- is recorded with step 5's resul
 
 **Step 5 -- the gate measurement.** Through the built session, driven by a script as the workspace
 tools were (`AssistantWorkspaceNodes.md` 5.2), on Windows: Gemma 4 26B-A4B and Gemma 4 12B, each at its defaults, a
-first app from a month of activities, then three later sessions each asking a change. Qwen 3.8 27B is another arm
-only if asked for. Read for the 12B as well: which of writing, changing and driving an app it does well enough
+first app from a month of activities, then three later sessions each asking a change. Read for the 12B as well: which of writing, changing and driving an app it does well enough
 for a computer that runs only it (12, above). Counted: apps that load, changes that keep what
 worked, errors fixed from `write_app`'s result, tokens and time per change. Its duration is estimated from one timed
 run before the whole is started, and the result is recorded here. Phase 1 is done when this is read and
@@ -787,8 +786,7 @@ Open:
   connector brings counted as content from outside until each source is decided.
 - ~~**G. The MCP client in `Mila::Agents` in v0.21.0.**~~ *Answered* (2026-12-11):
   in v0.21.0, moving `../../Agents/ToolCalling.md` 6 forward; its design is step 8, and its `Lib/Src` change is agreed there.
-- **H. Connectors while the window is closed:** wait for `AssistantInterface.md` phase 11; or bring that forward for
-  connectors alone.
+- **H. Connectors while the window is closed:** whether anything of Mila runs then is undecided; or connectors alone may.
 
 ## 14. Relationship to other specs
 
@@ -796,7 +794,7 @@ Open:
   leaves), section 6 (originals and what is derived) -- the picture this designs a part of.
 - `AssistantWorkspaceNodes.md` -- the node, its journal's envelope, the conversation in the main area, and question F,
   the Workspace's dashboard.
-- `AssistantProjects.md` -- the project's folder, history, 10.1's `Sessions` rule taken for `App/`, and 4.6's grant
+- `AssistantProjects.md` -- the project's folder, history, 10.1's rule that only Mila writes it taken for `App/`, and 4.6's grant
   for a program Mila built.
 - `AssistantInterface.md` 5.6 -- what content may cause, which the app's calls and a connector's data follow.
 - `../../Agents/ToolCalling.md` 3.3 and section 6 -- the gate every call passes, and MCP, client and server.

@@ -3,12 +3,12 @@
 How Mila Assistant keeps the files that hold what it remembers -- of the person, their chats and their work -- unreadable
 to anyone but the person on their own account, on Windows, macOS and Linux alike.
 
-**Status:** admitted to v0.21.0 2026-12-06: encrypting Mila's persistent memory is important, and its design is
-in v0.21.0. Everything below is *proposed* except section 0;
-section 9 lists what is decided before it is built. Where the files are is `AssistantProjects.md` 10.1 (decided the
-same day). **Not to be built yet** (the same evening).
+**Status:** *undecided* (2026-12-27). Whether Mila Assistant encrypts what it keeps, and in which release, needs more
+thought. v0.21.0 is not expected to have it, and nothing here is built until it is decided. This replaces its admission
+to v0.21.0 of 2026-12-06. Everything below is *proposed*; section 0 is what holds if it is built, and section 9 lists
+what has to be decided first. Where the files are is `AssistantProjects.md` 10.1.
 
-## 0. Decided
+## 0. What holds if it is built
 
 - **The same on every platform:** encryption works the same way on Windows, macOS and Linux. The format, what is sealed, what the person is asked and sees, and what happens when a key is lost are one design;
   no platform has less or works differently in a way the person would notice.
@@ -26,9 +26,8 @@ on all three, the credential store at most remembering it), or each platform's s
 
 Mila's persistent memory -- what it knows of the person (`AssistantPersonRecord.md`), every chat and its round record,
 each project's note and history -- is the most personal data on the machine, and it grows the longer Mila is used
-(`../../Direction/MilaVision.md` 6: "An index of a person's life is the most sensitive file on their machine. It is
-encrypted at rest, with its key held by the operating system's credential store"). Today every one of those files is
-plain JSON under `%LOCALAPPDATA%\Mila\Assistant` (`~/Library/Application Support/Mila/Assistant`, `~/.local/share/mila/
+(`../../Direction/MilaVision.md` 6: "An index of a person's life is the most sensitive file on their machine"). Today
+every one of those files is plain JSON under `%LOCALAPPDATA%\Mila\Assistant` (`~/Library/Application Support/Mila/Assistant`, `~/.local/share/mila/
 assistant`): a backup, a synced folder, a disk taken out of the machine, or another account with read access to it
 reads all of it.
 
@@ -56,7 +55,7 @@ no personal data. Said plainly in Settings, never "secure" or "private" without 
 - **Lost key, lost memory.** Without its key a sealed file cannot be opened, by Mila or anyone: restoring the folder to
   another machine or account, or clearing the credential store, leaves it unreadable. Mila says so when it finds sealed
   files it cannot open, keeps them untouched, and starts a fresh memory beside them; it never deletes them on its own.
-  A way to carry memory to another machine (an export sealed with a passphrase the person chooses) is not in v0.21.0.
+  A way to carry memory to another machine (an export sealed with a passphrase the person chooses) is not designed.
 - **Forget everything** is then one act: Settings deletes the key and the sealed files with it.
 
 ## 4. The seal
@@ -79,8 +78,8 @@ Everything Mila writes about the person and their work in the workspace, through
 
 Since 2026-12-06 Mila's memory lives in two kinds of folder (`AssistantProjects.md` 10.1): the Workspace's `.mila`
 in `Documents/Mila`, and each project's `.mila` in its folder; the conversations lie beside them, the Workspace's chats
-in its `Chats` and a project's sessions in its `Sessions` (corrected 2026-12-09). Built with this spec, in one change, since both rewrite
-every memory file once.
+in its `Chats` and a project's sessions in its `Sessions` (corrected 2026-12-09). That move does not wait for this
+(`AssistantWorkspaceNodes.md` 7).
 
 | File | Sealed |
 |---|---|

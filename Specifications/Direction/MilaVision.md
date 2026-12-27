@@ -38,6 +38,11 @@ months ago, plan a holiday, explain a document, research a subject, organize pho
 develop software or sort out an administrative problem. These are all natural requests to the same intelligence, and
 most of them should never have to become a project.
 
+**The person has one conversation, with Mila** (*decided* 2026-12-14), wherever they are in the workspace. It is kept
+as chats, each a stretch of that conversation about the Workspace or about one project, and an earlier one is there to
+be read. Mila does the work itself or hands a piece of it to a worker, which never talks to the person. The design is
+`../Apps/Assistant/AssistantMasterSession.md`, and it decides where older text here speaks of many chats.
+
 ### 1.1 The goal as it looks today (2026-12-01)
 
 **Current thinking:** a simple, universal process that solves problems over time, and that Mila itself can improve.
@@ -79,8 +84,9 @@ intelligence, human or AI, can solve fits one generic project container.
   a line or two per journal. How small layer 2 can be before a review stops finding the cause is measured before any
   budget is set.
 - **Work is done in attempts, and every attempt writes to the journal** (*current thinking*): the project's state is
-  updated for the next try, whether the person starts it or Mila does. A project's conversations are **sessions**, and
-  one in no project is a **chat** (*decided* 2026-12-01); a session writes to the journal and a chat does not. A session working towards the
+  updated for the next try, whether the person starts it or Mila does. A **project session** is one chat's part in a
+  project, Mila's own work and its workers' together (*decided* 2026-12-14, replacing 2026-12-01's words): it writes to
+  the project's journal, and a chat about the Workspace does not. A session working towards the
   goal is one attempt (9.2); the supervisor's work with nobody there is a session too.
 - **An attempt that stops short climbs a ladder of help,** each rung reading the journal, not the transcript, and
   writing what it found back to it (*current thinking*):
@@ -136,8 +142,8 @@ knowledge, conversations and sources, and Health understanding what none of them
 
 - **The Workspace is the root node, and every project is a node beneath it.** A node is a container with what it knows,
   its conversations, its sources and the connectors that reach them, and the intelligence that works on them. Nodes
-  hold nodes. **The chats are nodes too** (*decided*, the same day): the workspace is a graph of projects and of chats in
-  no project, and only a chat that lives in a project is a session. Everything in the workspace is available to a chat,
+  hold nodes. **The chats are nodes too** (*decided*, the same day): the workspace is a graph of projects and of chats,
+  each chat the Workspace's or one project's. Everything in the workspace is available to a chat,
   knowledge and applied intelligence are stored in every node, and each node can search every other.
 - **The rules are fixed; the structure is free** (*current thinking*; the line between the two *proposed*). The
   engineering fixes only what any structure needs:
@@ -231,7 +237,7 @@ Each word in the vision has to mean something that can be checked. A promise nob
 | Word | What it promises | Standing |
 |---|---|---|
 | **Local** | **Your data is read, indexed and reasoned over only on your machine, and nothing leaves it unless you approve that specific thing.** | Current thinking |
-| **Private** | What Mila holds about you is yours: you can see it, trace it and delete it, and it is protected at rest. | Proposed |
+| **Private** | What Mila holds about you is yours: you can see it, trace it and delete it. Whether it is also encrypted at rest is open (section 6). | Proposed |
 | **Secure** | Content Mila reads cannot make it act against you, and each action runs under what you allowed. | Proposed |
 | **Safe** | Mila does not quietly take over. It understands, proposes and acts at levels you control, and what it did can be seen and, where possible, undone. | Proposed |
 | **Personal** | Mila knows your context, so you do not have to explain your life again each time, and it can show where what it knows came from. | Proposed |
@@ -318,14 +324,12 @@ same files, rediscovering the same build, asking the same questions. Mila keeps 
 and journal, what it knows of the person, what a run found -- and starts the next session from it, so work done once is
 not done again. Whether a session did repeat earlier work is a measure of this, to be taken on the replays.
 
-**Where it lives: the Workspace and each project, each with its `.mila`** (*decided* 2026-12-06): a chat
-lives in the Workspace's `Chats`, a project's sessions in its `Sessions`, and the Workspace and each project, a
-container, have a `.mila` folder whose first use is persistent context and memory. The Workspace is `Documents/Mila`; its `.mila` holds what
-Mila knows of the person, and each project's folder holds its own `.mila` with its note and its journal: `.mila` is
-the harness's and Mila's own. The conversations lie beside it, the chats in the Workspace's `Chats` and a project's
-sessions in its `Sessions`, which the model may read and only Mila writes. The words are fixed with
-it: a **chat** is one in no project, any number of them at the Workspace's top level, where nothing may come of one or
-it is promoted to a project; a **session** is one of a project's chat sessions, in time order. The layout is `../Apps/Assistant/AssistantProjects.md` 10.1, sealed as `../Apps/Assistant/AssistantStoreProtection.md` says.
+**Where it lives: the Workspace and each project, each with its `.mila`** (*decided* 2026-12-06): the Workspace and
+each project, a container, have a `.mila` folder whose first use is persistent context and memory. The Workspace is
+`Documents/Mila`; its `.mila` holds what Mila knows of the person, and each project's folder holds its own `.mila` with
+its note, its plan and its journal: `.mila` is the harness's and Mila's own, and the conversations are never in it.
+The layout is `../Apps/Assistant/AssistantProjects.md` 10.1; what is a chat and what a project's session is
+`../Apps/Assistant/AssistantMasterSession.md` 3.
 
 **An index, not a second copy of someone's life.** Originals stay where they are. Everything Mila derives points back
 to its source and can be deleted and rebuilt. This is how Mila never quietly taking ownership of a person's digital
@@ -348,9 +352,9 @@ answer.
 graph of people and relationships does not, because a local model's extraction errors would become stored "facts".
 Relationships may later be derived, always pointing at their evidence, and always disposable.
 
-**It is protected.** An index of a person's life is the most sensitive file on their machine. It is encrypted at rest,
-with its key held by the operating system's credential store, on Windows, macOS and Linux. Deleting a source removes
-what was derived from it.
+**It is protected.** An index of a person's life is the most sensitive file on their machine. Deleting a source removes
+what was derived from it. **Whether it is encrypted at rest is *open*** (2026-12-27; it was a promise of this section
+until then): `../Apps/Assistant/AssistantStoreProtection.md` proposes a design, and its release is not set.
 
 **Where it lives is open** (section 14, question 4). `Direction/Direction.md` 6.4 says retrieval stores are an application's
 concern. The proposal is that the **labels and their enforcement belong in `Mila::Agents`**, because the gate has to
@@ -439,15 +443,15 @@ LLM Agents against Prompt Injections" (arXiv 2506.08837) surveys such patterns a
 | Source labels through the agent loop | Section 8 | `Mila::Agents` | None |
 | Rules after untrusted content | Section 8 | `Mila::Agents` | `../Agents/ToolCalling.md` open decision 2 |
 | Labels that survive compaction | A summary merges sources | `Mila::Agents` | `../Agents/Compaction.md` has no such concept |
-| Saved sessions | Resume with no prefill | `Mila::Agents`, models | `Direction/Direction.md` 6.4, after v0.21.0 |
+| Saved sessions | Resume with no prefill | `Mila::Agents`, models | Built within one run of the program (`../Apps/Assistant/AssistantMasterSession.md` 8). Across launches is `Direction/Direction.md` 6.4, after v0.21.0 |
 | Several streams over one model | Background work yields the moment the person types | Models, `Mila::Agents` | Conversations take turns, the person's first (`../Apps/Assistant/AssistantMasterSession.md` 8.3). Decoding them together is `DynamicDeployment.md` 8, not built |
-| Two agents on one machine | A tool-less reader beside the agent that acts | Deployment, `Mila::Agents` | `Direction/Direction.md` 6.5, not designed |
+| Two agents on one machine | A tool-less reader beside the agent that acts | Deployment, `Mila::Agents` | `DynamicDeployment.md` 14, a direction; Qwen 4's batch is measured, nothing else built |
 | Tasks that outlive one response | Multi-step work with a trace | `Mila::Agents` | `../Agents/AgentTasks.md`, agreed, no code |
-| Work while the window is closed | Keeping up with a person's world | App, library | Out of the design until `../Apps/Assistant/AssistantInterface.md` phase 11 |
+| Work while the window is closed | Keeping up with a person's world | App, library | Undecided, and in no release (`../Apps/Assistant/AssistantInterface.md` 12) |
 | Retrieval, and an embedding model if measurement calls for one | Finding things in Personal Context | Library, built and understood like everything else | No design |
-| Connectors | Mail, calendars and other sources, equal on all three platforms | App, perhaps through MCP | MCP is later (`../Agents/ToolCalling.md` section 6) |
+| Connectors | Mail, calendars and other sources, equal on all three platforms | App, and `Mila::Agents`' MCP client | A project's own files, built on Windows; a device plugged in and MCP servers are v0.21.0's; mail and calendars later (`../Apps/Assistant/AssistantProjectApps.md` 6) |
 | Sign-in tokens the model cannot reach | Connectors hold a person's most valuable secrets | App, operating system | Later (`../Agents/ToolCalling.md` section 6) |
-| Encryption at rest | Section 6 | App, operating system | None |
+| Encryption at rest | Section 6, where whether it is wanted is open | App, operating system | A design proposed, nothing built (`../Apps/Assistant/AssistantStoreProtection.md`) |
 | Confinement of the session itself | A defect in the grant should not reach everything the person can | App, operating system | Filed in `../../Issues/Future.md` |
 
 ### 9.1 The intelligence Mila can use (2026-11-26)
@@ -506,8 +510,8 @@ a time series, each chat a session that ends and leaves what it found (`../Apps/
 - **Agents use Mila** as a program does: through `Mila::Agents`, one agent per experiment, several only where the
   machine has room (section 9.1).
 - **The record comes first.** The timeline, the history and the end-of-chat summaries are the parts in v0.21.0
-  (`AssistantProjects.md`); running chats without the person is `AssistantInterface.md` phase 11, *work while you
-  are elsewhere*, and after it.
+  (`AssistantProjects.md`); a long session the person starts and can leave is
+  `AssistantMasterSession.md` 4.4's; work with the window closed is undecided.
 
 **Open:** how an experiment's result is judged -- by the person, by a check the experiment names at its start (a test
 passing, a build), or by the model -- and how far the loop may run before the person sees it.
@@ -519,7 +523,8 @@ long-lived work, on periodic scheduled runs; when a model gets stuck or fails, i
 model to get it unstuck. It came from a run that showed the need: Qwen 3.8 27B building a Hello World project with C++ 23 modules
 ran out of context mid-recovery at 18,432 tokens, and, run again with another build, said it had written files that
 the record shows it never wrote. The aim behind it is iterative project learning: even in failure, Mila assesses and
-tries again.
+tries again. Since then its role is set beside the master's in `DynamicDeployment.md` 13, with which model fills it open,
+and it is designed after the master and its workers (`../Apps/Assistant/AssistantMasterSession.md` 6).
 
 This is who notices. Section 9.1 has a frontier model used "by the app when the local model is stuck", and 9.2 has work
 running as experiments, but neither says what finds work that has stopped. *Since 2026-12-09* (1.2, *proposed*): the
@@ -589,7 +594,7 @@ Windows only.
 | The window performs proxy discovery, though its page uses no network | Measured on Windows; no URL request was made |
 | A command with the network can send anything to any public address | Its approval cannot show what will be sent |
 | The web search key is plain text in `search.json` until the credential store holds it (`../Apps/Assistant/MilaAssistant.md` 3.7) | Must move |
-| Conversations are one JSON file each, and `Apps/Assistant` has no encryption code | Must change before Personal Context |
+| Conversations are one JSON file each, and `Apps/Assistant` has no encryption code | Whether this changes is open (section 6) |
 | `mila-session` is confined by nothing at the operating system's level | Filed; matters more as Mila holds more |
 | Nothing outlives a conversation but the conversation | Personal Context does not exist yet |
 | One conversation runs at a time, and no work runs with the window closed | Foundations are missing |
@@ -603,8 +608,12 @@ Activity. Commands with the network and encryption at rest stand as the table sa
 **Changed since, by phase T2 (2026-11-19, `0.21.0-dev+156`):** a chat that has read a page, search results, a file or
 a command's output is marked, in `Mila::Agents`, and from then on every call that writes, sends or runs is asked, with
 what the chat read shown in the question; the mark is stored with the chat. The search key is in the operating system's
-credential store on Windows (macOS and Linux written, not yet built). Encryption at rest is designed, not built
-(`../Apps/Assistant/AssistantInterface.md` 8).
+credential store on Windows, macOS and Linux. Encryption at rest is undecided (section 6).
+
+**Changed since, by 2026-12-27:** the person has one conversation with Mila in place of many chats, and models take turns
+on a device by a saved state (`../Apps/Assistant/AssistantMasterSession.md`, phases 1 and 2); Mila keeps what it learns
+of the person (`../Apps/Assistant/AssistantPersonRecord.md`, phase 1) and a project's notes and plan, so more outlives a
+conversation than the conversation. Each spec says on which platforms its part is built.
 
 ## 11. Small engineering steps
 
@@ -620,7 +629,7 @@ and Linux, with Linux's window stated as unverified because WSL cannot run it (`
 | 2 | **Close what needs no new design:** every search asked, as the specs already say; the publisher contacted only when the person asks, with no token unless a gated model needs one; no proxy discovery in a window that uses no network | App, library | Each has a test or a network log that fails before and passes after |
 | 3 | **Approve each outward action specifically:** no *for this conversation* on one, the question shows what leaves and where, a link shows its address before it opens, and redirects and `http` are decided | `Mila::Agents`, app | Tests on the gate and the page; checked in the window |
 | 4 | **Test the local promise:** no approval, no accepted connection, through a scripted transport | `Mila::Agents`, tests | A conformance test that fails with the check removed |
-| 5 | **Protect what is at rest:** the search key in the credential store, then a design for encrypting conversations | App, spec | Key moved on all three platforms; design agreed |
+| 5 | **Protect what is at rest:** the search key in the credential store (*done*). Encrypting conversations is open (section 6) | App, spec | Key moved on all three platforms |
 | 6 | **Discuss and specify trust:** section 8's table, invariants and `../Agents/ToolCalling.md` open decision 2 | Spec | Decisions recorded |
 | 7 | **Labels on what enters a conversation,** starting with tool results, kept through storage and compaction | `Mila::Agents` | A label survives each path, by test |
 | 8 | **Carry source records in the project store** when `../Apps/Assistant/AssistantInterface.md` phase 4 builds it | App | The phase 4 schema holds them |
@@ -650,8 +659,9 @@ their recommendations were taken on 2026-11-18.
 - **Decisions move here.** When an open or proposed item is settled, its standing changes here in the same change, and
   the design that owns the area carries it (`../README.md` rule 1).
 
-**Releases.** The scope and date of v0.21.0 are unchanged by this document. Whether any of section 11 enters it is
-open. Recommended: v0.21.0 takes the small corrections (steps 1 and 2 at most) and no new theme.
+**Releases.** What v0.21.0 takes of this vision is `ROADMAP.md`'s, under *The Desktop Agent*: one conversation with
+Mila, projects with their history, and project apps with their connectors. The steps of section 11 not named there are
+unplaced.
 
 ## 13. Risks
 
@@ -686,8 +696,8 @@ open. Recommended: v0.21.0 takes the small corrections (steps 1 and 2 at most) a
 7. **The audience statement** in the public message, once something ships that makes it true.
 8. **A frontier model** as an opt-in resource: whether, when, and how it is presented under the local promise.
    *Current thinking and a proposal since 2026-11-26: section 9.1.*
-9. **What enters v0.21.0,** beyond this. *Decided:* the link that shows its address before it opens,
-   from step 3, enters it. The rest of section 11 is still to be placed.
+9. **What enters v0.21.0.** *Settled by `ROADMAP.md`* (section 12, *Releases*). The rest of section 11 is still to be
+   placed.
 10. **One shape for all lasting work** (2026-12-01): whether every problem intelligence, human or AI, can solve fits
     one generic project container. Recommended: yes for work that outlives a reply, with the kind of
     check as what differs. A check a machine can run (a build passes) lets the ladder go on with nobody there; a check
@@ -704,6 +714,10 @@ open. Recommended: v0.21.0 takes the small corrections (steps 1 and 2 at most) a
 ## 15. Relationship to other specs
 
 - `Direction/Direction.md` -- the library's trait, layering and release arc. Its 1.3 now points here for the product.
+- `../Apps/Assistant/AssistantMasterSession.md` -- the one conversation, project sessions and workers. The newest of the
+  Assistant's designs, it decides where an older one disagrees.
+- `DynamicDeployment.md` -- many agents on the devices a machine has, and the supervisor's place among them.
+- `../Apps/Assistant/AssistantProjects.md`, `../Apps/Assistant/AssistantProjectApps.md` -- the project, its history and its app.
 - `../Apps/Assistant/AssistantInterface.md`, `../Apps/Assistant/AssistantOnboarding.md`, `../Apps/Assistant/MilaAssistant.md` -- how today's Assistant works.
   Their designs are the first stage of this vision. The first two hold their unbuilt work to it (round 3 and round 4).
 - `../Agents/ToolCalling.md` -- the gate and grant that section 8 builds on.

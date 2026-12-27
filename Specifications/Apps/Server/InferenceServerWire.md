@@ -56,8 +56,8 @@ lands in the one a client happened to exercise.
 ### 1.3 Why Chat has not met this
 
 Chat has the same family dependence -- `ModelHandle.md` section 1 counts it -- and has been bitten by the same
-drift (`BACKLOG.md`: "Chat renders Gemma's prompt itself, and its template and the library's have drifted
-apart"). What it lacks is the multiplication. Chat has one front door, one conversation type of its own and
+drift: it rendered Gemma's prompt itself until `0.21.0-dev+82`, and its template and the library's had drifted
+apart. What it lacks is the multiplication. Chat has one front door, one conversation type of its own and
 one tool loop that it runs: it decides what is offered, executes the call and replays the result itself, so it
 only ever renders histories it wrote. The server runs no tool loop. The client does, and sends back whatever
 history its own loop produced, in its own API's shape, buffered or streamed by its own choice. Every path of
@@ -104,7 +104,9 @@ it (`ModelHandle.md` 3.4), keeping the order the client sent; an id that names n
 digest of name and arguments (`ModelHandle.md` section 5).
 
 Content given as parts is reduced to its text parts; a part the server cannot pass to the model (an image, a
-file) is refused with a 400 naming it, never dropped.
+file) is refused with a 400 naming it, never dropped. In v0.21.0 image and audio parts are to pass to a model that
+accepts them (`../../Dnn/Models/Gemma/Gemma4Modality.md` 5.7); until that is built, the tables below refuse them for every
+model.
 
 ### 3.2 One reply, parsed once -- an amendment to `ModelHandle.md` 3.4
 
@@ -182,7 +184,7 @@ watchdog once text flows, prefill has no limit, and no progress is reported over
 
 ### 3.5 Streaming a turn that may contain a call
 
-Today a Gemma or Qwen turn streamed over Messages is held until the turn ends, because the block type --
+Today (phase 4 is not built, `Issues/Vnext.md`) a turn streamed over Messages is held until it ends, because the block type --
 text or tool use -- must be sent before its content and the parse runs after the model finishes. That is a
 limitation of where the server parses, not of the APIs. The open marker of a call is one control token
 (`markers().tool_call_open`), so text is forwarded live until it appears, and only the call itself is
@@ -344,8 +346,9 @@ between.
 
 ## 6. Validation
 
-Bounds written before any run; each gate forced to fail once. Every gate runs for Gemma 4 12B, Gemma 4
-26B-A4B, Qwen 3.8 27B and Llama 3.1 8B, on both cards.
+Bounds written before any run; each gate forced to fail once. Every gate runs for every model the
+release publishes: Gemma 4 12B and 26B-A4B, Qwen 4 35B-A3B on the 16 GB card, and Llama 3.1 8B. (Written with Qwen 3.8 27B in
+Qwen 4's place, which phase 3 ran on.)
 
 - **W1. One round trip per API.** For each API, buffered and streamed: a tool is offered, the model calls it,
   the client returns a result, the model answers from it. The call reaches the client in the API's own shape
@@ -397,13 +400,13 @@ functions (`gemma_format_prompt`, `qwen_parse_tool_call` and the rest).
 
 ## 10. Open Decisions
 
-1. **The release.** v0.21.0's Applications Ship asks that the server run every published model *correctly*;
+1. **The release.** *Settled by the build: phases 1 to 3 landed in v0.21.0's cycle, and phase 4 has no release.* v0.21.0's Applications Ship asks that the server run every published model *correctly*;
    v0.22.0's Applications asks that it contain no model-specific code, once it consumes `Mila::Agents`. The second
    is where the server is going -- Mila as a family-blind harness over models -- so v0.21's
    correctness is reached on that road, not beside it. Phases 1-3 meet both, and the endpoint code is the same
    either side of the handle (3.3). Recommend Phases 1-3 in v0.21.0, Phase 4 in v0.22.0. The alternative --
    patch Chat Completions now and do this in v0.22.0 -- is the rejected alternative in section 4.
-2. **Where the server gets the protocol in v0.21.** A binding object per loaded model (Phase 2), or the free
+2. **Where the server gets the protocol in v0.21.** *Built as the object, `mila.ChatProtocol`.* A binding object per loaded model (Phase 2), or the free
    functions behind one family-neutral binding call. Recommend the object: it is what `Mila::Agents` will hand
    out.
 3. **`tool_choice` beyond `auto` and `none`.** `required` and a named function can be asked of the model in the
@@ -412,7 +415,7 @@ functions (`gemma_format_prompt`, `qwen_parse_tool_call` and the rest).
 4. **`seed`.** *Decided 2026-10-18: honour it* -- the binding's generate takes a seed, reseeds the
    sampler and prefills the whole prompt, so the reply does not depend on the request before it
    (`PromptCaching.md` section 5: KV prefix reuse can change a sampled token).
-5. **Llama in the server.** Llama's tool grammar is the server's own copy until Phase 1 folds it. Recommend no
+5. **Llama in the server.** *Settled: phase 1 folded it, and Llama's calls go through the library's protocol.* Llama's tool grammar is the server's own copy until Phase 1 folds it. Recommend no
    Llama tool support on Chat Completions before then -- a Llama tool request is refused -- rather than built
    on the copy Phase 1 deletes.
 6. **Reasoning when a request names no mode.** *Decided 2026-10-14: the template's default.* The

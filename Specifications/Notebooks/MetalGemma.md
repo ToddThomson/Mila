@@ -96,7 +96,11 @@ weights. Each check's bar is the further of the two from HuggingFace FP32, measu
 No argmax differs from HuggingFace's in any CUDA check. **Across the window's edge, CUDA's worst is not a bar:** rows 19
 and 57 of 64 (positions 1011 and 1049) are 2.9e-1 and 3.3e-1 from HuggingFace FP32 and as far from its BF16 run, where
 every other row is at most 3.4e-2 and HuggingFace BF16's worst is 2.5e-2. So that bar is HuggingFace BF16's alone, and the
-two rows are filed (`Issues/Untriaged.md`) for CUDA. A bend of the gate as written, raised for a decision.
+two rows are filed (`BACKLOG.md`, *Gemma 4 12B in BF16 strays ten times further from HuggingFace*). A bend of the gate as
+written, raised for a decision. *Later, on the M1 Pro:* a change that alters only the order of float sums moves row 19.
+It read 1.87e-2, then 2.66e-1 with RMSNorm across a 256-thread threadgroup a row, and the test's worst has been 2.14e-2
+since `+130`'s one-row Q4_0 kernel changed the order again. FP16 stays near 2e-3. So these look like positions where BF16
+magnifies any change of rounding order, and CUDA's rows the same effect; what makes them sensitive is not shown.
 
 **The forced failure.** As Phase 4: the logits run again with each decoded token one position early, and must miss.
 

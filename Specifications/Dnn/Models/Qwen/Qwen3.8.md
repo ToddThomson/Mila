@@ -1,7 +1,7 @@
 # Mila Qwen3.8-27B Chassis Specification
 
-**Status:** dropped from 0.21, *decided* 2026-12-26. A dense Qwen 4 27B is hoped for as its replacement (`Qwen4.md`), and is not
-published. The FP4 package v0.20 published still loads; `fp4-cb3` is not published, and no work is planned. What was open then, none of it traced:
+**Status:** deprecated, *decided* 2026-12-27, and dropped from 0.21 the day before. Qwen 4 27B, the dense model, replaces it
+(`Qwen4.md`), and has no official release yet, so which release of Mila has it cannot be said. The FP4 package v0.20 published still loads; `fp4-cb3` is not published, and no work is planned. What was open then, none of it traced:
 
 - **FP4 predicts a long text worse with all of it in context than with its last 1,024 tokens,** from 8K on. Five PG-19 books at 16,384,
   8K to 16K, nats a token: 3.013 against 2.685. `fp4-cb3` carries it to 64K, 3.452 against 2.760 at 32K to 64K; the 2.82-bit build does
@@ -1178,8 +1178,8 @@ Correctness is unaffected throughout -- this is throughput, not numerics.
 ### The GEMV gap closed, and it was not the lookup (measured 2026-08-18)
 
 Reading the paragraph above against a fresh variant probe overturns two of its claims. Both
-errors came from comparing numbers taken under different conditions, which is the failure
-[[feedback_compare_arms_from_one_build]] names.
+errors came from comparing numbers taken under different conditions: two arms are compared from one
+build, or not at all.
 
 **There was no 1.7x sitting in the shuffles.** The `0.0178 ms` lookup-free figure was
 measured on the pre-shuffle kernel and then read against the post-shuffle baseline. With

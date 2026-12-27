@@ -516,13 +516,12 @@ exactly the size that format gives its shape.
   `PerGroupFp4<64>` bank**, whose FP32 scale per 64 weights costs the same half
   bit per weight as an FP16 scale per 32. The fit analysis of 10.5 carries over.
 
-**Today the routed model cannot run Q4_0.** `GemmaModel::dispatchChassis` refuses
-`q4_0` and FP8 for a routed checkpoint because `expertBankImplements` says the bank
-has no path for them, and the bank itself refuses any policy but FP4
-(`MixtureOfExperts.md` §7.6). Admitting Q4_0 is a change to that one predicate
-and the bank's kernels. The `PerGroupFp4<64>`
+**The routed model runs Q4_0** (`MixtureOfExperts.md` §7.7, `Gemma4MoE.md` Phase 9). The
+bank takes unquantized, `PerGroupFp4<64>` and Q4_0 weights, and
+`GemmaModel::dispatchChassis` refuses FP8 for a routed checkpoint, because
+`expertBankImplements` says the bank has no path for it. The `PerGroupFp4<64>`
 build (`Gemma4MoE.md` Phase 8) is Mila's fallback format for this model, not what
-it publishes. The work is `MixtureOfExperts.md` §7.7, as `Gemma4MoE.md` Phase 9.
+it publishes.
 Under the parity bar the grouped prefill and the tuned decode are part of the
 model, not optional speed-ups: the 12B's prefill and generation rates are in the
 llama.cpp comparison, so the 26B's are too.
@@ -629,8 +628,7 @@ Beyond the dense Gemma 4 chassis, which is otherwise reused unchanged:
 8. A Q4_0 expert bank, with its grouped INT8 prefill and gather decode
    (`MixtureOfExperts.md` §7.7).
 
-Items 1 to 7 are built (`Gemma4MoE.md` Phases 1-8); item 1 is half done, the
-dense 12B still inlining its FFN until G4. Item 8 is not built. Items 2, 3, 7
+All eight are built (`Gemma4MoE.md` Phases 1-9). Items 2, 3, 7
 and 8 serve every future MoE family (`MixtureOfExperts.md` §9). Items 4, 5 and 6
 are Gemma-specific. `layer_scalar`, K=V global attention and `v_norm` are
 already in the dense chassis and are not deltas.
@@ -709,7 +707,7 @@ Decided:
   4): folded into `down_proj`, the exported weights would no longer equal the
   checkpoint the oracles compare against.
 - The non-expert mass is **Q4_0 where Google's GGUF has Q4_0** (10.4), with the
-  tied table at the 12B's per-row FP8 and the router unquantized. It was open
+  tied table at the 12B's six bits per 32 and the router unquantized. It was open
   between FP8 and FP4; the trained format settles it.
-- `RouterOp` **has a CPU specialization**, reached through `Router<Cpu>`, which
-  exists because a CPU `RmsNormOp` does (`Gemma4MoE.md` Phase 5, option (c)).
+- `RouterOp` **has a CUDA and a Metal specialization**. The CPU one went with every CPU
+  operation on 2026-10-11 (`../../../Archived/Dnn/Compute/Devices/Cpu/CpuOperationsRetirement.md`).

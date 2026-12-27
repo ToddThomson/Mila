@@ -5,14 +5,16 @@ on the hardware in front of it: which devices, how its blocks are placed across 
 length, and what prefill chunk. The decision is a value, the **plan**, that a load then executes
 without deciding anything again.
 
-Written 2026-09-16. Phases 1 to 4 were committed to v0.21.0 (2026-09-23, `Direction.md` 5.2); on 2026-10-10
-what remains of them moved to v0.22.0 with the rest of section 5. Phase 5 comes after it. Open decisions 1 and 3 were settled on their recommendations the same day.
+**Status** (2026-12-27): phases 1 to 4 are built, in v0.21.0 (section 11), and with them installed models by name (8.1), the
+allowed devices (12.8), the choice of the KV cache and of the draft model (12.11, 2.1), the memory a device holds (12.10), and
+the host-memory plan for a model whose experts do not fit the card (3.7, but for step 3). Not built: one owner for each device
+(12.12), and placement across devices (phase 5, after v0.22.0). Section 1 is the state this design replaced.
 
 ---
 
 ## 1. Problem Statement
 
-Every "auto" in Mila today is decided somewhere different, and one of them is decided twice.
+*As it stood on 2026-09-16.* Every "auto" in Mila was decided somewhere different, and one of them was decided twice.
 
 | Decision | Made in | How |
 |---|---|---|
@@ -33,7 +35,7 @@ Three consequences:
   length; a Python or MIS user must know the number.
 - **Every new knob would repeat the pattern.** Splitting a model across devices (`LayerSplit.md`)
   needs a device list and a placement chosen against the footprint. Built the way context length was,
-  it would be a fourth decision site, in one adaptor.
+  it would be a fourth decision site, in one application.
 
 ---
 
@@ -77,7 +79,7 @@ bytes. The 26B-A4B's vision tower is about 410 MB at FP8, about 39K tokens of it
 
 *The draft model's default, decided 2026-10-06.* Every Gemma 4 package carries its drafter. Left to the
 planner, the drafter is selected wherever its speedup on that model is measured (`Gemma4Mtp.md` section 5) and the
-context the planner would choose without it still fits with it loaded; the plan says which it chose. An adaptor
+context the planner would choose without it still fits with it loaded; the plan says which it chose. An application
 takes the default from the plan and never holds its own -- Chat offers a setting to turn it off.
 
 *Built 2026-12-23*, in `chooseDeployment` (12.11), above the planner as the cache's choice is.
@@ -191,8 +193,8 @@ A transformer never sees a `DeploymentPlan`. `DeviceId` keeps meaning one device
 
 ### 3.5 Alternatives rejected
 
-**Keep "auto" in the adaptors.** What exists today. Every adaptor re-implements it or goes without,
-and a Mila capability (splitting a model) would reach users only through whichever adaptor implemented
+**Keep "auto" in the applications.** Every application would re-implement it or go without,
+and a Mila capability (splitting a model) would reach users only through whichever one implemented
 it. Rejected.
 
 **Decide inside the build, more carefully.** Takes one free-memory reading during `build()` and
@@ -251,7 +253,7 @@ Three rules keep it consistent:
   `DeploymentRequest`; no surface has a knob the others cannot express.
 - **Every load is plan, check, execute.** A request with every knob fixed is planned and checked like any
   other, so an explicit deployment and an automatic one cannot diverge (section 7).
-- **A model reports the plan it runs.** A loaded model exposes its `DeploymentPlan`, so what an adaptor
+- **A model reports the plan it runs.** A loaded model exposes its `DeploymentPlan`, so what an application
   shows is the object that ran, not a second derivation of it.
 
 Per family the surface is two entry points, `planDeployment` and `load`, and the types of section 3.3.
@@ -428,7 +430,7 @@ Assistant's saved `pinnable_host` with its own plan-again. **What stayed:** `Con
 ## 4. Pricing Without A Bound Context
 
 The planner must price a graph for devices it has not bound to, and for more than one candidate device.
-Today pricing reads the bound context in two ways:
+Before phase 1 pricing read the bound context in two ways:
 
 - **Allocation granularity**: `allocationGranularity( this->getDeviceId() )` at every report and
   prediction site added by `MemoryFootprint.md` Phase 6 step 3 (about 30 files; for example
@@ -501,7 +503,7 @@ layers on Metal. Design and evidence: `Archived/Dnn/Compute/Devices/Metal/MetalG
 
 Two concepts, two words. A **limit** is on a plan: for each resolved value, what stopped it being larger.
 A **reason** is on a refusal: why there is no plan. Both are enumerated values, not text. With the readings
-and the footprints, that is enough for any adaptor to explain the outcome in its own voice. The library
+and the footprints, that is enough for any application to explain the outcome in its own voice. The library
 never phrases it.
 
 | Enum | Value | Meaning |
@@ -531,7 +533,7 @@ chunk's limit is `choosePrefillChunk`'s `isMemoryConstrained()`.
 The chunk is not a request knob: the planner always chooses it. A caller building a transformer directly
 fixes it with `BuildContext::withPrefillSize`.
 
-This is not a diagnostic addition to `Lib/Src`. It is the answer to the question every adaptor already
+This is not a diagnostic addition to `Lib/Src`. It is the answer to the question every application already
 asks and currently answers for itself.
 
 ---
@@ -568,11 +570,8 @@ continues, deciding again at execution. Recorded in `Issues/Vnext.md`.
 - **Chat.** `"auto"` for `context_length` and the devices Chat may use both become fields of one request. An explicit
   value that does not fit is refused, naming the refusal's reason, no longer attempted with a warning
   (section 12.2); `--help` and `ChatConfiguration.md` §6 change with Phase 3. `resolveAutomaticContext`
-  and the fit grading in `Chat.ModelCatalog.ixx` are replaced by reading the plans. `/models` renders the
-  best plan's limits, or the refusal's reason. **Open at Phase 3:** the `/model list` column deliberately
-  prices against the card's *capacity* (total memory), so a resident model does not count against the
-  others. Planning it needs a described reading rather than a live one, which is decision 12.5; section 8.1
-  decides it for a present device, and the listing renders plans made against the device's whole memory.
+  and the fit grading in `Chat.ModelCatalog.ixx` are replaced by reading the plans, and `/model list`
+  renders plans made against the device's whole memory, so a resident model does not count against the others (8.1).
 - **Python binding.** `from_store( name, context_length="auto", devices=... )`: the same request, every
   device allowed when `devices` is unset. The QuickStart samples and `getting-started.md` change with it.
 - **MIS.** Its settings (`config.py`) take `auto` for context and the allowed devices, and pass them
@@ -749,7 +748,7 @@ first memory fit: every G2 model and both oracle tests failed -- Llama on the RT
 128-row chunk instead of 13312 at 512. N4 is `DeploymentLoadCudaTests.APlanIsRefusedForAPackageItWasNotPricedFor`.
 Chat piped sessions: Gemma, Llama, Qwen FP4 and cb2-3 answered under `auto`, Gemma at a fixed 8192, and a fixed
 131072 for Llama was refused before allocating. Suite: 2010 pass on the RTX 4070, 2012 on the RTX 5060 Ti.
-The `/model list` column still prices capacity rather than reading plans (section 8, open on 12.5).
+The `/model list` column still priced capacity then; it has read the planner's answer since 8.1 was built.
 
 **Phase 4 — the binding and MIS.** `context_length="auto"` for Python and MIS; samples and documents
 updated. *Exit:* a QuickStart Python session and an MIS request each run with `auto`.
@@ -781,9 +780,8 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
    `ModelDistribution.md`'s store.
 2. **A fixed value that does not fit. DECIDED 2026-09-16: refused.** There is no plan; the planner returns
    a refusal and `load( path, request )` throws it, whichever depth the caller used (sections 3.3 and 7).
-   This changes a published Chat behaviour: an explicit `context_length` is today "honoured as written, with
-   a warning if it will not fit" (Chat's `--help`, `ChatConfiguration.md` §6); from Phase 3 it is refused,
-   naming the reason.
+   This changed a published Chat behaviour: an explicit `context_length` was honoured with a warning in v0.20, and is
+   refused since phase 3, naming the reason.
 6. **The library's default request. DECIDED 2026-09-16:** every plannable knob `auto`, weight format the
    package's own, headroom zero. Apps may pin any of it — Chat's device default is `LayerSplit.md` 12.3.
    The package's own weight format was not built until `0.21.0-dev+61` (section 8.1): until then the request
@@ -796,7 +794,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
    -- now `rankedPlans()` on the result, best included -- and `bindingConstraint`, split into a limit per
    value (`contextLimitedBy`, `prefillChunkLimitedBy`) and a refusal's `reason` (section 6).
    `availablePlans` was declined: "available" already names free device memory throughout Mila.
-3. **Headroom defaults. DECIDED 2026-09-23: zero in the library; the adaptors choose.** The
+3. **Headroom defaults. DECIDED 2026-09-23: zero in the library; the applications choose.** The
    alternative was Chat, MIS and the binding sharing one non-zero default. Chat removed its own stacked margins in `MemoryFootprint.md` Phase 6 step 4 because the
    prediction already counts what Mila allocates.
 4. **A family-neutral `planDeployment`. DECIDED 2026-09-23: one per family, for now.** Chat's
@@ -863,7 +861,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
       then a refusal that names the memory); the weight format stays the caller's (decision 1). Between turns the
       memory is held as *Holding memory* below decides, only once the budget is one the machine can give.
     - **The headroom is a policy**, a default chosen by decision that measurement informs and cannot settle. A
-      desktop budget in the library reopens decision 3 (headroom zero in the library, the adaptors choose).
+      desktop budget in the library reopens decision 3 (headroom zero in the library, the applications choose).
     - **Dedicated, proposed.** The recommended working set less what Mila holds, section 5's objective unchanged, its
       memory locked and requested while the model is loaded (*Holding memory* below). Mila changes no system setting;
       the collector's switch and the wired limit are the owner's.
@@ -972,7 +970,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
   direction (`Direction/DynamicDeployment.md` 4.3).
 - Kernel or throughput autotuning. The plan decides memory-bound values; it does not benchmark.
 - Training deployments.
-- Two models sharing devices in one process. Chat releases a model before loading the next. `Direction.md` 6.5 reverses
+- Two models sharing a device in one process. Chat releases a model before loading the next. `Direction.md` 6.5 reverses
   this when it is scheduled. A master and its agents on a card each (`Direction/DynamicDeployment.md` 14.2) are two models
   in one process, though neither shares its card.
 

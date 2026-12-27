@@ -20,7 +20,7 @@ is intentionally *not* enumerated here yet.
 
 ## Progress (Alpha.7)
 
-**Core `Tensor.ixx` complete (methodology-aligned, awaiting VS2026 build).** All eight area
+**Core `Tensor.ixx` is done.** All eight area
 files: `Constructors`, `DataAccess`, `DataPointers`, `Identity`, `Io`, `MemoryProperties`,
 `Properties`, `ShapeTransform` — each on the `Mila::Tests::Dnn::Tensors` namespace, with the
 device axis as a file split (every inline `#ifdef MILA_HAS_CUDA` removed) and `.Cuda.cpp`
@@ -32,8 +32,7 @@ documented in [Testing.md](Testing.md) §1.
 
 **Next (wider tree, follow-on slice):** `TensorBuffer`, the `TensorDataType*` maps, `ITensor`,
 `Tensor.{Partitioning,Initializers,Serialization}`, and the `Transfer` device-split.
-`Operations/{Fill,Math,Zero,Structural}` are done; `Random` stays deferred behind the CUDA
-FP32-only `fill_normal` bug.
+`Operations/{Fill,Math,Zero,Structural,Random}` are done. It is `Issues/Vnext.md`'s.
 
 **Methodology note added 2026-07-28 (from the `Structural` slice):** the "CPU file plus `.Cuda.cpp`
 companion" rule assumes every op has a CPU backend. `split` does not, so it is a `.Cuda.cpp`-only
@@ -51,7 +50,7 @@ file has a CPU unit (always compiled, rides the `MILA_ENABLE_CUDA=OFF` gate) plu
 `.Cuda.cpp` companion for device-tensor instantiations (no inline `#ifdef
 MILA_HAS_CUDA` — the device axis is a file split).
 
-| Area file | API area | Status today |
+| Area file | API area | Status before this pass |
 |---|---|---|
 | `Tensor.Constructors.cpp` / `.Cuda.cpp` | construction, move, deleted copy, validateDeviceId | active (pre-methodology); **no `.Cuda.cpp`** |
 | `Tensor.MemoryProperties.cpp` / `.Cuda.cpp` | type info + interface compliance, accessibility statics, getMemoryResource | active (pre-methodology); **no `.Cuda.cpp`** |

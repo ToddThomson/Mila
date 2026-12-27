@@ -6,8 +6,7 @@ over IFEval and GSM8K, then add BFCL, RULER and a llama.cpp arm. The tools for P
 (`+55`): Phase 1's two arms ran on real weights on CUDA for the first time, a 20-document smoke run per task on one
 card, which checks the setup and is not a result. No release admits this work; section 10 holds the decisions that would. Added 2026-10-08: scores
 for the Hugging Face Hub's benchmark leaderboards (section 11, Phase 7), built at `0.21.0-dev+43` and rehearsed
-against a stand-in server on MMLU-Pro's own definition. Added 2026-10-15: both Qwen 3.8 builds are measured
-for agentic work before either is published as agentic (section 7, Phase 8).
+against a stand-in server on MMLU-Pro's own definition. Phase 8 (section 7) was written for Qwen 3.8, which is deprecated.
 
 **Area:** what Mila states about a model's quality on standard task benchmarks, and how such a statement is made
 comparable to anyone else's. Its uses: the "is it any good" answer on every model card; the measured cost of each
@@ -24,7 +23,7 @@ A user deciding on a quantized model asks three things, and each has a different
 |---|---|---|---|
 | **Fidelity** | How close is this build to the original? | KL from BF16, top-1 agreement, perplexity ratio, flip rate | `Quantization.md` (teacher-forced); this spec (flip rate) |
 | **Capability** | Is it good at tasks people recognise? | Benchmark score, as a difference from the original under one harness | This spec |
-| **Performance** | Is it fast on my card? | Prefill and generation tokens a second, footprint at a context | `benchmark_comparison.py` (`BACKLOG.md`, the llama.cpp comparison) |
+| **Performance** | Is it fast on my card? | Prefill and generation tokens a second, footprint at a context | `benchmark_comparison.py` (`Profiling/PerformanceComparison.md`) |
 
 Depth is the fourth question and is not this spec's: where in a long conversation a configuration stops finding
 facts, obeying instructions and calling tools is `ContextProfile.md`. The two meet in section 5's tool-call and
@@ -67,8 +66,8 @@ honoured, the end-of-turn token dropped and every other control token kept, as M
 same model behind MIS's real routes, the two wrote byte-identical replies to every BFCL entry in the rehearsal.
 
 Mila reaches the harness through MIS, not the Python binding. MIS is the surface users call, so the measurement
-exercises it, and every capability the harness needs that MIS lacks is a defect in the adaptor, not a feature
-request -- the library already holds it (`CLAUDE.md`: an adaptor adds no capability). The binding stays
+exercises it, and every capability the harness needs that MIS lacks is a defect in the application, not a feature
+request -- the library already holds it (`CLAUDE.md`: an app adds no capability). The binding stays
 consumer-blind: what it gains for this spec is what MIS needs from the library and any program could call --
 `version()` and `cuda_devices()` (`+55`), and for Phase 5 the log-likelihood the sessions do not yet expose.
 
@@ -114,7 +113,7 @@ part from the reference at the end of a shared prefix, reuse is the first suspec
 A task needs one of two things from an arm: generation (`generate_until`), or the log-likelihood of a given
 continuation (`loglikelihood`, which multiple-choice tasks use). MIS serves the first. The second needs
 `logprobs` and `echo` on `/v1/completions`, which MIS does not serve and the library already computes
-(`sequenceLogLikelihood`, all three families) -- the adaptor gap section 7, Phase 5 closes.
+(`sequenceLogLikelihood`, for every family but Qwen 4) -- the gap section 7, Phase 5 closes.
 
 | Task | Measures | Needs | In phase |
 |---|---|---|---|
@@ -217,6 +216,14 @@ else in this spec proceeds.
 random-weight Llama-shaped model behind MIS's real routes: prompts paired, replies identical, a planted difference
 counted and tested, a planted prompt mismatch refused.
 
+**Two limits of the tools.** *Midnight:* Llama 3's template writes today's date into every prompt, so `compare_arms.py`
+refuses a pair whose arms start either side of midnight, and an arm takes about 2.7 hours; the template takes a
+`date_string` when one is given. *Greedy and short:* `reference_server.py`, BFCL's `hf` arm, refuses a temperature above 0
+and defaults a reply to 256 tokens, and lm-eval's served arm sends each task's own greedy `gen_kwargs`. That is right for
+comparing two engines and cannot measure a model at its publisher's settings. `run_bfcl.py` sends no sampling setting and
+asks for 32,768 tokens, greedy only under `--greedy`. Results from before 2026-10-18 with thinking off are under
+`Data/Evaluation/qwen38-*-thinking-off*`.
+
 ### Phase 2 -- Quantized builds against the floor
 
 The published FP4 build of the same model, and FP8, each as a `mila` arm against the same `hf` reference, beside
@@ -225,7 +232,7 @@ Phase 1's floor. Their difference from the floor is each format's cost on this m
 ### Phase 3 -- llama.cpp
 
 A `llamacpp` arm serving the Q4_K_M and Q4_0 GGUFs, through `llama-server`'s OpenAI endpoint with token-id prompts
--- the same comparison the performance page makes (`BACKLOG.md`), so quality and speed come from one reference. A
+-- the same comparison the performance page makes (`../Profiling/PerformanceComparison.md`), so quality and speed come from one reference. A
 BF16 GGUF as a third BF16 arm measures the floor a second time: if llama.cpp BF16 and Mila BF16 flip about as many
 answers against transformers, the floor is real; if only Mila's is high, that is a Mila finding.
 
@@ -252,9 +259,8 @@ sharper parity test than Phase 1's.
 
 ### Phase 6 -- Every published model
 
-Llama 3.1 8B, Gemma 4 12B and 26B-A4B, and both Qwen 3.8 builds, on the tasks of Phases 1, 4 and 5. Blocked on
-section 10's reference decision for every model whose BF16 weights exceed the card. The Qwen builds' agentic
-measurement is Phase 8.
+Llama 3.1 8B, Gemma 4 12B and 26B-A4B, and Qwen 4 35B-A3B, on the tasks of Phases 1, 4 and 5, with Qwen 4 27B when it is
+released and Mila publishes it. Blocked on section 10's reference decision for every model whose BF16 weights exceed the card.
 
 ### Phase 7 -- Hub benchmarks
 
@@ -272,7 +278,8 @@ the Hub's data files): two served arms paired and compared, the result file writ
 
 ### Phase 8 -- Qwen 3.8 27B for agentic work
 
-*Qwen 3.8 is dropped from 0.21 (2026-12-26, `Qwen3.8.md`), so its arms are not run. Which model this phase measures next is not decided.*
+*Qwen 3.8 is deprecated (2026-12-27, `Qwen3.8.md`), so its arms are not run. Qwen 4 27B, which replaces it, takes this phase when it is
+released; nothing is measured in its place until then. What follows is the phase as written for Qwen 3.8.*
 
 The FP4 build and the 2.82-bit build, the latter re-fitted on calibration text that carries tool calls
 (`Qwen3.8.md`, *The 2.82-bit build misnames tools, and the packed path is not why*), each measured as Mila calls a
@@ -566,8 +573,9 @@ answers it, for one pair: the 2.82-bit Qwen 3.8 27B at 12 GB, its FP4 build at 1
   length: attention at FP4 costs +0.11 at 8K and +0.47 at 32K while the FFN stays near +0.1 (`ModelFamilyParity.md`
   8.2, G2).
 - **On the 16 GB card:** Qwen 3.8 27B FP4 holds 32,768 with an FP8 cache, the 2.82-bit build 74,752; the 26B-A4B
-  at Q4_0 left Claude Code about 7,000 tokens of working room. Only the 2.82-bit Qwen reaches the 64K agentic
-  minimum among models of 26B or more (`TieredKvCache.md`).
+  at Q4_0 left Claude Code about 7,000 tokens of working room. Only the 2.82-bit Qwen reached the 64K agentic
+  minimum among models of 26B or more. *Since then* the 26B-A4B plans 75,776 with an FP8 cache and Qwen 4 35B-A3B 262,144 with its
+  experts split between the card and host memory, and Qwen 3.8 is deprecated.
 - **Not measured:** whether any smaller model -- Gemma 4 12B, Llama 3.1 8B -- is good enough as an agent at 64K, or
   any smaller model at higher precision against a larger one at low bits, on the same tasks.
 

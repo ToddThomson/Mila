@@ -198,13 +198,17 @@ order (`QwenProtocolFormat.ACallReadAndRenderedKeepsTheModelsOrder`,
 
 ## 6. Scope and Follow-ups
 
-- **Shipped**: every family, on CUDA and Metal but for Qwen 4, which is CUDA only until its Metal operations exist.
+- **Shipped**: every family, on CUDA and Metal. Qwen 4's on Metal is checked on its tiny network (`../../Models/Qwen4/Qwen4-MoE.md` 8).
 - **Not exposed**: the inference server and the bindings do not pass `shared_prefix`; a new conversation there reads its
   system prompt again on the families that cannot rewind. What that costs, from the server's log of 764 requests of Hermes
   Agent, Codex CLI and Claude Code on Qwen 4 (*measured* 2026-12-25): 9.07 million prompt tokens sent, 87% of them reused.
   629 requests went on from the cache and read 579 new tokens each. 93 were a task's first message and read all of it, 7,684
   tokens, about 2 s (*arithmetic*), and that is 60% of everything the model read. 34 were side requests under 1,000 tokens,
   and 8 read a conversation again part way through, which is not explained yet.
+- **Open**: where a turn of several rounds should save its prompt's end. The position to protect is where the turn's
+  rendered history ends (`RoundPrompt::rendered_tokens`), which the agent knows and the model cannot always tell, since a
+  framing may change mid-turn. Passing it in `GenerateParams` reopens section 3's "no hint" (`BACKLOG.md`, "A Gemma reply
+  longer than about 1,024 tokens...").
 - **Deferred**: multi-session paged caching. Several agents take turns on one cache through `ModelState` instead
   (`Apps/Assistant/AssistantMasterSession.md` section 8). Whether decoding them together is worth more than turns is measured
   first (`Direction/DynamicDeployment.md` 14.5).

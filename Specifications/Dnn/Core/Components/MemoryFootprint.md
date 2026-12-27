@@ -15,6 +15,9 @@ There is currently no way to know a model's VRAM cost except to load it and watc
 That is a 7 GB download and a 40-second load to discover a refusal, and it cannot
 answer "would a 16 GB card help?" at all.
 
+*That was so when this was written, for v0.20. It is built: `getRequiredMemory` predicts, and `Deployment.md`'s plan is what an
+application reads.*
+
 The cost of not knowing is on record. Llama 3.1 8B at FP4 measures ~10.7 GB, about
 the same as Gemma 4 12B at FP4, because the Llama chassis never received Gemma's
 memory gates (BACKLOG, Models). Nothing in the config predicts that. It took a
@@ -317,7 +320,7 @@ full `WeightsMetadata` geometry and sits at the front of the file, so the
 pre-download case is a range request, not a schema change to `mila.json`.
 
 The library returns measurements. Whether a given headroom counts as "too tight" is
-adaptor policy -- see section 6.5 -- and stays out of the runtime.
+an application's policy -- see section 6.5 -- and stays out of the runtime.
 
 ---
 
@@ -341,7 +344,7 @@ prediction given a context without them throws rather than assuming zero. The mo
 take one reading and hand it to both `getRequiredMemory` and `prefillChunking`, so the two answers
 cannot straddle a change in free memory. The build still reads its own device until Phase 2.
 
-**Draft, section 11:** the resolution stops being a function of (B, T_ctx) alone. It also
+**Section 11:** the resolution stops being a function of (B, T_ctx) alone. It also
 takes the available device memory, and it walks the rungs by asking this same prediction
 for the whole footprint at each one, so the chunk it resolves and the footprint it reports
 cannot disagree.
@@ -377,7 +380,7 @@ every network reserves it at `build()` to the largest request its operations mak
 `MemoryStats::device_scratch_bytes`, and a larger request throws; the accessor is deleted. A
 permanent allocation is accounted for, not inspected.
 
-**Draft, section 11.4:** scratch is predicted as the largest single request, because
+**Section 11.4:** scratch is predicted as the largest single request, because
 that is exactly what sizes the buffer.
 
 **Attributed 2026-09-13.** Temporary counters in the CUDA allocator split the residual on
@@ -511,7 +514,7 @@ real composites bypassed it.
 Expect several build rounds before Gate A is green. The first disagreement is the
 useful output: its size identifies the tensor class that was missed.
 
-**Draft, section 11.** The chunk rule adds two comparisons and narrows one:
+**Section 11.** The chunk rule adds two comparisons and narrows one:
 
 - **Scratch joins Gate A.** Reserved at `build()` to its prediction and reported (11.4), so
   predicted equals reported covers it, for every family, with pre-quantized weights and with
@@ -691,7 +694,7 @@ Note also the residual is 5.8% here against Gemma's 13.3%. Gemma quantizes its t
 table to FP8 during load and Llama does not, which makes load-path staging the leading
 suspect for the unattributed term rather than anything in the prefill path.
 
-**Phase 5 -- adaptor.** Chat `/model` pre-flight, warn-and-proceed per 6.5, plus a
+**Phase 5 -- the application.** Chat `/model` pre-flight, warn-and-proceed per 6.5, plus a
 context sweep -- the probe is cheap enough to search for the largest context that
 fits.
 
@@ -710,11 +713,11 @@ Two corrections that fell out of seeing it run:
   and trimming context can bring working memory under the line. On the harder path the
   advice is quantization, named as the concrete command.
 
-Free VRAM reaches the adaptor through `Device::getMemoryInfo()` rather than
+Free VRAM reaches the application through `Device::getMemoryInfo()` rather than
 `cudaMemGetInfo` in Chat: `mila-chat uses no CUDA APIs directly` is a stated property of
 that target, and the same accessor is what MIS and `mila-store` will need.
 
-**Phase 6 -- prefill chunk rule. DRAFT, section 11.** Each step is separately verifiable.
+**Phase 6 -- prefill chunk rule, section 11; built.** Each step is separately verifiable.
 
 1. **Load-owned staging.** The quantize-on-load staging buffer is a buffer of its own on the
    execution context, grown during the load and freed by `releaseLoadStaging()` when the load
@@ -1019,10 +1022,10 @@ two footprint tests assert that a long context is budget-constrained (`GemmaMode
   allocation's bytes up to a multiple of the granularity when it exceeds 1 MiB, and every prediction and report of a
   device allocation goes through it, one allocation at a time -- the 68 and 76 sites, the workspaces'
   `deviceStorageBytes()`, `ropeCacheBytes`, and the scratch reservation. Predicted equals reported therefore still
-  holds exactly, and a site that sums two allocations before rounding breaks it. The CUDA device reads its
-  granularity once with `cuMemGetAllocationGranularity`; how it reaches the helper inside `Lib/Src` is proposed at
-  code time, not assumed here. A device with no granularity (CPU) rounds nothing.
-- **Mila links the CUDA driver API, decided 2026-09-15.** `cuMemGetAllocationGranularity` is declared in
+  holds exactly, and a site that sums two allocations before rounding breaks it. The granularity was to be read
+  from the driver; since 2026-09-21 it is a constant (11.8). A device with no granularity (CPU) rounds nothing.
+- **Mila links the CUDA driver API, decided 2026-09-15 and undone 2026-09-21** (11.8: the wheel could not be imported on a
+  machine with no driver)**.** `cuMemGetAllocationGranularity` is declared in
   `cuda.h` (CUDA 13.3 `include/cuda.h:13544`), not in the runtime API Mila uses, so `CUDA::cuda_driver` joins the
   `PUBLIC` CUDA libraries (`Lib/CMakeLists.txt:811`). It adds no compiled unit: `cuda.h` is included by
   `CudaDevice.ixx` alone, beside a runtime header of the same size. The driver library comes with the NVIDIA
@@ -1208,7 +1211,7 @@ releases, scans, reloads, and `/context` afterwards reports that scan, held back
 
 ## 11. Prefill Chunk Rule
 
-**DRAFT 2026-09-13, for review.** Decided on 2026-09-13: the rule in 11.2; that scratch is
+**Built.** Decided on 2026-09-13: the rule in 11.2; that scratch is
 predicted rather than allowed for; that Mila predicts only its own allocations; and that no number measured on
 the development machine enters `Lib/Src`, because Mila is a static library inside the user's `main()`.
 Zero-filling memory to make the driver commit it was dropped earlier as redundant and slow; nothing here
@@ -1465,7 +1468,7 @@ Predicted, what remains is too small to change a rung.
 
 Carried to the Phase 6 step 3 gate, to confirm there: rounding is applied per allocation by one helper beside
 `storageBytes`, including the allocations that bypass the allocator (scratch, RoPE tables, the cuBLASLt
-workspace); the granularity is read from the device, not written as a constant; the rounded bytes are reported
+workspace); the granularity is one constant (since 2026-09-21); the rounded bytes are reported
 in the existing `MemoryStats` fields rather than a new one; and Linux takes the same rule (11.10).
 
 ### 11.8.1 A layer's weights are one allocation

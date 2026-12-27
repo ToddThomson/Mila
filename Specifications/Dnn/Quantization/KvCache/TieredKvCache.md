@@ -1,6 +1,9 @@
 # Tiered KV Cache
 
-**Status:** Preliminary, 2026-10-18. No code, nothing measured for it yet. The proposal: a KV cache that is one
+**Status:** Preliminary, 2026-10-18, and no model Mila runs needs it today (2026-12-27): Qwen 3.8, whose gap section 1 prices, is
+deprecated; Gemma 4 26B-A4B plans 75,776 with an FP8 cache on the same card; and Qwen 4 35B-A3B reaches 262,144 by keeping experts,
+not cache, in host memory. The case to price next is a dense model that fills the card, as Qwen 4 27B may. No code, nothing
+measured for it yet. The proposal: a KV cache that is one
 pool over two surfaces -- device memory first, pinned host memory for what the device cannot hold -- so a model
 whose weights fill a 16 GB card still reaches the 64K minimum agentic context. Never the whole cache in host memory.
 Section 7 lists what must be measured before this becomes a design.
@@ -13,7 +16,7 @@ Section 7 lists what must be measured before this becomes a design.
 ## 1. The gap
 
 The minimum context for agentic work is 64K (`Qwen3.8.md`, *Agentic deployment on the 16 GB
-card*). On the RTX 5060 Ti 16 GB no model of 26B parameters or more at FP4 or better reaches it today.
+card*). On the RTX 5060 Ti 16 GB, when this was written, no model of 26B parameters or more at FP4 or better reached it.
 
 Qwen 3.8 27B FP4, from the measurements of 2026-10-15:
 

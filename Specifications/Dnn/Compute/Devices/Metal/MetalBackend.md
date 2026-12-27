@@ -3,7 +3,7 @@
 How Mila runs on Apple M-series GPUs: which chips, how a capability is checked, which precision runs where, the kernels,
 memory, the build, and the phases that get there with their tests and measurements.
 
-**Status:** agreed 2026-11-04 (decisions in section 10). Phases 0 to 4 have passed; Phase 5's formats are built, with Llama's FP8 and FP4 tests not yet on the decided gate; Phase 6 has Gemma 4 12B with its drafter, Qwen 3.8's operations and four layers, and Qwen 4's operations with its draft head on a tiny network (section 9). In v0.21.0 at full parity with CUDA and not labelled experimental, as `ROADMAP.md` *Mila on Apple Silicon* (replacing the experimental scope of 2026-11-05 and 2026-11-09): decode replay, Qwen 3.8 whole and the Gemma 26B-A4B with its grouped prefill are `BACKLOG.md` work, the last two tested on a Mac with more memory than the development M1 Pro. Phase 7 and the formats no model's load builds, or only the exporter uses, are in `Issues/Vnext.md`. Evidence:
+**Status:** agreed 2026-11-04 (decisions in section 10). Phases 0 to 4 have passed; Phase 5's formats are built, with Llama's FP8 and FP4 tests not yet on the decided gate; Phase 6 has Gemma 4 12B with its drafter, Qwen 3.8's operations and four layers, and Qwen 4's operations with its draft head on a tiny network (section 9). In v0.21.0 at full parity with CUDA and not labelled experimental, as `ROADMAP.md` *Mila on Apple Silicon* (replacing the experimental scope of 2026-11-05 and 2026-11-09): decode replay, and the Gemma 26B-A4B and Qwen 4 35B-A3B run whole on a Mac with more memory than the development M1 Pro, are `BACKLOG.md` work. Qwen 3.8 whole left it on 2026-12-26 with the model. Phase 7 and the formats no model's load builds, or only the exporter uses, are in `Issues/Vnext.md`. Evidence:
 `Archived/Dnn/Compute/Devices/Metal/MetalPrecisionTiming.md`, `Archived/Dnn/Compute/Devices/Metal/MetalDeviceAndMemory.md`, `Notebooks/MetalMatrixPath.md`, `Archived/Dnn/Compute/Devices/Metal/MetalLlamaOperations.md`, `Archived/Dnn/Compute/Devices/Metal/MetalFirstModel.md`, `Notebooks/MetalQuantizedWeights.md`, `Archived/Dnn/Compute/Devices/Metal/MetalDecodeAttention.md`, `Notebooks/MetalGemma.md`, `Archived/Dnn/Compute/Devices/Metal/MetalQwen.md`, `Notebooks/MetalRates.md`.
 
 ---
@@ -25,7 +25,7 @@ alone would take about 22 GiB, against this Mac's 11.84 GiB working set (arithme
 | **TokenEmbedding** | Unquantized; FP8 per channel; Q6_K, shared with a tied head |
 | **Mixture of experts** | Unquantized; FP4 per group; Q4_0 |
 | **Attention's KV cache** | Uncompressed; FP8 per token; a sliding window of each |
-| **A family's designs** | Qwen 3.8's per-role plans, `Plan` and `Fp4Codebook3` |
+| **A family's designs** | Qwen 3.8's per-role plans, `Plan` and `Fp4Codebook3`; Qwen 4's gated residual, indexer, n-gram and per-layer embeddings |
 
 These are storage: the precision a kernel computes in is section 3's. FP32 compute stays out (section 10), so CUDA's FP32 specializations are not on this list.
 
@@ -870,6 +870,9 @@ timed, and that the 35B has not run on a Mac, is in `../../../Models/Qwen4/Qwen4
 with the other families, whose rates moved by about 1% or less: its loop variables stay locals and the query is read by
 index, since passing them in a struct cost Llama 15%.
 
+**The Gemma 4 26B-A4B has not run on a Mac.** Its Q4_0 weights are 13.5 GiB (*arithmetic*) against the M1 Pro's 11.84 GiB
+working set, so it needs a Mac of 24 to 32 GB or more, and the project has none.
+
 ### Phase 7 -- Other chips
 
 **Question:** which chips have native BF16, and which matrix path wins on each?
@@ -923,5 +926,5 @@ loading and Network.framework, TLS from the OS as on Windows (`HttpClient.md` se
 | Gemma 4's drafter runs on Metal: the multi-token decode, the reader of another layer's cache, every M-series chip in view, no measurement asked to earn it (section 4.6) | 2026-11-09 |
 | Backend parity: what CUDA runs fused or replayed, Metal does too, with no measurement asked to earn it. First, prefill attention fused, over the whole cache, the sliding-window ring and the FP8 cache, as CUDA's flash prefill is (section 4.5); its rates before the change at 0, 4096 and 16384 held tokens are in `Notebooks/MetalRates.md` | 2026-11-08 |
 | Superseded 2026-11-27: Metal in v0.21.0 is what the development Mac, an M1 Pro with 16 GB, builds and tests: Llama and Gemma 4 12B. Decode replay, Qwen 3.8 whole, the Gemma 26B-A4B and the formats only it or no model uses (section 1), and Phase 7 move to `Issues/Vnext.md`. Signing the Mac app stays in v0.21.0 | 2026-11-09 |
-| The Mac version has full parity with Windows in v0.21.0 and is not labelled experimental: decode replay, Qwen 3.8 whole and the Gemma 26B-A4B with its grouped prefill come back into it, the last two tested on a Mac with more memory than the M1 Pro. Phase 7 and the formats no model's load builds stay in `Issues/Vnext.md` | 2026-11-27 |
+| The Mac version has full parity with Windows in v0.21.0 and is not labelled experimental: decode replay, Qwen 3.8 whole and the Gemma 26B-A4B with its grouped prefill come back into it, the last two tested on a Mac with more memory than the M1 Pro. Phase 7 and the formats no model's load builds stay in `Issues/Vnext.md`. Since 2026-12-26 Qwen 4 35B-A3B stands where Qwen 3.8 whole did | 2026-11-27 |
 | Phase 5's model runs are Llama's (3.2 3B FP8 and FP4, 3.1 8B FP4); Gemma's and Qwen's formats are operations here and model runs in Phase 6. The FP8 cache dispatch asks `OperationSupported` (section 9, Phase 5) | 2026-11-05 |

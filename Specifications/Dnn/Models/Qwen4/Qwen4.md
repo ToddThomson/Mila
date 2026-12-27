@@ -4,7 +4,8 @@ The Qwen 4 architecture (`qwen4_exp`): what it adds to the Qwen 3.8 hybrid, whic
 carry over, and what a Qwen 4 27B port has to build.
 
 **2026-12-19: the Qwen 4 Mila ports is `Qwen/Qwen4-35B-A3B`**, an MoE (`model_type` `qwen4_moe`), built as a
-general-purpose model; no 27B is published. Its facts, its fit and its plan are `Dnn/Models/Qwen4/Qwen4-MoE.md`, which closes this document's
+general-purpose model. **Qwen 4 27B, the dense model, replaces Qwen 3.8** (*decided* 2026-12-27); it has no official
+release yet, so which release of Mila has it cannot be said. The 35B-A3B's facts, its fit and its plan are `Dnn/Models/Qwen4/Qwen4-MoE.md`, which closes this document's
 section 10 questions 1-4 for that model. Its phase A diff (2026-12-19, `transformers` 5.27.1) found no formula
 change: `qwen4_moe` runs `qwen4_exp`'s modeling code, so the architecture and formulas below stand.
 
@@ -62,7 +63,7 @@ text config `qwen4_exp_text`. This document calls the architecture **Qwen 4** an
 | `vocab_size` / `tie_word_embeddings` | 248,320 / false | same | |
 | `max_position_embeddings` | 262,144 | 262,144 | Card: "extensible up to 1,000,000" |
 | `mtp_num_hidden_layers` | 1, hybrid, full attention | 1 | Out of scope, as for 3.8 |
-| Vision tower | 27 layers, width 1152, out 2560 | 27 layers, out 5120 | Out of scope, as for 3.8 |
+| Vision tower | 27 layers, width 1152, out 2560 | 27 layers, out 5120 | The 35B-A3B's is `Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1 |
 | Final norm | **none**: the stream mixer feeds `lm_head` directly | `model.norm` | Section 3.6 |
 
 The model card counts Flash-Next as 125B parameters (6B active), plus 51B of n-gram embedding and 4B of MTP.
@@ -350,9 +351,10 @@ attention operation with its `OperationTraits` specializations. Extended: `RmsNo
 
 Six phases. **Phases 0 to 2 need no 27B checkpoint**: they are tested against the tiny reference (8.1),
 which `transformers` 5.16 builds today. Phases 3 to 6 start when the 27B's files appear. Every `Lib/Src`
-change needs agreement before it starts (CLAUDE.md, *Chat Harness*, API boundary), so each phase below is a
-proposal to agree, not a commitment. Whether any of it joins the release in flight is triage's decision; the
-capture is in `Issues/Untriaged.md`.
+change needs agreement before it starts (CLAUDE.md, *Chat Harness*, API boundary), so each phase below was a
+proposal to agree. Phases 0 to 2, 4 and 5 were agreed and built for the 35B-A3B; what a dense 27B still needs is phases 3 and 6
+on its own files. A line below that says an operation is not on Metal, or not built in Linux, was true on its date and is not now
+(the status above).
 
 **Ordering principle.** Cheap and certain before expensive and conditional. A piece the preview and every
 plausible 27B share comes first. Within that, an extension of an existing component comes before a new
@@ -565,7 +567,7 @@ Starts when `Qwen/Qwen4-27B`, or whatever the 27B is named, appears on the Hub.
 2. The feed-forward: the 3.8 SwiGLU if the 27B is dense; if it is MoE, the bare router chain, the shared
    expert's sigmoid gate, and the bank's expert-count limit raised for the formats the plan uses (Section 3.5).
 3. The converter finished against the 27B's real tensor names and shapes.
-4. A BF16 load first, quantize-on-load where it fits, as the 3.8 bring-up did.
+4. A BF16 load first, quantize-on-load where it fits, as Qwen 3.8 did.
 
 **Gate.**
 - Tiny reference: full logits at prefill and at each decode step match the capture with the indexer
@@ -682,8 +684,8 @@ Starts when `Qwen/Qwen4-27B`, or whatever the 27B is named, appears on the Hub.
 **Gate.** The 3.8 publishing bar: quality within the agreed band of the BF16 reference, a footprint report
 that matches what the load allocates, and Chat and MIS running the model by its store name.
 
-Out of scope in this document: the vision tower and the MTP head. The 35B-A3B's MTP head is `Dnn/Models/Qwen4/Qwen4-MoE.md`
-open decision 7's.
+Not in this document: the vision tower and the MTP head. The 35B-A3B's are `Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1 and its open
+decision 7, and a 27B's follow them.
 
 ---
 
@@ -700,5 +702,5 @@ Questions 1 to 4 are answered by the 27B's own files on release day; the rest ar
    neighbouring queries' selections and runs the packed flash kernel over them (Section 9, phase 5).
 6. **Precision roles**: the gated-residual weights, the indexer, the router and the n-gram table, each held
    out or quantized. Proposed defaults are in Sections 3.1 and 3.4.
-7. **Target hardware**: the 12 GiB and 16 GiB cards Qwen 3.8 27B ships for, or larger.
+7. **Target hardware**: the 16 GiB reference card, or larger.
 8. **Family placement**: a new `Qwen4` family (Section 6) or extending `Qwen`.

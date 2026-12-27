@@ -147,7 +147,8 @@ its top-k/top-p settings are ordinary launch arguments, so nothing about samplin
 
 ### 4.6 Who turns it on
 
-`LlamaModel`, `GemmaModel` and `QwenModel` turn replay on at load. A network built directly -- every
+`LlamaModel`, `GemmaModel`, `QwenModel` and `Qwen4Model` turn replay on at load. On CUDA it records; Metal's context records nothing
+yet, which is `BACKLOG.md` work. A network built directly -- every
 component and network test -- is off unless the test turns it on, so a test that switches a component after
 build (flash on or off, `setState`) can never replay a recording of the old configuration.
 

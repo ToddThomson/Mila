@@ -204,7 +204,7 @@ with no policy. Mila Assistant's header ring is built on the three (`../Apps/Ass
 ## 7. The apps
 
 **Mila Assistant** stores `messages`, what the page shows, apart from `turns`, what the model reads
-(`Assistant.SessionProcess.ixx` `saveConversation`). So the person's view survives untouched, a reopened conversation
+(`SessionProcess::saveConversation`). So the person's view survives untouched, a reopened conversation
 continues compacted, and the window needs only a line for the two events. It keeps no replaced turns in this change:
 retrieving them is `Future.md` *Compacted turns stay retrievable*.
 

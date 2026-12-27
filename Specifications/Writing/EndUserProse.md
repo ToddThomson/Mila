@@ -15,4 +15,4 @@ Five rules, all checkable. A rule that needs good taste in the moment fails, bec
 
 The tells are greppable, and worth a pass before anything is published: **deliberate/deliberately, on purpose, rather than, instead of, which is why, that is why, the reason**. Each marks a sentence that may be arguing rather than informing. Not banned — checked.
 
-**Mila's own positioning is the trap.** The project is a reference implementation, the stack you read, so its internals genuinely are the product — *in the repository*. A model card on HuggingFace is not the repository, and its reader did not come for them. Applying the repository's voice to an end-user surface is the single error that every symptom above falls out of.
+**Mila's own positioning is the trap.** The library is built to be read from bottom to top, so its internals matter — *in the repository*. A model card on HuggingFace is not the repository, and its reader did not come for them. Applying the repository's voice to an end-user surface is the single error that every symptom above falls out of.

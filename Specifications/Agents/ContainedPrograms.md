@@ -1,11 +1,11 @@
 # Contained Programs
 
-How a tool runs a program held to its grant, through Microsoft eXecution Container (MXC), on Windows and on macOS,
+How a tool runs a program held to its grant, through Microsoft eXecution Container (MXC), on Windows, macOS and Linux,
 and the first tool that does: Mila Assistant's `run_command`.
 
 **Status:** agreed 2026-10-27 (decisions 1 to 6 of section 9); phase 1 measured the same day; decisions 7
-to 11 agreed 2026-10-31, and phases 2 and 3, the library and the tool, built that day on Windows; phase 4 not begun.
-**The macOS half is built** (2026-12-02, section 11; decision 12). Running commands is on by default and is a feature of
+to 11 agreed 2026-10-31, and phases 2 and 3, the library and the tool, built that day on Windows. **The macOS half is
+built** (2026-12-02, section 11; decision 12). **Linux has none yet** (phase 4), so the feature is not done. Running commands is on by default and is a feature of
 Windows, macOS and Linux alike (decision 16, which replaced the switch that was off by default). The design works around
 the two accesses MXC's policy accepts that no grant gives; a file that gains a second name from outside while a run is
 going is accepted as a known gap. Evidence: `Notebooks/MxcConformance.md`. Decisions in section 9.
@@ -20,7 +20,7 @@ MXC runs one process, and everything it starts, under one policy: folders read-w
 network, the UI. This design puts that under the grant, so a tool asks its grant to run a program as it asks it to
 open a file, and the program reaches what the grant gives and nothing else.
 
-The first use is a tool that runs a command in Build & Code's folder: build, test, `git`. Third-party tool servers
+The first use is a tool that runs a command in a project's folder: build, test, `git`. Third-party tool servers
 and code an agent writes come later through the same call (section 8).
 
 ## 2. What MXC holds, and its gaps
@@ -300,7 +300,7 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   the shell tool is not registered. On where the container cannot run, the setting says why and Mila tells the person
   it cannot run commands on this computer.
 
-## 5. The first tool: running a command in Build & Code
+## 5. The first tool: running a command in a project
 
 - **`run_command`**, Mila Assistant's own, not one of the tools Mila::Agents provides (`ToolCalling.md` 5): arguments `command`, an optional time, and an optional
   `network`, false unless the model sets it; needs: reads and writes files, runs programs, uses the network. The
@@ -341,7 +341,7 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   as `.gitconfig` (`Home\.gitconfig`, `Home/.gitconfig` on macOS and Linux) and nothing else of their Git settings,
   rewritten whenever the setting changes. The model is told nothing about it. When the setting is empty and git
   refuses a commit, the command's result keeps git's message and adds one line, that the person has given no name and
-  email for commits and can in Settings, *Build & Code*; the model reports the step as not done, and sets no name or
+  email for commits and can in Settings, *Commands*; the model reports the step as not done, and sets no name or
   email of its own. Why it changed: `+179` told the model, whenever commands are on, to *end its reply* by asking --
   an instruction in every reply for something a person answers once. The replays after it ended more replies with
   nothing said (2 of 34 runs that made a project at `+178`, 24 of 132 after; p about 0.06, `AgentLoops.md` 9), a link
@@ -420,8 +420,8 @@ One type each, under `Lib/Src/Agents/` unless named:
    CMake + Ninja build and the program it built, and `npm run build`, and an install asked for the internet and,
    declined, installed nothing; the window showed the question with the command, the folder, the program folders
    and the internet, offering Allow once and Deny alone.
-4. **Later, through the same call:** MCP servers started as processes (`ToolCalling.md` 6), code an agent writes,
-   and Linux through bubblewrap once the grant runs there.
+4. **Linux,** through MXC's bubblewrap backend: v0.21.0 work (decision 16). Then, through the same call, an MCP server started
+   as a process for a project app's connector, in v0.21.0 (`ToolCalling.md` 6), and later code an agent writes.
 5. **macOS** (section 11), v0.21.0 work with phases 2 and 3, which are not done without it. First the conformance
    checks of `Notebooks/MxcConformance.md` section 7 run on the Mac against MXC's Seatbelt backend at v1.1.0; then
    the Mac candidate file, phase 2's tests passing on both machines, and phase 3's gate on both. It stands on the
@@ -431,7 +431,7 @@ One type each, under `Lib/Src/Agents/` unless named:
 
 All six decided 2026-10-27, each as recommended:
 
-1. **v0.21.0's scope.** `ROADMAP.md` *The Desktop Agent* carries the criterion: *with the experimental setting on,
+1. *(Widened by decisions 12 and 16, which also end the experimental setting and the drain.)* **v0.21.0's scope.** `ROADMAP.md` *The Desktop Agent* carries the criterion: *with the experimental setting on,
    on Windows 11 26H2, Mila Assistant runs a command in the chosen folder, asked first, and every phase 2 check
    refuses its access beside the same access inside allowed*; `BACKLOG.md` carries the item. The item's date is the
    release's, so it drains to `Vnext.md` if it does not land, and the criterion with it. Widened to macOS 15 or
@@ -514,7 +514,7 @@ Decided 2026-11-26 (commands are no longer experimental; 0.21 is fully agentic):
   here (2026-10-27).
 - **`ToolBroker.md` 6.3** and **`Archived/Agents/LocalToolService.md` 10.4** first named MXC; `Vnext.md`'s sandbox entry
   holds what phase 4 leaves.
-- **`MilaAssistant.md`** 3.1 (Build & Code's tools) and 9.4 (what the installer carries) changed in phase 3.
+- **`MilaAssistant.md`** 3.1 (the tools) and 9.4 (what the installer carries) changed in phase 3.
 - **`Notebooks/MxcConformance.md`** holds the measurements this design rests on.
 
 ## 11. macOS (built 2026-12-02)

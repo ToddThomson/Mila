@@ -179,7 +179,7 @@ Native agent core + human gate (tool approval) + TUI (`ConsoleRenderer`, channel
 Supervised: a person judges done-ness and catches thrash.
 
 > **Status resolved (2026-07-07):** Chat is a first-class adaptor, a peer of MIS under
-> `Mila/Adaptors/` — no longer a `Samples/` demo. It is a maintained surface: it gains rigor and
+> `Mila/Adaptors/` (`Apps/` since v0.21) — no longer a `Samples/` demo. It is a maintained surface: it gains rigor and
 > tests over time and its "freely editable scratch" boundary is retired. (This does not conflict
 > with extracting the shared native agent core post-release; the core lands *beneath* Chat, which
 > is already first-class in the release.) See Decided item 2.
@@ -316,7 +316,7 @@ that would validate it is shared. See Honest Risk.
    the correctness oracle; this makes it the control for the loop as well.
 
 2. **Chat is a first-class adaptor** (decided 2026-07-07). Chat and MIS are peer adaptors under
-   `Mila/Adaptors/`; Chat is no longer a `Samples/` demo. It becomes a maintained surface (gains
+   `Mila/Adaptors/` (`Apps/` since v0.21); Chat is no longer a `Samples/` demo. It becomes a maintained surface (gains
    tests and rigor; the "freely editable scratch" boundary is retired) and builds under its own
    `MILA_ENABLE_ADAPTORS` gate rather than `MILA_ENABLE_SAMPLES`. This resolves Open Decision 1.
    It is orthogonal to the native-agent-core extraction, which remains post-release and lands
@@ -331,8 +331,8 @@ that would validate it is shared. See Honest Risk.
 2. **Where the native agent core physically lives.** Runtime-adjacent library, or a peer component
    the two native adaptors depend on? *Leaning:* runtime-adjacent — a peer library depending on
    the runtime, never inside it. Same consumer-blind test as everywhere else: the core knows about
-   sessions; the runtime must not. **Resolved 2026-09-23 on the leaning:** `Mila/AI/`, its own
-   library target (`Direction.md` §8 decision 2), built in v0.21.0.
+   sessions; the runtime must not. **Resolved 2026-09-23 on the leaning, and again 2026-11-03:** it is
+   `Mila::Agents`, a folder of the one Mila library, `Lib/Src/Agents` (`Direction.md` §8 decision 2).
 
    **It has a second tenant, and a hard sequencing constraint (agreed 2026-08-12).** The same layer
    should own **one typed model handle and one factory** mapping an architecture to its concrete

@@ -398,7 +398,7 @@ operating-system sandbox's own measurement (`Vnext.md`), not to the grant's.
 - **Limits per turn:** the most tool rounds, the total time, the reply budget. Stopping a reply cancels a call that
   is waiting or running. *Decided 2026-10-25:* the library sets none by default -- the context bounds a
   response that has none -- and an application sets its own; Chat keeps the four rounds it has always run, except
-  with the tools Mila::Agents provides, whose work takes more, where it sets none, as Build & Code does; a number
+  with the tools Mila::Agents provides, whose work takes more, where it sets none, as Mila Assistant does; a number
   no measurement set. The reply budget counts every round's tokens. The time the person takes to answer a question
   is not the response's. The calls of the last round allowed are answered as not run, since no round would read
   their results. A running call is asked to stop through a `std::stop_token`; an in-process tool can only
@@ -493,7 +493,7 @@ the gate's internals stay out; compaction and the call record already have their
 
 **Where it is kept is the application's,** as the call record's is (3.3). Mila Assistant: a setting, `record_rounds`,
 off by default, since the record holds what the conversation holds and the system prompt besides; with it on, one file
-per conversation beside it, `Conversations/<id>.rounds.jsonl`, a JSON line per event in the order the agent reported
+per conversation beside it, `Chats/<id>.rounds.jsonl`, a JSON line per event in the order the agent reported
 them. A round's prompt is written whole when it does not extend the last round's prompt and reply, and otherwise only
 the text it adds, so a long conversation does not write its history every round. Deleting the conversation deletes its
 record. The same file on Windows, macOS and Linux. The cost to decoding is a host-side write per token, not yet
@@ -516,15 +516,15 @@ measured.
 
 ## 6. Later
 
-- **MCP, client and server** -- not initially. A client would add local servers started as processes over stdio
-  and remote servers over HTTP, whose tools join the same registry, so the loop and the gate treat them like any
-  other; everything a server says is untrusted, and a changed tool list withdraws its approvals. A server would
-  let an application offer its tools to other agents.
+- **An MCP client is v0.21.0 work,** for a project app's connectors (`../Apps/Assistant/AssistantProjectApps.md` section 6 and its plan's step
+  8): local servers started as processes over stdio, whose tools join the same registry, so the loop and the gate treat
+  them like any other; everything a server says is untrusted, and a changed tool list withdraws its approvals. Remote
+  servers over HTTP are later, and so is an MCP server, which would let an application offer its tools to other agents.
 - **Tools in a process of their own** arrive with the client: such a tool is an MCP server Mila starts over stdio.
   The approval round trip MCP specifies for one -- its input-required result -- is `ToolBroker.md` section 5.
-- **A sandbox** under the same containment interface, enforcing a grant whole. *Reversed 2026-10-27:*
-  Microsoft's execution containers, kept out on 2026-10-25, come into v0.21.0 as an experiment, a program run
-  through the grant (3.4, `ContainedPrograms.md`); MCP servers and code an agent writes run through it later.
+- **A sandbox** under the same containment interface, enforcing a grant whole: Microsoft's execution containers, in
+  v0.21.0 and no longer an experiment, a program run through the grant (3.4, `ContainedPrograms.md`). An MCP server runs
+  through it with the client, and code an agent writes later.
 - **Remote servers' sign-in tokens,** held where neither the model nor the agent's text can reach them.
 
 ## 7. The broker
@@ -547,8 +547,8 @@ system's file and socket calls for the grant; HTTP, TLS and process launching co
 1. **Several calls in one turn:** run together or in order. Reads and writes may need different answers.
 2. **Rules after untrusted content.** Once a fetched page or a file the person did not write enters the
    conversation, whether rules tighten -- for example, ask before any write that follows. This is now the centre of
-   `Direction/MilaVision.md` section 8, whose proposals are not yet decided. `Apps/Assistant/AssistantInterface.md` 5.6 and 5.7 are
-   a first concrete proposal: a mark on the conversation, and no answer *for this conversation* for a tool that uses the
+   `../Direction/MilaVision.md` section 8, whose proposals are not yet decided for the library.
+   `../Apps/Assistant/AssistantInterface.md` 5.6 and 5.7 are what Mila Assistant does: a mark on the conversation, and no answer *for this conversation* for a tool that uses the
    network.
 3. **Connections through the grant.** *Decided 2026-10-27:* a tool fetches through the grant's own
    transport (`ToolGrant::transport`), libcurl with each connection's address checked before it is made, so every

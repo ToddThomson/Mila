@@ -1,38 +1,30 @@
 # Mila Assistant
 
-Mila Assistant (`Apps/Assistant/`): an agent a person puts to work, organised around the work they
-came to do rather than around models (section 3). It runs over the same session as Chat's console. The
-session runs as its own C++ process; the window is a client of it, in whatever language suits the window. The
-console stays first-class on every platform. Named `ChatDesktop.md` until 2026-10-26, and `MilaDesktop.md`, at the top of `Specifications/`, until the app was
-renamed Mila Assistant on 2026-11-21.
+Mila Assistant (`Apps/Assistant/`) is Mila's application for the person at the computer: an agent they put to work,
+organised around the work they came to do rather than around models. A session, a C++ program, runs the agent and keeps
+what the person and Mila do; a window is a client of it. This document holds what the whole application rests on: its
+parts, the messages between them, its store and how it ships. Section 1.1 names the spec that decides each feature.
 
-**Status:** draft, 2026-10-20. Phase 1 (the page and the Electron window, against a mock session) is
-built; phase 2 (the session split, section 7) and phase 3 (the session process, section 6.1) are built,
-2026-10-24, and the window runs over the real session (phase 4, section 8). The app's name and audience are
-decided (section 9, 2026-10-24); its direction, activities over models, on 2026-10-26 (section 9.7). The
-page has since been built past section 3 and phase 6: projects, the master conversation and the explorers are
-`AssistantProjects.md`, `AssistantMasterSession.md` and `AssistantWorkspaceNodes.md`, and where section 3's layout
-differs from them, they decide. Sections 4 and 6, the schema and the two processes, stand. Open decisions are in
-section 9.
+**Status** (2026-12-27): in development for v0.21.0. The page, the window and the session are built and in use on Windows.
+What macOS and Linux still lack is said in each feature's spec; the window on Linux is unverified everywhere, since WSL
+runs no desktop. How this document's own phases went, and what was tried and dropped, is in `MilaAssistant.Journal.md`.
+
+**The window's look and layout are settled in the window**, in sessions of their own with the running page on the screen
+(`Apps/Assistant/CLAUDE.md`). The passages describing them -- sections 3 and 5 here, `AssistantInterface.md` 4,
+`AssistantProjects.md` 5, `AssistantMasterSession.md` 7 and `AssistantMenu.md` 5 and 6 -- record what is built, and hold
+no such session back. They are brought up to date from its result.
 
 ---
 
 ## 1. What this is
 
-Chat is a session and a console front end over it: `ChatSession` (`Chat.Session.ixx`) holds the model
-resolution, the deployment request and the model as a `Mila::Agents::Agent`, which runs the turn, its tool calls and
-the channel routing (`+98`), and the console
-(`Chat.ConsoleFrontEnd.ixx`) draws its events through `ConsoleRenderer` and reads `std::cin` (section 7). A
-window is a second front end over that same session. It exists because the things a person now does with a local model are window-shaped:
+A window over a session of the agents API (`Mila::Agents`). It exists because what a person does with a local model is
+window-shaped: conversations kept and searched, files and images dropped in, a project's files and app beside the talk,
+and a question answered with a click.
 
-- **Media.** An image or an audio clip attached by drag-and-drop, shown in the transcript, and refused by
-  name for a model that has no such modality (`Gemma4Modality.md` 5.7). A terminal can take a path; it
-  cannot show the picture back.
-- **Conversations.** A sidebar of past conversations, reopened where they were left. Chat has no
-  conversation store today: every session starts empty.
-- **The showcase for end users.** Mila is the brand; the assistant app is called Mila and is where a person
-  who runs local models sees what Mila can do -- an agent with tool calling, with the conversation as its
-  face. The library's audience is the developer; the app's is the person running it (section 9). Everything the app shows a person is end-user prose (CLAUDE.md, *End-User Prose*).
+**Mila Assistant is the top-level product** (`../../Direction/MilaVision.md`): a safe, private and local assistant for a
+person's digital life. It is not a demonstration of the library's API. The library's audience is the developer; this
+application's is the person running it, and everything it shows is end-user prose (CLAUDE.md, *End-User Prose*).
 
 **The person chooses the work; Mila chooses the intelligence**. The app is not a place to
 configure and run models -- a catalogue of models, each with its sampling, context and quantization knobs, is
@@ -44,46 +36,62 @@ the implementation. Every element on the main path earns its place by helping th
 showing what Mila is doing, or setting a boundary that matters.
 
 **An app adds no capability to the library** (CLAUDE.md). The window shows what the library and the
-session already do. Video, which no Mila model takes, has no place in it. Nor does an activity whose tools or
-agent behaviour the library and the app do not yet have: a card is shown when its work can be done (section 3).
+session already do. Video, which no Mila model takes, has no place in it.
+
+### 1.1 The features, and the spec that decides each
+
+Where two specs disagree on a feature, the one in the middle column decides.
+
+| Feature | Decided in | See also |
+|---|---|---|
+| One conversation with Mila; its chats, their names and their end | `AssistantMasterSession.md` 2, 4.1, 5 | `../../Agents/QuestionAside.md`, `../../Agents/Compaction.md` |
+| Focus: the Workspace or one project, and what the tools reach there | `AssistantMasterSession.md` 4.2 | `AssistantInterface.md` 5.2 (going somewhere by asking) |
+| The Workspace and its projects as a tree, the journal, Mila changing them | `AssistantWorkspaceNodes.md` 2 to 5.2 | |
+| A project's folder, its history and restore | `AssistantProjects.md` 2, 3, 10.1 | |
+| The Project Explorer, and running a project's programs | `AssistantProjects.md` 4 | `AssistantWindowPrograms.md` (programs with a window) |
+| A project's plan, the long session and workers | `AssistantMasterSession.md` 4.3, 4.4 | `AssistantInterface.md` 7, `../../Agents/AgentTasks.md`, `../../Direction/DynamicDeployment.md` |
+| What Mila understands of a project | `AssistantInterface.md` 5.6, 8 | `AssistantProjects.md` 7.2 |
+| A project's app, its data, and connectors | `AssistantProjectApps.md` | `../../Agents/ToolCalling.md` 6 (tool servers) |
+| Which tools run unasked, and what outside content may cause | `AssistantInterface.md` 5.6 | `../../Agents/ToolCalling.md` 3, section 4.5 here |
+| What leaves the computer, and what Mila can reach | `AssistantInterface.md` 5.7, 4.12 | |
+| Commands, and what holds them | `../../Agents/ContainedPrograms.md` | `AssistantProjects.md` 3.6 |
+| Web pages and web search | section 3.7 | `../../Agents/ToolCalling.md` 5 |
+| Images and audio | `../../Dnn/Models/Gemma/Gemma4Modality.md` 5.7 | section 6.4 |
+| What Mila knows of the person | `AssistantPersonRecord.md` | |
+| Where everything is kept | `AssistantProjects.md` 10.1 | `AssistantInterface.md` 8 (records and events), `AssistantStoreProtection.md` (encryption, undecided) |
+| The first run, the model suggested, updates | `AssistantOnboarding.md` | `../../Deployment/ModelSelection.md` |
+| Settings | section 3.7 | |
+| The menu, and starting on a chat or a project | `AssistantMenu.md` | |
+| The session process, and one model shared by several agents | section 6.1 | `AssistantMasterSession.md` 8, `../../Agents/Scheduler.md` |
+| Packages, signing and stores | section 9, item 4 | |
 
 ## 2. Architecture
 
 ```
-  +----------------------+     +---------------------------------------------+
-  |  Console front end   |     |  Window: Electron (section 6.2)             |
-  |  ConsoleRenderer,    |     |  page Ui/  <-- bridge -->  window process   |
-  |  stdin               |     +----------------------+----------------------+
-  +----------+-----------+                            |  JSON lines on stdio
-             |                                        |  (section 4)
-             |                 +----------------------+----------------------+
-             |                 |  Session process: the JSON-lines front end  |
-             |                 +----------------------+----------------------+
-             |  events out / requests in               |
-             +--------------------+--------------------+
-                                  |
-                   +--------------+---------------+
-                   |  Chat session                |
-                   |  (Chat.Session.ixx)          |
-                   +--------------+---------------+
-                                  |
-                                Mila
+  +---------------------------------------------+
+  |  Window: Electron (section 6.2)             |
+  |  page Ui/  <-- bridge -->  window process   |
+  +----------------------+----------------------+
+                         |  JSON lines on stdio (section 4)
+  +----------------------+----------------------+
+  |  Session process, mila-session (6.1)        |
+  |  settings, prompts, the app's tools, store  |
+  +----------------------+----------------------+
+                         |
+                   Mila::Agents
+                         |
+                 the models API, CUDA or Metal
 ```
 
-- **The line is presentation versus session.** It is the line v0.22.0 draws when Chat is rebuilt on
-  `Mila::Agents` ("Chat keeps terminal rendering and the approval gate", `Vnext.md`): what is beneath it moves
-  then, and no front end does.
+- **The line is presentation versus session.** Chat's console is another application with a layer of its own over
+  `Mila::Agents`; the two share the library and no application code.
 - **The session is its own process; the window is a client**. The C++ never draws a
-  window: the session process is the same small program on every platform Chat builds on, and the window
+  window: the session process is the same small program on every platform, and the window
   can be written in JavaScript, .NET, Python, Rust or anything else that can start a process and read
   its output. A fault in either does not take down the other, so a window crash does not unload the model.
   Mila's window is Electron (section 6.2); other clients are welcome on the same schema.
-- **Formatting is presentation.** The session emits channel-routed *raw* text; routing a reply to its
-  channels is the session's, through the template's reader in the library (`Conversation::ReplyReader`). The
-  console front end
-  keeps `IncrementalRichFormatter` and `RichText` (markdown and LaTeX to terminal Unicode, word wrap); the
-  window renders markdown itself, in the page. Each front end keeps its own streamed-equals-buffered
-  check.
+- **Formatting is presentation.** The session emits channel-routed *raw* text, a reply read into its channels by the
+  template's reader in the library (`Conversation::ReplyReader`); the page renders markdown itself.
 - **The page is HTML, CSS and JavaScript.** All layout, rendering and interaction live in `Ui/`; the
   window process only hosts it, starts the session process, and relays messages.
 - **The session runs on the library directly; not through the inference server.** The server's wire is
@@ -91,36 +99,34 @@ agent behaviour the library and the app do not yet have: a card is shown when it
   progress, no context rebuild and no session settings; giving it those would make it an app back end,
   which it is not. It would also put a Python runtime and a local port in an end-user install. The two
   are servers with two jobs: the inference server is the industry wire for other tools, the session
-  process is Mila's own stateful protocol for Mila's own front ends.
+  process is Mila's own stateful protocol for its own window.
 - **"In process" is unchanged.** `Direction.md`'s in-process property is about a developer harnessing
   Mila, which stays the library and its bindings. The tool loop and the KV splice still run inside the
   session process; only presentation crosses the process boundary.
 - **The window never reaches the library.** It speaks only the schema in section 4, so a third copy of
-  the family-specific code is never written. The session process links Chat's today, and with it Chat's
-  family-specific types; that goes in v0.21.0 (`BACKLOG.md` *The Desktop Agent*, `Direction.md` 4.3).
+  the family-specific code is never written.
 
 ## 3. Layout
 
-A sidebar on the left; on the right, the start of new work, or the work under way. Organised around the work,
-not models (section 1; decided 2026-10-26, section 9.7).
+Organised around the work, not models (section 1). What is below is the conversation's transcript, the person's limits and
+Settings as they are built; the rest of the window is `AssistantInterface.md` 4 and the specs section 1.1 names. The
+look of all of it is for the sessions the head of this document describes.
 
-### 3.1 Activities
+### 3.1 One prompt, and the tools of the whole app
 
-Replaced by general-purpose chats at `Apps/Assistant/AssistantInterface.md` phase 3 (`0.21.0-dev+150`; 2026-11-16, no
-activity cards): every chat has one prompt and every tool its work can be done with here, and asks for a folder when
-its work first needs one (that document's 5.5). A conversation stored with an activity opens as a chat, its folder in
-its grant. The four activities, their cards and what each offered are in the history of this file before that change.
+There are no activities or modes to choose. Mila has one prompt and the same tools in the Workspace and in every project,
+so moving between them reads nothing again (`AssistantMasterSession.md` 4.1); a call that needs what the place in focus lacks
+says so in its result. A project's work asks for its folder the first time it needs files (`AssistantInterface.md` 5.5).
+For work of several steps in a project Mila makes a plan (`AssistantInterface.md` 7).
 
 ### 3.2 The model is Mila's choice
 
 What a chat needs -- a model whose manifest carries `agentic` (`ModelDistribution.md`), the context it works in, a modality -- is the
 library's vocabulary; which installed model meets it on this card, deployed how, is a question the library answers,
 not the app (the no-new-capability rule). That query does not exist yet: it would rank the installed models on
-what Mila has measured, never on a family name (BACKLOG, "What a model can do is inferred from its family name"),
-and plan each on the device (`Deployment.md`). Its nearest anchor is v0.22.0's use case (`ROADMAP.md`, *Mila::Agents*:
-"a named selection of features over the same request", its defaults from measurement), which deploys one model for
-a use case; choosing which installed model serves it goes one step past that narrative. It is a proposal for
-`Mila::Agents`, not agreed. Until it exists, the app uses the model the session loads, as today.
+what Mila has measured, never on a family name,
+and plan each on the device (`Deployment.md`). Its design is `../../Deployment/ModelSelection.md`. Until it exists, the app
+uses the model the session loads.
 
 What has been measured today is one judgement, agentic or not, plus whether a model fits the card; on a 16 GB card
 every chat would choose the same model. That is expected: what differs between pieces of work is what the agent
@@ -207,7 +213,7 @@ the overview's place while none is loaded:
 
 ### 3.6 Limits
 
-The person's caps on what Mila chose, in a small panel from the header. Every one defaults to Mila's choice, keyed on
+*Not built, but for a reply that meets its bound asking to go on.* The person's caps on what Mila chose. Every one defaults to Mila's choice, keyed on
 the effort the reply runs at (`ToolCalling.md` 4). A reply that meets its rounds or its length asks
 the person whether to go on, saying what it has done; going on gives it the same again, and stopping ends it there.
 There is no time cap by default.
@@ -218,7 +224,7 @@ There is no time cap by default.
 - *Effort* -- only where the model's template has levels, from its default; a model without them shows none,
   since no layer invents a reasoning mode a model's template does not have.
 
-There is no cap on agents in parallel: `Mila::Agents` runs one.
+How many workers run beside the conversation is `AssistantMasterSession.md` 4.4's, set by what one model is measured to carry.
 
 ### 3.7 Settings
 
@@ -227,7 +233,7 @@ Off the main path, for the person who wants them: one window over the whole of M
 **The window:** opened from the sidebar's foot, by Ctrl+, (Command+, on a Mac) at the area last
 shown, and by the model's *Manage models…* at *Models*; Esc or its close button closes it, and Esc in a search with words
 in it clears them first. On the left a search and the areas -- *Models*, *Responses* (thinking, effort, context),
-*Sampling* (temperature, top_k, top_p, presence_penalty, seed), *Web search*, *Build & Code* (run commands),
+*Sampling* (temperature, top_k, top_p, presence_penalty, seed), *Web search*, *Commands* (run commands),
 *Display* (detail), *About* (What Mila can reach, Mila's License and About Mila Assistant, each closing Settings and
 opening its own; 2026-11-25, from the person's menu, `AssistantInterface.md` 4.1) -- and on the right one area's settings, or every setting the search names, grouped by area. A
 window under 700 px wide gives Settings all of it, the areas in a row above. Every setting is declared once, in
@@ -235,7 +241,7 @@ window under 700 px wide gives Settings all of it, the areas in a row above. Eve
 a loaded model) and its control. A setting the loaded model does not have (thinking, effort) is left out; with no
 model, the model's settings are listed without controls, with the way to *Models*.
 
-**Name and email for commits** (in *Build & Code*, under *Run commands*): the two a commit
+**Name and email for commits** (in *Commands*, under *Run commands*): the two a commit
 carries, kept with the session's settings. When empty, they are filled from the person's own Git configuration
 (`git config --global user.name` and `user.email`, the only Git settings Mila reads), on Windows, macOS and Linux
 alike. When there is none, turning *Run commands* on shows the two fields empty under the switch, to fill or leave;
@@ -245,10 +251,10 @@ nothing asks again. Every command is given them (`ContainedPrograms.md` 5); the 
 *Remove key*. The session keeps it in the operating system's credential store for the person's account
 (`Assistant.SearchKeyStore`, `0.21.0-dev+156`): Windows Credential Manager, the macOS login keychain, and on Linux the
 desktop's Secret Service keyring through libsecret. With no keyring running on Linux a key cannot be kept, and saving one
-says so. A key a session before then kept in `search.json` beside the conversations folder moves there at the next
+says so. A key a session before then kept in `search.json` in the Assistant folder moves there at the next
 start and the file is deleted; if the store refuses it, the file stays and its key is still used. The key is sent only
 to Tavily, in a basic search (one credit) of at most
-ten results (`Assistant.WebSearch.ixx`). With a key, Research & Analyze and Get Things Done are offered `web_search`,
+ten results (`Assistant.WebSearch.ixx`). With a key, Mila is offered `web_search`,
 and every search is asked about with its words shown, since they leave the machine; without one, the tool is not
 offered. Tavily's search is a POST, which Mila's HTTP transport sends since that day (`HttpClient.md` 4.1). Not yet
 read: Tavily's terms on keeping results, which a saved conversation does.
@@ -258,9 +264,9 @@ thinking on/off, context (a number or *auto*), detail (off, thoughts, all), seed
 changing one sends `settings.set`. The defaults are the publisher's (CLAUDE.md, *Measurement*), so a person who
 never opens Settings runs the model as it was measured. The limits' defaults for new conversations (3.6) become an
 area of their own when the limits exist. Effort is offered in the model's own levels, as its template names
-them (Qwen 3.8: xhigh, medium, low), and starts at the template's default. The session keeps each change, and the
-model last loaded, in `settings.json` beside the conversations folder, in `%LOCALAPPDATA%\Mila\Assistant` on Windows
-(`Assistant.SettingsFile.ixx`, since `+105`; the Mila folder itself until `+163`);
+them, and starts at the template's default. The session keeps each change, and the
+model last loaded, in `settings.json` in the Assistant folder, `%LOCALAPPDATA%\Mila\Assistant` on Windows
+(`Assistant.SettingsFile.ixx`);
 Chat's configuration files are Chat's alone. A setting the file holds that cannot be read is said once and left at
 its default; the rest still apply.
 
@@ -290,7 +296,8 @@ client would misread steps `"v"`.
 **Streams.** A session process holds one loaded model and one or more streams over it -- a stream being
 one conversation's state on that model. Every `turn.*` message, in both directions, carries a `stream_id`;
 `session.state` lists the streams. Mila Assistant's window uses one stream. The field is there from `"v": 1` so
-that a process running several streams over one set of weights is not a version step.
+that a process running several streams over one set of weights is not a version step: a worker's work
+(`AssistantMasterSession.md` 4.3) is one.
 
 **Transport.** Between the window process and the session process: one JSON message per line (newline
 delimited; JSON escapes any newline inside a string), requests on the session process's standard input
@@ -310,7 +317,7 @@ its own, `about`, when the page says `ready`.
 
 | type | fields | meaning |
 |---|---|---|
-| `session.state` | `model` (name or null), `loading` (the model a load is opening, while it does, or null: the header names it at once), `no_model_reason` (string or null), `context_length`, `context_automatic`, `context_used` (the tokens the conversation takes, system prompt and tools included: counted by the agent between turns, said by each round's start within one; null with no model resident), `compacts_at` (the prompt length at which the session's compaction policy compacts, or null), `thinking_capable`, `thinking` (`"off"`, `"on"` or the effort in effect), `effort` (the effort in effect, one of `effort_levels`, or null), `effort_levels` (the model's template's own effort values, in its order, or null where it has none), `detail` (`"off"`, `"thoughts"`, `"all"`), `sampling` ({`temperature`, `top_k`, `top_p`, `presence_penalty`}, each `{value, is_model_default}`), `modalities` (subset of `["image","audio"]`), `folder` (the folder the chat's grant holds, or null), `folder_from_project` (bool: the chat holds the folder because its project does), `project` (the open chat's project's id, or null), `web_search` (bool: a search key is set; the key itself is never sent), `run_commands` (bool: the setting), `run_commands_problem` (why commands cannot run here, or null), `program_folders` (the folders commands may read, empty while they are off), `busy` (bool), `license_accepted` (bool: the person accepted the licence the package carries), `onboarding` (`"due"`, `"started"`, `"done"` or null: where the setup's download and interview stand, `Apps/Assistant/AssistantOnboarding.md` 4.4), `onboarding_agreed` (bool: the person agreed to its download), `panes_done` (bool: the page said the person reached the end of the onboarding's panes, this run or, with the setup under way, an earlier one in this version), `setup_conversation` (the setup's chat, or null; it goes on as the person's first chat once `onboarding` is `"done"`, `Apps/Assistant/AssistantOnboarding.md` 4.4, round 13), `whats_new` (this version's what's new, when the person last went through an older version's onboarding, or null; 4.3, round 9), `streams` ([{`stream_id`, `parent_stream_id` (or null), `conversation_id`, `busy`}]) | The whole session state. Sent after every change, never as a delta. |
+| `session.state` | `model` (name or null), `loading` (the model a load is opening, while it does, or null: the header names it at once), `no_model_reason` (string or null), `context_length`, `context_automatic`, `context_used` (the tokens the conversation takes, system prompt and tools included: counted by the agent between turns, said by each round's start within one; null with no model resident), `compacts_at` (the prompt length at which the session's compaction policy compacts, or null), `thinking_capable`, `thinking` (`"off"`, `"on"` or the effort in effect), `effort` (the effort in effect, one of `effort_levels`, or null), `effort_levels` (the model's template's own effort values, in its order, or null where it has none), `detail` (`"off"`, `"thoughts"`, `"all"`), `sampling` ({`temperature`, `top_k`, `top_p`, `presence_penalty`}, each `{value, is_model_default}`), `modalities` (subset of `["image","audio"]`), `folder` (the folder the chat's grant holds, or null), `folder_access` (`"read"`, `"read_write"` or null), `folder_from_project` (bool: the chat holds the folder because its project does), `allowed_for_chat` (what the person allowed for the rest of the chat), `project` (the id of the project in focus, or null for the Workspace), `ended` (bool: the chat has ended, and the next message begins another), `web_search` (bool: a search key is set; the key itself is never sent), `run_commands` (bool: the setting), `run_commands_problem` (why commands cannot run here, or null), `program_folders` (the folders commands may read, empty while they are off), `person_name`, `person_record` (every entry, `Apps/Assistant/AssistantPersonRecord.md` 5), `commit_name`, `commit_email`, `busy` (bool), `license_accepted` (bool: the person accepted the licence the package carries), `onboarding` (`"due"`, `"started"`, `"done"` or null: where the setup's download and interview stand, `Apps/Assistant/AssistantOnboarding.md` 4.4), `onboarding_agreed` (bool: the person agreed to its download), `panes_done` (bool: the page said the person reached the end of the onboarding's panes, this run or, with the setup under way, an earlier one in this version), `setup_conversation` (the setup's chat, or null; it ends with the setup, and the person's next message begins their first chat, `Apps/Assistant/AssistantOnboarding.md` 4.4, round 13), `whats_new` (this version's what's new, when the person last went through an older version's onboarding, or null; 4.3, round 9), `streams` ([{`stream_id`, `parent_stream_id` (or null), `conversation_id`, `busy`}]) | The whole session state. Sent after every change, never as a delta. |
 | `license` | `text` (the licence the package carries beside the session, `License.md`, or null when it cannot be read), `sha256` (its digest, or null), `accepted` (bool), `problem` (why it cannot be read, or null) | Reply to `ready`, before `session.state`, and to `license.accept`. Until `accepted` the session refuses `model.install`, `model.load` and `turn.send` with `error`, and does not open the remembered model; an acceptance is kept in the settings by the text's digest, so a package carrying another text asks again (`Apps/Assistant/AssistantOnboarding.md` 4.1). |
 | `models.list` | `installed` ([{`name`, `display_name`, `size_bytes`, `quantization`, `family`}]), `published` ([{`name`, `display_name`, `size_bytes`, `quantization`, `installed`, `license`, `agentic`, `onboarding`, `thinking`, `tools`, `modalities`, `fits`, `agentic_here`, `context_length`, `kv_cache` (`"fp8"` or `"none"`: the cache the harness plans it with, `Apps/Assistant/AssistantOnboarding.md` 4.4, round 12), `why_not`}] or null when not fetched), `suggested` (a published `name`, or null), `onboarding` (the published `name` the setup installs, `suggested` since round 13 of `Apps/Assistant/AssistantOnboarding.md` 4.4, or null) | Reply to `models.refresh`, and after install or remove, which send the list last fetched again with each `installed` made current; null there would make a page that had the list ask the model hub again. Each published model is planned on this computer for the request a load sends -- against the whole card when a model is resident, as a listing is (`Deployment.md` 12.5) -- and the list is the library's ranking, `suggested` its first that fits and takes turns (`Apps/Assistant/AssistantOnboarding.md` 5). `display_name` is the manifest's name for a person to read ("Gemma 4 12B"), empty when it declares none; the page shows `name` then. |
 | `progress` | `task` (`"load"`, `"install"`, `"rebuild"`, `"restore"`), `label`, `done`, `total` (both null when unknown), and for `"install"` `name` (the model's) | A long task's progress; a final one has `done == total`. An install's counts the whole model, every file its manifest lists, against the published list's `size_bytes`, so one bar covers the download (`Apps/Assistant/AssistantOnboarding.md` 4, step 4), and the bytes an interrupted install kept count as the store checks them again, before the download goes on; the page shows the bar from the `model.install` it sent, with no amount until the first report; an install that stops or fails sends no final one, and the page ends it when `session.state` says the session is no longer busy. `"restore"` is the model's memory coming back from the compressor or swap as Mila is used again, in bytes; a waiting turn's `turn.begin` follows it. The header shows the task in progress beside the model, a ring and its `label`, with no bar: a restore lasts seconds and its total is an estimate. |
@@ -322,15 +329,17 @@ its own, `about`, when the page says `ready`.
 | `turn.tool_approval` | `turn_id`, `call_id`, `choices` (subset of `["allow_once", "allow_conversation", "deny"]`, in that order; that of a tool using the network, a command's included, is `["allow_once", "deny"]`), `changes_folder` (`Apps/Assistant/AssistantInterface.md` 10), `folders` (`request_folder`'s only: the chat's project's folders to choose among, [{`path`, `access`}], empty in none), `places` (`open_place`'s only, in a chat that has read from outside when several places fit: [{`view`, `id`, `name`}] to choose among), `reaches` ({`folders`: [{`path`, `access`: `"read"` or `"read_write"`}], `program_folders`: [path], `network`: bool, `runs_programs`: bool}) | The call named by `call_id`, already sent as `turn.tool_call`, waits for the person's decision (section 4.5). `reaches` is what the call would reach if allowed, from its grant as narrowed to the tool; a command's `network` is true only when the call asks for it. A `decision` not among `choices` is ignored. |
 | `turn.tool_result` | `turn_id`, `call_id`, `result`, `is_error`, and `plan_id` for the call that made a plan | The tool's result, fed back to the model. |
 | `turn.went` | `turn_id`, `call_id` (the `open_place` call), `place` ({`view`: `"workspace"`, `"projects"`, `"chats"`, `"activity"`, `"reach"`, `"project"` or `"chat"`, `id`: the project's or chat's, else null}), `text` (*Opened Calculator app*) | Mila took the pane somewhere (`Apps/Assistant/AssistantInterface.md` 5.2), before the call's result. The page goes there as a click would; a chat other than the one replying opens once the reply ends. The stored call keeps `went` ({`place`, `text`}). |
-| `turn.offer` | `turn_id`, `call_id` (the `make_project` or `move_to_project` call), `offer` ({`kind`: `"project"` or `"move"`, `state`, `name`, `purpose`, `chats` [{`id`, `title`}] for a project, `project`, `time`}) | Mila made a project or moved this chat (`Apps/Assistant/AssistantInterface.md` 5.4 and 6), before the call's result. The stored call keeps `offer` as the record of what it did, whose `state` is `accepted` or `undone`; a chat stored before 2026-11-28 may hold `open`, `undecided`, `declined`, `replaced` or `lapsed`, drawn as not made. |
-| ~~`turn.answered`~~ | | Gone 2026-11-28 (`Apps/Assistant/AssistantInterface.md` 5.4): no app code reads the person's words as an answer. |
+| `turn.offer` | `turn_id`, `call_id` (the `make_project` call), `offer` ({`kind`: `"project"`, `state`, `name`, `purpose`, `chats` [{`id`, `title`}], `project`, `time`}) | Mila made a project (`Apps/Assistant/AssistantInterface.md` 5.4 and 6), before the call's result. The stored call keeps `offer` as the record of what it did, whose `state` is `accepted` or `undone`; a chat stored before 2026-11-28 may hold `open`, `undecided`, `declined`, `replaced` or `lapsed`, drawn as not made. |
+| `turn.compaction` | `turn_id`, `round`, `phase` (`"began"`, `"compacted"` or `"failed"`), `tokens_before`, `tokens_after`, `dropped_turns`, `text` | The conversation is being summarized to make room (`Agents/Compaction.md`). |
+| `turn.loop_interrupted` | `turn_id`, `round`, `kind` (`"calls"` or `"lines"`), `ends_response` | The model repeated itself and was stopped (`Agents/RepetitionGuard.md` 6); one that ends the reply is also an `info`. |
+| `turn.app_line` | `conversation_id`, `text` | A line of the app's own in the conversation: a program with a window that Mila ran was closed (`Apps/Assistant/AssistantWindowPrograms.md`). |
 | `turn.round_end` | `turn_id`, `round`, `prefill_ms`, `tokens_per_second`, `tokens`, `thought_tokens` (those of `tokens` the reasoning channel took; 0 when it did not open), `finish` (`turn.end`'s values, or `"tool_call"` for a round that ended in one) | One generate call ended. `thought_tokens` labels the round's thought block ("Thought for 412 tokens"), which the page cannot count from text. |
 | `turn.end` | `turn_id`, `finish` (`"stop"`, `"length"`, `"context"`, `"cancelled"`, `"error"`), `answer` (the parsed final answer), `message` (the index the reply is stored at among the conversation's messages) | The reply ended. `answer` is what the conversation keeps; `message` places the reply among the stored messages. |
 | `conversations.list` | `items` ([{`id`, `title`, `created` (ISO 8601), `updated` (ISO 8601), `model`, `folder`, `folder_from_project`, `project`, `progress`, `finish`, `wrote`, `reply_start`, `sent`, `offers` (each offer on the chat's calls, with its `message` and `call_id`), `setup` (for the setup's chat, what the setup has still to accomplish, empty once it is over; null for every other, `Apps/Assistant/AssistantOnboarding.md` 4.4, round 11)}]) | After any change to the store. A conversation's stored activity is not read. `progress`, `finish`, `wrote` and `reply_start` are what the workspace's places read (`Apps/Assistant/AssistantInterface.md` 10). `project` is null for a chat in none. Each `wrote` entry is `{path, tool, time, disk}`, `disk` being `"same"`, `"changed"` or `"missing"` as the file compares with the disk when the list is sent, or null for a write stored before phase 8. |
 | `projects.list` | `items` (each project's record: `v`, `id`, `name`, `purpose`, `instructions`, `folders` [{`path`, `access`}], `within`, the project that holds it or null for the Workspace (`Apps/Assistant/AssistantWorkspaceNodes.md` 5), `created`, `updated`, `suggested` for one made from Mila's offer, `undo`, whether it can still be undone, `understanding`, the current note or null, and `waiting`, the note waiting for the person or null, each a note's record: `id`, `kind`, `made`, `source`, `derived_from`, `exposed`, `summary`, `questions`, `next`, and `edited` or `accepted` where so, and `plan`, the project's one plan or null: `id`, `updated`, `conversation`, the chat that last worked on it, `steps`, [{`text`, `status`: `"pending"`, `"in_progress"`, `"done"`, `"failed"` or `"skipped"`}], and `progress`), the most recently changed first | Reply to `ready`, and after any change to a project, its note, or where a chat is (`Apps/Assistant/AssistantInterface.md` 10). |
 | `project.made` | `id` | After `project.new`'s `projects.list`: the project made, which the page opens. |
 | `activity.list` | `items` (the workspace's and every project's events, newest first, at most 200: {`time`, `who`, `kind`} and any of `project`, `from`, `conversation`, `name`, `path`, `access`), `before` (the time to page back from, or null) | Reply to `ready` and `activity.open`, and after any change that records an event (`Apps/Assistant/AssistantInterface.md` 10). |
-| `conversation.loaded` | `id`, `title`, `model`, `folder`, `project`, `messages` (section 4.3), `plan` (the steps a chat stored before 2026-12-26 kept of its own, or null); `view` when only viewed | The conversation now in the main pane. With `view` true, it was only read for the window, and the session still holds the active chat (`AssistantInterface.md` 4.7). |
+| `conversation.loaded` | `id`, `title`, `model`, `folder`, `project`, `messages` (section 4.3), `plan` (the steps a chat stored before 2026-12-26 kept of its own, or null); `view` when only viewed | The conversation now in the main pane. With `view` true, it was only read for the window, and the session still holds the chat under way. |
 | `creation.loaded` | `creation` (a file: `kind` `"file"`, `conversation_id`, `title`, `project`, `path`, `location`, `made`, `writes` [{`call_id`, `tool`, `time`, `model`, `step`, `sha256`}], `read_before`, `read_before_total`, `exposed`), `content` (a text file's text, or null), `content_kind` (`"markdown"`, `"text"` or null), `disk` (as `wrote`'s) | The answer to `creation.open`: the file view and its Properties (`Apps/Assistant/AssistantInterface.md` 4.9). A creation no longer stored is `error`. |
 | `attachment.accepted` | `attachment_id`, `kind`, `name`, `size_bytes` | The session has read and decoded the file. |
 | `attachment.refused` | `attachment_id`, `reason` | Not found, not decodable, too large, or no such modality on this model. |
@@ -347,24 +356,20 @@ its own, `about`, when the page says `ready`.
 |---|---|---|
 | `ready` | -- | The page has loaded; the session replies with `license`, `session.state`, `projects.list`, `conversations.list`, `activity.list` and `models.list`. |
 | `license.accept` | `sha256` (the digest of the text the person read, from `license`) | The person accepted the licence. One naming another text is refused with `error` (`during: "license"`). The reply is `license` and `session.state`, and the remembered model then opens. |
-| `turn.send` | `text`, `attachment_ids` | A user turn. Refused with `error` while `busy`. |
+| `turn.send` | `text`, `attachment_ids`, `focus` (the id of the project the person is in, or null for the Workspace) | A user turn, worked on where the person is (`Apps/Assistant/AssistantMasterSession.md` 4.2): written in another place than the chat under way, it begins a chat there. Refused with `error` while `busy`. |
 | `turn.stop` | -- | Stop the reply in flight; it ends with `finish: "cancelled"`. A call waiting for approval is not run. |
 | `turn.tool_decision` | `turn_id`, `call_id`, `decision` (one of the approval's `choices`), `folder` (for `request_folder` allowed: the path the window's picker gave), `place` (for `open_place` allowed: one of the approval's `places`, by `view` and `id`) | The person's answer to a `turn.tool_approval`. One for a call not waiting is ignored, and so is one allowing `request_folder` that names no folder. |
 | `conversation.new` | `project` (optional: a stored project's id) | Clear the session's history and start a new chat, with no folder (`Apps/Assistant/AssistantInterface.md` 5.5), or in that project, holding its folder when it has one (10). An `activity` or `folder` an older page sends is not read. |
-| `conversation.move` | `id`, `project` (an id, or null for none) | Move a stored chat by its one field; it keeps the folder it holds. |
 | `project.new` | `name`, `purpose` (may be empty), `conversation_ids` (optional: chats to move in) | Refused with `error` for an empty name. The reply is `projects.list`, `conversations.list`, `session.state`, `activity.list`, then `project.made`. |
 | `project.update` | `id`, one of `name`, `purpose`, `instructions`, `folders` ([{`path`, `access`: `"read"` or `"read_write"`}], whole), `understanding` ({`summary`, `questions` [text], `next`}, any of them, or null to clear the note), `within` (the id of the project to hold it, or null for the Workspace; `AssistantWorkspaceNodes.md` 5) | One change per message. Folders that are not folders on this computer are refused with `error`, and so is a note over its limits or with no summary, and a `within` that is the project itself, one it holds, or no stored project. The open chat in the project reads changed instructions from its next response. |
 | `note.decide` | `project`, `id` (the waiting note's), `decision` (`"accept"` or `"decline"`) | The person's answer to a note waiting on a project (`Apps/Assistant/AssistantInterface.md` 5.6): accepted, it is current and keeps its mark. One no longer waiting is `error`. The reply is `projects.list` and `activity.list`. |
 | `project.delete` | `id`, `conversations` (`"keep"`, the default, or `"delete"`) | Kept chats go to no project; no folder of the person's is touched; events forget the project's name (`Apps/Assistant/AssistantInterface.md` 8). |
 | `activity.open` | `before` (an event's time, or null) | The events before that time, as `activity.list`. |
-| ~~`suggestion.decide`~~ | | Gone 2026-11-28 (`Apps/Assistant/AssistantInterface.md` 5.4): Mila asks in its own words and acts on the person's answer, so nothing waits on a card. |
 | `project.undo` | `id` | A project made from an offer goes while `undo` is true, its chats back in no project and its folders untouched; otherwise `error`. |
 | `folder.choose` | -- | Handled by the window, which shows the system's folder picker and answers `folder.chosen`. |
 | `licence.open` | `id` (one `about` gave) | Handled by the window: Chromium's opens in the system browser, being a web page of hundreds of projects, and every other's text comes back as `licence.text`. An id the window did not give opens nothing. |
-| `conversation.open` | `id` | Replace the session's history with that conversation's, making it the active chat: the window sends it before the person's first message in a chat only viewed. While a reply is under way it is answered as `conversation.view` is. |
-| `conversation.view` | `id` | Answered at once, on the thread that reads requests, with the stored chat as `conversation.loaded` with `view` true; the session's history is kept (`AssistantInterface.md` 4.7). |
+| `conversation.view`, `conversation.open` | `id` | Answered at once, on the thread that reads requests, with the stored chat as `conversation.loaded` with `view` true. An earlier chat is only read; the session keeps the one under way (`AssistantMasterSession.md` 7). The two are the same since 2026-12-15. |
 | `creation.open` | `conversation_id`, `path` (a file the chat wrote, as its call named it) | Answered with `creation.loaded`. Only files a stored call wrote are read, by the location the call recorded. |
-| ~~`creation.keep`~~ | | Gone 2026-12-01, after a walk: a reply is no longer kept as made. |
 | `conversation.rename` | `id`, `title` | |
 | `conversation.delete` | `id` | |
 | `onboarding.download` | | The person agreed, on *Getting Mila Ready*, to the download of the model for this computer; refused before the terms are accepted (`Apps/Assistant/AssistantOnboarding.md` 4.3, round 9). |
@@ -374,12 +379,23 @@ its own, `about`, when the page says `ready`.
 | `model.install` | `name` | |
 | `model.install_stop` | -- | Cancel the install in flight: it stops, and what arrived is deleted, except a file an installed model also uses, so the next `model.install` of the model starts again. The session says nothing of it, neither `info` nor `error`, and sends `models.list` and `session.state`. Ignored when nothing is installing. An install stopped any other way, the window closing or a connection failing, keeps what arrived, and the next continues from it. |
 | `model.remove` | `name` | |
-| `settings.set` | one of: `context` (n or `"auto"`), `thinking` (bool), `effort` (one of `effort_levels`), `detail`, `sampling` ({`key`, `value` or `"model"`}), `seed`, `search_key` (the person's Tavily key, or null to remove it), `run_commands` (bool; on, from the next Build & Code conversation; off, at once), `person_name`, `person_about`, `person_uses` (what Mila keeps about the person, text or null to forget it; every chat's prompt says it, the open one's from its next round, and `session.state` carries all three) | One change per message; the reply is `session.state`, or `error` with `during: "settings"`. |
+| `settings.set` | one of: `context` (n or `"auto"`), `thinking` (bool), `effort` (one of `effort_levels`), `detail`, `sampling` ({`key`, `value` or `"model"`}), `seed`, `search_key` (the person's Tavily key, or null to remove it), `run_commands` (bool), `person_name` (text, or null to forget it), `commit_name`, `commit_email` | One change per message; the reply is `session.state`, or `error` with `during: "settings"`. |
 | `attachment.add` | `attachment_id`, `kind`, `name`, `path` | The file on this machine; the session reads it (section 6.4). |
 | `attachment.remove` | `attachment_id` | |
 | `link.open` | `url` | Handled by the window, which opens it in the system browser, sent once the person has confirmed the sheet showing the whole address (`Apps/Assistant/AssistantInterface.md` 5.7). The page never navigates. |
 | `app.quit` | -- | Handled by the window, which quits: the licence's pane's *Quit*. |
 | `setup.showing` | `showing` (bool) | Handled by the window: while the first-run setup shows, a packaged Mac's menu bar is the application menu and Edit only (`Apps/Assistant/AssistantOnboarding.md` 4.1). |
+
+**The rest of the messages are defined with their features:**
+
+| Messages | Where |
+|---|---|
+| `project.tree`, `project.watch`, `project.file_action`, `project.file_open`, `project.reveal`, `project.git_status`, `project.programs`, `project.run_program`, `project.grant_program`, and their answers; `program.started`, `program.grant_asked` | `AssistantProjects.md` 4 and 10.2 |
+| `program.end`, `program.window_opened`, `program.window_closed` | `AssistantWindowPrograms.md` 5 |
+| `app.open`, `app.loaded`, `app.changed`, `app.call`, `app.result`, `app.check`, `app.checked`, `app.kit`, `data.scan`, `data.readers`, `data.read`, `data.read_result`, `data.changed` | `AssistantProjectApps.md` 12.2 |
+| `person.add`, `person.forget` | `AssistantPersonRecord.md` 5 |
+| `reach.remove`, `conversation.link_opened` | `AssistantInterface.md` 4.12 and 5.7 |
+| `launch.recents`, `launch.open`, `menu.set`, `window.frame`, `edit.do`, `view.zoom`, `window.full_screen`, handled by the window | `AssistantMenu.md` |
 
 ### 4.2.1 Window to session
 
@@ -410,8 +426,8 @@ line, `/model list` is `models.refresh`. The composer does not parse slash comma
 ### 4.5 Approving a tool call
 
 The session asks; the page only presents. Who decides is `Mila::Agents`'s permissions (`ToolCalling.md` 3.3), whose
-hook for asking the person these messages carry; until the session is built on them, its own rules decide, and a
-tool the person has not allowed is asked about.
+hook for asking the person these messages carry, with the app's own rules before the question
+(`AssistantInterface.md` 5.6). A tool no rule allows is asked about.
 
 - After `turn.tool_call`, the session sends `turn.tool_approval` and the reply waits; `busy` stays true.
 - `allow_once` runs this call. `allow_conversation`, never offered for a tool using the network, runs it, and later calls of the same tool in this
@@ -486,10 +502,8 @@ tool the person has not allowed is asked about.
   18. Going somewhere by asking (`Apps/Assistant/AssistantInterface.md` phase 5): scenario 16's workspace, where *Open the
       calculator project* opens it and *show my projects* opens them through `open_place`, and a question about what an
       earlier chat said is answered through `search_chats`, naming the chat.
-  19. Mila proposes a project (`Apps/Assistant/AssistantInterface.md` phase 6): scenario 16's workspace, where loading CSV files
-      into DuckDB draws an offer of a project gathering that chat and the comparison of SQLite and DuckDB; *yes* makes
-      it with no reply, *not now* declines it, anything else leaves it on the overview's card, and *this belongs with
-      the calculator* offers the move.
+  19. Mila proposes a project (`Apps/Assistant/AssistantInterface.md` 5.4): scenario 16's workspace, where loading CSV files
+      into DuckDB has Mila ask in words whether to make a project of it.
   20. What Mila understands (`Apps/Assistant/AssistantInterface.md` phase 7): scenario 16's workspace, Kyoto in November with a
       note and Calculator app with one and another waiting, from a chat that read a page, under *Needs you* until it is
       accepted or declined on the project's page; a first message in a new chat in Kyoto is given its note by the app's
@@ -515,30 +529,28 @@ tool the person has not allowed is asked about.
 ### 6.1 The session process (phase 3, local)
 
 A C++23 program in `Apps/Assistant/Session/`, linking the Mila library and nothing of Chat's (since `+105`),
-built wherever the library builds -- Windows and Linux today, macOS once a Metal backend exists
-(`Future.md`, "Compute backends beyond CUDA") -- as a front end over the phase 2 interface: it reads
+built wherever the library builds with a GPU backend -- Windows and Linux on CUDA, macOS on Metal: it reads
 section 4.2's requests from standard input and writes section 4.1's events to standard output (section 4,
 *Transport*). One loaded model per process, and one stream for the window (section 4, *Streams*).
 Generation runs off the thread that reads requests, so
 `turn.stop` is read while a reply is streaming. It never draws, and it is testable headless: a script
 writing request lines and reading event lines is a complete client.
 
-It stays thin: a layer over `Mila::Agents` -- one agent at a time over one `Mila::Agents::Session` (`Direction.md` 4.3) --
-that translates between the schema and the agent (built `+105`). What it keeps of its own is the
+It stays thin: a layer over `Mila::Agents` -- one agent today, with workers beside it on the same model to come
+(`AssistantMasterSession.md` 4.3) -- that translates between the schema and the agent (built `+105`). What it keeps of its own is the
 app's: its settings, its prompt and tools, the words it says, and the round measurements, which are
 diagnostics and so the consumer's. Anything the session process would have to grow to serve a client belongs in
 `Mila::Agents` instead.
 
-**As built (2026-10-24; onto `Mila::Agents` alone `+105`).** `mila-session` (`mila-assistant-session` until 2026-10-26,
-section 9.1) (`Assistant.SessionProcess.ixx`, `Assistant.ConversationStore.ixx`):
+**As built:** `mila-session` (`Assistant.SessionProcess.ixx`, `Assistant.ConversationStore.ixx`):
 
-- **Settings of its own** (3.7), in `settings.json` beside the conversations folder, which the Settings view writes
+- **Settings of its own** (3.7), in `settings.json`, which the Settings view writes
   through `settings.set`. Its flags are `--model`, `--context-length` and `--device`, each standing over the kept
-  settings for the run, plus `--workspace <dir>` for the store of 6.3 (`--conversations <dir>`, its `Conversations`
-  folder, until `Apps/Assistant/AssistantInterface.md` phase 4), which defaults to the `Assistant` area of the person's Mila folder,
+  settings for the run, plus `--workspace <dir>` for the store of 6.3 and `--projects-folder <dir>` for the projects' own
+  folders (6.2). The first defaults to the `Assistant` area of the person's Mila folder,
   `%LOCALAPPDATA%\Mila\Assistant` (`~/Library/Application Support/Mila/Assistant` on macOS,
-  `$XDG_DATA_HOME/mila/assistant` on Linux; AssistantInterface.md 8; the Mila folder itself from `+105` to `+162`), with
-  `settings.json` at its top (`search.json` until `+156`, 3.7). The model store is the folder's `Store`, beside it. A
+  `$XDG_DATA_HOME/mila/assistant` on Linux; AssistantInterface.md 8), with
+  `settings.json` at its top. The model store is the folder's `Store`, beside it. A
   model named by `--model` that will not open ends the run (exit 4); the one the settings remember is said in the
   page's no-model state instead.
 - **Changing model** checks the name with `Agent::check` before the resident model is released, so a name that will
@@ -546,23 +558,11 @@ section 9.1) (`Assistant.SessionProcess.ixx`, `Assistant.ConversationStore.ixx`)
   replaced is then loaded again (`Assistant.ResidentAgent.ixx`). A change of model clears the conversation; a change of
   context keeps it, refused below what the conversation already takes. The automatic context has no ceiling of the
   app's: the planner caps it at the model's trained maximum (`Archived/Agents/SessionInventory.md` decision 1).
-- **Activities** (3.1, 2026-10-26; replaced by one chat at `Apps/Assistant/AssistantInterface.md` phase 3). A conversation was Ask & Explore, with the `ask` prompt and no tools, at the
-  limits of a chat (four rounds; a reply runs to the context, as no publisher's card sets a length --
-  2026-11-13), or Build & Code, with the `files` prompt beside the
-  program -- the activities' prompts are in `Apps/Assistant/Prompts`, read by `Assistant.PromptFile.ixx`, naming each tool Mila::Agents provides and describing each of the app's own -- and the file tools over the conversation's
-  folder (`Agents.FileTools`): `list_folder`, `read_file`, `find_files`, `search_text`, `write_file` and
-  `edit_file`, paths relative to the folder; or Research & Analyze, with the `research` prompt and `read_web_page`
-  (`Agents.WebPageReader`): a page fetched over Mila's own HTTP transport, following at most five redirects and
-  only to http and https, cut at 4 MiB, and read as text (`Agents.HtmlText`, its own test target) in parts of
-  40,000 characters. The model stays resident across the change: the session gives the agent
-  the activity's prompt and tools (`Session::withSystemPrompt`, over `Session::withoutTools`), and its grant
-  (`Session::withGrant`, `ToolCalling.md` 3.4): none for Ask & Explore, the folder read-write for Build & Code,
-  the network for Research & Analyze, both for Get Things Done. Every file tool opens through its call's grant, so
-  a path, link or junction leading outside the folder is refused; the page reader and web search fetch through it,
-  so they reach public addresses only. The session sets no rule for the file tools yet, so every call asks. Run on
-  Gemma 4 12B Q4_0 over stdio and in the window: it listed the
-  folder, read a file, fixed a bug with one exact edit, and answered a declined write as declined; in Research &
-  Analyze it read a Wikipedia article and answered from it, and read a missing page's 404 as one.
+- **The prompt and the tools:** `Apps/Assistant/Prompts/general.json`, read by `Assistant.PromptFile.ixx`, names each tool
+  `Mila::Agents` provides and describes each of the app's own; `interview.json` is the setup's. Every file tool opens
+  through its call's grant (`ToolCalling.md` 3.4), so a path, link or junction leading outside the folder is refused; the
+  page reader and web search fetch through it, so they reach public addresses only. A page is read as text
+  (`Agents.HtmlText`) in parts of 40,000 characters, over at most five redirects and 4 MiB.
 - **Two threads.** The one that started the process does all session work, model loads included; a second
   reads requests. It answers `turn.stop`, `turn.tool_decision`, `model.install_stop`, `app.active` and `app.background` itself, since the session's thread is inside the
   reply or install they are about, and refuses a `turn.send` while a turn is queued or running, so the refusal does not
@@ -575,20 +575,11 @@ section 9.1) (`Assistant.SessionProcess.ixx`, `Assistant.ConversationStore.ixx`)
   none.
 - **`thought_tokens`** is the round's reasoning text encoded again (`RoundStats::reasoning_tokens`), which can
   differ from what was sampled by a token or two; Llama, whose reply Chat parses itself, reports 0.
-- **Every attachment is refused, by name.** No model this build runs takes an image or audio yet
+- **Every attachment is refused, by name.** Mila runs no model's image or audio input yet
   (`isSupportedModality`), so `session.state` lists no modality and `attachment.add` answers
-  `attachment.refused`.
+  `attachment.refused`. Taking them from every model that accepts them is v0.21.0 work (`Gemma4Modality.md` 5.7).
 - **The stored conversation also keeps `turns`**, the history as the model read it (6.3), so a reopened
   conversation is prefilled exactly rather than rebuilt from what the page shows.
-
-Gate, measured 2026-10-24 on the RTX 5060 Ti (`phase3\gate.py`, scratch stores; every line on
-standard output checked to be one `"v": 1` message): Llama 3.2 3B FP4 for scenarios 2, 4, 5 and 8 and a Llama
-tool call; Gemma 4 26B-A4B Q4_0 for 1, 3, 6, 7 and 11 on the streamed reasoning path; Qwen 3.8 27B FP4 for a
-tool call with reasoning through the template. Scenario 8 installed `gpt2-small`, the smallest published model,
-into an empty store (196 progress messages, every one bytes of a total), and removed it with every file
-reclaimed. It is a base model, so the load that follows an install into an empty session was refused as an
-error of the install, and no published model can show that load succeeding until the Llama packages are
-republished (BACKLOG, "A model installed under v0.20 stops loading").
 
 ### 6.2 The window (phase 1, against the mock session)
 
@@ -633,7 +624,7 @@ workspace, AssistantInterface.md 8), set before Electron is ready so the product
   such flag. The session's `--projects-folder` stands in for the documents folder's `Mila` (AssistantProjects.md 10.1).
 - **The package:** Electron and the packager pinned to exact versions in `package.json`, with the lock
   file committed; `node_modules/` and build output ignored by a `.gitignore` inside the folder. The
-  product name is "Mila" (application id `me.toddt.mila`, section 9). electron-builder documents building
+  product name is "Mila Assistant" (application id `me.toddt.mila`, section 9). electron-builder documents building
   Windows targets on Linux through Wine, or its `electronuserland/builder:wine` Docker image; the window
   has no native Node dependency, which is the case it names as needing a Windows machine. Signing is
   distribution's (section 9).
@@ -641,15 +632,15 @@ workspace, AssistantInterface.md 8), set before Electron is ready so the product
 ### 6.3 Conversation store
 
 The session process owns it, so every window gets it equally: one JSON file per conversation (section
-4.3 plus `id`, `title`, `model`, `folder`, `plan`, `created`, `updated`, and `turns`, the history as the
-model read it) in the app's folder, Mila, under the
-user's local application data, never in the model store's folders (6.1). An id is used as a file name only when it is made of
+4.3 plus `id`, `title`, `model`, `folder`, `project`, the chat's context or null for the Workspace, `project_sessions`, the
+work it did in each project, `created`, `updated`, `ended`, and `turns`, the history as the
+model read it) in the workspace's `Chats` folder (6.1), never in the model store's folders. The `Conversations` folder of an
+earlier build is left unread (`AssistantMasterSession.md`, decision 12). An id is used as a file name only when it is made of
 the characters the store gives ids, so an id from the page cannot reach outside the folder. Until Mila or the person names
 the chat (`AssistantInterface.md` 4.7, `named`), the title is *New chat*. A chat that has ended carries `ended`, the
-time it ended, and is a record that takes no more turns (`AssistantProjects.md` 7.1). Opening a
-conversation replaces the session's history and takes its folder; its next turn prefills it whole. A conversation
-whose folder no longer exists, or that cannot be granted on this computer, opens without it and says so (`info`). One
-stored before `0.21.0-dev+150` may carry an `activity`, which is not read.
+time it ended, and is a record that takes no more turns (`AssistantMasterSession.md` 5): an earlier chat opens to be read, and
+what the person writes there goes on in the current one. A chat
+whose folder no longer exists, or that cannot be granted on this computer, opens without it and says so (`info`).
 
 ### 6.4 Attachments
 
@@ -662,118 +653,37 @@ it as not saved on this computer. The attach button needs no fallback: a file th
 returns always has a path, so the bridge stays at its three calls. The preview's object URL stays in
 the page and is never sent. In the mock, an attachment is accepted or refused by the scenario.
 
-## 7. The session split (phase 2, local)
+## 7. The session's layer
 
-`ChatSession` (`Chat.Session.ixx`) holds the model and the settings, and never draws or reads input; since
-`+98` the model is a `Mila::Agents::Agent`, which holds the conversation and runs the turn and its calls, and the
-session words the agent's events as its own. **Events** go out through `SessionEvents` (`Chat.SessionEvents.ixx`), section
-4.1 as C++ calls: `info`, `error`, `log`, a load's start and end, an install's progress (phase 3; the console
-draws the line the catalogue used to write itself), a turn's start, each round's start and end
-with its measurements, text by channel, a thought break and close, a tool call opening, the approval of
-section 4.5 (`approveToolCall`, which the reply waits on), the answered call, and the turn's end with its
-whole display. **Requests** are the session's methods, section 4.2 as calls: `respond`, `stop` (from any
-thread), `newConversation`, `loadModel`, `installModel`, `removeModel`, the context and settings setters,
-`seed`. A front end reads state from the session rather than being told it. Both are shaped as
-`Mila::Agents` will need them -- a streamed reply by channel, tool calls and their approval, rounds, the
-conversation it holds -- so that v0.22.0 moves this code into Mila::Agents rather than redesigning it.
-
-- **The split follows presentation.** Routing a reply to its channels is the session's: which channel text
-  belongs to is a fact about the reply, read by the template's reader in the library (`+94`; Chat's Gemma-only
-  token router is deleted), and the session emits raw text. The console
-  keeps the incremental rich-text formatter, the renderer, the stream validator, the spinner, the slash
-  commands with their usage lines, and every table.
-- **Sentences.** Those about work the session does -- a load, a reload, an install, a context that does
-  not fit -- are the session's `info` and `error`; the console words its own commands. Some of the
-  session's named console commands ("/model <name> loads it again"); phase 3 reworded them, so a remedy is
-  said in words ("an automatic context picks the longest that fits") and each front end keeps its own
-  commands, the console's in `/help`. A refusal at the shell (`RefusalAudience::Shell`) still names its
-  `mila-store` command. A failed load, install or remove is the session's `error`, not its `info`, so the
-  page shows a refusal where it happened.
-- **The session was a library target of its own, `MilaChatSession`,** which `mila-chat` and the session
-  process linked. Dissolved (2026-10-27): an agent is a model and a session in `Mila::Agents`
-  (`Direction.md` 4.3), and each application keeps only its own layer over it. Since `+105` the session
-  process reads settings of its own, which the Settings view writes, rather than Chat's files; its prompts live
-  in `Apps/Assistant/Prompts`; and it offers only its own tools, Chat's canned weather tool gone. Since
-  `+108` Chat's session is part of `mila-chat` itself, with no family code (`Archived/Agents/SessionInventory.md`
-  sections 5 and 6).
-- **`turn.stop` is `ChatSession::stop()`,** on a stop source made fresh for each turn; the library ends a
-  generate with `GenerateStatus::ClientCancelled` on it. A tool call not yet run is not run. Ctrl+C during
-  a reply calls it -- the console installs its SIGINT handler for the turn only, so Ctrl+C at the prompt
-  still ends the process -- and the reply ends with "Reply stopped."
-- **The console allows every call** (`approveToolCall` returns allow-once) until BACKLOG "No Chat asks
-  before a tool runs" gives it the prompt line of `ToolBroker.md` section 5.
-
-Gate, measured 2026-10-24: a piped 24-line session -- every command class, a tool call with reasoning
-hidden and shown, detail all -- on Llama 3.2 3B and 3.1 8B (FP4, packaged afresh: the published packages
-are refused, BACKLOG "A model installed under v0.20 stops loading"), Gemma 4 12B FP4, Gemma 4 26B-A4B Q4_0
-(the streamed-reasoning path, which the 12B package does not declare) and Qwen 3.8 27B FP4; greedy, context
-8192. Standard output and error are byte-for-byte equal to the build before the split once the spinner's
-frames and the log timestamps are removed, and a mutant in the streamed thought break was caught. One-shot
-`-p`, plain and JSON, is equal (prefill time excluded). The stream validator printed nothing. Ctrl+C
-stopped a reply and the next turn answered, on Gemma, Qwen and Llama.
-
-Two defects were found and fixed with it. `/context` ended the process on Qwen before any turn and on
-Llama after any reply, because the floor rendered the history as a prompt; it now measures the history
-with the next turn's user message. And a streamed word still being written when a tool call or a notice
-interrupted the reply printed after the trace line; the renderer now writes it first.
+Until 2026-10-27 the window and Chat's console were two front ends over one Chat session. That session was dissolved: an
+agent and its session are `Mila::Agents`' (`../../Direction/Direction.md` 4.3), and each application keeps only its own layer
+over them. Mila Assistant's reads its own settings and prompts and offers its own tools; Chat's is part of `mila-chat`.
+How the split was made and what it was measured against is in the journal.
 
 ## 8. Phases
 
-1. **The page and the window, against the mock session** (cloud session), given in two
-   steps, each reviewed before the next is sent. Both touch only Mila Assistant's folder (`Apps/Assistant/`, `Apps/Assistant/` from 2026-10-24 until `+105`) and, for a
-   schema change, this document, which is changed first; both leave the schema in section 4 as it is
-   otherwise.
-   - **1a, the page** (`Ui/`). Done when every scenario in section 5 renders as section 3 describes, at
-     1280x800 and at 900 px wide, in light and dark, in a browser over the in-page mock; the `node --test`
-     suite passes; and the page makes no network request (checked in the browser's network log). The
-     layout and scenario 1 come first, shown as screenshots, before the rest is built.
-   - **1b, the window** (`Window/`, and the mock session's Node wrapper). Done when the mock session
-     answers over stdio under `node --test`; the Electron window starts it and runs the same scenarios; a
-     link opens in the system browser, a dropped file arrives as a path, and developer tools are off in a
-     packaged build; and a Windows build exists -- an installer if the build environment allows, otherwise
-     an unpacked app folder, otherwise one documented command that produces it on Windows.
-2. **The session split** (local). Section 7.
-3. **The session process** (local). Section 6.1. Done when a script driving it over stdio runs the
-   equivalents of section 5's scenarios 1 to 8 on a real model, and the console's gate in section 7 still
-   holds.
-4. **The real session in the window** (local). The window starts the session process in place of the
-   mock; the page and window from phase 1 are unchanged except where the real session showed the schema
-   wrong, and this document is amended in the same change.
-   *Run 2026-10-24* (RTX 5060 Ti; the Electron window over `mila-assistant-session` through
-   `MILA_DESKTOP_SESSION`, driven over the DevTools protocol, scratch stores): Llama 3.2 3B FP4 for scenarios
-   2, 3, 4, 6 (Attach disabled, with its reason) and 7 and a call that asks; Gemma 4 12B Q4_0 for 5, 1, 3 and
-   11 on the streamed reasoning path, with Allow once, Deny and Allow in this conversation; 10 as 18,264
-   streamed tokens in one reply (the multiplication tables to 40 x 40), with no frame over 17 ms and no long
-   task; 8 as `gpt2-small` into an empty store, with progress, its refused load reported as an error of the
-   install, and its removal reclaiming every file; 9 as the load's two `log` lines (the model and its memory)
-   in the drawer at detail `all`. The schema was wrong in one place: a stored call (4.3). The page lacked two
-   things section 3 describes, built in the same change: the log drawer, and a refused install shown in the
-   Models view (it had been drawn in the transcript beneath the view, out of sight).
-5. **Distribution.** Section 9.
-6. **Activities** (local). Section 3: the home screen with *Ask & Explore* and its box, the sidebar's activity,
-   the header's detail, the limits panel, Settings and the models view moved off the main path, and the
-   first-run recommendation. Each further card arrives in the change that gives it its tools: *Build & Code*
-   with the file tools, *Research & Analyze* with web reading. The selection of 3.2 is its own `Mila::Agents`
-   change, proposed first.
+1. **The page and the window over a mock session.** *Built.*
+2. **The session split** (section 7). *Built, and since dissolved into `Mila::Agents`.*
+3. **The session process** (6.1). *Built 2026-10-24*, gated by a script driving it over stdio on real models.
+4. **The real session in the window.** *Built 2026-10-24.*
+5. **Distribution** (section 9, item 4). *Under way:* the installer, the Store package and the Mac's signed build exist; what
+   each still needs is `BACKLOG.md`'s.
+6. **The features of section 1.1,** each by the phases of its own spec.
 
-## 9. Open decisions
+**The application's gate on every published model that calls tools:** read files in the chosen folder, edit one, and read a
+web page, driven through Mila Assistant, the failures recorded.
 
-1. **Names -- the app's decided 2026-10-24, Mila as the showcase app.** The window is called
-   Mila, the complete agent harness it is becoming, with the conversation as its face; a windowed program
-   is not typed, so it carries no `mila-` command name, and is installed and shown in the Start menu and
-   the Dock. It is its own app, `Apps/Assistant/`, beside Chat's console in `Apps/Chat/`. The session
-   process's name, *decided 2026-10-26:* `mila-session`, a program of the app's own rather
-   than a mode of `mila-chat` (section 6.1). The name implies a local session; one reached over a network
-   would be another program, such as `mila-network-session`.
-2. **Positioning -- decided 2026-10-24, reversing 2026-10-20.** "Mila is the brand name. [The
-   desktop app] IS the showcase agentic application for end users. Mila C++23 library is the dev target
-   audience." The 2026-10-20 decision -- the window built for developers deciding whether to build on
-   Mila -- is withdrawn. The console stays a first-class Chat, for the developer; the app adds no
-   capability of its own (agent logic and tool calling live in `Mila::Agents`, `ToolCalling.md`; the app's tools
-   are its own code).
-3. **Which release -- decided 2026-10-24.** Phases 2 to 4 ship in v0.21.0, with tool calling, and the
-   release moves two weeks to 2026-12-04 for them. Tool calling was designed through a tool broker
-   (`ToolBroker.md`); on 2026-10-25 it became `Mila::Agents`'s own (`ToolCalling.md`).
+## 9. Decisions
+
+Items keep their numbers, which other documents cite.
+
+1. **Names.** The application is *Mila Assistant*, its program `Mila`. A windowed program is not typed, so it carries no
+   `mila-` command name. It is its own application, `Apps/Assistant/`, beside Chat in `Apps/Chat/`. The session process is
+   `mila-session`, which implies a local session; one reached over a network would be another program.
+2. **Positioning.** Mila is the brand, and Mila Assistant its top-level product, for end users; the C++ library is for
+   developers, and Chat stays a first-class application for them. The app adds no capability of its own: agent logic and
+   tool calling live in `Mila::Agents` (`ToolCalling.md`), and the app's tools are its own code.
+3. **Which release.** v0.21.0, with the features `ROADMAP.md` names.
 4. **Distribution.** An installer, code signing (an unsigned download is warned on by SmartScreen on
    Windows; macOS needs a Developer ID and notarization) and updates. An end user installs no toolkit, so
    the app carries the CUDA runtime its session needs, under NVIDIA's redistribution terms, and states the
@@ -810,11 +720,19 @@ interrupted the reply printed after the trace line; the renderer now writes it f
    `MXC-LICENSE.md`; the session loads it from there only when *Run commands* is on. Moved to MXC v1.1.0's
    (about 8 MB) on 2026-11-17, and to v1.2.0's (about 6 MB) on 2026-12-07; what ships is an unrouted build of Mila's
    own (`ContainedPrograms.md` 4.10).
-   *Decided 2026-11-27, reversing 2026-11-05:* v0.21.0 submits Mila Assistant to the Microsoft Store, as an
-   MSIX package the Store signs and updates, and to the Mac App Store. What each Store's package changes -- the
-   Mila folder under MSIX's `AppData` redirection, the App Sandbox around the session and its container on the Mac --
-   is in `BACKLOG.md`'s item until it is designed here.
-   *Decided 2026-12-02, replacing the Mac half of that:* Mila Assistant for the Mac is the signed, notarized
+   *Decided 2026-11-27:* v0.21.0 submits Mila Assistant to the Microsoft Store, as an
+   MSIX package the Store signs and updates.
+   *Built 2026-11-27, the Microsoft Store's package* (about 650 MB): electron-builder's `appx` target
+   (`build:windows:store`), made by the `mila-app-store` CMake target, which stages the session afresh as `mila-app`
+   does. The product is reserved in Partner Center as Store ID 9NFZ80TLMS5W, publisher "Todd J. Thomson", and its
+   identity is in `package.json`. `packaging/build-store.mjs` packs with the installed Windows SDK's `makeappx`, since
+   the one in electron-builder's downloaded kit does not start. Windows redirects a packaged app's new folders under
+   `AppData` to a private place, and the Mila folder is shared with `mila-store` and `mila-chat`, so the package turns that
+   off: `icons/AppxManifest.xml` is electron-builder's template with `desktop6:FileSystemWriteVirtualization` disabled and
+   the restricted capability `unvirtualizedResources`, which the submission must justify. Installed that way the
+   session starts, the onboarding begins, and the app writes the shared `%LOCALAPPDATA%\Mila`, nothing redirected.
+   What is left is `BACKLOG.md`'s item.
+   *Decided 2026-12-02:* Mila Assistant for the Mac is the signed, notarized
    download, and not in the Mac App Store: Mila without commands is not Mila, and commands run
    through MXC on every platform (`../../Agents/ContainedPrograms.md` decision 16). The Store requires the App Sandbox, and macOS
    refuses a second sandbox inside it: `sandbox-exec` and `sandbox_init` both fail there (macOS 27.2.1, a probe signed
@@ -852,28 +770,14 @@ interrupted the reply printed after the trace line; the renderer now writes it f
    dropped Secure Transport in 2025, and Homebrew's OpenSSL trusts Homebrew's certificate file rather than the
    Keychain. *Built 2026-11-14:* Apple's URL loading for downloads and Network.framework for a grant's checked
    network (`HttpClient.md` section 9); a Mac build loads nothing from outside macOS.
-5. **Math.** Shown as source in phase 1; a vendored math renderer later, or never.
-6. **When macOS.** macOS is wanted. The page and the Electron window run there as they
-   are; the session process reaches it once a Metal backend exists.
-7. **Activities over models -- direction decided 2026-10-26.** The app starts from the work, through four
-   activity cards and one box, with the model, its deployment and the agent's limits chosen by Mila from what it
-   has measured, and the person's overrides as caps (section 3). It replaces the layout this document had until
-   then: a model picker in the header, the models view on the sidebar, and sampling on the main path. Within it:
-   - *Decided with it:* the activity is the app's, and maps to needs the library ranks models by (3.2); a card
-     is shown only once its work can be done (3.1); nothing guesses the activity from the text typed; there is
-     no cap on parallel agents.
-   - *Open:* the selection query of 3.2 (a `Mila::Agents` proposal); whether a conversation may change its
-     activity, at the cost of a prefill; what *Get Things Done* needs of `Mila::Agents` beyond the loop it has.
-   - *Considered and declined:* the model-catalogue layout of LM Studio and its peers, for the reason in
-     section 1; inferring the activity from the first message.
-   - *Reversed 2026-10-26:* *Get Things Done* waiting for `Mila::Agents` to run a task. It is shown now in the
-     app's form (3.1): a plan the model proposes and the person approves, marked as the model works. With it, each
-     activity has its own limits: Ask & Explore keeps Chat's four rounds and a reply of `max_new_tokens`, numbers no
-     measurement set; the others run with none, bounded by the context and the person's Stop, until the limits of
-     3.6 let the person set caps.
-**Decided 2026-10-20.** The page is HTML, so one page serves every platform. The session is its
-own process and the window a client of it, so the window's language is free. The window is Electron, so
-there is one presentation layer. Considered and declined:
+5. **Math.** Shown as source; a vendored math renderer later, or never.
+6. **Windows, macOS and Linux** have the same features, by design (CLAUDE.md).
+7. **No activities, and no catalogue of models on the main path.** The model-catalogue layout of LM Studio and its peers
+   was declined for the reason in section 1. Four activity cards replaced it on 2026-10-26, and one general-purpose
+   conversation replaced them on 2026-11-16 (3.1). Nothing guesses what the person is doing from the text they type.
+8. **One page, one window, one session process** (2026-10-20). The page is HTML, so one page serves every platform; the
+   session is its own process, so the window's language is free; the window is Electron, so there is one presentation
+   layer. Considered and declined:
 
 - **WinUI 3** -- native controls, the Fluent look and no web view process. Windows-only, so nothing in it
   carries to macOS; its cross-platform routes (Uno, MAUI) are .NET, which would put the window on a .NET

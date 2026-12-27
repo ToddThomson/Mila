@@ -2,7 +2,8 @@
 
 **Status:** direction, round 3 (2026-12-25). Round 1 (2026-12-17) is about running many agents, each with its own
 state, on the compute a local machine has. Each statement is marked **decided**, **current thinking** (not yet a
-decision), **proposed** (not taken up) or **open**. Nothing built, nothing measured for it. Every figure is marked
+decision), **proposed** (not taken up) or **open**. Nothing of the design is built; one measurement has been made for it,
+Qwen 4's batch (14.6). Every figure is marked
 *measured* (with its source) or *arithmetic* (with its inputs). Round 2 (2026-12-19) adds section 13: a supervisor
 model, MoE experts in host memory, and a disk tier for parked state, which no spec designs yet (13.2). Round 3 adds
 section 14: the master on the main device with agents on a smaller model beside it, what one device does instead, and
@@ -200,7 +201,8 @@ question stands here.
 
 ## 7. Where it succeeds and where it fails, by arithmetic
 
-No batch of agents has been measured. This is arithmetic from figures in other specs, to show where the limits fall.
+This is arithmetic from figures in other specs, to show where the limits fall. The one batch of agents measured since is
+Qwen 4's (14.6).
 
 ### 7.1 What a step reads
 
@@ -445,8 +447,8 @@ The marks are the same as the rest of this note. Read against `dev` at `ae6378e`
    machine has 32 GB of host memory, and Mila Assistant has to understand each person's machine, another deployment
    decision.
 4. **The models in hand:** Gemma 4 26B-A4B is built and is an MoE, top 8 of 128 experts (`../Dnn/Components/MixtureOfExperts/MixtureOfExperts.md`);
-   Qwen 3.8 27B is dense (`../Dnn/Models/Qwen/Qwen3.8.md`); Qwen 4 has MoE on every layer and is partly ported (`../Dnn/Models/Qwen4/Qwen4.md`, status
-   2026-10-08: phases 0 to 2 partly built, and no 27B checkpoint at that date).
+   Qwen 4 35B-A3B has MoE on every layer and runs on CUDA (`../Dnn/Models/Qwen4/Qwen4-MoE.md`). Qwen 3.8 27B, dense, is
+   deprecated (2026-12-27); Qwen 4 27B, which replaces it, has no official release yet.
 5. **The supervisor yields to the person** (*current thinking*): the person using the master interactively can
    interrupt it.
 6. **Park it on the SSD** (*current thinking*), weighed in 13.4.

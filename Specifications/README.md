@@ -58,7 +58,7 @@ Where Mila is going. No source folder.
 |---|---|---|---|
 | [Direction/Direction.md](Direction/Direction.md) | Direction | Mila's trait, layering and release plan from v0.21.0 | Supersedes `MilaProductFamily.md` after the v0.20 tag. Its 1.3 points to `Direction/MilaVision.md` for the product |
 | [Direction/MilaVision.md](Direction/MilaVision.md) | Direction | Where Mila is going, and what all work builds towards: Mila Assistant as the top-level product, a safe, secure, private and local personal assistant for a person's digital life, on an equally important library; its promises, Personal Context, what content may cause, and the small steps towards it | Written 2026-11-18; each statement marked decided, current thinking, proposed or open |
-| [Direction/DynamicDeployment.md](Direction/DynamicDeployment.md) | Direction | Many agents with their own state on a local machine's compute: batching as the way to scale, the master on the main device with agents on a smaller model beside it, what one device does instead, interactive and procedural work, and deployment as a decision made again whenever the person's context changes, towards following the workspace graph | Round 1, 2026-12-17; round 2, 2026-12-19, adds the supervisor, experts in host memory and a disk tier (section 13); round 3, 2026-12-25, adds the arrangements on one device and two, their costs and a first measurement (section 14); each statement marked decided, current thinking, proposed or open; nothing built. Section 10 maps where it overlaps and conflicts with other specs, and 10.1 those brought in line |
+| [Direction/DynamicDeployment.md](Direction/DynamicDeployment.md) | Direction | Many agents with their own state on a local machine's compute: batching as the way to scale, the master on the main device with agents on a smaller model beside it, what one device does instead, interactive and procedural work, and deployment as a decision made again whenever the person's context changes, towards following the workspace graph | Round 1, 2026-12-17; round 2, 2026-12-19, adds the supervisor, experts in host memory and a disk tier (section 13); round 3, 2026-12-25, adds the arrangements on one device and two, their costs and a first measurement (section 14); each statement marked decided, current thinking, proposed or open; one measurement made (14.6), nothing of the design built. Section 10 maps where it overlaps and conflicts with other specs, and 10.1 those brought in line |
 | [Direction/MilaProductFamily.md](Direction/MilaProductFamily.md) | Direction | The product definition v0.20 shipped under | Superseded from v0.21.0; `Direction.md` carries its Agentic design by reference, so it is archived only once nothing cites it as live |
 | [Notebooks/MilaVisionEvidence.md](Notebooks/MilaVisionEvidence.md) | Notebook | The evidence behind the vision: the claims of a ChatGPT design chat sorted, what was read in the tree, external sources, and everything that can leave the machine, 2026-11-18 | Evidence for `Direction/MilaVision.md` |
 
@@ -70,7 +70,7 @@ Operation dispatch, precision, the decode graph and observation.
 |---|---|---|---|
 | [Dnn/Compute/OperationDispatch.md](Dnn/Compute/OperationDispatch.md) | Design | Compile-time operation dispatch through `OperationTraits` | |
 | [Dnn/Compute/Compute.md](Dnn/Compute/Compute.md) | Design | Mixed-precision CUDA compute: precisions, memory layout and alignment, BF16 arithmetic, gradient and master-weight types | Read 2026-12-22: sections 5 to 11 stand; 2 to 4 and 12 are replaced by `OperationDispatch.md`. Cited by no file |
-| [Dnn/Compute/Observability.md](Dnn/Compute/Observability.md) | Design | Looking into a running network | |
+| [Dnn/Compute/Observability.md](Dnn/Compute/Observability.md) | Design | Looking into a running network | Built in v0.20 |
 | [Dnn/Compute/DecodeGraph.md](Dnn/Compute/DecodeGraph.md) | Design | Replaying a decode step as one recorded graph, and the contract every decode op keeps | |
 | [Notebooks/Workspaces.md](Notebooks/Workspaces.md) | Notebook | Survey of the five shared-buffer mechanisms, 2026-08-23 | Its own status: "not a design of record"; decisions owned by `MemoryFootprint.md` |
 | [Notebooks/DeviceAssumptions.md](Notebooks/DeviceAssumptions.md) | Notebook | Where the library, the applications and the bindings assume the device is CUDA, each site sorted correct, wrong or stale, 2026-11-07 | Evidence for `Deployment.md` 12.8 and for where device and precision are chosen; ahead of `Dnn/Compute/Devices/Metal/MetalBackend.md` Phase 8 |
@@ -99,7 +99,7 @@ Operation dispatch, precision, the decode graph and observation.
 | [Dnn/Components/Embeddings/WeightTying.md](Dnn/Components/Embeddings/WeightTying.md) | Design | One table for a tied embedding and output head | Built for Gemma; Llama 3.2 still loads two |
 | [Dnn/Components/FFN/FfnAndMoE.md](Dnn/Components/FFN/FfnAndMoE.md) | Design | The feed-forward component family, and the MoE decision (grouped GEMM over stacked experts) it constrains | The MoE design itself is `MixtureOfExperts.md` |
 | [Dnn/Components/Linear/Fp8ActivationPrefill.md](Dnn/Components/Linear/Fp8ActivationPrefill.md) | Design | The FP8-activation prefill GEMM for FP4 weights | |
-| [Dnn/Components/MixtureOfExperts/MixtureOfExperts.md](Dnn/Components/MixtureOfExperts/MixtureOfExperts.md) | Design | The MoE path: router, stacked expert bank, execution, kernels per weight format, expert residency | Family-neutral; its one model is the Gemma 4 26B-A4B (`Gemma.md` §10) |
+| [Dnn/Components/MixtureOfExperts/MixtureOfExperts.md](Dnn/Components/MixtureOfExperts/MixtureOfExperts.md) | Design | The MoE path: router, stacked expert bank, execution, kernels per weight format, expert residency | Family-neutral; Gemma 4 26B-A4B (`Gemma.md` §10) and Qwen 4 35B-A3B (`Qwen4-MoE.md`) run on it |
 
 ### Dnn/Core
 
@@ -117,15 +117,15 @@ What covers every family is at its top; `Gemma/`, `Qwen/` and `Qwen4/` hold a fa
 
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
-| [Dnn/Models/ModelFamilyParity.md](Dnn/Models/ModelFamilyParity.md) | Plan | The parity matrix, each family's stages, and their open decisions | Decisions carry to each area's design (rule 1). Candidate to split: the matrix is standing, the plan drains |
+| [Dnn/Models/ModelFamilyParity.md](Dnn/Models/ModelFamilyParity.md) | Plan | The parity matrix, each family's stages, and their open decisions | Decisions carry to each area's design (rule 1). Qwen 4's column since 2026-12-27. Candidate to split: the matrix is standing, the plan drains |
 | [Dnn/Models/Gemma/Gemma.md](Dnn/Models/Gemma/Gemma.md) | Design | The Gemma 4 chassis; §10 the Gemma 4 26B-A4B — configuration, topology, Q4_0 format, memory, the bar | |
 | [Dnn/Models/Gemma/GemmaChatProtocol.md](Dnn/Models/Gemma/GemmaChatProtocol.md) | Design | Gemma 4's turn and tool protocol, and Chat's implementation of it | The library implements it; Chat no longer has a copy |
-| [Dnn/Models/Gemma/Gemma4Modality.md](Dnn/Models/Gemma/Gemma4Modality.md) | Design | Image and audio input for Gemma 4: the 12B's embedders, the 26B-A4B's vision tower, bidirectional image spans, and the applications' attach path | Draft; the mask is built, the rest is not |
-| [Dnn/Models/Gemma/Gemma4Mtp.md](Dnn/Models/Gemma/Gemma4Mtp.md) | Design | Speculative decoding of Gemma 4 12B and 26B-A4B with Google's draft models | Draft; stage 1 built and measured, the loop not built. Supersedes `SpeculativeDecoding.md` for Gemma |
+| [Dnn/Models/Gemma/Gemma4Modality.md](Dnn/Models/Gemma/Gemma4Modality.md) | Design | Image and audio input for Gemma 4: the 12B's embedders, the 26B-A4B's vision tower, bidirectional image spans, and how every application passes media | The mask is built, the rest is not. In v0.21.0 every application takes images and audio, for every model that accepts them (5.7), and both vision towers are in: the 26B-A4B's here, Qwen 4 35B-A3B's in `Qwen4-MoE.md` 2.1 |
+| [Dnn/Models/Gemma/Gemma4Mtp.md](Dnn/Models/Gemma/Gemma4Mtp.md) | Design | Speculative decoding of Gemma 4 12B and 26B-A4B with Google's draft models | Built and measured on both; no installed package carries a drafter yet. Supersedes `SpeculativeDecoding.md` for Gemma |
 | [Notebooks/Gemma4MoE.md](Notebooks/Gemma4MoE.md) | Notebook | Gemma 4 26B-A4B, phases 1-9 | Decisions owned by `Gemma.md` §10 and `MixtureOfExperts.md`; carries the map from the section numbers it cites to where they moved. Keeps its name because code cites it by name |
-| [Dnn/Models/Qwen/Qwen3.8.md](Dnn/Models/Qwen/Qwen3.8.md) | Design and notebook | The Qwen 3.8 27B chassis, and its measurements | Dropped from 0.21 (2026-12-26); the v0.20 package still loads |
-| [Dnn/Models/Qwen4/Qwen4.md](Dnn/Models/Qwen4/Qwen4.md) | Design | The Qwen 4 architecture (`qwen4_exp`): gated residual, sparse attention, n-gram embedding, and what a Qwen 4 27B port builds | Written from the Qwen3.8-Flash-Next preview. Its operations are built and serve the 35B-A3B (`Dnn/Models/Qwen4/Qwen4-MoE.md`); the 27B itself has no checkpoint yet, and section 10 waits for its config |
-| [Dnn/Models/Qwen4/Qwen4-MoE.md](Dnn/Models/Qwen4/Qwen4-MoE.md) | Design | Qwen 4 35B-A3B as Mila's supervisor: the model, its fit on DEV-BUILDER, the n-gram table on the SSD, the experts in pinned host memory, the expert cache that keeps decode replayable, expert trades in the background of a reply and copies of experts in the KV cache's empty rows (6.1, both built), and its phased plan | Phases A to C built, and the model runs by its store name on CUDA; its Metal operations are built and the whole model has not run on a Mac; D to G in progress. Decisions marked; the architecture stays `Qwen4.md`'s and the bank `MixtureOfExperts.md`'s |
+| [Dnn/Models/Qwen/Qwen3.8.md](Dnn/Models/Qwen/Qwen3.8.md) | Design and notebook | The Qwen 3.8 27B chassis, and its measurements | Deprecated (2026-12-27): Qwen 4 27B replaces it; the v0.20 package still loads |
+| [Dnn/Models/Qwen4/Qwen4.md](Dnn/Models/Qwen4/Qwen4.md) | Design | The Qwen 4 architecture (`qwen4_exp`): gated residual, sparse attention, n-gram embedding, and what a Qwen 4 27B port builds | Written from the Qwen3.8-Flash-Next preview. Its operations are built and serve the 35B-A3B (`Dnn/Models/Qwen4/Qwen4-MoE.md`); the 27B, which replaces Qwen 3.8, has no official release yet, and section 10 waits for its config |
+| [Dnn/Models/Qwen4/Qwen4-MoE.md](Dnn/Models/Qwen4/Qwen4-MoE.md) | Design | Qwen 4 35B-A3B, a general-purpose model: the model, its vision tower (2.1), its fit on DEV-BUILDER, the n-gram table on the SSD, the experts in pinned host memory, the expert cache that keeps decode replayable, expert trades in the background of a reply and copies of experts in the KV cache's empty rows (6.1, both built), and its phased plan | Phases A to C built, and the model runs by its store name on CUDA; its Metal operations are built and the whole model has not run on a Mac; D to G in progress. Decisions marked; the architecture stays `Qwen4.md`'s and the bank `MixtureOfExperts.md`'s |
 
 ### Dnn/Quantization
 
@@ -133,11 +133,11 @@ The weights' formats, and in `KvCache/` the KV cache's policies and its storage.
 
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
-| [Dnn/Quantization/Quantization.md](Dnn/Quantization/Quantization.md) | Design | Weight policies (FP8, FP4, codebook, Q4_0) and KV-cache compression | Part III's *Decisions, 2026-09-28* are what is built; the draft sections after them are marked |
+| [Dnn/Quantization/Quantization.md](Dnn/Quantization/Quantization.md) | Design | Weight policies (FP8, FP4, codebook, Q4_0, Q8_0, six bits) and KV-cache compression | Part III's *Decisions, 2026-09-28* are what is built; the draft sections after them are marked |
 | [Dnn/Quantization/KvCache/SlidingWindowKvCache.md](Dnn/Quantization/KvCache/SlidingWindowKvCache.md) | Design | The bounded KV ring for sliding-window layers | |
 | [Dnn/Quantization/KvCache/SequencePlaces.md](Dnn/Quantization/KvCache/SequencePlaces.md) | Design | Agents of different lengths in one network: a place for each sequence's state, a decode step whose rows name their place and position on the device, and several prompts in one prefill chunk | 2026-12-25; nothing built. The batch it starts from, with one position for every sequence, is measured in `Direction/DynamicDeployment.md` 14.6 |
 | [Dnn/Quantization/KvCache/KvCacheGrowth.md](Dnn/Quantization/KvCache/KvCacheGrowth.md) | Design | A KV cache on any backend that reserves its address range at the plan's context and commits memory as the conversation fills it: the contract (no kernel reads a row nobody wrote, the network asks for rows before the work, the plan stays the ceiling), the device's reserve, commit and release, and each backend's way of providing them | Parked, 2026-11-12; nothing built. On CUDA `Dnn/Models/Qwen4/Qwen4-MoE.md` 6.1 proposes another way to use the same memory. Growth defers a plan's demand and does not make it fit the machine: the weights' load is fixed first, then the planner's budget where memory is shared (`Deployment.md` 12.10), and this comes back only if a measurement after both asks for it. Its section 4.2 (no read of an unwritten row) stands on its own |
-| [Dnn/Quantization/KvCache/TieredKvCache.md](Dnn/Quantization/KvCache/TieredKvCache.md) | Design | One KV cache over device memory and pinned host memory, for a context the device alone cannot hold | Preliminary, 2026-10-18; no code. Its section 7 lists what must be measured before it is a design |
+| [Dnn/Quantization/KvCache/TieredKvCache.md](Dnn/Quantization/KvCache/TieredKvCache.md) | Design | One KV cache over device memory and pinned host memory, for a context the device alone cannot hold | Preliminary, 2026-10-18; no code, and no model Mila runs needs it today. Its section 7 lists what must be measured before it is a design |
 
 ### Dnn/Samplers
 
@@ -149,15 +149,15 @@ The weights' formats, and in `KvCache/` the KV cache's policies and its storage.
 
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
-| [Dnn/Serialization/ModelSerialization.md](Dnn/Serialization/ModelSerialization.md) | Design | Checkpoints and the flat weights path | |
+| [Dnn/Serialization/ModelSerialization.md](Dnn/Serialization/ModelSerialization.md) | Design | Checkpoints, and why weights are safetensors files | Distribution built; resuming a training run is not started |
 
 ### Agents
 
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
-| [Agents/ToolCalling.md](Agents/ToolCalling.md) | Design | How a model's tool calls run through `Mila::Agents`: the tool, execution, permissions and the grant that contains a call, the loop and splice, and what the application brings | Agreed 2026-10-25, with no release attached; built to it from `+97` to `+103`, the grant Windows-only. The models API has no tools; MCP later. Replaces `ToolBroker.md` as the design of record. Open decisions in section 9 |
-| [Agents/ContainedPrograms.md](Agents/ContainedPrograms.md) | Design | How a tool runs a program held to its grant through Microsoft's MXC -- the grant's container, the policy it makes, files with more than one name, a desktop of Mila's own, the switch -- and Mila Assistant's shell as its first use | Agreed, 2026-10-27 and 2026-10-31 (decisions in section 9); the library and the tool built 2026-10-31. On by default in v0.21.0 on Windows, macOS and Linux, not experimental (decision 16) |
-| [Agents/AgentTasks.md](Agents/AgentTasks.md) | Design | How an agent carries a task to its end over many responses and knows how it ended: the task, its budget, the autonomy policy, the trace and the task folder, a plan whose steps are tasks, and the seam compaction must leave for them | Agreed 2026-11-03 (decisions in section 10; 8.1 is current thinking). No code; compaction's seam is v0.21.0's, and its worker needs phase 2 |
+| [Agents/ToolCalling.md](Agents/ToolCalling.md) | Design | How a model's tool calls run through `Mila::Agents`: the tool, execution, permissions and the grant that contains a call, the loop and splice, and what the application brings | Agreed 2026-10-25, with no release attached; built to it. The models API has no tools; an MCP client for a project app's connectors is v0.21.0 work, not built. Replaces `ToolBroker.md` as the design of record. Open decisions in section 9 |
+| [Agents/ContainedPrograms.md](Agents/ContainedPrograms.md) | Design | How a tool runs a program held to its grant through Microsoft's MXC -- the grant's container, the policy it makes, files with more than one name, a desktop of Mila's own, the switch -- and Mila Assistant's shell as its first use | Agreed, 2026-10-27 and 2026-10-31 (decisions in section 9); built on Windows (2026-10-31) and macOS (2026-12-02), Linux not. On by default in v0.21.0 on all three, not experimental (decision 16) |
+| [Agents/AgentTasks.md](Agents/AgentTasks.md) | Design | How an agent carries a task to its end over many responses and knows how it ended: the task, its budget, the autonomy policy, the trace and the task folder, a plan whose steps are tasks, and the seam compaction must leave for them | Agreed 2026-11-03 (decisions in section 10; 8.1 is current thinking). No code but compaction's seam; phase 2 is v0.21.0's, for Mila Assistant's workers |
 | [Agents/Scheduler.md](Agents/Scheduler.md) | Design | Many conversations over one model: who gets a place on the device, whose prompt is read and who takes part in each batched step, by a priority for each; for the inference server's requests and Mila Assistant's agents alike | Draft, 2026-12-25; nothing built. `SharedModel`, which it grows from, takes turns (`Apps/Assistant/AssistantMasterSession.md` 8.3) |
 | [Agents/Compaction.md](Agents/Compaction.md) | Design | How an agent carries a conversation past its context or its model's reliable depth: the policy, the boundaries it runs at, the summary, what the conversation holds afterwards, and what it costs on each family | Agreed 2026-11-03 (decisions in section 9). Built in `Agent`; the depth that triggers it waits on `ContextProfile.md` |
 | [Agents/QuestionAside.md](Agents/QuestionAside.md) | Design | How an application asks its model one short question that never joins the conversation: a chat's name in a prompt of its own, and the conversation set aside for it and put back | Built 2026-12-22 in Mila Assistant, which names a chat with it as the first reply ends |
@@ -194,7 +194,7 @@ The weights' formats, and in `KvCache/` the KV cache's policies and its storage.
 
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
-| [Bindings/PythonBinding.md](Bindings/PythonBinding.md) | Design | The Python binding as a product, and its samples | |
+| [Bindings/PythonBinding.md](Bindings/PythonBinding.md) | Design | The Python binding as a product, and its samples | Built and published; on a Mac it is `BACKLOG.md` work |
 | [Bindings/DotNetBinding.md](Bindings/DotNetBinding.md) | Design | The C ABI over the binding surface (`MilaNative`, `mila.h`), and the C# library that projects it through P/Invoke | Draft, 2026-10-21; experimental until v0.22.0 or later. Phase 1a (the contract and the C# library against a mock) is built; 1b, over the real library, is not; open decisions in section 8 |
 
 ### Tests
@@ -212,8 +212,16 @@ The weights' formats, and in `KvCache/` the KV cache's policies and its storage.
 
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
-| [Tools/ContextProfile.md](Tools/ContextProfile.md) | Design | Measuring a model configuration at each context length it holds: fit, loss by band, recall, instruction retention, tool calls, turn cost | Phase 1's tool built (`Lib/Tools/ContextProfile`) and run; section 8 holds the results |
+| [Tools/ContextProfile.md](Tools/ContextProfile.md) | Design | Measuring a model configuration at each context length it holds: fit, loss by band, recall, instruction retention, tool calls, turn cost | The fit, loss, recall and tool-call arms built (`Lib/Tools/ContextProfile`) and run; section 8 holds the results |
 | [Tools/ModelEval.md](Tools/ModelEval.md) | Design | Standard task benchmarks run paired against a reference engine: arms, controls, statistics, the noise floor, and the model card's quality claim | Draft; the tools for Phases 1 to 4 built (`Tools/Evaluation`: IFEval, GSM8K, RULER, BFCL; transformers, MIS and llama.cpp arms), only a smoke run on real weights so far; Phase 8 (Qwen 3.8 for agentic work) planned, its BFCL handler built 2026-10-18 and run at the model's defaults |
+
+### Profiling
+
+`Lib/Profiling`: how Mila's rates are measured beside another engine's.
+
+| Document | Role | Decides or records | Notes |
+|---|---|---|---|
+| [Profiling/PerformanceComparison.md](Profiling/PerformanceComparison.md) | Design | The website's comparison with llama.cpp: its cells, what makes one fair, and what the page may claim | The script runs two of the five models |
 
 ### Apps/Assistant
 
@@ -221,16 +229,16 @@ Mila Assistant.
 
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
-| [Apps/Assistant/MilaAssistant.md](Apps/Assistant/MilaAssistant.md) | Design | Mila Assistant for end users (`Apps/Assistant/`): organised around activities rather than models, the presentation-versus-session split, the session as its own process, the JSON-lines message schema, the layout | Draft, 2026-10-20. Phases 1 to 4 built; name and audience decided 2026-10-24; activities over models decided 2026-10-26. The layout has since been decided by the three specs on projects, the master conversation and nodes; the schema and the two processes stand |
-| [Apps/Assistant/AssistantInterface.md](Apps/Assistant/AssistantInterface.md) | Design | How a person works with Mila Assistant: a sidebar, a workspace overview, projects that open on their summary, chats that need no project, Mila as a bar at the foot of one pane that takes the person where they ask, what was made and where it came from, plans and their runs, and the phases that build it. Its working prototype is `Apps/Assistant/AssistantInterface.prototype.html` | Round 3, 2026-11-18; phases 1 to 8, T1 and T2 built, 6 (Mila proposes) not yet measured; their remainders open |
-| [Apps/Assistant/AssistantMasterSession.md](Apps/Assistant/AssistantMasterSession.md) | Design | One master chat the person talks to, with full autonomy, its sessions the person's chats; the workers it decides to use; the long session a person starts and can interrupt; each project's *Sessions*, the work done there for a chat by the master or its workers; a chat's end; and a model's state saved and restored so sessions take turns on one cache | Decided (section 2), in v0.21.0; phases 1 and 2 built on Windows, phase 3 (workers) not; supersedes `AssistantWorkspaceNodes.md` 5.3's chats; the supervisor later |
-| [Apps/Assistant/AssistantProjects.md](Apps/Assistant/AssistantProjects.md) | Design | A Mila Assistant project as one root folder: history of every change in it with restore, the Project Explorer showing the root, two dock sites the sidebar and the explorer move between, the structure worked on with Mila, a chat as a session whose end updates the project, and the project's timeline of chats | Round 2, 2026-11-29; phase 1's root and phases 3 and 4 built but for what they take from history; history's store built 2026-12-26 on Windows and Linux and not yet called; section 11 lists what is open |
+| [Apps/Assistant/MilaAssistant.md](Apps/Assistant/MilaAssistant.md) | Design | What Mila Assistant is and how it is built: its features and the spec that decides each (1.1), the window and the session as two processes, the JSON-lines message schema between them, the tools of the whole app, settings, and what is shipped on each platform | Current 2026-12-27; the features, the schema and the two processes built, the limits panel (3.6) not |
+| [Apps/Assistant/AssistantInterface.md](Apps/Assistant/AssistantInterface.md) | Design | How a person works with Mila Assistant: the workspace, a project's page, going somewhere by asking, search over past chats, what content may cause and what leaves the computer, what was made and where it came from, and the store as it is on disk. Its working prototype is `Apps/Assistant/AssistantInterface.prototype.html` | Current 2026-12-27; the window's look and layout are left to live sessions; section 12 says what is built |
+| [Apps/Assistant/AssistantMasterSession.md](Apps/Assistant/AssistantMasterSession.md) | Design | One conversation the person has with Mila, with full autonomy, its chats each in one context; the workers it decides to use; the long session a person starts and can interrupt, and the project's saved plan; a chat's end; and a model's state saved and restored so conversations take turns on one cache | Decided (section 2), in v0.21.0; phases 1 and 2 built on Windows, phase 3 (workers) not; the supervisor later |
+| [Apps/Assistant/AssistantProjects.md](Apps/Assistant/AssistantProjects.md) | Design | A Mila Assistant project as one root folder: history of every change in it with restore, the Project Explorer showing the root and the programs its builds made, two dock sites, the structure worked on with Mila, what a chat leaves in its project, and where a project's records are kept | In v0.21.0; the root, the explorer, the dock sites and history's recording built, restoring not; section 11 lists what is open |
 | [Apps/Assistant/AssistantProjectApps.md](Apps/Assistant/AssistantProjectApps.md) | Design | A project's app: a view Mila writes from a kit of its parts and changes in sessions, its input conversational, the frame that holds it (MCP Apps' protocol), the project's data and the data tools it reads, and connectors, files first, then MCP servers and devices | Round 1, 2026-12-11, in v0.21.0; steps 1 to 4 of section 12's plan built on Windows; questions in section 13 |
-| [Apps/Assistant/AssistantWorkspaceNodes.md](Apps/Assistant/AssistantWorkspaceNodes.md) | Design | The Workspace and its projects as nodes: what a node fixes, its journal's envelope, the record rebuilt from it, and the tree of `within` | Round 1, 2026-12-09, from MilaVision 1.2 and 14 question 11; phases 1 to 3 built on Windows, macOS and Linux not yet; four questions open in section 11 |
+| [Apps/Assistant/AssistantWorkspaceNodes.md](Apps/Assistant/AssistantWorkspaceNodes.md) | Design | The Workspace and its projects as nodes: what a node fixes, its journal's envelope, the record rebuilt from it, the tree of `within`, the Workspace Explorer, and Mila changing the workspace by its tools | Built but for the dashboard, search between nodes (6) and the memory's move into `.mila` (7); questions in section 11 |
 | [Apps/Assistant/AssistantOnboarding.md](Apps/Assistant/AssistantOnboarding.md) | Design | Mila Assistant's first run, and the model the planner suggests for the computer | Built through round 13 (2026-11-26); iterated round by round |
 | [Apps/Assistant/AssistantMenu.md](Apps/Assistant/AssistantMenu.md) | Design | Mila Assistant's menu: in the window's title bar on Windows and Linux, the system's menu bar on macOS, one definition drawn both ways, its keys, its menus | Round 1, 2026-11-29: File, Edit, View and Help decided; built on Windows at `0.21.0-dev+173`, macOS and Linux not yet |
-| [Apps/Assistant/AssistantPersonRecord.md](Apps/Assistant/AssistantPersonRecord.md) | Design | What Mila knows of the person: learned in chats and by processes, each entry said or inferred, seen and deleted in Settings | Direction decided 2026-12-06; phase 1 (during a chat) proposed and being built, phases 2 and 3 not |
-| [Apps/Assistant/AssistantStoreProtection.md](Apps/Assistant/AssistantStoreProtection.md) | Design | What Mila remembers, sealed at rest with a key in each platform's credential store | Admitted to v0.21.0 2026-12-06; proposed, four choices open in section 9 |
+| [Apps/Assistant/AssistantPersonRecord.md](Apps/Assistant/AssistantPersonRecord.md) | Design | What Mila knows of the person: learned in chats and by processes, each entry said or inferred, seen and deleted in Settings | Direction decided 2026-12-06; phase 1 (during a chat) built, phases 2 and 3 not |
+| [Apps/Assistant/AssistantStoreProtection.md](Apps/Assistant/AssistantStoreProtection.md) | Design | What Mila remembers, sealed at rest | Undecided (2026-12-27), and not expected in v0.21.0; the design is proposed, its choices open in section 9 |
 | [Apps/Assistant/AssistantWindowPrograms.md](Apps/Assistant/AssistantWindowPrograms.md) | Design | A program with a window that a Code Project builds, run contained beside Mila on the person's own desktop: the grant and its warning, the ways out that stay open and what narrows them, the `run_program` tool, the host's window mode, and the tests to run on Windows | Round 1, 2026-12-16, beside Mila on the person's desktop decided; Windows part built at `0.21.0-dev+201`, automated tests passing, hand measurements (`Notebooks/MxcConformance.md` 7.9) not made; macOS and Linux missing |
 
 ### Apps/Chat
@@ -239,7 +247,7 @@ Mila Chat.
 
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
-| [Apps/Chat/ChatConfiguration.md](Apps/Chat/ChatConfiguration.md) | Design | Chat's layered configuration | |
+| [Apps/Chat/ChatConfiguration.md](Apps/Chat/ChatConfiguration.md) | Design | Chat's layered configuration | Built |
 
 ### Apps/Server
 
@@ -254,7 +262,7 @@ Mila Server.
 
 | Document | Role | Decides or records | Notes |
 |---|---|---|---|
-| [Publishing/ReleaseAutomation.md](Publishing/ReleaseAutomation.md) | Design | Where each check runs | Draft |
+| [Publishing/ReleaseAutomation.md](Publishing/ReleaseAutomation.md) | Design | Where each check runs | Draft; the library's wheels and images alone, not macOS or Mila Assistant's packages |
 
 ### Writing
 

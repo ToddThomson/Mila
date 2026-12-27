@@ -5,7 +5,8 @@ model can do upstream. The matrix is the definition of a finished family: every 
 as not applicable with the architectural reason.
 
 Written 2026-09-25 at `0.21.0-dev+7`, from a survey of the code at that commit. The rules in section 1
-were decided 2026-09-25. **This is a pass over the existing families, not a ROADMAP theme**. It runs family by family, Gemma 4 first. Starting a family turns its gaps into
+were decided 2026-09-25. **This is a pass over the existing families, not a ROADMAP theme**.
+It runs family by family, Gemma 4 first. Sections 3 to 6 were brought to `0.21.0-dev+227` on 2026-12-27, with Qwen 4's column. Starting a family turns its gaps into
 `BACKLOG.md` entries under that family's existing theme -- after checking `Vnext.md`, `Future.md` and
 `Untriaged.md` for entries that already cover them -- and the family is finished when those entries are
 gone. A cell here changes in the commit that closes it.
@@ -51,8 +52,8 @@ has been measured; where it has not, the family is not finished.
 | Llama 3.2 1B Instruct | Llama | none -- converts and runs, unpublished (`Future.md`, "Publish `Llama-3.2-1B-Instruct-fp4` as the evaluation model") | 8 GB (about 1 GB of FP4 weights) |
 | Llama 3.2 3B Instruct | Llama | `Llama-3.2-3B-Instruct-fp4` | 12 GB |
 | Llama 3.1 8B Instruct | Llama | `Llama-3.1-8B-Instruct-fp4` | 12 GB |
-| Gemma 4 12B | Gemma | `gemma-4-12b-it-fp4` | 12 GB |
-| Gemma 4 26B-A4B | Gemma (mixture of experts) | none -- in `Lib/Src`, gated, unpublished | 16 GB, and not yet at context 8192 (3.6) |
+| Gemma 4 12B | Gemma | `gemma-4-12b-it-fp4`, from v0.20; `gemma-4-12b-it-q4_0` replaces it, in the local hub | 12 GB |
+| Gemma 4 26B-A4B | Gemma (mixture of experts) | none yet -- `gemma-4-26b-a4b-it-q4_0`, in the local hub | 16 GB |
 | Qwen 3.8 27B | Qwen | `Qwen3.8-27B-fp4`; `Qwen3.8-27B-cb2-3` fitted, unpublished | FP4: 16 GB, short of 32K. cb2-3: 12-16 GB (8.3). Dropped from 0.21, 2026-12-26 |
 | Qwen 4 35B-A3B | Qwen 4 (mixture of experts) | none yet -- `qwen4-35b-a3b-q4_0-q8_0`, in the local hub | 16 GB, with about 11 GB of pinned host memory (`Dnn/Models/Qwen4/Qwen4-MoE.md`) |
 
@@ -60,58 +61,59 @@ has been measured; where it has not, the family is not finished.
 
 ## 3. Parity Inside Mila
 
-Survey of `0.21.0-dev+7`. **Y** has it, **--** missing, **n/a** ruled out by the architecture (section 5).
+**Y** has it, **--** missing, **n/a** ruled out by the architecture (section 5). *Qwen 3.8* is deprecated (2026-12-27): its column is
+kept for the model already published, and a gap in it is not work. The table is CUDA's; what Metal lacks is
+`../Compute/Devices/Metal/MetalBackend.md`'s.
 
 ### 3.1 Generation
 
-| Capability | Llama | Gemma | Qwen | Anchor |
-|---|---|---|---|---|
-| Sampling on the device: top-k, top-p, seedable | Y | Y | Y | the shared `TokenSampler`; Llama since 8.4 L5 |
-| Sampling overlapped with the next forward | Y | Y | Y | every family's loop enqueues the next decode before reading the token back; Llama since 8.4 L5 |
-| Prompt-prefix reuse | Y | Y | n/a | Gemma `GemmaModel.ixx:412`; Llama `LlamaModel::onGenerating` since `0.21.0-dev+33`, the transformer's rewind and `prefillFrom` as Gemma's, gated by `SecondTurn_ReusesThePrefixAndMatchesAFreshModel` and decode replay's B5; Qwen `supportsPromptPrefixReuse`, `QwenModel.ixx:338`. Qwen's n/a is a rewind to any position (section 5); since `+33` it returns to the position it saved at the end of each prompt (`savePosition`, 8.3 Q5), gated by `SecondTurn_ResumesFromTheSavedPromptAndMatchesAFreshModel` and `Qwen.Cuda.cpp` section G |
-| Correct at the trained context length | partial | Y | Y | Llama's frequency scaling applied since 8.4 L2, and matched to HuggingFace past 8192 on the 3.2 1B; quality across the planner's range is L3 |
-| Flash-attention prefill | Y | Y | Y | every BF16 build of every family, with no context threshold (8.4, L4) |
+| Capability | Llama | Gemma | Qwen 3.8 | Qwen 4 | Anchor |
+|---|---|---|---|---|---|
+| Sampling on the device: top-k, top-p, seedable | Y | Y | Y | Y | the shared `TokenSampler`; Llama since 8.4 L5 |
+| Sampling overlapped with the next forward | Y | Y | Y | Y | every family's loop enqueues the next decode before reading the token back |
+| Prompt-prefix reuse | Y | Y | n/a | n/a | Llama and Gemma go back to any position; Qwen 3.8 and Qwen 4 return to the position saved at the end of a prompt (`savePosition`), which is what an agent's rounds need (section 5) |
+| Drafted decoding | n/a | Y | -- | Y | Gemma by Google's drafter, which no installed package carries yet (`BACKLOG.md`); Qwen 4 by its own draft head, on wherever the plan stays as it is (`../../Deployment/Deployment.md` 2.1). Llama 3.x publishes neither |
+| A conversation's state saved and restored | Y | Y | Y | Y | `SavedState.Cuda.cpp`, and Qwen 4's in `Qwen4Model.Parity.Cuda.cpp` (`../../Apps/Assistant/AssistantMasterSession.md` 8.2) |
+| Correct at the trained context length | partial | Y | Y | partial | Llama's quality across the planner's range is L3; Qwen 4 is measured to 229,376, and nothing above 262,144 of its 1,048,576 |
+| Flash-attention prefill | Y | Y | Y | Y | every BF16 build of every family, with no context threshold (8.4, L4) |
 
 ### 3.2 Weights and memory
 
-| Capability | Llama | Gemma | Qwen | Anchor |
-|---|---|---|---|---|
-| FP4, FP8 and BF16 weights; quantize-on-load | Y | Y | partial | `QuantizationDispatch.ixx`; `QwenModel` refuses a uniform FP8 body and Q4_0 (`QwenModel.ixx:578`), loading BF16, FP4 and its per-role plan |
-| Embedding table and output head quantized with the body | -- | Y | Y | Llama's are always BF16 (`Llama.ixx:86`, `:88`): about 1.4 GiB on 3.1 8B |
-| A tied checkpoint's embedding and head held once | -- | Y | n/a | Llama 3.2 1B and 3B tie them upstream (3.1 8B does not); the converter copies the table into `lm_head.weight` (`convert_weights.py:226`) and the transformer loads both, a second BF16 copy of 0.73 GiB on the 3B and 0.49 GiB on the 1B, in the package and on the device. Gemma shares one table. Qwen 3.8 27B does not tie |
-| Sub-4-bit codebook weights | -- | -- | Y | the fitting and packing tools are Qwen's (`Tools/Quantization/pack_qwen.py`, `qwen_plan.py`); the dispatch is Qwen's own (`dispatchQwenWeightPlan`) |
-| FP8 KV cache, on the caller's request | Y | Y | -- | `dispatchKvCacheCompression`; Gemma's global layers only, its sliding ring stays BF16 (`Quantization.md` KV decision 6); Qwen not measured, refused |
-| Sequence log-likelihood at the network layer, for the quality harness | Y | Y | Y | `sequenceLogLikelihood` on each family's transformer, and since `0.21.0-dev+33` `sequenceLogLikelihoodFrom`, which scores after a cached prefix (`SequenceLogLikelihoodFrom.Cuda.cpp`), reached through `Tools/Measurement/LogLikelihoodHarness.h`; what an in-library perplexity gate measures. Until `0.21.0-dev+9` it was Qwen's `scoreTokens`, public on `QwenModel` with a head width on every family's deployment request; both left the public surface (8.2, G1) |
-| Deployment planning, exact footprint | Y | Y | Y | `Deployment.md` Phases 1 to 4 |
-| Per-block activations pooled across layers | Y | Y | Y | one block workspace installed on every block: Gemma's and Qwen's `allocateBlockWorkspace`, Llama's `makeLlamaBlockWorkspace` since 8.4 L4, where the 32 per-block sets had cost 2,762 MiB from chunk 512 to 1024 on the 3.1 8B |
+| Capability | Llama | Gemma | Qwen 3.8 | Qwen 4 | Anchor |
+|---|---|---|---|---|---|
+| Quantize-on-load | Y | Y | partial | partial | `QuantizationDispatch.ixx`; `QwenModel` refuses a uniform FP8 body and Q4_0; `Qwen4Model` takes BF16 to Q4_0 experts, with Q8_0 dense layers or without, and refuses FP8 and FP4 |
+| Embedding table and output head quantized with the body | -- | Y | Y | partial | Llama's are always BF16: about 1.4 GiB on 3.1 8B. Qwen 4's head is quantized with its Q8_0 dense layers |
+| A tied checkpoint's embedding and head held once | -- | Y | n/a | n/a | Llama 3.2 1B and 3B tie them upstream (3.1 8B does not); the converter copies the table into `lm_head.weight` and the transformer loads both, a second BF16 copy of 0.73 GiB on the 3B and 0.49 GiB on the 1B, in the package and on the device. Gemma shares one table. Neither Qwen ties |
+| Sub-4-bit codebook weights | -- | -- | Y | -- | the fitting and packing tools and the dispatch are Qwen 3.8's own. No new work: a model runs in the format it was trained for, or Q4_0 |
+| Experts split between the card and host memory | n/a | n/a | n/a | Y | for a model too large for the card, Qwen 4 the first; Gemma 4 26B-A4B stays whole on its card (`Qwen4/Qwen4-MoE.md` 1) |
+| FP8 KV cache, on the caller's request | Y | Y | Y | Y | `dispatchKvCacheCompression`; Gemma's global layers only, its sliding ring stays BF16 (`../Quantization/Quantization.md` KV decision 6). `chooseDeployment` picks it where it is worth it |
+| Sequence log-likelihood at the network layer, for the quality harness | Y | Y | Y | -- | `sequenceLogLikelihood` and `sequenceLogLikelihoodFrom` on each family's transformer, reached through `Tools/Measurement/LogLikelihoodHarness.h`. Qwen 4's config has the window and its transformer no implementation, so an in-library perplexity gate cannot measure it |
+| Deployment planning, exact footprint | Y | Y | Y | Y | `Deployment.md` Phases 1 to 4 |
+| Per-block activations pooled across layers | Y | Y | Y | Y | one block workspace installed on every block |
 
 ### 3.3 Grammar
 
-| Capability | Llama | Gemma | Qwen | Anchor |
-|---|---|---|---|---|
-| Chat template and tool grammar in `Lib/Src` | Y | Y | Y | `LlamaChatProtocol` since `+68`; Chat reads every family's replies through `Conversation::ReplyReader` and its own copies are deleted since `+94` (`ModelHandle.md` 3.4) |
-| One renderer per family | Y | Y | Y | Each family's `ChatProtocol` in `Lib/Src`; Chat renders none of its own (`ModelHandle.md` 3.4) |
-| Grammar projected to Python | Y | Y | Y | `ChatProtocolHandle::forInstalledModel`, for whichever family the model is (`Mila_py.ChatProtocol.cpp`) |
-| Reasoning channel | n/a | Y | Y | |
-| Tool calling in Chat and MIS | Y | Y | Y | |
+| Capability | Llama | Gemma | Qwen 3.8 | Qwen 4 | Anchor |
+|---|---|---|---|---|---|
+| Chat template and tool grammar in `Lib/Src`, one renderer | Y | Y | Y | Y | each family's `ChatProtocol`; Chat reads every family's replies through `Conversation::ReplyReader` (`ModelHandle.md` 3.4) |
+| Grammar projected to Python | Y | Y | Y | Y | `ChatProtocolHandle::forInstalledModel`, for whichever family the model is (`Mila_py.ChatProtocol.cpp`) |
+| Reasoning channel | n/a | Y | Y | Y | |
+| Tool calling in Chat and MIS | Y | Y | Y | Y | |
 
 ### 3.4 Validation
 
-| Capability | Llama | Gemma | Qwen | Anchor |
-|---|---|---|---|---|
-| Token-for-token agreement with HuggingFace, in the suite | Y | Y | Y | `GemmaModel.Parity.Cuda.cpp`, `QwenModel.Parity.Cuda.cpp`; Llama's `Llama.HuggingFaceReference.Cuda.cpp` (tiny model, in the suite) and `Llama.LogLikelihood.Cuda.cpp` (the real 3.2 1B, opt-in) |
-| Tokenizer ids equal HuggingFace's on agentic text (indentation, runs of spaces, tool-call delimiters), in the suite | partial | Y | partial | `BpeTokenizer.Gemma.cpp`, `BpeTokenizer.Llama32.cpp`, `BpeTokenizer.Qwen.cpp`, each with every added token matched whole; Llama and Qwen are held on ASCII text only, since their non-ASCII text differs from HuggingFace (`Vnext.md`, "Llama, Qwen and GPT-2 tokenize non-ASCII text differently from HuggingFace") |
-| Throughput harness | -- | Y | Y | `GemmaModel.Rates.Cuda.cpp`; Qwen's `DISABLED_PrefillRate` / `DISABLED_DecodeRate*` |
-| Quality measured across the planner's range | -- | -- | partial | Qwen to 16K (`Qwen3.8.md` §8) while the planner chooses up to 64512 for cb2-3 on 16 GB; Gemma unmeasured above 131072 against a header of 262144; Llama as the RoPE row above |
-| Agentic quality profiled across the planner's range: recall at depth, instruction retention, tool-call fidelity, reliable depth | -- | -- | -- | `ContextProfile.md`, not built; row added 2026-10-03 when the measurement was admitted to v0.21 for every model in section 2 that the release publishes, the 26B-A4B included. Llama's tool-call cell also needs its grammar in `Lib/Src` (3.3) |
+| Capability | Llama | Gemma | Qwen 3.8 | Qwen 4 | Anchor |
+|---|---|---|---|---|---|
+| Agreement with HuggingFace | Y | Y | Y | partial | `GemmaModel.Parity.Cuda.cpp`, `QwenModel.Parity.Cuda.cpp`; Llama's `Llama.HuggingFaceReference.Cuda.cpp` (tiny model, in the suite) and `Llama.LogLikelihood.Cuda.cpp` (the real 3.2 1B, opt-in). Qwen 4: the tiny model's token in the suite, and the 35B streamed a layer at a time at FP32 and BF16 with its top token (`Qwen4Model.Parity.Cuda.cpp`), since no card holds it whole |
+| Tokenizer ids equal HuggingFace's on agentic text, in the suite | partial | Y | partial | partial | `BpeTokenizer.Gemma.cpp`, `.Llama32.cpp`, `.Qwen.cpp`, each with every added token matched whole; Llama and Qwen on ASCII text only, their other text differing (`BACKLOG.md`). Qwen 4 reads the same vocabulary the same way, with no test on its own file |
+| Throughput measured | Y | Y | Y | Y | `Lib/Profiling/ProfileModel`; against llama.cpp by `../../Profiling/PerformanceComparison.md` and each family's spec |
+| Quality measured across the planner's range | -- | partial | partial | partial | Gemma 4 12B has passed the first of G2's three tests to 262,144; the 26B-A4B has none (3.6). Qwen 4: agent tasks at its defaults and recall to 229,376, no cost over BF16. Llama as 3.1's context row |
+| Agentic quality profiled across the planner's range: recall at depth, instruction retention, tool-call fidelity, reliable depth | -- | partial | partial | partial | `../../Tools/ContextProfile.md`; what is left per model is `BACKLOG.md`'s |
 
 ### 3.5 Applications
 
-Not a model property -- streaming is the display's (`ModelHandle.md` 3.2) -- but held to the same rule.
-
-| Capability | Llama | Gemma | Qwen |
-|---|---|---|---|
-| Chat streams the reply as it is generated | -- | Y | -- |
+Not a model property -- streaming is the display's (`ModelHandle.md` 3.2) -- but held to the same rule: every family's reply
+streams in Chat, in Mila Assistant and through the inference server.
 
 ### 3.6 Gemma 4 26B-A4B Against The 12B
 
@@ -126,9 +128,9 @@ both, and scoring (3.2) lands in both at once. The 26B-A4B is held to the 12B in
 | Throughput measured, and in the llama.cpp comparison | Y | Y | row `gemma-4-26b-a4b-q4_0`, head to head (8.2 G5b, 2026-09-30): prefill 5,604 / 6,080 / 5,550 tokens a second at 512 / 2K / 8K against llama.cpp's 3,685 / 4,334 / 4,124, generation 129 / 115 against 128 / 113; both 32K cells refused, the deployment 170 MB over the card's free memory |
 | Token-for-token agreement with HuggingFace, in the suite | Y | partial | eight greedy tokens at FP4 and at Q4_0 (`GemmaModel.MixtureOfExperts.Load.Cuda.cpp`), which a routing error does not change, and a layer-streamed BF16 hidden-state gate, which it does -- both on Google's quantization-aware checkpoint since 2026-09-30, the non-quantization-aware one retired; the BF16 model fits neither card, so no whole-model BF16 run exists |
 | Quality measured across the planner's range | see 3.4 | -- | never measured; the 12B's cost over BF16 has no whole-model reference here (section 9, item 18) |
-| Decode replay gated equal to the called path | Y | -- | replay is on for every `GemmaModel` load, the 26B included; `DecodeReplay.Cuda.cpp` covers a dense Gemma and no routed network (`MixtureOfExperts.md` §6) |
+| Decode replay gated equal to the called path | Y | -- | replay is on for every `GemmaModel` load, the 26B included; `DecodeReplay.Cuda.cpp` covers a dense Gemma and no routed one. Qwen 4's routed network has the gate (`Qwen4.Transformer.Cuda.cpp`) |
 | Active parameter bytes shown to the user | n/a | -- | `MemoryStats` carries them and `GemmaModel`'s footprint reports them; neither the plan nor Chat's display does (`MixtureOfExperts.md` §8) |
-| Reached through Chat, the inference server and the Python binding | Y | -- | no package, and no recorded run through any application |
+| Reached through Chat, the inference server and the Python binding | Y | partial | Chat and the inference server run it from the local hub's package; the binding with tool calls is not recorded |
 
 ---
 
@@ -140,16 +142,17 @@ each row is in scope unless it cannot fit 16 GB; the last column says whether th
 | Model | Upstream capability | In Mila | Fits 16 GB | Tracked |
 |---|---|---|---|---|
 | Gemma 4 12B | Image and audio input, encoder-free: patches and waveforms projected into the decoder, no vision tower | -- the converter skips `embed_vision` and `embed_audio` | not priced; about 52M parameters, 105 MB at BF16 (derived) | BACKLOG, Gemma 4 Complete; `Gemma4Modality.md` |
-| Gemma 4 12B | Multi-token prediction: a dedicated draft model for speculative decoding | -- | not priced; about 0.85 GB at BF16 (derived), no cache of its own | BACKLOG, Gemma 4 Complete (the measurement, then the loop where it pays); `Gemma4Mtp.md` |
-| Gemma 4 12B | 262144-token context | planner allows it; Chat caps 131072; quality unmeasured above 131072 | yes, at FP4 | `ModelHandle.md` 10.3 |
+| Gemma 4 12B, 26B-A4B | Multi-token prediction: a dedicated draft model for speculative decoding | Y, built and measured for both; no installed package carries the drafter | yes, about 0.53 GB with its head at six bits | BACKLOG, "Gemma 4 packages do not carry Google's drafters"; `Gemma4Mtp.md` |
+| Gemma 4 12B | 262144-token context | Y; one of G2's three quality tests passed to 262144 | yes, at Q4_0 | BACKLOG, "Gemma's quality has not been gated across the 262144 tokens" |
 | Gemma 4 12B | Quantization-aware 4-bit checkpoint (int4, group 32) | Y, `PerGroupInt4<32>` since `0.21.0-dev+12`; ships as its own package, `gemma-4-12b-it-q4_0` (G6) | yes | `Quantization.md`, Q4_0 |
-| Gemma 4 26B-A4B | Multi-token prediction: its own draft model | -- | not priced | BACKLOG, Gemma 4 Complete (the same measurement as the 12B's, 2026-10-04); `Gemma4Mtp.md` |
 | Gemma 4 26B-A4B | Mixture of experts | Y, in `Lib/Src`, unpublished | yes, at 8192 and the 12B's chunk, since the routed buffers were pooled (3.6) | BACKLOG, "Announce the Gemma 4 26B-A4B mixture of experts" |
 | Gemma 4 26B-A4B | Quantization-aware 4-bit checkpoint (Q4_0, instruct only) | Y, `PerGroupInt4<32>` in the bank since `0.21.0-dev+24`; unpublished | yes, the same bytes as `PerGroupFp4<64>` | `Gemma4MoE.md` Phase 9; 8.2, G5 |
-| Qwen 3.8 27B | Vision tower (27 layers, width 1152) and multimodal positions (mrope) | -- out of scope for the first chassis (`Qwen3.8.md` §1) | not priced; tight beside the FP4 build (13.2 GB of weights on device) | nowhere |
-| Qwen 3.8 27B | Multi-token prediction head, one layer (~0.45 B) | -- both converters skip `mtp.*` | not priced | nowhere |
+| Qwen 4 35B-A3B | Vision tower (27 layers, width 1152, about 447M parameters) and three-part positions (mrope) | -- the converter skips `model.visual.*` | not priced; about 893 MB at BF16 (derived), beside the context and the experts on the card | BACKLOG, Qwen 4; `Qwen4-MoE.md` 2.1 |
+| Qwen 3.8 27B | Vision tower, and a multi-token prediction head of one layer | -- both skipped by the converters | not priced | not work: the model is deprecated |
 | Qwen 3.8 27B | 262144-token context, 1M by YaRN | the planner allows 262144; quality measured to 16K on wikitext, and the 2.82-bit build's context profile to 74752 | only with KV-cache compression, and not at FP4 | `Vnext.md`, "Qwen's wikitext perplexity gate has only been run to 16K"; BACKLOG KV compression entry; `ContextProfile.md` section 8 |
-| Qwen 3.8 | Smaller dense members | -- | yes | BACKLOG, "The smaller dense Qwen members were never built" |
+| Qwen 3.8 | Smaller dense members | -- | yes | `Vnext.md`, "The smaller dense Qwen members were never built" |
+| Qwen 4 35B-A3B | Multi-token prediction head, one layer | Y, drafting on CUDA and Metal | yes | `Qwen4-MoE.md` 9, decision 7 |
+| Qwen 4 35B-A3B | 1,048,576-token context | the planner allows what fits; nothing above 262,144 tested | 262,144 with Q4_0 experts split and the FP8 cache | `Qwen4-MoE.md` 8 |
 | Llama 3.1 / 3.2 | 128K context by Llama 3 RoPE scaling | Y since 8.4 L2; quality past 10240 unmeasured (L3) | 8B: only with KV compression | 8.4 |
 | Llama 3.1 | Built-in tools (the `ipython` role, `<|python_tag|>` ... `<|eom_id|>`) | custom JSON tools only (`Llama.ChatProtocol.ixx`, which refuses them) | yes | nowhere |
 
@@ -161,8 +164,9 @@ each row is in scope unless it cannot fit 16 GB; the last column says whether th
 
 The only legitimate entries of **n/a** above, each with its reason:
 
-- **Qwen: no prompt-prefix reuse.** 48 of its 64 layers carry a recurrent state, a lossy summary of every
-  position, which cannot be rolled back to a prefix (`QwenModel.ixx:9`).
+- **Qwen 3.8 and Qwen 4: no return to any prefix.** Three layers in four carry a recurrent state, a lossy summary of every
+  position, which cannot be rolled back to one chosen later. They return to a position they saved.
+- **Llama: no drafted decoding.** Meta publishes no draft model and no prediction head for Llama 3.x.
 - **Llama: no reasoning channel.** Llama 3.x was not trained with one.
 - **Gemma: sliding-window attention and its bounded KV ring.** A property of the architecture; the other
   families' attention is full.
@@ -174,24 +178,14 @@ A proposed n/a is argued here before the matrix may say it.
 
 ## 6. What The Survey Shows
 
-- **Llama is furthest behind**, because it was first: device sampling, prefix reuse, flash prefill, table
-  quantization, the grammar and a parity test were all built after it and not carried back. Most of its
-  gaps are the other families' finished work applied to a third family, not new design.
-- **Some settings are accepted and silently ignored.** The scoring head width is honoured by one family in
-  three -- and on inspection it is a measurement knob that should never have been on the public request --
-  and Llama ignores `top_p`. That is the failure `QuantizationDispatch.ixx` exists to prevent -- a
-  request that reads as honoured and is not -- and it is worse than a refusal.
-- **Quality validation stops short of what the planner now chooses** for all three families (3.4). This is
-  the gap `Deployment.md` Phase 3 opened, and it is the one a user meets first.
-- **Four upstream capabilities are recorded nowhere** (section 4): Qwen's vision and MTP head, Llama's
-  built-in tools, and until this document the 16 GB rule itself.
-- **The 26B-A4B is recorded as needing only a package, and it needs more** (3.6). Its BACKLOG entry says
-  "a published package and a capability row, not more implementation", while the model does not fit the
-  reference card at context 8192, does not run its trained format, prefills without a GEMM, and its speed
-  and long-context quality have never been measured. The entry and the ROADMAP criterion were corrected
-  2026-09-29 (section 9, item 6).
+*Of the survey at `+7`, what is left:*
 
----
+- **Llama's tables** are the one capability of 3.1 to 3.3 its two sisters have and it does not: BF16 always, and held twice
+  where the checkpoint ties them.
+- **Quality validation stops short of what the planner chooses** in every family (3.4). It is the gap a user meets first.
+- **Qwen 4 cannot be scored in the library** (3.2), so what its formats cost over BF16 is not measured in Mila at any length. That was
+  recorded nowhere until its column was written.
+- **One upstream capability is recorded nowhere** (section 4): Llama's built-in tools.
 
 ## 7. Keeping It True
 
@@ -401,8 +395,7 @@ measured". *Needs:* G1, and a long-document corpus whose licence is verified at 
      long-context arithmetic, which nothing independent has checked past 32K.
   All three pass on every book to 262144 and Chat's cap is deleted; otherwise the ceiling is the last band
   where all three pass.
-- The QAT measurement (now answered, and the build admitted: "Gemma 4 12B at 4 bits predicts worse the longer
-  the context..." in `BACKLOG.md`) uses the same corpus. Its metric is not perplexity: G1 showed raw-text
+- The QAT measurement (now answered, and the build made: `Quantization.md`, "Q4_0") uses the same corpus. Its metric is not perplexity: G1 showed raw-text
   perplexity cannot rank precisions on this model, since extra rounding scored better. It was planned as the KL
   divergence of each 4-bit build's next-token distribution from BF16's; it was answered by the per-token loss
   over BF16 on the same tokens (+0.03 against +0.69), a gap no choice of metric reverses.
@@ -465,7 +458,7 @@ measured". *Needs:* G1, and a long-document corpus whose licence is verified at 
     3.342, 3.458, 3.532 -- within 0.05 of the original BF16 in every band. Rounded to Q4_0 (32-element groups,
     FP16 scale; tied table at FP8 as in the package): 3.653, 3.324, 3.463, 3.518 -- within 0.03 of BF16 through
     32K, where Mila's FP4 of the original weights is 0.69 behind. The loss is not inherent to 4-bit weights; it is
-    what rounding costs weights that were not trained to be rounded. This is most of the QAT BACKLOG entry's
+    what rounding costs weights that were not trained to be rounded. This is most of the QAT
     question answered in advance of its KL measurement, and in QAT's favour. The QAT weights rounded to Mila's
     FP4 instead: 3.731, 3.484, 3.632, 3.729 -- +0.09 rising to +0.24 over BF16, a third of the original weights'
     +0.69 at 32K, and still rising with context. QAT fitted the weights to Q4_0's grid, evenly spaced integers in
@@ -677,7 +670,7 @@ harness for the card's quality line.
 - The 26B-A4B is a first publish, so it is not held for the 12B. Neither is the 12B's Q4_0 build, since
   2026-10-20: it changes the variant and the base model, so it is a new model, `gemma-4-12b-it-q4_0`, and
   the FP4 package is superseded rather than republished (`ModelDistribution.md`, *A model replaced by
-  another*). It ships when its own gates pass; G7's image and audio embedders, if they stay in the release,
+  another*). It ships when its own gates pass; G7's image and audio embedders
   come later as a revision of its repository.
 
 **G7 -- Image and audio input.** *Closes:* "Two questions decide the size of Gemma's image path" and "Gemma 4
@@ -685,15 +678,12 @@ harness for the card's quality line.
 
 - The two questions are reading, not building, and they decided what the 12B's one republish would carry, so
   they were answered early -- before G4 lands. Since 2026-10-20 the embedders are a revision of the Q4_0 12B's
-  own repository (G6). The build follows its BACKLOG entry and is the first item to drain
-  if the answers make it large.
+  own repository (G6). The build follows its BACKLOG entry, which is committed to v0.21.0, in every
+  application (`Gemma4Modality.md` 5.7).
 - **Answered 2026-10-04** (`Gemma4Modality.md` section 1): image soft tokens take ordinary positions, and they
   attend bidirectionally within their run. The second is a mask change in every prefill attention path, and
   it is the size of the work; the embedders are about 52M parameters, and the 12B's audio is one projection,
   not an encoder.
-
-**Independent of the order:** the drafter measurement ("Nobody knows whether Google's drafter would make Gemma
-4 12B decode faster") needs only today's prefill path and can run whenever a card is free.
 
 **Recommended order:** G1, then the G7 questions, then G2 with the QAT measurement, G3, G4, G5, G5b, G6, and the G7
 build last. G5b's first step, the baseline measurement, needs no code and can run before G4. G1 is already next; the G7 questions are cheap and decide the republish; G2 is correctness and
@@ -718,10 +708,19 @@ merging through a priority queue (a 74,700-character segment in 0.02 s), and
 `BpeTokenizer.Gemma.cpp` holds the ids to HuggingFace's on agentic text, each half mutation-checked. Qwen and Llama
 matched HuggingFace on the same kind of text the same day, as far as that text went: it was ASCII. Measured later
 that day, both match on every ASCII piece of the Qwen calibration corpus and differ on two thirds of the pieces
-holding any non-ASCII text (`BACKLOG.md`), and both loaders matched few of their checkpoint's added tokens whole --
+holding any non-ASCII text (below; the fix is `BACKLOG.md`'s), and both loaders matched few of their checkpoint's added tokens whole --
 Llama 7 of 256, Qwen 9 of 33 -- Gemma's defect again. The loaders now register every added token, and the suite
 holds both on ASCII agentic text and on every added token. Ruled out on the way: the FP8 cache, the softcap, the
 sampler.
+
+*Text outside ASCII, measured 2026-10-20* on `Tools/Quantization/corpus/calibration_qwen38_code.txt`, cut into 1,191
+pieces of about 2,000 characters. Every ASCII piece matches HuggingFace's ids for Llama and Qwen. Of the 368 pieces holding
+non-ASCII text, 247 differ for Llama (the count off by 4,797 of 199,137 tokens) and 243 for Qwen (5,814 of 188,280).
+`\p{L}` and `\p{N}` compile in no standard `std::regex`, so `BpeTokenizer` falls back to an ASCII scanner in every build;
+Qwen also has no NFC stage, which may account for some of its share. It shows in the loss: of the five PG-19 books
+ContextProfile scored on Qwen 3.8's 2.82-bit build at 74752, the one that is UTF-8 (26183, 13,532 non-ASCII bytes, curly
+quotes throughout) is the one that fails gate 1, in every band, at 2.86 to 2.99 nats a token. What it costs Qwen 4, which
+reads the same vocabulary the same way, is not measured.
 
 After the fix, RTX 5060 Ti, against llama.cpp v0.7.0 (build 11669) on Google's QAT Q4_0 GGUFs; t01 sampled 40 times at
 Gemma's settings (1.0, 0.95, 64), 450 tokens, where a miss is a call not closed within them; the Hermes short set
@@ -854,7 +853,7 @@ left a 26 MiB margin, and the card read zero free after the load.
 
 **Q5 -- Prompt-prefix reuse by snapshot and restore.** The agent blocker: without it every turn re-prefills the whole
 conversation -- 6.3 s at 8K on FP4, 52 s at 32K on 2.82-bit, each turn. The per-block `snapshotState` /
-`restoreState` exist; a whole-model property does not (`BACKLOG.md`, Mila::Agents, "Qwen refuses prompt-prefix reuse").
+`restoreState` existed when this was written, and a whole-model property did not; it is built (`../Core/Generation/PromptCaching.md`).
 
 **Q6 -- An FP8 KV cache.** A capacity item on 16 GB, not a nicety: 32 KiB a token saved across the 16 cached layers,
 about 1 GB at 32K, which is FP4's whole shortfall there.
@@ -1314,8 +1313,8 @@ streaming in Chat.
    `ROADMAP.md`'s Gemma 4 Complete text makes only their measurements this release. Recommend keeping it
    that way: each measurement carries a stop condition that can decline the work, so admitting the
    implementation first would commit to something the number may reject. **QAT resolved 2026-09-27:** its
-   measurement answered in QAT's favour and the implementation is admitted (item 14). **Drafter decided
-   2026-09-27: measurement only in 0.21**, on the QAT drafter against the Q4_0 12B.
+   measurement answered in QAT's favour and the implementation is admitted (item 14). **The drafter's
+   measurement answered in its favour too, and its loop is built** (`Gemma4Mtp.md`).
 6. ~~**Admit G4, G5 and G5b (8.2).**~~ **Done 2026-09-29:** Gemma 4 Complete's criterion was rewritten to the
    parity bar (item 9) first, then all three were admitted under it with no removal, recorded in `BACKLOG.md` as
    scope growth held to the release date. The 26B entry's "not more implementation" was corrected in the same
@@ -1379,7 +1378,7 @@ streaming in Chat.
     book, cost over BF16 at 24K-32K: today's FP4 +0.69; FP4 with query and key at FP8 +0.26 (+0.53 GiB); FP4 with
     all attention at FP8 +0.11 (+1.05 GiB); QAT at Q4_0 +0.03 (about +0.3 GiB; confirmed in llama.cpp). The
     fallback is all of attention, not query and key alone. **The Q4_0 policy is admitted to 0.21** -- deliberate scope growth against the 2026-12-15 date, since Gemma 4 is committed and must
-    hold up at agentic context lengths; `BACKLOG.md` carries it. **Source and delivery decided 2026-09-27
+    hold up at agentic context lengths. **Source and delivery decided 2026-09-27
    :** built from Google's BF16 QAT checkpoint by the reference Q4_0 rule (bit-identical to Google's GGUF,
     8.2 G2 result), and delivered as a Mila package. Google's only complete source is 22 GiB (the 26B-A4B's far
     more); its GGUF is small but has no image or audio weights and a Q6_K embedding. This refines item 16: a
@@ -1436,4 +1435,4 @@ streaming in Chat.
 - `Gemma4Mtp.md` -- the design behind the MTP row.
 - `Gemma4Modality.md` -- the design behind the image and audio rows, and G7.
 - `PromptCaching.md` -- the prefix-reuse row.
-- `TokenSampling.md` -- the device sampler Llama does not use.
+- `TokenSampling.md` -- the device sampler every family uses.

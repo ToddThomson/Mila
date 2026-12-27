@@ -1,6 +1,9 @@
 # Chat Configuration
 
-Layered Resolution of Defaults and Overrides for the Chat Adaptor
+Layered resolution of defaults and overrides for Chat.
+
+*Status: built. Sections 1 and 2 describe Chat before it, and section 10's phases are done. Where a section was later replaced it
+says so at its head.*
 
 ---
 
@@ -26,7 +29,7 @@ Four defects measured on 2026-08-14 all trace to this design rather than to any 
   evaluation path does not reach an answer.
 
 This specification replaces the single-file read with layered resolution, splits family facts
-from model facts and moves the model half out of the adaptor entirely, makes the default
+from model facts and moves the model half out of the application entirely, makes the default
 context a measurement of the user's card rather than a constant, gives the system prompts a
 resolution rule that does not depend on the working directory, and gives Chat a command line —
 including a one-shot `-p` and an exit-code contract, so that answering a question is something
@@ -70,7 +73,7 @@ Each layer overrides the previous **key by key**, never file by file.
 
 | Layer | Source | Purpose |
 |---|---|---|
-| 1 | Family invariants (compiled) | what the architecture can do |
+| 1 | Chat's defaults (compiled) | what holds for every model; the family table was removed (section 5) |
 | 2 | Model manifest (`ModelRecord`) | what this checkpoint recommends |
 | 3 | User config | how this person likes Chat |
 | 4 | Local config (found) | this checkout, or this image |
@@ -204,6 +207,7 @@ Read 2026-10-17:
 |---|---|---|---|---|---|---|---|
 | Qwen 3.8 27B | thinking | 1.0 | 0.95 | 20 | 0.0 | 0.0 | card, Best Practices |
 | Qwen 3.8 27B | not thinking | 0.7 | 0.80 | 20 | 0.0 | 1.5 | card, Best Practices |
+| Qwen 4 35B-A3B | thinking; not thinking | 1.0; 0.7 | 0.95; 0.80 | 20 | -- | --; 1.5 | card, read 2026-12-19: Qwen 3.8's settings |
 | Gemma 4, every size | any | 1.0 | 0.95 | 64 | -- | -- | card ("across all use cases") |
 | Llama 3.1 / 3.2 Instruct | any | 0.6 | 0.9 | -- | -- | -- | `generation_config.json`; the card states none |
 
@@ -234,12 +238,12 @@ and `"auto"` must not walk past the training length just because the card has ro
 clamps to `maximum_context_length`, while `default_context_length` is only what a user gets
 before they express a preference.
 
-**Publishing a model must not require editing a switch statement in a chat adaptor.** The
+**Publishing a model must not require editing a switch statement in an application.** The
 model knows its own size; it carries its own recommendation. Absent fields fall back to the
 family layer, so existing published models keep working and can be republished later.
 
 MIS and the Python binding read the same record, so the recommendation is shared rather than
-duplicated per adaptor. Their own sampling constants -- Chat's 0.8 / 40, the server's compiled 0.6 / 40 /
+duplicated per application. Their own sampling constants -- Chat's 0.8 / 40, the server's compiled 0.6 / 40 /
 0.9 and the Gemma setting its `.env` ships for every model -- are removed, not kept as a fallback. The family
 layer for sampling is the library's (`Distribution.FamilySampling`), never Chat's, because all
 three consumers fall back to it; the manifest's settings replace it whole, never knob by knob.
@@ -259,7 +263,7 @@ this section is how the rule was reached, and stays as its record.
 
 Neither a family nor a model default knows the user's card. Gemma 4 12B FP4 at 8192 measured
 **11.07 of 11.99 GB** on an RTX 4070 — at the edge. The same model on 24 GB could take far
-more; on 8 GB it fits nothing. No constant compiled into an adaptor can be right for all
+more; on 8 GB it fits nothing. No constant compiled into an application can be right for all
 three, which is why the 512 in §5 exists at all: it is a constant chosen to be wrong safely.
 
 **`context_length` therefore takes a positive integer or the string `"auto"`, and layer 1
@@ -770,7 +774,7 @@ it rather than held until they all exist.
 | 4 | Family invariants table; layered merge with `merge_patch`, recording origins; `--system-prompt` and `--context-length` join as patch producers | layer 1 becomes a working configuration; origins are what §6 and §8 both resolve against, and what the remaining flags plug into |
 | 5 | Give `predictFootprint` a failure reason; close the Gemma precision guard | auto has to report what it fell back to and why, which a predictor that discards its reason cannot support |
 | 6 | `context_length: "auto"` (§6), as the layer 1 default and a `--context-length` value | the constant that caused the truncation defect stops existing |
-| 7 | `default_context_length` / `maximum_context_length` in `ModelRecord` | new models stop requiring adaptor changes, and auto gains its upper bound |
+| 7 | `default_context_length` / `maximum_context_length` in `ModelRecord` | new models stop requiring application changes, and auto gains its upper bound |
 | 8 | Prompt resolution and the `Prompts/` rename (§8) | needs phase 4's origins; retires `Data/` |
 | 9 | `resolveConfigRoot()` | tidying, and the last thing tying configuration to the install tree |
 

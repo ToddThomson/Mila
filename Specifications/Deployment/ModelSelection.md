@@ -1,6 +1,6 @@
 # Model Selection
 
-**Status:** design, round 1 (2026-11-13). No code. Every answer below is a recommendation, marked
+**Status:** design, round 1 (2026-11-13), in no release. No code. Every answer below is a recommendation, marked
 provisional, until it is settled round by round as `Apps/Assistant/AssistantOnboarding.md` is settled.
 
 **Area:** how the planner uses Mila's measurements of a model -- to set the context it gives a model, and to choose
@@ -29,8 +29,8 @@ same numbers the planner's, so the program chooses as an informed person would.
 
 - **Reliable depth exists for three configurations, on recall alone** (`ContextProfile.md`, first profiles,
   2026-10-03/04): Gemma 4 26B-A4B Q4_0 with an FP8 global cache, 98304, past what fits; Qwen 3.8 27B 2.82-bit, 74752,
-  as far as it fits; Qwen 3.8 27B FP4, 16384, with its loss gate failing from 8K. Instruction retention and tool calls
-  at depth are not yet measured arms.
+  as far as it fits; Qwen 3.8 27B FP4, 16384, with its loss gate failing from 8K. Qwen 3.8 is deprecated (2026-12-27), and
+  what is measured of the others since, tool calls at depth among it, is in `ContextProfile.md`.
 - **Task scores barely exist.** `ModelEval.md`'s tools are built (IFEval, GSM8K, RULER, BFCL, the Hermes set), with
   a smoke run on real weights and Qwen 3.8's first BFCL sample (section 7, Phase 8). The thresholds a use case must
   meet are not set (section 10, decision 2). The noise floor is defined (6.3) and measured for no published model.
@@ -115,7 +115,7 @@ A **use case** is a minimum context and the score that measures it, from `ModelE
 |---|---|---|---|
 | Chat | the planner's floor | `ifeval` | -- |
 | Tool calling | the planner's floor | `bfcl` | -- |
-| Agentic work | 65536 | `hermes`, with `reliable_depth` to the minimum on all three arms | every activity today (onboarding question 9) |
+| Agentic work | 65536 | `hermes`, with `reliable_depth` to the minimum on all three arms | the whole app: one model, one conversation |
 | Long documents | the document band | `ruler_<band>` | -- |
 
 Models are ranked for a use case, best first:
@@ -180,4 +180,4 @@ Numbered for the rounds. Each answer is provisional.
 - The thresholds themselves (`ModelEval.md` 10, decision 2) and the measurements (`ModelEval.md`, `ContextProfile.md`).
 - Compaction (`Agents/Compaction.md`), which reads the same depth.
 - The card's layout (`ModelEval.md` 8).
-- Choosing a model per conversation or per activity in an application (`MilaAssistant.md` 3.2).
+- Which model an application uses for which work (`MilaAssistant.md` 3.2, `Direction/MilaVision.md` 9.1).

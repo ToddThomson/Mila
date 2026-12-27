@@ -137,7 +137,7 @@ sub-4-bit fitter in `Tools/Quantization` — one producer for every format, and 
 stops needing a GPU. The codebook path is already this shape (`:574`).
 
 Blocked on the FP4/FP8 codecs above. Takes Chat's load-time quantization keyword with it. An API
-change to `Lib/Src`, which is why it waits. [[project_quantization_offline]]
+change to `Lib/Src`, which is why it waits.
 
 ## Python binding — numeric access, not component access
 
@@ -240,7 +240,7 @@ policy and are untied. Three fixes, each mirroring Gemma — pass the policy to 
 (`Llama.ixx:117`) and `lm_head` (`:119`), and implement tying when `tie_word_embeddings` is set.
 
 Llama's `preatt`/`att` also span the full context where Gemma's ring does not. Separate, and
-dominant at long context. [[project_llama_chassis_memory_gates]]
+dominant at long context.
 
 Tying is offered to a contributor as [#21](https://github.com/ToddThomson/Mila/issues/21).
 
@@ -417,7 +417,7 @@ while returning `cb2-3` where that returns `codebook` — a Qwen constant behind
 
 `Publishing/README.md:40` says "the two Llama cards are the template", and template-by-example is
 what propagated one meaningless sentence into all six cards verbatim. The end-user prose rules are
-written; the template comes next, then the card rewrites. [[feedback_end_user_prose_boundary]]
+written; the template comes next, then the card rewrites.
 
 ## `/models --online` answers SUPPORT but cannot answer FIT
 
@@ -595,7 +595,7 @@ code); staging the sub-4-bit prefill to FP8 so it reaches the sm89 tensor GEMM i
 one, gated on e4m3's 3 mantissa bits over 2.82-bit codes; the per-chunk staging dequantize,
 unmeasured across the rung ladder (`Qwen.ixx:110`); tensor cores for the DeltaNet chunked kernel,
 worth ~13% of prefill; and whether Gemma's ring softmax is reachable from Qwen's 16 full-attention
-layers. [[project_w4a16_prefill_gemm]]
+layers.
 
 ## Native low-precision compute (Blackwell+)
 

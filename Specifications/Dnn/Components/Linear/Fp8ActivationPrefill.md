@@ -1,5 +1,8 @@
 # FP8-Activation Prefill GEMM (W4A8-FP8)
 
+**Where it applies now** (2026-12-27): the prefill of an FP4 `Linear` on CUDA, which is Mila's quantize-on-load format and that of
+the published Llama packages. Gemma 4 and Qwen 4 are published in Q4_0, whose prefill is an INT8 GEMM (`../../Quantization/Quantization.md`).
+
 Status: **VALIDATED, shipped ON — all gates green 2026-07-13** (spec 2026-07-12; per-tensor version
 shipped ON in +98, reverted in +99 for incoherent generation; root-caused and fixed 2026-07-13). Final
 form: **per-token** (row absmax) activation scales applied exactly by a post-GEMM epilogue (Section 5.2),
@@ -49,8 +52,8 @@ prefill linear GEMMs on **FP8 tensor cores (~2x BF16)** instead of the current B
 
 - Gemma 4 12B FP4 prefill, 22496 tokens @ 48K: **Mila 1056 tok/s vs llama.cpp (Q4_K_M/int8) 2063 tok/s = 1.95x
   behind.** The gap is *entirely* the activation-precision / tensor-core-rate factor (chunk sizing is already
-  correct; see [[project_w4a16_prefill_gemm]]).
-- Standalone cuBLASLt microbench (`scratchpad/fp8_gemm_bench.cu`): **FP8xFP8 = ~2.0x BF16xBF16 on the 4070**
+  correct).
+- Standalone cuBLASLt microbench (nvcc `-arch=sm_89`, not kept): **FP8xFP8 = ~2.0x BF16xBF16 on the 4070**
   (1.90-2.11x across prefill shapes), and **regular FP32 accumulate already hits the 2x** (fast-accum not
   needed -> we keep accumulate precision). Consumer-Ada FP8 is NOT gated.
 - Expected outcome: prefill from ~1.95x-behind to **~1.1-1.3x** (competitive). End-to-end is < 2x because
@@ -62,7 +65,7 @@ prefill linear GEMMs on **FP8 tensor cores (~2x BF16)** instead of the current B
 Same 2x on Ada, but FP8 E4M3 is floating-point (tolerates activation outliers int8 clips -> more likely to
 pass the existing oracle), and cuBLASLt has a **native** FP8 GEMM — we reuse the tuned library instead of
 hand-rolling an int8 MMQ kernel. (The Stage-1/2 fused W4A16 experiments showed a hand kernel does not casually
-beat cuBLASLt; see [[project_w4a16_prefill_gemm]].)
+beat cuBLASLt.)
 
 ---
 
@@ -201,8 +204,8 @@ the industry-standard inference activation format — but it is the honest failu
 - End-to-end prefill: **~1.95x-behind -> ~1.1-1.3x** vs llama.cpp @48K (attention + activation-quant don't
   halve). Confirm with `ProfileModel --model gemma --phase prefill --seq-len 22496 --context-length 49152
   --quantization fp4` with the toggle on vs off, against the 1056 tok/s baseline.
-- **Re-measure the CURRENT binary** each time (a stale ProfileModel drove a whole session of wrong analysis —
-  see [[feedback_save_per_result_not_per_session]]).
+- **Re-measure the CURRENT binary** each time (a stale ProfileModel once gave a whole run of wrong
+  analysis).
 
 ---
 
@@ -210,8 +213,7 @@ the industry-standard inference activation format — but it is the honest failu
 
 1. `cuda_fp4_dequantize_to_fp8` kernel (+ per-tensor/per-channel FP8 weight scale, computed at load).
 2. `cuda_quantize_bf16_to_fp8` activation kernel + dynamic scale (per-tensor first).
-3. cuBLASLt FP8 plan builder + plan-cache entry (TN, scales, E4M3->BF16, FP32 accum). Reference:
-   `scratchpad/fp8_gemm_bench.cu`.
+3. cuBLASLt FP8 plan builder + plan-cache entry (TN, scales, E4M3->BF16, FP32 accum).
 4. Wire the FP8 branch in `CudaLinearOp::forward` behind `kUseFp8ActivationPrefill` (prefill/batched only;
    decode matvec untouched).
 5. Load-time: compute + store the FP8 weight scale(s) alongside the existing FP4 quantization.
@@ -223,7 +225,4 @@ the industry-standard inference activation format — but it is the honest failu
 
 ## References
 
-- Measured baselines, the stale-binary correction, and the FP8 microbench: [[project_w4a16_prefill_gemm]],
-  worklog `WORKLOG.md`.
 - Existing FP4/FP8 quant pipeline: `Quantization.md`, `CudaLinearOp.ixx`.
-- Reusable FP8 GEMM microbenchmark: `scratchpad/fp8_gemm_bench.cu` (nvcc -arch=sm_89, cuBLASLt).

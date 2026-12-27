@@ -7,6 +7,11 @@ trustworthy.
 Scoped 2026-07-29 from a read of the shipped code. Defects found during that read are tracked in
 [BACKLOG.md](../../../BACKLOG.md); this document carries the design and the order of work.
 
+**Status, 2026-12-27.** *Distribution is built, and shipped in v0.20:* Mila's weights are safetensors files, written pre-quantized by
+`Tools/ExportArtifact` and read by `WeightsReader`, and the package around them is `../../Distribution/ModelDistribution.md`'s.
+The flat `.bin` below is what it replaced; `convert_weights.py` can still write one. *Checkpoints:* phases 0, 1, 4 and 5 are done, 2 and 3 are built and tested on
+GPT alone, and phase 6, resuming a training run, is not started. Whether component checkpoints stay at all is `Issues/Vnext.md`'s.
+
 ---
 
 ## Why
@@ -269,9 +274,9 @@ means a visible loss bump at the resume point.
 
 *Done when:* the Phase 5 resume test shows no discontinuity at the seam.
 
-### Phase 7 — the distribution artifact (vNext)
+### Phase 7 — the distribution artifact (built in v0.20)
 
-Quantized-tensor serialization in the flat format, turning a 22.2 GB Gemma BF16 artifact into roughly
+*What follows is the plan as it was written.* Quantized-tensor serialization in the flat format, turning a 22.2 GB Gemma BF16 artifact into roughly
 7 GB and making hosting viable. Depends on nothing in Phases 0–6 except the vocabulary. **The
 artifact this phase emits is safetensors, not `MILA`** — see the section below for why that costs
 nothing.
@@ -398,9 +403,9 @@ Quantization then diverges on its own axis, and the split is worth recording:
 | | Mila | Ecosystem |
 |---|---|---|
 | FP8 | `FP8_E4M3` storage, FP32 scales, per-channel `[out]` | compressed-tensors `float-quantized`, strategy `channel` — **substantively the same** |
-| FP4 | `UINT8`-packed `FP4_E2M1`, FP32 scales, **group 128** | NVFP4 is E2M1 / group 16 / FP8 scales; MXFP4 is E2M1 / group 32 / UE8M0 scales; GPTQ and AWQ are int4 packed into int32 |
+| FP4 | `UINT8`-packed `FP4_E2M1`, FP32 scales, **group 128 or 64**; Q4_0 since v0.21's cycle, int4 with an FP16 scale per 32, the GGUF format's codes in Mila's own layout | NVFP4 is E2M1 / group 16 / FP8 scales; MXFP4 is E2M1 / group 32 / UE8M0 scales; GPTQ and AWQ are int4 packed into int32 |
 
-**Mila's FP8 would interoperate; Mila's FP4 matches nothing.** Group 128 with FP32 scales is its own
+**Mila's FP8 would interoperate; Mila's FP4 matches nothing.** Group 128 or 64 with FP32 scales is its own
 point in the design space — coarser grouping, cheaper scale storage than NVFP4. Moving to group 16 or
 32 to match is not a serialization change: it reaches into the W4A16 tile-load dequant and the decode
 matvec and it would move the measured FP4 numbers. That decision must never be made as a side effect
@@ -462,8 +467,7 @@ is the load-bearing decision; safetensors does not cross it.
 
 ### Sequencing
 
-W is settled and carries no schedule of its own — it is a property of the Phase 7 writer. That leaves
-**Phase 7, then R**, both vNext under the freeze. R stays independent and much larger; its cost is
+W is built, with Phase 7. That leaves **R**, which no release has. It stays independent and much larger; its cost is
 dominated by the `config.json` mapper and the fusion contract, neither of which Phase 7 touches.
 
 R is also the more valuable direction, and worth stating plainly so the outbound framing does not
@@ -473,32 +477,9 @@ consumer waiting on Mila files; inbound assumes only that other people publish m
 
 ---
 
-## Freeze boundary (v0.20)
-
-In bounds — defect repair in shipped code:
-
-- Phase 0 (throw instead of no-op)
-- Phase 1 (the scoping and metadata-namespace fix)
-- Phase 2 and 3 are arguable: they repair `save_` implementations that exist and are wrong, but the
-  four empty ones are closer to unwritten than broken. Treat as a scope call.
-
-Out of bounds — feature additions, vNext:
-
-- Phase 4 (the load traversal) and Phase 5 (the model API)
-- Phase 6 (optimizer state)
-- Phase 7 (quantized distribution artifact)
-
-Phase 0 alone is worth doing under the freeze regardless of where the rest lands: it converts a
-silent-corruption path into an honest refusal, which is what hardening toward a production release
-means.
-
----
-
 ## Open decisions
 
-1. **Whether Phases 2–3 ride the freeze.** They are the difference between "save refuses" and "save
-   works", and they are two of the cheaper phases. Doing 0–3 and stopping leaves a save path that is
-   correct and a load path that does not exist, which is a defensible place to pause.
+1. ~~**Whether Phases 2–3 ride the freeze.**~~ They did, and the freeze is over.
 2. **Whether `Architecture` mode survives.** Nothing consumes it, and reconstructing a network from
    serialized topology is what `NetworkFactory`'s string registry exists for — the pattern being
    phased out. If concrete models reconstruct themselves through `fromCheckpoint`, `Architecture`

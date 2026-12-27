@@ -18,7 +18,7 @@ What can still close the tree is a **release-window hold**: during a release the
 
 One rule outlives the freeze, because it was never really about it: **an app adds no capability to the library**, it only exposes what the library already has. So a gap between what Mila can do and what Chat or MIS reaches is a defect in the demonstration, not a feature request.
 
-Primary validated targets: Llama 3.2 3B Instruct (BF16, FP8, FP4), Llama 3.1 8B Instruct (FP4 default, FP8 alternative), Gemma 4 12B Instruct (Q4_0), and Qwen 4 35B-A3B (Q4_0 experts, Q8_0 dense layers). Qwen 3.8 27B is dropped from 0.21 (2026-12-26): its v0.20 FP4 package still loads, and it gets no new work. The chat harness has **no compiled-in default model** — a fresh store has none, and one is installed by name.
+Primary validated targets: Llama 3.2 3B Instruct (BF16, FP8, FP4), Llama 3.1 8B Instruct (FP4 default, FP8 alternative), Gemma 4 12B Instruct (Q4_0), and Qwen 4 35B-A3B (Q4_0 experts, Q8_0 dense layers). Qwen 3.8 27B is deprecated (2026-12-27): its v0.20 FP4 package still loads, it gets no new work, and Qwen 4 27B replaces it once it has an official release. The chat harness has **no compiled-in default model** — a fresh store has none, and one is installed by name.
 
 ---
 

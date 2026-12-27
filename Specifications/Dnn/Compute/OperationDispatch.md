@@ -299,7 +299,7 @@ are deleted once all components are migrated.
 
 ```
 Compute/Operations/
-  OperationTraits.ixx              aggregator — export import Template + :Cuda
+  OperationTraits.ixx              aggregator — export import Template, :Cuda and :Metal
   OperationTraits.Template.ixx     unified primary template; concepts
   OperationTraits.Cuda.ixx         :Cuda partition — all CUDA specializations
 
@@ -408,12 +408,12 @@ legible than MSVC's `C7602` form.
 
 This is `Src` work spanning the dispatch core and every op's constraint, so it is
 adopted incrementally rather than as a big-bang refactor. **(A) has landed**, which
-is what makes a missing specialization read as a sentence. The capability predicate
-(B) is the design target and has not; it is tracked in `Issues/Vnext.md`.
-
-The original plan was to pair (B) with the FP16 removal, when each op's
-supported-precision set would be made explicit anyway. That carrier no longer
-exists — FP16 is not used in Mila — so (B) needs its own pass or a new pairing.
+is what makes a missing specialization read as a sentence. **Of (B), the predicate has
+landed**: `OperationSupported` (`OperationTraits.Template.ixx`) says whether a
+specialization exists, and the weight and KV-cache dispatches ask it before they build
+a format, which is how Metal's formats are reached as they land. A kernel's own
+constraint does not reference it yet, so a row whose kernel cannot serve it still fails
+inside the kernel; that half is tracked in `Issues/Vnext.md`.
 
 ---
 

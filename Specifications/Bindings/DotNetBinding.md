@@ -2,12 +2,12 @@
 
 A C ABI over Mila's binding surface, and a C# library that projects it through P/Invoke: the second
 language projection after Python, and the first consumer of the C ABI that `Direction.md` 8 decision 3
-expects at the `AI` boundary.
+expects at `Mila::Agents`'s boundary.
 
 **Status:** draft, 2026-10-21. **Experimental until v0.22.0 or later**: the ABI and the
 C# API may change in any commit, and both say so to their callers (sections 3.1 and 4.1). Phase 1a is
 built (`Lib/Bindings/DotNet`, `Lib/Bindings/Native/mila.h`): the C# library runs against a mock. Phase 1b, `MilaNative`
-over the real library, is not, so no model runs from .NET yet. Decisions and open questions are in
+over the real library, is not, so no model runs from .NET yet. It is not v0.21.0 work. Decisions and open questions are in
 section 8.
 
 ---
@@ -304,7 +304,8 @@ configures and builds the mock with CMake first, so opening `Mila.slnx` and runn
 - **`mila.h`**, the contract, and the C++ implementation of it over the binding surface, one `.cpp` per
   table in section 3 (`Mila.Native.Runtime.cpp`, `.Store.cpp`, `.Model.cpp` and so on).
 - **A CMake target `MilaNative`**, a shared library, behind `MILA_ENABLE_DOTNET_BINDINGS`, default OFF
-  while the binding is experimental, and requiring CUDA as `MilaPy` does.
+  while the binding is experimental, and requiring a device backend as `MilaPy` does: CUDA today, and Metal when the
+  Python binding has it, since the two take their device from one surface.
 - **Two exception types in the surface,** `ModelNotInstalledError` and `DeploymentRefusedBindingError`, each
   derived from `std::runtime_error` and each in its own module file, thrown where `Mila_py.Wrappers.cpp`
   throws `std::runtime_error` for those two cases today. pybind11 translates a `std::runtime_error`
@@ -353,7 +354,7 @@ configures and builds the mock with CMake first, so opening `Mila.slnx` and runn
    `Mila.Llm`. Repacking them into packages of Mila's own, as the wheel's dependencies spare the Python
    user, is the aim beyond it, and waits on reading the CUDA licence's redistribution terms. **The package name is decided: `Mila.Llm`** -- PyPI's `mila-llm`
    in NuGet's spelling, with .NET's casing for a three-letter acronym. `Mila` alone is taken on NuGet.org,
-   and `Mila.AI` reads as the Quebec AI institute's; a `Mila.AI` namespace from v0.22.0 sits inside it.
+   and `Mila.AI` reads as the Quebec AI institute's; the agents API's namespace, when it is projected, is `Mila.Agents`, after the library's `Mila::Agents`.
    Native packages, if the CUDA answer needs them, are `Mila.Llm.Native.<rid>`.
 4. **Where the C# sample lives once the binding is stable:** `Samples/QuickStart/CSharp`, beside Python's,
    is a published surface the website links, so it waits for the experimental status to end.

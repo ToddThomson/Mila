@@ -43,7 +43,7 @@ enclosing namespace. Note two distinct uniqueness rules:
 
 ---
 
-## 1. Four archetypes — test inherited machinery exactly once
+## 1. Five archetypes — test inherited machinery exactly once
 
 | Archetype | Files | Tests | Does NOT test |
 |---|---|---|---|
@@ -84,8 +84,7 @@ component can prove only the *black-box* wiring (build the quantized component, 
 `loadParameter` drive `quantize()`, assert `forward()` ~= the BF16 reference within
 a format-appropriate tolerance, assert `backward()` throws); the *white-box* checks
 (scales == host absmax, nibble packing) can only live at the op layer. This residue
-is **net-new** coverage — drought-era code with no authored test — tracked as the
-quantization backfill item in BACKLOG, *not* a revival of the old op tests.
+is **net-new** coverage — drought-era code with no authored test — *not* a revival of the old op tests.
 
 Consequences of the boundary:
 
@@ -232,7 +231,7 @@ re-test the base machinery.
 
 The source Doxygen is the contract. Each `@throws` becomes a `Region_ThrowsWhen…`
 test. This binds the suite to the documentation and surfaces drift — writing
-these tests is what flushes out stale comments for the Alpha.9 documentation pass.
+these tests is what flushes out stale comments.
 
 ---
 
@@ -266,6 +265,9 @@ translation unit; it has to be the file boundary:
 
 This is the structural reason the ratchet stays green: a CPU-only build compiles
 and runs the device-independent set without ever instantiating the CUDA path.
+
+**Metal is a third file.** `<Component>.Metal.cpp` compiles on a Mac alone. Where both backends are held to one bar, the checks are
+written once in a header both files include (`Qwen4TransformerChecks.h`).
 
 ### Precision lives *inside* the device file
 
@@ -351,9 +353,9 @@ shape behavior (section B). It has three dimensions:
    **not** assert buffer-reuse internals (an implementation detail).
 3. **`initialize_parameters` true / false** — `false` (weights load; values
    filled later by `loadParameter`) is what inference uses — test it now. The
-   `true` (train-from-scratch) assertions are **deferred to Alpha.8**, because the
-   active `xavier` is currently a no-op stub; asserting init=true now would only
-   codify a known gap.
+   `true` (train-from-scratch) case fills the weights through `xavier`, whose own
+   values `Random.Cuda.cpp` tests; a component's test asserts that its weights were
+   filled and its bias, where it has one, is zero.
 
 ### Naming recap
 

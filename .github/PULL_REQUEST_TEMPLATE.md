@@ -54,7 +54,7 @@ Three things make a number checkable by someone who is not you:
 - [ ] Builds clean (note your compiler: MSVC 2026 / Clang 22)
 - [ ] Tests added or updated for the change, and `ctest` passes — on `x64-validate`, or on
       `x64-debug-cpu-only` / `linux-clang-cpu-release` if you have no NVIDIA GPU
-- [ ] A new kernel or operation has a `*_MatchesReference` test against the CPU path
+- [ ] A new kernel or operation has a `*_MatchesReference` test against a reference computed on the host
 - [ ] Documentation / Doxygen updated where the public API changed
 - [ ] Relevant design doc under `Specifications/` updated for significant changes
 

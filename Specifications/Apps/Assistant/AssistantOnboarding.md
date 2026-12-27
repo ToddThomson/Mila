@@ -684,8 +684,9 @@ and its card (*Move to it*, *Stay*, *This model suits this computer best*).
 - **Not built:** offering a declined download again from use; the facts from the app beyond the tools; the setup in
   the real window (the mock's scenarios 21 and 23 play it in the page); the macOS and Linux builds.
 
-**The models offered for coding and multi-step work, and the cache they run with:** Gemma 4 26B-A4B at 4 bits and
-Qwen 3.8 27B, in the local store, for coding and multi-step plans, on a 16 GB CUDA card, each with the FP8 cache.
+**The models offered for coding and multi-step work, and the cache they run with,** as of 2026-11-25: Gemma 4 26B-A4B at 4 bits
+and Qwen 3.8 27B on a 16 GB CUDA card, each with the FP8 cache. Qwen 3.8 is deprecated since (2026-12-27) and no longer
+offered; Qwen 4 35B-A3B is the general-purpose model beside Gemma (*Experts*, below). The rule for the cache stands.
 
 - **On the local model hub** (`Data/Hub`, for testing the setup on this PC): Gemma 4 26B-A4B Q4_0, packaged from the
   store's copy with its display name, licence and the `agentic` mark it carried; and Qwen 3.8 27B `fp4-cb3`, the build
@@ -759,15 +760,15 @@ setup's context, with no project asked, and renamed the setup's chat under the p
 
 - **The setup's chat ends with the setup.** Mila's last reply there, in its own words, says what it kept and asks what
   they would like to start with, and starts no work (the tool's result says so). The chat is then a record, kept as
-  *Greetings* (the earlier rounds above keep the old title *Setting up Mila* as they were written), read-only, as every ended chat is (`AssistantProjects.md` 7.1); its record holds `ended`.
+  *Greetings* (the earlier rounds above keep the old title *Setting up Mila* as they were written), read-only, as every ended chat is (`AssistantMasterSession.md` 5); its record holds `ended`.
 - **The person's next message starts a new chat**, in no project and with no folder, on the general prompt, named by
   Mila as every new chat is. Lasting work then brings the project question there, and the project its folder. The
   bar in the ended chat says *Start a new chat*. Round 12's *the chat just ended abruptly* is answered by Mila's own
   closing words and the bar taking the next message, not by carrying the chat on.
 - *Set me up again*, when it is built, begins a new setup chat rather than reopening this one.
-- *2026-12-07:* every other chat can be resumed (`AssistantInterface.md` 4.7), and *Greetings* still hands off as
-  above. For an hour it was resumable too, and the first request after the setup stayed in it, which broke the hand-off; it
-  was restored the same day.
+- *2026-12-07:* for an hour *Greetings* could be written in again, and the first request after the setup stayed in it, which
+  broke the hand-off. Since 2026-12-14 no earlier chat is written in again (`AssistantMasterSession.md` 5).
+- **Open:** how a setup left unfinished goes on, its chat being one that is only read (`Issues/Vnext.md`).
 
 **Built 2026-11-26, on Windows.** As above. Run on the real session (the local model hub, a throwaway Mila
 folder, the 16 GB card): the setup picked the 26B-A4B, downloaded and loaded it in about 55 s at 75,776 tokens, the
@@ -778,7 +779,7 @@ and Linux builds.
 **Open:**
 
 - **The macOS part.** The planner suggests by what fits and by the `agentic` mark, and neither says whether this
-  backend runs the model whole. On Metal in v0.21.0 the Gemma 26B-A4B and Qwen 3.8 whole are `Issues/Vnext.md`'s
+  backend runs the model whole. On Metal the Gemma 26B-A4B and Qwen 4 35B-A3B have not been run whole
   (`../../Dnn/Compute/Devices/Metal/MetalBackend.md`), so a Mac with the memory for either could be suggested a model Metal does not yet run;
   round 8's pick was held to the onboarding-ready models, of which Gemma 4 12B runs on Metal. The one download is not
   done on macOS until the suggestion leaves out what the backend cannot run (open).
@@ -900,4 +901,3 @@ to be (2026-11-15):
 - Choosing a model per conversation after the first run (`MilaAssistant.md` 3.2's library query, a proposal for
   `Mila::Agents`).
 - The screens for a store with models and none loaded (`MilaAssistant.md` 3.4).
-- The renaming of the app and its folder to Mila Assistant.

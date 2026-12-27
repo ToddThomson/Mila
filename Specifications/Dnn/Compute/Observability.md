@@ -1,6 +1,8 @@
 # Observability
 
-**Status: design, opened 2026-08-24. Carved into v0.20.**
+**Status: built, shipped in v0.20.** Opened 2026-08-24. Left open: whether a network's tree is public (6.1), what
+a component declares of its inputs (11.1), and a typed way to read a published tensor's values (`Issues/Future.md`). None is
+in v0.21.0.
 
 This answers the positioning question `TransformerApiReadiness.md` item 6 parked the same
 day: *"needs a positioning decision on whether observability is a Mila feature at all."*
@@ -162,7 +164,7 @@ are two paths to the tree, and a synonym is a defect. The mitigation is that the
 door is deliberately not a second traversal API: it resolves and describes, and hands back the
 same `Component` and `ITensor` types everything else already uses.
 
-**Revisit in v0.21**, once items 2, 7 and 8 have landed. Publishing is purely additive at that
+**To revisit** once items 2, 7 and 8 have landed; it is not v0.21.0 work. Publishing is purely additive at that
 point, and the user-written generation loop can shape the entry point instead of being served
 by accident.
 
@@ -584,17 +586,17 @@ it gets routed around. Ship the attach path with the publication next time.
 `const ITensor&`, whose `rawData()` is type-erased, so a consumer that wants numbers rather
 than shapes does a `dynamic_cast` to `Tensor<TPrecision, MR>` and its own `toHost`. That works
 and is what both consumers do, but it means every value-reading sink has to name the model's
-compute precision. Whether observation should offer a typed convenience is a v0.21 question;
+compute precision. Whether observation should offer a typed convenience is open (`Issues/Future.md`);
 the capability is present either way.
-- ~~**Does a component's signature become part of its contract?**~~ **Decided: deferred to
-  v0.21** — see 11.1, which also corrects the failure history originally cited for it.
+- ~~**Does a component's signature become part of its contract?**~~ **Decided: not in
+  v0.20**, and not taken up since — see 11.1, which also corrects the failure history originally cited for it.
 - ~~**`ROADMAP.md`.**~~ **Done 2026-08-26.** v0.20 read as a hardening release; it now states the
   pair — a 27B model at 2.82 bits on a 12 GB card *that you can open and read* — and observability
   is a theme of its own with its own success criteria, joined to a matching BACKLOG bucket. The
   rewrite also corrected the Future tail, which still described Qwen as an unbuilt third
   architecture family.
 
-### 11.1 The component signature — DEFERRED to v0.21 (decided 2026-08-25)
+### 11.1 The component signature — deferred (decided 2026-08-25)
 
 **The question:** should `Component` describe what passes *through* it, alongside what it
 holds? Signature here means arity, the role of each input, shapes, and dtypes.
@@ -640,7 +642,7 @@ to answer — *view into any layer* is delivered in full by `getOutputs()` plus 
 every component on every pass. The input declaration is an additional capability, not the missing
 half of this one.
 
-The argument below is retained unchanged as the v0.21 starting point.
+The argument below is retained unchanged as the starting point if it is taken up.
 
 **This recovers information rather than inventing it.** PyTorch cannot answer the question
 because `forward(*args)` genuinely does not know until it is called. Mila's situation is the

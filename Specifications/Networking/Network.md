@@ -1,7 +1,7 @@
 # Networking
 
-Status: **proposed**, 2026-11-15. **Phase 1, the move, is built** (the same day, section 7), and so are **phase 2, one User-Agent, phase 3, the client serving every use, and phase 4, the build
-option's name** (each agreed the same day). The layer the
+Status: **built**, 2026-11-15, all four phases (section 7): the move, one User-Agent, the client serving every use, and the build
+option's name. Section 1 describes the code before it. The layer the
 library reaches the network through, its place among the others, what it holds and what it does not, and the work
 that moves today's code into it. The HTTP client's own design stays in [HttpClient.md](HttpClient.md); this
 document decides the layer around it.
@@ -34,7 +34,7 @@ own policy:
 Neither is wrong today. The page reader sends no token, and web search follows no redirect. But each is the
 duplication `HttpClient.md` 3 named, one layer up.
 
-## 2. Decisions proposed
+## 2. Decisions
 
 1. **`Mila::Networking` is a folder of the Mila library, not a library of its own.** `Lib/Src/Networking/`, in the
    `Mila` target like `Dnn`, `Distribution`, `Deployment` and `Agents`, brought by `import Mila;`. One library,

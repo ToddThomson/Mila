@@ -370,7 +370,7 @@ sketch omitted. Resolution: **drop to the `mma.sync.aligned.m16n8k16.f32.bf16.bf
 knows the rows of its accumulator registers and can apply `alpha_row`. This is how CUTLASS /
 FlashAttention-2 do it; the `wmma` convenience API is not sufficient here.
 
-**Bring-up (correctness first, then throughput):**
+**Order of work (correctness first, then throughput):**
 
 - **Stage 1 -- DONE + VALIDATED 2026-07-10.** `CudaGqaFlashPrefillParity` green. Simplest
   correct shape: **one warp** per `(b, head, 16-row tile)` (not the W=8 split -- single warp

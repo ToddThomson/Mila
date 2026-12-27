@@ -210,7 +210,8 @@ server's does today.
    that returns at once.
 4. **Sharing a prompt's start between places.** Agents begin with the same system prompt and tools. A place could be started
    from a copy of another's state at that point, on the device.
-5. **The release.** Direction places the server's rebuild on `Mila::Agents` in v0.22.0.
+5. **The release.** Direction places the server's rebuild on `Mila::Agents` in v0.22.0, so phase 3, which needs it, follows
+   it there.
 6. **Several short prompts in one chunk** (`../Dnn/Quantization/KvCache/SequencePlaces.md` 4.2), once the rest runs.
 
 ## 11. Rules it touches

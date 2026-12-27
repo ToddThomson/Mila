@@ -62,16 +62,10 @@ model:
 
 This stabilizes output by suppressing "ghost" thought channels the larger
 sizes may otherwise emit even when thinking is off. `formatGemmaPrompt`
-implements this (only B12 is offered by this harness today; E2B/E4B/26B/31B
-are unimplemented, so the size branch is currently unconditional for Gemma).
+implements this for the 12B and the 26B, the sizes Mila runs, so it has no size branch.
 
-**Not yet re-verified:** whether stuffing the effort-level instruction text
-(`kThinkingEfforts` budget wording) directly after `<|think|>` -- rather than
-`<|think|>` sitting bare immediately before `<turn|>` as the vendor's minimal
-example shows -- affects thinking-channel stability. Both captured tool-call
-sessions had thinking *on* and both showed an empty leading thought channel
-before the model did anything else, which may or may not be this effect;
-not isolated yet.
+Gemma has no effort levels: its template's variables are `enable_thinking` and `preserve_thinking`, and Mila adds
+no wording of its own.
 
 ## Enabling thinking
 
@@ -108,11 +102,7 @@ Bare literals (number/bool/null) unquoted; strings take the `<|"|>` delimiter.
 Nested object keys stay **bare** in argument bodies (the template's `escape_keys=False`);
 only tool *declarations* wrap keys in the delimiter.
 
-*Corrected 2026-07-16: the `key: value` spacing and the raw-JSON container rendering
-documented here previously were both off-spec — see BACKLOG "MIS -> Gemma 4 migration".*
-
-**Tool declaration grammar** (advertised in the system turn, MIS only — the runtime
-module has no declaration renderer):
+**Tool declaration grammar** (advertised in the system turn, `serializeToolDeclarations`):
 
 ```
 <|tool>declaration:name{description:<|"|>..<|"|>,parameters:{properties:{city:{description:<|"|>..<|"|>,type:<|"|>STRING<|"|>}},required:[<|"|>city<|"|>],type:<|"|>OBJECT<|"|>}}<tool|>
@@ -123,16 +113,11 @@ nullable, properties/required, type), not alphabetical; declarations concatenate
 separator.
 
 **Render and parse are inverses** over this value grammar (recursive descent both ways),
-pinned by a render→parse round-trip oracle in both implementations. The renderer is
+pinned by a render→parse round-trip test. The renderer is
 STRICT — it emits only the trained form. The parser is LENIENT — it also accepts plain
 double quotes and stray whitespace around `:` and `,`, because it reads what the model
 emits and the model is inconsistent. Malformed input degrades (a truncated call keeps the
 arguments parsed so far) rather than throwing.
-
-*Fixed 2026-07-16: the parser previously had no container recursion, so an array- or
-object-valued argument truncated at the first comma inside the container and spilled the
-remainder out as bogus sibling arguments, destroying unrelated keys. Observed live under
-Claude Code. See BACKLOG "MIS -> Gemma 4 migration" item (7).*
 
 **String-value delimiter (corrected 2026-07-06).** String values are wrapped in the
 registered `<|"|>` delimiter token (`cmd: <|"|>ls -F<|"|>`), NOT plain ASCII double
@@ -172,45 +157,15 @@ up to a small round cap. A result is rendered as the template renders text, whol
 `value:`. (The runtime grammar replaced the retired `Chat.GemmaToolCallParser.ixx` on
 2026-07-07; Chat rendered its own prompt until 2026-10-20.)
 
-**The whole grammar now lives in that module, and "shared with both adaptors" is finally
-literal.** It was not: the value grammar came down first while the turn template, the
-`<|tool>` declaration renderer and answer extraction stayed in the server's
-`gemma_protocol.py`, and a *second* template sat in its `prompt.py` — three implementations,
-which drifted exactly as duplication does. The chat harness advertised tools as a
-JSON array under a line of prose while the server rendered the trained
-`<|tool>declaration:...<tool|>` form, so one model received materially different prompts
-depending on which adaptor a user was holding, and only the server's was the form the
-model was tuned on. `Gemma.Protocol.ixx` now owns the template, the declaration renderer,
-`extractAnswer` and `stripControlTokens`; the binding projects them as `gemma_format_prompt`
-/ `gemma_tool_declarations` / `gemma_parse_tool_call` / `gemma_extract_answer`; and
-`gemma_bridge.py` holds only what is genuinely a server's — which tools a harness should
-advertise at all, and the correlation id the Anthropic wire requires. `gemma_protocol.py` is
-retired in place. The two were checked byte-for-byte before it was unhooked.
+**One implementation, in the library.** The grammar was once written three times, in the library, in the server and in the
+server's prompt builder, and drifted: Chat advertised tools as a JSON array under a line of prose while the server rendered the
+trained `<|tool>declaration:...<tool|>` form, so one model read two different prompts by which application a person used.
+`Gemma.Protocol.ixx` owns the template, the declarations, `extractAnswer` and `stripControlTokens`, and the binding projects
+them. The server keeps only what is a server's: which tools a harness should advertise, and the correlation id the Anthropic
+wire needs.
 
-**Confirmed (2026-07-01, second capture):** the real-injection round trip works.
-With the harness dispatching the actual registered tool and splicing a genuine
-`<|tool_response>`, the model's final answer used the injected values
-("cloudy", "18°C") rather than fabricating its own — no confabulation, unlike
-the first (no-injection) capture. The quoted-string argument containing a
-literal comma (`"Toronto, Canada"`) was also parsed correctly (the quote-aware
-branch in the grammar doesn't split on commas inside quotes).
-
-**Open / not yet validated:**
-- Multi-argument and non-string-argument call syntax (only a single string
-  argument has been observed so far).
-- Whether multiple thought-channel cycles routinely bracket the tool exchange.
-  Both captures (thinking *on*) showed an empty leading `<|channel>thought
-  <channel|>` before any real content — this is distinct from the documented
-  thinking-*off* prompt-priming behavior (see Response structure above) and is
-  not yet explained; possibly related to how the effort-instruction text is
-  placed after `<|think|>` (also unconfirmed, see above). **`ChannelParser` now
-  handles this regardless of cause** (2026-07-01): it consumes every
-  whitespace-adjacent channel cycle, not just the first, concatenating
-  non-empty reasoning pieces — confirmed against the second (real-content
-  first cycle + empty second cycle) capture, which now displays cleanly with
-  no leaked markers.
-- The true `<|tool_response>` body grammar from the model's own generation
-  (never observed, only ever produced by the harness so far).
+**The reply reader takes any number of thought channels.** The first captures, with thinking on, showed an empty leading
+channel before the content; every whitespace-adjacent cycle is read, and the reasoning that is not empty is joined.
 
 ## Where the library implements it
 

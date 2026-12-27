@@ -1,6 +1,7 @@
 # RoPE In Attention
 
-**Status:** Draft, 2026-10-01; design proposed in section 6, 2026-11-09, awaiting agreement. No code. Both facts that decide it (section 5) were measured the same day and both
+**Status:** Draft, 2026-10-01; design proposed in section 6, 2026-11-09, awaiting agreement. No code. It is `BACKLOG.md` work for
+v0.21.0. Both facts that decide it (section 5) were measured the same day and both
 pass; it was taken forward the same day for what it does to latency: the stored-once cache buys the 26B-A4B its
 largest prefill chunk at 64K on a 16 GB card (section 3). What remains before it is a design is section 4.3's quality
 gate and the kernels' shape. Admitted to v0.21 on 2026-10-04, after the 26B-A4B's context profile measured it
@@ -114,10 +115,10 @@ that depth; the 26B-A4B with the FP8 global cache, the 12B with BF16 caches): Ro
 (25.7 ms of 8.3 s, 39.6 ms of 14.1 s) and 0.7% and 0.4% of its decode (63 and 79 us a token). Removing the pass
 outright is the most any form of fusion could save, so speed cannot carry this proposal; capacity has to.
 
-### 4.6 It is past the target
+### 4.6 It is past the first target
 
-The 26B-A4B fits 65536 on 16 GB with the FP8 global cache, which was the target. 96K is beyond it, and v0.21 is dated
-2026-12-04.
+The 26B-A4B fits 65536 on 16 GB with the FP8 global cache, which was the target when this was written. The context profile then
+measured the model reliable to 96K, and that is what this reaches (the status above).
 
 ## 5. What decides it
 
@@ -132,7 +133,7 @@ sends it to `Future.md`.
    median of 200, RTX 5060 Ti). Gate written before the run: the fused decode attention within 5% of today's at
    64K, with the accurate angle function. A key-side table of rotated pairs measured as the alternative if not.
 
-If both pass, read-time fusion is a candidate for the release after v0.21: a compile-time policy on Gemma's global
+If both pass, read-time fusion is a candidate (then for the release after v0.21; admitted to v0.21.0 on 2026-10-04): a compile-time policy on Gemma's global
 attention only, gated per section 4.3, with section 3's figure re-derived from the footprint first.
 
 **Both measured, 2026-10-01; both pass.**

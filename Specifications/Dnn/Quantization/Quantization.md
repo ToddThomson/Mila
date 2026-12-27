@@ -1,6 +1,6 @@
 # Mila — Quantization Design
 
-> **Status:** weight quantization shipped (FP8 per-channel, FP4 per-group, sub-4-bit codebook);
+> **Status:** weight quantization shipped (FP8 per-channel, FP4 per-group, Q4_0, the tied table at six bits, Q8_0, sub-4-bit codebook);
 > KV cache compression shipped as `PerTokenKvFp8` for unbounded layers on the fused kernels, chosen by the request
 > **Scope:** `Linear` component weight quantization; `GroupedQueryAttention` KV cache compression
 
@@ -585,7 +585,7 @@ have no load-time fitter.
 
 ### Q4_0 — `PerGroupInt4<32>`
 
-Decided 2026-09-27 (`ModelFamilyParity.md` §9 item 14; `BACKLOG.md`, the Gemma 4 QAT entry). A
+Decided 2026-09-27 (`ModelFamilyParity.md` §9 item 14). A
 producer's quantization-aware weights run in the format they were trained for, and Google trained
 Gemma 4 QAT for Q4_0. Five decisions, each with the alternative it closed:
 
@@ -627,9 +627,8 @@ Gemma 4 QAT for Q4_0. Five decisions, each with the alternative it closed:
    2,385 and 1,960 on Google's GGUF; Llama 3.1 8B on the 4070 4,748 at 8K and 3,862 at 16K, against
    4,370 and 3,675 on bit-identical weights. The 12B's prefill scratch is 18 MiB, and a 262144
    context plans a 1024-token chunk again.
-5. **Gemma dense and Llama first.** Gemma's routed 26B refuses `q4_0` until its expert bank has
-   an int4 path (`Gemma4MoE.md` Phase 9; Google ships the 26B-A4B's experts as Q4_0,
-   `Gemma.md` §10.4), and Qwen's own dispatcher refuses it. Llama reaches it through the
+5. **Every family but Qwen 3.8.** Gemma dense and Llama came first; Gemma's routed 26B and Qwen 4's
+   experts followed when the expert bank took it (`MixtureOfExperts.md` §7.7). Qwen 3.8's own dispatcher refuses it. Llama reaches it through the
    shared dispatcher, by quantize-on-load from BF16 weights.
 
 **Rounding.** One rule, Q4_0's reference rounding, in three places that must agree bit for bit: the
@@ -780,9 +779,10 @@ have; read `Quantization/KvCache/` for the code.
 4. **Unbounded layers only, and only where flash serves them:** every Llama layer, Qwen's full-attention layers and
    Gemma's global layers (K = V, one tensor, one scale set). Gemma's sliding ring is bounded and stays BF16. A
    layer on the cuBLASLt path -- an FP32 build, or head size 64 (Llama 3.2 1B) -- refuses FP8 KV at planning.
-5. **The request chooses it; the planner prices it and never chooses it** in 0.21. `KvCacheCompression::FP8` on
-   the request, priced exactly by `getRequiredMemory` so that `PlanEqualsBuild` holds. Automatic choice waits for
-   all three families' measurements.
+5. **The request decides it, and a plan never changes it.** `KvCacheCompression::FP8` on
+   the request, priced exactly by `getRequiredMemory` so that `PlanEqualsBuild` holds. `chooseDeployment`, which writes the
+   request for a caller that states none, prices both and picks FP8 where it alone reaches an agentic context or puts more
+   experts on the card (`KvCacheChoice.ixx`; `../../Deployment/Deployment.md`).
 6. **Gate, per family, written before the run:** `ModelFamilyParity.md`'s long-context protocol (G2 / L3) on the
    same weights, FP8 KV against BF16 KV, every band within 0.01 nats per token and the difference not growing with
    context; then the same protocol past the BF16 plan's context, to what the FP8 plan reaches, where the whole
@@ -1123,18 +1123,18 @@ void setKvScales( ITensor* k_scale, ITensor* v_scale );
 ## Part IV — Quantization Scope
 
 Weight quantization and KV cache compression are the complete quantization scope for
-Mila inference. The components that benefit are well understood:
+Mila inference:
 
 | Component | Quantization | Rationale |
 |---|---|---|
-| `Linear` | `TWeightQuant` | Dominant VRAM consumer; cuBLASLt FP8 native support |
+| `Linear` | `TWeightQuantization` | Dominant VRAM consumer |
+| `MixtureOfExperts` | Unquantized, `PerGroupFp4`, `PerGroupInt4<32>` | An MoE model's experts are most of its weights |
 | `GroupedQueryAttention` | `TKvPolicy` | KV cache is the dominant memory pressure at long context |
-| `TokenEmbedding` | None | Lookup operation — not a matmul; quantization gives negligible benefit |
+| `TokenEmbedding` | FP8 per row, or six bits per 32 shared with a tied head | Gemma 4 26B-A4B's is 704 MiB at FP8, and as the tied head it is read whole every token |
 | `RmsNorm` / `LayerNorm` | None | Small vectors; FP8 precision loss actively harmful |
 | `SwiGLU` / activation layers | None | Element-wise on activations; activations remain at compute precision |
 
-MoE gating matmuls, when added, are `Linear` under the hood and inherit `TWeightQuant`
-naturally. No new quantization scope is anticipated before beta.
+A router stays at compute precision (`MixtureOfExperts.md` §4).
 
 ---
 
@@ -1180,15 +1180,12 @@ Replaced by `TWeightQuant = NoWeightQuant`.
   and nothing outside that kernel can observe it.
 - **Asymmetric K/V compression.** K and V use the same policy symmetrically.
 - **Fitting sub-4-bit formats at load time.** Codebook tables are fitted offline against
-  calibration data. Only the absmax formats, FP8 and FP4, are fitted during a load.
+  calibration data. Only the formats fitted by each group's largest value are fitted during a load: FP8, FP4, Q4_0 and Q8_0.
 - **FP16 support on CUDA.** BF16 supersedes FP16 there. Metal on a chip without native BF16 runs FP16
   (`Dnn/Compute/Devices/Metal/MetalBackend.md` section 3).
 - **Training with quantized weights or compressed KV cache.** Both are inference
   optimizations.
 - **MLA / low-rank KV projection.** Deferred; `KvCachePolicy` accommodates it.
-- **Sliding window attention / cache eviction.** Deferred to Alpha.7 / Ministral;
-  `KvCachePolicy` concept accommodates it without signature changes on
-  `GroupedQueryAttention`.
-- **FP4 KV cache.** FP4 weight quantization is a planned target; FP4 KV cache
-  compression is not — the quality/complexity tradeoff is unfavorable at current
-  context lengths.
+- **Cache eviction.** A sliding-window layer keeps its window in a ring (`KvCache/SlidingWindowKvCache.md`); no
+  position a model still attends to is dropped.
+- **FP4 KV cache.** Measured on Qwen 4 beside FP8 and not taken (`../Models/Qwen4/Qwen4-MoE.md` 9).

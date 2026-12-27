@@ -28,9 +28,9 @@ and cannot load the weights Google trained it for. Most of that work is built or
 release ships it rather than holding it for the API that will sit on top of it. Qwen 4 is the one family that is new
 here, and it is held to the same meaning of finished.
 
-**Qwen 3.8 is not part of this release** (2026-12-26). A dense Qwen 4 27B is hoped for as its replacement, and joins this
-release only if it is published in time. The Qwen 3.8 27B that v0.20
-published still loads, as every model of v0.20's does, and gets no new build and no further work.
+**Qwen 3.8 is deprecated, and is not part of this release.** Qwen 4 27B, the dense model, replaces it. That model has no
+official release yet, so whether v0.21.0 has it cannot be said; it joins this release only if it is published in time. The
+Qwen 3.8 27B that v0.20 published still loads, as every model of v0.20's does, and gets no new build and no further work.
 
 **Measured means every family, by the same tools.** Each published model is scored on standard
 benchmarks against its original BF16 weights under one public harness, read against the noise floor
@@ -53,8 +53,8 @@ deployment's features, use cases and that rebuild are v0.22.0's (**Future**, bel
 
 **Once it is set, the date is fixed and the scope drains, except for *The Desktop Agent*.** What has not landed by then
 returns to [`Vnext.md`](Issues/Vnext.md) and the release ships with what it has, its claim stated as
-narrowed. **The 26B-A4B's vision tower is tentative and drains first**, with *The Desktop Agent*'s use of more than
-one intelligence, tentative too; the 12B's image and audio are committed. Apart from that part,
+narrowed. ***The Desktop Agent*'s use of more than one intelligence is tentative and drains first.** Image and audio
+input is committed, for every model that accepts it. Apart from that part,
 *The Desktop Agent* neither drains nor narrows: its code is not compromised to hold the date, and if it is not done the
 date moves. **Nor does *Mila on Apple Silicon*:** the Mac version of Mila has full parity with the
 Windows version in this release.
@@ -82,13 +82,13 @@ unified transformer and encoder-free — no vision tower — so images enter thr
 an embedding projection directly into the decoder at up to 280 soft tokens, and audio through
 `embed_audio`, a single projection of raw 40 ms frames rather than an encoder. The converter skips both
 today. Image tokens take ordinary positions, but the tokens of one picture attend each other in both
-directions; that mask, the largest piece, is built, and the embedders, the prompt that carries media and the
-applications remain (`Gemma4Modality.md`). Chat accepts both an image and an audio clip. **The 26B-A4B is a mixture of
-experts with a vision tower** — 27 layers, about 411 million parameters, about 410 MB at FP8 — which its
+directions; that mask, the largest piece, is built on CUDA, and its Metal half, the embedders, the prompt that carries media, the agents API's
+way to pass it and the applications remain (`Gemma4Modality.md`). **Every application takes images and audio, for every
+model it runs that accepts them**: Mila Assistant, Chat and the inference server, with the Python binding beneath the
+last. **The 26B-A4B is a mixture of experts with a vision tower** — 27 layers, about 411 million parameters, about 410 MB at FP8 — which its
 loader skips today (`Gemma4MoE.md`), and on the 16 GB card those bytes are context: about 39K tokens of the
-26B's cache. Everything the 12B's image path builds carries over, leaving the tower as the new piece. **The
-12B's image and audio are committed; the 26B-A4B's tower is tentative**, the first work to drain if the
-date presses.
+26B's cache. Everything the 12B's image path builds carries over, leaving the tower as the new piece. **Both
+models' media input is committed**, and Qwen 4's below.
 
 **The 4-bit 12B has to hold its quality at the context lengths agentic work runs at, and today it
 does not.** Mila's FP4 package predicts text worse the more of it the model has read -- about twice
@@ -122,7 +122,8 @@ card, so where their benchmark reference runs is `ModelEval.md` decision 1, as i
 
 **Success criteria:** Gemma 4 12B accepts an image and answers about it, with the embedder gated
 against HuggingFace and then token-for-token on a mixed prompt; Gemma 4 12B accepts audio, gated against
-HuggingFace as its image path is, and Chat accepts both an image and an audio clip; modality is declared
+HuggingFace as its image path is; Mila Assistant, Chat and the inference server each accept an image and an audio clip
+for every model that takes one, and refuse it by name for a model that does not; modality is declared
 in the manifest; the 26B-A4B is published in Google's
 quantization-aware Q4_0 and holds every parity row the 12B holds (`ModelFamilyParity.md` §3.6) — it
 runs 8192 tokens on the 16 GB card with the prefill chunk the 12B plans there, its prefill and generation rates stand beside llama.cpp's on
@@ -139,7 +140,7 @@ recall at depth, and the 26B-A4B fits its measured reliable depth on the 16 GB c
 follows a reply of any length resumes the cached conversation without a full prefill, measured on the
 12B at 128K; each published Gemma 4 build states its benchmark scores beside the original's, from the
 same harness, read against the floor Llama 3.2 3B measures, and has a context profile on the 16 GB card;
-and, tentatively, the 26B-A4B accepts an image through its tower, at a context the plan states.
+and the 26B-A4B accepts an image through its tower, at a context the plan states.
 
 ### Qwen 4, a General-Purpose Model
 
@@ -155,12 +156,17 @@ between the card and pinned host memory with the most used on the card, and its 
 it is measured beside llama.cpp and Strata, an engine made for models larger than the card. Its draft head is built and
 used by default; whether NVFP4 experts are built here waits on what those measurements show.
 
+**It reads images.** Its checkpoint carries a vision tower that Mila skips today: 27 layers, about 447 million
+parameters. The prompt that carries a picture and the applications' way to pass one are the ones Gemma's image input
+builds; the tower, and the two-dimensional positions Qwen gives a picture's tokens, are new here.
+
 **Success criteria:** a person installs Qwen 4 35B-A3B by name and talks to it in Mila Assistant, Chat and through the
 inference server, on Windows and Linux, on the 16 GB card, and a plan Mila accepts loads; its logits match HuggingFace's
 past the length where its sparse attention begins to choose, on both cards Mila measures on; its context profile is
 published to the longest context an automatic plan takes, with the KV cache it is planned with; its prefill, its first
 token and its generation on that card are measured beside llama.cpp and Strata, like for like, and a gap is closed or
-explained; and it runs whole on a Mac with the memory for it (*Mila on Apple Silicon*).
+explained; it answers about an image in all three applications, at a context the plan states; and it runs whole on a Mac
+with the memory for it (*Mila on Apple Silicon*).
 
 ### Llama 3 Measured
 
@@ -210,15 +216,15 @@ user from install to a running model.
 
 ### The Desktop Agent
 
-*The models this release finishes call tools, and Mila Assistant, lets you put them to work on your own
+*The models this release finishes call tools, and Mila Assistant lets you put them to work on your own
 files and the web, each call under your rules and kept to the folder you choose -- built from the library alone,
 so a developer's program can do the same.*
 
 Family parity gave this release models that call tools: Gemma 4 and Qwen 4 are driven through tool calls today,
-and Llama never has been, which this theme closes. The only harnesses that exercise them are other people's, over
-the inference server, and Mila's own Chat runs one stub tool. Mila Assistant's window was built in October against
-a mock; this theme puts it on a real model and makes it an agent harness: the model reads and edits files in a
-folder the person chooses and reads web pages, and every call is allowed, asked or refused by the person's rules.
+and Llama never has been, which this theme closes. When the release began, the only harnesses that exercised them were
+other people's, over the inference server. This theme makes Mila Assistant an agent harness of Mila's own: the model
+reads and edits files in a folder the person chooses and reads web pages, and every call is allowed, asked or refused by
+the person's rules.
 
 **The library provides everything an application like this needs** (`ToolCalling.md`, decided 2026-10-25,
 replacing the per-user tool broker of 2026-10-24). So the agent is built in `Mila::Agents`, the library's agents
@@ -234,11 +240,12 @@ gave it and the conversation -- apart from its model, so a program changes model
 Mila Assistant and Chat each build on the library alone for that, with no family-specific code of their own (`Direction.md` 4.3). One program-running tool comes in,
 on by default, since this release is fully agentic: the grant runs a program in Microsoft's
 execution container, held to the folder, the network as granted and a desktop of its own, and Mila Assistant's chats
-gain builds, tests and git through it, on Windows, macOS and Linux (`ContainedPrograms.md` decision 16). MCP and other people's tool servers come later, through the same
-container. **Tentatively, Mila begins to harness more than one intelligence** (`MilaVision.md`
-9.1): it shows what it has to work with on the computer, puts a second model to work in the background where the
+gain builds, tests and git through it, on Windows, macOS and Linux (`ContainedPrograms.md` decision 16).
+`Mila::Agents` gains an MCP client in this release for a project app's connectors, below; other uses of other people's
+tool servers come later, through the same container.
+**Tentatively, Mila begins to harness more than one intelligence** (`MilaVision.md` 9.1): it shows what it has to work with on the computer, puts a second model to work in the background where the
 machine has room, and asks a frontier model over the network only when the person asks it to, each send shown and
-approved. The grant's checks hold on Windows and on a Mac, each tested on both (*Mila on Apple Silicon*); on Linux a tool runs only once its checks are tested there. **A project becomes one folder with its
+approved. The grant's checks hold on Windows, macOS and Linux, each tested there. **A project becomes one folder with its
 history** (`AssistantProjects.md`): everything its work makes lives under the project's root, every
 change there is recorded and can be restored, whoever made it, and the person sees the root's tree in a view docked
 at the window's left or right, arranging it with Mila. **And a project gets an app of its own** (`AssistantProjectApps.md`: "your local, private, secure app tailored to you. Brought to you by Mila"): Mila writes it
@@ -250,7 +257,8 @@ hands a piece of a project's work to a worker when it decides to, its work in ea
 session; moving from one project to another is never a switch, and a model takes turns between the chat and its
 workers by saving and restoring each one's state, so nothing is read again.
 
-**Success criteria:** on Windows, Mila Assistant runs every model this release publishes that calls tools through a
+**Success criteria:** on Windows, macOS and Linux, Mila Assistant runs every model this release publishes that calls tools
+and that the computer can hold through a
 task that reads files in the chosen folder, edits one, and reads a web page, each call allowed or asked by the
 person's rules and shown in the conversation; a denied call reaches the model as declined and the reply continues;
 a tool working through its grant cannot read or write outside the chosen folder by any name that leads there, and
@@ -270,9 +278,9 @@ prompt; and on Windows 11 26H2, on macOS 15 or later and on Linux, with commands
 command in the chosen folder, asked first, and a test per kind of access the container refuses -- a file outside, a
 name inside for a file outside, a file also in a denied folder, a write to a read-only folder, the network with none
 granted, a private address with it granted, the person's screen -- shows it refused beside the same access inside
-allowed, on both (`ContainedPrograms.md` decision 12); and on Windows, macOS and Linux, a Mila
+allowed, on all three (`ContainedPrograms.md` decision 12); and on Windows, macOS and Linux, a Mila
 Assistant project has one root folder, every change Mila or the person makes in it is recorded, and any one of them
-is restored from the project's history or by asking Mila, with nothing of Mila's written into the root and a `.git`
+is restored from the project's history or by asking Mila, with Mila's own records in the root's `.mila` folder and nowhere else in it, and a `.git`
 there untouched, and the root's whole tree is shown in a Project Explorer that the person docks at the window's left
 or right beside the sidebar (`AssistantProjects.md`); and on Windows, macOS and Linux, Mila writes a
 project an app from its data in one session and changes it in later ones, each version restored from the project's
@@ -378,8 +386,8 @@ works in the folder a person names and runs commands there, the grant's and the 
 Windows; Qwen 4 35B-A3B and the Gemma 4 26B-A4B run whole on Metal; and a decode step is replayed, as on CUDA. A 16 GB Mac
 holds less than a 16 GB card, since the GPU shares that memory with the Mac, so not every published model fits one, and
 the planner refuses one that does not, as on a card too small. The development Mac, an M1 Pro with 16 GB, holds neither
-of those (arithmetic in `BACKLOG.md` and `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 5.2), so those
-two are tested on a Mac with more memory.
+of those (arithmetic in `Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` section 9 and
+`Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 5.2), so those two are tested on a Mac with more memory.
 
 **At full parity with Windows, and not drained**: like *The Desktop Agent*, what is not done by
 the date moves the date. This replaces "the first to drain" of 2026-11-05.
@@ -451,9 +459,9 @@ session classes are gone; a new architecture is added in one place, and no dispa
 per-family branch; and the foreign-harness tool flows established in v0.20 -- Codex CLI and Claude Code CLI over the
 OpenAI and Anthropic wire shapes -- still pass unchanged.
 
-#### The Dense Qwen Members
+#### Qwen 4 27B
 
-*The first model added through the handle, which is the test of the claim that a new model is added in one place.*
+*The dense model that replaces Qwen 3.8, here if it is not published in time for v0.21.0.*
 
 ### After v0.22.0
 
@@ -467,11 +475,9 @@ OpenAI and Anthropic wire shapes -- still pass unchanged.
 - **Muse Glimmer 30B — the named model target, and not the next release.** Meta's Apache 2.0,
   ungated 30B, chosen for *why it exists* rather than for what it resembles: it is tuned for tool
   use, long tasks, and failure recovery, which is the model an on-device agentic loop actually needs.
-  It arrives after v0.22.0, which is `Direction.md` section 5 and adds no new family, because this is
-  a second architecture. The
-  [product definition](Specifications/Direction/MilaProductFamily.md) already reserves the **Agentic
-  adaptor** — the loop closing on itself, on-device — as the post-release member of the family, and
-  this is the model that makes it real rather than aspirational.
+  It arrives after v0.22.0, which is what remains of `Direction.md` section 5, because this is
+  a second architecture. [`AgentTasks.md`](Specifications/Agents/AgentTasks.md) designs the loop that carries a task to
+  its end on the person's own machine, and this is a model trained for such a loop.
   Its text tower is close enough to Gemma 4 that the chassis carries over: a repeating
   local/local/local/global attention pattern, final logit softcapping, GQA, RMSNorm with a post-norm,
   a SiLU-gated FFN, a bounded sliding-window ring, and per-layer RoPE. It is dense, so MoE is not a
@@ -480,23 +486,22 @@ OpenAI and Anthropic wire shapes -- still pass unchanged.
   **The real work is that it is a vision-language model.** A fifty-layer ViT with window attention, 2D
   position embeddings and its own RoPE feeds a projector into the text model. That used to mean a
   second architecture from nothing, which is what made this a tentpole rather than a chassis
-  extension. **v0.21.0's Gemma 4 modality work changes the sum**: Gemma 4 12B is encoder-free, so
-  building its image path delivers patch embedding, soft-token placement, image templates, the
-  application surface on both wire protocols, manifest modality and footprint accounting — leaving the
-  tower itself as the only genuinely new piece here.
+  extension. **v0.21.0's image input changes the sum**: it delivers soft-token placement, image
+  templates, media in every application, manifest modality and footprint accounting, and two
+  vision towers with two-dimensional positions, Gemma 4 26B-A4B's and Qwen 4 35B-A3B's — leaving
+  this tower's own shape, its window attention first, as the new piece here.
   **The binding constraint is hardware, not code.** Around 31B parameters is roughly 16 GB at FP4
-  before any KV cache, against 12 GB on the card every current Mila claim is validated on. Mila's bar
+  before any KV cache, which is the whole of the 16 GB reference card. Mila's bar
   is token-for-token agreement with the HuggingFace reference, and that cannot be established on
   hardware which cannot load the model — so this target and the compute ask in
   [SPONSORING.md](SPONSORING.md) are one decision, not two.
   Success bar: greedy text decode matches the reference token-for-token; image-conditioned generation
-  validated against the same oracle; tool calling driven end-to-end through MIS; and the Agentic
-  adaptor closing a multi-step task on-device.
-- **v0.20 library-frozen tails** — the Generation API surface tail (SamplerConfig rename, Llama/Gpt
-  seedable sampling, eager sampler, accessor propagation), the Sample-API device-sampler migration for
-  Llama/Gpt, a second module-compiler oracle (GCC 16) with a broadened Linux compiler matrix, and the
-  ungated GPT-2 zero-auth quick-start (a first-run HTTPS weights fetch). These are library-side, which
-  is why they wait; adaptor work does not.
+  validated against the same oracle; tool calling driven end-to-end through MIS; and an agent
+  carrying a multi-step task to its end on-device.
+- **What v0.20 left in the library** — the eager sampler, `contextLength()` on Llama's model as on the
+  others, the optimizer's dispatch through `OperationTraits`, a second module-compiler oracle (GCC 16)
+  with a broadened Linux compiler matrix, and the ungated GPT-2 zero-auth quick-start (a first-run
+  HTTPS weights fetch).
 - **Ministral** — Ministral transformer with Sliding Window Attention; 3B Instruct (BF16) and 8B
   Instruct (FP8). Builds on the Llama foundation and the Qwen 3 tool-calling pipeline, reusing the SWA
   mask + bounded-KV ring cache from Gemma 4.
@@ -509,35 +514,29 @@ OpenAI and Anthropic wire shapes -- still pass unchanged.
   at its own tolerance. The BF16 optimizer machinery is in the tree and guarded by
   `AdamW.MixedPrecision.Cuda.cpp` — dormant and tested, in the same spirit as the GQA
   expanded-layout substrate — so this release starts from working parts rather than from repair.
-  **Sequencing:** v0.22.0 is `Direction.md` section 5; Muse Glimmer follows it. Training (advanced),
-  Qwen 3 and MoE all come after it rather than compete with it — MoE in particular is no longer a
-  prerequisite for anything on the critical path, since the Muse Glimmer decoder is dense.
+  **Sequencing:** v0.22.0 is what remains of `Direction.md` section 5; Muse Glimmer follows it, and training
+  (advanced) comes after that rather than competing with it.
 - **Architecture** — additional attention variants. The Mixture-of-Experts components this entry used
   to describe — the `GatedMLP` reusable gated FFN, the grouped `MoeOp`, `Router` and
   `MixtureOfExperts`, specified in `Specifications/Dnn/Components/FFN/FfnAndMoE.md` — **landed during v0.20's `rc.1`**
   and are validated against HuggingFace on the Gemma 4 26B-A4B; what remained was a published package,
   which v0.21.0 takes. Speculative decoding moved with it, since Google's published drafter is what
   makes it concrete rather than general.
-- **Performance** — Gemma 4 prefill/decode competitiveness levers (the fused W4A16 prefill GEMM, the
-  flash-attention global prefill kernel, the FP4 decode-matvec bandwidth campaign), the codebook path's
-  own two (staging to FP8 so the sub-4-bit projections reach the same tensor-core GEMM the FP4 path
-  already uses, and closing the codebook GEMV's bandwidth gap), tensor parallelism, and deterministic
-  gradient accumulation. Each of these is a measured gap rather than a suspicion; the numbers behind
-  them live in `Specifications/Dnn/Models/Qwen/Qwen3.8.md` and BACKLOG.
+- **Performance** — the measured gaps left in prefill and decode, each recorded with its numbers in
+  `Issues/`, then tensor parallelism and deterministic gradient accumulation. The levers of the sub-4-bit
+  codebook format wait for a model that uses it, since the one that does, Qwen 3.8, is deprecated.
 - **Native low-precision compute (Blackwell+)** — microscaling data-path support, finer per-arch gating
   (sm_120, CUTLASS 4.x), and the "compute precision as a first-class axis" design question.
-- **Compute backends beyond CUDA** — ROCm (AMD) and Metal (Apple silicon) device backends. Both are
-  reserved in `DeviceType` and neither is implemented; Mila is CUDA and CPU today. Because the device
-  type is a compile-time template parameter and dispatch resolves through an explicit `OperationTraits`
-  table, a backend should be a new partition of specializations rather than conditional compilation
-  threaded through the components — that is the design claim, and a port is the first honest test of
-  whether it holds across a second GPU vendor. Metal is now in v0.21.0, at parity with CUDA (*Mila on Apple
-  Silicon*, above); ROCm stays gated on hardware access (see SPONSORING.md).
+- **A compute backend for AMD** — ROCm, reserved in `DeviceType` and not implemented; it is gated on
+  hardware access (see SPONSORING.md). Because the device type is a compile-time template parameter and
+  dispatch resolves through an explicit `OperationTraits` table, a backend is a new partition of
+  specializations rather than conditional compilation threaded through the components. Metal, in v0.21.0
+  (*Mila on Apple Silicon*, above), is the first test of that across a second GPU vendor.
   Success bar: an existing validated model path reproduces its token-for-token reference result on the
   new backend, with the component sources unchanged.
-- **Platform portability** — `aarch64` as a build and correctness target (Mila is x86-64 Windows and
-  Linux today), broadening the Linux compiler matrix, and a third compute-capability gate alongside
+- **Platform portability** — Linux on ARM as a build and correctness target (Mila is x86-64 on Windows and
+  Linux, and ARM on macOS alone), broadening the Linux compiler matrix, and a third compute-capability gate alongside
   sm_89 and sm_120. Grace-Blackwell-class hardware also puts a coherent unified-memory model in front
-  of memory resources and the weight loader, both of which assume discrete device VRAM with explicit
+  of the CUDA backend's memory resources and weight loader, both of which assume discrete device VRAM with explicit
   host-to-device staging — a design question, not only a port.
 - **Model loading** — the load-time FP4 sidecar cache and concurrent read I/O.

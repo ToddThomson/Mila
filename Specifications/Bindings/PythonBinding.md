@@ -3,27 +3,30 @@
 Design notes for `mila.pyd` (the pybind11 projection, module `mila`) as a **consumable product**
 rather than an internal detail of the Mila Inference Server.
 
-Companion to [MilaProductFamily.md](../Direction/MilaProductFamily.md). MIS is the Python *wire* adaptor; this
+The inference server is an application over it (`../Apps/Server/InferenceServerWire.md`); this
 document covers the binding itself and the samples that make it approachable to a Python-first
 audience.
+
+**Status, 2026-12-27.** Built and published: `mila-llm` is on PyPI since v0.20.0, with wheels for Windows and Linux, and
+`from_store` and `install` fetch Mila's own packages. *Current surface* is kept current. *Defects and gaps* to the
+end is the plan of July 2026 that got there, kept for its reasons; where it says Mila hosts nothing, or that Gemma's FP4 build leads,
+`../Distribution/ModelDistribution.md` decides now. **Not built:** the binding on a Mac, and a wheel for Apple silicon (`BACKLOG.md`,
+which says the device's name in the API needs a design here first).
 
 ---
 
 ## Why
 
-Most people who run local LLMs work in Python. Mila's binding already exists and already drives a
-real workload — MIS serves Gemma 4 to Claude Code and Codex through it — but it has exactly one
-consumer, inside this repository, and no user-facing entry point. Nobody outside the project has ever
-seen it as an API.
-
-The gap is not capability. It is that reaching Mila from Python currently requires building the
-library, locating a built artifact, converting weights, and knowing where everything landed.
+Most people who run local LLMs work in Python. When this was written the binding drove one real
+workload, the inference server's, inside this repository, and reaching Mila from Python required
+building the library, locating a built artifact, converting weights, and knowing where everything
+landed.
 
 ---
 
 ## Current surface
 
-Complete as of `0.20.0-beta.2+45`. Source: `Lib/Bindings/Python/Mila_py.cpp`.
+As of `0.21.0-dev+227`. Source: `Lib/Bindings/Python/Mila_py.cpp`.
 
 | Symbol | Members |
 |---|---|
@@ -32,6 +35,10 @@ Complete as of `0.20.0-beta.2+45`. Source: `Lib/Bindings/Python/Mila_py.cpp`.
 | `mila.LlamaModel` | `from_store(name, context_length="auto", device_index=None)`, `load(path, context_length="auto", device_index=None, quantization="bf16")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `get_config`, `__repr__` |
 | `mila.GemmaModel` | `from_store(name, context_length="auto", device_index=None, kv_cache="bf16", draft_model=True)`, `load(path, context_length="auto", device_index=None, quantization="fp4")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `get_config`, `__repr__` |
 | `mila.QwenModel` | as `GemmaModel`; `load` also takes `quantization="cb2-3"` |
+| `mila.Qwen4Model` | as `GemmaModel` |
+| `mila.ChatProtocol` | the loaded model's own chat template, reply reader and tool grammar, whichever family it is (`ModelHandle.md` 3.4) |
+| `mila.recommended_sampling` | `(name, thinking)` → the publisher's settings, a `mila.SamplingSettings` |
+| `mila.cuda_devices`, `mila.version` | the CUDA devices with their memory; the library's version |
 | `mila.ModelStore` | `root`, `list`, `locate`, `remove`, `usage`, `install`, `pull`, `list_hub_models` |
 | `mila.fitting_weight_quantizations` | `(name, device_index=None)` → the weight formats an installed model runs at on the card, stored format first; `[]` when none fits. `mila.stored_weight_quantization(name)` names the stored one |
 | `mila.GenerateResult` | `status`, `reused_prompt_tokens`: what `generate` returns |
@@ -237,8 +244,8 @@ Visual Studio, and it is the tier that actually serves the stated audience.
 - **Wheels are per CPython minor per platform.** cp313-win_amd64 today; each additional interpreter and
   platform is another build, and that matrix is what publishing actually costs.
 
-Backend naming was considered and dropped: `mila-cuda` would pigeonhole a runtime that reserves
-`DeviceType::Rocm` and `::Metal`. The multi-backend answer is JAX's, not cupy's — a neutral
+Backend naming was considered and dropped: `mila-cuda` would pigeonhole a library that also runs on
+Metal. The multi-backend answer is JAX's, not cupy's — a neutral
 distribution with additive backend extras (`mila-llm[rocm]`), so no user's pin ever breaks.
 
 ---
@@ -249,7 +256,7 @@ Shipped 2026-07-28 at `Lib/Samples/QuickStart/Python/`. No pip dependencies — 
 absence of a `requirements.txt` is itself part of the message.
 
 - **`chat.py`** — the main sample. Load Gemma, tokenize, stream tokens to stdout, interrupt through
-  `StopController`. This is the Chat adaptor's job in roughly a hundred readable lines, which is the
+  `StopController`. This is Chat's job in roughly a hundred readable lines, which is the
   argument to this audience: here is the whole loop, in your language, with nothing hidden. Gemma-only
   by choice: the instruct template and the channel filter *are* the content, and a family switch
   would bury them in branching. Ctrl-C installs a `SIGINT` handler that calls `request_stop()` rather
@@ -266,34 +273,9 @@ absence of a `requirements.txt` is itself part of the message.
 
 ---
 
-## Freeze boundary (v0.20)
-
-In bounds — sample code, documentation, packaging, and defect repair:
-
-- ~~the samples and their README~~ — landed 2026-07-28
-- ~~the neutral `mila.pyd` output location~~ — landed 2026-07-28
-- ~~the `quantize_fp8` fix~~ — landed 2026-07-28, honoured rather than rejected
-- ~~the stale module docstring~~ — landed 2026-07-28
-- a first-run download written in sample code against the standard library — **still open**, and
-  blocked only on hosting the converted artifact (open decision 1)
-
-Out of bounds — feature additions, deferred to vNext:
-
-- binding `GptModel`
-- adding a precision parameter to `GemmaModel.load`
-- a published wheel
-
----
-
 ## Open decisions
 
-1. **Publish converted Gemma 4 12B FP4 weights to a HuggingFace repository.** Required for Tier 2.
-   Apache 2.0 settles the licensing question; what remains is mechanical — licence, `NOTICE`,
-   modification statement — and a product call on first-run experience, since a multi-gigabyte
-   download is a slow first impression. Worth checking whether a smaller Gemma 4 variant exists that
-   Mila could validate, which would give the good first run without the Llama licence conditions.
-2. **Whether the Python sample is a v0.20 barrier lever.** It is the same class as the Docker image
-   and the CPU-only path — work that lets an audience reach Mila at all. Promoting it from
-   `Issues/Future.md` into Production Hardening changes what v0.20 claims, so it is a
-   deliberate call.
-3. **Wheel distribution** (Tier 3), and whether it belongs with the Python work or with packaging.
+1. **How a device is named on each platform**, where the API says `device_index` and means a CUDA index, and the wheel for
+   Apple silicon (`BACKLOG.md`, *Mila for Python does not build on a Mac*).
+
+The three of July 2026 were settled by v0.20.0: Mila publishes its own packages, the samples shipped, and so did the wheels.

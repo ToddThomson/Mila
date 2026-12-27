@@ -15,6 +15,10 @@ component/operation dispatch pattern (see `OperationDispatch.md`); this spec
 applies that same component-orchestrates / operation-holds-the-kernel division to
 the FFN family.
 
+**The CPU's compute operations were retired on 2026-10-11** (`../../../Archived/Dnn/Compute/Devices/Cpu/CpuOperationsRetirement.md`).
+Where a section below argues from `MLP<Cpu>` or gives an operation a CPU specialization, it is the reasoning of its time;
+the operations are CUDA's and Metal's.
+
 ---
 
 ## 1. Motivation
@@ -236,15 +240,15 @@ input [..., in] -> fc_gate_up Linear(in -> 2H, fused) -> Swiglu(split . gate_fn 
   SwiGLU (SiLU), GeGLU (GELU), ReGLU (ReLU), etc. by `TGate`.
 - `GatedMLPConfig`: `input_features`, `hidden_size`, `has_bias` (gated FFNs are
   typically bias-free), `gate_activation` (elementwise enum, serialized metadata).
-- **Gemma delegates; Llama and Qwen do not yet.** Every Gemma block's feed-forward
+- **Gemma and Qwen 4 delegate; Llama and Qwen 3.8 do not.** Every Gemma block's feed-forward
   is a sublayer named `ffn` whose dense branch is a `GatedMLP` named `mlp`
   (`ModelFamilyParity.md` §8.2 G4), so its tensors are `tf_layer_i.ffn.mlp.fc_gate_up`.
-  Llama and both Qwen blocks still wire `fc_gate_up -> swiglu -> fc_down` inline.
+  Llama and both Qwen 3.8 blocks still wire `fc_gate_up -> swiglu -> fc_down` inline.
   The component is ready for them: it carries the blocks' weight quantization,
   accepts their pooled activation slots, and predicts its own footprint. What
   holds the switch is naming: a nested `GatedMLP` renames every published FFN
-  tensor, so each family switches on its own pass and republishes once
-  (`ModelFamilyParity.md` 8.1): Llama's in §8.4.
+  tensor, so a family switches on its own pass and republishes once
+  (`ModelFamilyParity.md` 8.1): Llama's in §8.4. Qwen 3.8 is deprecated and will not.
 
 ---
 
@@ -289,8 +293,7 @@ set before the MoE layer existed, and they still bind every family that adds one
    weight quantization matters most here. The bank carries `Linear`'s weight
    policies with `Linear`'s row layout and arithmetic, so a stacked tensor is
    `E x rows` output channels of the existing quantizer (`Quantization.md`). It
-   carries `PerGroupFp4` today; Q4_0 (`PerGroupInt4<32>`) is `Gemma4MoE.md`
-   Phase 9. The W4A16 dequant-in-GEMM this item first named was deleted with the
+   carries `PerGroupFp4` and Q4_0 (`PerGroupInt4<32>`). The W4A16 dequant-in-GEMM this item first named was deleted with the
    old `PerGroupInt4` (`Quantization.md`, Q4_0 decision 1).
 
 ---
@@ -299,23 +302,21 @@ set before the MoE layer existed, and they still bind every family that adds one
 
 | Operation | Used by | Notes |
 |---|---|---|
-| `ElementwiseActivationOp` | `Activation` | host switch selects function-specialized kernel; CPU + CUDA |
-| `SwigluOp` (gate) | `Swiglu` | split + gate_fn + multiply; reuses the elementwise functor library; needs a CPU specialization (currently CUDA-only) |
-| `RouterOp` | `Router` | selection from router logits to expert indices and combine weights; CPU + CUDA |
-| `MoeOp` | `MixtureOfExperts` | stacked expert bank and combine; CPU + CUDA; quantization-aware; grouped GEMM per weight format (`MixtureOfExperts.md` §7) |
+| `ElementwiseActivationOp` | `Activation` | host switch selects function-specialized kernel; CUDA + Metal |
+| `SwigluOp` (gate) | `Swiglu` | split + gate_fn + multiply; reuses the elementwise functor library; CUDA + Metal |
+| `RouterOp` | `Router` | selection from router logits to expert indices and combine weights; CUDA + Metal |
+| `MoeOp` | `MixtureOfExperts` | stacked expert bank and combine; CUDA + Metal; quantization-aware; grouped GEMM per weight format (`MixtureOfExperts.md` §7) |
 
-A missing specialization remains a hard compile error by design. The CPU `SwigluOp`
-gap is the one to file in BACKLOG; until it lands, `Swiglu<Cpu>` / `GatedMLP<Cpu>`
-are a compile error only when actually instantiated, no longer dragged in by `MLP`.
+A missing specialization remains a hard compile error by design.
 
 ---
 
 ## 11. Block Integration and Debug-Sync Removal
 
 - `GptBlock` uses `MLP` (dense). The gated blocks are to use `GatedMLP`, replacing
-  their inline FFN — not yet landed, see section 7.
+  their inline FFN: Gemma's and Qwen 4's do, see section 7.
 - Both `GptBlock::forward()`/`backward()` and `LlamaBlock::forward()`/`backward()`
-  carry a `synchronize()` after **every** component step — bring-up debug
+  carry a `synchronize()` after **every** component step — early debug
   scaffolding. Llama's `prefill()`/`decode()` already comment these out and run
   correctly, proving they are unnecessary: single-stream ordering makes a downstream
   op wait for its upstream on-device, and the caller already synchronizes before the
@@ -343,8 +344,8 @@ in-flight Bard test revival without waiting on the full redesign.
 3. **Activation unification:** collapse the eight elementwise activations into
    `Activation` + `ElementwiseActivationOp`; add the CPU `SwigluOp`. `Gelu` folds in.
 4. **MoE:** `Router`, `MixtureOfExperts`, `MoeOp`, combine, shared + routed
-   experts — landed for Gemma 4 26B-A4B (`Gemma4MoE.md` Phases 1-8). The grouped
-   GEMM is not built; the remaining work is `ModelFamilyParity.md` §8.2, G4 to G6.
+   experts, with the grouped INT8 prefill (`MixtureOfExperts.md` §7.7) — landed for
+   Gemma 4 26B-A4B and Qwen 4 35B-A3B.
    Load-balancing auxiliary loss is out of scope: Mila does not train an MoE model.
 
 ---

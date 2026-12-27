@@ -11,7 +11,8 @@ asking, macOS and Linux still to do. Phase 2 built and run the same day on Windo
 (`../Notebooks/AgentLoops.md` 8 and 9): no false alarm; no call loop came, so the held close is tested but not seen
 live; two failures outside the design (a counting loop, and a loop inside a call's arguments) are open. The
 commoner one, a turn that seemed to end with nothing said, was a call that did not parse, which the agent now answers
-(`ToolCalling.md` 4, `../Notebooks/AgentLoops.md` 12); it is not the guard's. The Metal side is written and not built.
+(`ToolCalling.md` 4, `../Notebooks/AgentLoops.md` 12); it is not the guard's. It has not been run on a loop on
+Metal.
 Proposed 2026-12-01 as `LoopGuard.md`, renamed because a published method carries that name (Xu et al., section 12).
 Evidence: `../Notebooks/AgentLoops.md`. It takes loop detection inside a response from `AgentTasks.md` 5.2, which keeps
 the task-level signal across responses (decision 9).
@@ -119,7 +120,7 @@ application's under `ToolCalling.md` 4. **Mila Assistant sets one per round**, k
 effort the response runs at, as its other limits are, and reaching its rounds or reply budget asks the person rather
 than ending the response (`ToolCalling.md` 4, 2026-12-05). Phase 0 measured the
 longest thinking of a round that was not a loop (2,730 tokens, one model on small tasks), and the value is set from
-phase 1's last runs on the 12B and Qwen 3.8 (decision 14); reaching it closes the
+phase 1's last runs (decision 14); reaching it closes the
 thought as 5.1 does, so the round still ends in its answer or its call, and is reported as the budget's.
 
 ## 5. Acting
@@ -223,8 +224,8 @@ beside the `ChatProtocol` it already has, and knows nothing of the server.
 ## 9. Measurement and phases
 
 On Windows, on Linux in WSL, and on the Mac, each phase on all three before it is done; the window on Linux is
-unverified (`CLAUDE.md`). Models at their card's settings; Gemma 4 26B-A4B as the working model, Gemma 4 12B and Qwen
-3.8 in every phase's last run.
+unverified (`CLAUDE.md`). Models at their card's settings; Qwen 4 35B-A3B as the working model since
+2026-12-26, Gemma 4 12B and 26B-A4B, whose loops these are, in every phase's last run.
 
 0. **The corpus, no library code.** Both detectors as scripts over every recorded conversation: the day's replays,
    the walks under `helloworld`, `Data\TestUser`, a real user's store, and a set of answers that hold code. They
@@ -243,11 +244,11 @@ unverified (`CLAUDE.md`). Models at their card's settings; Gemma 4 26B-A4B as th
    which a cycle of up to four rounds with one unchanged result catches with no false alarm, so 4.2 is broadened
    (decision 13); the length rule is not earlier everywhere; a loop locks under the card's top-p where 4.1 fires. The
    budget's value, which this corpus of one model on small tasks cannot set, comes from phase 1's last runs (decision
-   14). Still to do: the 12B, Qwen 3.8 and the Mac, whose loops are in walk logs rather than saved conversations.
+   14). Still to do: the 12B and the Mac, whose loops are in walk logs rather than saved conversations.
 1. **Thinking loops:** `RepetitionWatch`, the close of 5.1, the reporting of 6, Mila Assistant's budget of 4.4, and
    its limits asking on reaching them (`ToolCalling.md` 4). Gate: fifty replays of the HelloWorld message, no thinking loop
-   surviving, and the other outcomes within the noise of the fifty above. The last runs, on the 26B, the 12B and Qwen
-   3.8 with a task larger than HelloWorld at each effort, set the limits' values.
+   surviving, and the other outcomes within the noise of the fifty above. The last runs, on the 26B and the 12B
+   with a task larger than HelloWorld at each effort, set the limits' values.
 2. **Call loops:** the held close in both samplers, then 4.2 and 5.2 in the agent. Gate: the sampler's held-token
    tests, the decode replay's self-check passing with a hold, and fifty replays with no call loop surviving.
 3. **The server, after v0.21.0** (decision 10): the binding's helpers and the server's guard. Gate: the replays through
@@ -288,8 +289,9 @@ Decided 2026-12-05.
 11. **Renamed** from `LoopGuard.md`, a name a published method carries.
 12. **Mila Assistant sets a thinking budget per round** as the guard's backstop (4.4).
 13. **4.2 is broadened to cycles of 1 to 4 rounds** with one unchanged result (2026-12-05, from phase 0).
-14. **The budget's value comes from phase 1's last runs** on Gemma 4 12B and Qwen 3.8, since phase 0's corpus holds
-    one model on small tasks (2026-12-05).
+14. **The budget's value comes from phase 1's last runs** on Gemma 4 12B, since phase 0's corpus holds
+    one model on small tasks (2026-12-05). They named Qwen 3.8 too, which is deprecated (2026-12-27). Whether Qwen 4
+    35B-A3B loops at all has not been measured, and is part of those runs.
 
 ## 12. Sources
 
