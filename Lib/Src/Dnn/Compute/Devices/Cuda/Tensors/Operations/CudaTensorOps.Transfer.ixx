@@ -10,8 +10,7 @@
  * - Raw pointer semantics for ExecutionContext (non-owning borrow)
  * - Automatic fallback to default CUDA stream when no context provided
  * - Stream-based asynchronous execution for pipeline optimization
- * - Automatic type conversion using CUDA kernels
- * - Memory-efficient staging for host-device transfers with conversion
+ * - Type conversion by a CUDA kernel on the device, and by the host in a transfer between the two
  */
 
 module;
@@ -53,11 +52,10 @@ namespace Mila::Dnn::Compute::Cuda
      *
      * Key features:
      * - Automatic transfer direction detection (H2D, D2H, D2D, H2H)
-     * - Optional type conversion during transfer using CUDA kernels
+     * - Optional type conversion during transfer
      * - Stream-based asynchronous execution
      * - Zero-overhead ExecutionContext borrowing (raw pointer)
      * - Automatic fallback to default stream with explicit sync
-     * - Memory-efficient staging for host-device conversions
      */
     export struct TransferOps
     {
@@ -347,9 +345,7 @@ namespace Mila::Dnn::Compute::Cuda
         /**
  * @brief Copy a blob into a CUDA device tensor with element-wise type conversion.
  *
- * Blob carries TSrcDataType host elements. The converting H2D transfer stages
- * the source into a temporary device buffer then runs launch_convert_copy_kernel
- * to cast each element to TDstDataType in-place, avoiding a second pass.
+ * Blob carries TSrcDataType host elements, which the host converts to TDstDataType on the way.
  *
  * @tparam TSrcDataType  Blob element dtype (e.g. BF16).
  * @tparam TDstDataType  Destination tensor dtype (e.g. FP8_E4M3).
@@ -549,7 +545,13 @@ namespace Mila::Dnn::Compute::Cuda
 
         // ================================================================
         // Type Conversion Transfer Operations
+        //
+        // Between host and device the host converts. A staging buffer on the device would be memory no plan prices:
+        // CUDA's pool takes 32 MiB for the smallest one (MemoryFootprint.md 11.5).
         // ================================================================
+
+        /// Elements converted at a time, so a large tensor needs no second copy of itself in host memory.
+        static constexpr dim_t kConversionBlockElements = dim_t{ 4 } * 1024 * 1024;
 
         template<TensorDataType TSrcDataType, TensorDataType TDstDataType>
         static void copyDeviceToDeviceWithConversion(
@@ -601,48 +603,20 @@ namespace Mila::Dnn::Compute::Cuda
                 return;
             }
 
-            using SrcType = typename Cuda::TensorDataTypeMap<TSrcDataType>::device_type;
             using DstType = typename Cuda::TensorDataTypeMap<TDstDataType>::device_type;
 
             constexpr std::size_t src_element_size = TensorDataTypeTraits<TSrcDataType>::size_in_bytes;
-            const std::size_t src_bytes = static_cast<std::size_t>( count ) * src_element_size;
+            const auto converted = std::make_unique_for_overwrite<DstType[]>( static_cast<std::size_t>( std::min( count, kConversionBlockElements ) ) );
 
-            // Allocate temporary device buffer for source data
-            SrcType* temp_device_src = nullptr;
-            cudaError_t status = cudaMallocAsync(
-                reinterpret_cast<void**>(&temp_device_src),
-                src_bytes,
-                stream
-            );
-            
-            cudaCheckStatus( status, std::source_location::current() );
-
-            try
+            for ( dim_t first = 0; first < count; first += kConversionBlockElements )
             {
-                // Copy host source to device temporary
-                status = cudaMemcpyAsync(
-                    temp_device_src, src_data, src_bytes,
-                    cudaMemcpyHostToDevice,
-                    stream
-                );
-                cudaCheckStatus( status, std::source_location::current() );
+                const dim_t block = std::min( count - first, kConversionBlockElements );
 
-                // Convert on device
-                auto* typed_dst = static_cast<DstType*>(dst_data);
-                Cuda::launch_convert_copy_kernel<SrcType, DstType>(
-                    temp_device_src, typed_dst, static_cast<std::size_t>( count ), stream
-                );
+                copyHostToHostWithConversion<TSrcDataType, TDstDataType>(
+                    static_cast<const std::byte*>( src_data ) + static_cast<std::size_t>( first ) * src_element_size, converted.get(), block );
 
-                cudaError_t kernel_status = cudaGetLastError();
-                cudaCheckStatus( kernel_status, std::source_location::current() );
-
-                // Free temporary buffer
-                cudaFreeAsync( temp_device_src, stream );
-            }
-            catch (...)
-            {
-                cudaFreeAsync( temp_device_src, stream );
-                throw;
+                // From pageable memory the call returns once the block is staged, so the next one may overwrite it.
+                copyHostToDevice<TDstDataType>( converted.get(), static_cast<DstType*>( dst_data ) + first, block, stream, device_id );
             }
         }
 
@@ -668,46 +642,19 @@ namespace Mila::Dnn::Compute::Cuda
             }
 
             using SrcType = typename Cuda::TensorDataTypeMap<TSrcDataType>::device_type;
-            using DstType = typename Cuda::TensorDataTypeMap<TDstDataType>::device_type;
 
             constexpr std::size_t dst_element_size = TensorDataTypeTraits<TDstDataType>::size_in_bytes;
-            const std::size_t dst_bytes = static_cast<std::size_t>( count ) * dst_element_size;
+            const auto copied = std::make_unique_for_overwrite<SrcType[]>( static_cast<std::size_t>( std::min( count, kConversionBlockElements ) ) );
 
-            // Allocate temporary device buffer for destination data
-            DstType* temp_device_dst = nullptr;
-            cudaError_t status = cudaMallocAsync(
-                reinterpret_cast<void**>(&temp_device_dst),
-                dst_bytes,
-                stream
-            );
-            cudaCheckStatus( status, std::source_location::current() );
-
-            try
+            for ( dim_t first = 0; first < count; first += kConversionBlockElements )
             {
-                // Convert on device
-                const auto* typed_src = static_cast<const SrcType*>(src_data);
-                Cuda::launch_convert_copy_kernel<SrcType, DstType>(
-                    typed_src, temp_device_dst, static_cast<std::size_t>( count ), stream
-                );
+                const dim_t block = std::min( count - first, kConversionBlockElements );
 
-                cudaError_t kernel_status = cudaGetLastError();
-                cudaCheckStatus( kernel_status, std::source_location::current() );
+                copyDeviceToHost<TSrcDataType>( static_cast<const SrcType*>( src_data ) + first, copied.get(), block, stream, device_id );
+                cudaCheckStatus( cudaStreamSynchronize( stream ), std::source_location::current() );
 
-                // Copy converted data to host
-                status = cudaMemcpyAsync(
-                    dst_data, temp_device_dst, dst_bytes,
-                    cudaMemcpyDeviceToHost,
-                    stream
-                );
-                cudaCheckStatus( status, std::source_location::current() );
-
-                // Free temporary buffer
-                cudaFreeAsync( temp_device_dst, stream );
-            }
-            catch (...)
-            {
-                cudaFreeAsync( temp_device_dst, stream );
-                throw;
+                copyHostToHostWithConversion<TSrcDataType, TDstDataType>(
+                    copied.get(), static_cast<std::byte*>( dst_data ) + static_cast<std::size_t>( first ) * dst_element_size, block );
             }
         }
 
@@ -734,11 +681,7 @@ namespace Mila::Dnn::Compute::Cuda
             const auto* typed_src = static_cast<const SrcType*>(src_data);
             auto* typed_dst = static_cast<DstType*>(dst_data);
 
-            // CPU-based type conversion loop
-            for (std::size_t i = 0; i < count; ++i)
-            {
-                typed_dst[i] = static_cast<DstType>( typed_src[i] );
-            }
+            Cuda::convert_copy_on_host<SrcType, DstType>( typed_src, typed_dst, static_cast<std::size_t>( count ) );
         }
     };
 }

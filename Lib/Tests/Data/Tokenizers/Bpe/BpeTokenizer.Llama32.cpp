@@ -320,7 +320,7 @@ namespace Mila::Data::Tests
     }
 
     // A contraction matches whatever its case, so after a line break a quote before a capital splits as "'D": the
-    // pattern's (?i:...), which the ASCII fallback has to spell out. HuggingFace's ids, as above.
+    // pattern's (?i:...). HuggingFace's ids, as above.
     TEST( BpeTokenizerLlama32, Encode_QuoteBeforeCapital_MatchesHuggingFaceIds )
     {
         auto p = llama32_tokenizer_path();
@@ -347,8 +347,6 @@ namespace Mila::Data::Tests
 
     // What an agentic prompt carries and a single-spaced sentence does not: indentation of 4, 8 and 12 spaces, two
     // spaces inside a line, tabs, trailing spaces, runs of blank lines, a tool call as escaped JSON and its result.
-    // ASCII only: non-ASCII text is split by an ASCII approximation of the pattern and does not yet match (Vnext.md,
-    // "Llama, Qwen and GPT-2 tokenize non-ASCII text differently from HuggingFace").
     const std::string kAgenticText =
         "<|start_header_id|>user<|end_header_id|>\n"
         "\n"
@@ -409,6 +407,33 @@ namespace Mila::Data::Tests
         }
 
         EXPECT_EQ( tokenizer->decode( ids ), kAgenticText );
+    }
+
+    // Curly quotes, a dash, accents, a fraction, a no-break space, four scripts, an emoji and Arabic digits.
+    TEST( BpeTokenizerLlama32, Encode_TextOutsideAscii_MatchesHuggingFaceIds )
+    {
+        auto p = llama32_tokenizer_path();
+
+        if ( !fs::exists( p ) )
+        {
+            GTEST_SKIP() << "Llama 3.2 tokenizer binary not present at: " << p.string();
+        }
+
+        std::shared_ptr<BpeTokenizer> tokenizer = BpeTokenizer::loadLlama32( p );
+
+        const std::string text =
+            "She said \342\200\234It\342\200\231s na\303\257ve\342\200\235 \342\200\224 the caf\303\251\342\200\231s 3\302\275\302\240\342\202\254 cr\303\252pe\342\200\246\n"
+            "\344\275\240\345\245\275\357\274\214\344\270\226\347\225\214\343\200\202 \320\237\321\200\320\270\320\262\320\265\321\202! \340\244\250\340\244\256\340\244\270\340\245\215\340\244\244\340\245\207 \340\270\252\340\270\247\340\270\261\340\270\252\340\270\224\340\270\265 cafe\314\201 \360\237\221\215\360\237\217\275 \342\206\222 \331\243\331\244\n";
+        const std::vector<TokenId> expected = {
+            8100, 1071, 1054, 2181, 753, 95980, 588, 863, 2001, 279, 53050, 753, 220, 18, 27154, 4194,
+            15406, 1589, 5615, 375, 90578, 57668, 53901, 3922, 102616, 1811, 80584, 28089, 8341, 0, 100282, 88344,
+            79468, 100365, 35470, 100568, 38313, 119657, 29419, 42030, 54939, 62904, 235, 9468, 237, 121, 11651, 220,
+            117413, 124079, 198 };
+
+        const auto ids = tokenizer->encode( text );
+
+        EXPECT_EQ( ids, expected );
+        EXPECT_EQ( tokenizer->decode( ids ), text );
     }
 
     TEST( BpeTokenizerLlama32, Encode_AddedTokens_AreSingleAtomicTokens )

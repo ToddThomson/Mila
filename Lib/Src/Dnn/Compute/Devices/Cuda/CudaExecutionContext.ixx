@@ -19,6 +19,7 @@ import std;
 import Compute.IExecutionContext;
 import Compute.IDecodeRecording;
 import Compute.CudaDecodeGraph;
+import Compute.DeviceAllocation;
 import Compute.DeviceId;
 import Compute.DeviceType;
 import Core.RandomGenerator;
@@ -204,6 +205,13 @@ namespace Mila::Dnn::Compute
             return cublaslt_workspace_size_;
         }
 
+        /// The cuBLASLt workspace, and the ints the decode position and the prefill key bounds are read from.
+        [[nodiscard]] std::size_t getHeldDeviceBytes( std::size_t granularity ) const noexcept override
+        {
+            return occupiedDeviceBytes( kCublasLtWorkspaceSize, granularity )
+                + occupiedDeviceBytes( kPositionInts * sizeof( int ), granularity );
+        }
+
         /**
          * @brief Allocate the forward scratch buffer at exactly the size a network reports.
          *
@@ -353,27 +361,12 @@ namespace Mila::Dnn::Compute
         /**
          * @brief Enqueue the decode position on this context's stream (DecodeGraph.md section 4.1).
          *
-         * The device int is allocated by the first call, so a context that never decodes holds none.
-         *
-         * @throws std::runtime_error If allocation fails.
+         * The device int is one this context allocated when it was constructed.
          */
         void setDecodePosition( dim_t position ) override
         {
-            if ( !decode_position_ )
-            {
-                cudaError_t err = cudaMalloc( &decode_position_, sizeof( int ) );
-
-                if ( err != cudaSuccess )
-                {
-                    cudaDiscardLastError();
-                    decode_position_ = nullptr;
-
-                    throw std::runtime_error(
-                        std::format( "Failed to allocate the decode position: {}", cudaGetErrorString( err ) ) );
-                }
-            }
-
-            Cuda::cuda_set_decode_position( decode_position_, narrowToKernelIndex( position ), stream_ );
+            Cuda::cuda_set_decode_position( position_ints_, narrowToKernelIndex( position ), stream_ );
+            decode_position_set_ = true;
         }
 
         /// A CUDA graph recorded from this context's stream (DecodeGraph.md section 4.4).
@@ -390,25 +383,23 @@ namespace Mila::Dnn::Compute
          */
         [[nodiscard]] const int* getDecodePosition() const
         {
-            if ( !decode_position_ )
+            if ( !decode_position_set_ )
             {
                 throw std::logic_error(
                     "CudaExecutionContext: a decode op ran before any decode position was set; call "
                     "setDecodePosition( position ) before an op's decode, as a network's decode does" );
             }
 
-            return decode_position_;
+            return position_ints_;
         }
 
         /**
          * @brief Enqueue the key bounds of the next prefill chunk on this context's stream.
          *
          * Each bound lies between its own row and the chunk's last row and none falls below the one before it,
-         * which is what lets a flash kernel take a block's key range from its last row. The device buffer grows to
-         * the largest chunk bounded and is not shrunk.
+         * which is what lets a flash kernel take a block's key range from its last row.
          *
-         * @throws std::invalid_argument For a bound outside that range.
-         * @throws std::runtime_error If allocation fails.
+         * @throws std::invalid_argument For a bound outside that range, or a chunk of more than kMaxKeyBoundRows rows.
          */
         void setPrefillKeyBounds( dim_t position_offset, std::span<const dim_t> bounds ) override
         {
@@ -421,6 +412,13 @@ namespace Mila::Dnn::Compute
 
             const dim_t rows = static_cast<dim_t>( bounds.size() );
             const dim_t last_row = position_offset + rows - 1;
+
+            if ( rows > kMaxKeyBoundRows )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaExecutionContext: a prefill chunk with key bounds has at most {} rows, and this one has {}",
+                    kMaxKeyBoundRows, rows ) );
+            }
 
             host_key_bounds_.resize( bounds.size() );
 
@@ -439,31 +437,8 @@ namespace Mila::Dnn::Compute
                 host_key_bounds_[ static_cast<std::size_t>( i ) ] = narrowToKernelIndex( bound );
             }
 
-            if ( host_key_bounds_.size() > key_bounds_capacity_ )
-            {
-                if ( key_bounds_ )
-                {
-                    cudaFree( key_bounds_ );
-                    key_bounds_ = nullptr;
-                    key_bounds_capacity_ = 0;
-                }
-
-                cudaError_t err = cudaMalloc( &key_bounds_, host_key_bounds_.size() * sizeof( int ) );
-
-                if ( err != cudaSuccess )
-                {
-                    cudaDiscardLastError();
-                    key_bounds_ = nullptr;
-
-                    throw std::runtime_error(
-                        std::format( "Failed to allocate the prefill key bounds: {}", cudaGetErrorString( err ) ) );
-                }
-
-                key_bounds_capacity_ = host_key_bounds_.size();
-            }
-
             // From pageable memory the call returns once the bounds are staged, so the host vector is free to change.
-            cudaCheckStatus( cudaMemcpyAsync( key_bounds_, host_key_bounds_.data(),
+            cudaCheckStatus( cudaMemcpyAsync( position_ints_ + 1, host_key_bounds_.data(),
                 host_key_bounds_.size() * sizeof( int ), cudaMemcpyHostToDevice, stream_ ) );
 
             key_bounds_offset_ = position_offset;
@@ -497,7 +472,7 @@ namespace Mila::Dnn::Compute
                     position_offset + chunk_length ) );
             }
 
-            return key_bounds_;
+            return position_ints_ + 1;
         }
 
         /**
@@ -582,11 +557,14 @@ namespace Mila::Dnn::Compute
         mutable void* pinned_staging_buf_{ nullptr };
         mutable std::size_t pinned_staging_size_{ 0 };
 
-        int* decode_position_{ nullptr };
+        // One allocation: the decode position, then the next prefill chunk's key bounds. It is made once at a fixed size, so its
+        // price is known before the build: twice the longest chunk a family runs (4096 rows, Qwen 4), in 32 KiB.
+        static constexpr dim_t kMaxKeyBoundRows = 8192;
+        static constexpr std::size_t kPositionInts = 1 + static_cast<std::size_t>( kMaxKeyBoundRows );
+        int* position_ints_{ nullptr };
+        bool decode_position_set_{ false };
 
         // The next prefill chunk's key bounds: rows [key_bounds_offset_, + key_bounds_rows_) when set.
-        int* key_bounds_{ nullptr };
-        std::size_t key_bounds_capacity_{ 0 };
         std::vector<int> host_key_bounds_;
         dim_t key_bounds_offset_{ 0 };
         dim_t key_bounds_rows_{ 0 };
@@ -666,6 +644,18 @@ namespace Mila::Dnn::Compute
             }
 
             cublaslt_workspace_size_ = kCublasLtWorkspaceSize;
+
+            cudaError_t position_error = cudaMalloc( &position_ints_, kPositionInts * sizeof( int ) );
+
+            if ( position_error != cudaSuccess )
+            {
+                cudaDiscardLastError();
+                position_ints_ = nullptr;
+
+                throw std::runtime_error(
+                    std::format( "Failed to allocate the decode position and the prefill key bounds: {}",
+                        cudaGetErrorString( position_error ) ) );
+            }
         }
 
         void releaseResources() noexcept
@@ -718,17 +708,11 @@ namespace Mila::Dnn::Compute
                 pinned_staging_size_ = 0;
             }
 
-            if ( decode_position_ )
+            if ( position_ints_ )
             {
-                cudaFree( decode_position_ );
-                decode_position_ = nullptr;
-            }
-
-            if ( key_bounds_ )
-            {
-                cudaFree( key_bounds_ );
-                key_bounds_ = nullptr;
-                key_bounds_capacity_ = 0;
+                cudaFree( position_ints_ );
+                position_ints_ = nullptr;
+                decode_position_set_ = false;
                 key_bounds_set_ = false;
             }
 

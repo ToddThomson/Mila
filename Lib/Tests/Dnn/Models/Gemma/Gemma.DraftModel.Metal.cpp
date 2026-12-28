@@ -5,12 +5,11 @@
  *
  * The seeded tiny Gemma carries a seeded tiny draft model, for what needs no weights: the plan prices exactly what the build
  * allocates, and a draft reads the caches without writing them. The 12B and Google's draft model, where they are on disk, for
- * what does: greedy generation with the draft model gives the tokens it gives without one.
+ * what does: greedy generation with the draft model gives tokens the 12B itself chooses.
  */
 
 #include <gtest/gtest.h>
 #include <cstdint>
-#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <memory>
@@ -21,6 +20,7 @@ import Mila;
 
 #include "Measurement/LogLikelihoodHarness.h"
 #include "Common/TinyDecodeNetworks.h"
+#include "Dnn/Models/Gemma/Gemma.DraftedReplyCheck.h"
 
 namespace Mila::Tests::Dnn::Models
 {
@@ -211,9 +211,9 @@ namespace Mila::Tests::Dnn::Models
         EXPECT_THROW( network->draftTokens( tokens, 16, 0 ), std::logic_error );
     }
 
-    // Gemma4Mtp.md 5.2 on Metal: greedy generation with the draft model gives the tokens greedy generation gives without it,
-    // except where the 12B's top two logits are within the multi-token decode's rounding. The prompt is CUDA's test's.
-    TEST_F( GemmaDraftModelMetalTests, Gemma4_12B_GreedyGenerationIsUnchanged )
+    // Gemma4Mtp.md 5.2 on Metal: greedy generation with the draft model differs from greedy generation without it only at
+    // near-ties (Gemma.DraftedReplyCheck.h). The prompt is CUDA's test's.
+    TEST_F( GemmaDraftModelMetalTests, Gemma4_12B_GreedyDraftedReplyIsThePlainModelsChoice )
     {
         const fs::path weights = gemmaData( "gemma4_12b_it_qat_q4_0.safetensors" );
         const fs::path drafter = gemmaData( "gemma4_12b_it_qat_drafter_bf16.bin" );
@@ -253,18 +253,11 @@ namespace Mila::Tests::Dnn::Models
         const Deployment::Request drafted_request = Deployment::Request( plain_request ).withSpeculativeDecode( drafter, kDraftTokens );
 
         // One 12B in memory at a time.
-        const auto plain = generate( plain_request );
         const auto drafted = generate( drafted_request );
 
-        ASSERT_EQ( plain.size(), 128u );
+        ASSERT_EQ( drafted.size(), 128u );
 
-        std::size_t first_difference = 0;
-
-        while ( first_difference < plain.size() && first_difference < drafted.size() && plain[ first_difference ] == drafted[ first_difference ] )
-            ++first_difference;
-
-        std::printf( "  greedy with the draft model equal to greedy without it for %zu of %zu tokens\n", first_difference, plain.size() );
-
-        EXPECT_EQ( drafted, plain );
+        const auto plain = GemmaFp16::load( weights, plain_request );
+        expectDraftedReplyIsThePlainModelsChoice( *plain, prompt, drafted );
     }
 }

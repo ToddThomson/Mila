@@ -720,6 +720,35 @@ namespace Mila::Tests::AI
         EXPECT_TRUE( std::filesystem::exists( project_ / "new.txt" ) ) << "not written into the project";
     }
 
+    TEST_F( ContainedRunTest, GitRunAsACommandCommitsBesideAFileToolRefusedAWriteToItsFolder )
+    {
+        const char* program_files = std::getenv( "ProgramFiles" );
+        const std::filesystem::path git_folder = std::filesystem::path( program_files != nullptr ? program_files : "" ) / "Git";
+        const std::filesystem::path git = git_folder / "cmd" / "git.exe";
+
+        if ( !std::filesystem::exists( git ) )
+        {
+            GTEST_SKIP() << "no git at " << text( git );
+        }
+
+        ProgramFolders programs;
+        programs.folders = { git_folder };
+        const ToolGrant granted = grant( false, std::move( programs ) );
+        const auto runGit = [&]( const std::string& arguments ) { return run( granted, std::format( "\"{}\" {}", text( git ), arguments ) ); };
+
+        const ProgramResult made = runGit( "init" );
+        ASSERT_EQ( made.exit_code, 0 ) << made.output << made.errors;
+        ASSERT_EQ( runGit( "add inside.txt" ).exit_code, 0 );
+
+        const ProgramResult committed = runGit( "-c user.name=Tester -c user.email=tester@example.com commit -m first" );
+        EXPECT_EQ( committed.exit_code, 0 ) << committed.output << committed.errors;
+        EXPECT_TRUE( contains( runGit( "log --oneline" ).output, "first" ) );
+
+        EXPECT_THROW( (void)granted.openFileToWrite( ".git/COMMIT_EDITMSG", true ), std::runtime_error );
+        EXPECT_NO_THROW( (void)granted.openFile( ".git/COMMIT_EDITMSG" ) );
+        EXPECT_NO_THROW( (void)granted.openFileToWrite( "inside.txt", false ) );
+    }
+
     TEST_F( ContainedRunTest, ANameInsideForAFileOutsideIsWithheldBesideAFileWhoseNamesAreAllInside )
     {
         std::filesystem::create_hard_link( outside_ / "secret.txt", project_ / "link.txt" );

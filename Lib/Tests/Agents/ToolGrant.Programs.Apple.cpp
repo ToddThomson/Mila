@@ -172,6 +172,18 @@ namespace Mila::Tests::AI
         EXPECT_TRUE( std::filesystem::exists( project_ / "new.txt" ) ) << "not written into the project";
     }
 
+    TEST_F( AppleContainedRunTest, ACommandWritesInGitsFolderBesideAFileToolRefusedAWriteToIt )
+    {
+        write( project_ / ".git" / "HEAD", "ref: refs/heads/main" );
+        const ToolGrant granted = grant();
+
+        EXPECT_EQ( run( granted, "sh -c 'echo message > .git/COMMIT_EDITMSG'" ).exit_code, 0 );
+        EXPECT_TRUE( std::filesystem::exists( project_ / ".git" / "COMMIT_EDITMSG" ) );
+
+        EXPECT_THROW( (void)granted.openFileToWrite( ".git/COMMIT_EDITMSG", false ), std::runtime_error );
+        EXPECT_NO_THROW( (void)granted.openFileToWrite( "inside.txt", false ) );
+    }
+
     TEST_F( AppleContainedRunTest, ANameInsideForAFileOutsideIsWithheldBesideAFileWhoseNamesAreAllInside )
     {
         std::filesystem::create_hard_link( outside_ / "secret.txt", project_ / "link.txt" );

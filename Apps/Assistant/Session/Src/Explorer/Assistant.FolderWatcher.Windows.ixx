@@ -55,7 +55,20 @@ namespace Mila::Assistant
                 throw std::runtime_error( "The folder cannot be watched." );
             }
 
-            thread_ = std::thread( [this] { run(); } );
+            // The watcher's thread asks, since Windows cancels a request when the thread that made it ends. Waited for here,
+            // so a change made as soon as the watcher is made is said.
+            std::promise<bool> asked;
+            std::future<bool> watching = asked.get_future();
+
+            thread_ = std::thread( [this, asked = std::move( asked )]() mutable { run( std::move( asked ) ); } );
+
+            if ( !watching.get() )
+            {
+                thread_.join();
+                close();
+
+                throw std::runtime_error( "The folder cannot be watched." );
+            }
         }
 
         ~FolderWatcher()
@@ -155,11 +168,15 @@ namespace Mila::Assistant
             }
         }
 
-        void run()
+        /// @param asked Told whether the first request was made.
+        void run( std::promise<bool> asked )
         {
             OVERLAPPED overlapped{};
+            const bool watching = issue( overlapped );
 
-            if ( !issue( overlapped ) )
+            asked.set_value( watching );
+
+            if ( !watching )
             {
                 return;
             }

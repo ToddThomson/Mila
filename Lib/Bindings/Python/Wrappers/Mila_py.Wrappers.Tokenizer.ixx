@@ -15,6 +15,7 @@ namespace Mila::Bindings
         static std::shared_ptr<Tokenizer> loadLlama32( const std::string& path );
         static std::shared_ptr<Tokenizer> loadGemma( const std::string& path );
         static std::shared_ptr<Tokenizer> loadQwen( const std::string& path );
+        static std::shared_ptr<Tokenizer> loadQwen4( const std::string& path );
 
         /**
          * @brief The tokenizer of an installed model, by store name.

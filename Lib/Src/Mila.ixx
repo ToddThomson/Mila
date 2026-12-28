@@ -508,12 +508,14 @@ export import Data.CharTrainer;
 export import Data.CharVocabulary;
 export import Data.CharVocabularyConfig;
 export import Data.SpecialTokens;
+export import Data.UnicodeClass;
 
 export import Data.BpeVocabulary;
 export import Data.BpeVocabularyConfig;
 export import Data.BpeTokenizer;
 export import Data.BpeTrainer;
 export import Data.BpePreTokenizationMode;
+export import Data.BpePreTokenizer;
 
 // ============================================================================
 // Data - Datasets

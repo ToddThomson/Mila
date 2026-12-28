@@ -32,7 +32,7 @@ namespace Mila::Data
      *   - GPT-2 binary produced by convert_gpt2_tokenizer.py (loadGpt2)
      *   - Llama 3.2 binary produced by convert_llama_tokenizer.py (loadLlama32)
      *   - Gemma 4 binary produced by Gemma/convert_tokenizer.py (loadGemma)
-     *   - Qwen 3.x binary produced by Qwen/convert_tokenizer.py (loadQwen)
+     *   - Qwen 3.x binary produced by Qwen/convert_tokenizer.py (loadQwen, loadQwen4)
      *
      * Special tokens are keyed on their string representation (e.g., "<|endoftext|>",
      * "<|begin_of_text|>") and exposed via getSpecialTokenList() for O(n) pre-pass
@@ -215,6 +215,18 @@ namespace Mila::Data
          * @throws std::runtime_error on I/O errors or a non-BPE model type.
          */
         static BpeVocabulary loadQwen( const fs::path& path );
+
+        /**
+         * @brief Load the same binary as Qwen 4 encodes with it.
+         *
+         * Qwen 4 has Qwen 3.8's vocabulary and split pattern, and publishes it as tiktoken ranks, which are the token
+         * ids. So a pre-token the vocabulary holds whole is one token, and the merge list, which cannot build 201 of
+         * them, is left out.
+         *
+         * @param path Path to the converted Qwen tokenizer binary.
+         * @throws std::runtime_error as loadQwen does.
+         */
+        static BpeVocabulary loadQwen4( const fs::path& path );
 
         /**
          * @brief Load a pretrained Mistral vocabulary.
@@ -1544,6 +1556,15 @@ namespace Mila::Data
         Logging::Logger::info( std::format(
             "Loaded Gemma vocabulary: {} tokens, {} merges, {} special tokens",
             vocab_size, num_merges, vocab.special_token_ids_.size() ) );
+
+        return vocab;
+    }
+
+    BpeVocabulary BpeVocabulary::loadQwen4( const fs::path& path )
+    {
+        BpeVocabulary vocab = loadQwen( path );
+        vocab.merges_.clear();
+        vocab.buildMergeMap();
 
         return vocab;
     }

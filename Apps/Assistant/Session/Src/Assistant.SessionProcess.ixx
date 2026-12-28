@@ -44,6 +44,7 @@ import Assistant.SettingsFile;
 import Assistant.SetupSteps;
 import Assistant.TaskPlan;
 import Assistant.WebSearch;
+import Assistant.WorkspaceTools;
 
 import Mila;
 
@@ -153,52 +154,8 @@ namespace Mila::Assistant
 
         static constexpr std::string_view kStreamId = "stream-1";
 
-        /// The app's own tool that asks the person for a folder and widens the chat's grant by it (AssistantInterface.md 5.5).
-        static constexpr std::string_view kRequestFolderName = "request_folder";
-
-        /// The app's own tool that takes the pane somewhere in the workspace (AssistantInterface.md 5.2).
-        static constexpr std::string_view kOpenPlaceName = "open_place";
-
-        /// The app's own tool that finds what the person's past chats said (AssistantInterface.md 5.2).
-        static constexpr std::string_view kSearchChatsName = "search_chats";
-
-        /// The app's own tool that makes a project and turns the conversation to it, once the person has agreed in words
-        /// (AssistantInterface.md 5.4 and 6, AssistantMasterSession.md 4.1).
-        static constexpr std::string_view kMakeProjectName = "make_project";
-
         /// The call a chat's name is stored and shown as, never a tool the model is offered (AssistantInterface.md 4.7).
         static constexpr std::string_view kNameChatName = "name_chat";
-
-        /// Mila changes the workspace as the person can in the window (AssistantWorkspaceNodes.md 5.2; 2026-12-10:
-        /// Mila can do whatever the person can do to a project in the window): a project's name, purpose,
-        /// instructions and what holds it; any chat renamed; a project or chat deleted, asked every time.
-        static constexpr std::string_view kChangeProjectName = "change_project";
-        static constexpr std::string_view kRenameChatName = "rename_chat";
-        static constexpr std::string_view kDeleteName = "delete_from_workspace";
-
-        /// The app's own tool that rewrites what Mila understands of the chat's project, offered only in a chat in a
-        /// project (AssistantInterface.md 6 and phase 7's decisions).
-        static constexpr std::string_view kNoteUnderstandingName = "note_understanding";
-
-        /// The app's own tool that reads the project's current note: placed after the first message of a new chat in a
-        /// project that has one, and offered to the model in every chat in a project (5.6).
-        static constexpr std::string_view kReadProjectNotesName = "read_project_notes";
-
-
-        /// The app's own tool that says the person's date, time and time zone now, and where they are: placed after every
-        /// message, so Mila always knows (2026-12-13: it knew neither the date and time nor
-        /// where it was).
-        static constexpr std::string_view kWhereAndWhenName = "where_and_when";
-
-        /// The interview's own tools (AssistantOnboarding.md 4.4, rounds 11 and 13): what the person asked to be called,
-        /// and the name or the whole setup skipped. Offered only by the interview's prompt; the setup ends in code, once
-        /// its step is answered, never by a tool the model calls to end it.
-        static constexpr std::string_view kRememberNameName = "remember_name";
-        static constexpr std::string_view kSkipQuestionName = "skip_question";
-
-        /// The app's own tool that keeps something about the person in the workspace's record, said or inferred, offered
-        /// in every chat and the interview (AssistantPersonRecord.md 3).
-        static constexpr std::string_view kRememberAboutUserName = "remember_about_user";
 
         /// Requests the session's own threads put on its queue, which the reading thread never accepts from the page.
         static constexpr std::string_view kInternalPrefix = "internal.";

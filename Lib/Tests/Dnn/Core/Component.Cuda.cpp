@@ -88,6 +88,18 @@ namespace Mila::Tests::Dnn::Core
                 this->saveParameterToArchive( archive, "weight", *weight_ );
             }
 
+            void saveFlatTensors( Serialization::SafeTensorsWriter& writer, const std::string& prefix,
+                Serialization::TensorSavePass pass ) const override
+            {
+                this->saveParameterToWriter( writer, prefix + ".weight", *weight_, pass );
+            }
+
+            /// Make the parameter part of @p parent, from @p offset.
+            void holdViewOf( const TensorType& parent, dim_t offset )
+            {
+                weight_ = std::make_shared<TensorType>( parent.view( weight_->shape(), offset ) );
+            }
+
             MemoryStats getMemoryStats() const override
             {
                 return {};
@@ -200,6 +212,76 @@ namespace Mila::Tests::Dnn::Core
         }
 
         std::filesystem::remove( path, ec );
+    }
+
+    // A parameter can be part of a larger tensor, as a weight a program installs may be.
+    TEST_F( ComponentSerializationCudaTests, AParameterThatIsAViewIsSavedAsTheViewAlone )
+    {
+        if ( !has_cuda_ )
+        {
+            GTEST_SKIP() << "No CUDA device present";
+        }
+
+        auto exec_context = createExecutionContext( Device::Cuda( 0 ) );
+
+        Tensor<TensorDataType::FP32, CpuMemoryResource> values( Device::Cpu(), shape_t{ 12 } );
+
+        for ( int index = 0; index < 12; ++index )
+        {
+            values.data()[ index ] = static_cast<float>( index );
+        }
+
+        CudaParameterComponent::TensorType parent( Device::Cuda( 0 ), shape_t{ 12 } );
+        copy( values, parent, exec_context.get() );
+        exec_context->synchronize();
+
+        CudaParameterComponent component( "view", Device::Cuda( 0 ), shape_t{ 2, 3 } );
+        component.exposeSetExecutionContext( exec_context.get() );
+        component.holdViewOf( parent, 4 );
+
+        const auto path = makeTempArchivePath( "view" );
+        const auto flat_path = makeTempArchivePath( "view_flat" );
+
+        {
+            ModelArchive archive( path.string(), std::make_unique<ZipSerializer>(), OpenMode::Write );
+            component.save_( archive, SerializationMode::Checkpoint );
+        }
+
+        {
+            Serialization::SafeTensorsWriter writer( flat_path );
+            component.saveFlatTensors( writer, "leaf", Serialization::TensorSavePass::Declare );
+            writer.beginData();
+            component.saveFlatTensors( writer, "leaf", Serialization::TensorSavePass::Write );
+            writer.close();
+        }
+
+        const std::vector<std::uint16_t> expected = { 0x4080, 0x40A0, 0x40C0, 0x40E0, 0x4100, 0x4110 };
+        const std::size_t expected_bytes = expected.size() * sizeof( std::uint16_t );
+
+        {
+            ModelArchive reader( path.string(), std::make_unique<ZipSerializer>(), OpenMode::Read );
+
+            ASSERT_EQ( reader.getFileSize( "tensors/weight/data.bin" ), expected_bytes );
+            EXPECT_EQ( reader.readMetadata( "tensors/weight/meta.json" ).getInt( "total_bytes" ),
+                static_cast<std::int64_t>( expected_bytes ) );
+
+            std::vector<std::uint16_t> saved( expected.size() );
+            reader.readBlobInto( "tensors/weight/data.bin", saved.data(), expected_bytes );
+            EXPECT_EQ( saved, expected );
+        }
+
+        {
+            Serialization::WeightsReader reader( flat_path );
+            const auto blob = reader.readTensorBlob<CpuMemoryResource>( "leaf.weight" );
+
+            ASSERT_EQ( blob.sizeBytes(), expected_bytes );
+            const auto* saved = static_cast<const std::uint16_t*>( blob.data() );
+            EXPECT_EQ( std::vector<std::uint16_t>( saved, saved + expected.size() ), expected );
+        }
+
+        std::error_code ec;
+        std::filesystem::remove( path, ec );
+        std::filesystem::remove( flat_path, ec );
     }
 
     TEST_F( ComponentSerializationCudaTests, RequireSerializableParameters_PassesForNamedDeviceParameters )

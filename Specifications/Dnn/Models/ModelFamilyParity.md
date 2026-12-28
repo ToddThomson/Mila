@@ -105,7 +105,7 @@ kept for the model already published, and a gap in it is not work. The table is 
 | Capability | Llama | Gemma | Qwen 3.8 | Qwen 4 | Anchor |
 |---|---|---|---|---|---|
 | Agreement with HuggingFace | Y | Y | Y | partial | `GemmaModel.Parity.Cuda.cpp`, `QwenModel.Parity.Cuda.cpp`; Llama's `Llama.HuggingFaceReference.Cuda.cpp` (tiny model, in the suite) and `Llama.LogLikelihood.Cuda.cpp` (the real 3.2 1B, opt-in). Qwen 4: the tiny model's token in the suite, and the 35B streamed a layer at a time at FP32 and BF16 with its top token (`Qwen4Model.Parity.Cuda.cpp`), since no card holds it whole |
-| Tokenizer ids equal HuggingFace's on agentic text, in the suite | partial | Y | partial | partial | `BpeTokenizer.Gemma.cpp`, `.Llama32.cpp`, `.Qwen.cpp`, each with every added token matched whole; Llama and Qwen on ASCII text only, their other text differing (`BACKLOG.md`). Qwen 4 reads the same vocabulary the same way, with no test on its own file |
+| Tokenizer ids equal HuggingFace's on agentic text, in the suite | Y | Y | Y | Y | `BpeTokenizer.Gemma.cpp`, `.Llama32.cpp`, `.Qwen.cpp`, each with every added token matched whole and with text outside ASCII. Qwen 3.8 does not compose accents first (NFC; 8.2). Qwen 4 is held to the ids of the `tiktoken.model` it publishes |
 | Throughput measured | Y | Y | Y | Y | `Lib/Profiling/ProfileModel`; against llama.cpp by `../../Profiling/PerformanceComparison.md` and each family's spec |
 | Quality measured across the planner's range | -- | partial | partial | partial | Gemma 4 12B has passed the first of G2's three tests to 262,144; the 26B-A4B has none (3.6). Qwen 4: agent tasks at its defaults and recall to 229,376, no cost over BF16. Llama as 3.1's context row |
 | Agentic quality profiled across the planner's range: recall at depth, instruction retention, tool-call fidelity, reliable depth | -- | partial | partial | partial | `../../Tools/ContextProfile.md`; what is left per model is `BACKLOG.md`'s |
@@ -708,19 +708,28 @@ merging through a priority queue (a 74,700-character segment in 0.02 s), and
 `BpeTokenizer.Gemma.cpp` holds the ids to HuggingFace's on agentic text, each half mutation-checked. Qwen and Llama
 matched HuggingFace on the same kind of text the same day, as far as that text went: it was ASCII. Measured later
 that day, both match on every ASCII piece of the Qwen calibration corpus and differ on two thirds of the pieces
-holding any non-ASCII text (below; the fix is `BACKLOG.md`'s), and both loaders matched few of their checkpoint's added tokens whole --
+holding any non-ASCII text (below), and both loaders matched few of their checkpoint's added tokens whole --
 Llama 7 of 256, Qwen 9 of 33 -- Gemma's defect again. The loaders now register every added token, and the suite
 holds both on ASCII agentic text and on every added token. Ruled out on the way: the FP8 cache, the softcap, the
 sampler.
 
-*Text outside ASCII, measured 2026-10-20* on `Tools/Quantization/corpus/calibration_qwen38_code.txt`, cut into 1,191
-pieces of about 2,000 characters. Every ASCII piece matches HuggingFace's ids for Llama and Qwen. Of the 368 pieces holding
-non-ASCII text, 247 differ for Llama (the count off by 4,797 of 199,137 tokens) and 243 for Qwen (5,814 of 188,280).
-`\p{L}` and `\p{N}` compile in no standard `std::regex`, so `BpeTokenizer` falls back to an ASCII scanner in every build;
-Qwen also has no NFC stage, which may account for some of its share. It shows in the loss: of the five PG-19 books
-ContextProfile scored on Qwen 3.8's 2.82-bit build at 74752, the one that is UTF-8 (26183, 13,532 non-ASCII bytes, curly
-quotes throughout) is the one that fails gate 1, in every band, at 2.86 to 2.99 nats a token. What it costs Qwen 4, which
-reads the same vocabulary the same way, is not measured.
+*Text outside ASCII, exact since 2026-12-27.* `\p{L}`, `\p{N}` and `\p{M}` compile in no standard `std::regex`, so until then
+every build split text by an ASCII approximation: of the 368 pieces of the Qwen calibration corpus holding non-ASCII text, 247
+differed from HuggingFace's ids for Llama and 243 for Qwen. `BpePreTokenizer` now scans each family's pattern itself, over the
+Unicode 16 classes in `UnicodeClass.cpp`, which were compared with HuggingFace's regex at every code point. On the corpus as it
+is now, 1,288 pieces of 2,000 characters, 397 of them with non-ASCII text, and on 20,000 random strings, no id differs for
+Llama 3.2 or Qwen 4. Qwen 3.8 differs nowhere on the corpus, and in the random strings only where a letter and its accent are
+two characters: its tokenizer composes them first (NFC) and Mila does not. Qwen 4's tokenizer has no such step. GPT-2's ids are
+held by a test on one such text, not by the corpus.
+
+The same comparison found Qwen 4 encoded by Qwen 3.8's algorithm. Qwen 4 publishes tiktoken ranks: a word its vocabulary holds
+whole is one token, where Qwen 3.8 builds every word by merges, which cannot make 201 of the vocabulary's words. 11 of the corpus
+pieces differed. `BpeTokenizer::loadQwen4` reads the same file by rank. The rank path also rescanned a word at each merge: 20,000
+Chinese characters without punctuation took 35 s, and now take 0.013 s through the queue the merge path uses.
+
+Text outside ASCII measured before 2026-12-27 went through the approximation, for Llama and both Qwens. It shows in the loss: of
+the five PG-19 books ContextProfile scored on Qwen 3.8's 2.82-bit build at 74752, the one with curly quotes throughout (26183,
+13,532 non-ASCII bytes) is the one that fails gate 1, in every band, at 2.86 to 2.99 nats a token. It has not been scored again.
 
 After the fix, RTX 5060 Ti, against llama.cpp v0.7.0 (build 11669) on Google's QAT Q4_0 GGUFs; t01 sampled 40 times at
 Gemma's settings (1.0, 0.95, 64), 450 tokens, where a miss is a call not closed within them; the Hermes short set
@@ -1064,8 +1073,8 @@ FP4 to the largest context the planner chooses on the reference card after L4.
      line break ("'Didn") split differently; Qwen's fallback had the same fault. Fixed in `BpeTokenizer.ixx`
      (rank path) and `BpePreTokenizationMode.ixx`, gated by `BpeTokenizerLlama32.Encode_MatchesHuggingFaceIds`
      and `Encode_QuoteBeforeCapital_MatchesHuggingFaceIds` (each checked failing on the old code). All five L3
-     books now tokenize to HuggingFace's ids for all 69,618 book tokens; what still differs anywhere is non-ASCII
-     text through the fallback (20 regions in 68,538 wikitext tokens). Every Llama and GPT-2 encode in Mila --
+     books now tokenize to HuggingFace's ids for all 69,618 book tokens; what still differed then was non-ASCII
+     text through the fallback (20 regions in 68,538 wikitext tokens; exact since 2026-12-27). Every Llama and GPT-2 encode in Mila --
      Chat, the binding -- took the old path. L2 compared HuggingFace's own ids and is unaffected; L1's window
      gate and L4's flash A/B tokenized wikitext through Mila, and were re-run (RTX 4070, the 3.1 8B at FP4): at
      context 1024 perplexity is **8.303, where it read 11.89** -- the tokenizer alone cost the 8B 0.36 nats per

@@ -10,6 +10,9 @@
  */
 
 #include <gtest/gtest.h>
+#ifdef MILA_HAS_CUDA
+#include <cuda_runtime.h>
+#endif
 #include <memory>
 #include <vector>
 #include <random>
@@ -672,6 +675,56 @@ namespace Mila::Tests::Dnn::Tensors::TensorOps
 
         EXPECT_EQ( final_copy.shape(), original.shape() );
         EXPECT_EQ( final_copy.getDataType(), TensorDataType::FP32 );
+    }
+
+    // The host converts between host and device and the kernel converts on the device, so the two must round alike. The
+    // tensor is longer than the block the host converts at a time.
+    TEST_F( TensorOpsTransferTest, HostConversionMatchesTheKernelAndTakesNoDeviceMemory )
+    {
+        if ( !cuda_exec_context_ )
+        {
+            GTEST_SKIP() << "CUDA not available for testing";
+        }
+
+        const DeviceId device = cuda_exec_context_->getDeviceId();
+        const shape_t shape = { 4 * 1024 * 1024 + 3 };
+
+        Tensor<TensorDataType::FP32, CpuMemoryResource> source( Device::Cpu(), shape );
+        std::uniform_real_distribution<float> values( -1000.0f, 1000.0f );
+
+        for ( dim_t i = 0; i < source.size(); ++i )
+            source.data()[ i ] = values( rng_ );
+
+        // CUDA's pool is where a staging buffer would come from; the high-water mark counts what it reserves from here on.
+        cudaMemPool_t pool = nullptr;
+        ASSERT_EQ( cudaDeviceGetDefaultMemPool( &pool, device.index ), cudaSuccess );
+        ASSERT_EQ( cudaMemPoolTrimTo( pool, 0 ), cudaSuccess );
+
+        unsigned long long reserved = 0;
+        ASSERT_EQ( cudaMemPoolSetAttribute( pool, cudaMemPoolAttrReservedMemHigh, &reserved ), cudaSuccess );
+
+        Tensor<TensorDataType::BF16, CudaDeviceMemoryResource> by_host( device, shape );
+        copy( source, by_host, cuda_exec_context_.get() );
+        const auto host_both_ways = toHost<TensorDataType::FP32>( by_host, cuda_exec_context_.get() );
+
+        ASSERT_EQ( cudaMemPoolGetAttribute( pool, cudaMemPoolAttrReservedMemHigh, &reserved ), cudaSuccess );
+        EXPECT_EQ( reserved, 0u );
+
+        Tensor<TensorDataType::FP32, CudaDeviceMemoryResource> on_device( device, shape );
+        Tensor<TensorDataType::BF16, CudaDeviceMemoryResource> by_kernel( device, shape );
+        copy( source, on_device, cuda_exec_context_.get() );
+        copy( on_device, by_kernel, cuda_exec_context_.get() );
+        copy( by_kernel, on_device, cuda_exec_context_.get() );
+        const auto kernel_both_ways = toHost<TensorDataType::FP32>( on_device, cuda_exec_context_.get() );
+        cuda_exec_context_->synchronize();
+
+        dim_t differing = 0;
+
+        for ( dim_t i = 0; i < source.size(); ++i )
+            differing += host_both_ways.data()[ i ] != kernel_both_ways.data()[ i ] ? 1 : 0;
+
+        EXPECT_EQ( differing, 0 );
+        EXPECT_NEAR( host_both_ways.data()[ source.size() - 1 ], source.data()[ source.size() - 1 ], 4.0f );
     }
 #endif
 

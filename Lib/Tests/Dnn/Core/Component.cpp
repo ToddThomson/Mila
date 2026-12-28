@@ -535,6 +535,18 @@ namespace Mila::Tests::Dnn::Core
                 this->saveParameterToArchive( archive, "weight", *weight_ );
             }
 
+            void saveFlatTensors( Serialization::SafeTensorsWriter& writer, const std::string& prefix,
+                Serialization::TensorSavePass pass ) const override
+            {
+                this->saveParameterToWriter( writer, prefix + ".weight", *weight_, pass );
+            }
+
+            /// Make the parameter part of @p parent, from @p offset.
+            void holdViewOf( const TensorType& parent, dim_t offset )
+            {
+                weight_ = std::make_shared<TensorType>( parent.view( weight_->shape(), offset ) );
+            }
+
             MemoryStats getMemoryStats() const override
             {
                 return {};
@@ -624,5 +636,65 @@ namespace Mila::Tests::Dnn::Core
         EXPECT_EQ( reader.getFileSize( "tensors/weight/data.bin" ), 24u );
 
         std::filesystem::remove( path, ec );
+    }
+
+    // A parameter can be part of a larger tensor, as a weight a program installs may be.
+    TEST( ComponentSerializationTests, AParameterThatIsAViewIsSavedAsTheViewAlone )
+    {
+        using TensorType = ParameterComponent::TensorType;
+
+        TensorType parent( Device::Cpu(), shape_t{ 12 } );
+
+        for ( int index = 0; index < 12; ++index )
+        {
+            parent.data()[ index ] = static_cast<float>( index );
+        }
+
+        ParameterComponent component( "view", true );
+        component.holdViewOf( parent, 4 );
+
+        const auto path = makeTempArchivePath( "view" );
+        const auto flat_path = makeTempArchivePath( "view_flat" );
+
+        {
+            ModelArchive archive( path.string(), std::make_unique<ZipSerializer>(), OpenMode::Write );
+            component.save_( archive, SerializationMode::Checkpoint );
+        }
+
+        {
+            Serialization::SafeTensorsWriter writer( flat_path );
+            component.saveFlatTensors( writer, "leaf", Serialization::TensorSavePass::Declare );
+            writer.beginData();
+            component.saveFlatTensors( writer, "leaf", Serialization::TensorSavePass::Write );
+            writer.close();
+        }
+
+        const std::vector<float> expected = { 4.0f, 5.0f, 6.0f, 7.0f, 8.0f, 9.0f };
+        const std::size_t expected_bytes = expected.size() * sizeof( float );
+
+        {
+            ModelArchive reader( path.string(), std::make_unique<ZipSerializer>(), OpenMode::Read );
+
+            ASSERT_EQ( reader.getFileSize( "tensors/weight/data.bin" ), expected_bytes );
+            EXPECT_EQ( reader.readMetadata( "tensors/weight/meta.json" ).getInt( "total_bytes" ),
+                static_cast<std::int64_t>( expected_bytes ) );
+
+            std::vector<float> saved( expected.size() );
+            reader.readBlobInto( "tensors/weight/data.bin", saved.data(), expected_bytes );
+            EXPECT_EQ( saved, expected );
+        }
+
+        {
+            Serialization::WeightsReader reader( flat_path );
+            const auto blob = reader.readTensorBlob<CpuMemoryResource>( "leaf.weight" );
+
+            ASSERT_EQ( blob.sizeBytes(), expected_bytes );
+            const auto* saved = static_cast<const float*>( blob.data() );
+            EXPECT_EQ( std::vector<float>( saved, saved + expected.size() ), expected );
+        }
+
+        std::error_code ec;
+        std::filesystem::remove( path, ec );
+        std::filesystem::remove( flat_path, ec );
     }
 }

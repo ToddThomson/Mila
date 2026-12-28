@@ -231,8 +231,7 @@ namespace Mila::Data::Tests
 
     // What an agentic prompt carries and a single-spaced sentence does not: indentation of 4, 8 and 12 spaces, two
     // spaces inside a line, tabs, trailing spaces, runs of blank lines, an empty reasoning block, a tool call and its
-    // result. ASCII only: non-ASCII text is split by an ASCII approximation of the pattern and does not yet match
-    // (Vnext.md, "Llama, Qwen and GPT-2 tokenize non-ASCII text differently from HuggingFace").
+    // result.
     const std::string kAgenticText =
         "<|im_start|>user\n"
         "Patch it<|im_end|>\n"
@@ -299,6 +298,69 @@ namespace Mila::Data::Tests
         }
 
         EXPECT_EQ( tokenizer->decode( ids ), kAgenticText );
+    }
+
+    // Curly quotes, a dash, accents, a fraction, a no-break space, four scripts, an emoji and Arabic digits. Every accent is
+    // composed: Qwen 3.8 composes the rest first (NFC), which Mila does not and Qwen 4 does not ask for.
+    TEST( BpeTokenizerQwen, Encode_TextOutsideAscii_MatchesHuggingFaceIds )
+    {
+        auto p = qwen_tokenizer_path();
+
+        if ( !fs::exists( p ) )
+        {
+            GTEST_SKIP() << "Qwen tokenizer binary not present at: " << p.string();
+        }
+
+        std::shared_ptr<BpeTokenizer> tokenizer = BpeTokenizer::loadQwen( p );
+
+        const std::string text =
+            "She said \342\200\234It\342\200\231s na\303\257ve\342\200\235 \342\200\224 the caf\303\251\342\200\231s 3\302\275\302\240\342\202\254 cr\303\252pe\342\200\246\n"
+            "\344\275\240\345\245\275\357\274\214\344\270\226\347\225\214\343\200\202 \320\237\321\200\320\270\320\262\320\265\321\202! \340\244\250\340\244\256\340\244\270\340\245\215\340\244\244\340\245\207 \340\270\252\340\270\247\340\270\261\340\270\252\340\270\224\340\270\265 \360\237\221\215\360\237\217\275 \342\206\222 \331\243\331\244\n";
+        const std::vector<TokenId> expected = {
+            7691, 1018, 1001, 2064, 725, 91603, 571, 828, 1892, 279, 50203, 725, 220, 18, 25229, 3966,
+            14618, 1505, 5325, 370, 1873, 198, 109266, 3709, 96748, 1710, 239029, 0, 149518, 84237, 150104, 153348,
+            245990, 59720, 235, 9008, 237, 121, 11069, 220, 149, 96, 149, 97, 198 };
+
+        const auto ids = tokenizer->encode( text );
+
+        EXPECT_EQ( ids, expected );
+        EXPECT_EQ( tokenizer->decode( ids ), text );
+    }
+
+    // Qwen 4 reads Qwen 3.8's file by rank, as the tiktoken.model it publishes is read: a word the vocabulary holds whole
+    // is one token, where Qwen 3.8 builds it by merges that may not reach it. The ids are tiktoken's.
+    TEST( BpeTokenizerQwen4, Encode_MatchesTheIdsOfItsPublishedRanks )
+    {
+        auto p = qwen_tokenizer_path();
+
+        if ( !fs::exists( p ) )
+        {
+            GTEST_SKIP() << "Qwen tokenizer binary not present at: " << p.string();
+        }
+
+        std::shared_ptr<BpeTokenizer> qwen4 = BpeTokenizer::loadQwen4( p );
+        std::shared_ptr<BpeTokenizer> qwen38 = BpeTokenizer::loadQwen( p );
+
+        const std::string words = " \321\204\320\260\320\272\321\202\320\276\321\200\320\276\320\262 penerb \344\277\261\344\271\220\351\203\250";
+
+        EXPECT_EQ( qwen4->encode( words ), ( std::vector<TokenId>{ 184693, 165283, 220, 98112, 96404, 95938 } ) );
+        EXPECT_EQ( qwen38->encode( words ), ( std::vector<TokenId>{ 17050, 148318, 155610, 280, 772, 65, 220, 98112, 96404, 95938 } ) );
+
+        const std::string text =
+            "She said \342\200\234It\342\200\231s na\303\257ve\342\200\235 \342\200\224 the caf\303\251\342\200\231s 3\302\275\302\240\342\202\254 cr\303\252pe\342\200\246\n"
+            "\344\275\240\345\245\275\357\274\214\344\270\226\347\225\214\343\200\202 \320\237\321\200\320\270\320\262\320\265\321\202! \340\244\250\340\244\256\340\244\270\340\245\215\340\244\244\340\245\207 \340\270\252\340\270\247\340\270\261\340\270\252\340\270\224\340\270\265 cafe\314\201 \360\237\221\215\360\237\217\275 \342\206\222 \331\243\331\244\n";
+        const std::vector<TokenId> expected = {
+            7691, 1018, 1001, 2064, 725, 91603, 571, 828, 1892, 279, 50203, 725, 220, 18, 25229, 3966,
+            14618, 1505, 5325, 370, 1873, 198, 109266, 3709, 96748, 1710, 239029, 0, 149518, 84237, 150104, 153348,
+            245990, 39579, 52033, 59720, 235, 9008, 237, 121, 11069, 220, 149, 96, 149, 97, 198 };
+
+        const auto ids = qwen4->encode( text );
+
+        EXPECT_EQ( ids, expected );
+        EXPECT_EQ( qwen4->decode( ids ), text );
+
+        // The added tokens are Qwen 3.8's, each matched whole.
+        EXPECT_EQ( qwen4->encode( "<|im_start|><think>" ), ( std::vector<TokenId>{ 248045, 248068 } ) );
     }
 
     TEST( BpeTokenizerQwen, Encode_ChatMlTurn_ResolvesToStopTokenIds )

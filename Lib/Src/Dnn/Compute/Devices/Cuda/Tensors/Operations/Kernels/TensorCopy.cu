@@ -14,7 +14,7 @@ namespace Mila::Dnn::Compute::Cuda
      * Default implementation using static_cast for compatible types.
      */
     template <typename SrcT, typename DstT>
-    __device__ DstT convert_value( SrcT val )
+    __host__ __device__ DstT convert_value( SrcT val )
     {
         return static_cast<DstT>(val);
     }
@@ -25,7 +25,7 @@ namespace Mila::Dnn::Compute::Cuda
      * Converts __half to float first, then to target type for accuracy.
      */
     template <typename DstT>
-    __device__ DstT convert_value( __half val )
+    __host__ __device__ DstT convert_value( __half val )
     {
         return static_cast<DstT>(__half2float( val ));
     }
@@ -36,7 +36,7 @@ namespace Mila::Dnn::Compute::Cuda
      * Converts __nv_bfloat16 to float first, then to target type.
      */
     template <typename DstT>
-    __device__ DstT convert_value( __nv_bfloat16 val )
+    __host__ __device__ DstT convert_value( __nv_bfloat16 val )
     {
         return static_cast<DstT>(__bfloat162float( val ));
     }
@@ -47,7 +47,7 @@ namespace Mila::Dnn::Compute::Cuda
      * Converts source type to float first, then to __half for accuracy.
      */
     template <typename SrcT>
-    __device__ __half convert_value_to_half( SrcT val )
+    __host__ __device__ __half convert_value_to_half( SrcT val )
     {
         return __float2half( static_cast<float>(val) );
     }
@@ -58,7 +58,7 @@ namespace Mila::Dnn::Compute::Cuda
      * Converts source type to float first, then to __nv_bfloat16.
      */
     template <typename SrcT>
-    __device__ __nv_bfloat16 convert_value_to_bfloat16( SrcT val )
+    __host__ __device__ __nv_bfloat16 convert_value_to_bfloat16( SrcT val )
     {
         return __float2bfloat16( static_cast<float>(val) );
     }
@@ -83,6 +83,24 @@ namespace Mila::Dnn::Compute::Cuda
           return static_cast<DstT>(__nv_cvt_fp8_to_fp32( val, __NV_SATFINITE ));
       }*/
 
+    /// One element converted, the same on the device and on the host.
+    template <typename SrcT, typename DstT>
+    __host__ __device__ DstT convert_element( SrcT val )
+    {
+        if constexpr ( std::is_same_v<DstT, __half> && !std::is_same_v<SrcT, __half> )
+        {
+            return convert_value_to_half( val );
+        }
+        else if constexpr ( std::is_same_v<DstT, __nv_bfloat16> && !std::is_same_v<SrcT, __nv_bfloat16> )
+        {
+            return convert_value_to_bfloat16( val );
+        }
+        else
+        {
+            return convert_value<SrcT, DstT>( val );
+        }
+    }
+
       /**
        * @brief CUDA kernel for tensor copy with type conversion
        *
@@ -104,18 +122,7 @@ namespace Mila::Dnn::Compute::Cuda
         size_t idx = blockIdx.x * blockDim.x + threadIdx.x;
         if ( idx < n )
         {
-            if constexpr ( std::is_same_v<DstT, __half> && !std::is_same_v<SrcT, __half> )
-            {
-                dst[idx] = convert_value_to_half( src[idx] );
-            }
-            else if constexpr ( std::is_same_v<DstT, __nv_bfloat16> && !std::is_same_v<SrcT, __nv_bfloat16> )
-            {
-                dst[idx] = convert_value_to_bfloat16( src[idx] );
-            }
-            else
-            {
-                dst[idx] = convert_value<SrcT, DstT>( src[idx] );
-            }
+            dst[idx] = convert_element<SrcT, DstT>( src[idx] );
         }
     }
 
@@ -145,18 +152,7 @@ namespace Mila::Dnn::Compute::Cuda
         {
             size_t src_idx = idx * src_stride;
             size_t dst_idx = idx * dst_stride;
-            if constexpr ( std::is_same_v<DstT, __half> && !std::is_same_v<SrcT, __half> )
-            {
-                dst[dst_idx] = convert_value_to_half( src[src_idx] );
-            }
-            else if constexpr ( std::is_same_v<DstT, __nv_bfloat16> && !std::is_same_v<SrcT, __nv_bfloat16> )
-            {
-                dst[dst_idx] = convert_value_to_bfloat16( src[src_idx] );
-            }
-            else
-            {
-                dst[dst_idx] = convert_value<SrcT, DstT>( src[src_idx] );
-            }
+            dst[dst_idx] = convert_element<SrcT, DstT>( src[src_idx] );
         }
     }
 
@@ -231,6 +227,15 @@ namespace Mila::Dnn::Compute::Cuda
         convert_copy_kernel<SrcT, DstT> << <grid, block, 0, stream >> > (d_src, d_or_h_dst, n);
     }
 
+    template <typename SrcT, typename DstT>
+    void convert_copy_on_host( const SrcT* h_src, DstT* h_dst, size_t n )
+    {
+        for ( size_t i = 0; i < n; ++i )
+        {
+            h_dst[i] = convert_element<SrcT, DstT>( h_src[i] );
+        }
+    }
+
     template <typename T>
     void launch_fast_copy_kernel( const T* d_src, T* d_dst, size_t n, cudaStream_t stream )
     {
@@ -280,6 +285,32 @@ namespace Mila::Dnn::Compute::Cuda
     template void launch_convert_copy_kernel<__half, uint8_t>( const __half*, uint8_t*, size_t, cudaStream_t );
     template void launch_convert_copy_kernel<uint8_t, __nv_bfloat16>( const uint8_t*, __nv_bfloat16*, size_t, cudaStream_t );
     template void launch_convert_copy_kernel<__nv_bfloat16, uint8_t>( const __nv_bfloat16*, uint8_t*, size_t, cudaStream_t );
+
+    // The same conversions on the host, for a transfer between host and device
+    template void convert_copy_on_host<float, __half>( const float*, __half*, size_t );
+    template void convert_copy_on_host<__half, float>( const __half*, float*, size_t );
+    template void convert_copy_on_host<float, __nv_bfloat16>( const float*, __nv_bfloat16*, size_t );
+    template void convert_copy_on_host<__nv_bfloat16, float>( const __nv_bfloat16*, float*, size_t );
+    template void convert_copy_on_host<__half, __nv_bfloat16>( const __half*, __nv_bfloat16*, size_t );
+    template void convert_copy_on_host<__nv_bfloat16, __half>( const __nv_bfloat16*, __half*, size_t );
+    template void convert_copy_on_host<float, __nv_fp8_e4m3>( const float*, __nv_fp8_e4m3*, size_t );
+    template void convert_copy_on_host<__nv_fp8_e4m3, float>( const __nv_fp8_e4m3*, float*, size_t );
+    template void convert_copy_on_host<__nv_bfloat16, __nv_fp8_e4m3>( const __nv_bfloat16*, __nv_fp8_e4m3*, size_t );
+    template void convert_copy_on_host<__nv_fp8_e4m3, __nv_bfloat16>( const __nv_fp8_e4m3*, __nv_bfloat16*, size_t );
+    template void convert_copy_on_host<float, int32_t>( const float*, int32_t*, size_t );
+    template void convert_copy_on_host<int32_t, float>( const int32_t*, float*, size_t );
+    template void convert_copy_on_host<__half, int32_t>( const __half*, int32_t*, size_t );
+    template void convert_copy_on_host<int32_t, __half>( const int32_t*, __half*, size_t );
+    template void convert_copy_on_host<float, uint32_t>( const float*, uint32_t*, size_t );
+    template void convert_copy_on_host<uint32_t, float>( const uint32_t*, float*, size_t );
+    template void convert_copy_on_host<__half, uint32_t>( const __half*, uint32_t*, size_t );
+    template void convert_copy_on_host<uint32_t, __half>( const uint32_t*, __half*, size_t );
+    template void convert_copy_on_host<uint8_t, float>( const uint8_t*, float*, size_t );
+    template void convert_copy_on_host<float, uint8_t>( const float*, uint8_t*, size_t );
+    template void convert_copy_on_host<uint8_t, __half>( const uint8_t*, __half*, size_t );
+    template void convert_copy_on_host<__half, uint8_t>( const __half*, uint8_t*, size_t );
+    template void convert_copy_on_host<uint8_t, __nv_bfloat16>( const uint8_t*, __nv_bfloat16*, size_t );
+    template void convert_copy_on_host<__nv_bfloat16, uint8_t>( const __nv_bfloat16*, uint8_t*, size_t );
 
     // Fast copy kernels (same type)
     template void launch_fast_copy_kernel<float>( const float*, float*, size_t, cudaStream_t );

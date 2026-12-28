@@ -4,7 +4,7 @@
  *
  * The seeded tiny Gemma carries a seeded tiny draft model, for what needs no weights: the plan prices exactly what the
  * build allocates, and a draft reads the caches without writing them. The 12B and Google's draft model, where they
- * are on disk, for what does: greedy generation with the draft model gives the tokens it gives without one.
+ * are on disk, for what does: greedy generation with the draft model gives tokens the 12B itself chooses.
  */
 
 #include <gtest/gtest.h>
@@ -20,6 +20,7 @@ import Mila;
 #include "Common/DecodeHarness.h"
 #include "Measurement/LogLikelihoodHarness.h"
 #include "Common/TinyDecodeNetworks.h"
+#include "Dnn/Models/Gemma/Gemma.DraftedReplyCheck.h"
 
 namespace Mila::Tests::Dnn::Models
 {
@@ -378,11 +379,9 @@ namespace Mila::Tests::Dnn::Models
         EXPECT_THROW( ( void )Deployment::Request().withSpeculativeDecode( "drafter.bin", 8 ), std::invalid_argument );
     }
 
-    // Gemma4Mtp.md 5.2: greedy generation with the draft model gives the tokens greedy generation gives without it,
-    // except where the 12B's top two logits are within the multi-token decode's rounding. Measured 2026-10-05
-    // (Tools/Drafting speculate): this prompt's reply first parts at token 402 at K = 4, so 256 tokens are equal.
-    // With the draft and its check replayed the tokens are those of the same passes called (DecodeGraph.md 4.7).
-    TEST_F( GemmaDraftModelCudaTests, Gemma4_12B_GreedyGenerationIsUnchanged )
+    // Gemma4Mtp.md 5.2: greedy generation with the draft model differs from greedy generation without it only at
+    // near-ties (Gemma.DraftedReplyCheck.h).
+    TEST_F( GemmaDraftModelCudaTests, Gemma4_12B_GreedyDraftedReplyIsThePlainModelsChoice )
     {
         const fs::path weights = gemmaData( "gemma4_12b_it_qat_q4_0.safetensors" );
         const fs::path drafter = gemmaData( "gemma4_12b_it_qat_drafter_bf16.bin" );
@@ -424,12 +423,14 @@ namespace Mila::Tests::Dnn::Models
         const Deployment::Request drafted_request = Deployment::Request( plain_request ).withSpeculativeDecode( drafter, kDraftTokens );
 
         // One 12B on the card at a time.
-        const auto plain = generate( plain_request, true );
         const auto drafted = generate( drafted_request, true );
         const auto drafted_called = generate( drafted_request, false );
 
-        ASSERT_EQ( plain.size(), 256u );
-        EXPECT_EQ( drafted, plain );
+        // With the draft and its check replayed the tokens are those of the same passes called (DecodeGraph.md 4.7).
+        ASSERT_EQ( drafted.size(), 256u );
         EXPECT_EQ( drafted, drafted_called );
+
+        const auto plain = GemmaBf16::load( weights, plain_request );
+        expectDraftedReplyIsThePlainModelsChoice( *plain, prompt, drafted );
     }
 }

@@ -43,6 +43,7 @@ import Assistant.StoreFile;
 import Assistant.TaskPlan;
 import Assistant.Understanding;
 import Assistant.WebSearch;
+import Assistant.WorkspaceTools;
 import Mila;
 
 namespace Mila::Assistant
@@ -94,23 +95,7 @@ namespace Mila::Assistant
         usePrompt( prompts_ / "general.json" );
         session().withLimits( Mila::Agents::AgentLimits{} );
 
-        // A plan is never a card: it reaches nothing, and each file it changes and command it runs is asked about as any
-        // is (AssistantInterface.md 7).
-        Mila::Agents::ToolRules rules;
-        rules.add( { std::string( TaskPlan::kMakeName ), Mila::Agents::ToolPermission::Allow, {} } );
-        rules.add( { std::string( TaskPlan::kUpdateName ), Mila::Agents::ToolPermission::Allow, {} } );
-        rules.add( { std::string( TaskPlan::kChangeName ), Mila::Agents::ToolPermission::Allow, {} } );
-        rules.add( { std::string( TaskPlan::kReadName ), Mila::Agents::ToolPermission::Allow, {} } );
-
-        // The interview's tools keep what the person just said in the chat, so nothing is asked of them twice; they are
-        // offered by the interview's prompt alone (AssistantOnboarding.md 4.4).
-        rules.add( { std::string( kRememberNameName ), Mila::Agents::ToolPermission::Allow, {} } );
-        rules.add( { std::string( kSkipQuestionName ), Mila::Agents::ToolPermission::Allow, {} } );
-
-        // It changes nothing outside Mila, its card shows in the chat and its entry in Settings, where the person deletes
-        // it (AssistantPersonRecord.md 3).
-        rules.add( { std::string( kRememberAboutUserName ), Mila::Agents::ToolPermission::Allow, {} } );
-        session().withRules( std::move( rules ) );
+        session().withRules( WorkspaceTools::standingRules() );
 
         plan_ = {};
         conversation_plan_ = nullptr;
@@ -542,7 +527,7 @@ namespace Mila::Assistant
             const Mila::Agents::ToolNeeds& needs = handler->second.needs;
             const bool works_in_folder = needs.reads_files || needs.writes_files || needs.runs_programs;
             const bool changes_files = needs.writes_files;
-            const bool needs_folder = works_in_folder || described.name == kRequestFolderName;
+            const bool needs_folder = works_in_folder || described.name == WorkspaceTools::kRequestFolderName;
 
             if ( needs_folder && !folders_enforced_ )
             {
@@ -599,8 +584,8 @@ namespace Mila::Assistant
 
     std::optional<std::string> SessionProcess::focusRefusal( std::string_view name, bool works_in_folder ) const
     {
-        const bool project_tool = works_in_folder || name == kRequestFolderName || name == TaskPlan::kMakeName
-            || name == TaskPlan::kUpdateName || name == TaskPlan::kChangeName || name == TaskPlan::kReadName || name == kNoteUnderstandingName || name == kReadProjectNotesName
+        const bool project_tool = works_in_folder || name == WorkspaceTools::kRequestFolderName || name == TaskPlan::kMakeName
+            || name == TaskPlan::kUpdateName || name == TaskPlan::kChangeName || name == TaskPlan::kReadName || name == WorkspaceTools::kNoteUnderstandingName || name == WorkspaceTools::kReadProjectNotesName
             || DataTools::isDataTool( name ) || name == AppChanges::kReadName || name == AppChanges::kChangeName;
 
         if ( !project_tool )
@@ -638,7 +623,7 @@ namespace Mila::Assistant
         // offered, not by its own (AssistantOnboarding.md 4.4, round 11).
         std::set<std::string, std::less<>> kept = offered;
 
-        if ( std::ranges::contains( prompt_tools_, kRememberNameName, &PromptTool::name ) )
+        if ( std::ranges::contains( prompt_tools_, WorkspaceTools::kRememberNameName, &PromptTool::name ) )
         {
             kept.insert( "read_web_page" );
 

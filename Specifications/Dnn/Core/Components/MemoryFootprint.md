@@ -1288,7 +1288,8 @@ covered, driver rounding, is predicted instead (11.8).
   in `load` and in `getDeploymentFootprint`. A prediction describes the load that would happen at
   that moment, so two predictions made at different moments can disagree.
 - **What is left out:** the fixed remainder (11.5) and the small-allocation overhead (11.8), under 30 MiB
-  together on the models measured, and on a card that drives a display the Windows budget cut (11.5). Mila
+  together on the models measured in 2026-09, and up to 60 MiB on Qwen 4 35B-A3B with its drafter (11.5, measured
+  2026-12-27; whether a plan should leave room for it is open), and on a card that drives a display the Windows budget cut (11.5). Mila
   holds nothing back for any of them. A pick that leaves less than the cut free on a display card spills once
   Windows lowers the budget; a pick that leaves less than the shortfall free fails where the driver does not
   spill (11.10).
@@ -1313,6 +1314,11 @@ largest request, not a sum, and every request is sized from shapes fixed at buil
 | Staged BF16 prefill GEMM | `CudaLinearOp.ixx:1310` | strip rows x input width x 2; one strip is the whole matrix unless that exceeds 256 MiB (32 MiB for codebook weights), then 16-row strips |
 | FP8-activation prefill, FP4 weights | `CudaLinearOp.ixx:795` | strip rows x input width, plus bucket(rows) x input width, each 16-byte aligned, plus bucket(rows) x 4 |
 | Fused decode attention | `CudaGqaOp.ixx:834` | batch x heads x 128 x (head width + 2) x 4 |
+| Sampler, the reply's and a draft's (since 2026-12-27) | `CudaSamplingOp.ixx`, `MetalSamplingOp.ixx` | per row of the vocabulary; before that, buffers of its own outside the price |
+
+What the execution context allocates for itself -- the decode position, the prefill key bounds and the cuBLASLt workspace --
+is not scratch, and is priced beside it since 2026-12-27 (`getHeldDeviceBytes`). Host values are converted to a tensor's
+type on the host, in blocks, so a load asks the driver's memory pool, whose smallest reserve is 32 MiB, for nothing.
 
 The quantize-on-load rows apply only when the stored weights are unquantized and the policy quantizes; the
 entry point knows which from the weights header. The FP8-activation row is the one that changes with the
@@ -1355,8 +1361,22 @@ What remains between the prediction and the memory in use:
 | Fixed remainder, including the 4 MiB cuBLASLt workspace | 0.02-0.07 GiB | not predicted (11.3) |
 | Windows budget cut on a card that drives a display | 313-319 MiB on the RTX 4070; none on the headless RTX 5060 Ti. 2026-09-16, Gate B after a load on the RTX 4070: Gemma 4 12B 354-1180 MiB over ten runs, Llama 3.1 8B 321 and 369 MiB; on the RTX 5060 Ti, 6-20 and 21 MiB | not predicted (11.3) |
 
-**The fixed remainder** is the same after the load as after the prefill in every run; it does not grow
-with use.
+**The fixed remainder** was the same after the load as after the prefill in every run of 2026-09-13.
+
+**Measured again 2026-12-27**, RTX 5060 Ti, context 262144, each model loaded twice in one process and read after the load, a
+first token, 24 greedy tokens, 48 sampled ones and a 9,000-token prompt (`LoadWithinPlan.Cuda.cpp`). By then the
+workspace, the context's own allocations and the sampler were priced, and an RMSNorm built for inference no longer held the
+statistics only its backward pass reads, about 3.4 MiB on Gemma that no price counted. MiB taken beyond the plan:
+
+| Model | First load: after the load, a first token, the last stage | Second load, every stage |
+|---|---|---|
+| Gemma 4 12B Q4_0 | 3, 15, 17 | 1 |
+| Qwen 4 35B-A3B Q4_0/Q8_0 with its drafter | -29, 11, 31 | -29 |
+
+What remains is therefore the driver's own: taken once in a process, 16 and 60 MiB, and kept, so a second load meets it
+already gone. An allocation trace shows Mila allocating at most 0.25 MiB after the load. With decode replay off the first load
+ends at 15 and 11 MiB, so 2 and 20 MiB of it come with recording the decode step; what the rest is has not been
+shown. The 1 MiB on Gemma's second load is the unfilled part of a packed block (11.8).
 
 **The Windows budget cut is not memory Mila uses.** Reproduced without Mila on the RTX 4070 that drives the
 display: once the process has written about 8.1 GiB, Windows lowers the process's video memory budget by

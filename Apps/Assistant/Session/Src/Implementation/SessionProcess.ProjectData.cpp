@@ -42,6 +42,7 @@ import Assistant.StoreFile;
 import Assistant.TaskPlan;
 import Assistant.Understanding;
 import Assistant.WebSearch;
+import Assistant.WorkspaceTools;
 import Mila;
 
 namespace Mila::Assistant
@@ -225,10 +226,10 @@ namespace Mila::Assistant
         const auto offered = [ this ]( std::string_view name ) { return session().gate().find( name ) != nullptr; };
         std::vector<ToolCall> placed;
 
-        if ( offered( kReadProjectNotesName )
+        if ( offered( WorkspaceTools::kReadProjectNotesName )
             && projects_.understanding( conversation_project_ ).value( "current", nlohmann::json( nullptr ) ).is_object() )
         {
-            placed.push_back( ToolCall{ std::string( kReadProjectNotesName ), "{}" } );
+            placed.push_back( ToolCall{ std::string( WorkspaceTools::kReadProjectNotesName ), "{}" } );
         }
 
         // Where its plan stands, while there is work left in it.
@@ -288,7 +289,7 @@ namespace Mila::Assistant
         // The app's call has no question before it, so it is announced here, as the model's calls are when asked.
         if ( announced_call_id_.empty() )
         {
-            announceCall( kReadProjectNotesName, "{}" );
+            announceCall( WorkspaceTools::kReadProjectNotesName, "{}" );
         }
 
         nlohmann::json& stored = storedCall( announced_call_id_ );

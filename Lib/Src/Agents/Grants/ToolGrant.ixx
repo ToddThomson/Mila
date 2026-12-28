@@ -114,6 +114,10 @@ namespace Mila::Agents
      * An off-limits folder (GrantFolder) is refused in the same way, by where the open file or folder lies, and is
      * left out of what a list and a walk give.
      *
+     * No file is written under a name git keeps for itself, `.git`, a folder or a file, inside a granted folder,
+     * whatever name led there: a write there can break a repository or rewrite its history unseen. Reading it is
+     * allowed, and so is git itself, run as a program.
+     *
      * The network reaches public addresses only (isPublicAddress), decided on each connection as it is made, a
      * redirect's included, and never through a proxy.
      *
@@ -458,7 +462,7 @@ namespace Mila::Agents
          *        not there.
          *
          * Nothing is truncated or created before the folder it lies in is checked: a folder's own final path must
-         * lie within a folder granted read-write.
+         * lie within a folder granted read-write. Nothing under a `.git` is opened to write.
          *
          * @throws std::invalid_argument for a path in a form the grant refuses.
          * @throws std::runtime_error when it is not there and create is false, it is a folder, it or a folder on
@@ -475,6 +479,8 @@ namespace Mila::Agents
 
             const std::vector<std::string> names = ToolGrantDetail::pathNames( path );
             const std::size_t base = !names.empty() && ToolGrantDetail::isRoot( names.front() ) ? 1 : 0;
+
+            requireNoGitName( names, base == 1, path );
 
             if ( names.size() <= base )
             {
@@ -769,6 +775,86 @@ namespace Mila::Agents
             return std::runtime_error( std::format( "'{}' is off limits: the application keeps that folder for itself", path ) );
         }
 
+        /// Whether a name is git's own, in any case, since a volume that ignores case gives the same folder by each.
+        static bool isGitName( std::string_view name ) noexcept
+        {
+            return name.size() == 4 && name[ 0 ] == '.' && ( name[ 1 ] == 'g' || name[ 1 ] == 'G' )
+                && ( name[ 2 ] == 'i' || name[ 2 ] == 'I' ) && ( name[ 3 ] == 't' || name[ 3 ] == 'T' );
+        }
+
+        /// Whether a path has git's own name in it, after its first @p skipped names.
+        static bool hasGitName( const std::filesystem::path& path, std::ptrdiff_t skipped )
+        {
+            for ( const std::filesystem::path& part : path )
+            {
+                if ( skipped > 0 )
+                {
+                    --skipped;
+
+                    continue;
+                }
+
+                const std::u8string name = part.u8string();
+
+                if ( isGitName( std::string_view( reinterpret_cast<const char*>( name.data() ), name.size() ) ) )
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        static std::runtime_error gitRefusal( std::string_view path )
+        {
+            return std::runtime_error( std::format(
+                "'{}' is git's own, which no file tool changes: only git itself may, run as a command", path ) );
+        }
+
+        /**
+         * Refuses a write asked for through the name `.git`, before anything is opened or made, so a `.git` that is not
+         * there is not made and one that is a link is not followed. A full path to a granted folder that itself lies
+         * under a `.git` names it on the way in, so there the path the file has decides (requireNotGits).
+         */
+        void requireNoGitName( const std::vector<std::string>& names, bool full, std::string_view path ) const
+        {
+            if ( full && std::ranges::any_of( final_paths_, []( const std::filesystem::path& folder ) { return hasGitName( folder, 0 ); } ) )
+            {
+                return;
+            }
+
+            if ( std::ranges::any_of( names, []( const std::string& name ) { return isGitName( name ); } ) )
+            {
+                throw gitRefusal( path );
+            }
+        }
+
+        /// Refuses an open file or folder that is git's own or lies under it, by the path it has whatever name opened it.
+        void requireNotGits( GrantFileSystem::NativeHandle handle, std::string_view path ) const
+        {
+            const auto outsideGit = [this]( const std::filesystem::path& final_path )
+                {
+                    for ( std::size_t index = 0; index < folders_.size(); ++index )
+                    {
+                        const std::filesystem::path& folder = final_paths_[ index ];
+
+                        if ( folders_[ index ].access == FolderAccess::ReadWrite && isWithin( final_path, folder )
+                            && !hasGitName( final_path, std::distance( folder.begin(), folder.end() ) ) )
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                };
+
+            // As holdersOf: the stored names are read only for what would otherwise be refused.
+            if ( !outsideGit( GrantFileSystem::finalPath( handle ) ) && !outsideGit( GrantFileSystem::onDiskPath( handle ) ) )
+            {
+                throw gitRefusal( path );
+            }
+        }
+
         std::vector<FolderEntry> withoutOffLimits( GrantFileSystem::NativeHandle folder, std::vector<FolderEntry> entries ) const
         {
             if ( off_limits_final_paths_.empty() )
@@ -960,6 +1046,7 @@ namespace Mila::Agents
             }
 
             requireNotOffLimits( handle, path );
+            requireNotGits( handle, path );
         }
 
         static void requireOneName( GrantFileSystem::NativeHandle handle, std::string_view path )

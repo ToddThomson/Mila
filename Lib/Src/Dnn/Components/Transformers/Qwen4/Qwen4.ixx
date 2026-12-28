@@ -963,6 +963,12 @@ namespace Mila::Dnn
                     stats.device_state_bytes += occupiedDeviceBytes( expert_staging_->deviceBytes(), allocationGranularity( exec_context_->getDeviceId() ) );
             }
 
+            // The execution context is this network's own, and what it holds is priced here once.
+            const std::size_t granularity = allocationGranularity( this->getDeviceId() );
+            stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
+            stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
+                NetworkBase::samplingScratchBytes( config_.getVocabSize(), config_.getDecodeTokens(), granularity ) );
+
             return stats;
         }
 
@@ -1008,6 +1014,9 @@ namespace Mila::Dnn
 
             const std::size_t granularity = context.getAllocationGranularity();
 
+            stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
+            stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
+                NetworkBase::samplingScratchBytes( config_.getVocabSize(), config_.getDecodeTokens(), granularity ) );
             stats.device_state_bytes += occupiedDeviceBytes( storageBytes<TPrecision>( B * chunk * config_.getStreamWidth() ), granularity );
             stats.device_state_bytes += gqaWorkspaceDeviceBytes<TDeviceType, TPrecision>( granularity, B, config_.getNumHeads(),
                 config_.getHeadDim(), T, chunk, chunk, prefillScoreWidth( T ) );

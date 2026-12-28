@@ -6,11 +6,11 @@
  *   1. Special token pre-pass: split input on registered special token strings
  *      (longest-first scan) and emit their IDs directly, bypassing BPE entirely.
  *      GPT-2 vocabularies with no registered special tokens skip this via fast path.
- *   2. Pre-tokenize each plain text segment with the configured regex pattern.
+ *   2. Pre-tokenize each plain text segment as the configured split pattern does.
  *   3. Byte-encode each pre-token using the GPT-2 style byte encoder.
  *   4a. BPE path (GPT-2 / trained vocabularies): apply explicit merge rules
  *       greedily, lowest priority index first, the leftmost of equal priority.
- *   4b. Rank path (Llama 3.x / TikToken): a pre-token held whole is one token;
+ *   4b. Rank path (Llama 3.x, Qwen 4 / TikToken): a pre-token held whole is one token;
  *       otherwise adjacent units merge lowest rank first, a token's rank being its
  *       ID. Used when no merge rules are present.
  *   4c. SentencePiece path (Gemma): space -> U+2581 with no split, so a segment between
@@ -28,9 +28,9 @@ export module Data.BpeTokenizer;
 import std;
 import Data.BpeVocabulary;
 import Data.BpePreTokenizationMode;
+import Data.BpePreTokenizer;
 import Data.Tokenizer;
 import Data.TokenizerVocabulary;
-import Logging.Logger;
 
 namespace Mila::Data
 {
@@ -140,6 +140,20 @@ namespace Mila::Data
         }
 
         /**
+         * @brief Load a Qwen 4 tokenizer from the binary produced by Qwen/convert_tokenizer.py.
+         *
+         * The file is Qwen 3.8's. Qwen 4 encodes with it as tiktoken does: a word the vocabulary holds whole is one token.
+         *
+         * @param path Path to the Qwen tokenizer binary.
+         * @return Shared tokenizer instance.
+         * @throws std::runtime_error on I/O or format errors.
+         */
+        static std::shared_ptr<BpeTokenizer> loadQwen4( const std::filesystem::path& path )
+        {
+            return std::make_shared<BpeTokenizer>( BpeVocabulary::loadQwen4( path ) );
+        }
+
+        /**
          * @brief Load a Mistral tokenizer.
          *
          * @note Not yet implemented. Provide a Mila binary produced by save() as a workaround.
@@ -169,8 +183,6 @@ namespace Mila::Data
          */
         std::vector<TokenId> encode( const std::string& text ) override
         {
-            warnIfNonAsciiUnderFallback( text );
-
             std::vector<TokenId> out;
             const auto& special_list = vocab_.getSpecialTokenList();
 
@@ -322,66 +334,23 @@ namespace Mila::Data
     private:
 
         BpeVocabulary              vocab_;
+        std::optional<BpePreTokenizer> pre_tokenizer_;
+
+        /// For a pattern of the caller's own; a family's is pre_tokenizer_'s.
         std::optional<std::regex>  pre_tokenization_regex_;
         bool                       is_sentencepiece_ = false;
-        bool                       ascii_fallback_active_ = false;
-
-        /**
-         * @brief Warn the first time text that the ASCII fallback cannot handle is encoded.
-         *
-         * The fallback is chosen at construction but only matters when a non-ASCII byte arrives,
-         * so this is where the warning belongs: it then describes something that has just
-         * happened rather than something that might. A session of English prompts stays silent.
-         *
-         * Once per process rather than per tokenizer or per call -- a standing limitation
-         * repeated every turn reads as noise. The scan is a byte compare over one prompt and is
-         * skipped entirely when the Unicode pattern compiled.
-         */
-        void warnIfNonAsciiUnderFallback( std::string_view text ) const
-        {
-            if ( !ascii_fallback_active_ )
-                return;
-
-            bool has_non_ascii = false;
-
-            for ( const unsigned char byte : text )
-            {
-                if ( byte >= 0x80 )
-                {
-                    has_non_ascii = true;
-                    break;
-                }
-            }
-
-            if ( !has_non_ascii )
-                return;
-
-            static std::once_flag fallback_warning_flag;
-
-            std::call_once( fallback_warning_flag, []
-                {
-                    Logging::Logger::warning(
-                        "Non-ASCII text tokenized through the ASCII fallback: std::regex on this "
-                        "toolchain has no Unicode property support, so this text WILL tokenize "
-                        "differently from the HuggingFace reference. Permanent, not occasional. "
-                        "Affects GPT-2, Llama 3 and Qwen; SentencePiece models (Gemma) do not use "
-                        "this path." );
-                } );
-        }
 
         // ====================================================================
         // Initialization
         // ====================================================================
 
         /**
-         * @brief Build the pre-tokenization regex from the vocabulary config.
+         * @brief Choose how plain text is split, from the vocabulary config.
          *
-         * Attempts to compile the Unicode pattern first. If std::regex rejects it
-         * (no standard std::regex supports \p{L} / \p{N} -- Unicode property escapes are an
-         * ECMAScript 2018 feature, and the grammar C++ adopted predates them), falls back to the
-         * ASCII-only approximation for the detected mode. Gpt2Regex, Llama3Regex and
-         * Qwen3Regex each have a dedicated ASCII fallback; an unrecognised pattern
-         * that fails compilation is treated as a hard error.
+         * A family's own pattern is split by BpePreTokenizer. Any other is compiled as a std::regex, which has no
+         * Unicode classes.
+         *
+         * @throws std::runtime_error for a pattern std::regex cannot compile.
          */
         void initializePreTokenization()
         {
@@ -393,52 +362,26 @@ namespace Mila::Data
             }
 
             const auto& pattern = vocab_.getConfig().getPreTokenizationPattern();
+            const auto mode = vocab_.getConfig().getPreTokenizationMode();
 
             if ( pattern.empty() )
             {
                 return;
             }
 
+            if ( pattern == BpePreTokenizer::patternOf( mode ) )
+            {
+                pre_tokenizer_.emplace( mode );
+                return;
+            }
+
             try
             {
                 pre_tokenization_regex_ = std::regex( pattern, std::regex::ECMAScript );
-            }
-            catch ( const std::regex_error& )
+            } catch ( const std::regex_error& error )
             {
-                const auto mode = vocab_.getConfig().getPreTokenizationMode();
-                const char* fallback = nullptr;
-
-                if ( mode == PreTokenizationMode::Gpt2Regex )
-                {
-                    fallback = GPT2_PRETOKENIZATION_PATTERN_ASCII_FALLBACK;
-                }
-                else if ( mode == PreTokenizationMode::Llama3Regex )
-                {
-                    fallback = LLAMA3_PRETOKENIZATION_PATTERN_ASCII_FALLBACK;
-                }
-                else if ( mode == PreTokenizationMode::Qwen3Regex )
-                {
-                    fallback = QWEN3_PRETOKENIZATION_PATTERN_ASCII_FALLBACK;
-                }
-
-                if ( !fallback )
-                {
-                    throw std::runtime_error(
-                        "BpeTokenizer: pre-tokenization pattern failed to compile "
-                        "and no ASCII fallback is defined for this mode: " + pattern );
-                }
-
-                // Recorded, not announced. The fallback is selected on EVERY construction and on
-                // EVERY platform -- observed 2026-08-16 in the published Linux container under
-                // clang-21, not just under MSVC, because \p{...} is absent from the ECMAScript
-                // grammar C++ adopted rather than from any one vendor's library -- but it only
-                // CHANGES anything once non-ASCII text is actually tokenized.
-                // Warning at construction told every user of an English prompt about a
-                // divergence they will never meet, as the first line of a session. See
-                // warnIfNonAsciiUnderFallback, which fires when the claim becomes true.
-                ascii_fallback_active_ = true;
-
-                pre_tokenization_regex_ = std::regex( fallback, std::regex::ECMAScript );
+                throw std::runtime_error( std::format(
+                    "BpeTokenizer: the pre-tokenization pattern does not compile ({}): {}", error.what(), pattern ) );
             }
         }
 
@@ -450,7 +393,7 @@ namespace Mila::Data
          * @brief Encode a plain text segment (guaranteed to contain no special tokens).
          *
          * Dispatches to the BPE merge path when explicit merge rules are present,
-         * or to the rank path for TikToken-style vocabularies (Llama 3.x).
+         * or to the rank path for TikToken-style vocabularies (Llama 3.x, Qwen 4).
          *
          * @param text Plain text segment.
          * @param out  Accumulator for output token IDs.
@@ -479,13 +422,13 @@ namespace Mila::Data
         }
 
         /**
-         * @brief TikToken encode (Llama 3.x): a pre-token the vocabulary holds whole is one token; otherwise
+         * @brief TikToken encode (Llama 3.x, Qwen 4): a pre-token the vocabulary holds whole is one token; otherwise
          *        adjacent units merge by rank, where a token's rank is its id.
          *
          * This is tiktoken's byte-pair merge, and what HuggingFace's `ignore_merges` tokenizer computes from
          * the merge list the ranks were written out as. Falls back to ID 0 for an unrecognised unit.
          *
-         * @param words Pre-tokenized segments from the regex pass.
+         * @param words Pre-tokenized segments.
          * @param out   Accumulator for output token IDs.
          */
         void encodeSegmentByRank( const std::vector<std::string>& words, std::vector<TokenId>& out )
@@ -525,30 +468,8 @@ namespace Mila::Data
                     continue;
                 }
 
-                while ( units.size() > 1 )
-                {
-                    std::size_t best_index = units.size();
-                    TokenId best_rank = std::numeric_limits<TokenId>::max();
-
-                    for ( std::size_t index = 0; index + 1 < units.size(); ++index )
-                    {
-                        auto rank = vocab_.tokenToId( units[ index ] + units[ index + 1 ] );
-
-                        if ( rank && *rank < best_rank )
-                        {
-                            best_rank = *rank;
-                            best_index = index;
-                        }
-                    }
-
-                    if ( best_index == units.size() )
-                    {
-                        break;
-                    }
-
-                    units[ best_index ] += units[ best_index + 1 ];
-                    units.erase( units.begin() + static_cast<std::ptrdiff_t>( best_index ) + 1 );
-                }
+                applyMerges( units, [this]( const std::string& left, const std::string& right )
+                    { return vocab_.tokenToId( left + right ); } );
 
                 for ( const auto& unit : units )
                 {
@@ -564,7 +485,7 @@ namespace Mila::Data
          * Byte-encodes each pre-token then applies explicit merge rules greedily
          * (lowest priority index first) until no more merges are possible.
          *
-         * @param words Pre-tokenized segments from the regex pass.
+         * @param words Pre-tokenized segments.
          * @param out   Accumulator for output token IDs.
          */
         void encodeSegmentBpe( const std::vector<std::string>& words, std::vector<TokenId>& out )
@@ -591,7 +512,8 @@ namespace Mila::Data
                     }
                 }
 
-                applyMerges( tokens );
+                applyMerges( tokens, [this]( const std::string& left, const std::string& right )
+                    { return vocab_.getMergePriority( left, right ); } );
 
                 for ( const auto& token : tokens )
                 {
@@ -602,18 +524,19 @@ namespace Mila::Data
         }
 
         /**
-         * @brief Greedily apply merge rules to a unit sequence, lowest priority first and, among equal
-         *        priorities, leftmost first -- HuggingFace's BPE order.
+         * @brief Greedily merge a unit sequence, lowest priority first and, among equal
+         *        priorities, leftmost first -- HuggingFace's BPE order, and tiktoken's.
          *
-         * Shared by the GPT-2 byte-level BPE path and the Gemma SentencePiece BPE
-         * path; only the construction of the initial unit sequence differs. Candidate
-         * pairs wait in a priority queue and the units in a linked list, so a Gemma
-         * segment -- a whole tool result between two special tokens -- merges in
-         * O(n log n) rather than one rescan per merge.
+         * Shared by the three encode paths, which differ in the initial units and in what a
+         * pair's priority is. Candidate pairs wait in a priority queue and the units in a
+         * linked list, so a long pre-token -- a Gemma segment, a page of Chinese without
+         * punctuation -- merges in O(n log n) rather than one rescan per merge.
          *
-         * @param tokens In/out unit sequence; merged in place until no rule applies.
+         * @param tokens     In/out unit sequence; merged in place until no pair has a priority.
+         * @param priorityOf The priority of merging two adjacent units, or an empty optional when they do not merge.
          */
-        void applyMerges( std::vector<std::string>& tokens )
+        template<typename TPriority>
+        void applyMerges( std::vector<std::string>& tokens, const TPriority& priorityOf )
         {
             if ( tokens.size() < 2 )
             {
@@ -645,9 +568,9 @@ namespace Mila::Data
                         return;
                     }
 
-                    if ( auto priority = vocab_.getMergePriority( tokens[ left ], tokens[ next[ left ] ] ) )
+                    if ( const auto priority = priorityOf( tokens[ left ], tokens[ next[ left ] ] ) )
                     {
-                        queue.emplace( *priority, left );
+                        queue.emplace( static_cast<std::size_t>( *priority ), left );
                     }
                 };
 
@@ -668,10 +591,10 @@ namespace Mila::Data
                     continue;
                 }
 
-                // A priority names exactly one pair, so a candidate whose pair has since changed is stale.
-                const auto current = vocab_.getMergePriority( tokens[ left ], tokens[ right ] );
+                // A priority names one merged unit, so a candidate whose pair no longer makes it is stale.
+                const auto current = priorityOf( tokens[ left ], tokens[ right ] );
 
-                if ( !current || *current != priority )
+                if ( !current || static_cast<std::size_t>( *current ) != priority )
                 {
                     continue;
                 }
@@ -743,7 +666,8 @@ namespace Mila::Data
                     i += char_len;
                 }
 
-                applyMerges( tokens );
+                applyMerges( tokens, [this]( const std::string& left, const std::string& right )
+                    { return vocab_.getMergePriority( left, right ); } );
 
                 for ( const auto& token : tokens )
                 {
@@ -766,9 +690,9 @@ namespace Mila::Data
             return token;
         }
         /**
-         * @brief Split text into pre-tokens using the configured regex.
+         * @brief Split text into pre-tokens as the configured pattern does.
          *
-         * Returns the entire text as a single element when no regex is configured
+         * Returns the entire text as a single element when no pattern is configured
          * (e.g., vocabularies built with PreTokenizationMode::None).
          *
          * @param text Input text segment.
@@ -779,6 +703,11 @@ namespace Mila::Data
             if ( is_sentencepiece_ )
             {
                 return preTokenizeSentencePiece( text );
+            }
+
+            if ( pre_tokenizer_ )
+            {
+                return pre_tokenizer_->split( text );
             }
 
             if ( !pre_tokenization_regex_ )

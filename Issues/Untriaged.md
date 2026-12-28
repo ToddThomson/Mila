@@ -140,3 +140,35 @@ build does record its commit.
 Found 2026-12-27 building the field. `list` and `describe` read the store's record, which is written by a pull. Somebody who installed a model
 before it was replaced has a record without the field, so they are told only by the online listing or by installing it again -- and they are
 the people the field is for. Whether an app may ask the hub about installed models, and when, is not decided.
+
+## Text from a web page, a file or a message can forge the markers of a conversation
+
+`Lib/Src/Dnn/Models/Qwen4/Qwen4.ChatProtocol.ixx` (`appendTurn`, `appendToolResult`), `Lib/Src/Agents/Implementation/Agent.cpp` (`encode`), `Lib/Src/Data/Tokenizers/Bpe/BpeTokenizer.ixx` (the special-token pass) @ 0.21.0-dev+230
+
+Found 2026-12-27 comparing the tokenizer with Qwen 4's own. A protocol renders the whole conversation to one string, and the tokenizer
+matches every special token anywhere in it. So a page or a file that contains `<|im_end|>` and then `<|im_start|>system` reaches the
+model as a turn that ended and a system message that began, in the same ids as real ones. Nothing on the way removes or escapes them: no
+such code was found in `Lib/Src`, the session, Chat or the server. Read from the code; the ids were seen for the markers alone, and no
+forged turn was tried on a model. Gemma's and Llama's protocols were not read for it.
+
+The rules that decide what a tool may do are not the model's, so a forged turn does not get past a question to the person. What it can do is
+speak with the system message's authority inside what is already allowed.
+
+Qwen 4's own encoder (`encoding_qwen4.py` in its repository) renders segments, each marked as the protocol's or as data, and encodes data with
+no special tokens, "data cannot inject" in its words; its readme warns that a rendered string does not give the ids the model was trained on.
+So for Qwen 4 this is also a difference from training whenever a text mentions `<think>` or `<tool_call>`, as code about models does. A fix of
+the same kind changes what a `Prompt` is (segments, not one string) for every family, and what the prefix reuse compares.
+
+## Llama asks again for a tool result it has just been given, when the program placed the call
+
+`Lib/Tests/Agents/Agent.Cuda.cpp` (`EveryFamilyAnswersFromACallTheProgramPlacedAfterTheMessage`), `Lib/Src/Dnn/Models/LlaMa` (the chat protocol) @ 0.21.0-dev+230
+
+Found 2026-12-27 on Windows. The program places a call of `read_notes` after the person's question, and its result holds the answer. Gemma 4 12B
+answers from it. Llama calls `read_notes` again, is refused, and after three refusals the response ends with no answer, so the test fails:
+Llama 3.2 3B FP4 on both cards, and Llama 3.1 8B FP4 on the 4070 but not on the 5060 Ti. A build of 2026-12-26 fails the same way on each
+card, so it is older than +230.
+
+The test samples at the model's settings from one fixed seed, and the two cards round differently, so one draw decides it; how often it happens
+over many seeds is not measured. The same models answer from a result when they made the call themselves (`LlamaStreamsAndCallsATool` passes).
+Not looked at: whether the placed call and its result are rendered exactly as Llama's template renders a call the model made. The test looks for
+the 3B at BF16 first, and only its FP4 build was here.

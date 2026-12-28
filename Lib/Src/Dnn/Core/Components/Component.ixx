@@ -1128,7 +1128,8 @@ namespace Mila::Dnn
             TensorMetadata meta;
             meta.dtype = parameter.getDataType();
             meta.shape = parameter.shape();
-            meta.total_bytes = parameter.getStorageSize();
+            // The tensor's own bytes: getStorageSize() is the whole buffer's, which a view is only part of.
+            meta.total_bytes = storageBytes<TParameterPrecision>( parameter.size() );
 
             const std::string prefix = "tensors/" + parameter_name;
 
@@ -1186,9 +1187,12 @@ namespace Mila::Dnn
                 return;
             }
 
+            // The tensor's own bytes: getStorageSize() is the whole buffer's, which a view is only part of.
+            const std::size_t bytes = storageBytes<TParameterPrecision>( parameter.size() );
+
             if constexpr ( TMemoryResource::is_host_accessible )
             {
-                writer.writeTensorData( flat_name, parameter.rawData(), parameter.getStorageSize() );
+                writer.writeTensorData( flat_name, parameter.rawData(), bytes );
             }
             else
             {
@@ -1199,8 +1203,7 @@ namespace Mila::Dnn
                 // the writer reads them.
                 copy( parameter, staged_parameter );
 
-                writer.writeTensorData(
-                    flat_name, staged_parameter.rawData(), parameter.getStorageSize() );
+                writer.writeTensorData( flat_name, staged_parameter.rawData(), bytes );
             }
         }
 

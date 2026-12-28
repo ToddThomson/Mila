@@ -202,7 +202,7 @@ namespace Mila::Data::Tests
 
     TEST_F( BpeTokenizerLlama32Test, Encode_PlainAsciiText_ReturnsExpectedIds )
     {
-        // "Hello!" splits into ["Hello", "!"] by the Llama3 ASCII fallback regex.
+        // "Hello!" splits into ["Hello", "!"] by the Llama 3 pattern.
         // Each character byte-encodes to itself (printable ASCII), no BPE merges apply.
         auto ids = tokenizer_->encode( "Hello!" );
         ASSERT_EQ( ids.size(), 6u );

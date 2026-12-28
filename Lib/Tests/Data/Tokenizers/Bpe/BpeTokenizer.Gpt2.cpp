@@ -116,6 +116,35 @@ namespace Data::Tokenizers::BpeTokenizer_Gpt2Loader_Tests
         EXPECT_EQ( decoded, text );
     }
 
+    // Curly quotes, a dash, accents, a fraction, a no-break space, four scripts, an emoji and Arabic digits.
+    TEST( BpeTokenizerGpt2, Encode_TextOutsideAscii_MatchesHuggingFaceIds )
+    {
+        auto p = gpt2_tokenizer_path();
+
+        if ( !fs::exists( p ) )
+        {
+            GTEST_SKIP() << "GPT-2 tokenizer binary not present at: " << p.string();
+        }
+
+        std::shared_ptr<BpeTokenizer> tokenizer = BpeTokenizer::loadGpt2( p );
+
+        const std::string text =
+            "She said \342\200\234It\342\200\231s na\303\257ve\342\200\235 \342\200\224 the caf\303\251\342\200\231s 3\302\275\302\240\342\202\254 cr\303\252pe\342\200\246\n"
+            "\344\275\240\345\245\275\357\274\214\344\270\226\347\225\214\343\200\202 \320\237\321\200\320\270\320\262\320\265\321\202! \340\244\250\340\244\256\340\244\270\340\245\215\340\244\244\340\245\207 \340\270\252\340\270\247\340\270\261\340\270\252\340\270\224\340\270\265 cafe\314\201 \360\237\221\215\360\237\217\275 \342\206\222 \331\243\331\244\n";
+        const std::vector<TokenId> expected = {
+            3347, 531, 564, 250, 1026, 447, 247, 82, 41492, 447, 251, 851, 262, 40304, 447, 247,
+            82, 513, 23141, 1849, 26391, 1067, 25792, 431, 1399, 198, 19526, 254, 25001, 121, 171, 120,
+            234, 10310, 244, 45911, 234, 16764, 12466, 253, 21169, 18849, 38857, 16843, 20375, 0, 28225, 101,
+            11976, 106, 11976, 116, 24231, 235, 11976, 97, 24231, 229, 220, 19567, 103, 19567, 100, 19567,
+            109, 19567, 103, 19567, 242, 19567, 113, 26725, 136, 223, 50169, 235, 8582, 237, 121, 15168,
+            18923, 96, 149, 97, 198 };
+
+        const auto ids = tokenizer->encode( text );
+
+        EXPECT_EQ( ids, expected );
+        EXPECT_EQ( tokenizer->decode( ids ), text );
+    }
+
     TEST( BpeTokenizerGpt2, LoadGpt2_InvalidPath_Throws )
     {
         // Use a clearly invalid path and ensure loadGpt2 throws

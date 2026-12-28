@@ -68,11 +68,6 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
         CudaSamplingOp( IExecutionContext* context, const SamplingConfig& config )
             : context_( validateExecutionContext_<DeviceType::Cuda>( context, "CudaSamplingOp" ) ),
               config_( validatedConfig( config ) ),
-              prob_scratch_( context->getDeviceId(), shape_t{ config.getMaximumRows() * config.getVocabularySize() } ),
-              reduction_scratch_( context->getDeviceId(),
-                  shape_t{ config.getMaximumRows() * kStochasticFloatScratchElements } ),
-              index_scratch_( context->getDeviceId(),
-                  shape_t{ config.getMaximumRows() * kStochasticIndexScratchElements } ),
               pinned_token_( context->getDeviceId(), shape_t{ 1, 1 } )
         {
             uploadSuppressedTokens();
@@ -85,6 +80,17 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
                 cudaEventDestroy( token_ready_event_ );
                 token_ready_event_ = nullptr;
             }
+        }
+
+        /**
+         * @brief Bytes of the execution context's scratch a stochastic draw of @p rows rows works in.
+         *
+         * A network reserves at least this (LanguageModelNetwork::samplingScratchBytes), so its footprint prices it.
+         */
+        static constexpr std::size_t scratchBytes( dim_t vocabulary, dim_t rows ) noexcept
+        {
+            return static_cast<std::size_t>( rows ) * ( static_cast<std::size_t>( vocabulary ) * sizeof( float )
+                + kStochasticFloatScratchElements * sizeof( float ) + kStochasticIndexScratchElements * sizeof( std::int32_t ) );
         }
 
         /**
@@ -252,11 +258,10 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
             for ( int row = 0; row < row_count; ++row )
                 row_uniforms.value[ row ] = uniforms[ static_cast<std::size_t>( row ) ];
 
+            const Scratch scratch = scratchFor( rows );
+
             cuda_sample_rows_stochastic<NativeType>(
-                first_row, out,
-                static_cast<float*>( prob_scratch_.rawData() ),
-                static_cast<float*>( reduction_scratch_.rawData() ),
-                static_cast<std::int32_t*>( index_scratch_.rawData() ),
+                first_row, out, scratch.probabilities, scratch.reductions, scratch.indices,
                 row_count, static_cast<int>( vocab ),
                 config_.getFinalLogitSoftcap(), params.temperature,
                 params.top_k, params.top_p, adjustments, row_uniforms, stream );
@@ -388,10 +393,8 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
             }
             else
             {
-                float* scratch = static_cast<float*>( prob_scratch_.rawData() );
-
                 cuda_sample_stochastic_reference<NativeType>(
-                    row, out, scratch, static_cast<int>( vocab ),
+                    row, out, scratchFor( 1 ).probabilities, static_cast<int>( vocab ),
                     config_.getFinalLogitSoftcap(), params.temperature,
                     params.top_k, params.top_p, adjustments, r, stream );
             }
@@ -410,6 +413,25 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
         }
 
     private:
+
+        /// The stochastic pipeline's working stores (Sampling.cuh has their geometry), used within one draw only.
+        struct Scratch
+        {
+            float* probabilities;
+            float* reductions;
+            std::int32_t* indices;
+        };
+
+        /// The stores for @p rows rows, in the scratch every operation on the context shares: fetched at each draw, never kept.
+        Scratch scratchFor( dim_t rows ) const
+        {
+            const std::int64_t vocab = config_.getVocabularySize();
+            float* const probabilities = static_cast<float*>( context_->getDeviceScratchBuffer( scratchBytes( vocab, rows ) ) );
+            float* const reductions = probabilities + rows * vocab;
+
+            return Scratch{ probabilities, reductions,
+                reinterpret_cast<std::int32_t*>( reductions + rows * kStochasticFloatScratchElements ) };
+        }
 
         static SamplingConfig validatedConfig( const SamplingConfig& config )
         {
@@ -540,12 +562,10 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
             }
             else
             {
-                float* scratch = static_cast<float*>( prob_scratch_.rawData() );
-                float* reduction_scratch = static_cast<float*>( reduction_scratch_.rawData() );
-                std::int32_t* index_scratch = static_cast<std::int32_t*>( index_scratch_.rawData() );
+                const Scratch scratch = scratchFor( 1 );
 
                 cuda_sample_stochastic<NativeType>(
-                    row, out, scratch, reduction_scratch, index_scratch,
+                    row, out, scratch.probabilities, scratch.reductions, scratch.indices,
                     static_cast<int>( vocab ),
                     config_.getFinalLogitSoftcap(), params.temperature,
                     params.top_k, params.top_p, adjustments, r, stream );
@@ -556,13 +576,6 @@ namespace Mila::Dnn::Compute::Cuda::Sampling
 
         CudaExecutionContext* context_;
         SamplingConfig config_;
-        // Working stores for the stochastic pipeline (vocab FP32 probabilities plus the
-        // fixed-size reduction/histogram scratch — see Sampling.cuh for the geometry).
-        // Mutable so the const forward() can write through them (the op holds no
-        // logical state).
-        mutable Tensor<TensorDataType::FP32, CudaDeviceMemoryResource> prob_scratch_;
-        mutable Tensor<TensorDataType::FP32, CudaDeviceMemoryResource> reduction_scratch_;
-        mutable Tensor<TensorDataType::INT32, CudaDeviceMemoryResource> index_scratch_;
 
         // One flag per vocabulary token no draw may choose; null when the configuration names none.
         std::unique_ptr<Tensor<TensorDataType::UINT8, CudaDeviceMemoryResource>> suppressed_;

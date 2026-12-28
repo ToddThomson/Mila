@@ -818,6 +818,12 @@ namespace Mila::Dnn
             if ( tie_word_embeddings_ && lm_head_ )
                 stats.device_parameter_bytes -= lm_head_->getMemoryStats().device_parameter_bytes;
 
+            // The execution context is this network's own, and what it holds is priced here once.
+            const std::size_t granularity = allocationGranularity( this->getDeviceId() );
+            stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
+            stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
+                NetworkBase::samplingScratchBytes( config_.getVocabSize(), config_.getDecodeTokens(), granularity ) );
+
             return stats;
         }
 
@@ -920,6 +926,10 @@ namespace Mila::Dnn
             }
 
             const std::size_t granularity = context.getAllocationGranularity();
+
+            stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
+            stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
+                NetworkBase::samplingScratchBytes( config_.getVocabSize(), config_.getDecodeTokens(), granularity ) );
 
             if ( context.isInferenceMode() )
             {

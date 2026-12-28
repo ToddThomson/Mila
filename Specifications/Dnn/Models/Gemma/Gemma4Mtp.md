@@ -482,8 +482,8 @@ category by category (`Lib/Tests/Dnn/Models/Gemma/Gemma.DraftModel.Cuda.cpp`). T
 `LanguageModelNetwork::draftTokens( tokens, position, hidden_row )` -- slot 0 known, slots 1 to K drafted on the
 device, the hidden state taken from the row of the last pass the caller names -- then `decodeTokens`, then the
 sampler at every row (4.4); `GemmaModel::generate` runs it whenever the plan selected a drafter. The draft's argmax
-op is created at the first draft, as the model's own sampler is at its first token, so its vocabulary-wide scratch
-(about 1 MB) is outside the footprint like the sampler's. Llama and Qwen 3.8 refuse the request; so did the 26B-A4B
+op is created at the first draft, as the model's own sampler is at its first token, and both draw in the context's
+scratch, which the plan prices (`../../Core/Components/MemoryFootprint.md` 11.4). Llama and Qwen 3.8 refuse the request; so did the 26B-A4B
 until its expert bank decoded several tokens (step 5). Greedy generation of 256 tokens through `GemmaModel` with the
 drafter equals it without on the RTX 5060 Ti (the same test file, the 12B); on the RTX 4070 the reply parts at token
 104, where the plain run's top two logits are 29.125 and 28.75 -- a near-tie that card's arithmetic rounds the other
@@ -593,7 +593,7 @@ the rows' sampling is timed on its own first, one rows call against K + 1 one-ro
 
 At K = 4 the rows call saves 1.27 ms of a sampled round, inside the 0.8 to 1.7 ms inferred above; one row costs what
 the one-row sampler did, so plain decoding is unchanged. A rows call's working stores are the one-row sampler's times
-the rows, about 1 MB a row at this vocabulary, outside the footprint as the one-row sampler's are.
+the rows, about 1 MB a row at this vocabulary, in the context's scratch and priced with it since 2026-12-27.
 
 **Built and measured 2026-10-06.** The rows pipeline, the acceptance walk and `SpeculativeSampler`
 (`Dnn.Samplers.SpeculativeSampler`), which `GemmaModel::generate` runs for every drafted round. Tested in
@@ -756,7 +756,10 @@ continues with the acceptance length.
 
 - With the drafter selected, the verify's logits are within decode's own numerical noise over the same
   prompt set and lengths, and greedy output differs from greedy output without it only at near-ties; token
-  for token exactly if decode moves to the same kernels (4.7, option (a)).
+  for token exactly if decode moves to the same kernels (4.7, option (a)). *What the test holds a reply to, on either
+  card* (2026-12-27, `Gemma4_12B_GreedyDraftedReplyIsThePlainModelsChoice`): the drafted reply is fed through the plain
+  model a token at a time, and every token of it is within 0.5 of a logit of the plain model's first choice, the near-tie
+  4.7 measured; most positions are decided by more than that, so a drafter that keeps wrong tokens fails.
 - A forced partial accept leaves the caches and the next logits equal to a run that never drafted past
   it, including a rewind across a ring wrap.
 - The measured speedup set beside section 3's prediction; a gap between them is explained before stage 3.

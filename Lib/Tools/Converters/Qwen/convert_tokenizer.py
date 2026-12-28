@@ -42,7 +42,8 @@ Three things differ from Llama 3.x, which is also byte-level BPE:
      `ignore_merges` true, a whole-word lookup and then merging by token id is
      tiktoken's algorithm. Qwen's `ignore_merges` is false, so its merges are
      applied even to a word the vocabulary holds whole, and the ranks have to
-     travel.
+     travel. Qwen 4 uses this same file and leaves the merges out, by tiktoken's
+     algorithm (BpeTokenizer::loadQwen4).
 
   3. THERE IS NO BOS. `add_bos_token` is false and `bos_token` is null; EOS is
      `<|im_end|>` (the conversational turn end), and `<|endoftext|>` serves as

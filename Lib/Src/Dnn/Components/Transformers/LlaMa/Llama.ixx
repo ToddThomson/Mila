@@ -474,6 +474,12 @@ namespace Mila::Dnn
             stats.device_state_bytes += gqa_workspace_.deviceStorageBytes();
             stats.device_state_bytes += prompt_chunks_.deviceStorageBytes();
 
+            // The execution context is this network's own, and what it holds is priced here once.
+            const std::size_t granularity = allocationGranularity( this->getDeviceId() );
+            stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
+            stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
+                NetworkBase::samplingScratchBytes( config_.getVocabSize(), 1, granularity ) );
+
             return stats;
         }
 
@@ -600,6 +606,10 @@ namespace Mila::Dnn
 
             stats += this->template getComponentAs<LmHeadLinearType>( n + ".lm_head" )
                 ->getRequiredMemory( final_context );
+
+            stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
+            stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
+                NetworkBase::samplingScratchBytes( config_.getVocabSize(), 1, granularity ) );
 
             // The shared block and GQA workspaces, mirroring onBuilding(), the GQA one at the score width the flash
             // decision gives.

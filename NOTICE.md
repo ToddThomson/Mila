@@ -18,6 +18,11 @@ so in the Modified column and in the file itself.
 | `Apps/Server/tests/reference/gemma4_12b_chat_template.jinja` | [google/gemma-4-12B-it](https://huggingface.co/google/gemma-4-12B-it) — retrieved 2026-07-16, SHA-256 `ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4` | Distributed under the [Gemma Terms of Use](https://ai.google.dev/gemma/terms) | No |
 | `Apps/Assistant/Ui/vendor/highlight.js/` | [highlight.js](https://github.com/highlightjs/highlight.js) 11.12.0 — npm `@highlightjs/cdn-assets@11.12.0`, retrieved 2026-11-30, integrity `sha512-KvOKXODaiFmId9xaq3xc5xCL66wVLUuOngDbO9B/kewbFTqdGbn2nJxNhN3H5R1cgDTVj6R8vH0zgiNDEGjpDw==`: the common ES module build, the CMake and PowerShell languages, eight themes | BSD-3-Clause — `LICENSE` beside them | No |
 
+One file is generated from third-party data rather than copied, so it is in no row above:
+`Lib/Src/Data/Tokenizers/Implementation/UnicodeClass.cpp` holds ranges of code points derived from the
+[Unicode Character Database](https://www.unicode.org/ucd/) 16.0, copyright 1991-2024 Unicode, Inc., under the
+[Unicode License v3](https://www.unicode.org/license.txt). `Lib/Tools/Converters/unicode_classes.py` writes it.
+
 The Gemma chat template is **test-only**: it is the oracle for Mila's Gemma 4 prompt construction
 (`Apps/Server/tests/test_reference_parity.py`, which documents why it exists and
 how to refresh it). The Mila Inference Server builds prompts natively and never runs Jinja at

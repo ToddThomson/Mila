@@ -473,6 +473,10 @@ that went, says every open folder. The explorer's requests are answered **on the
 session's thread for minutes. The page reads the open folders again when the explorer shows again, since nothing
 was watched while it was hidden. The window on Linux is unverified, since WSL runs no desktop.
 
+**A change made as soon as the watcher exists is said** (2026-12-27). On Windows the watcher asks for changes from a
+thread of its own, so its constructor returns only once the first request is made; on macOS the stream is started, and on
+Linux the folder's watch added, before the call that makes them returns.
+
 ### 4.5 The sidebar beside it
 
 The sidebar keeps the projects and their *Chats* (`AssistantInterface.md` 4.1). Its *Files* group, Mila's files only,

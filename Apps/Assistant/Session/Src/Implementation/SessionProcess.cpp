@@ -41,6 +41,7 @@ import Assistant.StoreFile;
 import Assistant.TaskPlan;
 import Assistant.Understanding;
 import Assistant.WebSearch;
+import Assistant.WorkspaceTools;
 import Mila;
 
 namespace Mila::Assistant
@@ -118,7 +119,7 @@ namespace Mila::Assistant
                 // is when a project's note most needs bringing up to date.
                 const bool notes = std::ranges::any_of( session().tools(), []( const Mila::Agents::Tool& tool )
                     {
-                        return tool.name == kNoteUnderstandingName;
+                        return tool.name == WorkspaceTools::kNoteUnderstandingName;
                     } );
 
                 if ( plan_.steps.finished() && notes )
@@ -149,19 +150,19 @@ namespace Mila::Assistant
         }
 
         // Runs only once the person has chosen the folder, which their answer to the call carries.
-        registerTool( std::string( kRequestFolderName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kRequestFolderName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return grantChosenFolder();
             }, Mila::Agents::ResultOrigin::Application );
 
         // The workspace's own records: open_place answers in Mila's words, and search_chats says per call whether a
         // match came from a chat that read from outside (AssistantInterface.md 5.2 and 5.6).
-        registerTool( std::string( kOpenPlaceName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kOpenPlaceName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return openPlace( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
-        registerTool( std::string( kSearchChatsName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kSearchChatsName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return findRecordsIn( arguments );
             }, Mila::Agents::ResultOrigin::Application );
@@ -170,7 +171,7 @@ namespace Mila::Assistant
         // both answer in Mila's own words.
         // The workspace is told at once, as the page's own requests tell it: the project and the chat's place show while
         // the reply goes on (walk 15, 2026-11-29: the project was made and never shown).
-        registerTool( std::string( kMakeProjectName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kMakeProjectName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 std::string result = makeSuggestedProject( arguments );
                 sendWorkspace();
@@ -191,22 +192,22 @@ namespace Mila::Assistant
                     }, Mila::Agents::ResultOrigin::Application );
             };
 
-        workspaceTool( kChangeProjectName, &SessionProcess::changeProjectByMila );
-        workspaceTool( kRenameChatName, &SessionProcess::renameChatByMila );
-        workspaceTool( kDeleteName, &SessionProcess::deleteByMila );
+        workspaceTool( WorkspaceTools::kChangeProjectName, &SessionProcess::changeProjectByMila );
+        workspaceTool( WorkspaceTools::kRenameChatName, &SessionProcess::renameChatByMila );
+        workspaceTool( WorkspaceTools::kDeleteName, &SessionProcess::deleteByMila );
 
         // A note is written in Mila's own words about the store; the notes read say per call where they came from (5.6).
-        registerTool( std::string( kNoteUnderstandingName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kNoteUnderstandingName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return noteUnderstanding( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
-        registerTool( std::string( kReadProjectNotesName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kReadProjectNotesName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return readProjectNotes();
             }, Mila::Agents::ResultOrigin::Outside );
 
-        registerTool( std::string( kWhereAndWhenName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kWhereAndWhenName ), {}, [this]( const std::string&, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return whereAndWhen();
             }, Mila::Agents::ResultOrigin::Application );
@@ -237,18 +238,18 @@ namespace Mila::Assistant
 
         // The interview's own tools (AssistantOnboarding.md 4.4), offered by its prompt alone; each marks the setup's
         // steps, which are the app's, and answers in Mila's words.
-        registerTool( std::string( kRememberNameName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kRememberNameName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return rememberName( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
         // Offered in every chat and the interview: a person tells Mila about themselves anywhere (AssistantPersonRecord.md 3).
-        registerTool( std::string( kRememberAboutUserName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kRememberAboutUserName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return rememberAboutUser( arguments );
             }, Mila::Agents::ResultOrigin::Application );
 
-        registerTool( std::string( kSkipQuestionName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
+        registerTool( std::string( WorkspaceTools::kSkipQuestionName ), {}, [this]( const std::string& arguments, const Mila::Agents::ToolGrant&, std::stop_token )
             {
                 return skipQuestion( arguments );
             }, Mila::Agents::ResultOrigin::Application );

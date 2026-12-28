@@ -1919,12 +1919,12 @@ Checked 2026-12-26: `ModelPackage.ixx:29` hashes one file at a time on one threa
 
 `Lib/Tools/ExportArtifact` (`--package`) @ 0.21.0-dev+208
 
-## Chat's console output has two rough edges: a warning inside the answer, and a thought drawn without its styles
+## Chat's console output has two rough edges: a log line can land inside the answer, and a thought is drawn without its styles
 
 `apps`
 
-Found 2026-12-23 with Qwen 4 in `mila-chat`, on Windows and Linux: the first reply holding a character such as a long dash logs the tokenizer's non-ASCII warning inside a streamed sentence ("above the reorder13:39:40.853 [WARN ] Non-ASCII text ..."). The sink steps around the spinner and not around a streaming reply. The defect it warns of is `BACKLOG.md`'s; that the text lands inside the answer is Chat's.
+Found 2026-12-23 with Qwen 4 in `mila-chat`, on Windows and Linux: the first reply holding a character such as a long dash logs the tokenizer's non-ASCII warning inside a streamed sentence ("above the reorder13:39:40.853 [WARN ] Non-ASCII text ..."). The sink steps around the spinner and not around a streaming reply. That warning is gone since 0.21.0-dev+230, with the defect it told of; any other warning logged during a reply would still land inside it.
 
 **`printThinking` takes the plain-text path.** The answer paints style spans and the reasoning does not, so a heading or bold label inside a thought renders unstyled (`Chat.Renderer.ixx:264`).
 
-`Apps/Chat/Src/main.cpp` (`SpinnerAwareConsoleSink`), `Lib/Src/Data/Tokenizers/Bpe/BpeTokenizer.ixx` @ 0.21.0-dev+215
+`Apps/Chat/Src/main.cpp` (`SpinnerAwareConsoleSink`), `Apps/Chat/Src/Chat.Renderer.ixx` @ 0.21.0-dev+215

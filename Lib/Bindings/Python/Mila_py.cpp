@@ -140,6 +140,12 @@ static void bind_tokenizer( py::module_& m )
             },
             py::arg( "path" ),
             "Load a Qwen 3.8 tokenizer from a Mila binary vocabulary file." )
+        .def_static( "load_qwen4",
+            []( const std::string& path ) {
+                return Tokenizer::loadQwen4( path );
+            },
+            py::arg( "path" ),
+            "Load a Qwen 4 tokenizer from a Mila binary vocabulary file, the same file as Qwen 3.8's." )
         .def_static( "from_store",
             []( const std::string& name ) {
                 return Tokenizer::fromStore( name );

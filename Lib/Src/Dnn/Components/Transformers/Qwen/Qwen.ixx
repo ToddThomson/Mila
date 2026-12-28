@@ -547,6 +547,12 @@ namespace Mila::Dnn
             stats.device_state_bytes += gqa_workspace_.deviceStorageBytes();
             stats.device_state_bytes += prompt_chunks_.deviceStorageBytes();
 
+            // The execution context is this network's own, and what it holds is priced here once.
+            const std::size_t granularity = allocationGranularity( this->getDeviceId() );
+            stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
+            stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
+                NetworkBase::samplingScratchBytes( config_.getVocabSize(), 1, granularity ) );
+
             // No weight-tying correction: the tables are untied, so nothing is shared and
             // nothing is double-counted.
             return stats;
@@ -631,6 +637,10 @@ namespace Mila::Dnn
                 ->getRequiredMemory( final_context );
 
             const std::size_t granularity = context.getAllocationGranularity();
+
+            stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
+            stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
+                NetworkBase::samplingScratchBytes( config_.getVocabSize(), 1, granularity ) );
 
             if ( context.isInferenceMode() )
             {

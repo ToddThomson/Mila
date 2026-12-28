@@ -1480,18 +1480,14 @@ therefore reads `tokenizer.json` directly and pins the pattern against the const
 runtime carries (`QWEN3_PRETOKENIZATION_PATTERN`), failing the run on a mismatch — which is
 how this was found, on the guard's first execution.
 
-Two limits of the current state, neither blocking:
+One limit, not blocking: **the NFC normalizer is dropped.** Mila has no normalization stage, so text whose accents are
+not already composed encodes differently than in HuggingFace. Nothing in the calibration corpus does (measured
+2026-12-27, once the pattern itself was exact).
 
-- **The NFC normalizer is dropped.** Mila has no normalization stage, so text that is not
-  already composed may encode differently than in HuggingFace. ASCII is unaffected.
-- **The Unicode pattern compiles in no standard `std::regex`**, so the ASCII fallback is always what
-  runs (the pre-existing `\p{...}` gap, not a Qwen one). Non-ASCII text therefore tokenizes differently
-  from HuggingFace -- two thirds of the non-ASCII pieces of the calibration corpus, measured 2026-10-20;
-  `BACKLOG.md` holds the fix. Under that fallback Qwen's pattern and
-  Llama's produce *identical* pretokens on ASCII, because the digit rule — the only remaining
-  difference — is inert here: this vocabulary holds no multi-digit piece and no digit-digit
-  merge rule, so the merge loop cannot join digits however they were grouped. **No ASCII test
-  can distinguish the two families**, which is worth knowing before writing one that claims to.
+`BpePreTokenizer` scans the pattern itself, since no standard `std::regex` compiles it. Qwen's pattern and Llama's give
+the same ids on ASCII text: the digit rule, their only difference there, is inert, because this vocabulary holds no
+multi-digit piece and no digit-digit merge rule. **No ASCII test can distinguish the two families**, which is worth
+knowing before writing one that claims to.
 
 ### The layer-streamed HF reference (2026-08-19)
 

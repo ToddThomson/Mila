@@ -1,10 +1,8 @@
 /**
  * @file BpePreTokenizationMode.ixx
- * @brief Pre-tokenization mode enumeration for GPT-4 style BPE tokenizers.
+ * @brief The ways a BPE tokenizer splits text before it merges, and the split pattern of each family that has one.
  *
- * Extends the GPT-2 BPE pre-tokenization modes with the GPT-4 / Llama 3.x
- * regex pattern. This module is intentionally separate from the BpeTokenizer
- * variant to avoid any risk of breaking validated GPT-2 tokenization.
+ * No standard std::regex compiles these patterns; BpePreTokenizer splits as they do.
  */
 
 module;
@@ -27,14 +25,11 @@ namespace Mila::Data
     };
 
     // =========================================================================
-    // GPT-2 patterns (reproduced here for completeness -- Gpt2Regex mode)
+    // GPT-2 pattern (Gpt2Regex mode)
     // =========================================================================
 
     export constexpr const char* GPT2_PRETOKENIZATION_PATTERN =
         R"('s|'t|'re|'ve|'m|'ll|'d| ?\p{L}+| ?\p{N}+| ?[^\s\p{L}\p{N}]+|\s+(?!\S)|\s+)";
-
-    export constexpr const char* GPT2_PRETOKENIZATION_PATTERN_ASCII_FALLBACK =
-        R"('s|'t|'re|'ve|'m|'ll|'d| ?[A-Za-z]+| ?[0-9]+| ?[^\sA-Za-z0-9]+|\s+(?!\S)|\s+)";
 
     // =========================================================================
     // Llama 3.x / GPT-4 patterns (Llama3Regex mode)
@@ -45,22 +40,10 @@ namespace Mila::Data
     //  - Numbers chunked to max 3 digits: \p{N}{1,3}
     //    (prevents very long number strings from becoming single tokens)
     //  - Trailing whitespace before newlines is split out separately
-    //
-    // Note on std::regex and Unicode properties:
-    //  \p{L} and \p{N} are NOT supported by MSVC's std::regex (ECMAScript mode).
-    //  The ASCII fallback is used automatically when the Unicode pattern fails
-    //  to compile, so non-ASCII text (CJK, accented chars, etc.) may tokenize
-    //  differently from HuggingFace (consider RE2 or ICU regex).
-    //  ECMAScript has no inline (?i:...), so the fallback spells out both cases
-    //  of each contraction: without them, a quote before a capital ("'Didn")
-    //  pre-tokenizes differently from the reference.
     // =========================================================================
 
     export constexpr const char* LLAMA3_PRETOKENIZATION_PATTERN =
         R"((?i:'[sdmt]|'ll|'ve|'re)|[^\r\n\p{L}\p{N}]?\p{L}+|\p{N}{1,3}| ?[^\s\p{L}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+)";
-
-    export constexpr const char* LLAMA3_PRETOKENIZATION_PATTERN_ASCII_FALLBACK =
-        R"((?:'[sdmtSDMT]|'[lL][lL]|'[vV][eE]|'[rR][eE])|[^\r\nA-Za-z0-9]?[A-Za-z]+|[0-9]{1,3}| ?[^\sA-Za-z0-9]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+)";
 
     // =========================================================================
     // Qwen 3.x patterns (Qwen3Regex mode)
@@ -84,13 +67,4 @@ namespace Mila::Data
 
     export constexpr const char* QWEN3_PRETOKENIZATION_PATTERN =
         R"((?i:'s|'t|'re|'ve|'m|'ll|'d)|[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+|\p{N}| ?[^\s\p{L}\p{M}\p{N}]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+)";
-
-    // \p{M} has no ASCII counterpart, so the fallback drops it entirely -- as it
-    // drops every other Unicode property. Which means that under the fallback this
-    // pattern and Llama 3's produce identical pretokens on ASCII input: the only
-    // remaining difference is the digit rule, and that one is inert here. The
-    // divergence between the two families is reachable ONLY through the Unicode
-    // form, so an ASCII-only test cannot tell them apart.
-    export constexpr const char* QWEN3_PRETOKENIZATION_PATTERN_ASCII_FALLBACK =
-        R"((?:'[sS]|'[tT]|'[rR][eE]|'[vV][eE]|'[mM]|'[lL][lL]|'[dD])|[^\r\nA-Za-z0-9]?[A-Za-z]+|[0-9]| ?[^\sA-Za-z0-9]+[\r\n]*|\s*[\r\n]+|\s+(?!\S)|\s+)";
 }

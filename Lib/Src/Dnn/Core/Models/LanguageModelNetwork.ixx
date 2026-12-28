@@ -19,10 +19,13 @@ import Dnn.TensorOps;
 import Dnn.TensorTypes;
 import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
+import Compute.DeviceAllocation;
 import Compute.DeviceType;
 import Compute.DeviceTypeTraits;
 import Compute.IExecutionContext;
 import Compute.IDecodeRecording;
+import Compute.OperationTraits;
+import Compute.OperationType;
 import Logging.Logger;
 
 namespace Mila::Dnn
@@ -445,6 +448,21 @@ namespace Mila::Dnn
         }
 
     protected:
+
+        /**
+         * @brief Scratch the model's sampler takes from this network's execution context, which the network reserves
+         *        and reports with its operations' own.
+         *
+         * @param vocabulary The tokens a row holds a logit for.
+         * @param rows Rows one draw samples: 1, or the tokens a decode takes where drafts are checked.
+         * @param granularity The device's allocation granularity (occupiedDeviceBytes).
+         */
+        static std::size_t samplingScratchBytes( dim_t vocabulary, dim_t rows, std::size_t granularity )
+        {
+            using SamplingOpType = typename OperationTraits<OperationType::SamplingOp, TDeviceType, TPrecision>::type;
+
+            return occupiedDeviceBytes( SamplingOpType::scratchBytes( vocabulary, rows ), granularity );
+        }
 
         /// The family's saveState: every layer's state into `state.layers`, and what it kept for each saved position moved out.
         virtual void onSaveState( ModelState& state )

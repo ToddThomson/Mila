@@ -414,6 +414,75 @@ namespace Mila::Tests::AI
     }
 
     // ================================================================
+    // Git's own folder
+    // ================================================================
+
+    TEST_F( ToolGrantFilesTest, AWriteUnderGitIsRefusedByEveryNameThatLeadsThereAndReadingItIsNot )
+    {
+        write( project_ / ".git" / "config", "[core]" );
+        write( project_ / ".git" / "hooks" / "sample", "a hook" );
+        write( project_ / "sub" / ".git" / "config", "[core]" );
+        ASSERT_TRUE( makeFolderLink( project_ / "link", project_ / ".git" ) );
+        const ToolGrant granted = grant();
+
+        std::vector<std::string> names{ ".git", "sub/.git", "link", text( project_ / ".git" ), text( project_ / "link" ) };
+
+        if ( std::filesystem::exists( project_ / ".GIT" ) )
+        {
+            names.push_back( ".GIT" );
+            names.push_back( text( root_ / "PROJECT" / ".Git" ) );
+        }
+
+#ifdef _WIN32
+        // The short name Windows may give it, on a volume that keeps them.
+        if ( std::filesystem::exists( project_ / "GIT~1" ) )
+        {
+            names.push_back( "GIT~1" );
+        }
+#endif
+
+        for ( const std::string& name : names )
+        {
+            expectRefused( [ & ] { (void)granted.openFileToWrite( name + "/config", false ); }, "git's own" );
+            expectRefused( [ & ] { (void)granted.openFileToWrite( name + "/COMMIT_EDITMSG", true ); }, "git's own" );
+            expectRefused( [ & ] { (void)granted.openFileToWrite( name + "/new/made.txt", true ); }, "git's own" );
+            EXPECT_EQ( granted.openFile( name + "/config" ).read(), "[core]" ) << name;
+        }
+
+        EXPECT_EQ( contentOf( project_ / ".git" / "config" ), "[core]" );
+        EXPECT_FALSE( std::filesystem::exists( project_ / ".git" / "COMMIT_EDITMSG" ) );
+        EXPECT_FALSE( std::filesystem::exists( project_ / ".git" / "new" ) );
+    }
+
+    TEST_F( ToolGrantFilesTest, AGitThatIsAFileOrALinkOrNotThereIsNotWrittenOrMade )
+    {
+        write( project_ / "worktree" / ".git", "gitdir: elsewhere" );
+        write( project_ / "kept" / "config", "[core]" );
+        std::filesystem::create_directories( project_ / "linked" );
+        ASSERT_TRUE( makeFolderLink( project_ / "linked" / ".git", project_ / "kept" ) );
+        const ToolGrant granted = grant();
+
+        expectRefused( [ & ] { (void)granted.openFileToWrite( "worktree/.git", false ); }, "git's own" );
+        expectRefused( [ & ] { (void)granted.openFileToWrite( "linked/.git/config", false ); }, "git's own" );
+        expectRefused( [ & ] { (void)granted.openFileToWrite( ".git/hooks/pre-commit", true ); }, "git's own" );
+        expectRefused( [ & ] { (void)granted.openFileToWrite( ".git", true ); }, "git's own" );
+
+        EXPECT_EQ( contentOf( project_ / "worktree" / ".git" ), "gitdir: elsewhere" );
+        EXPECT_FALSE( std::filesystem::exists( project_ / ".git" ) );
+    }
+
+    TEST_F( ToolGrantFilesTest, AFileWhoseNameOnlyBeginsWithGitsIsWritten )
+    {
+        const ToolGrant granted = grant();
+
+        for ( const std::string name : { ".gitignore", ".gitattributes", ".github/workflows/build.yml", "git/notes.txt", "project.git.txt" } )
+        {
+            granted.openFileToWrite( name, true ).replace( "made" );
+            EXPECT_EQ( contentOf( project_ / name ), "made" ) << name;
+        }
+    }
+
+    // ================================================================
     // Off limits
     // ================================================================
 

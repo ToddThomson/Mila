@@ -673,73 +673,13 @@ namespace Mila::Dnn::Compute::Cuda
 
         template<TensorDataType TDataType>
         static float sumImpl(
-            const void* tensor_data,
-            dim_t count,
-            cudaStream_t stream,
-            int device_id )
+            [[maybe_unused]] const void* tensor_data,
+            [[maybe_unused]] dim_t count,
+            [[maybe_unused]] cudaStream_t stream,
+            [[maybe_unused]] int device_id )
         {
-			// FUTURE: Implement sum reduction kernel.
+            // FUTURE: Implement sum reduction kernel.
             throw std::runtime_error( "CUDA sum reduction kernels are not implemented yet" );
-
-            if (!tensor_data || count == 0)
-            {
-                return 0.0f;
-            }
-
-            Cuda::setCurrentDevice( device_id );
-
-            using NativeType = typename Cuda::TensorDataTypeMap<TDataType>::device_type;
-            const auto* typed_src = static_cast<const NativeType*>(tensor_data);
-
-            constexpr int block = 256;
-            const int grid = static_cast<int>((count + block - 1) / block);
-
-            // Allocate device memory for partial sums
-            float* d_partial_sums = nullptr;
-            cudaError_t status = cudaMallocAsync(
-                reinterpret_cast<void**>(&d_partial_sums),
-                grid * sizeof( float ),
-                stream
-            );
-            cudaCheckStatus( status, std::source_location::current() );
-
-            float result = 0.0f;
-            try
-            {
-                //Kernels::launch_sum_reduction_kernel<NativeType>(
-                //    typed_src, d_partial_sums, count, grid, block,
-                //    block * sizeof( float ), stream
-                //);
-
-                // Copy partial sums to host
-                std::vector<float> h_partial_sums( grid );
-                status = cudaMemcpyAsync(
-                    h_partial_sums.data(), d_partial_sums,
-                    grid * sizeof( float ),
-                    cudaMemcpyDeviceToHost,
-                    stream
-                );
-                cudaCheckStatus( status, std::source_location::current() );
-
-                // Synchronize to ensure copy completes
-                cudaStreamSynchronize( stream );
-
-                // Final reduction on host
-                for (float partial : h_partial_sums)
-                {
-                    result += partial;
-                }
-
-                // Free device memory
-                cudaFreeAsync( d_partial_sums, stream );
-            }
-            catch (...)
-            {
-                cudaFreeAsync( d_partial_sums, stream );
-                throw;
-            }
-
-            return result;
         }
     };
 }

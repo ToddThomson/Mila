@@ -7,6 +7,7 @@ Converts pretrained model weights and tokenizer assets from HuggingFace to Mila 
 ```
 Converters/
   common.py          — shared writers and the HF -> Mila tensor name maps
+  unicode_classes.py — writes the character classes the tokenizer splits by into Lib/Src; needs a Python with Unicode 16 (3.14)
   Gpt2/
     convert_weights.py
     convert_tokenizer.py

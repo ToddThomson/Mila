@@ -26,6 +26,7 @@ import Dnn.ComponentType;
 import Dnn.ModelType;
 import Dnn.RuntimeMode;
 import Dnn.ActivationType;
+import Compute.DeviceAllocation;
 import Compute.Device;
 import Compute.DeviceType;
 import Compute.DeviceId;
@@ -430,6 +431,12 @@ namespace Mila::Dnn
             {
                 stats += child->getMemoryStats();
             }
+
+            // The execution context is this network's own, and what it holds is priced here once.
+            const std::size_t granularity = allocationGranularity( this->getDeviceId() );
+            stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
+            stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
+                NetworkBase::samplingScratchBytes( config_.getVocabSize(), 1, granularity ) );
 
             return stats;
         }

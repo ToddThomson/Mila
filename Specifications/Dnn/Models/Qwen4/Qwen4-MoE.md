@@ -752,7 +752,9 @@ listed; the phase 0 and 2 gates re-run against the new reference.
   `Data/Models/Qwen4/qwen4_35b_a3b/qwen4_35b_a3b_fp8_ref.bin` for phase C's per-layer check.
 - **The tokenizer is not at the top of the FP8 build.** Its `tokenizer.json`, vocabulary, merges and chat template
   are in a `tokenizer-compat/` folder; the top level has a `tokenizer_config.json` and processor configs only. Phase G's
-  packaging reads it from there.
+  packaging reads it from there. The tokenizer Qwen recommends is the `tiktoken.model` at the top, whose ranks are the
+  vocabulary's ids: Qwen 3.8's vocabulary and split pattern, with a word the vocabulary holds whole taken as one token.
+  Mila reads Qwen 3.8's converted file that way (`BpeTokenizer::loadQwen4`).
 
 **Phase B -- the components dense attention needs.** `PerLayerEmbedding` (`Dnn/Models/Qwen4/Qwen4.md` 9, phase 2.3), with the
 n-gram gather from a memory-mapped file (5.1). The indexer and sparse attention wait: below 2,051 tokens dense

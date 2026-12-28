@@ -234,7 +234,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
         auto network = Measurement::buildQwen4MeasuredNetwork<Network, ModelType>( weightsPath(),
             Qwen4Config::fromModelSettings( settings.getModelSettings() ), fixed );
 
-        const auto tokenizer = Mila::Data::BpeTokenizer::loadQwen( tokenizerPath() );
+        const auto tokenizer = Mila::Data::BpeTokenizer::loadQwen4( tokenizerPath() );
         const std::vector<fs::path> books = {
             Measurement::pg19TestPath( TEST_DATA_DIR ) / "30312.txt", Measurement::pg19TestPath( TEST_DATA_DIR ) / "3608.txt" };
 
@@ -311,7 +311,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4InstructionRetention
                 Qwen4Config::fromModelSettings( settings.getModelSettings() ), fixed );
             network->setDecodeReplay( true );
 
-            const auto tokenizer = Mila::Data::BpeTokenizer::loadQwen( tokenizerPath() );
+            const auto tokenizer = Mila::Data::BpeTokenizer::loadQwen4( tokenizerPath() );
             const std::vector<fs::path> books = {
                 Measurement::pg19TestPath( TEST_DATA_DIR ) / "30312.txt", Measurement::pg19TestPath( TEST_DATA_DIR ) / "3608.txt" };
 

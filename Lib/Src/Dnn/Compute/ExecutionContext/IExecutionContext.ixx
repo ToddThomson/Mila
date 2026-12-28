@@ -59,6 +59,19 @@ namespace Mila::Dnn::Compute
         }
 
         /**
+         * @brief Device bytes this context holds for itself from its construction, whatever runs on it.
+         *
+         * A network adds these once to the memory it requires and to the memory it reports, beside its components'. The
+         * forward scratch is not in them: reserveScratch() sizes it. Zero for contexts that hold none.
+         *
+         * @param granularity The device's allocation granularity, which rounds each allocation; zero rounds nothing.
+         */
+        [[nodiscard]] virtual std::size_t getHeldDeviceBytes( [[maybe_unused]] std::size_t granularity ) const noexcept
+        {
+            return 0;
+        }
+
+        /**
          * @brief Free the device buffer a load staged full-precision weights through.
          *
          * A load that fits full-precision weights on the device stages each tensor through

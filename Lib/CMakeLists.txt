@@ -470,6 +470,7 @@ PUBLIC
         "Src/Data/Tokenizers/Tokenizer.ixx"
         "Src/Data/Tokenizers/TokenizerVocabulary.ixx"
         "Src/Data/Tokenizers/TokenizerType.ixx"
+        "Src/Data/Tokenizers/UnicodeClass.ixx"
 
         "Src/Data/Core/FileHeader.ixx"        
         "Src/Data/Core/TokenizerTrainer.ixx"
@@ -486,6 +487,7 @@ PUBLIC
         "Src/Data/Tokenizers/Bpe/BpeTrainer.ixx"
 
         "Src/Data/Tokenizers/Bpe/BpePreTokenizationMode.ixx"
+        "Src/Data/Tokenizers/Bpe/BpePreTokenizer.ixx"
 
         "Src/Dnn/Components/Transformers/SamplingParams.ixx"
         "Src/Dnn/Components/Transformers/GenerateParams.ixx"
@@ -1384,6 +1386,8 @@ endif()
 target_sources(Mila
     PRIVATE
         "Src/Utils/Implementation/FilePath.cpp"
+        "Src/Data/Tokenizers/Implementation/UnicodeClass.cpp"
+        "Src/Data/Tokenizers/Bpe/Implementation/BpePreTokenizer.cpp"
         "Src/Dnn/Serialization/Implementation/MappedFilePrefetch.cpp"
         "Src/Dnn/Serialization/Implementation/ParallelFileReader.cpp"
         "Src/Deployment/Implementation/ModelHandle.cpp"

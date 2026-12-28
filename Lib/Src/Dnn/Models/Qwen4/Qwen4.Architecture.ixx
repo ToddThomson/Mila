@@ -39,10 +39,10 @@ namespace Mila::Dnn
         template<Compute::DeviceType TDeviceType, TensorDataType TPrecision>
         using Model = Qwen4Model<TDeviceType, TPrecision>;
 
-        /// Qwen 4's tokenizer is Qwen 3.8's.
+        /// The file is Qwen 3.8's; Qwen 4 encodes with it by rank.
         static std::shared_ptr<Data::BpeTokenizer> loadTokenizer( const std::filesystem::path& path )
         {
-            return Data::BpeTokenizer::loadQwen( path );
+            return Data::BpeTokenizer::loadQwen4( path );
         }
 
         /// One template, so a manifest that names no version means it. Null for any other.

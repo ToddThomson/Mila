@@ -123,6 +123,7 @@ add_executable( MilaTests
     # Section 2 - Active, not yet revisited (pre-methodology)
     # ==============================================================
     "Data/Loaders/TokenSequenceLoader.cpp"
+    "Data/Tokenizers/Bpe/BpePreTokenizer.cpp"
     "Data/Tokenizers/Bpe/BpeTokenizer.cpp"
     "Data/Tokenizers/Bpe/BpeTokenizer.Gpt2.cpp"
     "Data/Tokenizers/Bpe/BpeTokenizer.Llama32.cpp"
@@ -336,6 +337,8 @@ if(MILA_ENABLE_CUDA)
         # G1 on the real models: every rung the rule can pick builds what it prices. Needs exported weights.
         # Separate from the synthetic cases because together they crossed MSVC's section limit (C1128).
         "Deployment/PlanEqualsBuild.Cuda.cpp"
+        # G1 against the driver's own reading: a load and the replies after it take what the plan priced. Needs weights.
+        "Deployment/LoadWithinPlan.Cuda.cpp"
         # The build executes the prefill chunk it is given, at every rung (Deployment.md G1 and N1), on a
         # synthetic geometry per family. Runs anywhere.
         "Deployment/PrefillChunkRule.Cuda.cpp"

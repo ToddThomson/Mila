@@ -861,6 +861,14 @@ namespace Mila::Bindings
         return std::shared_ptr<Tokenizer>( new Tokenizer( std::move( impl ) ) );
     }
 
+    std::shared_ptr<Tokenizer> Tokenizer::loadQwen4( const std::string& path )
+    {
+        auto impl = std::make_unique<Impl>();
+        impl->tokenizer = BpeTokenizer::loadQwen4( Mila::Core::pathFromUtf8( path ) );
+
+        return std::shared_ptr<Tokenizer>( new Tokenizer( std::move( impl ) ) );
+    }
+
     std::shared_ptr<Tokenizer> Tokenizer::fromStore( const std::string& name )
     {
         const auto installed = Mila::Deployment::InstalledModel::find( name );

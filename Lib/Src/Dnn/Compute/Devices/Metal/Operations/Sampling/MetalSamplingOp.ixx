@@ -46,12 +46,20 @@ namespace Mila::Dnn::Compute::Metal::Sampling
         MetalSamplingOp( IExecutionContext* context, const SamplingConfig& config )
             : context_( validateExecutionContext_<DeviceType::Metal>( context, "MetalSamplingOp" ) ),
               config_( validated( config ) ),
-              scratch_( context->getDeviceId(), shape_t{ config.getMaximumRows() * config.getVocabularySize() } ),
-              reduction_scratch_( context->getDeviceId(), shape_t{ config.getMaximumRows() * kFloatScratchPerRow } ),
-              count_scratch_( context->getDeviceId(), shape_t{ config.getMaximumRows() * kCountScratchPerRow } ),
               pipelines_( resolvePipelines( context_->device().kernels() ) )
         {
             uploadSuppressedTokens();
+        }
+
+        /**
+         * @brief Bytes of the execution context's scratch a stochastic draw of `rows` rows works in.
+         *
+         * A network reserves at least this (LanguageModelNetwork::samplingScratchBytes), so its footprint prices it.
+         */
+        static constexpr std::size_t scratchBytes( dim_t vocabulary, dim_t rows ) noexcept
+        {
+            return static_cast<std::size_t>( rows ) * ( static_cast<std::size_t>( vocabulary + kFloatScratchPerRow ) * sizeof( float )
+                + static_cast<std::size_t>( kCountScratchPerRow ) * sizeof( std::int32_t ) );
         }
 
         /**
@@ -371,10 +379,10 @@ namespace Mila::Dnn::Compute::Metal::Sampling
             }
 
             // What is absent is bound to something valid, and the kernel's flags keep it unread.
-            const void* const scratch = scratch_.rawData();
-            const void* const suppressed = suppressed_ ? static_cast<const ITensor*>( suppressed_.get() )->rawData() : scratch;
-            const void* const flags = penalized ? produced->rawData() : scratch;
-            const void* const round = with_round ? round_tokens->rawData() : scratch;
+            const void* const absent = tokens_out.rawData();
+            const void* const suppressed = suppressed_ ? static_cast<const ITensor*>( suppressed_.get() )->rawData() : absent;
+            const void* const flags = penalized ? produced->rawData() : absent;
+            const void* const round = with_round ? round_tokens->rawData() : absent;
             const auto height = static_cast<std::size_t>( rows );
 
             if ( params.temperature <= 0.0f || params.top_k == 1 )
@@ -386,8 +394,13 @@ namespace Mila::Dnn::Compute::Metal::Sampling
                 return;
             }
 
+            // In the scratch every operation on the context shares: fetched at each draw, never kept.
+            const auto* const scratch = static_cast<const float*>( context_->getDeviceScratchBuffer( scratchBytes( vocab, rows ) ) );
+            const float* const reductions = scratch + rows * vocab;
+            const float* const counts = reductions + rows * kFloatScratchPerRow;
+
             const std::array<const void*, 8> buffers{
-                first_row, tokens_out.rawData(), scratch, reduction_scratch_.rawData(), count_scratch_.rawData(), suppressed, flags, round };
+                first_row, tokens_out.rawData(), scratch, reductions, counts, suppressed, flags, round };
 
             // Each stage is told its radix round; the rest of the parameters are the call's.
             auto stage = [&]( MetalPipeline pipeline, dim_t width, std::int32_t radix_round )
@@ -426,9 +439,6 @@ namespace Mila::Dnn::Compute::Metal::Sampling
 
         MetalExecutionContext* context_;
         SamplingConfig config_;
-        mutable Tensor<TensorDataType::FP32, MetalMemoryResource> scratch_;
-        mutable Tensor<TensorDataType::FP32, MetalMemoryResource> reduction_scratch_;
-        mutable Tensor<TensorDataType::INT32, MetalMemoryResource> count_scratch_;
         Pipelines pipelines_;
         std::unique_ptr<Tensor<TensorDataType::UINT8, MetalMemoryResource>> suppressed_;
         mutable ITensor* pending_token_{ nullptr };

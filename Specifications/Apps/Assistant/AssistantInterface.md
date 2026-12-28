@@ -690,6 +690,10 @@ clear. Tracking passages can come later if the questions prove too many.
 | The plan's tools | Run | Run |
 | `read_web_page`, `web_search` | Asked every time (5.7) | Asked every time |
 
+**One function decides what runs unasked** (`unaskedRule`, `Session/Src/Tools/Assistant.CallSituation.ixx`): given a call and
+where it was made, it names the rule that lets it run, or none, and none is asked. Each rule has a test beside the nearest
+call that is asked.
+
 **What reaches a new chat.** Nothing of a project goes in the system prompt, which is the same everywhere, so the prompt's
 start is reused. Each message is followed by a result the app places (`where_and_when`), holding the date, the time and
 where the person is: a project's name and purpose, and the person's own instructions for it. The project's note is a

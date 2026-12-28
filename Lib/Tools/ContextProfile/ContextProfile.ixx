@@ -387,9 +387,9 @@ namespace Mila::Tools::ContextProfile
         {
             case Family::Gemma: return Mila::Data::BpeTokenizer::loadGemma( models / "Gemma" / "gemma_tokenizer.bin" );
             case Family::Llama: return Mila::Data::BpeTokenizer::loadLlama32( models / "LLaMa" / "llama32_tokenizer.bin" );
-            // Qwen 4's tokenizer is Qwen 3.8's: the same vocabulary, merges, pre-tokenizer and added tokens.
-            case Family::Qwen:
-            case Family::Qwen4: return Mila::Data::BpeTokenizer::loadQwen( models / "Qwen" / "qwen38_tokenizer.bin" );
+            case Family::Qwen: return Mila::Data::BpeTokenizer::loadQwen( models / "Qwen" / "qwen38_tokenizer.bin" );
+            // Qwen 4 reads Qwen 3.8's file its own way.
+            case Family::Qwen4: return Mila::Data::BpeTokenizer::loadQwen4( models / "Qwen" / "qwen38_tokenizer.bin" );
         }
 
         throw std::logic_error( "loadTokenizer: unknown family" );

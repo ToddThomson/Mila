@@ -353,6 +353,11 @@ namespace Mila::Dnn
                 stats.device_state_bytes += occupiedTensorBytes( *output_ );
             }
 
+            if ( operation_ != nullptr )
+            {
+                stats.device_state_bytes += operation_->getStateMemorySize();
+            }
+
             if ( input_grad_ != nullptr )
             {
                 stats.device_gradient_bytes += occupiedTensorBytes( *input_grad_ );

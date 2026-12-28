@@ -368,7 +368,7 @@ namespace
             std::ostringstream text;
             text << in.rdbuf();
 
-            const auto encoded = Mila::Data::BpeTokenizer::loadQwen( options.tokenizer )->encode( text.str() );
+            const auto encoded = Mila::Data::BpeTokenizer::loadQwen4( options.tokenizer )->encode( text.str() );
             const auto wanted = static_cast<std::size_t>( options.depth + options.scored + 1 );
 
             if ( encoded.size() < wanted )

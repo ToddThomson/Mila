@@ -521,31 +521,18 @@ one inside a call's arguments.
 
 #### Mila's file tools write inside a folder's `.git`
 
-`open` · `agents` · `mila-src`
+`in progress` · `agents` · `mila-src`
 
 A model wrote `.git/COMMIT_EDITMSG` with `write_file` and ran `git commit --amend`, again and again. A write there can break a repository
-or rewrite its history unseen. `GrantFolder::off_limits`, which keeps `.mila` from the file tools and from commands, is the likely means,
-with one difference to settle: git run as a command still has to write there.
+or rewrite its history unseen. The file tools refuse it now, in code the three platforms share.
+
+**Left:** the tests on macOS and Linux, git run as a command on macOS among them; Linux has no container to run it in yet.
 
 Gate: on Windows, macOS and Linux a file tool is refused a write under `.git` by any name that leads there, a `.git` that is a file
 included, and git run as a command still commits.
 
 `Specifications/Agents/ToolCalling.md` 3.4 · `Specifications/Agents/ContainedPrograms.md` 4.6.1 · `Lib/Src/Agents` (`FileTools`,
 `ToolGrant`)
-
-#### A tool call once ran in Mila Assistant's window without the person being asked
-
-`open` · `apps` · `agents`
-
-Seen once, in the first scripted window run (Llama 3.2 3B FP4, `get_weather`): the call ran while the script clicked nothing. Five later
-runs each asked, and the first run's files are gone. The code that asked then has been replaced by `askAboutCall`, and nobody has looked
-for the fault since. Work: the paths by which a call that must be asked about can run without an answer, read and tested in today's code.
-
-Gate: a test per path by which a call is answered without the person, each showing the rule that allowed it; and a scripted window run of
-the same two turns, repeated, in which every call that must be asked about is asked.
-
-`Specifications/Agents/ToolCalling.md` 3.3 · `Specifications/Apps/Assistant/AssistantInterface.md` 5.6 ·
-`Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` (`askAboutCall`)
 
 #### What a person agrees to in Mila Assistant leaves out the terms of what it carries
 
@@ -582,8 +569,10 @@ checking each step; the person interrupts, pauses or stops it; and it picks up a
 
 Asked inside a project for a plan and its first file, Gemma 4 12B made another project without asking in one of three sessions, and the
 work went there. `make_project` is allowed by rule and is not held back while a project is in focus, so only the prompt keeps the work
-where the person is. Likely fix: with a project in focus the call is refused unless the person agreed to a new project, as another plan is
-refused while one has steps left.
+where the person is.
+
+**Next:** needs a decision: how Mila knows the person agreed. A new project is agreed in words, and only the model reads the words, so a
+refusal by code needs something else to go by. One way is to ask on a card when a project is in focus, as an exposed chat already does.
 
 Gate: with a project in focus, no project is made that the person did not agree to, shown by a test of the refusal.
 
@@ -592,12 +581,12 @@ Gate: with a project in focus, no project is made that the person did not agree 
 
 #### A file changed just as the Project Explorer opens can be missed on Windows
 
-`open` · `apps`
+`in progress` · `apps`
 
-The watcher asks Windows for changes from its own thread, after its constructor has returned, so a file made at once is never said and is
-missing from the tree until its folder is read again. `ProjectExplorerTest.AChangeInAnOpenFolderIsSaidWhileTheRootIsWatched` fails every
-time on a ReFS drive. Likely fix: the constructor waits until the first request is made. macOS's and Linux's watchers are not checked for
-the same.
+The watcher asked Windows for changes from its own thread, after its constructor had returned, so a file made at once was never said. The
+constructor now waits until the first request is made. macOS's and Linux's watchers were read for the same and have no such gap.
+
+**Left:** `ProjectExplorerTest` run on macOS and Linux.
 
 Gate: the test passes on NTFS and on ReFS, and a change made as soon as the watcher returns is said on all three platforms.
 
@@ -894,19 +883,6 @@ The most it can win is the GPU's idle time between command buffers, about 2 ms a
 A model's own defects, and gaps between the families, the user admitted to this release with no ROADMAP criterion
 behind them.
 
-#### Accents, curly quotes and dashes reach Llama, Qwen and GPT-2 in pieces the models were not trained on
-
-`open` · `tokenizer` · `llama` · `qwen` · `mila-src`
-
-The tokenizer's Unicode pattern compiles in no standard `std::regex`, so every build falls back to an ASCII scanner, and two thirds of the
-pieces of text holding any non-ASCII character differ from HuggingFace's. The fix is PCRE2, RE2 or a hand-written Unicode scanner, which makes
-it a decision about a dependency as much as about the tokenizer. Qwen also has no NFC stage; measure what that leaves once the pattern is
-exact, not before.
-
-Gate: `BpeTokenizerLlama32` and `BpeTokenizerQwen`'s agentic-text tests gain a non-ASCII part and match HuggingFace's ids on it.
-
-`Lib/Src/Data/Tokenizers/Bpe` (`BpePreTokenizationMode.ixx`, `BpeTokenizer.ixx`) · `Specifications/Dnn/Models/ModelFamilyParity.md` 8.2
-
 #### The inference server gives the Gemma 4 26B-A4B about a third of the context Chat gives it on the same 16 GB card
 
 `open` · `gemma` · `apps` · `binding` · `measured`
@@ -941,17 +917,6 @@ the text helps Gemma, is not known.
 `Lib/Src/Dnn/Models/Gemma/Gemma.Protocol.ixx` (`formatToolResponse`) · `Lib/Bindings/Python/Wrappers/Mila_py.Wrappers.cpp` ·
 `Lib/Tools/ContextProfile/ContextProfile.ixx`
 
-#### Gemma 4 12B's greedy reply changes early with its drafter on the RTX 4070
-
-`open` · `gemma` · `mila-src`
-
-The test holds drafted and plain greedy tokens equal for 256 tokens. It passes on the RTX 5060 Ti and fails on the RTX 4070, where they part at
-token 104, at a near-tie that card's arithmetic rounds the other way. Left: what the test should hold a drafted reply to at a near-tie, so that
-it passes on both cards and still fails on a real defect.
-
-`Specifications/Dnn/Models/Gemma/Gemma4Mtp.md` 4.7 · `Lib/Tests/Dnn/Models/Gemma/Gemma.DraftModel.Cuda.cpp`
-(`Gemma4_12B_GreedyGenerationIsUnchanged`)
-
 #### Gemma 4 12B in BF16 strays ten times further from HuggingFace at two positions near its sliding window, on CUDA and on a Mac
 
 `open` · `gemma` · `measured`
@@ -983,17 +948,17 @@ Defects in the library the user admitted to this release with no ROADMAP criteri
 
 #### A load can take more of the card than its plan priced
 
-`open` · `models` · `mila-src` · `measured`
+`in progress` · `models` · `mila-src` · `measured`
 
-Seen on Qwen 3.8, where a plan with a 26 MiB margin left the card with nothing free. Two device allocations are known to sit outside every
-price: `CudaExecutionContext`'s decode position and its prefill key bounds, each made by its own `cudaMalloc` on first use, and a small
-allocation can cost a whole granule. Work: Qwen 4 35B-A3B and Gemma 4 12B measured the same way, any gap attributed, and every allocation a
-load or a decode step makes brought under the plan's price.
+Every allocation Mila makes in a load and its first replies is now in the plan's price: a model loaded a second time in a process takes no
+more than its plan says, on Gemma 4 12B and Qwen 4 35B-A3B. The first load still does. The driver takes memory of its own once in a
+process, 16 MiB with Gemma and 60 MiB with Qwen 4 and its drafter, and the plan holds nothing back for it.
 
-Gate: free memory after a load and the first decode steps is at least the margin the plan states, on both models; `PlanEqualsBuild` covers the
-context's own allocations.
+**Next:** needs a decision: whether a plan leaves room for what the driver takes, or goes on holding nothing back.
 
-`Specifications/Dnn/Models/ModelFamilyParity.md` 8.3, Q4 · `CudaExecutionContext.ixx`
+Gate: free memory after a load and the first decode steps is at least the margin the plan states, on both models.
+
+`Specifications/Dnn/Core/Components/MemoryFootprint.md` 11.3 and 11.5 · `Lib/Tests/Deployment/LoadWithinPlan.Cuda.cpp`
 
 #### The published binaries and images are built on CUDA 13.3, and v0.21.0 is to ship on 13.5
 
@@ -1089,24 +1054,6 @@ still logs one.
 **Next:** needs a check on Linux.
 
 `Apps/Server/src/mila_llm_server/app.py`
-
-#### Zeroing part of a tensor on CUDA writes past the part, and can run past its memory
-
-`in progress` · `mila-src`
-
-Built: the count is the tensor's own, and the view test passes on both cards. **Left:** `saveParameterToArchive` and
-`saveParameterToWriter` also write `getStorageSize()` bytes, wrong for a view; whether any parameter is a view is not known.
-
-The byte count is `getStorageSize()`, the whole buffer's, while the destination starts at the view's offset, so a view at offset k zeroes k
-elements past the buffer's end. Read from the code, not run on CUDA; the same line failed a test on Metal. Whether any caller zeroes a view,
-and whether `getStorageSize`'s other callers make the same mistake, has not been looked at.
-
-Gate: a test zeroes a view in the middle of a tensor on CUDA and finds every element outside it unchanged; each other caller of
-`getStorageSize` is read for views.
-
-**Next:** needs a check: whether a parameter can be a view.
-
-`Lib/Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/CudaTensorOps.Zero.ixx`
 
 #### Two Mila programs can take the same card, and the second is given whatever memory is left
 

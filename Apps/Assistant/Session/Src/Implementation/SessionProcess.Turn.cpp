@@ -9,6 +9,7 @@ module Assistant.SessionProcess;
 import std;
 import nlohmann.json;
 import Assistant.SessionProcessDetail;
+import Assistant.CallSituation;
 import Assistant.CommandShell;
 import Assistant.CommandTool;
 import Assistant.ConversationStore;
@@ -39,8 +40,10 @@ import Assistant.SettingsFile;
 import Assistant.SetupSteps;
 import Assistant.StoreFile;
 import Assistant.TaskPlan;
+import Assistant.UnaskedRule;
 import Assistant.Understanding;
 import Assistant.WebSearch;
+import Assistant.WorkspaceTools;
 import Mila;
 
 namespace Mila::Assistant
@@ -227,9 +230,9 @@ namespace Mila::Assistant
 
         // Every message is told the date and time it was written and where the person is, after it, so the prompt before
         // it never changes and nothing is read again for the clock or the focus (AssistantMasterSession.md 4.1).
-        if ( session().gate().find( kWhereAndWhenName ) != nullptr )
+        if ( session().gate().find( WorkspaceTools::kWhereAndWhenName ) != nullptr )
         {
-            placed.insert( placed.begin(), ToolCall{ std::string( kWhereAndWhenName ), "{}" } );
+            placed.insert( placed.begin(), ToolCall{ std::string( WorkspaceTools::kWhereAndWhenName ), "{}" } );
         }
 
         // How a program this chat opened ended, until the model has read it: in Mila's own reply as it closes, or with
@@ -561,142 +564,43 @@ namespace Mila::Assistant
         std::promise<ToolAnswer> answer;
         std::future<ToolAnswer> decision = answer.get_future();
 
-        // A call that cannot run where the person is reaches nothing, so they are not asked: it says why (focusRefusal).
-        const bool works_in_folder = question.needs.reads_files || question.needs.writes_files || question.needs.runs_programs;
+        CallSituation call{ .name = question.name, .arguments = question.arguments, .needs = question.needs,
+            .exposed = !question.exposure.empty(), .in_project = !conversation_project_.empty(),
+            .has_folder = conversation_folder_.has_value(), .folder_is_projects = conversation_folder_from_project_,
+            .folder_access = conversation_folder_access_, .commands_allowed = commands_allowed_for_chat_ };
+        call.cannot_run_here = focusRefusal( question.name, call.worksInFolder() ).has_value();
 
-        if ( focusRefusal( question.name, works_in_folder ).has_value() )
-        {
-            return ToolAnswer::Once;
-        }
+        const bool folder_asked = question.name == WorkspaceTools::kRequestFolderName;
+        std::string projects_folder;
 
-        // A chat that has a folder is not asked for another: the call says which it has.
-        const bool folder_asked = question.name == kRequestFolderName;
-
-        if ( folder_asked && conversation_folder_ )
-        {
-            return ToolAnswer::Once;
-        }
-
-        // A session of a project works in the project's own folder, which the person agreed to with the project: asked
-        // for, it is used at once, with no question (walk, 2026-12-07: the project already had a folder Mila
-        // had made).
-        if ( folder_asked )
+        if ( folder_asked && !call.cannot_run_here && !call.has_folder )
         {
             const std::optional<nlohmann::json> project = projectOf( conversation_project_ );
 
-            if ( const std::string own = project.has_value() ? madeOrHeldFolder( *project ) : std::string{}; !own.empty() )
+            projects_folder = project.has_value() ? madeOrHeldFolder( *project ) : std::string{};
+            call.project_has_folder = !projects_folder.empty();
+        }
+
+        // In a chat that has read from outside, the person chooses between several places that fit, so their names never
+        // reach the model; in one that has not, the model is told them.
+        const nlohmann::json places = question.name == WorkspaceTools::kOpenPlaceName && call.exposed
+            ? placesFor( std::string( question.arguments ) ) : nlohmann::json::array();
+        call.places = places.size();
+
+        if ( const std::optional<UnaskedRule> rule = unaskedRule( call ) )
+        {
+            if ( *rule == UnaskedRule::ProjectFolder )
             {
                 std::lock_guard<std::mutex> lock( approval_mutex_ );
-                chosen_folder_ = own;
-
-                return ToolAnswer::Once;
+                chosen_folder_ = projects_folder;
             }
-        }
 
-        // A file call in a chat with no folder can reach nothing, since the grant holds none, so the person is not
-        // asked about it: the grant refuses it, and the prompt has the model ask for a folder.
-        const bool needs_folder = question.needs.reads_files || question.needs.writes_files || question.needs.runs_programs;
-
-        // The workspace's own tools run unasked in a chat that has not read from outside (AssistantInterface.md 5.6). In
-        // one that has, search_chats is asked with its words shown, and open_place asks only when several places fit,
-        // for the person to choose, so their names never reach the model.
-        nlohmann::json places = nlohmann::json::array();
-
-        if ( question.name == kSearchChatsName && question.exposure.empty() )
-        {
             return ToolAnswer::Once;
         }
 
-        // The date and where the person is change nothing, in any chat (5.6).
-        if ( question.name == kWhereAndWhenName )
-        {
-            return ToolAnswer::Once;
-        }
-
-        // How a program the person ran ended is what run_program's own call, asked about, brought in.
-        if ( question.name == ProgramTool::kResultName )
-        {
-            return ToolAnswer::Once;
-        }
-
-        // A file written in the project's own folder, held at Read and change, runs in any chat: the person gave the
-        // project that folder to work in, and every write is on record (5.6 rule 1's exception). A
-        // file read there runs unasked too, at either access, since reading is less than writing (walk 15,
-        // 2026-11-29). A command, which also writes, is not a file write.
-        const bool in_project_folder = conversation_folder_ && conversation_folder_from_project_;
-        const bool project_changes = in_project_folder && conversation_folder_access_ == Mila::Agents::FolderAccess::ReadWrite;
-        const bool file_call = !question.needs.runs_programs && !question.needs.uses_network;
-        const bool project_file_read = file_call && question.needs.reads_files && !question.needs.writes_files && in_project_folder;
-        // The project's app is one of these: the person asked for it, and every version is checked, kept in the project's
-        // history and journalled (after a card for it: "I already asked for an app, why does Mila ask
-        // for permission?").
-        const bool project_file_write = file_call && question.needs.writes_files && project_changes;
-
-        if ( project_file_read || project_file_write )
-        {
-            return ToolAnswer::Once;
-        }
-
-        // A project's records are its files in another shape (AssistantProjectApps.md 5), so reading them runs unasked
-        // as reading a file in its folder does; a search of every project's records is asked as search_chats is, in a
-        // chat that has read from outside. Found in the first run, 2026-12-12: list_records waited on a card.
-        if ( DataTools::isDataTool( question.name ) && !conversation_project_.empty() )
-        {
-            const nlohmann::json given = nlohmann::json::parse( question.arguments.begin(), question.arguments.end(), nullptr, false );
-            const bool across_workspace = question.name == DataTools::kSearchName && given.is_object()
-                && given.value( "scope", nlohmann::json( nullptr ) ) == "workspace";
-
-            if ( !across_workspace || question.exposure.empty() )
-            {
-                return ToolAnswer::Once;
-            }
-        }
-
-        // A command with no network in the project's own folder may be allowed for the rest of this chat, which the
-        // session keeps, since the gate keeps no such answer for a tool that can reach the network. Until history
-        // restores what a command changed, it is the person's yes, once a chat (walk 15, 2026-11-29).
-        const bool offline_project_command = question.name == CommandTool::kName && project_changes
-            && !CommandTool::asksForNetwork( question.arguments );
-
-        if ( offline_project_command && commands_allowed_for_chat_ )
-        {
-            return ToolAnswer::Once;
-        }
-
-        // Mila makes a project, or moves this chat into one, once the person agreed in words, in a chat that has not read
-        // from outside; in one that has, what came in may have asked for it, so the person is asked every time (5.4, 5.6;
-        // AssistantProjects.md 7.4, 2026-12-07: the person is asked in conversation wherever that can be).
-        // The workspace's structure is changed as the person changes it in the window, unasked in a chat that has not read
-        // from outside; a deletion cannot be undone, so it is always asked, below.
-        const bool changes_structure = question.name == kMakeProjectName || question.name == kChangeProjectName
-            || question.name == kRenameChatName;
-
-        if ( changes_structure && question.exposure.empty() )
-        {
-            return ToolAnswer::Once;
-        }
-
-        // A note runs in every chat, waiting for the person when this one has read from outside; reading the project's
-        // note changes nothing (5.6).
-        if ( question.name == kNoteUnderstandingName || question.name == kReadProjectNotesName )
-        {
-            return ToolAnswer::Once;
-        }
-
-        if ( question.name == kOpenPlaceName )
-        {
-            places = question.exposure.empty() ? nlohmann::json::array() : placesFor( std::string( question.arguments ) );
-
-            if ( places.size() < 2 )
-            {
-                return ToolAnswer::Once;
-            }
-        }
-
-        if ( needs_folder && !conversation_folder_ )
-        {
-            return ToolAnswer::Once;
-        }
+        const bool offline_project_command = call.isOfflineProjectCommand();
+        const bool changes_structure = question.name == WorkspaceTools::kMakeProjectName || question.name == WorkspaceTools::kChangeProjectName
+            || question.name == WorkspaceTools::kRenameChatName;
 
         // What goes out is approved call by call (AssistantInterface.md 5.7), and a folder is chosen each time it is
         // asked for: no answer covers the conversation. Nor does one in a chat that has read from outside, for a
@@ -706,7 +610,7 @@ namespace Mila::Assistant
         // so it is asked every time (AssistantWindowPrograms.md 3).
         const bool window_program = question.name == ProgramTool::kName;
         const bool every_time = !offline_project_command && ( question.needs.uses_network || folder_asked || exposed_and_acting
-            || question.name == kSearchChatsName || changes_structure || question.name == kDeleteName || !places.empty()
+            || question.name == WorkspaceTools::kSearchChatsName || changes_structure || question.name == WorkspaceTools::kDeleteName || !places.empty()
             || window_program );
 
         // A folder starts read-only, so the first call that changes a file also asks to change files there.
@@ -753,7 +657,7 @@ namespace Mila::Assistant
 
         // The project the call would make, where its folder would be, and that this chat moves into it, in place of the
         // call's arguments (AssistantProjects.md 7.4).
-        if ( question.name == kMakeProjectName )
+        if ( question.name == WorkspaceTools::kMakeProjectName )
         {
             nlohmann::json proposed = projectProposal( question.arguments, {} );
             const std::string name = proposed.value( "name", std::string{} );
