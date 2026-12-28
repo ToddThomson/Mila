@@ -615,7 +615,8 @@ family and its `variant` to a weight format, and the three copies disagreed abou
   reported by `InstalledModel`, and each can be turned off: modalities and the drafter by the request (section
   2.1), thinking and tool calls by the generation settings.
 - **FP32 is refused.** FP32 is GPT-2's precision; no instruct or agentic model is published at it, and an
-  installed-model load is a BF16 instantiation.
+  installed-model load is a BF16 instantiation. The load refuses it, at the first parameter whose type is not the
+  instantiation's (`Component::loadParameterFromBlob`); the planner does not look at the type, so it would plan one.
 - **A listing asks the planner** (12.5): a request may plan against the device's whole memory rather than its free
   memory, so a model already resident does not count against the others. `/model list`, `mila-store` and MIS all
   render that answer, and Chat's own context ladder is deleted.

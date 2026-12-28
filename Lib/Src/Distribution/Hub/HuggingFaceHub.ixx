@@ -208,6 +208,23 @@ namespace Mila::Distribution
     }
 
     /**
+     * @brief Parse the commit out of a HuggingFace repository's description at a revision.
+     *
+     * Exposed as parseHuggingFaceListing is. Empty for a body of any other shape.
+     */
+    export std::string parseHuggingFaceCommit( const std::string& body )
+    {
+        const nlohmann::json json = nlohmann::json::parse( body, nullptr, false );
+
+        if ( !json.is_object() || !json.contains( "sha" ) || !json[ "sha" ].is_string() )
+        {
+            return {};
+        }
+
+        return json[ "sha" ].get<std::string>();
+    }
+
+    /**
      * @brief The HuggingFace hub.
      *
      * The only class in the library that names a huggingface.co URL. It composes an HttpClient
@@ -236,6 +253,33 @@ namespace Mila::Distribution
             // complete listing needs no per-repository follow-up.
             return parseHuggingFaceListing( fetchText( std::format(
                 "https://huggingface.co/api/models?author={}&full=true", owner ) ) );
+        }
+
+        std::string resolveRevision( const ModelCoordinate& coordinate ) const override
+        {
+            if ( isCommit( coordinate.revision ) )
+            {
+                return coordinate.revision;
+            }
+
+            // A branch such as refs/pr/1 is one segment of this path.
+            std::string revision;
+
+            for ( const char character : coordinate.revision )
+            {
+                revision += character == '/' ? std::string( "%2F" ) : std::string( 1, character );
+            }
+
+            const std::string url = std::format( "https://huggingface.co/api/models/{}/{}/revision/{}",
+                coordinate.organization, coordinate.repository, revision );
+            const std::string commit = parseHuggingFaceCommit( fetchText( url ) );
+
+            if ( commit.empty() )
+            {
+                throw std::runtime_error( std::format( "{}: the answer names no commit", url ) );
+            }
+
+            return commit;
         }
 
         std::string fetchManifest( const ModelCoordinate& coordinate ) const override
@@ -317,6 +361,15 @@ namespace Mila::Distribution
         }
 
     private:
+
+        static bool isCommit( std::string_view revision )
+        {
+            return revision.size() == 40
+                && std::ranges::all_of( revision, []( char character )
+                    {
+                        return ( character >= '0' && character <= '9' ) || ( character >= 'a' && character <= 'f' );
+                    } );
+        }
 
         static std::string fileUrl( const ModelCoordinate& coordinate, const std::string& path )
         {

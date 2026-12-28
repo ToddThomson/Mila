@@ -43,6 +43,14 @@ namespace Mila::Distribution
          */
         virtual std::vector<HubModel> listModels( const std::string& owner ) const = 0;
 
+        /**
+         * @brief The build a coordinate's revision names now, as a name that can never mean another: a commit, where
+         *        a branch moves with each publish.
+         *
+         * @throws std::runtime_error when the hub has no such repository or revision, or cannot be reached.
+         */
+        virtual std::string resolveRevision( const ModelCoordinate& coordinate ) const = 0;
+
         /// The raw mila.json text for a coordinate.
         virtual std::string fetchManifest( const ModelCoordinate& coordinate ) const = 0;
 

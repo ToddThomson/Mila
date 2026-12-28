@@ -6,6 +6,8 @@ set_target_properties( mila-chat PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
 
+mila_utf8_command_line( mila-chat )
+
 target_sources( mila-chat
 PUBLIC
 	FILE_SET module_files

@@ -119,6 +119,11 @@ namespace Mila::Tests::Distribution
                 return listed;
             }
 
+            std::string resolveRevision( const ModelCoordinate& coordinate ) const override
+            {
+                return coordinate.revision == "main" ? "abc123" : coordinate.revision;
+            }
+
             std::string fetchManifest( const ModelCoordinate& coordinate ) const override
             {
                 const auto found = manifests.find( coordinate.repository );
@@ -293,6 +298,25 @@ namespace Mila::Tests::Distribution
         EXPECT_EQ( resumed, weights.substr( 10 ) );
         ASSERT_FALSE( progress.empty() );
         EXPECT_EQ( progress.back(), weights.size() );
+    }
+
+    TEST( LocalDirectoryHub, NamesAnotherBuildOnceThePackageChanges )
+    {
+        ScratchDirectory scratch;
+        const std::filesystem::path root = scratch.path() / "hub";
+        const std::string weights = writePackageFolder( root, scratch.path() );
+        const LocalDirectoryHub hub( root );
+        const ModelCoordinate coordinate{ "anyone", "gemma-tiny" };
+
+        const std::string first = hub.resolveRevision( coordinate );
+
+        EXPECT_TRUE( first.starts_with( "sha256-" ) ) << first;
+        EXPECT_EQ( hub.resolveRevision( coordinate ), first );
+        EXPECT_EQ( hub.listModels( "anyone" ).front().revision, first );
+
+        writeFile( root / "gemma-tiny" / "mila.json", manifestFor( "gemma-tiny", "gemma", weights + "more" ) );
+
+        EXPECT_NE( hub.resolveRevision( coordinate ), first );
     }
 
     TEST( LocalDirectoryHub, RefusesAPathThatLeavesItsPackage )

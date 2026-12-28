@@ -31,16 +31,21 @@ namespace Mila::Distribution
      * the repository's main branch raises it. So when main needs a newer Mila, the newest tagged build this Mila
      * satisfies is the answer, at the commit its tag names. A revision asked for by name is that one or a refusal.
      *
+     * The answer's coordinate names a commit, never a branch, so its manifest and its files are one build's even when
+     * another is published while they arrive.
+     *
      * @throws std::runtime_error when the manifest is malformed, or when no build there is one this Mila can read.
      */
     export InstallableBuild findInstallableBuild( const IModelHub& hub, const ModelCoordinate& coordinate )
     {
         const std::string source = coordinate.toString();
-        ModelManifest manifest = parseModelManifest( hub.fetchManifest( coordinate ), source );
+        ModelCoordinate resolved = coordinate;
+        resolved.revision = hub.resolveRevision( coordinate );
+        ModelManifest manifest = parseModelManifest( hub.fetchManifest( resolved ), source );
 
         if ( !needsNewerMila( manifest, source ) )
         {
-            return { coordinate, std::move( manifest ) };
+            return { std::move( resolved ), std::move( manifest ) };
         }
 
         if ( coordinate.revision == ModelCoordinate{}.revision )

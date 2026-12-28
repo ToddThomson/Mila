@@ -116,7 +116,7 @@ option(MILA_ENABLE_NETWORKING "Build Mila's own HTTP transport: libcurl on Windo
 
 option(MILA_ENABLE_CUDA "Enable CUDA compute backend" ON)
 
-# Metal is being built (Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md) and runs no model yet; the macOS preset turns it on.
+# Metal runs Llama and Gemma 4 12B (Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md); the macOS preset turns it on.
 # ROCm is for internal testing only. Please leave it disabled.
 option(MILA_ENABLE_METAL "Enable Metal compute backend (macOS on Apple silicon only)" OFF)
 option(MILA_ENABLE_ROCM "Enable ROCm compute backend" OFF)
@@ -419,6 +419,9 @@ set(MILA_DATA_DIR "${PROJECT_SOURCE_DIR}/Data")
 # On macOS, LLVM's C++ runtime inside every program Mila links, so none needs the toolchain where it runs.
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/CxxRuntime.cmake")
 mila_link_cxx_runtime_statically()
+
+# On Windows, the names and paths a command is given arrive as UTF-8, as they do on macOS and Linux.
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/Utf8CommandLine.cmake")
 
 # The Mila library and Doxygen docs
 add_subdirectory( Lib )

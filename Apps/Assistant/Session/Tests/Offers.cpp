@@ -1,6 +1,6 @@
 /**
  * @file Offers.cpp
- * @brief What make_project and move_to_project would do, and how their records are found and undone
+ * @brief What make_project would do, and how its records are found and undone
  *        (AssistantInterface.md 5.4 and 6).
  */
 
@@ -161,8 +161,8 @@ namespace Mila::Tests::Apps::Assistant
         const nlohmann::json taken = projectToMake( proposal( "calculator APP", "" ), chats(), projects(), "chat-asking", true );
 
         EXPECT_TRUE( taken[ "offer" ].is_null() );
-        EXPECT_NE( taken[ "result" ].get<std::string>().find( "already a project called Calculator app, so nothing was made" ),
-            std::string::npos );
+        EXPECT_EQ( taken[ "result" ], "There is already a project called Calculator app, so nothing was made. Ask the user "
+            "whether they mean that one, which open_place opens, or want another name." );
     }
 
     TEST( OffersTest, NothingIsMadeFromAChatInAProject )
@@ -179,29 +179,6 @@ namespace Mila::Tests::Apps::Assistant
 
         EXPECT_EQ( gatheredIds( projectToMake( proposal( "Vegetables", "raised beds" ), held, projects(), "chat-asking", true ) ),
             ( std::vector<std::string>{ "chat-asking", "chat-beds" } ) );
-    }
-
-    TEST( OffersTest, AMoveNamesOneProjectAsOpenPlaceMatchesOne )
-    {
-        const nlohmann::json one = projectForMove( R"({"project":"the lisbon project"})", projects(), true );
-
-        ASSERT_TRUE( one.contains( "project" ) );
-        EXPECT_EQ( one[ "project" ][ "id" ], "project-3" );
-        EXPECT_EQ( one[ "project" ][ "name" ], "Holiday in Lisbon" );
-
-        const nlohmann::json several = projectForMove( R"({"project":"calculator"})", projects(), true );
-
-        EXPECT_FALSE( several.contains( "project" ) );
-        EXPECT_NE( several[ "result" ].get<std::string>().find( "Calculator app; Calculator tests" ), std::string::npos );
-        EXPECT_EQ( projectForMove( R"({"project":"calculator"})", projects(), false )[ "result" ], "2 projects fit, and nothing was moved." );
-    }
-
-    TEST( OffersTest, AMoveToNoProjectListsThemOnlyWhereNamesMayReachTheModel )
-    {
-        const nlohmann::json allowed = projectForMove( R"({"project":"garden"})", projects(), true );
-
-        EXPECT_NE( allowed[ "result" ].get<std::string>().find( "The projects are: Calculator app; Calculator tests; Holiday in Lisbon." ), std::string::npos );
-        EXPECT_EQ( projectForMove( R"({"project":"garden"})", projects(), false )[ "result" ], "No project is called that, and nothing was moved." );
     }
 
     TEST( OffersTest, EveryOfferIsFoundWithWhereItIsKeptAndCanBeChangedInPlace )

@@ -384,6 +384,7 @@ namespace Mila::StoreApp
             field( "Capabilities", can.empty() ? "base model" : can );
             field( "On disk", formatBytes( model->stored().bytes_on_disk ) );
             field( "Origin", record.origin() );
+            field( "Revision", record.revision );
 
             const bool has_device = hasDevice();
 

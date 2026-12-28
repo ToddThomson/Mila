@@ -1,6 +1,6 @@
 /**
  * @file Offers.cpp
- * @brief Checking what make_project and move_to_project would do, and finding the records kept on a chat's calls.
+ * @brief Checking what make_project would do, and finding the records kept on a chat's calls.
  */
 
 module Assistant.Offers;
@@ -149,8 +149,8 @@ namespace Mila::Assistant
         {
             if ( folded( text( project, "name" ) ) == folded( name ) )
             {
-                return refused( std::format( "There is already a project called {}, so nothing was made; "
-                    "move_to_project moves this chat into it.", text( project, "name" ) ) );
+                return refused( std::format( "There is already a project called {}, so nothing was made. Ask the user "
+                    "whether they mean that one, which open_place opens, or want another name.", text( project, "name" ) ) );
             }
         }
 
@@ -285,64 +285,6 @@ namespace Mila::Assistant
 
         return { { "offer", std::move( offer ) }, { "gathers", std::move( gathers ) },
             { "not_gathered", problems.empty() ? std::string{} : quotedList( problems ) } };
-    }
-
-    nlohmann::json projectForMove( std::string_view arguments, std::span<const nlohmann::json> projects, bool names_allowed )
-    {
-        const nlohmann::json parsed = nlohmann::json::parse( arguments, nullptr, false );
-        const std::string words = trimmed( text( parsed, "project" ) );
-
-        nlohmann::json fit = nlohmann::json::array();
-
-        if ( !words.empty() )
-        {
-            for ( const nlohmann::json& place : findPlaces( words, projects, nlohmann::json::array() ) )
-            {
-                if ( place[ "view" ] == "project" )
-                {
-                    fit.push_back( place );
-                }
-            }
-        }
-
-        if ( fit.size() == 1 )
-        {
-            return { { "project", { { "id", fit[ 0 ][ "id" ] }, { "name", fit[ 0 ][ "name" ] } } } };
-        }
-
-        std::vector<std::string> names;
-
-        if ( fit.empty() )
-        {
-            for ( const nlohmann::json& project : projects )
-            {
-                if ( names.size() < kMostNamesListed )
-                {
-                    names.push_back( text( project, "name" ) );
-                }
-            }
-
-            if ( !names_allowed || names.empty() )
-            {
-                return { { "result", "No project is called that, and nothing was moved." } };
-            }
-
-            return { { "result", std::format( "No project is called that, and nothing was moved. The projects are: {}.",
-                quotedList( names ) ) } };
-        }
-
-        if ( !names_allowed )
-        {
-            return { { "result", std::format( "{} projects fit, and nothing was moved.", fit.size() ) } };
-        }
-
-        for ( const nlohmann::json& place : fit )
-        {
-            names.push_back( text( place, "name" ) );
-        }
-
-        return { { "result", std::format( "Several projects fit: {}. Nothing was moved; ask the user which they meant.",
-            quotedList( names ) ) } };
     }
 
     nlohmann::json offersIn( const nlohmann::json& messages )

@@ -1554,6 +1554,17 @@ used the result) and two answered empty. Data `llama-tools\mis-8b-fp4-guidance.j
 
 `Lib/Src/Dnn/Models/LlaMa/Llama.ChatProtocol.ixx` (`templateReplyGrammar`); scratch-store package `Llama-3.1-8B-Instruct-fp4` @ e8df2aef
 
+**Both call again, or doubt the result, whoever made the call and at any precision.** Measured 2026-12-27 at the
+publisher's sampling, 20 seeds a case, on a note holding the answer and on the weather in Paris, with the tools in the
+user message and in the system message. 3.2 3B FP4 and BF16: it called again 20 times in 20 in all four cases, and the
+BF16 weights' logits are held to HuggingFace's by test. FP4 did so after a call it had made itself too, and with the call
+written behind `<|python_tag|>`, ended with `<|eom_id|>` or not. 3.1 8B FP4: from the note it answered 8 and 19 times in
+20, from the weather 0 and 0, saying the result was an example. 3.1 8B FP8: it called again 20 in 20 in three of the four
+cases, and answered once in 20 in the fourth. The prompt is Meta's template (`LlamaChatProtocolParity`). Data
+`triage232\` (`p3.log`, `p8.log`, `v3.log`, `v8.log`, `f3.log`, `f8.log`).
+
+`Lib/Tests/Agents/Agent.Cuda.cpp` (`EveryFamilyIsGivenTheCallTheProgramPlacedAfterTheMessage`)
+
 ## Making a project in a chat has Gemma read the whole conversation again, about 40 s on the Mac
 
 `agents` · `apps` · `perf` · `measured`
@@ -1927,3 +1938,29 @@ Found 2026-12-23 with Qwen 4 in `mila-chat`, on Windows and Linux: the first rep
 **`printThinking` takes the plain-text path.** The answer paints style spans and the reasoning does not, so a heading or bold label inside a thought renders unstyled (`Chat.Renderer.ixx:264`).
 
 `Apps/Chat/Src/main.cpp` (`SpinnerAwareConsoleSink`), `Apps/Chat/Src/Chat.Renderer.ixx` @ 0.21.0-dev+215
+
+## Gemma's misplaced thought markers are fed back to it within a turn
+
+`gemma` · `agents` · `mila-src` · `measured`
+
+After a round with calls, the next round's prompt continues the tokens the model wrote, which keeps the prefix in the cache, so an empty thought opened after a closed one stays in what it reads; Google's template would render the turn without it. At one recorded state (HuggingFace at FP32 on Mila's Q4_0 package of the 12B, 2026-12-26), the chance of another `<channel|>` with no thought open was 77% with the stray markers in the prompt and 6% with them removed; `<|channel>`, the marker of the loop in `RepetitionGuard.Journal.md`, was 5% and 6%, so this did not cause that loop. How often it happens, and what it costs a person, are not measured. Rendering the turn afresh would lose the cached prefix from the first difference on. Google's [prompt formatting page](https://ai.google.dev/gemma/docs/core/prompt-formatting-gemma4) says thoughts must not be removed between the calls of one turn, which Mila keeps to; it says nothing of empty or misplaced ones.
+
+`Lib/Src/Agents/Implementation/Agent.cpp` (`continued_`, set where `closesItsCalls` holds) @ 0.21.0-dev+225
+
+## A token loader in evaluation mode cannot be read a second time
+
+`training` · `mila-src`
+
+Read from the code, not run. Outside training the producer thread ends once it has made the epoch's last batch, and nothing starts it again. `reset()` then clears both buffers, notifies a thread that has gone and waits, so it throws "Failed to reset: timeout waiting for first batch" after the whole timeout. A second pass over a validation set is the ordinary case; no sample makes one, since Bard reads only its training set through this loader.
+
+Beside it, in both modes, `reset()` can meet the producer part way through a batch: the producer fills the buffer outside the mutex, then marks it ready and writes its own next position over the one `reset()` set, so the first batch after a reset can be the old epoch's.
+
+`Lib/Src/Data/Loaders/TokenSequenceLoader.ixx` (`reset`, `producerThreadFunc`) @ ad5bce89
+
+## The first reply after a load waits about 90 ms more than the next
+
+`gemma` · `perf` · `mila-src` · `measured`
+
+Gemma 4 12B Q4_0 on the RTX 5060 Ti, 2,048 tokens, 2026-12-27: 726 ms to the first token of the first reply, 637 to 639 ms in the next three. The host memory for the saved rings is allocated, and pinned, in the first save, which comes before the wait for the first token; how much of the 90 ms that is was not measured apart from other first-use costs. Allocating it in the load would move it there.
+
+`Lib/Src/Dnn/Models/Gemma/GemmaModel.ixx` (`savePosition`) @ 0.21.0-dev+231

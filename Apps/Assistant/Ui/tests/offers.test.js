@@ -1,5 +1,5 @@
 // Mila proposes structure (AssistantInterface.md 5.4 and 6): Mila asks in its own words, and on the person's yes its
-// make_project or move_to_project call does it at once; the record is kept on the call and drawn from it, a project Mila
+// make_project call does it at once; the record is kept on the call and drawn from it, a project Mila
 // made is undone while nothing has changed it, and the mock's scenario 19 answers as the session would.
 
 import { test } from 'node:test';

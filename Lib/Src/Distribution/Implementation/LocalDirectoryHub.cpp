@@ -17,6 +17,7 @@ import Core.FilePath;
 import Distribution.ModelCoordinate;
 import Distribution.FetchReport;
 import Distribution.ModelHub;
+import Distribution.Sha256;
 
 namespace Mila::Distribution
 {
@@ -78,6 +79,15 @@ namespace Mila::Distribution
             model.repository = Core::utf8FromPath( entry.path().filename() );
             model.library = "mila";
 
+            try
+            {
+                model.revision = resolveRevision( { model.owner, model.repository } );
+            }
+            catch ( const std::exception& )
+            {
+                // One manifest that cannot be read costs that model its revision, not the whole list.
+            }
+
             for ( const auto& file : std::filesystem::directory_iterator( entry.path() ) )
             {
                 if ( file.is_regular_file() )
@@ -92,6 +102,13 @@ namespace Mila::Distribution
         std::ranges::sort( listed, []( const HubModel& left, const HubModel& right ) { return left.repository < right.repository; } );
 
         return listed;
+    }
+
+    std::string LocalDirectoryHub::resolveRevision( const ModelCoordinate& coordinate ) const
+    {
+        const std::string manifest = fetchManifest( coordinate );
+
+        return "sha256-" + sha256Hex( manifest.data(), manifest.size() );
     }
 
     std::string LocalDirectoryHub::fetchManifest( const ModelCoordinate& coordinate ) const

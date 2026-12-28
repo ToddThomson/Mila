@@ -1,7 +1,7 @@
 /**
  * @file Assistant.Offers.ixx
- * @brief What `make_project` and `move_to_project` would do, checked before they do it, and the record each keeps on
- *        the call that did it (AssistantInterface.md 5.4 and 6).
+ * @brief What `make_project` would do, checked before it does it, and the record kept on the call that did it
+ *        (AssistantInterface.md 5.4 and 6).
  */
 
 export module Assistant.Offers;
@@ -39,13 +39,6 @@ namespace Mila::Assistant
      * @return `name`, `purpose`, `folder` and `files`; `name` empty when the call names none, which the call refuses.
      */
     export nlohmann::json projectProposal( std::string_view arguments, std::string_view folder );
-
-    /**
-     * @brief The project move_to_project's words name, exactly one, as open_place matches a project.
-     *
-     * @return `project` ({`id`, `name`}), or `result`, what the model reads when none or several fit.
-     */
-    export nlohmann::json projectForMove( std::string_view arguments, std::span<const nlohmann::json> projects, bool names_allowed );
 
     /// Every record in a stored chat's messages, each with the `message` and `call_id` it is kept on, oldest first.
     export nlohmann::json offersIn( const nlohmann::json& messages );

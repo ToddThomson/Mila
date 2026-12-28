@@ -83,7 +83,7 @@ namespace Mila::Distribution
          * @brief Pull an explicit coordinate, writing its record on success.
          *
          * When its newest build needs a newer Mila, the newest one this Mila can read is pulled instead
-         * (findInstallableBuild), and the record holds that build's commit.
+         * (findInstallableBuild). The record holds the commit pulled, never the branch.
          *
          * The record is keyed by the repository name alone -- the owner is provenance, kept in the
          * record and never in the path, so what a user types to pull is what they type to load.

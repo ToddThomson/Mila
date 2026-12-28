@@ -23,7 +23,7 @@ namespace Mila::Distribution
         /// True when the terms must be accepted before the files can be fetched.
         bool gated{ false };
 
-        /// The resolved commit of the default branch.
+        /// The build the default branch is at, as IModelHub::resolveRevision names it.
         std::string revision;
 
         std::string last_modified;

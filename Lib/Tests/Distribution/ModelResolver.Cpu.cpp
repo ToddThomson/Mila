@@ -113,9 +113,15 @@ namespace Mila::Tests::Distribution
 
             std::vector<HubModel> listModels( const std::string& ) const override { return {}; }
 
+            std::string resolveRevision( const ModelCoordinate& coordinate ) const override
+            {
+                return coordinate.revision == "main" ? main_commit : coordinate.revision;
+            }
+
             std::string fetchManifest( const ModelCoordinate& coordinate ) const override
             {
                 ++manifest_fetches;
+                manifest_read_at = coordinate.revision;
 
                 const auto found = manifests_at.find( coordinate.revision );
 
@@ -172,7 +178,11 @@ namespace Mila::Tests::Distribution
             std::vector<HubTag> tags;
             std::map<std::string, std::string> manifests_at;
 
-            /// The revision the last file was fetched at.
+            /// The commit the main branch is at.
+            std::string main_commit{ "main_commit" };
+
+            /// The revisions the last manifest and the last file were fetched at.
+            mutable std::string manifest_read_at;
             mutable std::string files_read_at;
 
             /// Fails only the file whose path ends so, the others arriving.
@@ -193,6 +203,13 @@ namespace Mila::Tests::Distribution
             std::vector<HubModel> listModels( const std::string& ) const override
             {
                 ADD_FAILURE() << "resolver listed a hub it should not have reached";
+
+                return {};
+            }
+
+            std::string resolveRevision( const ModelCoordinate& coordinate ) const override
+            {
+                ADD_FAILURE() << "resolver asked the hub which build " << coordinate.toString() << " is";
 
                 return {};
             }
@@ -360,7 +377,7 @@ namespace Mila::Tests::Distribution
 
         ASSERT_TRUE( located.has_value() );
         EXPECT_EQ( located->record.architecture, "gemma" );
-        EXPECT_EQ( located->record.revision, "main" );
+        EXPECT_EQ( located->record.revision, "main_commit" ) << "a branch moves, so a record names the commit";
 
         // Against the hub's own name, not a literal: a record has to say which hub served it,
         // and a second hub that forgot to identify itself has to fail here rather than pass
@@ -497,8 +514,36 @@ namespace Mila::Tests::Distribution
         hub.tags = { { "mila-0.2", "older" } };
         ModelResolver resolver( store, hub );
 
-        EXPECT_EQ( resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" ).record.revision, "main" );
+        EXPECT_EQ( resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" ).record.revision, "main_commit" );
         EXPECT_EQ( hub.tag_listings, 0 );
+    }
+
+    TEST( ModelResolverTests, ReadsTheManifestAndTheFilesAtTheCommitItRecords )
+    {
+        ScratchStoreRoot scratch;
+        ModelStore store( scratch.path() );
+        const FakeHub hub( manifestJson() );
+        ModelResolver resolver( store, hub );
+
+        const auto pulled = resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" );
+
+        // Read by the branch's name, the two could be of different builds when one is published in between.
+        EXPECT_EQ( hub.manifest_read_at, pulled.record.revision );
+        EXPECT_EQ( hub.files_read_at, pulled.record.revision );
+    }
+
+    TEST( ModelResolverTests, InstallingANewerBuildChangesTheRevisionRecorded )
+    {
+        ScratchStoreRoot scratch;
+        ModelStore store( scratch.path() );
+        FakeHub hub( manifestJson() );
+        ModelResolver resolver( store, hub );
+
+        resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" );
+        hub.main_commit = "next_commit";
+        resolver.pull( "gemma-4-12b-it-fp4", "mila-llm" );
+
+        EXPECT_EQ( store.locate( "gemma-4-12b-it-fp4" )->record.revision, "next_commit" );
     }
 
     TEST( ModelResolverTests, ARevisionAskedForByNameIsThatOneOrARefusal )

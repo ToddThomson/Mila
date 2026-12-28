@@ -266,8 +266,8 @@ namespace Mila::Assistant
             done.push_back( "its purpose written" );
         }
 
-        // The instructions end every session's system prompt, so in a chat that has read from outside the person was
-        // asked on the call's card before this ran (the gate's every-time rule).
+        // The instructions are placed after each message written in the project (where_and_when), so in a chat that has
+        // read from outside the person was asked on the call's card before this ran (the gate's every-time rule).
         if ( parsed.is_object() && parsed.contains( "instructions" ) && parsed[ "instructions" ].is_string() )
         {
             ( *project )[ "instructions" ] = parsed[ "instructions" ].get<std::string>();

@@ -41,6 +41,9 @@ namespace Mila::Distribution
 
         std::vector<HubModel> listModels( const std::string& owner ) const override;
 
+        /// The digest of the package's manifest, which holds the digest of every file: a folder has no commits.
+        std::string resolveRevision( const ModelCoordinate& coordinate ) const override;
+
         std::string fetchManifest( const ModelCoordinate& coordinate ) const override;
 
         FetchReport fetchFile(

@@ -38,3 +38,11 @@ rejected with them (`Specifications/Archived/Dnn/Compute/Devices/Cpu/CpuOperatio
 grouped-query attention with a KV cache, and SwiGLU, all at FP32. Memory bandwidth bounds the result, by arithmetic: about 5 GB of
 weights (1B) or 13 GB (3B) read once a token, roughly 10 and 4 tokens a second on desktop memory. The Mac it was also meant for has
 the Metal backend. The CPU device stays, for host tensors.
+
+## Llama's CPU operations as work for a contributor
+
+`llama` · `architecture`
+
+[GitHub #22](https://github.com/ToddThomson/Mila/issues/22), a `good first issue`, asks for four CPU operations beside the GPT-2 ones:
+RMSNorm, SwiGLU, RoPE and the token embedding. Every CPU compute operation was retired on 2026-10-11, for the reasons in *Llama 3.2 on the
+CPU backend* above, and the files it says to follow are gone. It was still open on 2026-12-27, and is to be closed with this reason.

@@ -544,12 +544,15 @@ run it on a yes -- an explicit user gate, not an implicit download. The inferenc
 
 1. Parse the coordinate; reject anything that is not one. A path here is a mistake worth naming, since
    installing is the operation that takes one.
-2. Fetch `mila.json` and check `minimum_mila_version`. One repository describes one model, so there is
+2. Ask the hub which build the revision names now (`IModelHub::resolveRevision`): the commit on HuggingFace, the digest of
+   `mila.json` for a folder of packages. The manifest and every file are read at that build, so a publish while they
+   arrive cannot mix two. Fetch `mila.json` and check `minimum_mila_version`. One repository describes one model, so there is
    nothing to select -- except when `main` needs a newer Mila, where the pull falls back to the
    newest tagged revision this Mila can read ([Compatibility](#compatibility)).
 3. For each declared file: if `blobs/sha256-<digest>` exists, it is done. Otherwise take the transfer
    lock, download into `tmp/` while hashing, verify, rename into `blobs/`.
-4. Write the record, including the resolved revision.
+4. Write the record, including the build pulled, which `mila-store show` prints as *Revision*. Records written before
+   v0.21 say `main`, and still load.
 
 A pull of a model already installed at a different revision **replaces** the record. The blobs it
 referenced become unreferenced and the next sweep reclaims them. Holding two revisions of one model

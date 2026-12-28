@@ -122,6 +122,18 @@ namespace Mila::Tests::Distribution
         EXPECT_TRUE( parseHuggingFaceTags( "not json" ).empty() );
     }
 
+    // The body huggingface.co/api/models/<owner>/<name>/revision/main answers with, cut to its first fields.
+    TEST( HuggingFaceCommit, IsTheRepositorysAtThatRevision )
+    {
+        EXPECT_EQ( parseHuggingFaceCommit( R"({"_id":"6a6a85cc1b3eddc53549479e","id":"mila-llm/gemma-4-12b-it-fp4",
+            "private":false,"library_name":"mila","sha":"ce73bd814f2a034c7d21c7fb0e7b21bebd52dd44"})" ),
+            "ce73bd814f2a034c7d21c7fb0e7b21bebd52dd44" );
+
+        EXPECT_TRUE( parseHuggingFaceCommit( R"({"id":"mila-llm/gemma-4-12b-it-fp4"})" ).empty() );
+        EXPECT_TRUE( parseHuggingFaceCommit( R"([ "sha" ])" ).empty() );
+        EXPECT_TRUE( parseHuggingFaceCommit( "not json" ).empty() );
+    }
+
     TEST( HuggingFaceListing, SurvivesAMalformedBody )
     {
         // A hub is remote and may answer with anything. An empty listing is a legible outcome;

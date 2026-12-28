@@ -183,7 +183,7 @@ note may evaporate; a user's report may not.
 **Outbound, GitHub is the whole mechanism.** Work offered to a contributor is filed there and
 lives there — a labelled issue can be claimed, discussed and closed against a person, none of which
 a markdown file can do. What earns the label is capability the library is missing, not tidying the
-library needs: [#21](https://github.com/ToddThomson/Mila/issues/21) and
-[#22](https://github.com/ToddThomson/Mila/issues/22) are the shape. Beyond those,
+library needs: [#21](https://github.com/ToddThomson/Mila/issues/21) is
+the shape. Beyond it,
 [`BACKLOG.md`](../BACKLOG.md) and [`ROADMAP.md`](../ROADMAP.md) are what a contributor reads
 to find the work that moves the release, and neither needs a copy kept here to be readable.

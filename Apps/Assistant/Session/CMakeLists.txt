@@ -8,6 +8,8 @@ set_target_properties( mila-session PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
 )
 
+mila_utf8_command_line( mila-session )
+
 target_sources( mila-session
 PUBLIC
 	FILE_SET module_files

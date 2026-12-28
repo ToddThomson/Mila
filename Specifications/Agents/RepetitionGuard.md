@@ -9,10 +9,10 @@ phase 1 begun 2026-12-05 on Windows: `RepetitionWatch`, closing the thought, end
 answer, and the reporting, built and tested without a loop to act on; its replays, the budget of 4.4, the limits
 asking, macOS and Linux still to do. Phase 2 built and run the same day on Windows, without and with the cut of 5.1
 (`../Notebooks/AgentLoops.md` 8 and 9): no false alarm; no call loop came, so the held close is tested but not seen
-live; two failures outside the design (a counting loop, and a loop inside a call's arguments) are open. The
-commoner one, a turn that seemed to end with nothing said, was a call that did not parse, which the agent now answers
-(`ToolCalling.md` 4, `../Notebooks/AgentLoops.md` 12); it is not the guard's. It has not been run on a loop on
-Metal.
+live; four failures outside the design are open: a counting loop, a loop inside a call's arguments, a marker written
+over and over, and a thought that circles in lines that vary (`RepetitionGuard.Journal.md`). The commoner one, a turn
+that seemed to end with nothing said, was a call that did not parse, which the agent now answers (`ToolCalling.md` 4,
+`../Notebooks/AgentLoops.md` 12); it is not the guard's. It has not been run on a loop on Metal.
 Proposed 2026-12-01 as `LoopGuard.md`, renamed because a published method carries that name (Xu et al., section 12).
 Evidence: `../Notebooks/AgentLoops.md`. It takes loop detection inside a response from `AgentTasks.md` 5.2, which keeps
 the task-level signal across responses (decision 9).

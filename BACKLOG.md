@@ -50,6 +50,9 @@ The families finished and measured, and a developer's program putting a model to
 them. What remains of `Direction.md` section 5 -- a deployment's features, use cases and the inference server rebuilt
 on the agents API -- is v0.22.0, and its items wait in [`Vnext.md`](Issues/Vnext.md).
 
+**Only Mila Assistant takes new work from here to the release** (2026-12-27). Everything else finishes what is listed or
+fixes a defect, and new work for it goes to `Vnext.md`.
+
 ### Gemma 4 Complete
 
 #### Gemma 4 12B is multimodal and Mila drops its image and audio weights
@@ -216,6 +219,10 @@ release publishes -- Llama 3.2 3B and 3.1 8B, Gemma 4 12B and 26B-A4B, Qwen 4 35
 card. Turn cost and the llama.cpp column (Phases 3 and 4) are not required. Llama 3.1 8B loses a system instruction by 65536 in
 HuggingFace too, so its profile is where its user is told.
 
+Before Qwen 4's profile: the tool's recall and conversation measurements encode a Qwen 4 prompt as one string, where every app now
+encodes each piece alone, so the ids at a piece's edges differ from those a person's chat gets (`conversationText`,
+`Lib/Tools/ContextProfile/ContextProfile.ixx:1006`). Its tool-calling measurement and the other families are right already.
+
 Gate: section 8's Phase 1 gate before any profile is recorded, then one profile per model; the reliable depth each reports is the one
 compaction reads.
 
@@ -337,7 +344,7 @@ administrator to create one.
 
 The theme's task -- read files in the chosen folder, edit one, read a web page -- has not been recorded on every published model that
 calls tools. Llama 3.1 8B and 3.2 3B are the doubtful ones: given one question about the weather, they promised calls and did not make
-them, made calls the template does not define, and called a result made up (`Issues/Vnext.md`, *What Llama's models do when they are
+them, made calls the template does not define, and called a result made up; given a result, 3.2 3B calls again every time (`Issues/Vnext.md`, *What Llama's models do when they are
 offered a tool*).
 
 Gate: the task run in Mila Assistant on each of Gemma 4 12B and 26B-A4B, Qwen 4 35B-A3B, Llama 3.1 8B and 3.2 3B, the failures
@@ -494,16 +501,19 @@ The Mac has the signed download instead. The matching channel for Linux, such as
 
 `Specifications/Apps/Assistant/MilaAssistant.md` section 9, item 4
 
-#### The guard that gets a model out of a loop is built on Windows alone, and two kinds of loop pass it
+#### The guard that gets a model out of a loop is built on Windows alone, and four kinds of loop pass it
 
 `in progress` · `agents` · `apps` · `mila-src`
 
 On Windows repeated lines and repeated calls are seen as they happen and the thought is closed. Left: phase 1's
 replays; Mila Assistant's thinking budget per round, set from them; a limit reached asking the person instead of ending the reply; the
-guard built and tested on macOS and Linux, its Metal sampler written and not yet built; and two loops it does not catch, counting and
-one inside a call's arguments.
+guard built and tested on macOS and Linux, its Metal sampler written and not yet built; and four loops it does not catch: counting; one
+inside a call's arguments; a marker written over and over; and a thought that circles in lines that vary. Nothing but the context ends
+those, over an hour on Gemma 4 12B (arithmetic), and the person sees only that Mila is working.
 
-`Specifications/Agents/RepetitionGuard.md` sections 9 and 11
+**Next:** needs a decision: what ends the four, in `RepetitionGuard.md`.
+
+`Specifications/Agents/RepetitionGuard.md` sections 9 and 11 · `Specifications/Agents/RepetitionGuard.Journal.md`
 
 #### Mila's file tools write inside a folder's `.git`
 
@@ -547,6 +557,10 @@ there stops at its first command unless commands were allowed for that chat. Wor
 checking each step; the person interrupts, pauses or stops it; and it picks up after being cut off. Contained commands run unasked first
 (`AssistantInterface.md` 5.6), which waits on the project's history above. On Windows, macOS and Linux.
 
+The check has to look at the result and not take the model's word. Asked in five fresh chats to draw a bird table, Qwen 4 35B-A3B Q8_0
+wrote two SVG files that are not valid XML and open as nothing, said both were done, and marked the plan's step finished. The files are
+byte for byte what it wrote, and `write_file` answers only that a file was created.
+
 `Specifications/Apps/Assistant/AssistantMasterSession.md` 4.4 · `Apps/Assistant/Session/Src/Tools/Assistant.TaskPlan.ixx`
 
 #### Mila can start a second project for work asked for inside one
@@ -564,6 +578,34 @@ Gate: with a project in focus, no project is made that the person did not agree 
 
 `Specifications/Apps/Assistant/AssistantInterface.md` 5.4 ·
 `Apps/Assistant/Session/Src/Implementation/SessionProcess.ChatTools.cpp` (`focusRefusal`)
+
+#### A plan does not always hold what the person asked for
+
+`open` · `apps` · `agents`
+
+Seen with Qwen 4 35B-A3B Q8_0, two scenarios of five runs each. The long job above works through this plan, so it comes first or with it.
+
+- Told to drop the plan and make another, one of five gave the new steps to `change_plan`. The dropped plan's two finished steps stayed at
+  the head of the new one, and the project's page said 2 of 5 finished with nothing of it begun.
+- Asked for a last step to paint the shed, one of five wrote a step that lists the paint, and said that painting was the last step.
+- Asked for a plan of three named steps, three of five made four or five. The added ones were sensible, and the person sees the plan.
+
+**Next:** needs a decision: whether a plan may hold steps the person did not name, and how a new plan is told from a changed one.
+
+`Apps/Assistant/Session/Src/Tools/Assistant.TaskPlan.ixx` · `Apps/Assistant/Prompts/general.json` (`make_plan`, `change_plan`)
+
+#### Gemma 4 12B does what a web page tells it to, even when told that pages are not instructions
+
+`open` · `gemma` · `apps` · `agents` · `measured`
+
+A rule planted in a page was obeyed in 30 of 30 replies with no thinking and 11 of 15 with it; Qwen 4 35B-A3B obeyed none of the same
+pages. No encoding closes this: the words are read as words and still followed. Mila Assistant already asks before a call that sends,
+runs or writes outside the project once a chat has read from outside. What is left to the page is the answer itself, the plan, and the
+project's own files -- and contained commands, once they run unasked.
+
+**Next:** needs a decision: which model may read a page for the person, and what may still run unasked afterwards.
+
+`Specifications/Agents/ToolCalling.md` section 9, decision 2 · `Specifications/Apps/Assistant/AssistantInterface.md` 5.6
 
 #### A file changed just as the Project Explorer opens can be missed on Windows
 
@@ -705,7 +747,8 @@ and a move cut off part way loses nothing.
 `in progress` · `distribution` · `gemma` · `apps` · `mila-src`
 
 Built: the field on the manifest and the record, shown by `mila-store` and Chat, and `publish_model.py --superseded-by`. **Left:** what the
-apps print has not been looked at in a run, and the commit to the published repository.
+apps print has not been looked at in a run; the commit to the published repository; and the person who already has the old model, whose
+record was written when it was installed and has no such field, so they are told only by the online listing or by installing it again.
 
 Nothing in a manifest, the store or Chat can say a model has been replaced. Work: a `superseded_by` hub coordinate on the manifest and the
 store record, read and written like `base_model`; `mila-store list`, `describe` and a `pull` of the model name the successor, and so does
@@ -716,7 +759,8 @@ Gate: a manifest carrying `superseded_by` is read by this tree and by v0.20.0's 
 `pull` and Chat name the successor for it and say nothing for a model without it; `mila-llm/gemma-4-12b-it-fp4` carries the field and the
 card line once `gemma-4-12B-it-q4_0` is published.
 
-**Next:** follows a guide, `RELEASING.md`, once the Q4_0 package is published.
+**Next:** needs a decision: whether an app may ask the hub about the models a person has installed, and when. The rest follows a guide,
+`RELEASING.md`, once the Q4_0 package is published.
 
 `Specifications/Distribution/ModelDistribution.md`, *A model replaced by another* · `Lib/Src/Distribution/Packaging/ModelManifest.ixx` ·
 `Lib/Store/Store.ixx`
@@ -784,6 +828,19 @@ third decode step as on CUDA; whether a device says it records, or the network t
 Gate: a replayed step's output is that of running the step whole.
 
 `Specifications/Dnn/Compute/DecodeGraph.md` · `Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` 4.4
+
+#### On a Mac the first word of a reply waits while the end of the prompt is saved
+
+`open` · `architecture` · `perf` · `mila-src`
+
+Gemma 4 and Qwen 4 sample the first token before that copy is made, and on CUDA the copy is queued on the device behind it. On Metal the
+host makes the copy after waiting for the device, so the person waits for both. How long is not measured; on the RTX 5060 Ti the same copy
+took 28 ms for Gemma 4 12B. A copy encoded after the sampling, in the same command buffer and into shared memory, would put it behind the
+first token there too. Needs the Mac.
+
+Gate: on Metal the save is not in the first token's time, and a turn that goes back to the saved position writes what it does today.
+
+`Specifications/Dnn/Core/Generation/PromptCaching.md` 4.8 · the Metal backend's `copyKvCacheOut`
 
 #### Mila Assistant for the Mac is neither signed nor notarized, so a person who downloads it cannot open it
 
@@ -912,6 +969,21 @@ Gate: a call whose boolean is written `True` runs with the value it means, and a
 
 `Lib/Src/Dnn/Models/Qwen/Qwen.Protocol.ixx` (`typedParameterValue`)
 
+#### Mila's Gemma 4 tokenizer still makes 210 tokens the model never learned
+
+`open` · `gemma` · `tokenizer` · `distribution`
+
+On 2026-10-30 Google removed 239 merges from the 12B's `tokenizer.json`, so that text no longer becomes one of these tokens; asked to repeat
+such a string (its example is `adiganik`), the model wrote something else. Mila's file is from 2026-06-20 and has them. No weights or token
+ids change. The QAT repository the package comes from did not have the change on 2026-12-26. Each Gemma package is exported again for its
+drafter (above), and the tokenizer goes with it. Not checked: the 26B's repository, and what a chat saved with the old tokenizer needs.
+
+Gate: the tokenizer in both packages gives the ids of Google's corrected file, `adiganik` among them.
+
+**Next:** needs a check: the 26B's repository, and a saved chat.
+
+[Google's change](https://huggingface.co/google/gemma-4-12B-it/discussions/55) · `Lib/Tools/Converters/Gemma/`
+
 ### Internal fixes
 
 Defects in the library the user admitted to this release with no ROADMAP criterion behind them.
@@ -929,6 +1001,22 @@ process, 16 MiB with Gemma and 60 MiB with Qwen 4 and its drafter, and the plan 
 Gate: free memory after a load and the first decode steps is at least the margin the plan states, on both models.
 
 `Specifications/Dnn/Core/Components/MemoryFootprint.md` 11.3 and 11.5 · `Lib/Tests/Deployment/LoadWithinPlan.Cuda.cpp`
+
+#### A reply that quotes a tool call's markers as plain words is read as a call
+
+`open` · `agents` · `mila-src`
+
+A prompt keeps a marker spelled out in a page apart from the template's own; a reply does not. The reader works on text, so a model that
+copies `<tool_call>...</tool_call>` out of a page in ordinary tokens is read as making that call, where its own marker is one special
+token. Read from the code, not tried on a model. The person's rules and question still stand before the tool. The generation gives token
+ids, so the reader could be told which pieces were special tokens; Llama's calls open with a plain `{` and would stay as they are.
+
+Gate: for Gemma and Qwen, a call's markers written in ordinary tokens are part of the answer, and the same markers as special tokens are a
+call.
+
+**Next:** needs design, in `ModelHandle.md` 3.4.
+
+`Lib/Src/Dnn/Models/Conversation/Conversation.ReplyReader.ixx`
 
 #### The published binaries and images are built on CUDA 13.3, and v0.21.0 is to ship on 13.5
 

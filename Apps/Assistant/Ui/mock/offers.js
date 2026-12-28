@@ -1,5 +1,5 @@
-// The mock's records of what make_project and move_to_project did, as the session keeps them (AssistantInterface.md 5.4
-// and 6): each on the call that made it, and every one a chat holds, for its list item.
+// The mock's records of what make_project did, as the session keeps them (AssistantInterface.md 5.4 and 6): each on
+// the call that made it, and every one a chat holds, for its list item.
 
 /** The call @p callId in a chat's messages, when it holds an offer. */
 export function callWithOffer( messages, callId )

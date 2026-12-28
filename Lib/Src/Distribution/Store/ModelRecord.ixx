@@ -60,7 +60,8 @@ namespace Mila::Distribution
         std::string owner;
         std::string repository;
 
-        /// The resolved commit, not the ref that was asked for. Empty for a local install.
+        /// The build installed, as IModelHub::resolveRevision names it, not the branch that was asked for. Empty for a
+        /// local install; "main" in a record a Mila before 0.21 wrote.
         std::string revision;
 
         std::string installed_at;
