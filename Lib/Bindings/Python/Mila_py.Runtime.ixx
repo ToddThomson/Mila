@@ -30,7 +30,7 @@ namespace Mila::Bindings
         int pci_device{ 0 };
     };
 
-    /// Every CUDA device the runtime registered, in CUDA ordinal order. Empty before initialize().
+    /// Every CUDA device the runtime registered, in CUDA ordinal order.
     export std::vector<CudaDeviceInfo> cudaDevices();
 
     /// The version of the library compiled into this extension, as Version.txt writes it.

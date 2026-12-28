@@ -482,6 +482,27 @@ namespace Mila::Dnn::Gemma
             return arguments;
         }
 
+        // The renderers below write into the prompt being built: the grammar's own characters as markup, and every key,
+        // name and value as data, so none of them can close the span it stands in.
+
+        /// Writes a comma before each part but the first.
+        class Separator
+        {
+        public:
+
+            void before( Conversation::PromptText& out )
+            {
+                if ( !first_ )
+                    out.markup( "," );
+
+                first_ = false;
+            }
+
+        private:
+
+            bool first_{ true };
+        };
+
         /**
          * @brief Render a string value in Gemma's trained delimiter form: <|"|>value<|"|>.
          *
@@ -489,7 +510,7 @@ namespace Mila::Dnn::Gemma
          * no backslash escaping -- so an embedded delimiter (which would otherwise
          * close the span early) is replaced with a plain double quote.
          */
-        inline std::string renderStringValue( const std::string& text )
+        inline void renderStringValue( Conversation::PromptText& out, const std::string& text )
         {
             std::string escaped = text;
 
@@ -500,7 +521,9 @@ namespace Mila::Dnn::Gemma
                 escaped.replace( pos, kStringDelimiter.size(), "\"" );
             }
 
-            return std::string( kStringDelimiter ) + escaped + std::string( kStringDelimiter );
+            out.markup( kStringDelimiter );
+            out.data( escaped );
+            out.markup( kStringDelimiter );
         }
 
         /**
@@ -517,53 +540,44 @@ namespace Mila::Dnn::Gemma
          *        (bare keys); tool declarations pass true on their free-form branch, which is
          *        the template's own default.
          */
-        inline std::string renderValue( const nlohmann::json& value, bool escape_keys = false )
+        inline void renderValue( Conversation::PromptText& out, const nlohmann::json& value, bool escape_keys = false )
         {
-            if ( value.is_null() )
-                return "null";
-
             if ( value.is_string() )
-                return renderStringValue( value.get<std::string>() );
-
-            if ( value.is_boolean() )
-                return value.get<bool>() ? "true" : "false";
-
-            if ( value.is_object() )
             {
-                std::string body = "{";
-                bool first = true;
+                renderStringValue( out, value.get<std::string>() );
+            } else if ( value.is_object() ) {
+                Separator separator;
+                out.markup( "{" );
 
                 for ( auto it = value.begin(); it != value.end(); ++it )
                 {
-                    if ( !first )
-                        body += ",";
-                    first = false;
+                    separator.before( out );
 
-                    body += ( escape_keys ? renderStringValue( it.key() ) : it.key() )
-                        + ":" + renderValue( it.value(), escape_keys );
+                    if ( escape_keys )
+                        renderStringValue( out, it.key() );
+                    else
+                        out.data( it.key() );
+
+                    out.markup( ":" );
+                    renderValue( out, it.value(), escape_keys );
                 }
 
-                return body + "}";
-            }
-
-            if ( value.is_array() )
-            {
-                std::string body = "[";
-                bool first = true;
+                out.markup( "}" );
+            } else if ( value.is_array() ) {
+                Separator separator;
+                out.markup( "[" );
 
                 for ( const auto& item : value )
                 {
-                    if ( !first )
-                        body += ",";
-                    first = false;
-
-                    body += renderValue( item, escape_keys );
+                    separator.before( out );
+                    renderValue( out, item, escape_keys );
                 }
 
-                return body + "]";
+                out.markup( "]" );
+            } else {
+                // null, true, false and a number, each written as JSON writes it.
+                out.data( value.dump() );
             }
-
-            return value.dump();
         }
 
         /**
@@ -574,21 +588,17 @@ namespace Mila::Dnn::Gemma
          * order is nlohmann's std::map ordering (sorted), matching the template's
          * `| dictsort` and the Python twin; see Gemma.Protocol.cpp GemmaProtocolParity.
          */
-        inline std::string renderArguments( const nlohmann::json& values )
+        inline void renderArguments( Conversation::PromptText& out, const nlohmann::json& values )
         {
-            std::string body;
-            bool first = true;
+            Separator separator;
 
             for ( auto it = values.begin(); it != values.end(); ++it )
             {
-                if ( !first )
-                    body += ",";
-                first = false;
-
-                body += it.key() + ":" + renderValue( it.value() );
+                separator.before( out );
+                out.data( it.key() );
+                out.markup( ":" );
+                renderValue( out, it.value() );
             }
-
-            return body;
         }
 
         // --- Tool declarations ----------------------------------------------
@@ -611,67 +621,57 @@ namespace Mila::Dnn::Gemma
             return upper;
         }
 
-        /// A required-list body: the names are delimiter-wrapped, comma separated.
-        inline std::string renderRequired( const nlohmann::json& required )
+        /// A required list, required:[...]: the names are delimiter-wrapped, comma separated.
+        inline void renderRequired( Conversation::PromptText& out, const nlohmann::json& required )
         {
-            std::string body;
-            bool first = true;
+            Separator separator;
+            out.markup( "required:[" );
 
             for ( const auto& item : required )
             {
-                if ( !first )
-                    body += ",";
-                first = false;
-
-                body += renderStringValue(
-                    item.is_string() ? item.get<std::string>() : item.dump() );
+                separator.before( out );
+                renderStringValue( out, item.is_string() ? item.get<std::string>() : item.dump() );
             }
 
-            return body;
+            out.markup( "]" );
         }
 
-        inline std::string renderParameters( const nlohmann::json& properties );
+        inline void renderParameters( Conversation::PromptText& out, const nlohmann::json& properties );
 
         /**
-         * @brief The items:{...} body of an ARRAY property.
+         * @brief The items:{...} of an ARRAY property.
          *
          * Mirrors the template's items branch INCLUDING its quirks: `type` is uppercased and
          * delimiter-wrapped, and any other free-form key renders with escape_keys true -- so
          * nested mapping keys here ARE delimiter-wrapped, unlike in argument bodies.
          */
-        inline std::string renderDeclarationItems( const nlohmann::json& items )
+        inline void renderDeclarationItems( Conversation::PromptText& out, const nlohmann::json& items )
         {
-            std::string body;
-            bool first = true;
-
-            const auto append = [&]( const std::string& part )
-                {
-                    if ( !first )
-                        body += ",";
-                    first = false;
-                    body += part;
-                };
+            Separator separator;
+            out.markup( "items:{" );
 
             for ( auto it = items.begin(); it != items.end(); ++it )
             {
                 if ( it.value().is_null() )
                     continue;
 
+                separator.before( out );
+
                 if ( it.key() == "properties" )
                 {
-                    append( "properties:{"
-                        + ( it.value().is_object() ? renderParameters( it.value() ) : std::string{} )
-                        + "}" );
+                    renderParameters( out, it.value() );
                 }
                 else if ( it.key() == "required" )
                 {
-                    append( "required:[" + renderRequired( it.value() ) + "]" );
+                    renderRequired( out, it.value() );
                 }
                 else if ( it.key() == "type" )
                 {
+                    out.markup( "type:" );
+
                     if ( it.value().is_string() )
                     {
-                        append( "type:" + renderStringValue( toUpper( it.value().get<std::string>() ) ) );
+                        renderStringValue( out, toUpper( it.value().get<std::string>() ) );
                     }
                     else
                     {
@@ -683,16 +683,18 @@ namespace Mila::Dnn::Gemma
                                 entry.is_string() ? entry.get<std::string>() : entry.dump() ) );
                         }
 
-                        append( "type:" + renderValue( uppercased ) );
+                        renderValue( out, uppercased );
                     }
                 }
                 else
                 {
-                    append( it.key() + ":" + renderValue( it.value(), true ) );
+                    out.data( it.key() );
+                    out.markup( ":" );
+                    renderValue( out, it.value(), true );
                 }
             }
 
-            return body;
+            out.markup( "}" );
         }
 
         /**
@@ -702,16 +704,19 @@ namespace Mila::Dnn::Gemma
          * properties/required, type. That is the order the template emits and the order the
          * model saw in training, so it is not ours to tidy. Types are UPPERCASED.
          */
-        inline std::string renderProperty( const nlohmann::json& schema )
+        inline void renderProperty( Conversation::PromptText& out, const nlohmann::json& schema )
         {
-            std::vector<std::string> parts;
+            Separator separator;
+            out.markup( "{" );
 
             const auto description = schema.find( "description" );
 
             if ( description != schema.end() && description->is_string()
                 && !description->get<std::string>().empty() )
             {
-                parts.push_back( "description:" + renderStringValue( description->get<std::string>() ) );
+                separator.before( out );
+                out.markup( "description:" );
+                renderStringValue( out, description->get<std::string>() );
             }
 
             const auto type = schema.find( "type" );
@@ -723,66 +728,71 @@ namespace Mila::Dnn::Gemma
 
             if ( schema_type == "STRING" && enumeration != schema.end() && !enumeration->empty() )
             {
-                parts.push_back( "enum:" + renderValue( *enumeration, true ) );
+                separator.before( out );
+                out.markup( "enum:" );
+                renderValue( out, *enumeration, true );
             }
             else if ( schema_type == "ARRAY" && items != schema.end() && items->is_object()
                 && !items->empty() )
             {
-                parts.push_back( "items:{" + renderDeclarationItems( *items ) + "}" );
+                separator.before( out );
+                renderDeclarationItems( out, *items );
             }
 
             const auto nullable = schema.find( "nullable" );
 
             if ( nullable != schema.end() && nullable->is_boolean() && nullable->get<bool>() )
-                parts.push_back( "nullable:true" );
+            {
+                separator.before( out );
+                out.markup( "nullable:true" );
+            }
 
             if ( schema_type == "OBJECT" )
             {
                 const auto properties = schema.find( "properties" );
 
                 if ( properties != schema.end() && properties->is_object() )
-                    parts.push_back( "properties:{" + renderParameters( *properties ) + "}" );
+                {
+                    separator.before( out );
+                    renderParameters( out, *properties );
+                }
 
                 const auto required = schema.find( "required" );
 
                 if ( required != schema.end() && !required->empty() )
-                    parts.push_back( "required:[" + renderRequired( *required ) + "]" );
+                {
+                    separator.before( out );
+                    renderRequired( out, *required );
+                }
             }
 
-            parts.push_back( "type:" + renderStringValue( schema_type ) );
-
-            std::string body = "{";
-
-            for ( std::size_t index = 0; index < parts.size(); ++index )
-            {
-                if ( index != 0 )
-                    body += ",";
-
-                body += parts[ index ];
-            }
-
-            return body + "}";
+            separator.before( out );
+            out.markup( "type:" );
+            renderStringValue( out, schema_type );
+            out.markup( "}" );
         }
 
-        /// The properties:{...} body: name:{...},name2:{...}, names in sorted order.
-        inline std::string renderParameters( const nlohmann::json& properties )
+        /// The properties:{...} of a schema: name:{...},name2:{...}, names in sorted order. Empty when it is no object.
+        inline void renderParameters( Conversation::PromptText& out, const nlohmann::json& properties )
         {
-            std::string body;
-            bool first = true;
+            Separator separator;
+            out.markup( "properties:{" );
 
-            for ( auto it = properties.begin(); it != properties.end(); ++it )
+            if ( properties.is_object() )
             {
-                if ( !it.value().is_object() )
-                    continue;
+                for ( auto it = properties.begin(); it != properties.end(); ++it )
+                {
+                    if ( !it.value().is_object() )
+                        continue;
 
-                if ( !first )
-                    body += ",";
-                first = false;
-
-                body += it.key() + ":" + renderProperty( it.value() );
+                    separator.before( out );
+                    out.data( it.key() );
+                    out.markup( ":" );
+                    renderProperty( out, it.value() );
+                }
             }
 
-            return body;
+            out.markup( "}" );
         }
     }
 
@@ -940,7 +950,7 @@ namespace Mila::Dnn::Gemma
      * Non-object / unparseable arguments render as an empty body rather than
      * throwing, so a malformed history entry degrades to a bare call.
      */
-    export std::string formatToolCall( std::string_view name, std::string_view arguments_json )
+    export Conversation::PromptText renderToolCall( std::string_view name, std::string_view arguments_json )
     {
         nlohmann::json values;
 
@@ -956,8 +966,22 @@ namespace Mila::Dnn::Gemma
         if ( !values.is_object() )
             values = nlohmann::json::object();
 
-        return std::string( kToolCallOpen ) + "call:" + std::string( name )
-            + "{" + detail::renderArguments( values ) + "}" + std::string( kToolCallClose );
+        Conversation::PromptText call;
+        call.markup( kToolCallOpen );
+        call.markup( "call:" );
+        call.data( name );
+        call.markup( "{" );
+        detail::renderArguments( call, values );
+        call.markup( "}" );
+        call.markup( kToolCallClose );
+
+        return call;
+    }
+
+    /// renderToolCall as one string, for reading and comparing: encoded, its arguments' markers would be markers.
+    export std::string formatToolCall( std::string_view name, std::string_view arguments_json )
+    {
+        return renderToolCall( name, arguments_json ).text;
     }
 
     // A JSON-envelope tool result surfaces exactly one of these fields to the
@@ -991,7 +1015,11 @@ namespace Mila::Dnn::Gemma
             is_object = false;
         }
 
-        std::string body;
+        Conversation::PromptText response;
+        response.markup( kToolResponseOpen );
+        response.markup( "response:" );
+        response.data( name );
+        response.markup( "{" );
 
         if ( is_object )
         {
@@ -1016,15 +1044,18 @@ namespace Mila::Dnn::Gemma
             if ( fields.empty() )
                 fields[ "result" ] = parsed.dump();
 
-            body = detail::renderArguments( fields );
+            detail::renderArguments( response, fields );
         }
         else
         {
-            body = "value:" + detail::renderStringValue( std::string( result_json ) );
+            response.markup( "value:" );
+            detail::renderStringValue( response, std::string( result_json ) );
         }
 
-        return std::string( kToolResponseOpen ) + "response:" + std::string( name )
-            + "{" + body + "}" + std::string( kToolResponseClose );
+        response.markup( "}" );
+        response.markup( kToolResponseClose );
+
+        return response.text;
     }
 
     /**
@@ -1034,10 +1065,18 @@ namespace Mila::Dnn::Gemma
      * envelope reaches the model as that text, exactly as the template writes it. formatToolResponse
      * is the distilling form the applications use today.
      */
-    export std::string formatToolResponseText( std::string_view name, std::string_view result )
+    export Conversation::PromptText renderToolResponseText( std::string_view name, std::string_view result )
     {
-        return std::string( kToolResponseOpen ) + "response:" + std::string( name )
-            + "{value:" + detail::renderStringValue( std::string( result ) ) + "}" + std::string( kToolResponseClose );
+        Conversation::PromptText response;
+        response.markup( kToolResponseOpen );
+        response.markup( "response:" );
+        response.data( name );
+        response.markup( "{value:" );
+        detail::renderStringValue( response, std::string( result ) );
+        response.markup( "}" );
+        response.markup( kToolResponseClose );
+
+        return response;
     }
 
     // --- Tool declarations (schemas -> system-turn suffix) -------------------
@@ -1067,7 +1106,7 @@ namespace Mila::Dnn::Gemma
      * @return Empty when the array is empty, does not parse, or names nothing, which omits the
      *         declarations entirely -- and that absence is what tells the model there are none.
      */
-    export inline std::string serializeToolDeclarations( const std::string& tools_json )
+    export inline Conversation::PromptText renderToolDeclarations( const std::string& tools_json )
     {
         nlohmann::json parsed;
 
@@ -1083,7 +1122,7 @@ namespace Mila::Dnn::Gemma
         if ( !parsed.is_array() )
             return {};
 
-        std::string declarations;
+        Conversation::PromptText declarations;
 
         for ( const auto& entry : parsed )
         {
@@ -1106,7 +1145,11 @@ namespace Mila::Dnn::Gemma
 
             const auto description = declaration.find( "description" );
 
-            std::string body = "description:" + detail::renderStringValue(
+            declarations.markup( kToolOpen );
+            declarations.markup( "declaration:" );
+            declarations.data( name->get<std::string>() );
+            declarations.markup( "{description:" );
+            detail::renderStringValue( declarations,
                 description != declaration.end() && description->is_string()
                     ? description->get<std::string>() : std::string{} );
 
@@ -1114,45 +1157,49 @@ namespace Mila::Dnn::Gemma
 
             if ( parameters != declaration.end() && parameters->is_object() && !parameters->empty() )
             {
-                std::vector<std::string> parameter_parts;
+                detail::Separator separator;
+                declarations.markup( ",parameters:{" );
 
                 const auto properties = parameters->find( "properties" );
 
                 if ( properties != parameters->end() && properties->is_object() && !properties->empty() )
-                    parameter_parts.push_back( "properties:{" + detail::renderParameters( *properties ) + "}" );
+                {
+                    separator.before( declarations );
+                    detail::renderParameters( declarations, *properties );
+                }
 
                 const auto required = parameters->find( "required" );
 
                 if ( required != parameters->end() && !required->empty() )
-                    parameter_parts.push_back( "required:[" + detail::renderRequired( *required ) + "]" );
+                {
+                    separator.before( declarations );
+                    detail::renderRequired( declarations, *required );
+                }
 
                 const auto parameters_type = parameters->find( "type" );
 
                 if ( parameters_type != parameters->end() && parameters_type->is_string()
                     && !parameters_type->get<std::string>().empty() )
                 {
-                    parameter_parts.push_back( "type:" + detail::renderStringValue(
-                        detail::toUpper( parameters_type->get<std::string>() ) ) );
+                    separator.before( declarations );
+                    declarations.markup( "type:" );
+                    detail::renderStringValue( declarations, detail::toUpper( parameters_type->get<std::string>() ) );
                 }
 
-                body += ",parameters:{";
-
-                for ( std::size_t index = 0; index < parameter_parts.size(); ++index )
-                {
-                    if ( index != 0 )
-                        body += ",";
-
-                    body += parameter_parts[ index ];
-                }
-
-                body += "}";
+                declarations.markup( "}" );
             }
 
-            declarations += std::string( kToolOpen ) + "declaration:" + name->get<std::string>()
-                + "{" + body + "}" + std::string( kToolClose );
+            declarations.markup( "}" );
+            declarations.markup( kToolClose );
         }
 
         return declarations;
+    }
+
+    /// renderToolDeclarations as one string, for reading and comparing.
+    export inline std::string serializeToolDeclarations( const std::string& tools_json )
+    {
+        return renderToolDeclarations( tools_json ).text;
     }
 
     // --- Turn template (conversation -> prompt) ------------------------------

@@ -330,7 +330,7 @@ namespace Mila::Assistant
         {
             send( "info", { { "text", std::format( "The prompt is {} tokens and the context is {}, so there is no "
                 "room to answer. Start a new conversation, or choose a longer context.",
-                agent.model().tokenizer().encode( agent.prompt( text ).text ).size(), agent.plan().contextLength() ) } } );
+                agent.promptTokens( text ), agent.plan().contextLength() ) } } );
         }
 
         // A chat with no name is named as the reply ends, so the person's first words never wait for a name, and within
@@ -514,7 +514,7 @@ namespace Mila::Assistant
         const Mila::Agents::Agent& agent = model_.agent();
 
         const int thought_tokens = reply.reasoning.empty()
-            ? 0 : static_cast<int>( agent.model().tokenizer().encode( reply.reasoning ).size() );
+            ? 0 : static_cast<int>( agent.model().tokenizer().encodeData( reply.reasoning ).size() );
 
         // The agent runs a round's calls when the round finished them.
         const bool called = !reply.tool_calls.empty() && !session().tools().empty()

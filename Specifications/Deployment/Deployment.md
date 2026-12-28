@@ -521,7 +521,7 @@ never phrases it.
 | `DeviceShortfall::Reason` | `WeightsExceedDevice` | the weights alone exceed the device |
 | | `FixedContextDoesNotFit` | the context the request fixed fits at no chunk |
 | | `NothingAboveTheFloorFits` | no automatic context at or above the request's floor fits |
-| | `DeviceDoesNotReportMemory` | an automatic context has no memory reading to be chosen against |
+| | `DeviceDoesNotReportMemory` | an automatic context has no memory reading to be chosen against; where the device could not be read at all, `reading().unreadable_reason` says why, in the words of what failed |
 | | `HostMemoryDoesNotFit` | what the deployment and its load would pin exceeds what can be pinned (section 3.7): `hostBytesNeeded()` against `hostBytesAvailable()`, what is left now, or all the system allows where the request is against the whole device (`withWholeDeviceMemory`) |
 
 A plan never carries "even the smallest chunk does not fit", which Phase 2's `fits_available_memory == false`
@@ -576,6 +576,14 @@ continues, deciding again at execution. Recorded in `Issues/Vnext.md`.
   device allowed when `devices` is unset. The QuickStart samples and `getting-started.md` change with it.
 - **MIS.** Its settings (`config.py`) take `auto` for context and the allowed devices, and pass them
   through the binding. MIS gains the automatic context it has never had.
+
+**Nothing has to be called first** (decided 2026-12-27). `DeviceRegistry` finds the computer's devices when it is first asked
+about one, so a program, C++ or Python, plans and loads with no call before it. `Mila::initialize` chooses where the log goes and
+the seed of the random numbers, and nothing else; until it is called a log record is discarded. Before, `initialize` alone
+found the devices, and a program without it was told that its GPU reports no memory. The registrars import the registry's
+interface, so the registry reaches them from its implementation unit (`Registry/Implementation/DeviceRegistry.cpp`), the one kind
+of module unit that can import them back. A device that cannot be read is refused with the reason, and one that is not there with the
+devices that are (`DeviceReading::unreadable_reason`). The test suite's `main` does not call `initialize`, which keeps this true.
 
 ### 8.1 Installed models
 

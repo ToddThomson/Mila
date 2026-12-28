@@ -62,7 +62,7 @@ smaller first run.
 | `mila.LlamaModel` | `from_store(name, context_length="auto", device_index=0, kv_cache="bf16")`, `load(path, context_length="auto", device_index=0, quantization="bf16", kv_cache="bf16")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `get_config` |
 | `mila.QwenModel` | `from_store(name, context_length="auto", device_index=0, kv_cache="bf16")`, `load(path, context_length="auto", device_index=0, quantization="fp4", kv_cache="bf16")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `get_config` |
 | `mila.Qwen4Model` | `from_store(name, context_length="auto", device_index=None, kv_cache="bf16")`, `load(path, context_length="auto", device_index=None, quantization="q4_0-q8_0", kv_cache="bf16")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `experts_on_device`, `get_config` |
-| `mila.qwen_format_prompt` | `(history, enable_thinking=False, reasoning_effort=3, tools_json="")` — the runtime's own Qwen 3.8 template |
+| `mila.qwen_format_prompt` | `(history, enable_thinking=False, reasoning_effort=3, tools_json="")` — the runtime's own Qwen 3.8 template, as text. For messages or files you did not write, use `mila.ChatProtocol` and pass its prompt to `encode` |
 | `mila.qwen_parse_tool_call` | `(response)` → `{call id, name, arguments}` or `None` |
 | `mila.qwen_protocol_tokens` | Qwen's control tokens, for a caller that streams |
 | `mila.GenerateResult` | `status`, `reused_prompt_tokens`: what `generate` returns |

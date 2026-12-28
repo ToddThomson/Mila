@@ -2,9 +2,8 @@
  * @file Logger.ixx
  * @brief Abstract logging interface and static facade for the Mila logging infrastructure.
  *
- * Defines the Logger base class, the LogLevel enumeration, and the static
- * convenience methods that form the primary call-site API. Concrete sink
- * implementations (ConsoleSink, FileSink, NullSink) derive from Logger and
+ * Defines the Logger base class and the static convenience methods that form
+ * the primary call-site API. Concrete sink implementations (ConsoleSink, FileSink, NullSink) derive from Logger and
  * are registered via setDefaultLogger().
  *
  * Message formatting is the caller's responsibility. Use std::format at the
@@ -15,36 +14,17 @@
  * Mila::Logging::Logger::info( message );
  * @endcode
  *
- * A default logger must be registered via setDefaultLogger() before any log
- * call is made. Failure to do so will throw std::runtime_error. The correct
- * place to register is Mila::initialize(). For test harnesses that want silent
- * logging, register a NullSink.
+ * Until a sink is registered, which Mila::initialize() does, a log call says
+ * nothing.
  */
 
 export module Logging.Logger;
 
 import std;
+import Logging.LogLevel;
 
 namespace Mila::Logging
 {
-    /**
-     * @brief Severity levels for log records, ordered from most verbose to most severe.
-     *
-     * A sink configured at a given level will emit all records at that level
-     * and above. For example, a sink at Warning will emit Warning, Error, and
-     * Critical records and discard Trace, Debug, and Info.
-     */
-    export enum class LogLevel
-    {
-        Trace,    ///< Very detailed diagnostic information, typically per-operation.
-        Debug,    ///< Flow-level information useful during development.
-        Info,     ///< Normal operational milestones (model loaded, server ready).
-        Warning,  ///< Unexpected conditions that do not prevent continued operation.
-        Error,    ///< Failures that may allow the application to continue.
-        Critical, ///< Severe failures likely to cause process termination.
-        None      ///< Special sentinal level indicating no logging; not a valid record level. Always last.
-    };
-
     /**
      * @brief Abstract logging interface and static facade.
      *
@@ -52,9 +32,8 @@ namespace Mila::Logging
      * methods. The static convenience methods (info, warning, etc.) delegate
      * to whichever sink has been registered via setDefaultLogger().
      *
-     * Calling any static log method before a sink has been registered via
-     * setDefaultLogger() is a programming error and will throw std::runtime_error.
-     * Register a NullSink in test harnesses that do not require log output.
+     * A record logged while no sink is registered is discarded, so a library call
+     * works in a program that never chose where its log goes.
      *
      * @note This class is not copyable or movable -- sinks own resources
      *       (file handles, mutexes) that must not be duplicated.
@@ -87,24 +66,9 @@ namespace Mila::Logging
         }
 
         /**
-         * @brief Returns a reference to the registered default logger.
-         *
-         * @throws std::runtime_error if no default logger has been registered.
-         *         Call Mila::initialize() before making any log calls.
-         *
-         * @return Reference to the active default logger.
+         * @brief The registered default logger, or a silent one while none is registered.
          */
-        static Logger& defaultLogger()
-        {
-            if ( !defaultLogger_ )
-            {
-                throw std::runtime_error(
-                    "Mila: log call before initializeLogger() -- "
-                    "call Mila::initialize() first." );
-            }
-
-            return *defaultLogger_;
-        }
+        static Logger& defaultLogger();
 
         // -------------------------------------------------------------------------
         // Static facade -- primary call-site API

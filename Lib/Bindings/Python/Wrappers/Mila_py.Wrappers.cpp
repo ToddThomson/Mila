@@ -420,6 +420,12 @@ namespace Mila::Bindings
                         formatGigabytes( shortfall.footprint().totalDeviceBytes() ), free );
 
                 case DeviceShortfall::Reason::DeviceDoesNotReportMemory:
+                    if ( !shortfall.reading().unreadable_reason.empty() )
+                    {
+                        return std::format( "'{}' cannot run on CUDA device {}: {}.",
+                            subject, device_index, shortfall.reading().unreadable_reason );
+                    }
+
                     return std::format(
                         "CUDA device {} does not report its free memory, so no context length can be chosen "
                         "for '{}'. Pass context_length as a number.",
@@ -887,6 +893,20 @@ namespace Mila::Bindings
     std::vector<std::int32_t> Tokenizer::encode( const std::string& text )
     {
         return impl_->tokenizer->encode( text );
+    }
+
+    std::vector<std::int32_t> Tokenizer::encodeSegments( const std::string& text,
+        const std::vector<std::tuple<std::size_t, bool, bool>>& segments )
+    {
+        std::vector<Mila::Data::TextSegment> read;
+        read.reserve( segments.size() );
+
+        for ( const auto& [ length, special_tokens, joined ] : segments )
+        {
+            read.push_back( { length, special_tokens, joined } );
+        }
+
+        return impl_->tokenizer->encodeSegments( text, read );
     }
 
     std::string Tokenizer::decode( const std::vector<std::int32_t>& ids )

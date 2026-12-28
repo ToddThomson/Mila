@@ -103,26 +103,29 @@ namespace Mila::Dnn::Llama
                 turns = turns.subspan( 1 );
             }
 
-            std::string prompt( detail::kBeginOfText );
-            prompt += detail::header( "system" );
+            Conversation::PromptText prompt;
+            prompt.markup( detail::kBeginOfText );
+            prompt.markup( detail::header( "system" ) );
 
             if ( tools.has_value() )
             {
-                prompt += "Environment: ipython\n";
+                prompt.markup( "Environment: ipython\n" );
             }
 
-            prompt += "Cutting Knowledge Date: December 2023\n";
-            prompt += std::format( "Today Date: {}\n\n", date );
+            prompt.markup( "Cutting Knowledge Date: December 2023\n" );
+            prompt.markup( "Today Date: " );
+            prompt.data( date );
+            prompt.markup( "\n\n" );
 
             if ( tools.has_value() && !tools_in_user_message )
             {
-                prompt += "You have access to the following functions. To call a function, please respond with JSON for a function call.";
-                prompt += detail::kCallFormat;
+                prompt.markup( "You have access to the following functions. To call a function, please respond with JSON for a function call." );
+                prompt.markup( detail::kCallFormat );
                 appendTools( prompt, *tools );
             }
 
-            prompt += system_message;
-            prompt += detail::kEndOfTurn;
+            prompt.data( system_message );
+            prompt.markup( detail::kEndOfTurn );
 
             if ( tools.has_value() && tools_in_user_message )
             {
@@ -132,13 +135,13 @@ namespace Mila::Dnn::Llama
                         "Llama chat template: cannot put tools in the first user message when there is no first user message" );
                 }
 
-                prompt += detail::header( "user" );
-                prompt += "Given the following functions, please respond with a JSON for a function call "
-                    "with its proper arguments that best answers the given prompt.\n\n";
-                prompt += detail::kCallFormat;
+                prompt.markup( detail::header( "user" ) );
+                prompt.markup( "Given the following functions, please respond with a JSON for a function call "
+                    "with its proper arguments that best answers the given prompt.\n\n" );
+                prompt.markup( detail::kCallFormat );
                 appendTools( prompt, *tools );
-                prompt += detail::trim( turns.front().content );
-                prompt += detail::kEndOfTurn;
+                prompt.data( detail::trim( turns.front().content ) );
+                prompt.markup( detail::kEndOfTurn );
                 turns = turns.subspan( 1 );
             }
 
@@ -146,21 +149,21 @@ namespace Mila::Dnn::Llama
             {
                 if ( turn.role == Conversation::Role::Tool )
                 {
-                    prompt += detail::header( "ipython" );
-                    prompt += formatToolResult( turn.tool_name, turn.content );
-                    prompt += detail::kEndOfTurn;
+                    prompt.markup( detail::header( "ipython" ) );
+                    prompt.append( formatToolResult( turn.tool_name, turn.content ) );
+                    prompt.markup( detail::kEndOfTurn );
                 } else if ( !turn.tool_calls.empty() ) {
-                    prompt += detail::header( "assistant" );
-                    prompt += formatCall( turn.tool_calls );
-                    prompt += detail::kEndOfTurn;
+                    prompt.markup( detail::header( "assistant" ) );
+                    prompt.append( formatCall( turn.tool_calls ) );
+                    prompt.markup( detail::kEndOfTurn );
                 } else {
-                    prompt += detail::header( roleSpelling( turn.role ) );
-                    prompt += detail::trim( turn.content );
-                    prompt += detail::kEndOfTurn;
+                    prompt.markup( detail::header( roleSpelling( turn.role ) ) );
+                    prompt.data( detail::trim( turn.content ) );
+                    prompt.markup( detail::kEndOfTurn );
                 }
             }
 
-            prompt += detail::header( "assistant" );
+            prompt.markup( detail::header( "assistant" ) );
 
             return { std::move( prompt ), false };
         }
@@ -171,9 +174,12 @@ namespace Mila::Dnn::Llama
         }
 
         /// A result as the template writes the body of its ipython turn: through tojson, so text is JSON-quoted.
-        std::string formatToolResult( std::string_view, std::string_view result ) const override
+        Conversation::PromptText formatToolResult( std::string_view, std::string_view result ) const override
         {
-            return Conversation::templateJson( nlohmann::ordered_json( std::string( result ) ) );
+            Conversation::PromptText text;
+            text.data( Conversation::templateJson( nlohmann::ordered_json( std::string( result ) ) ) );
+
+            return text;
         }
 
         /**
@@ -191,11 +197,12 @@ namespace Mila::Dnn::Llama
                 throw std::invalid_argument( "Llama chat template: a reply that made its one call continues with one result" );
             }
 
-            std::string text( detail::kEndOfTurn );
-            text += detail::header( "ipython" );
-            text += formatToolResult( results.front().tool_name, results.front().content );
-            text += detail::kEndOfTurn;
-            text += detail::header( "assistant" );
+            Conversation::PromptText text;
+            text.markup( detail::kEndOfTurn );
+            text.markup( detail::header( "ipython" ) );
+            text.append( formatToolResult( results.front().tool_name, results.front().content ) );
+            text.markup( detail::kEndOfTurn );
+            text.markup( detail::header( "assistant" ) );
 
             return { std::move( text ), false };
         }
@@ -325,16 +332,16 @@ namespace Mila::Dnn::Llama
             return tools;
         }
 
-        static void appendTools( std::string& prompt, const nlohmann::ordered_json& tools )
+        static void appendTools( Conversation::PromptText& prompt, const nlohmann::ordered_json& tools )
         {
             for ( const auto& tool : tools )
             {
-                prompt += Conversation::templateJson( tool, 4 );
-                prompt += "\n\n";
+                prompt.data( Conversation::templateJson( tool, 4 ) );
+                prompt.markup( "\n\n" );
             }
         }
 
-        static std::string formatCall( std::span<const Conversation::ToolCall> calls )
+        static Conversation::PromptText formatCall( std::span<const Conversation::ToolCall> calls )
         {
             if ( calls.size() != 1 )
             {
@@ -352,7 +359,10 @@ namespace Mila::Dnn::Llama
                     "Llama chat template: the arguments of call '{}' are not a JSON object", call.name ) );
             }
 
-            return std::format( "{{\"name\": \"{}\", \"parameters\": {}}}", call.name, Conversation::templateJson( arguments ) );
+            Conversation::PromptText text;
+            text.data( std::format( "{{\"name\": \"{}\", \"parameters\": {}}}", call.name, Conversation::templateJson( arguments ) ) );
+
+            return text;
         }
 
         static std::optional<Conversation::ToolCall> parseCall( std::string_view text )

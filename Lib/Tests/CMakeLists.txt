@@ -48,6 +48,7 @@ add_executable( MilaTests
     # Section 1 - Current test methodology (Specifications/Tests/Testing.md)
     # ==============================================================
     "Data/Loaders/DataLoader.cpp"
+    "Logging/Logger.cpp"
     "Dnn/Components/Activations/Activation/ActivationConfig.cpp"
     "Dnn/Components/Activations/Gelu/GeluConfig.cpp"
     "Dnn/Components/Attention/GQA/GqaConfig.cpp"
@@ -87,6 +88,7 @@ add_executable( MilaTests
     "Dnn/Models/Qwen/Qwen.Protocol.cpp"
     # Each template's protocol against the checkpoint's own chat_template.jinja (ModelHandle.md P1).
     "Dnn/Models/ChatProtocolForArchitecture.cpp"
+    "Dnn/Models/Conversation.PromptText.cpp"
     "Dnn/Models/Conversation.ReplyReader.cpp"
     "Dnn/Models/Conversation.RepetitionWatch.cpp"
     "Dnn/Models/Conversation.CallCycle.cpp"

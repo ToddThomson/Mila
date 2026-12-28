@@ -435,9 +435,13 @@ namespace Mila::Dnn
             }
 
             // Decode ahead: the sampler writes the next token into decode_token_device_ in place, so the next step is
-            // enqueued before the host has read the token back.
-            if ( !plan_.speculativeDecode() )
-                this->enqueueSampleNext( logits, decode_token_device_, params.sampling );
+            // enqueued before the host has read the token back. A drafted reply reads its first token from slot 0 of
+            // its round. Either is enqueued before the save, so the reply begins without waiting for the copy.
+            auto first_token = plan_.speculativeDecode()
+                ? draft_tokens_device_.view( shape_t{ 1, 1 }, 0 )
+                : decode_token_device_.view( shape_t{ 1, 1 }, 0 );
+
+            this->enqueueSampleNext( logits, first_token, params.sampling );
 
             // Ordered on the stream after the prefill and before the first decode step changes the state.
             this->getNetwork().savePosition();
@@ -446,7 +450,7 @@ namespace Mila::Dnn
             live_tokens_.assign( prompt_tokens.begin(), prompt_tokens.end() );
 
             if ( plan_.speculativeDecode() )
-                return { generateWithDraft( logits, static_cast<dim_t>( seq_len ), stop_ids, on_token, params, stop ), skipped };
+                return { generateWithDraft( static_cast<dim_t>( seq_len ), stop_ids, on_token, params, stop ), skipped };
 
             dim_t position = static_cast<dim_t>( seq_len );
             int emitted = 0;
@@ -517,9 +521,9 @@ namespace Mila::Dnn
          * chooses at every checked row with the caller's sampling, and a draft stays while it is the token chosen, so
          * sampled output is distributed as it is without the head. A round the head is unsure of from the start is one
          * token's decode. The carried states hold exactly the tokens kept, which live_tokens_ records.
+         * The first token is already enqueued into slot 0 (enqueueSampleNext).
          */
         GenerateStatus generateWithDraft(
-            const TensorType& prompt_logits,
             dim_t prompt_length,
             const std::unordered_set<std::int32_t>& stop_ids,
             const std::function<void( std::int32_t )>& on_token,
@@ -534,16 +538,10 @@ namespace Mila::Dnn
 
             this->reserveSpeculativeSampler( draft + 1 );
 
-            Tensor<dtype_t::INT32, CpuMemoryResource> first_on_host( Device::Cpu(), shape_t{ 1, 1 } );
-
             auto first = draft_tokens_device_.view( shape_t{ 1, 1 }, 0 );
-            this->enqueueSampleNextOnDevice( prompt_logits, first, sampling );
-
-            copy( first, first_on_host, context );
-            context->synchronize();
 
             // The token at `position`: chosen, not yet in the carried states.
-            std::int32_t pending = first_on_host.data()[ 0 ];
+            std::int32_t pending = this->awaitSampledToken();
             dim_t position = prompt_length;
             int emitted = 0;
             dim_t untraded = 0;

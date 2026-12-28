@@ -133,28 +133,28 @@ namespace Mila::Dnn::Qwen
             const nlohmann::ordered_json tools = parseTools( options.tools_json );
             const bool first_is_system = history.front().role == Conversation::Role::System;
 
-            std::string prompt;
+            Conversation::PromptText prompt;
 
             if ( !tools.empty() )
             {
-                prompt += "<|im_start|>system\n";
+                prompt.markup( "<|im_start|>system\n" );
 
                 if ( !instructions.empty() )
                 {
-                    prompt += instructions;
-                    prompt += "\n\n";
+                    prompt.markup( instructions );
+                    prompt.markup( "\n\n" );
                 }
 
-                prompt += "# Tools\n\nYou have access to the following functions:\n\n<tools>";
+                prompt.markup( "# Tools\n\nYou have access to the following functions:\n\n<tools>" );
 
                 for ( const auto& tool : tools )
                 {
-                    prompt += "\n";
-                    prompt += Conversation::templateJson( tool );
+                    prompt.markup( "\n" );
+                    prompt.data( Conversation::templateJson( tool ) );
                 }
 
-                prompt += "\n</tools>";
-                prompt += detail::kCallInstructions;
+                prompt.markup( "\n</tools>" );
+                prompt.markup( detail::kCallInstructions );
 
                 if ( first_is_system )
                 {
@@ -162,27 +162,27 @@ namespace Mila::Dnn::Qwen
 
                     if ( !content.empty() )
                     {
-                        prompt += "\n\n";
-                        prompt += content;
+                        prompt.markup( "\n\n" );
+                        prompt.data( content );
                     }
                 }
 
-                prompt += "<|im_end|>\n";
+                prompt.markup( "<|im_end|>\n" );
             } else if ( first_is_system && !detail::trim( history.front().content ).empty() ) {
-                prompt += "<|im_start|>system\n";
+                prompt.markup( "<|im_start|>system\n" );
 
                 if ( !instructions.empty() )
                 {
-                    prompt += instructions;
-                    prompt += "\n\n";
+                    prompt.markup( instructions );
+                    prompt.markup( "\n\n" );
                 }
 
-                prompt += detail::trim( history.front().content );
-                prompt += "<|im_end|>\n";
+                prompt.data( detail::trim( history.front().content ) );
+                prompt.markup( "<|im_end|>\n" );
             } else if ( !instructions.empty() ) {
-                prompt += "<|im_start|>system\n";
-                prompt += instructions;
-                prompt += "<|im_end|>\n";
+                prompt.markup( "<|im_start|>system\n" );
+                prompt.markup( instructions );
+                prompt.markup( "<|im_end|>\n" );
             }
 
             const std::size_t last_query = lastQueryIndex( history );
@@ -203,9 +203,9 @@ namespace Mila::Dnn::Qwen
                         break;
 
                     case Conversation::Role::User:
-                        prompt += "<|im_start|>user\n";
-                        prompt += content;
-                        prompt += "<|im_end|>\n";
+                        prompt.markup( "<|im_start|>user\n" );
+                        prompt.data( content );
+                        prompt.markup( "<|im_end|>\n" );
                         break;
 
                     case Conversation::Role::Assistant:
@@ -215,24 +215,24 @@ namespace Mila::Dnn::Qwen
                     case Conversation::Role::Tool:
                         if ( index > 0 && history[ index - 1 ].role != Conversation::Role::Tool )
                         {
-                            prompt += "<|im_start|>user";
+                            prompt.markup( "<|im_start|>user" );
                         }
 
-                        prompt += "\n<tool_response>\n";
-                        prompt += content;
-                        prompt += "\n</tool_response>";
+                        prompt.markup( "\n<tool_response>\n" );
+                        prompt.data( content );
+                        prompt.markup( "\n</tool_response>" );
 
                         if ( index + 1 == history.size() || history[ index + 1 ].role != Conversation::Role::Tool )
                         {
-                            prompt += "<|im_end|>\n";
+                            prompt.markup( "<|im_end|>\n" );
                         }
 
                         break;
                 }
             }
 
-            prompt += "<|im_start|>assistant\n";
-            prompt += thinking ? "<think>\n" : "<think>\n\n</think>\n\n";
+            prompt.markup( "<|im_start|>assistant\n" );
+            prompt.markup( thinking ? "<think>\n" : "<think>\n\n</think>\n\n" );
 
             return { std::move( prompt ), thinking };
         }
@@ -242,9 +242,14 @@ namespace Mila::Dnn::Qwen
             return grammar_;
         }
 
-        std::string formatToolResult( std::string_view, std::string_view result ) const override
+        Conversation::PromptText formatToolResult( std::string_view, std::string_view result ) const override
         {
-            return std::format( "{}\n{}\n{}", kToolResponseOpen, detail::trim( result ), kToolResponseClose );
+            Conversation::PromptText text;
+            text.markup( std::format( "{}\n", kToolResponseOpen ) );
+            text.data( detail::trim( result ) );
+            text.markup( std::format( "\n{}", kToolResponseClose ) );
+
+            return text;
         }
 
         /**
@@ -263,7 +268,8 @@ namespace Mila::Dnn::Qwen
                 throw std::invalid_argument( "Qwen chat template: a reply that made calls continues with their results" );
             }
 
-            std::string text = "<|im_end|>\n<|im_start|>user";
+            Conversation::PromptText text;
+            text.markup( "<|im_end|>\n<|im_start|>user" );
 
             for ( const auto& result : results )
             {
@@ -272,14 +278,14 @@ namespace Mila::Dnn::Qwen
                     throw std::invalid_argument( "Qwen chat template: only tool results continue a reply that made calls" );
                 }
 
-                text += "\n";
-                text += formatToolResult( result.tool_name, result.content );
+                text.markup( "\n" );
+                text.append( formatToolResult( result.tool_name, result.content ) );
             }
 
             const bool thinking = variable( options, "enable_thinking" ) == "true";
 
-            text += "<|im_end|>\n<|im_start|>assistant\n";
-            text += thinking ? "<think>\n" : "<think>\n\n</think>\n\n";
+            text.markup( "<|im_end|>\n<|im_start|>assistant\n" );
+            text.markup( thinking ? "<think>\n" : "<think>\n\n</think>\n\n" );
 
             return { std::move( text ), thinking };
         }
@@ -356,16 +362,18 @@ namespace Mila::Dnn::Qwen
         }
 
         static void appendAssistant(
-            std::string& prompt, const Conversation::Turn& turn, std::string_view content, bool render_reasoning )
+            Conversation::PromptText& prompt, const Conversation::Turn& turn, std::string_view content, bool render_reasoning )
         {
-            prompt += "<|im_start|>assistant\n";
+            prompt.markup( "<|im_start|>assistant\n" );
 
             if ( render_reasoning )
             {
-                prompt += std::format( "{}\n{}\n{}\n\n", kThinkOpen, detail::trim( turn.reasoning ), kThinkClose );
+                prompt.markup( std::format( "{}\n", kThinkOpen ) );
+                prompt.data( detail::trim( turn.reasoning ) );
+                prompt.markup( std::format( "\n{}\n\n", kThinkClose ) );
             }
 
-            prompt += content;
+            prompt.data( content );
 
             for ( std::size_t index = 0; index < turn.tool_calls.size(); ++index )
             {
@@ -373,12 +381,14 @@ namespace Mila::Dnn::Qwen
 
                 if ( index == 0 )
                 {
-                    prompt += content.empty() ? "" : "\n\n";
+                    prompt.markup( content.empty() ? "" : "\n\n" );
                 } else {
-                    prompt += "\n";
+                    prompt.markup( "\n" );
                 }
 
-                prompt += std::format( "{}\n<function={}>\n", kToolCallOpen, call.name );
+                prompt.markup( std::format( "{}\n<function=", kToolCallOpen ) );
+                prompt.data( call.name );
+                prompt.markup( ">\n" );
 
                 if ( !call.arguments.empty() )
                 {
@@ -392,18 +402,20 @@ namespace Mila::Dnn::Qwen
 
                     for ( auto entry = arguments.begin(); entry != arguments.end(); ++entry )
                     {
-                        prompt += std::format( "<parameter={}>\n", entry.key() );
-                        prompt += entry.value().is_string()
-                            ? entry.value().get<std::string>() : Conversation::templateJson( entry.value() );
-                        prompt += "\n</parameter>\n";
+                        prompt.markup( "<parameter=" );
+                        prompt.data( entry.key() );
+                        prompt.markup( ">\n" );
+                        prompt.data( entry.value().is_string()
+                            ? entry.value().get<std::string>() : Conversation::templateJson( entry.value() ) );
+                        prompt.markup( "\n</parameter>\n" );
                     }
                 }
 
-                prompt += "</function>\n";
-                prompt += kToolCallClose;
+                prompt.markup( "</function>\n" );
+                prompt.markup( kToolCallClose );
             }
 
-            prompt += "<|im_end|>\n";
+            prompt.markup( "<|im_end|>\n" );
         }
     };
 }

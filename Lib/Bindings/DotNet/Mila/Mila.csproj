@@ -16,8 +16,9 @@
     <InternalsVisibleTo Include="Mila.Tests" />
   </ItemGroup>
 
-  <!-- The mock is built here, once, rather than by each project that references Mila. -->
-  <Target Name="BuildMilaNativeMock" BeforeTargets="BeforeBuild" Condition="'$(MilaNativeDirectory)' == '$(MilaNativeMockBuildDirectory)' And !Exists('$(MilaNativeDirectory)/$(MilaNativeFileName)')">
+  <!-- The mock is built here, once, rather than by each project that references Mila. CMake runs on every build and
+       compiles only what changed: a mock left from an earlier build would be tested in place of the one in the tree. -->
+  <Target Name="BuildMilaNativeMock" BeforeTargets="BeforeBuild" Condition="'$(MilaNativeDirectory)' == '$(MilaNativeMockBuildDirectory)'">
     <Message Importance="high" Text="Building the mock MilaNative with CMake into $(MilaNativeDirectory)" />
     <Exec Command="cmake -S &quot;$(MSBuildThisFileDirectory)../Mock&quot; -B &quot;$(MilaNativeDirectory)&quot;" />
     <Exec Command="cmake --build &quot;$(MilaNativeDirectory)&quot;" />

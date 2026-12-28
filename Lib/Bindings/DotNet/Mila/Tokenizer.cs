@@ -35,7 +35,29 @@ public sealed unsafe class Tokenizer : IDisposable
         }
     }
 
-    /// <summary>The token ids of the text.</summary>
+    /// <summary>
+    /// The token ids of a rendered conversation. A control token spelled out in a message or a tool's result is encoded
+    /// as its characters, so it cannot end the turn it stands in or begin another.
+    /// </summary>
+    public int[] Encode(FormattedPrompt prompt)
+    {
+        ArgumentNullException.ThrowIfNull(prompt);
+        int status;
+        nint tokens;
+        long count;
+
+        fixed (NativeTextSegment* segments = prompt.Segments)
+        {
+            status = NativeMethods.mila_tokenizer_encode_segments(
+                handle, prompt.Prompt, segments, prompt.Segments.Length, out tokens, out count);
+        }
+
+        NativeResult.ThrowIfFailed(status);
+
+        return NativeResult.TakeTokens(tokens, count);
+    }
+
+    /// <summary>The token ids of the text. A control token spelled out in it is that token.</summary>
     public int[] Encode(string text)
     {
         ArgumentNullException.ThrowIfNull(text);

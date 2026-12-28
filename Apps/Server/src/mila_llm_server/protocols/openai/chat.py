@@ -31,6 +31,7 @@ from mila_llm_server.protocols.base import ChatEndpoint, CompletionsCapable, Rep
 from mila_llm_server.protocols.utils import (
     END_TURN,
     openai_finish_reason,
+    openai_unknown_model_error,
     parse_completion_prompt,
     parse_stop,
 )
@@ -231,6 +232,9 @@ class OpenAIChatCompletions(ChatEndpoint):
     def error(self, message: str, parameter: str | None = None) -> dict:
         return {"error": {"type": "invalid_request_error", "message": message, "param": parameter}}
 
+    def unknown_model_error(self, message: str) -> dict:
+        return openai_unknown_model_error(message)
+
 
 class OpenAICompletions(CompletionsCapable):
     """Raw continuation of a prompt the caller rendered or tokenized itself."""
@@ -238,6 +242,9 @@ class OpenAICompletions(CompletionsCapable):
     @property
     def completions_path(self) -> str:
         return "/v1/completions"
+
+    def unknown_model_error(self, message: str) -> dict:
+        return openai_unknown_model_error(message)
 
     def parse_completions_request(self, body: dict) -> tuple[str, InferenceRequest]:
         prompt_str, prompt_ids = parse_completion_prompt(body.get("prompt", ""))

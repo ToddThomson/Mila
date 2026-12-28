@@ -11,6 +11,7 @@ export module Logging.NullSink;
 
 import std;
 import Logging.Logger;
+import Logging.LogLevel;
 
 namespace Mila::Logging
 {

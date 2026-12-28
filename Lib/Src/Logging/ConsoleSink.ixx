@@ -16,6 +16,7 @@ export module Logging.ConsoleSink;
 
 import std;
 import Logging.Logger;
+import Logging.LogLevel;
 
 namespace Mila::Logging
 {
@@ -27,7 +28,7 @@ namespace Mila::Logging
      * an optional timestamp and source location to aid diagnostics.
      *
      * Sink selection is an application-level concern. Wire this sink via
-     * Mila::initializeLogger() for CLI or development scenarios.
+     * Mila::initialize() for CLI or development scenarios.
      *
      * @code
      * // Typical wiring in main or Mila::initialize():

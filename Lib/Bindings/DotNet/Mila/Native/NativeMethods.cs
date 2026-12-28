@@ -33,6 +33,9 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial void mila_tokens_free(nint tokens);
 
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial void mila_segments_free(nint segments);
+
     // Store, tokenizer and chat protocol (section 3.3)
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
@@ -43,6 +46,15 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int mila_tokenizer_encode(TokenizerHandle tokenizer, string text, out nint tokens, out long count);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int mila_tokenizer_encode_segments(
+        TokenizerHandle tokenizer,
+        string text,
+        NativeTextSegment* segments,
+        long segmentCount,
+        out nint tokens,
+        out long count);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int mila_tokenizer_decode(TokenizerHandle tokenizer, int* tokens, long count, out nint text);
@@ -62,6 +74,8 @@ internal static unsafe partial class NativeMethods
         string historyJson,
         string? toolsJson,
         out nint prompt,
+        out nint segments,
+        out long segmentCount,
         out int beginsInReasoning);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]

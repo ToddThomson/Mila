@@ -36,6 +36,9 @@ namespace Mila::Dnn::Conversation
         /**
          * @brief Render a conversation and the tools offered as the template's prompt, primed for generation.
          *
+         * What the history and the tools bring is data in the prompt, whatever it spells out: only the template's own
+         * markers are markup, and only they are encoded as special tokens (PromptText).
+         *
          * @throws std::invalid_argument for a template variable the template does not accept, or a
          *         history the template cannot render -- each implementation names its own.
          */
@@ -79,7 +82,7 @@ namespace Mila::Dnn::Conversation
          * What continues a turn after a call, for a consumer that appends to a live cache rather
          * than re-rendering the conversation.
          */
-        virtual std::string formatToolResult( std::string_view name, std::string_view result ) const = 0;
+        virtual PromptText formatToolResult( std::string_view name, std::string_view result ) const = 0;
 
         /**
          * @brief What the template writes after a reply that ended in calls, through where the model resumes.

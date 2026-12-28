@@ -149,39 +149,40 @@ namespace Mila::Dnn::Gemma
 
             const bool thinking = variable( options, "enable_thinking" ) == "true";
             const bool preserve_thinking = variable( options, "preserve_thinking" ) == "true";
-            const std::string declarations = serializeToolDeclarations( options.tools_json );
+            const Conversation::PromptText declarations = renderToolDeclarations( options.tools_json );
             const bool first_is_system = !history.empty() && history.front().role == Conversation::Role::System;
 
             enum class Previous { None, Think, Tool, ToolCall, ToolResponse };
 
             Previous previous = Previous::None;
-            std::string prompt( kBos );
+            Conversation::PromptText prompt;
+            prompt.markup( kBos );
 
-            if ( thinking || !declarations.empty() || first_is_system )
+            if ( thinking || !declarations.text.empty() || first_is_system )
             {
-                prompt += kTurnOpen;
-                prompt += "system\n";
+                prompt.markup( kTurnOpen );
+                prompt.markup( "system\n" );
 
                 if ( thinking )
                 {
-                    prompt += kThink;
-                    prompt += "\n";
+                    prompt.markup( kThink );
+                    prompt.markup( "\n" );
                     previous = Previous::Think;
                 }
 
                 if ( first_is_system )
                 {
-                    prompt += detail::templateTrim( history.front().content );
+                    prompt.data( detail::templateTrim( history.front().content ) );
                 }
 
-                if ( !declarations.empty() )
+                if ( !declarations.text.empty() )
                 {
-                    prompt += declarations;
+                    prompt.append( declarations );
                     previous = Previous::Tool;
                 }
 
-                prompt += kTurnClose;
-                prompt += "\n";
+                prompt.markup( kTurnClose );
+                prompt.markup( "\n" );
             }
 
             const auto turns = first_is_system ? history.subspan( 1 ) : history;
@@ -213,21 +214,23 @@ namespace Mila::Dnn::Gemma
 
                 if ( !( model && previous_role == Conversation::Role::Assistant ) )
                 {
-                    prompt += kTurnOpen;
-                    prompt += roleSpelling( turn.role );
-                    prompt += "\n";
+                    prompt.markup( kTurnOpen );
+                    prompt.markup( roleSpelling( turn.role ) );
+                    prompt.markup( "\n" );
                 }
 
                 const bool after_last_user = !last_user.has_value() || index > *last_user;
 
                 if ( !turn.reasoning.empty() && ( after_last_user || ( preserve_thinking && !turn.tool_calls.empty() ) ) )
                 {
-                    prompt += std::format( "{}thought\n{}\n{}", kChannelOpen, turn.reasoning, kChannelClose );
+                    prompt.markup( std::format( "{}thought\n", kChannelOpen ) );
+                    prompt.data( turn.reasoning );
+                    prompt.markup( std::format( "\n{}", kChannelClose ) );
                 }
 
                 for ( const auto& call : turn.tool_calls )
                 {
-                    prompt += formatCall( call );
+                    prompt.append( formatCall( call ) );
                     previous = Previous::ToolCall;
                 }
 
@@ -237,14 +240,14 @@ namespace Mila::Dnn::Gemma
                 {
                     for ( std::size_t next = index + 1; next < turns.size() && turns[ next ].role == Conversation::Role::Tool; ++next )
                     {
-                        prompt += formatToolResponseText( turns[ next ].tool_name, turns[ next ].content );
+                        prompt.append( renderToolResponseText( turns[ next ].tool_name, turns[ next ].content ) );
                         results = true;
                         previous = Previous::ToolResponse;
                     }
                 }
 
                 const std::string content = model ? detail::stripThinking( turn.content ) : std::string( detail::templateTrim( turn.content ) );
-                prompt += content;
+                prompt.data( content );
 
                 std::optional<Conversation::Role> next_role;
 
@@ -265,10 +268,10 @@ namespace Mila::Dnn::Gemma
 
                 if ( previous == Previous::ToolCall && !results )
                 {
-                    prompt += kToolResponseOpen;
+                    prompt.markup( kToolResponseOpen );
                 } else if ( !continues_into_next && !resumes ) {
-                    prompt += kTurnClose;
-                    prompt += "\n";
+                    prompt.markup( kTurnClose );
+                    prompt.markup( "\n" );
                 }
 
                 previous_role = turn.role;
@@ -278,16 +281,16 @@ namespace Mila::Dnn::Gemma
 
             if ( previous != Previous::ToolResponse && previous != Previous::ToolCall )
             {
-                prompt += kTurnOpen;
-                prompt += "model\n";
+                prompt.markup( kTurnOpen );
+                prompt.markup( "model\n" );
 
                 if ( !thinking )
                 {
-                    prompt += kThoughtPrime;
+                    prompt.markup( kThoughtPrime );
                 }
             } else if ( previous == Previous::ToolResponse && thinking ) {
-                prompt += kChannelOpen;
-                prompt += "thought\n";
+                prompt.markup( kChannelOpen );
+                prompt.markup( "thought\n" );
                 begins_in_reasoning = true;
             }
 
@@ -299,9 +302,9 @@ namespace Mila::Dnn::Gemma
             return grammar_;
         }
 
-        std::string formatToolResult( std::string_view name, std::string_view result ) const override
+        Conversation::PromptText formatToolResult( std::string_view name, std::string_view result ) const override
         {
-            return formatToolResponseText( name, result );
+            return renderToolResponseText( name, result );
         }
 
         /**
@@ -320,7 +323,7 @@ namespace Mila::Dnn::Gemma
                 throw std::invalid_argument( "Gemma chat template: a reply that made calls continues with their results" );
             }
 
-            std::string text;
+            Conversation::PromptText text;
 
             for ( const auto& result : results )
             {
@@ -329,15 +332,15 @@ namespace Mila::Dnn::Gemma
                     throw std::invalid_argument( "Gemma chat template: a tool result must name its tool" );
                 }
 
-                text += formatToolResponseText( result.tool_name, result.content );
+                text.append( renderToolResponseText( result.tool_name, result.content ) );
             }
 
             const bool thinking = variable( options, "enable_thinking" ) == "true";
 
             if ( thinking )
             {
-                text += kChannelOpen;
-                text += "thought\n";
+                text.markup( kChannelOpen );
+                text.markup( "thought\n" );
             }
 
             return { std::move( text ), thinking };
@@ -370,11 +373,11 @@ namespace Mila::Dnn::Gemma
         }
 
         /// The template requires arguments to be a mapping; it renders keys sorted (dictsort).
-        static std::string formatCall( const Conversation::ToolCall& call )
+        static Conversation::PromptText formatCall( const Conversation::ToolCall& call )
         {
             if ( call.arguments.empty() )
             {
-                return std::format( "{}call:{}{{}}{}", kToolCallOpen, call.name, kToolCallClose );
+                return renderToolCall( call.name, "{}" );
             }
 
             const nlohmann::json arguments = nlohmann::json::parse( call.arguments, nullptr, false );
@@ -385,7 +388,7 @@ namespace Mila::Dnn::Gemma
                     "Gemma chat template: the arguments of call '{}' are not a JSON object", call.name ) );
             }
 
-            return formatToolCall( call.name, call.arguments );
+            return renderToolCall( call.name, call.arguments );
         }
 
         static void validateToolTurns( std::span<const Conversation::Turn> history )

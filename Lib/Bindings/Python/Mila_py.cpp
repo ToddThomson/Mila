@@ -161,7 +161,26 @@ static void bind_tokenizer( py::module_& m )
                 return self.encode( text );
             },
             py::arg( "text" ),
-            "Encode UTF-8 text to a list of token IDs." )
+            "Encode UTF-8 text to a list of token IDs. A model's control token spelled out in the text is that token." )
+        .def( "encode",
+            []( Tokenizer& self, const py::dict& prompt ) -> std::vector<int32_t> {
+                if ( !prompt.contains( "text" ) || !prompt.contains( "segments" ) )
+                {
+                    throw py::value_error( "encode takes text, or a prompt as ChatProtocol.format_prompt returns it, "
+                        "with its 'text' and 'segments'" );
+                }
+
+                const auto text = prompt[ "text" ].cast<std::string>();
+                const auto segments = prompt[ "segments" ].cast<std::vector<std::tuple<std::size_t, bool, bool>>>();
+
+                py::gil_scoped_release _;
+                return self.encodeSegments( text, segments );
+            },
+            py::arg( "prompt" ),
+            "Encode a prompt from ChatProtocol.format_prompt.\n\n"
+            "Pass the whole prompt, not its 'text': a control token spelled out in a message, a page or a\n"
+            "tool's result is then encoded as the characters it is written with, and cannot end the turn\n"
+            "it stands in or begin another." )
         .def( "decode",
             []( Tokenizer& self, const std::vector<int32_t>& ids, const std::string& errors ) {
                 std::string bytes;
@@ -494,7 +513,7 @@ static void bind_distribution( py::module_& m )
         py::arg( "name" ),
         py::arg( "device_index" ) = py::none(),
         "The weight formats an installed model runs at on the device, as the planner\n"
-        "answers it against the device's whole memory. Call initialize() first.\n"
+        "answers it against the device's whole memory.\n"
         "device_index None (default) asks of every CUDA device.\n\n"
         "The stored format comes first when it fits. Unquantized weights also list\n"
         "'fp8' and 'fp4' when those fit, which quantize as the model loads. An empty list\n"
@@ -528,7 +547,7 @@ static void bind_runtime( py::module_& m )
             } );
 
     m.def( "cuda_devices", &Mila::Bindings::cudaDevices,
-        "The CUDA devices Mila can run on, in device_index order. Call initialize() first.\n\n"
+        "The CUDA devices Mila can run on, in device_index order.\n\n"
         "The index is CUDA's, which can differ from the one nvidia-smi prints; the PCI\n"
         "domain, bus and device identify the same card in both." );
 
@@ -1422,12 +1441,13 @@ static void bind_chat_protocol_object( py::module_& m )
         .def( "format_prompt",
             [json]( const ChatProtocolHandle& self, const py::object& history,
                 const std::map<std::string, std::string>& template_variables, const std::string& tools_json ) {
-                const auto [ text, begins_in_reasoning ] = self.formatPrompt(
+                const auto rendered = self.formatPrompt(
                     json().attr( "dumps" )( history ).cast<std::string>(), template_variables, tools_json );
 
                 py::dict prompt;
-                prompt[ "text" ] = text;
-                prompt[ "reply_begins_in_reasoning" ] = begins_in_reasoning;
+                prompt[ "text" ] = rendered.text;
+                prompt[ "segments" ] = rendered.segments;
+                prompt[ "reply_begins_in_reasoning" ] = rendered.reply_begins_in_reasoning;
 
                 return prompt;
             },
@@ -1445,7 +1465,8 @@ static void bind_chat_protocol_object( py::module_& m )
             "                        template_variables. Values are text: 'true', 'low'. Unset ones take\n"
             "                        the template's default.\n"
             "    tools_json:         JSON array of the tools offered, or '' for none.\n\n"
-            "Returns {'text', 'reply_begins_in_reasoning'}; pass it to parse_reply with the reply.\n"
+            "Returns {'text', 'segments', 'reply_begins_in_reasoning'}. Pass it whole to Tokenizer.encode and,\n"
+            "with the reply, to parse_reply. 'segments' says which of the text is the template's own.\n"
             "Raises ValueError for a setting the template does not accept or a conversation it cannot\n"
             "render, naming what it accepts." )
         .def( "parse_reply",
@@ -1460,9 +1481,19 @@ static void bind_chat_protocol_object( py::module_& m )
             "tool_calls lists every call the model made, in order, as {'name', 'arguments'}.\n"
             "malformed_tool_calls holds each call the model wrote that could not be read, as written:\n"
             "it is never dispatched, and never silently dropped." )
-        .def( "format_tool_result", &ChatProtocolHandle::formatToolResult,
+        .def( "format_tool_result",
+            []( const ChatProtocolHandle& self, const std::string& name, const std::string& result ) {
+                const auto rendered = self.formatToolResult( name, result );
+
+                py::dict text;
+                text[ "text" ] = rendered.text;
+                text[ "segments" ] = rendered.segments;
+
+                return text;
+            },
             py::arg( "name" ), py::arg( "result" ),
-            "One tool result as the template writes it, for appending to a turn already in progress." )
+            "One tool result as the template writes it, for appending to a turn already in progress.\n\n"
+            "Returns {'text', 'segments'}, which Tokenizer.encode takes whole." )
         .def_property_readonly( "markers",
             [json]( const ChatProtocolHandle& self ) { return json().attr( "loads" )( self.markersJson() ); },
             "Where reasoning and calls begin and end in the model's output, and the text after which\n"
@@ -1528,7 +1559,8 @@ PYBIND11_MODULE( _mila, m )
             Mila::Bindings::initialize( level );
         },
         py::arg( "log_level" ) = "warning",
-        "Initialize the Mila framework. log_level: trace | info | warning | error." );
+        "Print Mila's log on the console, from log_level up: trace | info | warning | error.\n"
+        "Optional: without it Mila runs the same and logs nothing." );
 
     bind_runtime( m );
     bind_stop_controller( m );

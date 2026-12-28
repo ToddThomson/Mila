@@ -427,7 +427,7 @@ static void printUsage( const char* prog_name )
         << "\n";
 
     // What is loadable is what is installed, so the list is read rather than compiled in.
-    // No budget: this runs before Mila::initialize(), so there is no device to cost against.
+    // No budget: help answers at once, and reading a device's memory opens it.
     const ModelListing listing = describeInstalledModels();
 
     for ( const auto& line : listing.table )

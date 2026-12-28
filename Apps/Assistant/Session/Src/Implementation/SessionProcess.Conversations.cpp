@@ -395,7 +395,7 @@ namespace Mila::Assistant
     {
         Mila::Agents::Agent& agent = model_.agent();
         auto& model = agent.model().model();
-        const auto tokens = agent.model().tokenizer().encode( prompt.text );
+        const auto tokens = agent.model().tokenizer().encodeSegments( prompt.text, prompt.segments );
 
         if ( static_cast<dim_t>( tokens.size() ) + reply_tokens > agent.plan().contextLength() )
         {

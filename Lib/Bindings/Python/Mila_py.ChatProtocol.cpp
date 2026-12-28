@@ -161,13 +161,29 @@ namespace Mila::Bindings
             Implementation{ std::make_unique<const Dnn::Llama::LlamaChatProtocol>( Dnn::Llama::LlamaChatProtocol::llama32() ) } ) );
     }
 
-    std::pair<std::string, bool> ChatProtocolHandle::formatPrompt( const std::string& history_json,
+    namespace
+    {
+        RenderedPrompt rendered( const Dnn::Conversation::PromptText& text, bool begins_in_reasoning )
+        {
+            RenderedPrompt prompt{ text.text, {}, begins_in_reasoning };
+            prompt.segments.reserve( text.segments.size() );
+
+            for ( const auto& segment : text.segments )
+            {
+                prompt.segments.emplace_back( segment.length, segment.special_tokens, segment.joined );
+            }
+
+            return prompt;
+        }
+    }
+
+    RenderedPrompt ChatProtocolHandle::formatPrompt( const std::string& history_json,
         const std::map<std::string, std::string>& template_variables, const std::string& tools_json ) const
     {
         const auto turns = turnsFromJson( history_json );
-        auto prompt = implementation_->protocol->formatPrompt( turns, { template_variables, tools_json } );
+        const auto prompt = implementation_->protocol->formatPrompt( turns, { template_variables, tools_json } );
 
-        return { std::move( prompt.text ), prompt.reply_begins_in_reasoning };
+        return rendered( prompt, prompt.reply_begins_in_reasoning );
     }
 
     std::string ChatProtocolHandle::parseReply( const std::string& text, bool reply_begins_in_reasoning ) const
@@ -188,9 +204,9 @@ namespace Mila::Bindings
             { "malformed_tool_calls", reply.malformed_tool_calls } }.dump();
     }
 
-    std::string ChatProtocolHandle::formatToolResult( const std::string& name, const std::string& result ) const
+    RenderedPrompt ChatProtocolHandle::formatToolResult( const std::string& name, const std::string& result ) const
     {
-        return implementation_->protocol->formatToolResult( name, result );
+        return rendered( implementation_->protocol->formatToolResult( name, result ), false );
     }
 
     std::string ChatProtocolHandle::markersJson() const

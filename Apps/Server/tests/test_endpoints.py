@@ -44,8 +44,10 @@ class FakeWorker:
         self.lengths = []
         self.begins_in_reasoning = []
 
-    async def encode(self, text):
-        self.prompts.append(text)
+    async def encode(self, prompt):
+        # The whole prompt, whose segments say what in it is the template's own.
+        assert sum(length for length, _, _ in prompt["segments"]) == len(prompt["text"].encode())
+        self.prompts.append(prompt["text"])
 
         return [1, 2, 3, 4]
 
@@ -983,3 +985,46 @@ def test_anthropic_counts_the_cached_part_beside_the_input_and_the_thinking_insi
     # The stream opens before the prompt is read; the closing event's counts replace the opening ones.
     assert opened == [{"input_tokens": 4, "output_tokens": 0}]
     assert closed == [buffered]
+
+
+# ---------------------------------------------------------------------------
+# The model a request names (InferenceServerWire.md 3.6)
+# ---------------------------------------------------------------------------
+
+ROUTES = [
+    (OpenAIAdapter, "/v1/chat/completions", ASK),
+    (OpenAIAdapter, "/v1/responses", {"input": "Weather?"}),
+    (OpenAIAdapter, "/v1/completions", {"prompt": "Weather?"}),
+    (AnthropicAdapter, "/v1/messages", {**ASK, "max_tokens": 64}),
+]
+
+
+@pytest.mark.parametrize("adapter, path, body", ROUTES)
+@pytest.mark.parametrize("stream", [False, True])
+def test_a_model_that_is_not_loaded_is_refused_in_the_apis_own_words(serve, adapter, path, body, stream):
+    http, fake = serve(adapter(), mila.ChatProtocol.qwen(), QWEN_ANSWER)
+    loaded.name = "Qwen4-35B-A3B-q4_0"
+
+    refused = http.post(path, json={**body, "model": "gemma-4-12B-it-q4_0", "stream": stream})
+    error = refused.json()["error"]
+
+    assert refused.status_code == 404
+    assert "gemma-4-12B-it-q4_0" in error["message"] and "Qwen4-35B-A3B-q4_0" in error["message"]
+    assert fake.prompts == []
+
+    if adapter is AnthropicAdapter:
+        assert refused.json()["type"] == "error" and error["type"] == "not_found_error"
+    else:
+        assert (error["code"], error["param"]) == ("model_not_found", "model")
+
+
+@pytest.mark.parametrize("adapter, path, body", [route for route in ROUTES if route[1] != "/v1/completions"])
+@pytest.mark.parametrize("named", [{}, {"model": "Qwen4-35B-A3B-q4_0"}, {"model": "qwen4-35b-a3b-Q4_0"}])
+def test_the_loaded_model_is_served_by_its_name_in_any_case_and_by_none(serve, adapter, path, body, named):
+    http, _ = serve(adapter(), mila.ChatProtocol.qwen(), QWEN_ANSWER)
+    loaded.name = "Qwen4-35B-A3B-q4_0"
+
+    served = http.post(path, json={**body, **named})
+
+    assert served.status_code == 200
+    assert served.json()["model"] == "Qwen4-35B-A3B-q4_0"

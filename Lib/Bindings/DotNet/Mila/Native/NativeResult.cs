@@ -61,6 +61,22 @@ internal static unsafe class NativeResult
         }
     }
 
+    /// <summary>Copies the segments the library allocated, then frees them.</summary>
+    internal static NativeTextSegment[] TakeSegments(nint segments, long count)
+    {
+        try
+        {
+            int length = checked((int)count);
+            ReadOnlySpan<NativeTextSegment> source = new ReadOnlySpan<NativeTextSegment>((NativeTextSegment*)segments, length);
+
+            return source.ToArray();
+        }
+        finally
+        {
+            NativeMethods.mila_segments_free(segments);
+        }
+    }
+
     /// <summary>Copies a token array the library allocated, then frees it.</summary>
     internal static int[] TakeTokens(nint tokens, long count)
     {

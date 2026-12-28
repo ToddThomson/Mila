@@ -7,6 +7,10 @@ module;
 #include <cstdio>
 #include <stdio.h>
 
+#ifdef _WIN32
+#include <share.h>
+#endif
+
 module Core.FilePath;
 
 import std;
@@ -30,11 +34,8 @@ namespace Mila::Core
 #ifdef _WIN32
         const std::wstring wide_mode( mode.begin(), mode.end() );
 
-        // Deprecated by the MSVC CRT in favour of _wfopen_s, which opens the file for this process alone.
-#ifdef _MSC_VER
-#pragma warning( suppress : 4996 )
-#endif
-        return FileHandle( ::_wfopen( path.c_str(), wide_mode.c_str() ), &std::fclose );
+        // Shared as fopen shares it: _wfopen_s would open the file for this process alone.
+        return FileHandle( ::_wfsopen( path.c_str(), wide_mode.c_str(), _SH_DENYNO ), &std::fclose );
 #else
         return FileHandle( std::fopen( path.c_str(), std::string( mode ).c_str() ), &std::fclose );
 #endif

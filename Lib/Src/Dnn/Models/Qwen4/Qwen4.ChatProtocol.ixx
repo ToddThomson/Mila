@@ -39,9 +39,19 @@ namespace Mila::Dnn::Qwen4
             "You are provided with function signatures within <tools></tools> XML tags:\n<tools>\n";
 
         inline constexpr std::string_view kToolsFooter =
-            "</tools>\n\nIf you choose to call a function, use exactly this format:\n"
-            "<tool_call>\n<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n"
-            "</function>\n</tool_call>";
+            "</tools>\n\nIf you choose to call a function, use exactly this format:\n";
+
+        inline constexpr std::string_view kCallExample =
+            "<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n";
+
+        /// Qwen 4 was trained on each segment's own tokens (encoding_qwen4.py in its repository), so no token spans two.
+        inline Conversation::PromptText emptyPrompt()
+        {
+            Conversation::PromptText prompt;
+            prompt.joins_segments = false;
+
+            return prompt;
+        }
 
         inline std::optional<Conversation::ToolCall> readToolCall( std::string_view span )
         {
@@ -78,6 +88,8 @@ namespace Mila::Dnn::Qwen4
      * Its variables are the template's own: enable_thinking (true), reasoning_effort (xhigh, high, low; read only
      * while thinking is on) and preserve_thinking (true). Thinking off is the template's effort "off". A result keeps
      * the place it is given: the template orders a run of results by call ids, which a Turn does not carry.
+     *
+     * Its segments are those of the encoder published with the model (encoding_qwen4.py), whose ids it was trained on.
      */
     export class Qwen4ChatProtocol final : public Conversation::Protocol
     {
@@ -109,27 +121,32 @@ namespace Mila::Dnn::Qwen4
             const bool thinking = variable( options, "enable_thinking" ) == "true";
             const bool preserve_thinking = variable( options, "preserve_thinking" ) == "true";
 
-            std::string prompt = "<|im_start|>system\nReasoning effort is set to ";
-            prompt += thinking ? variable( options, "reasoning_effort" ) : std::string_view( "off" );
-            prompt += ".";
+            Conversation::PromptText prompt = detail::emptyPrompt();
+
+            prompt.markup( "<|im_start|>system\n" );
+            prompt.data( std::format( "Reasoning effort is set to {}.",
+                thinking ? variable( options, "reasoning_effort" ) : std::string_view( "off" ) ) );
 
             const nlohmann::ordered_json tools = parseTools( options.tools_json );
 
             if ( !tools.empty() )
             {
-                prompt += "\n\n";
-                prompt += detail::kToolsHeader;
+                prompt.markup( "\n\n" );
+                prompt.markup( detail::kToolsHeader );
 
                 for ( const auto& tool : tools )
                 {
-                    prompt += Conversation::templateJson( asFunction( tool ) );
-                    prompt += "\n";
+                    prompt.data( Conversation::templateJson( asFunction( tool ) ) );
+                    prompt.markup( "\n" );
                 }
 
-                prompt += detail::kToolsFooter;
+                prompt.markup( detail::kToolsFooter );
+                prompt.markup( "<tool_call>\n" );
+                prompt.data( detail::kCallExample );
+                prompt.markup( "</tool_call>" );
             }
 
-            prompt += "<|im_end|>\n";
+            prompt.markup( "<|im_end|>\n" );
 
             // With preserve_thinking off, reasoning survives only on and after the last user turn.
             const std::optional<std::size_t> last_user = lastUserIndex( history );
@@ -172,9 +189,12 @@ namespace Mila::Dnn::Qwen4
         }
 
         /// The result as written: the tool turn around it is the whole of the template's framing.
-        std::string formatToolResult( std::string_view, std::string_view result ) const override
+        Conversation::PromptText formatToolResult( std::string_view, std::string_view result ) const override
         {
-            return std::string( result );
+            Conversation::PromptText text = detail::emptyPrompt();
+            text.data( result );
+
+            return text;
         }
 
         /**
@@ -192,7 +212,8 @@ namespace Mila::Dnn::Qwen4
                 throw std::invalid_argument( "Qwen 4 chat template: a reply that made calls continues with their results" );
             }
 
-            std::string text = "<|im_end|>\n";
+            Conversation::PromptText text = detail::emptyPrompt();
+            text.markup( "<|im_end|>\n" );
 
             for ( const auto& result : results )
             {
@@ -288,44 +309,43 @@ namespace Mila::Dnn::Qwen4
             return std::nullopt;
         }
 
-        static void appendTurn( std::string& prompt, std::string_view role, std::string_view content )
+        static void appendTurn( Conversation::PromptText& prompt, std::string_view role, std::string_view content )
         {
-            prompt += "<|im_start|>";
-            prompt += role;
-            prompt += "\n";
-            prompt += content;
-            prompt += "<|im_end|>\n";
+            prompt.markup( std::format( "<|im_start|>{}\n", role ) );
+            prompt.data( content );
+            prompt.markup( "<|im_end|>\n" );
         }
 
-        static void appendToolResult( std::string& prompt, std::string_view content )
+        static void appendToolResult( Conversation::PromptText& prompt, std::string_view content )
         {
-            prompt += "<|im_start|>tool\n";
-            prompt += content;
-            prompt += "\n<|im_end|>\n";
+            prompt.markup( "<|im_start|>tool\n" );
+            prompt.data( content );
+            prompt.markup( "\n<|im_end|>\n" );
         }
 
-        static void appendPrimer( std::string& prompt, bool thinking )
+        static void appendPrimer( Conversation::PromptText& prompt, bool thinking )
         {
-            prompt += "<|im_start|>assistant\n";
-            prompt += Qwen::kThinkOpen;
+            prompt.markup( "<|im_start|>assistant\n" );
+            prompt.markup( Qwen::kThinkOpen );
 
             if ( !thinking )
             {
-                prompt += Qwen::kThinkClose;
+                prompt.markup( Qwen::kThinkClose );
             }
         }
 
-        static void appendAssistant( std::string& prompt, const Conversation::Turn& turn, std::string_view reasoning )
+        static void appendAssistant( Conversation::PromptText& prompt, const Conversation::Turn& turn, std::string_view reasoning )
         {
-            prompt += "<|im_start|>assistant\n";
-            prompt += Qwen::kThinkOpen;
-            prompt += reasoning;
-            prompt += Qwen::kThinkClose;
-            prompt += detail::trim( turn.content );
+            prompt.markup( "<|im_start|>assistant\n" );
+            prompt.markup( Qwen::kThinkOpen );
+            prompt.data( reasoning );
+            prompt.markup( Qwen::kThinkClose );
+            prompt.data( detail::trim( turn.content ) );
 
             for ( const auto& call : turn.tool_calls )
             {
-                prompt += std::format( "{}\n<function={}>\n", Qwen::kToolCallOpen, call.name );
+                // Everything between the call's markers is one segment, as the model was trained on it.
+                std::string body = std::format( "<function={}>\n", call.name );
 
                 if ( !detail::trim( call.arguments ).empty() )
                 {
@@ -339,18 +359,21 @@ namespace Mila::Dnn::Qwen4
 
                     for ( auto entry = arguments.begin(); entry != arguments.end(); ++entry )
                     {
-                        prompt += std::format( "<parameter={}>\n", entry.key() );
-                        prompt += entry.value().is_string()
+                        body += std::format( "<parameter={}>\n", entry.key() );
+                        body += entry.value().is_string()
                             ? entry.value().get<std::string>() : Conversation::templateJson( entry.value() );
-                        prompt += "\n</parameter>\n";
+                        body += "\n</parameter>\n";
                     }
                 }
 
-                prompt += "</function>\n";
-                prompt += Qwen::kToolCallClose;
+                body += "</function>\n";
+
+                prompt.markup( std::format( "{}\n", Qwen::kToolCallOpen ) );
+                prompt.data( body );
+                prompt.markup( Qwen::kToolCallClose );
             }
 
-            prompt += "<|im_end|>\n";
+            prompt.markup( "<|im_end|>\n" );
         }
     };
 }

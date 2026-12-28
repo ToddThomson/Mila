@@ -35,6 +35,7 @@ export import Core.RandomGenerator;
 // Logging
 // ====================================================================
 export import Logging.Logger;
+export import Logging.LogLevel;
 export import Logging.ConsoleSink;
 export import Logging.FileSink;
 export import Logging.NullSink;
@@ -95,7 +96,6 @@ export import Compute.OptimizerBase;
 // DeviceRegistryHelpers exports free functions (getDeviceCount / listDevicesByName / listDevicesByType /
 // findDeviceByStableIdentity) that the test suite uses pervasively as CUDA-availability guards; unqualified calls
 // resolve only if the module is re-exported here.
-import Compute.DeviceRegistrar; // Not part of the Mila public API
 export import Compute.DeviceRegistry;
 export import Compute.DeviceRegistryHelpers;
 
@@ -345,6 +345,7 @@ export import Dnn.Models.Conversation.ToolCall;
 export import Dnn.Models.Conversation.Turn;
 export import Dnn.Models.Conversation.TemplateVariable;
 export import Dnn.Models.Conversation.PromptOptions;
+export import Dnn.Models.Conversation.PromptText;
 export import Dnn.Models.Conversation.Prompt;
 export import Dnn.Models.Conversation.Reply;
 export import Dnn.Models.Conversation.ReplyGrammar;
@@ -420,6 +421,7 @@ export import Dnn.Optimizers.AdamWConfig;
 // Dnn - Data
 // ============================================================================
 export import Data.DataLoader;
+export import Data.TextSegment;
 export import Data.Tokenizer;
 export import Data.TokenizerType;
 
@@ -581,12 +583,11 @@ namespace Mila
     }
 
     /**
-     * @brief Initializes the Mila framework.
+     * @brief Chooses where Mila's log goes, and the seed of its random numbers.
      *
-     * Must be called before using any other Mila functionality. If no sink is
-     * provided a NullSink is used, suppressing all log output -- appropriate for
-     * applications linking Mila as a static library that manage their own logging.
-     * Pass an explicit sink to opt in to Mila log output.
+     * A program that never calls it runs the same: nothing is logged, the seed is
+     * random, and the devices are found when they are first needed. With no sink
+     * given a NullSink is used, which logs nothing either.
      *
      * @param randomSeed  Random seed for reproducibility. 0 = non-deterministic.
      * @param sink        Logging sink to register. nullptr = NullSink (silent).
@@ -634,19 +635,11 @@ namespace Mila
             Logging::Logger::info( "Initialized random generator with non-deterministic seed." );
         }
 
-        Dnn::Compute::DeviceRegistrar::instance();
-
-        Logging::Logger::info( "Mila framework initialized successfully." );
-
         return true;
     }
 
     /**
-     * @brief Shuts down the Mila framework and releases all resources.
-     *
-     * Flushes any pending log output through the registered sink before
-     * releasing it. After this call no further log calls should be made
-     * until initialize() is called again.
+     * @brief Releases the sink initialize() registered. Nothing is logged after it.
      *
      * @throws Any exception thrown during shutdown is propagated to the caller.
      */

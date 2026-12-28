@@ -668,7 +668,7 @@ namespace Mila::Tests::Dnn::Models
 
     TEST( LlamaChatProtocolResult, IsJsonQuoted )
     {
-        EXPECT_EQ( LlamaChatProtocol::llama31().formatToolResult( "get_weather", "Sunny, \"21\" C" ), R"("Sunny, \"21\" C")" );
+        EXPECT_EQ( LlamaChatProtocol::llama31().formatToolResult( "get_weather", "Sunny, \"21\" C" ).text, R"("Sunny, \"21\" C")" );
     }
 
     // ---- Continuing a reply that made calls ----------------------------------------

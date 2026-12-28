@@ -13,6 +13,32 @@ struct mila_chat_protocol
     const mock_model_record* record;
 };
 
+/* A prompt being rendered: its text, and the segments that say which of it the template wrote. */
+typedef struct mock_prompt
+{
+    mock_buffer text;
+    mock_buffer segments;
+} mock_prompt;
+
+static void mock_prompt_append( mock_prompt* prompt, const char* text, bool markup )
+{
+    const mila_text_segment segment = { text != NULL ? (int64_t)strlen( text ) : 0, markup ? 1 : 0, 1 };
+
+    if ( segment.length == 0 )
+    {
+        return;
+    }
+
+    mock_buffer_append_text( &prompt->text, text );
+    mock_buffer_append( &prompt->segments, (const char*)&segment, sizeof( segment ) );
+}
+
+static void mock_prompt_free( mock_prompt* prompt )
+{
+    mock_buffer_free( &prompt->text );
+    mock_buffer_free( &prompt->segments );
+}
+
 MILA_API mila_status mila_chat_protocol_for_installed_model( const char* name, mila_chat_protocol** out_protocol )
 {
     mock_clear_error();
@@ -227,7 +253,7 @@ static mila_status read_turn_fields( mock_json_reader* reader, mock_buffer* role
     }
 }
 
-static mila_status render_turn( mock_json_reader* reader, mock_buffer* prompt )
+static mila_status render_turn( mock_json_reader* reader, mock_prompt* prompt )
 {
     if ( !mock_json_consume( reader, '{' ) )
     {
@@ -248,14 +274,14 @@ static mila_status render_turn( mock_json_reader* reader, mock_buffer* prompt )
 
     if ( status == MILA_OK )
     {
-        mock_buffer_append_char( prompt, '<' );
-        mock_buffer_append_text( prompt, role_name );
-        mock_buffer_append_char( prompt, '>' );
-        mock_buffer_append_text( prompt, content.data != NULL ? content.data : "" );
-        mock_buffer_append_text( prompt, calls.data != NULL ? calls.data : "" );
-        mock_buffer_append_text( prompt, "</" );
-        mock_buffer_append_text( prompt, role_name );
-        mock_buffer_append_text( prompt, ">\n" );
+        mock_prompt_append( prompt, "<", true );
+        mock_prompt_append( prompt, role_name, true );
+        mock_prompt_append( prompt, ">", true );
+        mock_prompt_append( prompt, content.data, false );
+        mock_prompt_append( prompt, calls.data, false );
+        mock_prompt_append( prompt, "</", true );
+        mock_prompt_append( prompt, role_name, true );
+        mock_prompt_append( prompt, ">\n", true );
     }
 
     mock_buffer_free( &role );
@@ -265,7 +291,7 @@ static mila_status render_turn( mock_json_reader* reader, mock_buffer* prompt )
     return status;
 }
 
-static mila_status render_history( const char* history_json, mock_buffer* prompt )
+static mila_status render_history( const char* history_json, mock_prompt* prompt )
 {
     mock_json_reader reader = { history_json };
 
@@ -314,17 +340,21 @@ MILA_API mila_status mila_chat_protocol_format_prompt(
     const char* history_json,
     const char* tools_json,
     char** out_prompt,
+    mila_text_segment** out_segments,
+    int64_t* out_segment_count,
     int32_t* out_begins_in_reasoning )
 {
     mock_clear_error();
 
-    if ( protocol == NULL || history_json == NULL || out_prompt == NULL || out_begins_in_reasoning == NULL )
+    if ( protocol == NULL || history_json == NULL || out_prompt == NULL || out_segments == NULL
+        || out_segment_count == NULL || out_begins_in_reasoning == NULL )
     {
         return mock_fail( MILA_ERROR_INVALID_ARGUMENT,
-            "protocol, history_json, out_prompt and out_begins_in_reasoning must not be null" );
+            "protocol, history_json, out_prompt, out_segments, out_segment_count and out_begins_in_reasoning must "
+            "not be null" );
     }
 
-    mock_buffer prompt = { 0 };
+    mock_prompt prompt = { 0 };
 
     if ( tools_json != NULL )
     {
@@ -335,30 +365,41 @@ MILA_API mila_status mila_chat_protocol_format_prompt(
             return mock_fail( MILA_ERROR_INVALID_ARGUMENT, "tools must be a list of tool schemas" );
         }
 
-        mock_buffer_append_text( &prompt, "<tools>" );
-        mock_buffer_append_text( &prompt, tools_json );
-        mock_buffer_append_text( &prompt, "</tools>\n" );
+        mock_prompt_append( &prompt, "<tools>", true );
+        mock_prompt_append( &prompt, tools_json, false );
+        mock_prompt_append( &prompt, "</tools>\n", true );
     }
 
     mila_status status = render_history( history_json, &prompt );
 
     if ( status != MILA_OK )
     {
-        mock_buffer_free( &prompt );
+        mock_prompt_free( &prompt );
 
         return status;
     }
 
     bool begins_in_reasoning = protocol->record->begins_in_reasoning;
-    mock_buffer_append_text( &prompt, begins_in_reasoning ? "<assistant><think>" : "<assistant>" );
-    status = mock_release_out( &prompt, out_prompt );
+    mock_prompt_append( &prompt, begins_in_reasoning ? "<assistant><think>" : "<assistant>", true );
 
-    if ( status == MILA_OK )
+    int64_t segment_count = (int64_t)( prompt.segments.length / sizeof( mila_text_segment ) );
+    char* text = mock_buffer_release( &prompt.text );
+    char* segments = mock_buffer_release( &prompt.segments );
+
+    if ( text == NULL || segments == NULL )
     {
-        *out_begins_in_reasoning = begins_in_reasoning ? 1 : 0;
+        free( text );
+        free( segments );
+
+        return mock_fail( MILA_ERROR_RUNTIME, "out of memory" );
     }
 
-    return status;
+    *out_prompt = text;
+    *out_segments = (mila_text_segment*)segments;
+    *out_segment_count = segment_count;
+    *out_begins_in_reasoning = begins_in_reasoning ? 1 : 0;
+
+    return MILA_OK;
 }
 
 MILA_API mila_status mila_chat_protocol_parse_reply(

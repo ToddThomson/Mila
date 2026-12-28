@@ -124,7 +124,7 @@ loop visible, as `Samples/QuickStart/Python/chat.py` does for Python.
 | `mila_status mila_version(char** out_version)` | `version()`, as `Version.txt` writes it |
 | `mila_status mila_cuda_devices_json(char** out_json)` | `cudaDevices()`: a JSON array of `CudaDeviceInfo` |
 | `const char* mila_last_error_message(void)` | |
-| `void mila_string_free(char*)`, `void mila_tokens_free(int32_t*)` | |
+| `void mila_string_free(char*)`, `void mila_tokens_free(int32_t*)`, `void mila_segments_free(mila_text_segment*)` | |
 
 ### 3.3 Store, tokenizer and chat protocol
 
@@ -133,11 +133,12 @@ loop visible, as `Samples/QuickStart/Python/chat.py` does for Python.
 | `mila_status mila_store_list_json(char** out_json)` | `ModelStoreHandle::list()` on the default store: a JSON array of `StoredModelInfo` |
 | `mila_status mila_tokenizer_from_store(const char* name, mila_tokenizer** out)` | `Tokenizer::fromStore` |
 | `mila_status mila_tokenizer_encode(mila_tokenizer*, const char* text, int32_t** out_tokens, int64_t* out_count)` | `encode` |
+| `mila_status mila_tokenizer_encode_segments(mila_tokenizer*, const char* text, const mila_text_segment* segments, int64_t segment_count, int32_t** out_tokens, int64_t* out_count)` | `encodeSegments`: a prompt, whose segments say which of it is the template's (`ModelHandle.md` 3.4) |
 | `mila_status mila_tokenizer_decode(mila_tokenizer*, const int32_t* tokens, int64_t count, char** out_text)` | `decode` |
 | `mila_status mila_tokenizer_eos_token_id(mila_tokenizer*, int32_t* out_id, int32_t* out_present)` | `eosTokenId`; `out_present` is 0 when the vocabulary has none |
 | `void mila_tokenizer_free(mila_tokenizer*)` | |
 | `mila_status mila_chat_protocol_for_installed_model(const char* name, mila_chat_protocol** out)` | `ChatProtocolHandle::forInstalledModel` |
-| `mila_status mila_chat_protocol_format_prompt(mila_chat_protocol*, const char* history_json, const char* tools_json, char** out_prompt, int32_t* out_begins_in_reasoning)` | `formatPrompt` with the template's default variables; `tools_json` may be null |
+| `mila_status mila_chat_protocol_format_prompt(mila_chat_protocol*, const char* history_json, const char* tools_json, char** out_prompt, mila_text_segment** out_segments, int64_t* out_segment_count, int32_t* out_begins_in_reasoning)` | `formatPrompt` with the template's default variables; `tools_json` may be null |
 | `mila_status mila_chat_protocol_parse_reply(mila_chat_protocol*, const char* text, int32_t begins_in_reasoning, char** out_reply_json)` | `parseReply` |
 | `void mila_chat_protocol_free(mila_chat_protocol*)` | |
 
@@ -237,7 +238,7 @@ written the same way.
 |---|---|
 | `MilaRuntime` (static) | `Initialize(LogLevel)`, `Version`, `CudaDevices` -> `IReadOnlyList<CudaDevice>` |
 | `ModelStore` (static) | `List()` -> `IReadOnlyList<StoredModel>` |
-| `Tokenizer` | `FromStore(name)`, `Encode(string)` -> `int[]`, `Decode(ReadOnlySpan<int>)`, `EosTokenId` -> `int?` |
+| `Tokenizer` | `FromStore(name)`, `Encode(FormattedPrompt)` -> `int[]`, `Encode(string)` -> `int[]`, `Decode(ReadOnlySpan<int>)`, `EosTokenId` -> `int?` |
 | `ChatProtocol` | `ForInstalledModel(name)`, `FormatPrompt(IReadOnlyList<ChatTurn>, string? toolsJson)` -> `FormattedPrompt(Prompt, BeginsInReasoning)`, `ParseReply(text, beginsInReasoning)` -> `ParsedReply` |
 | `Model` | `FromStore(name, LoadOptions?)`, `ContextLength`, `Family`, `Generate(ReadOnlySpan<int> prompt, Action<int> onToken, GenerateOptions?, CancellationToken)` -> `FinishReason` |
 | Records | `CudaDevice`, `StoredModel`, `ChatTurn`, `ToolCall`, `FormattedPrompt`, `ParsedReply`, `LoadOptions`, `GenerateOptions` (each knob `T?`), enums `LogLevel`, `FinishReason`, `MilaStatus` |
@@ -296,8 +297,9 @@ through the platform's library search, which looks in the program's own director
 `Mila.csproj` declares the native library, so a build copies it next to every program that references
 `Mila` -- the in-repository form of the `runtimes/<rid>/native` entry a NuGet package carries (open
 decision 3). It comes from `MilaNativeDirectory`, which defaults to `Mock/build`; phase 1b points it at
-`MilaNative`'s build. When it is left at that default and the mock is not built, the build of `Mila`
-configures and builds the mock with CMake first, so opening `Mila.slnx` and running is enough.
+`MilaNative`'s build. When it is left at that default, every build of `Mila` runs CMake on the mock first, so
+opening `Mila.slnx` and running is enough and the tests never meet a mock older than the tree. Built only when it was
+missing, as before, the mock the tests ran against could be weeks old, and one was.
 
 ## 6. `MilaNative` (`Lib/Bindings/Native/`)
 

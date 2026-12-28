@@ -28,7 +28,7 @@ From this directory:
 dotnet test
 ```
 
-The first build compiles the mock into `Mock/build` with CMake, and every build copies it next to the
+Every build brings the mock in `Mock/build` up to date with CMake and copies it next to the
 programs that use the library. To use a `MilaNative` built elsewhere, pass
 `-p:MilaNativeDirectory=<directory>`.
 
@@ -63,7 +63,7 @@ using Model model = Model.FromStore("gemma-4-12b-it-fp4");
 
 ChatTurn[] history = [new ChatTurn("user", "Name three rivers.")];
 FormattedPrompt prompt = protocol.FormatPrompt(history);
-int[] tokens = tokenizer.Encode(prompt.Prompt);
+int[] tokens = tokenizer.Encode(prompt);
 List<int> held = [];
 
 FinishReason reason = model.Generate(tokens, Show);

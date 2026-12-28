@@ -205,6 +205,21 @@ API's default (`n: 1`, `frequency_penalty: 0`) is accepted too. No endpoint writ
 not send: the "You are a helpful assistant." each one supplied is gone, and an absent system message is the
 template's to render.
 
+**The model a request names** (decided 2026-12-27). Every route compares a request's `model` with the model loaded, by the
+store's rule, whatever its case, and refuses any other with a 404 in the API's own shape: `code: "model_not_found"` and
+`param: "model"` on OpenAI's three routes, `not_found_error` on Messages. The message names the model asked for and the one
+loaded. Answering with whatever is loaded, as before, hides a harness still set to another model: one went unnoticed for three
+months. A request with no `model` asked for no other and is served, where OpenAI's own service would refuse it.
+
+- *What the services document:* OpenAI a 404 whose `error.code` is `model_not_found` (its *Error codes* guide), Anthropic a 404
+  `not_found_error` for a resource not found (its *Errors* page). Neither gives the message or an example for an unknown model.
+- *What the harnesses send:* in the 23 requests captured from Claude Code 2.1.300 and an earlier release, Codex 0.162.1 and
+  Hermes Agent 0.22.2, always the one name each was set to. Claude Code does its background work, such as a session's title, with the main model, unless
+  `ANTHROPIC_DEFAULT_HAIKU_MODEL` names another or the key is an Anthropic Console key (its *LLM gateway protocol*); then that
+  model's name is refused, and only that work fails to run here. What Claude Code does after that 404 is not documented.
+- *Run against the refusal* (2026-12-27, Gemma 4 12B Q4_0, one task of reading files and writing an answer): Codex 0.174.0, Hermes Agent 0.22.2 and
+  Claude Code 2.1.337 each finish it and name only the model loaded, Claude Code also with none of its environment switches set.
+
 **System text wherever an API places it** (decided 2026-10-15). Each API has more than one place for system
 text: Responses' `instructions` and `developer` / `system` items, Chat Completions' `system` and `developer`
 messages, Messages' `system` field and the `role: "system"` messages Anthropic defines inside `messages`
@@ -243,6 +258,7 @@ Chat Completions:
 
 | Field | Decided | Note |
 |---|---|---|
+| `model` | the loaded model's name, in any case, or absent; refuse any other with a 404 | *The model a request names*, above |
 | `messages`, `tools` | honour | 3.1; `developer` is `system`; an assistant's `reasoning_content` is its reasoning |
 | `max_completion_tokens`, `max_tokens` | honour | the first wins when both are sent. Absent, the reply may fill the context: the server keeps no length of its own (decided 2026-10-18 -- a 1,024 default from before any reasoning model ran here cut Qwen 3.8 off while it was still thinking), and `/v1/models` reports the context length as `max_output_tokens` |
 | `temperature`, `top_p`, `stop`, `stream` | honour | a sampling knob left out is the model's recommended setting for the thinking the prompt was rendered with (`ChatConfiguration.md` section 5); the server has no sampling setting of its own |
@@ -263,6 +279,7 @@ Responses:
 
 | Field | Decided | Note |
 |---|---|---|
+| `model` | the loaded model's name, in any case, or absent; refuse any other with a 404 | *The model a request names*, above |
 | `input` (text, `message`, `function_call`, `function_call_output`, `reasoning` items), `instructions`, `tools` | honour | 3.1; any other item type is refused, naming it |
 | `tools` of a type other than `function` | not offered, logged | a built-in tool the server cannot run is never declared to the model |
 | `max_output_tokens`, `temperature`, `top_p`, `stream` | honour | absent `max_output_tokens` as Chat Completions' absent length |
@@ -277,6 +294,7 @@ Messages:
 
 | Field | Decided | Note |
 |---|---|---|
+| `model` | the loaded model's name, in any case, or absent; refuse any other with a 404 | *The model a request names*, above |
 | `messages` (text, `tool_use`, `tool_result`, `thinking` blocks; `system` messages placed as above), `system`, `tools` | honour | 3.1; a `tool_result` is split out of its user message as a `Tool` turn (5) |
 | `tools` with a server-side `type` | not offered, logged | as Responses |
 | `max_tokens`, `temperature`, `top_p`, `top_k`, `stop_sequences`, `stream`, `metadata` | honour | |
@@ -348,6 +366,7 @@ between.
   idle connection as an error with a traceback. `mila-server` therefore runs on the selector loop on Windows, which
   does neither and holds at most 512 sockets; on Linux uvicorn chooses. `uvicorn mila_llm_server.app:app` run by
   hand takes uvicorn's default unless given `--loop asyncio:SelectorEventLoop`.
+  Linux has neither fault: `test_connection_reset.py` passes there on uvloop, which uvicorn chooses (2026-12-27).
 - **The foreign-harness flows are the regression gate** (`ROADMAP.md`, both releases): Codex CLI and Claude
   Code CLI pass unchanged after every step.
 

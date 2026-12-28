@@ -16,6 +16,7 @@ export import Dnn.Models.Conversation.ToolCall;
 export import Dnn.Models.Conversation.Turn;
 export import Dnn.Models.Conversation.TemplateVariable;
 export import Dnn.Models.Conversation.PromptOptions;
+export import Dnn.Models.Conversation.PromptText;
 export import Dnn.Models.Conversation.Prompt;
 export import Dnn.Models.Conversation.Reply;
 export import Dnn.Models.Conversation.ReplyGrammar;

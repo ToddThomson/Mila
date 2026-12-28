@@ -291,8 +291,6 @@ namespace Mila::StoreApp
         /// Whether CUDA device 0 is present, reading the runtime's devices once.
         bool hasDevice()
         {
-            Mila::initialize();
-
             return Mila::Dnn::Compute::DeviceRegistry::instance().getDeviceCount( kFitDevice ) > 0;
         }
 

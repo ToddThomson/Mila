@@ -180,6 +180,7 @@ PUBLIC
         # Top-level Utilities
         #---------------------------------------------------------------
         "Src/Logging/Logger.ixx"
+        "Src/Logging/LogLevel.ixx"
         "Src/Logging/ConsoleSink.ixx"
         #"Src/Utils/TrainingLogger.ixx"
         "Src/Utils/FilePath.ixx"
@@ -345,6 +346,7 @@ PUBLIC
         #---------------------------------------------------------------
         "Src/Dnn/Compute/Registry/DeviceRegistrar.ixx"
         "Src/Dnn/Compute/Registry/DeviceRegistry.ixx"
+        "Src/Dnn/Compute/Registry/DeviceRegistry.ConstructionKey.ixx"
         "Src/Dnn/Compute/Registry/DeviceRegistryHelpers.ixx"
         
         #----------------------------------------------------------------------
@@ -467,6 +469,7 @@ PUBLIC
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.DraftHead.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.ixx"
 
+        "Src/Data/Tokenizers/TextSegment.ixx"
         "Src/Data/Tokenizers/Tokenizer.ixx"
         "Src/Data/Tokenizers/TokenizerVocabulary.ixx"
         "Src/Data/Tokenizers/TokenizerType.ixx"
@@ -525,6 +528,7 @@ PUBLIC
         "Src/Dnn/Models/Conversation/Conversation.Turn.ixx"
         "Src/Dnn/Models/Conversation/Conversation.TemplateVariable.ixx"
         "Src/Dnn/Models/Conversation/Conversation.PromptOptions.ixx"
+        "Src/Dnn/Models/Conversation/Conversation.PromptText.ixx"
         "Src/Dnn/Models/Conversation/Conversation.Prompt.ixx"
         "Src/Dnn/Models/Conversation/Conversation.Reply.ixx"
         "Src/Dnn/Models/Conversation/Conversation.ReplyGrammar.ixx"
@@ -1386,6 +1390,8 @@ endif()
 target_sources(Mila
     PRIVATE
         "Src/Utils/Implementation/FilePath.cpp"
+        "Src/Logging/Implementation/Logger.cpp"
+        "Src/Dnn/Compute/Registry/Implementation/DeviceRegistry.cpp"
         "Src/Data/Tokenizers/Implementation/UnicodeClass.cpp"
         "Src/Data/Tokenizers/Bpe/Implementation/BpePreTokenizer.cpp"
         "Src/Dnn/Serialization/Implementation/MappedFilePrefetch.cpp"

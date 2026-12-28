@@ -39,11 +39,10 @@ refusing at the component boundary — unverified whether MSVC now deduces never
 `attn_->backward` at `Llama.Block.ixx:373` instead. `x64-validate` is Release, so the ratchet has to
 decide which build type it watches.
 
-**Clang warns on two operations' `setParameters` and on `TensorOps.Random` reaching a TU-local entity.** Clang 22, a library build: `setParameters` overrides but is not marked `override` in both operations
-(`-Winconsistent-missing-override`), and instantiating `fill_uniform` and `fill_normal` references the TU-local `cudaMalloc<float>`
-and its `devPtr` and `size` (`-Wreference-tu-local-entity-in-other-tu`). 11 warnings, none from Agents. MSVC gives none of them. The random-fill half is `BACKLOG.md`'s.
+**Clang warns on two operations' `setParameters`.** Clang 22, a library build: it overrides but is not marked `override` in both
+operations (`-Winconsistent-missing-override`). MSVC gives neither warning.
 
-`Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Convolutions/CudaCausalConv1dOp.ixx:58`, `.../DeltaNet/CudaGatedDeltaRuleOp.ixx:64`, `Lib/Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/CudaTensorOps.Random.ixx:266` @ 0.21.0-dev+114
+`Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Convolutions/CudaCausalConv1dOp.ixx:58`, `.../DeltaNet/CudaGatedDeltaRuleOp.ixx:64` @ 0.21.0-dev+114
 
 ## v0.20 library-frozen tails
 
@@ -386,18 +385,18 @@ both. Same files throughout, so it is one pass.
 
 `Lib/Src` (about 109 files declare `TensorDataType TPrecision`, about 38 carry a `@tparam` for it); `Specifications/Dnn/Compute/OperationDispatch.md` line 40 @ 0.21.0-dev+125
 
-## Forty-four module files export more than one type
+## Forty-two module files export more than one type
 
 `architecture` · `apps` · `binding` · `mila-src`
 
 CLAUDE.md requires one exported type per module file, and 46 of 367 `.ixx` files predated the rule
 — about 105 new files to split fully (2026-09-19): `Lib/Src` 33 files (~60), Chat 8 (25), Bindings
 1 (16, all in `Mila_py.Wrappers.ixx`), Tools 2 (4). `Weight/Policies` was split in the Q4_0 work
-(`0.21.0-dev+12`) and `Mila_py.Wrappers.ixx` into partitions in `0.21.0-dev+73`, leaving 44. `Metal`/`Rocm` `MemoryResource` define one type twice across
+(`0.21.0-dev+12`) and `Mila_py.Wrappers.ixx` into partitions in `0.21.0-dev+73`; `Logger` and `DeviceRegistry` in `0.21.0-dev+231`, leaving 42. `Metal`/`Rocm` `MemoryResource` define one type twice across
 `#if`/`#else` and are not violations.
 
 Src shapes: a class plus its request/result structs (`ModelStore` has nine types); an enum beside
-the one class it configures (`Logger` + `LogLevel`, eight files); families of one idea
+the one class it configures (seven files); families of one idea
 (`LearningRateScheduler`); four `*Registrar` pairs, which should be deleted with
 the registrar pattern rather than split. Qwen's two blocks define their workspace inline where
 Gemma uses a partition. **Ruled 2026-09-26 (CLAUDE.md):** a type other modules must name gets

@@ -26,8 +26,7 @@ public:
 };
 
 int main( int argc, char** argv ) {
-    Mila::initialize();
-
+    // Mila::initialize() is not called: the suite runs as a program that skips it, so what needed the call fails here.
     ::testing::InitGoogleTest( &argc, argv );
 
     // testing::GTEST_FLAG(break_on_failure) = true;

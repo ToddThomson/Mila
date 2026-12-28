@@ -244,7 +244,7 @@ namespace Mila::Assistant
         }
 
         // Refused below what the conversation already holds, which would load and then have no room to answer.
-        const dim_t held = static_cast<dim_t>( agent.model().tokenizer().encode( agent.prompt().text ).size() );
+        const dim_t held = agent.promptTokens();
 
         if ( length <= held )
         {

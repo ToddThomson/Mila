@@ -401,7 +401,7 @@ namespace Mila::Tests::AI
 
                     const Conversation::Prompt after = agent.model().protocol()->continueWithToolResults(
                         conversation.subspan( first_result, turn - first_result ), {} );
-                    const dim_t added = static_cast<dim_t>( agent.model().tokenizer().encode( after.text ).size() );
+                    const dim_t added = static_cast<dim_t>( agent.model().tokenizer().encodeSegments( after.text, after.segments ).size() );
 
                     const auto& prefill = reuse.rounds()[ first_round + static_cast<std::size_t>( round ) ];
 
@@ -637,7 +637,7 @@ namespace Mila::Tests::AI
         // tool's definition.
         const auto conversation = agent.session().conversation();
         const Conversation::Prompt results = agent.model().protocol()->continueWithToolResults( conversation.subspan( 2, 1 ), {} );
-        const dim_t added = static_cast<dim_t>( agent.model().tokenizer().encode( results.text ).size() );
+        const dim_t added = static_cast<dim_t>( agent.model().tokenizer().encodeSegments( results.text, results.segments ).size() );
         const dim_t continued = first_prompt + generated.front() + added;
 
         EXPECT_GT( prompt_tokens[ 1 ], continued ) << "the second round was continued from a prompt without the new tool";

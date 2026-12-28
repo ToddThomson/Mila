@@ -36,7 +36,7 @@ As of `0.21.0-dev+227`. Source: `Lib/Bindings/Python/Mila_py.cpp`.
 | `mila.GemmaModel` | `from_store(name, context_length="auto", device_index=None, kv_cache="bf16", draft_model=True)`, `load(path, context_length="auto", device_index=None, quantization="fp4")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `get_config`, `__repr__` |
 | `mila.QwenModel` | as `GemmaModel`; `load` also takes `quantization="cb2-3"` |
 | `mila.Qwen4Model` | as `GemmaModel` |
-| `mila.ChatProtocol` | the loaded model's own chat template, reply reader and tool grammar, whichever family it is (`ModelHandle.md` 3.4) |
+| `mila.ChatProtocol` | the loaded model's own chat template, reply reader and tool grammar, whichever family it is (`ModelHandle.md` 3.4). `format_prompt` returns a dict that `BpeTokenizer.encode` takes whole; its `text` alone loses which markers are the template's |
 | `mila.recommended_sampling` | `(name, thinking)` → the publisher's settings, a `mila.SamplingSettings` |
 | `mila.cuda_devices`, `mila.version` | the CUDA devices with their memory; the library's version |
 | `mila.ModelStore` | `root`, `list`, `locate`, `remove`, `usage`, `install`, `pull`, `list_hub_models` |

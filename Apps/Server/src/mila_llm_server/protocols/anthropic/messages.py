@@ -309,6 +309,9 @@ class AnthropicMessages(ChatEndpoint):
     def stream_error(self, message: str, context: ReplyContext) -> str:
         return _event("error", {"error": {"type": "api_error", "message": message}})
 
+    def unknown_model_error(self, message: str) -> dict:
+        return {"type": "error", "error": {"type": "not_found_error", "message": message}}
+
     def stream_reply(self, reply: ServedReply, context: ReplyContext) -> str:
         events = []
 

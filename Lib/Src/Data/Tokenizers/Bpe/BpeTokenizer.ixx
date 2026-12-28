@@ -183,62 +183,56 @@ namespace Mila::Data
          */
         std::vector<TokenId> encode( const std::string& text ) override
         {
+            const TextSegment whole{ text.size(), true, true };
+
+            return encodeSegments( text, std::span<const TextSegment>( &whole, 1 ) );
+        }
+
+        /**
+         * @brief Encode text whose special tokens are read only in the segments that allow them.
+         *
+         * The plain text between two special tokens is pre-tokenized and merged as one run, across the segments joined
+         * to each other, so joined segments give the ids of the whole text except where one that is data spells out a
+         * special token. A segment not joined to the one before it starts a run of its own.
+         */
+        std::vector<TokenId> encodeSegments( const std::string& text, std::span<const TextSegment> segments ) override
+        {
+            requireCovers( text, segments );
+
             std::vector<TokenId> out;
-            const auto& special_list = vocab_.getSpecialTokenList();
+            std::size_t run_begin = 0;
+            std::size_t segment_begin = 0;
 
-            if ( special_list.empty() )
-            {
-                // Fast path: no special tokens registered, skip pre-pass entirely.
-                encodeSegment( text, out );
-            }
-            else
-            {
-                // Where each special token next occurs at or after `pos`, searched for again only once `pos` has
-                // passed it: searching every token at every boundary rescans the rest of a long prompt once per
-                // token it never contains.
-                std::vector<std::size_t> next_found( special_list.size() );
-
-                for ( std::size_t k = 0; k < special_list.size(); ++k )
+            const auto encodeRunTo = [&]( std::size_t end )
                 {
-                    next_found[ k ] = text.find( special_list[ k ].first );
+                    encodeSegment( text.substr( run_begin, end - run_begin ), out );
+                    run_begin = end;
+                };
+
+            for ( const TextSegment& segment : segments )
+            {
+                const std::size_t segment_end = segment_begin + segment.length;
+
+                if ( !segment.joined )
+                {
+                    encodeRunTo( segment_begin );
                 }
 
-                std::size_t pos = 0;
-
-                while ( pos < text.size() )
+                if ( segment.special_tokens )
                 {
-                    std::size_t next_special = text.size();
-
-                    for ( std::size_t k = 0; k < special_list.size(); ++k )
-                    {
-                        if ( next_found[ k ] != std::string::npos && next_found[ k ] < pos )
+                    forEachSpecialToken( std::string_view( text ).substr( segment_begin, segment.length ),
+                        [&]( std::size_t position, std::size_t length, TokenId id )
                         {
-                            next_found[ k ] = text.find( special_list[ k ].first, pos );
-                        }
-
-                        next_special = std::min( next_special, next_found[ k ] );
-                    }
-
-                    if ( next_special > pos )
-                    {
-                        encodeSegment( text.substr( pos, next_special - pos ), out );
-                        pos = next_special;
-
-                        continue;
-                    }
-
-                    // A special token starts here; the list is longest-first, so the first that does is the match.
-                    for ( std::size_t k = 0; k < special_list.size(); ++k )
-                    {
-                        if ( next_found[ k ] == pos )
-                        {
-                            out.push_back( special_list[ k ].second );
-                            pos += special_list[ k ].first.size();
-                            break;
-                        }
-                    }
+                            encodeRunTo( segment_begin + position );
+                            out.push_back( id );
+                            run_begin += length;
+                        } );
                 }
+
+                segment_begin = segment_end;
             }
+
+            encodeRunTo( text.size() );
 
             return out;
         }
@@ -388,6 +382,59 @@ namespace Mila::Data
         // ====================================================================
         // Encode Helpers
         // ====================================================================
+
+        /**
+         * @brief Call @p found with the position, length and id of each special token in the text, in order.
+         *
+         * Of two that start at one place, the longer.
+         */
+        template<typename TFound>
+        void forEachSpecialToken( std::string_view text, const TFound& found ) const
+        {
+            const auto& special_list = vocab_.getSpecialTokenList();
+
+            // Where each special token next occurs at or after `position`, searched for again only once `position` has
+            // passed it: searching every token at every boundary rescans the rest of a long prompt once per token it
+            // never contains.
+            std::vector<std::size_t> next_found( special_list.size() );
+
+            for ( std::size_t k = 0; k < special_list.size(); ++k )
+            {
+                next_found[ k ] = text.find( special_list[ k ].first );
+            }
+
+            std::size_t position = 0;
+
+            while ( position < text.size() )
+            {
+                std::size_t nearest = std::string_view::npos;
+                std::size_t match = 0;
+
+                for ( std::size_t k = 0; k < special_list.size(); ++k )
+                {
+                    if ( next_found[ k ] != std::string_view::npos && next_found[ k ] < position )
+                    {
+                        next_found[ k ] = text.find( special_list[ k ].first, position );
+                    }
+
+                    // The list is longest-first, so the first found at a place is the match there.
+                    if ( next_found[ k ] < nearest )
+                    {
+                        nearest = next_found[ k ];
+                        match = k;
+                    }
+                }
+
+                if ( nearest == std::string_view::npos )
+                {
+                    return;
+                }
+
+                const auto& [ token, id ] = special_list[ match ];
+                found( nearest, token.size(), id );
+                position = nearest + token.size();
+            }
+        }
 
         /**
          * @brief Encode a plain text segment (guaranteed to contain no special tokens).

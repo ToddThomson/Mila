@@ -1,6 +1,6 @@
 /*
  * The mock's byte tokenizer (section 5): one token per UTF-8 byte, id = byte + 3; ids 0 to 2 are bos, eos
- * and pad, and decode to nothing.
+ * and pad, and decode to nothing. "</s>" spelled out is eos wherever control tokens are read.
  */
 
 #include "Mock.Internal.h"
@@ -59,7 +59,43 @@ MILA_API mila_status mila_tokenizer_encode(
         return mock_fail( MILA_ERROR_INVALID_ARGUMENT, "tokenizer, text, out_tokens and out_count must not be null" );
     }
 
+    const mila_text_segment whole = { (int64_t)strlen( text ), 1, 1 };
+
+    return mila_tokenizer_encode_segments( tokenizer, text, &whole, 1, out_tokens, out_count );
+}
+
+MILA_API mila_status mila_tokenizer_encode_segments(
+    mila_tokenizer* tokenizer, const char* text, const mila_text_segment* segments, int64_t segment_count,
+    int32_t** out_tokens, int64_t* out_count )
+{
+    static const char eos[] = "</s>";
+
+    mock_clear_error();
+
+    if ( tokenizer == NULL || text == NULL || out_tokens == NULL || out_count == NULL || segment_count < 0
+        || ( segments == NULL && segment_count > 0 ) )
+    {
+        return mock_fail( MILA_ERROR_INVALID_ARGUMENT,
+            "tokenizer, text, out_tokens and out_count must not be null, and segments must hold segment_count" );
+    }
+
     size_t length = strlen( text );
+    size_t covered = 0;
+
+    for ( int64_t index = 0; index < segment_count; ++index )
+    {
+        if ( segments[index].length < 0 || (size_t)segments[index].length > length - covered )
+        {
+            return mock_fail( MILA_ERROR_INVALID_ARGUMENT, "the segments run past the text" );
+        }
+
+        covered += (size_t)segments[index].length;
+    }
+
+    if ( covered != length )
+    {
+        return mock_fail( MILA_ERROR_INVALID_ARGUMENT, "the segments do not cover the text" );
+    }
 
     /* At least one element, so an empty text still gives a pointer the caller frees. */
     int32_t* tokens = malloc( ( length == 0 ? 1 : length ) * sizeof( int32_t ) );
@@ -69,13 +105,30 @@ MILA_API mila_status mila_tokenizer_encode(
         return mock_fail( MILA_ERROR_RUNTIME, "out of memory" );
     }
 
-    for ( size_t index = 0; index < length; ++index )
+    size_t position = 0;
+    int64_t count = 0;
+
+    for ( int64_t index = 0; index < segment_count; ++index )
     {
-        tokens[index] = (int32_t)(unsigned char)text[index] + MOCK_FIRST_BYTE_TOKEN;
+        size_t end = position + (size_t)segments[index].length;
+
+        while ( position < end )
+        {
+            if ( segments[index].special_tokens != 0 && end - position >= sizeof( eos ) - 1
+                && strncmp( text + position, eos, sizeof( eos ) - 1 ) == 0 )
+            {
+                tokens[count++] = MOCK_TOKEN_EOS;
+                position += sizeof( eos ) - 1;
+            }
+            else
+            {
+                tokens[count++] = (int32_t)(unsigned char)text[position++] + MOCK_FIRST_BYTE_TOKEN;
+            }
+        }
     }
 
     *out_tokens = tokens;
-    *out_count = (int64_t)length;
+    *out_count = count;
 
     return MILA_OK;
 }

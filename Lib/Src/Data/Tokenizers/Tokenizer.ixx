@@ -2,6 +2,7 @@
 export module Data.Tokenizer;
 
 import std;
+export import Data.TextSegment;
 
 namespace Mila::Data
 {
@@ -19,6 +20,28 @@ namespace Mila::Data
         // Encode text to token IDs
         virtual std::vector<TokenId> encode( const std::string& text ) = 0;
 
+        /**
+         * @brief Encode a text whose special tokens are read only in the segments that allow them.
+         *
+         * A tokenizer without special tokens has nothing to tell apart, and encodes the text whole.
+         *
+         * @throws std::invalid_argument when the segments do not cover the text exactly.
+         */
+        virtual std::vector<TokenId> encodeSegments( const std::string& text, std::span<const TextSegment> segments )
+        {
+            requireCovers( text, segments );
+
+            return encode( text );
+        }
+
+        /// Encode text in which a special token spelled out is only its characters.
+        std::vector<TokenId> encodeData( const std::string& text )
+        {
+            const TextSegment whole{ text.size(), false, true };
+
+            return encodeSegments( text, std::span<const TextSegment>( &whole, 1 ) );
+        }
+
         // Decode token IDs back to text
         virtual std::string decode( std::span<const TokenId> tokens ) = 0;
 
@@ -35,6 +58,30 @@ namespace Mila::Data
 
         // Check if token ID is valid
         virtual bool isValidToken( TokenId tokenId ) const = 0;
+
+    protected:
+
+        static void requireCovers( const std::string& text, std::span<const TextSegment> segments )
+        {
+            std::size_t covered = 0;
+
+            for ( const TextSegment& segment : segments )
+            {
+                if ( segment.length > text.size() - covered )
+                {
+                    throw std::invalid_argument( std::format(
+                        "Tokenizer: the segments run past the {} bytes of their text", text.size() ) );
+                }
+
+                covered += segment.length;
+            }
+
+            if ( covered != text.size() )
+            {
+                throw std::invalid_argument( std::format(
+                    "Tokenizer: the segments cover {} of the {} bytes of their text", covered, text.size() ) );
+            }
+        }
     };
 
     // REVIEW: We want to move to a factory-based design for tokenizers, where the base Tokenizer class

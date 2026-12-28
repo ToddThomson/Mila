@@ -304,9 +304,13 @@ class ModelWorker:
     # Tokenizer helpers (cheap; run on the worker thread for consistency)
     # ------------------------------------------------------------------
 
-    async def encode(self, text: str) -> list[int]:
+    async def encode(self, prompt: str | dict) -> list[int]:
+        """
+        A rendered conversation, as format_prompt returns it, or raw text. In a conversation only the template's own
+        control tokens are read as such: one spelled out in a message or a tool's result is its characters.
+        """
         loop = asyncio.get_running_loop()
-        return await loop.run_in_executor(self._executor, self._tokenizer.encode, text)
+        return await loop.run_in_executor(self._executor, self._tokenizer.encode, prompt)
 
     async def decode(self, ids: list[int]) -> str:
         """

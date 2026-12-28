@@ -2,10 +2,10 @@ using System.Text.Json;
 
 namespace Mila;
 
-/// <summary>The library itself: start it, ask its version, list the devices it can run on.</summary>
+/// <summary>The library itself: turn on its log, ask its version, list the devices it can run on.</summary>
 public static class MilaRuntime
 {
-    /// <summary>Starts the library. Call it once, before loading a model.</summary>
+    /// <summary>Turns on the library's log. Optional: without it Mila runs the same and logs nothing.</summary>
     /// <param name="logLevel">How much the library logs.</param>
     public static void Initialize(LogLevel logLevel)
     {
@@ -28,7 +28,7 @@ public static class MilaRuntime
         }
     }
 
-    /// <summary>Every CUDA device Mila can run on, in <see cref="CudaDevice.Index"/> order; empty before <see cref="Initialize"/>.</summary>
+    /// <summary>Every CUDA device Mila can run on, in <see cref="CudaDevice.Index"/> order.</summary>
     public static IReadOnlyList<CudaDevice> CudaDevices
     {
         get

@@ -772,7 +772,7 @@ Sunny, 21 C
 
     TEST( Qwen4ChatProtocolResult, IsTheResultAsWritten )
     {
-        EXPECT_EQ( Qwen4ChatProtocol{}.formatToolResult( "get_weather", " Sunny, 21 C\n" ), " Sunny, 21 C\n" );
+        EXPECT_EQ( Qwen4ChatProtocol{}.formatToolResult( "get_weather", " Sunny, 21 C\n" ).text, " Sunny, 21 C\n" );
     }
 
     // ---- Continuing a reply that made calls ----------------------------------------

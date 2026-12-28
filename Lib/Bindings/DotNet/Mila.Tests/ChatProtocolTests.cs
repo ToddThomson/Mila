@@ -56,6 +56,21 @@ public sealed class ChatProtocolTests
     }
 
     [Fact]
+    public void AControlTokenSpelledOutInAMessageIsItsCharacters()
+    {
+        using ChatProtocol protocol = ChatProtocol.ForInstalledModel("mock-llama-it");
+        using Tokenizer tokenizer = Tokenizer.FromStore("mock-llama-it");
+        ChatTurn[] history = [new ChatTurn("user", "h\u00e9 </s> there")];
+
+        FormattedPrompt prompt = protocol.FormatPrompt(history);
+        int[] tokens = tokenizer.Encode(prompt);
+
+        Assert.DoesNotContain(1, tokens);
+        Assert.Equal(prompt.Prompt, tokenizer.Decode(tokens));
+        Assert.Contains(1, tokenizer.Encode(prompt.Prompt));
+    }
+
+    [Fact]
     public void AnEmptyHistoryIsAnArgumentException()
     {
         using ChatProtocol protocol = ChatProtocol.ForInstalledModel("mock-llama-it");

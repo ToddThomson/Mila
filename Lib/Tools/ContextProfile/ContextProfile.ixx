@@ -2078,7 +2078,7 @@ namespace Mila::Tools::ContextProfile
                 history.push_back( { Turns::Role::User, request.text } );
 
                 prompts.push_back( protocol->formatPrompt( history, prompt_options ) );
-                prompt_tokens.push_back( tokenizer.encode( prompts.back().text ) );
+                prompt_tokens.push_back( tokenizer.encodeSegments( prompts.back().text, prompts.back().segments ) );
             }
 
             std::size_t shared = prompt_tokens.front().size();

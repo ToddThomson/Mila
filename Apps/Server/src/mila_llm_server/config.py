@@ -127,3 +127,15 @@ class LoadedModel:
 
 
 loaded = LoadedModel()
+
+
+def is_loaded_model(name) -> bool:
+    """
+    Whether a request's `model` is the one loaded, matched as the store matches a name: whatever its case. A request
+    that names none asked for no other, so it is served.
+    """
+    return name is None or (isinstance(name, str) and name.casefold() == loaded.name.casefold())
+
+
+def unknown_model_message(name) -> str:
+    return f"The model '{name}' is not loaded. This server is running '{loaded.name}'."

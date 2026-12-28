@@ -49,6 +49,11 @@ MILA_API void mila_tokens_free( int32_t* tokens )
     free( tokens );
 }
 
+MILA_API void mila_segments_free( mila_text_segment* segments )
+{
+    free( segments );
+}
+
 static bool mock_buffer_reserve( mock_buffer* buffer, size_t additional )
 {
     if ( buffer->failed )

@@ -160,6 +160,11 @@ once, saves, and goes on. A prefix shorter than one prefill chunk is not kept, s
 saves. `Agent` finds the count itself (`Agent::sharedPrefix`): it renders the same framing with another message and takes
 the tokens the two prompts have in common, so no family is named and no template is split by hand.
 
+**The prompt's end is saved behind the first token** (2026-12-27): the first token is sampled, then the copy, then the
+decode, and on CUDA the host waits for the sampling alone, so the copy is not in the first token's time. Before it, the
+copy came first and cost 28 ms on Gemma 4 12B and 17 ms on the 26B-A4B once a ring was full. On Metal the copy is made
+by the host, which waits for the device, and it is still in the first token's time.
+
 Resuming tries, in order: what the cache holds, the prompt's end, the shared prefix. Both positions move out and back with
 a `ModelState`, so an agent that comes back to the cache finds its own. Llama rewinds anywhere and saves nothing.
 

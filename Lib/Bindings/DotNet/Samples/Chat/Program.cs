@@ -49,7 +49,7 @@ while (true)
     ChatTurn turn = new ChatTurn("user", message);
     history.Add(turn);
     FormattedPrompt prompt = protocol.FormatPrompt(history);
-    int[] promptTokens = tokenizer.Encode(prompt.Prompt);
+    int[] promptTokens = tokenizer.Encode(prompt);
     pending.Clear();
     reply.Clear();
     stop = new CancellationTokenSource();

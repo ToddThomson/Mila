@@ -261,6 +261,11 @@ namespace Mila::Agents
         return render( turns );
     }
 
+    dim_t Agent::promptTokens( std::string_view message ) const
+    {
+        return static_cast<dim_t>( encode( prompt( message ) ).size() );
+    }
+
     dim_t Agent::contextTokens() const
     {
         return static_cast<dim_t>( encode( render( session_.conversation() ) ).size() );
@@ -642,7 +647,9 @@ namespace Mila::Agents
             if ( closesItsCalls( reply_text ) )
             {
                 RoundPrompt as_generated = next;
-                as_generated.prompt = { prompt.text + reply_text, false };
+                // The reply is the model's own tokens, so what reads as a marker in it is one.
+                as_generated.prompt.markup( reply_text );
+                as_generated.prompt.reply_begins_in_reasoning = false;
                 as_generated.tokens.insert( as_generated.tokens.end(), reply_tokens.begin(), reply_tokens.end() );
                 continued_ = std::move( as_generated );
             }
@@ -889,7 +896,7 @@ namespace Mila::Agents
             // The model reads the session as it now stands, at the cost of prefilling again from where the framing
             // changed, and reads what it wrote where it wrote it, its turn still open.
             next = rendered( history.first( continued_->rendered_turns ) );
-            next.prompt.text.append( continued_->prompt.text, continued_->rendered_text );
+            next.prompt.append( continued_->prompt, continued_->rendered_text );
             next.tokens.insert( next.tokens.end(),
                 continued_->tokens.begin() + static_cast<std::ptrdiff_t>( continued_->rendered_tokens ),
                 continued_->tokens.end() );
@@ -907,7 +914,7 @@ namespace Mila::Agents
         const Conversation::Prompt after = handle().protocol()->continueWithToolResults(
             history.subspan( first_result ), promptOptions() );
 
-        next.prompt.text += after.text;
+        next.prompt.append( after );
         next.prompt.reply_begins_in_reasoning = after.reply_begins_in_reasoning;
 
         const std::vector<std::int32_t> added = encode( after );
@@ -1020,7 +1027,7 @@ namespace Mila::Agents
 
     std::vector<std::int32_t> Agent::encode( const Conversation::Prompt& prompt ) const
     {
-        return handle().tokenizer().encode( prompt.text );
+        return handle().tokenizer().encodeSegments( prompt.text, prompt.segments );
     }
 
     dim_t Agent::sharedPrefix( const RoundPrompt& round )
@@ -1159,7 +1166,7 @@ namespace Mila::Agents
         // The note below is itself tokens, and decoding a cut can round either way.
         static constexpr dim_t kMarginTokens = 32;
 
-        const std::vector<std::int32_t> tokens = handle().tokenizer().encode( turn.content );
+        const std::vector<std::int32_t> tokens = handle().tokenizer().encodeData( turn.content );
         const dim_t kept = static_cast<dim_t>( tokens.size() ) - tokens_over - kMarginTokens;
 
         if ( kept <= 0 )
@@ -1614,7 +1621,7 @@ namespace Mila::Agents
 
     void Agent::cutToResultTokens( ToolOutcome& outcome ) const
     {
-        const std::vector<std::int32_t> tokens = handle().tokenizer().encode( outcome.result );
+        const std::vector<std::int32_t> tokens = handle().tokenizer().encodeData( outcome.result );
         const dim_t total = static_cast<dim_t>( tokens.size() );
         const dim_t kept = *outcome.result_tokens;
 
@@ -1660,7 +1667,7 @@ namespace Mila::Agents
 
         if ( tokensOverReplyRoom( prompt_tokens ) > 0 )
         {
-            const std::vector<std::int32_t> result_tokens = handle().tokenizer().encode( result );
+            const std::vector<std::int32_t> result_tokens = handle().tokenizer().encodeData( result );
             const dim_t total = static_cast<dim_t>( result_tokens.size() );
             dim_t kept = total - tokensOverReplyRoom( prompt_tokens );
 
@@ -1715,7 +1722,7 @@ namespace Mila::Agents
 
         return ResultRoom{ std::max<dim_t>( -over, 0 ), [this]( std::string_view text )
             {
-                return static_cast<dim_t>( handle().tokenizer().encode( std::string( text ) ).size() );
+                return static_cast<dim_t>( handle().tokenizer().encodeData( std::string( text ) ).size() );
             } };
     }
 

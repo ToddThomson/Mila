@@ -51,6 +51,7 @@ PUBLIC
         "Wrappers/Mila_py.Wrappers.SamplingSettingsInfo.ixx"
         "Mila_py.Runtime.ixx"
         "Mila_py.Deployment.ixx"
+        "Mila_py.RenderedPrompt.ixx"
         "Mila_py.ChatProtocol.ixx"
 )
 

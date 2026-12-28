@@ -33,12 +33,14 @@ public sealed class ChatProtocol : IDisposable
     {
         ArgumentNullException.ThrowIfNull(history);
         string historyJson = JsonSerializer.Serialize(history, MilaJsonContext.Default.IReadOnlyListChatTurn);
-        int status = NativeMethods.mila_chat_protocol_format_prompt(handle, historyJson, toolsJson, out nint prompt, out int beginsInReasoning);
+        int status = NativeMethods.mila_chat_protocol_format_prompt(
+            handle, historyJson, toolsJson, out nint prompt, out nint segments, out long segmentCount, out int beginsInReasoning);
         NativeResult.ThrowIfFailed(status);
+        NativeTextSegment[] parts = NativeResult.TakeSegments(segments, segmentCount);
         string text = NativeResult.TakeString(prompt);
         bool begins = beginsInReasoning != 0;
 
-        return new FormattedPrompt(text, begins);
+        return new FormattedPrompt(text, parts, begins);
     }
 
     /// <summary>Splits a reply into reasoning, answer and tool calls.</summary>

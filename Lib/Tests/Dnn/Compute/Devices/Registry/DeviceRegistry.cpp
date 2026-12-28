@@ -109,6 +109,47 @@ namespace Dnn::Compute::Registry::Tests
 		}
 	}
 
+	TEST_F( DeviceRegistryTest, AnAbsentDeviceIsRefusedNamingTheOnesFound )
+	{
+		auto& registry = DeviceRegistry::instance();
+		const DeviceId absent = Device::Cuda( 63 );
+
+		try
+		{
+			(void)registry.getDevice( absent );
+
+			FAIL() << "a device this computer does not have was given";
+		}
+		catch ( const std::runtime_error& error )
+		{
+			const std::string message = error.what();
+
+			EXPECT_NE( message.find( absent.toString() ), std::string::npos ) << message;
+
+			for ( const DeviceId& found : registry.listDeviceIds() )
+			{
+				EXPECT_NE( message.find( found.toString() ), std::string::npos ) << message;
+			}
+		}
+	}
+
+	TEST_F( DeviceRegistryTest, ADeviceThatCannotBeReadSaysWhy )
+	{
+		using namespace Mila::Deployment;
+
+		const DeviceReading reading = DeviceReading::take( Device::Cuda( 63 ) );
+
+		EXPECT_FALSE( reading.reportsMemory() );
+		EXPECT_FALSE( reading.unreadable_reason.empty() );
+
+		const DeviceShortfall shortfall( DeviceShortfall::Reason::DeviceDoesNotReportMemory, reading, 0, 1024, MemoryStats{} );
+
+		EXPECT_NE( shortfall.toString().find( reading.unreadable_reason ), std::string::npos ) << shortfall.toString();
+
+		// The host's reading succeeds and holds no memory figure, which is not a failure to read it.
+		EXPECT_TRUE( DeviceReading::take( Device::Cpu() ).unreadable_reason.empty() );
+	}
+
 	TEST_F( DeviceRegistryTest, ThreadSafeDeviceOperations )
 	{
 		auto& registry = DeviceRegistry::instance();

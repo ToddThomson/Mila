@@ -171,6 +171,9 @@ namespace Mila::Agents
          */
         [[nodiscard]] Conversation::Prompt prompt( std::string_view message = {} ) const;
 
+        /// The tokens of prompt( message ), and as it throws.
+        [[nodiscard]] dim_t promptTokens( std::string_view message = {} ) const;
+
         /**
          * @brief The tokens the conversation takes in the context now: the system prompt, the tools and every turn,
          *        as the template renders them, with no new message.

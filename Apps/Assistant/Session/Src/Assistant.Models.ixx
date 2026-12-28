@@ -426,6 +426,11 @@ namespace Mila::Assistant
                     shortfall.contextLength(), formatBytes( shortfall.footprint().totalDeviceBytes() ), free );
 
             case DeviceShortfall::Reason::DeviceDoesNotReportMemory:
+                if ( !shortfall.reading().unreadable_reason.empty() )
+                {
+                    return std::format( "This GPU cannot be used: {}.", shortfall.reading().unreadable_reason );
+                }
+
                 return "This GPU does not report its memory, so no context can be measured for it. Choose one yourself.";
 
             case DeviceShortfall::Reason::HostMemoryDoesNotFit:

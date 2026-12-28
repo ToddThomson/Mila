@@ -29,8 +29,6 @@ import Compute.Device;
 import Compute.DeviceId;
 import Compute.DeviceType;
 import Compute.CpuDevice;
-import Compute.DeviceRegistrar;
-import Compute.DeviceRegistry;
 
 namespace Mila::Dnn
 {

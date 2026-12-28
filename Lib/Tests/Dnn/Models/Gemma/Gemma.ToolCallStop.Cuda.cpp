@@ -83,7 +83,7 @@ namespace Mila::Tests::Dnn::Models
             { Conversation::Role::User, "What's the weather in Paris and in Tokyo right now?" } };
         const Conversation::Prompt prompt = protocol.formatPrompt( history, { {}, kWeatherTool } );
 
-        const auto encoded = tokenizer->encode( prompt.text );
+        const auto encoded = tokenizer->encodeSegments( prompt.text, prompt.segments );
         const std::vector<std::int32_t> prompt_ids( encoded.begin(), encoded.end() );
 
         GenerateParams greedy;

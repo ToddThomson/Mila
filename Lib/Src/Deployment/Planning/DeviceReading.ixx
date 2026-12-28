@@ -49,6 +49,9 @@ namespace Mila::Deployment
         /// does not (Deployment.md 3.7).
         PinnableHostMemoryInfo pinnable_host{};
 
+        /// Why the device could not be read, in the words of what failed; empty when it was read.
+        std::string unreadable_reason{};
+
         /// True when the device reported its memory, so a plan can be priced against it.
         [[nodiscard]] bool reportsMemory() const noexcept
         {
@@ -81,10 +84,11 @@ namespace Mila::Deployment
                     reading.stable_identity = instance->getStableIdentity();
                     reading.performance = instance->getPerformance();
                 }
-            } catch ( const std::exception& )
+            } catch ( const std::exception& error )
             {
                 reading.free_bytes = 0;
                 reading.total_bytes = 0;
+                reading.unreadable_reason = error.what();
             }
 
             return reading;

@@ -14,7 +14,7 @@ import mila
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 
-from mila_llm_server.config import loaded, settings
+from mila_llm_server.config import is_loaded_model, loaded, settings, unknown_model_message
 from mila_llm_server.conversation import (
     RequestError,
     ServedCall,
@@ -60,7 +60,12 @@ def _register_chat(app: FastAPI, endpoint: ChatEndpoint) -> None:
         if worker.failure is not None:
             return JSONResponse(status_code=503, content=endpoint.error(_model_down()))
 
-        return await _serve_chat(endpoint, await http_req.json(), http_req)
+        body = await http_req.json()
+
+        if not is_loaded_model(body.get("model")):
+            return _unknown_model(endpoint, body["model"], endpoint.path)
+
+        return await _serve_chat(endpoint, body, http_req)
 
 
 def _register_completions(app: FastAPI, adapter: CompletionsCapable) -> None:
@@ -73,12 +78,26 @@ def _register_completions(app: FastAPI, adapter: CompletionsCapable) -> None:
 
         body = await http_req.json()
 
+        if not is_loaded_model(body.get("model")):
+            return _unknown_model(adapter, body["model"], adapter.completions_path)
+
         try:
             prompt_str, inf_req = adapter.parse_completions_request(body)
         except ValueError as error:
             return _invalid_request_error(str(error))
 
         return await _serve_completion(prompt_str, inf_req, http_req, adapter)
+
+
+def _unknown_model(endpoint: ChatEndpoint | CompletionsCapable, name, path: str) -> JSONResponse:
+    """
+    A request for a model this server has not loaded, refused as the API's own service refuses one
+    (InferenceServerWire.md 3.6): answered by the loaded model, a stale setting would go unnoticed.
+    """
+    message = unknown_model_message(name)
+    logger.warning("refused %s: %s", path, message)
+
+    return JSONResponse(status_code=404, content=endpoint.unknown_model_error(message))
 
 
 def _register_models(app: FastAPI, adapter: ModelsCapable) -> None:
@@ -110,7 +129,7 @@ async def _serve_chat(endpoint: ChatEndpoint, body: dict, http_req: Request) -> 
         logger.warning("refused %s: %s; request shape: %s", endpoint.path, error, _shape(body))
         return JSONResponse(status_code=400, content=endpoint.error(str(error), getattr(error, "parameter", None)))
 
-    prompt_ids = await worker.encode(prompt["text"])
+    prompt_ids = await worker.encode(prompt)
     remaining = loaded.context_length - len(prompt_ids)
 
     if remaining <= 0:

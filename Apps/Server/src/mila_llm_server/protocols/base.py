@@ -61,6 +61,10 @@ class ChatEndpoint(ABC):
         """A refused request's body. `parameter` is the field at fault, for an API whose error names one."""
         return {"type": "error", "error": {"type": "invalid_request_error", "message": message}}
 
+    @abstractmethod
+    def unknown_model_error(self, message: str) -> dict:
+        """The body of the 404 a request for a model that is not loaded gets, in the API's own shape."""
+
 
 class CompletionsCapable(ABC):
     """Raw text continuation, which has no conversation and so no protocol."""
@@ -71,6 +75,10 @@ class CompletionsCapable(ABC):
 
     @abstractmethod
     def parse_completions_request(self, body: dict) -> tuple[str, InferenceRequest]: ...
+
+    @abstractmethod
+    def unknown_model_error(self, message: str) -> dict:
+        """As ChatEndpoint.unknown_model_error."""
 
     @abstractmethod
     def format_completions_response(self, response: InferenceResponse) -> dict: ...

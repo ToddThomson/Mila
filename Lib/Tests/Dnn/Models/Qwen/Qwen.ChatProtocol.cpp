@@ -967,7 +967,7 @@ namespace Mila::Tests::Dnn::Models
 
     TEST( QwenChatProtocolResult, IsTheTemplatesResponseSpan )
     {
-        EXPECT_EQ( QwenChatProtocol{}.formatToolResult( "get_weather", " Sunny, 21 C\n" ), "<tool_response>\nSunny, 21 C\n</tool_response>" );
+        EXPECT_EQ( QwenChatProtocol{}.formatToolResult( "get_weather", " Sunny, 21 C\n" ).text, "<tool_response>\nSunny, 21 C\n</tool_response>" );
     }
 
     // ---- Continuing a reply that made calls ----------------------------------------

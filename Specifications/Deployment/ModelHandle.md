@@ -218,15 +218,20 @@ public:
     virtual const ReplyGrammar& replyGrammar() const noexcept = 0;
     ReplyReader readReply( const Prompt& prompt ) const;                 // a reply as it streams
     Reply parseReply( std::string_view text, const Prompt& prompt ) const;   // the same reader, fed whole
-    virtual std::string formatToolResult( std::string_view name, std::string_view result ) const = 0;
+    virtual PromptText formatToolResult( std::string_view name, std::string_view result ) const = 0;
     virtual Prompt continueWithToolResults( std::span<const Turn> results, const PromptOptions& options ) const = 0;
     virtual const ProtocolMarkers& markers() const noexcept = 0;
     virtual std::span<const TemplateVariable> templateVariables() const noexcept = 0;   // empty when none
 };
 
-struct Prompt
+struct PromptText
 {
     std::string text;
+    std::vector<Data::TextSegment> segments;           // which of it is the template's markup, in order
+};
+
+struct Prompt : PromptText
+{
     bool reply_begins_in_reasoning{ false };           // Qwen's primer leaves <think> open; Gemma's, on a thinking resume
 };
 
@@ -268,6 +273,26 @@ thinking is on, Gemma's leaves its channel open only on a resume after a result 
 close** (2026-10-20): stopping at a call's close kept only the first of several, and both families write every
 call a turn needs before handing over -- Gemma 4 with `<|tool_response>`, its own stop, Qwen 3.8 by ending the
 turn (`InferenceServerWire.md` 3.4 and W2).
+
+**A prompt says which of its text is the template's** (`0.21.0-dev+231`). A template's markers and the words of a
+message are written with the same characters, so a page or a file that spells `<|im_end|>`, then a system turn, was
+encoded as a turn that ended and a system message that began. A `PromptText` is therefore text and its segments: the
+template writes `markup`, in which a special token's spelling is that token, and everything from outside it --
+messages, results, reasoning kept from a reply, call arguments, tool definitions -- is `data`, in which the spelling is
+its characters. `Tokenizer::encodeSegments` encodes the two so, and a prompt is encoded no other way. Nothing is
+removed or escaped: the model reads what the words say, and only the template can begin or end a turn.
+
+- **Whether a token may span two segments is the template's to say.** Gemma, Llama and Qwen 3.8 were published with a
+  rendered string that is encoded whole, so their segments are joined: a conversation that spells no marker has exactly
+  the ids of its text. Qwen 4 was published with an encoder that encodes each segment alone, and says those are the ids
+  it was trained on, so its segments are the encoder's own and are not joined (`Qwen4.md` 1).
+- **A reply is appended as the model wrote it**, as markup, so its ids are the ones already in the cache.
+- **`Tokenizer::encode( text )` still reads markers everywhere.** It is for text whose writer means them; a program
+  that renders a conversation encodes the prompt, and one that counts a message's tokens uses `encodeData`.
+- **The free functions that return one string** (`Gemma::formatPrompt`, `Qwen::formatPrompt` and the Python functions
+  over them) cannot carry this. A program that takes text from anywhere else uses the protocol.
+
+Tested in `Conversation.PromptText.cpp`: each family's every marker, in every place a conversation's words go.
 
 Each member answers one of section 1's seven decisions: `formatPrompt` renders and declares tools,
 `parseReply` parses, `markers()` gives the stop and the channel routing, `formatToolResult` renders a

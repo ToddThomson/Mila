@@ -53,10 +53,8 @@ public sealed class RuntimeTests
     }
 
     [Fact]
-    public void CudaDevicesAreListedOnceInitialized()
+    public void CudaDevicesAreListedWithNoInitialization()
     {
-        MilaRuntime.Initialize(LogLevel.Warning);
-
         IReadOnlyList<CudaDevice> devices = MilaRuntime.CudaDevices;
 
         CudaDevice device = Assert.Single(devices);

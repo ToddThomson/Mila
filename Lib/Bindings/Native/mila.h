@@ -51,11 +51,24 @@ typedef struct mila_chat_protocol mila_chat_protocol;
 typedef struct mila_model mila_model;
 typedef struct mila_stop_source mila_stop_source;
 
+/* ---- Text ---------------------------------------------------------------------------------------- */
+
+/*
+ * A stretch of a prompt, following the one before it: length is in bytes, special_tokens is non-zero where a control
+ * token spelled out is that token, and joined where a token may span it and the one before it.
+ */
+typedef struct mila_text_segment
+{
+    int64_t length;
+    int32_t special_tokens;
+    int32_t joined;
+} mila_text_segment;
+
 /* ---- Runtime (section 3.2) ----------------------------------------------------------------------- */
 
 MILA_API int32_t mila_abi_version( void );
 
-/* log_level is one of "trace", "info", "warning" and "error". */
+/* Optional: without it Mila runs the same and logs nothing. log_level is one of "trace", "info", "warning" and "error". */
 MILA_API mila_status mila_initialize( const char* log_level );
 
 /* The library's version as Version.txt writes it. Free with mila_string_free. */
@@ -63,7 +76,7 @@ MILA_API mila_status mila_version( char** out_version );
 
 /*
  * A JSON array of {index, name, compute_capability_major, compute_capability_minor, total_memory_bytes,
- * pci_domain, pci_bus, pci_device}, in CUDA ordinal order; empty before mila_initialize.
+ * pci_domain, pci_bus, pci_device}, in CUDA ordinal order.
  */
 MILA_API mila_status mila_cuda_devices_json( char** out_json );
 
@@ -75,6 +88,7 @@ MILA_API const char* mila_last_error_message( void );
 
 MILA_API void mila_string_free( char* text );
 MILA_API void mila_tokens_free( int32_t* tokens );
+MILA_API void mila_segments_free( mila_text_segment* segments );
 
 /* ---- Store, tokenizer and chat protocol (section 3.3) -------------------------------------------- */
 
@@ -91,6 +105,12 @@ MILA_API mila_status mila_tokenizer_from_store( const char* name, mila_tokenizer
 MILA_API mila_status mila_tokenizer_encode(
     mila_tokenizer* tokenizer, const char* text, int32_t** out_tokens, int64_t* out_count );
 
+/* As mila_tokenizer_encode, with control tokens read only in the segments that allow them. The segments cover text
+ * exactly, as mila_chat_protocol_format_prompt gives them. */
+MILA_API mila_status mila_tokenizer_encode_segments(
+    mila_tokenizer* tokenizer, const char* text, const mila_text_segment* segments, int64_t segment_count,
+    int32_t** out_tokens, int64_t* out_count );
+
 /* tokens may be null when count is 0. The text is the vocabulary's bytes, which need not end on a
  * character boundary when the ids do not. */
 MILA_API mila_status mila_tokenizer_decode(
@@ -106,13 +126,17 @@ MILA_API mila_status mila_chat_protocol_for_installed_model( const char* name, m
 /*
  * Render a conversation with the template's default variables. history_json is a JSON array of turns
  * {role, content, tool_calls: [{name, arguments}], tool_name, reasoning}; tools_json is a JSON array of
- * tool schemas, or null for none.
+ * tool schemas, or null for none. out_segments, freed with mila_segments_free, says which of the prompt is the
+ * template's own: encode the two with mila_tokenizer_encode_segments, so that a control token spelled out in a message
+ * or a tool's result is only its characters.
  */
 MILA_API mila_status mila_chat_protocol_format_prompt(
     mila_chat_protocol* protocol,
     const char* history_json,
     const char* tools_json,
     char** out_prompt,
+    mila_text_segment** out_segments,
+    int64_t* out_segment_count,
     int32_t* out_begins_in_reasoning );
 
 /* The reply as JSON: {reasoning, content, tool_calls: [{name, arguments}], malformed_tool_calls}. */

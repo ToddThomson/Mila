@@ -1,5 +1,5 @@
 /*
- * The mock's runtime (section 3.2): a version from Version.txt, and one CUDA device once initialized.
+ * The mock's runtime (section 3.2): a version from Version.txt, and one CUDA device.
  */
 
 #include "Mock.Internal.h"
@@ -10,8 +10,6 @@
 #ifndef MILA_MOCK_VERSION
 #error "MILA_MOCK_VERSION is defined by the mock's CMakeLists.txt, from Version.txt"
 #endif
-
-static bool initialized = false;
 
 MILA_API int32_t mila_abi_version( void )
 {
@@ -44,8 +42,6 @@ MILA_API mila_status mila_initialize( const char* log_level )
             "log_level must be trace, info, warning or error, not '%s'", log_level );
     }
 
-    initialized = true;
-
     return MILA_OK;
 }
 
@@ -68,11 +64,6 @@ MILA_API mila_status mila_cuda_devices_json( char** out_json )
     if ( out_json == NULL )
     {
         return mock_fail( MILA_ERROR_INVALID_ARGUMENT, "out_json must not be null" );
-    }
-
-    if ( !initialized )
-    {
-        return mock_copy_out( "[]", out_json );
     }
 
     return mock_copy_out(

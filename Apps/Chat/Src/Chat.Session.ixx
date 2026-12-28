@@ -713,7 +713,7 @@ namespace Mila::ChatApp
             // tokens are both counted -- the two a hand-written floor would have forgotten. That turn has a user
             // message, which is also what makes the history renderable at all: Qwen's template refuses a
             // transcript with no user turn.
-            floor.transcript = agent_->model().tokenizer().encode( agent_->prompt().text ).size();
+            floor.transcript = static_cast<std::size_t>( agent_->promptTokens() );
 
             floor.reasoning = ( config_.show_thinking && config_.thinking_capable ) ? kReasoningRoomTokens : 0;
 
@@ -1046,7 +1046,7 @@ namespace Mila::ChatApp
 
                         case Kind::ToolCalled:
                             events_.toolCalled( *event.call, event.text, event.is_error );
-                            response += protocol.formatToolResult( event.call->name, event.text );
+                            response += protocol.formatToolResult( event.call->name, event.text ).text;
                             break;
 
                         case Kind::MalformedToolCall:
@@ -1084,7 +1084,7 @@ namespace Mila::ChatApp
                 events_.info( std::format(
                     "The prompt is {} tokens and the context is {}, so there is no room to "
                     "answer. Start a new conversation, or choose a longer context.",
-                    agent_->model().tokenizer().encode( agent_->prompt( text ).text ).size(), config_.context_length ) );
+                    agent_->promptTokens( text ), config_.context_length ) );
             }
         }
 
@@ -1114,7 +1114,7 @@ namespace Mila::ChatApp
 
             round_stats.reasoning_tokens = reply.reasoning.empty()
                 ? 0
-                : static_cast<int>( agent_->model().tokenizer().encode( reply.reasoning ).size() );
+                : static_cast<int>( agent_->model().tokenizer().encodeData( reply.reasoning ).size() );
 
             // The agent answers a round's calls when the round finished them, as it says the reason in status.
             const bool answers_calls = !reply.tool_calls.empty() && !activeTools().empty()
@@ -1700,6 +1700,11 @@ namespace Mila::ChatApp
                         shortfall.contextLength(), formatBytes( shortfall.footprint().totalDeviceBytes() ), available );
 
                 case DeviceShortfall::Reason::DeviceDoesNotReportMemory:
+                    if ( !shortfall.reading().unreadable_reason.empty() )
+                    {
+                        return std::format( "this GPU cannot be used: {}.", shortfall.reading().unreadable_reason );
+                    }
+
                     return "this GPU does not report its memory, so no context length can be measured for it. "
                            "Choose one yourself.";
 

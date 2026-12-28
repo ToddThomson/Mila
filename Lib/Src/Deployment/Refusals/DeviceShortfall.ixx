@@ -133,6 +133,12 @@ namespace Mila::Deployment
         {
             if ( reason_ == Reason::DeviceDoesNotReportMemory )
             {
+                if ( !reading_.unreadable_reason.empty() )
+                {
+                    return std::format( "{}: {} could not be read: {}",
+                        nameOf( reason_ ), reading_.device.toString(), reading_.unreadable_reason );
+                }
+
                 return std::format( "{}: {} reports no memory to plan an automatic context length against",
                     nameOf( reason_ ), reading_.device.toString() );
             }

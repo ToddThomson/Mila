@@ -5,6 +5,11 @@
 # had resolved anything -- so a store match that differed in case (the store matches
 # case-insensitively) reported a name that was not the one loaded.
 
+def openai_unknown_model_error(message: str) -> dict:
+    """OpenAI's answer for a model it does not have; clients read the code."""
+    return {"error": {"type": "invalid_request_error", "message": message, "param": "model", "code": "model_not_found"}}
+
+
 def parse_stop(stop: str | list[str] | None) -> list[str]:
     """OpenAI's `stop` is a string, a list of strings, or absent; empty strings match nowhere."""
     if stop is None:

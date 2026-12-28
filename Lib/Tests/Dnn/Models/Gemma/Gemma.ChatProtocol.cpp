@@ -496,7 +496,7 @@ namespace Mila::Tests::Dnn::Models
 
     TEST( GemmaChatProtocolResult, IsTheTemplatesResponseBlockForText )
     {
-        EXPECT_EQ( GemmaChatProtocol{}.formatToolResult( "get_weather", "Sunny, 21 C" ),
+        EXPECT_EQ( GemmaChatProtocol{}.formatToolResult( "get_weather", "Sunny, 21 C" ).text,
             "<|tool_response>response:get_weather{value:<|\"|>Sunny, 21 C<|\"|>}<tool_response|>" );
     }
 

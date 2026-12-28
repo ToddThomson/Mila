@@ -281,27 +281,13 @@ End-user prose throughout, written after the harness runs below so that every ve
 
 `Web/hugo.toml` · `Web/layouts/index.html` · `Apps/Server/docs/harnesses.md`
 
-#### The inference server answers a request for any model name with the model it has loaded
-
-`open` · `apps`
-
-Nothing compares a request's `model` with the model loaded, so a harness configured for one model is served by another without a word;
-a stale Hermes setting went unnoticed for three months that way. To check first: what OpenAI and Anthropic return for an unknown model
-(OpenAI documents `model_not_found`), and whether every harness sends a name the server could match.
-
-Gate: a request naming a model the server has not loaded gets the answer that protocol's own service gives, and each harness in the guide still
-works.
-
-**Next:** needs design: what the server returns for a name it has not loaded, in `InferenceServerWire.md`.
-
-`Apps/Server/src/mila_llm_server/`
-
 #### Claude Code's first requests to the inference server are refused, and one refusal ends its run
 
 `in progress` · `apps`
 
 Built: the effort refusal is worded so that Claude Code goes on, `updates` is met as `omitted`, and its billing-header block is dropped.
-**Left:** the gate; the tests pass, and no real Claude Code has been run against it.
+Claude Code 2.1.337 with none of its switches set finishes a tool flow on Gemma 4 12B: one 400, for the effort, which it goes on from, and none
+for the thinking display. **Left:** the gate's words, which ask for no 400 while the design keeps the effort's refusal.
 
 **Effort:** for a model it does not recognise Claude Code sends `output_config.effort`, the server refuses it, and the run ends with no
 round. The refusal is by design, since reasoning modes are the template's; only its words change. Claude Code's documentation (*LLM
@@ -313,7 +299,7 @@ progress-update blocks and an empty string in reasoning blocks; no model here wr
 Gate: Claude Code, with none of its environment switches set, completes a tool flow against the server, and the server's log holds no
 400 for either setting.
 
-**Next:** run the gate with Claude Code.
+**Next:** decide whether the one refusal it goes on from closes this.
 
 `Specifications/Apps/Server/InferenceServerWire.md` 3.6 · `Apps/Server/src/mila_llm_server/protocols/anthropic/messages.py`
 
@@ -526,7 +512,7 @@ one inside a call's arguments.
 A model wrote `.git/COMMIT_EDITMSG` with `write_file` and ran `git commit --amend`, again and again. A write there can break a repository
 or rewrite its history unseen. The file tools refuse it now, in code the three platforms share.
 
-**Left:** the tests on macOS and Linux, git run as a command on macOS among them; Linux has no container to run it in yet.
+**Left:** the tests on macOS, git run as a command among them, and git run as a command on Linux, which has no container to run it in yet.
 
 Gate: on Windows, macOS and Linux a file tool is refused a write under `.git` by any name that leads there, a `.git` that is a file
 included, and git run as a command still commits.
@@ -586,7 +572,7 @@ Gate: with a project in focus, no project is made that the person did not agree 
 The watcher asked Windows for changes from its own thread, after its constructor had returned, so a file made at once was never said. The
 constructor now waits until the first request is made. macOS's and Linux's watchers were read for the same and have no such gap.
 
-**Left:** `ProjectExplorerTest` run on macOS and Linux.
+**Left:** `ProjectExplorerTest` run on macOS.
 
 Gate: the test passes on NTFS and on ReFS, and a change made as soon as the watcher returns is said on all three platforms.
 
@@ -606,22 +592,6 @@ Gate: a tool session run past its model's measured reliable depth goes on after 
 measured by the instruction-retention arm.
 
 `Specifications/Agents/Compaction.md` section 8, decision 3 · `Specifications/Tools/ContextProfile.md`
-
-#### A program that skips Mila's initialization is told its GPU reports no memory
-
-`open` · `agents` · `api` · `mila-src`
-
-`Mila::initialize` is the only thing that discovers the devices, by constructing `DeviceRegistrar`, so a program that skips it gets a
-device count of 0 and a planner that refuses with `DeviceDoesNotReportMemory`; Python's `from_store` fails the same way. The registry
-cannot import the registrar, since `CudaDevice` imports the registry. The shape discussed: the registry runs discovery once, on first
-request, through a function the registrar module installs, leaving `initialize` as configuration only.
-
-Gate: the ten-line program and the Python QuickStart run with no initialization call, and a device that cannot be read is refused naming
-why.
-
-**Next:** needs design: when devices are discovered and what `initialize` still does. No spec holds it.
-
-`Lib/Src/Mila.ixx` · `Lib/Src/Dnn/Compute/Registry/DeviceRegistry.ixx`
 
 #### A Python program cannot create an agent, or give one a Python function as a tool
 
@@ -1003,21 +973,6 @@ prompts, and so whether greedy calls should prefill whole too.
 
 `Lib/Bindings/Python/Wrappers/Mila_py.Wrappers.cpp` · `Specifications/Dnn/Core/Generation/PromptCaching.md` section 5
 
-#### A consumer build on Clang warns that a random-fill operation uses a cudaMalloc local to another translation unit
-
-`in progress` · `mila-src` · `build`
-
-Checked: the header's typed `cudaMalloc` is a `static` template, so each importer names an entity private to another translation unit, which
-the language forbids, though every copy is the same. Changed to the C function through `void**`. MSVC builds it. **Left:** Clang has not.
-
-`fill_uniform` and `fill_normal` instantiate `cudaMalloc<float>`, the CUDA runtime header's template, which the module's global fragment
-declares, and Clang 22 gives four `-Wreference-tu-local-entity-in-other-tu` warnings. Not checked: whether it is only a warning or a real ODR
-hazard.
-
-**Next:** build a consumer with Clang 22.
-
-`Lib/Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/CudaTensorOps.Random.ixx`
-
 #### Three Gemma 4 26B-A4B tests fail instead of skipping when its BF16 weights are a partial file
 
 `in progress` · `gemma`
@@ -1036,24 +991,6 @@ destination.
 **Next:** needs disk space for the conversion.
 
 `Lib/Tests/Dnn/Models/Gemma/GemmaModel.MixtureOfExperts.Load.Cuda.cpp` · `Lib/Tools/Converters/`
-
-#### The inference server logs a client's dropped connection on Windows as an error with a traceback
-
-`in progress` · `apps`
-
-Found worse than described: after such a reset the Windows proactor loop could refuse every later connection. The server now runs the
-selector loop on Windows, and a test that fails on the old loop passes on it. **Left:** Linux has not been looked at.
-
-asyncio's Windows proactor loop reports a peer that reset an idle keep-alive connection as `Exception in callback
-_ProactorBasePipeTransport._call_connection_lost()`, and the next request is served normally. Not checked: whether uvicorn's own loop setting
-or a handler for that one exception removes it, and whether it appears on Linux.
-
-Gate: a client that resets an idle keep-alive connection leaves no error and no traceback in the server's log, and an exception in a request
-still logs one.
-
-**Next:** needs a check on Linux.
-
-`Apps/Server/src/mila_llm_server/app.py`
 
 #### Two Mila programs can take the same card, and the second is given whatever memory is left
 

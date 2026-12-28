@@ -21,6 +21,7 @@ export module Logging.FileSink;
 
 import std;
 import Logging.Logger;
+import Logging.LogLevel;
 
 namespace Mila::Logging
 {

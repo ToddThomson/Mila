@@ -30,6 +30,7 @@ number here is a placeholder.*
 | `transformers` v5.16.0 `modeling_qwen4_exp.py`, `configuration_qwen4_exp.py` | The arithmetic, exactly | Read 2026-10-08. **This is a reference the Qwen 3.8 port did not have for its MTP head.** It ignores `mtp.*` here too |
 | Model card | Parameter counts, layout, sampling, chat controls | Read 2026-10-08 |
 | `chat_template.jinja` | Turn format, `reasoning_effort`, `preserve_thinking` | Read 2026-10-08 |
+| `Qwen/Qwen4-35B-A3B` `encoding_qwen4.py`, `tokenization_qwen4.py` | **The token ids of a conversation.** Each piece of a prompt is encoded alone, the protocol's with special tokens and the conversation's without, and a rendered string encoded whole is not what the model was trained on | Read 2026-12-27; `Qwen4ChatProtocol` writes its segments, and a test holds the ids to it |
 
 **Naming.** "Qwen3.8-Flash" is Qwen Cloud's API-only product built on Flash-Next. It has no open weights;
 `Qwen/Qwen3.8-Flash` does not exist on the Hub. The architecture is `Qwen4ExpForConditionalGeneration`, with

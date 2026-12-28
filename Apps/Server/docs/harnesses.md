@@ -48,7 +48,7 @@ env_key = "MILA_API_KEY"
 stream_idle_timeout_ms = 600000
 ```
 
-`model` is the store name of the model MIS is serving. Set a placeholder API key (MIS does not
+`model` is the store name of the model MIS is serving; any other name is refused. Set a placeholder API key (MIS does not
 validate it):
 
 ```bash
@@ -104,6 +104,8 @@ such as Gemma 4 or Llama: MIS refuses an effort it cannot pass to the model. Set
 ```bash
 claude --model gemma-4-12b-it-fp4
 ```
+
+The name after `--model` is the store name of the model MIS is serving; any other name is refused.
 
 ---
 

@@ -465,6 +465,14 @@ namespace Mila::Dnn
             // The caches now hold exactly the prompt; decode appends below in lockstep.
             kv_token_history_.assign( prompt_tokens.begin(), prompt_tokens.end() );
 
+            // The first token, chosen before the save below is enqueued: the host waits for this step alone, so the
+            // reply begins without waiting for the copy. A drafted reply reads it from slot 0 of its round.
+            auto first_token = plan_.speculativeDecode()
+                ? draft_tokens_device_.view( shape_t{ 1, 1 }, 0 )
+                : decode_token_device_.view( shape_t{ 1, 1 }, 0 );
+
+            this->enqueueSampleNext( logits, first_token, params.sampling );
+
             // The prompt's end, kept so the next prompt can return to it after this reply (stream-ordered after the
             // prefill and before the first decode step); kept only where reuse is asked for, as a measurement that
             // turns reuse off wants each call independent of the last.
@@ -474,7 +482,7 @@ namespace Mila::Dnn
                 saved_prompt_length_ = this->getNetwork().savePosition();
 
             if ( plan_.speculativeDecode() )
-                return { generateWithDraft( logits, seq_len, stop_ids, on_token, params, stop ), reused };
+                return { generateWithDraft( seq_len, stop_ids, on_token, params, stop ), reused };
 
             // Decode-ahead pipeline: the sampler runs on the network stream (ordered
             // after the forward that produced the logits -- no synchronize needed) and
@@ -488,8 +496,6 @@ namespace Mila::Dnn
             // cache by the time the host sees it. The history append below keeps the
             // reuse bookkeeping exact -- and the cached stop-token K/V is itself
             // reusable, since the next turn's chat template starts with it.
-            this->enqueueSampleNext( logits, decode_token_device_, params.sampling );
-
             dim_t position = seq_len;
             int emitted = 0;
 
@@ -578,10 +584,9 @@ namespace Mila::Dnn
          *
          * Every token is chosen on the device into the slot the next pass reads, so the host waits once a round. The
          * caches and the reuse history hold exactly the positions kept: the token at a round's position and the
-         * drafts accepted after it.
+         * drafts accepted after it. The first token is already enqueued into slot 0 (enqueueSampleNext).
          */
         GenerateStatus generateWithDraft(
-            const TensorType& prompt_logits,
             dim_t prompt_length,
             const std::unordered_set<std::int32_t>& stop_ids,
             const std::function<void( std::int32_t )>& on_token,
@@ -596,16 +601,10 @@ namespace Mila::Dnn
 
             this->reserveSpeculativeSampler( draft + 1 );
 
-            Tensor<dtype_t::INT32, CpuMemoryResource> head_on_host( Device::Cpu(), shape_t{ 1, 1 } );
-
             auto head = draft_tokens_device_.view( shape_t{ 1, 1 }, 0 );
-            this->enqueueSampleNextOnDevice( prompt_logits, head, sampling );
-
-            copy( head, head_on_host, context );
-            context->synchronize();
 
             // The token at `position`: chosen, not yet in the caches.
-            std::int32_t pending = head_on_host.data()[ 0 ];
+            std::int32_t pending = this->awaitSampledToken();
             dim_t position = prompt_length;
             dim_t hidden_row = 0;
             int emitted = 0;

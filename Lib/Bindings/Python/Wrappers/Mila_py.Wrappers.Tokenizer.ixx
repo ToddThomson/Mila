@@ -31,6 +31,10 @@ namespace Mila::Bindings
         static std::shared_ptr<Tokenizer> fromStore( const std::string& name );
 
         std::vector<std::int32_t> encode( const std::string& text );
+
+        /// Data::Tokenizer::encodeSegments, each segment as {length, special_tokens, joined}.
+        std::vector<std::int32_t> encodeSegments( const std::string& text,
+            const std::vector<std::tuple<std::size_t, bool, bool>>& segments );
         std::string decode( const std::vector<std::int32_t>& ids );
         std::string tokenToString( std::int32_t token_id ) const;
         bool isValidToken( std::int32_t token_id ) const;

@@ -159,8 +159,8 @@ up when you run MIS from the checkout.
 | `MILA_LOG_LEVEL` | `info` | Log level (`debug`, `info`, `warning`, `error`) |
 
 The identifier a client sees in API responses is the **store record's** name, not `MILA_MODEL`. The
-store matches case-insensitively, so the two can differ; what is reported is what was loaded. The
-same holds for the context: `/v1/models` reports the length the model loaded at as `context_window`,
+store matches case-insensitively, so the two can differ; what is reported is what was loaded. A request
+that names a different model gets a 404 that names the one running. The same holds for the context: `/v1/models` reports the length the model loaded at as `context_window`,
 and a prompt longer than it is refused.
 
 Reply length has no setting. A request that names no length may reply until the context is full, and
@@ -223,9 +223,8 @@ until restarted.
 against Anthropic's `{"data": [...], "has_more": false}` envelope — and both carry the same lineage
 fields.
 
-Native tool calling (Gemma and Qwen) is wired on the OpenAI Responses path and the Anthropic
-Messages path. On `/v1/messages`, tool_use is currently supported for **non-streaming** requests;
-streaming `tool_use` is a work-in-progress (see `BACKLOG.md`).
+Models that call tools do so on `/v1/chat/completions`, `/v1/responses` and `/v1/messages`, streamed or
+not. A streamed reply arrives whole once the model has finished it, with keepalives until then.
 
 ### Lineage and attribution
 

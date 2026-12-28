@@ -22,7 +22,7 @@ from mila_llm_server.conversation import (
 )
 from mila_llm_server.protocols.base import ChatEndpoint, ReplyContext
 from mila_llm_server.protocols.openai.chat import tool_choice_offers_tools
-from mila_llm_server.protocols.utils import CONTEXT_LIMIT, MAX_TOKENS
+from mila_llm_server.protocols.utils import CONTEXT_LIMIT, MAX_TOKENS, openai_unknown_model_error
 
 #: Codex asks for this so its stateless loop can send reasoning back; it is honoured by carrying the text.
 _ENCRYPTED_REASONING = "reasoning.encrypted_content"
@@ -235,6 +235,9 @@ class OpenAIResponses(ChatEndpoint):
 
     def error(self, message: str, parameter: str | None = None) -> dict:
         return {"error": {"type": "invalid_request_error", "message": message, "param": parameter}}
+
+    def unknown_model_error(self, message: str) -> dict:
+        return openai_unknown_model_error(message)
 
     def stream_reply(self, reply: ServedReply, context: ReplyContext) -> str:
         output = self._output(reply, context)
