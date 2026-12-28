@@ -74,14 +74,14 @@ and the inference server each answer about an attached image, and refuse one by 
 
 `open` · `gemma` · `mila-src`
 
-`convert_weights.py` skips the tower's 355 tensors: 27 layers, about 820 MB at BF16 and 410 at FP8. The image path the 12B's work builds
-carries over, so the tower is the new piece, on CUDA and on Metal. On the 16 GB card its bytes are about 39K tokens of context.
-Choosing a modality in a deployment request is v0.22.0's, so this release still needs a rule for when a tower is loaded, and
-Qwen 4's needs the same one.
+`convert_weights.py` skips the tower's 355 tensors and the projection after it: 27 layers, 1.15 GB at BF16. The image path the 12B's work builds
+carries over, so the tower is the new piece, on CUDA and on Metal. On the 16 GB card its bytes are more than the model's whole
+context, so the planner decides, for this tower and Qwen 4's, whether the weights are on the device or pass through it a layer at a time.
 
-Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states.
+Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states, the same with the tower in
+either place; and on made-up devices of 12 to 48 GB, more memory never plans less.
 
-**Next:** needs a decision: when a tower is loaded, in `Gemma4Modality.md` 5.3.
+**Next:** needs a decision: the rule proposed in `Specifications/Deployment/Deployment.md` 2.2.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
 
@@ -89,10 +89,10 @@ Gate: tower parity against HuggingFace, then an image prompt token for token, at
 
 `open` · `gemma` · `moe` · `mila-src` · `perf`
 
-On a 16 GB card the whole model leaves 75,776 tokens of context, no room for its draft model, and a vision tower that would cost
-about half that context; on a 12 GB card it does not load. Part of its experts can wait in pinned host memory, as Qwen 4's do, and
-the planner decides how much for each machine, whole where that is best. By arithmetic a 16 GB card moves 4 to 16 of each layer's
-128 experts and a 12 GB card about 56. Left: Gemma's expert choices recorded on real tasks; Qwen 4's placing, staging and trading moved
+On a 16 GB card the whole model leaves 75,776 tokens of context, no room for its draft model, and a vision tower larger than
+that context; on a 12 GB card it does not load. Part of its experts can wait in pinned host memory, as Qwen 4's do, and
+the planner decides how much for each machine, whole where that is best. By arithmetic a 16 GB card moves up to 10 of each layer's
+128 experts, a 12 GB card about 52, and a card of 24 GB or more none. Left: Gemma's expert choices recorded on real tasks; Qwen 4's placing, staging and trading moved
 to a place both models use; and Gemma on it. Not before the 12B's image input or this release's defects. Q4_0 on Windows and
 Linux; a Mac's memory is one, so it gains nothing there.
 
@@ -174,6 +174,18 @@ hold, in the library and not in an application (`ModelHandle.md` 10.3).
 `Specifications/Dnn/Models/ModelFamilyParity.md` 8.2, G2
 
 ### Qwen 4, a General-Purpose Model
+
+#### An automatic plan takes more context than the model is measured to hold
+
+`open` · `deployment` · `models`
+
+The planner counts every token of context a plan has, so Gemma 4 12B and 26B-A4B and Qwen 4 are planned to 262,144 where the recall measured stops at 131,072, 98,304
+and 229,376 or sooner, and Llama 3.2 3B to 131,072 with nothing measured. The memory past that depth would hold the draft model, experts or the uncompressed cache.
+Work: a measured depth kept with the model for each KV cache, 65,536 where there is none; the order counts context up to it; Qwen 4's own ceiling goes.
+
+Gate: no automatic plan is longer than its model's measured depth, on any size of device; a context a person asks for is as they asked.
+
+`Specifications/Deployment/Deployment.md` section 5
 
 #### Qwen 4 35B-A3B's rates beside llama.cpp and Strata are from before its replies were made faster
 

@@ -1,48 +1,60 @@
 /**
  * @file DeploymentChoice.cpp
- * @brief The bodies of chooseDeployment: a model priced with each KV cache it could run with, then with its draft model.
- *        The interface is DeploymentChoice.ixx.
+ * @brief The bodies of chooseDeployment: a model planned with each KV cache, with its draft model and without, and the
+ *        plans compared. The interface is DeploymentChoice.ixx.
  */
 
 module Deployment.DeploymentChoice;
 
 import std;
 import Dnn.KvCacheCompression;
-import Dnn.TensorTypes;
-import Deployment.AllowedDevices;
 import Deployment.ChosenDeployment;
+import Deployment.DeviceReadings;
+import Deployment.InstalledModel;
+import Deployment.ModelHandle;
 import Deployment.Plan;
+import Deployment.PlanMerit;
 import Deployment.Plans;
 import Deployment.Preferences;
 import Deployment.Refusal;
 import Deployment.Request;
-import Deployment.InstalledModel;
-import Deployment.KvCacheChoice;
-import Deployment.KvCachePrice;
-import Deployment.ModelHandle;
-import Deployment.PublishedModelFit;
 import Deployment.SpeculativeDecode;
 import Distribution.ModelStore;
 
 namespace Mila::Deployment
 {
     using Mila::Dnn::KvCacheCompression;
-    using Mila::Dnn::dim_t;
 
     namespace
     {
-        /// The best plan for one cache, and the words for it.
+        /// The best plan for one request, and the words for it.
         struct Priced
         {
             std::optional<Plan> plan;
             std::string account;
+
+            /// Whether the request could be planned and did not fit, where it otherwise could not be planned at all.
+            bool refused{ false };
         };
 
         std::string describe( const Plan& plan )
         {
-            return plan.expertsOnDevice()
-                ? std::format( "{} with {} experts a layer on the device", plan.contextLength(), *plan.expertsOnDevice() )
-                : std::to_string( plan.contextLength() );
+            std::string words = std::format( "{} at a chunk of {}", plan.contextLength(), plan.prefillChunkRows() );
+
+            if ( plan.expertsOnDevice() )
+                words += std::format( " with {} experts a layer on the device", *plan.expertsOnDevice() );
+
+            return words;
+        }
+
+        std::string nameOf( const Request& request )
+        {
+            std::string name = request.getKvCacheCompression() == KvCacheCompression::FP8 ? "FP8 cache" : "uncompressed cache";
+
+            if ( const auto& draft = request.getSpeculativeDecode() )
+                name += std::format( " and its draft model, {} tokens a round", draft->draft_tokens );
+
+            return name;
         }
 
         Priced priceWith( const PlanModel& plan, const Request& request )
@@ -52,7 +64,7 @@ namespace Mila::Deployment
                 const auto planned = plan( request );
 
                 if ( !planned )
-                    return { std::nullopt, std::format( "none ({})", planned.error().toString() ) };
+                    return { std::nullopt, std::format( "none ({})", planned.error().toString() ), true };
 
                 return { planned->best(), describe( planned->best() ) };
             }
@@ -62,110 +74,82 @@ namespace Mila::Deployment
             }
         }
 
-        std::optional<KvCachePrice> priceOf( const Priced& priced )
+        /// Whether a plan has all the context and chunk there is, and no experts that another choice could bring to the device.
+        bool hasEverything( const Plan& plan ) noexcept
         {
-            return priced.plan ? std::optional<KvCachePrice>( KvCachePrice::of( *priced.plan ) ) : std::nullopt;
+            const bool longest = plan.contextLimitedBy() == Plan::ContextLimit::FixedByCaller
+                || plan.contextLimitedBy() == Plan::ContextLimit::TrainedMaximum;
+
+            return longest && !plan.prefillChunking().isMemoryConstrained() && !plan.expertsOnDevice();
         }
 
-        /// The uncompressed cache or the FP8 one, from the planner's price of each.
-        ChosenDeployment chooseCache( const Request& request, const PlanModel& plan )
+        /// Every deployment left open, the one of most merit first where all of them fit alike.
+        std::vector<Request> candidatesFor( const Request& request, const Preferences& preferences,
+            const std::optional<SpeculativeDecode>& draft )
         {
-            Request uncompressed = request;
-            uncompressed.withKvCacheCompression( KvCacheCompression::None );
+            std::vector<KvCacheCompression> caches{ KvCacheCompression::None, KvCacheCompression::FP8 };
 
-            // Unasked, the planner gives up context for a full prefill chunk, which planned Qwen 3.8 fp4-cb3's FP8 cache below
-            // the agentic depth, so it ran uncompressed at 32,768; asked for that floor it loads at 79,872 (2026-11-30).
-            Request asked = uncompressed;
-            const dim_t ceiling = request.getContextCeiling();
-            const bool deep = request.isContextLengthAutomatic() && ( ceiling == 0 || ceiling >= kAgenticContextLength );
+            if ( preferences.kv_cache )
+                caches = { *preferences.kv_cache };
 
-            if ( deep )
-                asked.withAutomaticContextLength( std::max( request.getContextFloor(), kAgenticContextLength ), ceiling );
+            std::vector<Request> candidates;
 
-            const std::string at = deep ? std::format( "at {} or more, ", asked.getContextFloor() ) : std::string{};
-            Priced plain = priceWith( plan, asked );
-
-            if ( plain.plan && plain.plan->contextLength() >= kAgenticContextLength && !plain.plan->expertsOnDevice() )
+            for ( const KvCacheCompression cache : caches )
             {
-                return { asked, std::move( plain.plan ),
-                    std::format( "{}uncompressed cache {}; runs with it", at, plain.account ) };
+                Request with_cache = request;
+                with_cache.withKvCacheCompression( cache );
+
+                if ( draft && preferences.draft_model && !request.getSpeculativeDecode() )
+                    candidates.push_back( Request( with_cache ).withSpeculativeDecode( draft->draft_model, draft->draft_tokens ) );
+
+                candidates.push_back( std::move( with_cache ) );
             }
 
-            Request fp8_request = asked;
-            fp8_request.withKvCacheCompression( KvCacheCompression::FP8 );
-
-            Priced fp8 = priceWith( plan, fp8_request );
-            const bool chosen = chooseKvCache( priceOf( plain ), priceOf( fp8 ) ) == KvCacheCompression::FP8;
-            std::string account = std::format( "{}uncompressed cache {}, FP8 cache {}; runs with the {} cache", at, plain.account,
-                fp8.account, chosen ? "FP8" : "uncompressed" );
-
-            if ( chosen )
-                return { fp8_request, std::move( fp8.plan ), std::move( account ) };
-
-            if ( plain.plan )
-                return { asked, std::move( plain.plan ), std::move( account ) };
-
-            // Neither reaches the depth, so the load plans the most that fits.
-            return { uncompressed, std::nullopt, std::move( account ) };
-        }
-
-        /// The cache the person named, planned as asked.
-        ChosenDeployment planWithCache( Request request, KvCacheCompression kv_cache, const PlanModel& plan )
-        {
-            request.withKvCacheCompression( kv_cache );
-            Priced priced = priceWith( plan, request );
-            const std::string_view cache = kv_cache == KvCacheCompression::FP8 ? "FP8" : "uncompressed";
-
-            return { request, std::move( priced.plan ), std::format( "{} cache, as set, {}", cache, priced.account ) };
-        }
-
-        /// The chosen deployment with the draft model beside the model, where that takes nothing from it.
-        ChosenDeployment withDraftModel( ChosenDeployment chosen, const SpeculativeDecode& draft, const PlanModel& plan )
-        {
-            Request drafted = chosen.request;
-            drafted.withSpeculativeDecode( draft.draft_model, draft.draft_tokens );
-
-            // Left to itself the planner would give up context for the draft model, so the context it has is the floor.
-            if ( drafted.isContextLengthAutomatic() )
-                drafted.withAutomaticContextLength( chosen.plan->contextLength(), drafted.getContextCeiling() );
-
-            Request asked = drafted;
-            asked.withAllowedDevices( chosen.plan->device() );
-
-            Priced priced = priceWith( plan, asked );
-
-            if ( !priced.plan || !draftModelFits( *chosen.plan, *priced.plan ) )
-            {
-                chosen.account += std::format( "; without its draft model, which plans {}", priced.account );
-
-                return chosen;
-            }
-
-            return { std::move( drafted ), std::move( priced.plan ),
-                std::format( "{}; with its draft model, {}, {} tokens a round", chosen.account, priced.account, draft.draft_tokens ) };
+            return candidates;
         }
     }
 
     ChosenDeployment chooseDeployment( const Request& request, const PlanModel& plan,
         const Preferences& preferences, const std::optional<SpeculativeDecode>& draft )
     {
-        ChosenDeployment chosen = preferences.kv_cache
-            ? planWithCache( request, *preferences.kv_cache, plan )
-            : chooseCache( request, plan );
+        ChosenDeployment chosen{ request, std::nullopt, {} };
+        chosen.request.withKvCacheCompression( preferences.kv_cache.value_or( KvCacheCompression::None ) );
+        std::string account;
 
-        if ( !draft || !preferences.draft_model || request.getSpeculativeDecode() || !chosen.plan )
-            return chosen;
+        const std::vector<Request> candidates = candidatesFor( request, preferences, draft );
 
-        return withDraftModel( std::move( chosen ), *draft, plan );
+        for ( const Request& candidate : candidates )
+        {
+            Priced priced = priceWith( plan, candidate );
+            account += std::format( "{}: {}; ", nameOf( candidate ), priced.account );
+
+            // Where nothing fits, the load is left the last of them, which needs the least, so its refusal says how much.
+            if ( priced.refused && !chosen.plan )
+                chosen.request = candidate;
+
+            if ( !priced.plan || ( chosen.plan && PlanMerit::of( *priced.plan ) <= PlanMerit::of( *chosen.plan ) ) )
+                continue;
+
+            chosen.request = candidate;
+            chosen.plan = std::move( priced.plan );
+
+            if ( &candidate == &candidates.front() && hasEverything( *chosen.plan ) )
+                break;
+        }
+
+        chosen.account = account + ( chosen.plan ? "runs with the " + nameOf( chosen.request ) : "fits with neither" );
+
+        return chosen;
     }
 
     ChosenDeployment chooseDeployment( std::string_view name, const Request& request,
         const Preferences& preferences, const Mila::Distribution::ModelStore& store )
     {
         const std::optional<InstalledModel> installed = InstalledModel::find( name, store );
+        DeviceReadings readings;
 
         return chooseDeployment( request,
-            [&]( const Request& asked ) { return ModelHandle::planFor( name, asked, store ); }, preferences,
+            [&]( const Request& asked ) { return ModelHandle::planFor( name, asked, readings, store ); }, preferences,
             installed && preferences.draft_model ? installed->speculativeDecode() : std::nullopt );
     }
 }

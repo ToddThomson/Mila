@@ -149,51 +149,30 @@ namespace Mila::Assistant
         const std::string owner( Mila::Distribution::kDefaultHubOwner );
         const auto hub = Mila::Distribution::makeAnonymousModelHub();
         const auto installed = Mila::Distribution::ModelStore{}.list();
-        // Each priced with both caches, and planned with the one the harness chooses for it (chooseKvCache),
-        // then ranked as the library ranks, so a model measured agentic with the FP8 cache is suggested as it runs. An
-        // automatic context is asked for at the agentic depth first, as the session's load asks (chooseDeployment), and a
-        // model neither cache takes there is listed at the most that fits.
-        const bool automatic = request.isContextLengthAutomatic();
-        Mila::Deployment::Request deep = request;
-
-        if ( automatic )
-        {
-            deep.withAutomaticContextLength( Mila::Deployment::kAgenticContextLength );
-        }
-
-        Mila::Deployment::Request compressed = deep;
+        // Each planned with both caches and listed with the better plan, compared as the session's load compares them
+        // (PlanMerit), then ranked as the library ranks, so a model measured agentic with the FP8 cache is suggested as it runs.
+        Mila::Deployment::Request compressed = request;
         compressed.withKvCacheCompression( Mila::Dnn::KvCacheCompression::FP8 );
 
         std::vector<Mila::Deployment::PublishedModelFit> plain = Mila::Deployment::planPublishedModels( *hub, owner, request );
-
-        std::vector<Mila::Deployment::PublishedModelFit> deep_plain = automatic
-            ? Mila::Deployment::planPublishedModels( *hub, owner, deep )
-            : std::vector<Mila::Deployment::PublishedModelFit>{};
         std::vector<Mila::Deployment::PublishedModelFit> with_fp8 = Mila::Deployment::planPublishedModels( *hub, owner, compressed );
         std::vector<Mila::Deployment::PublishedModelFit> fits;
         std::set<std::string> fp8_chosen;
 
-        const auto bestOf = []( const Mila::Deployment::PublishedModelFit& fit ) -> std::optional<Mila::Deployment::KvCachePrice>
+        // Empty where nothing fits, which is less than any plan.
+        const auto meritOf = []( const Mila::Deployment::PublishedModelFit& fit ) -> std::optional<Mila::Deployment::PlanMerit>
             {
-                return fit.plans ? std::optional( Mila::Deployment::KvCachePrice::of( fit.plans->best() ) ) : std::nullopt;
-            };
-
-        const auto named = []( std::vector<Mila::Deployment::PublishedModelFit>& among, const std::string& name )
-            {
-                return std::ranges::find_if( among,
-                    [&name]( const Mila::Deployment::PublishedModelFit& candidate ) { return candidate.model.name() == name; } );
+                return fit.plans ? std::optional( Mila::Deployment::PlanMerit::of( fit.plans->best() ) ) : std::nullopt;
             };
 
         for ( Mila::Deployment::PublishedModelFit& fit : plain )
         {
-            const auto at_depth = named( deep_plain, fit.model.name() );
-            const bool reaches_depth = at_depth != deep_plain.end() && at_depth->plans;
-            const std::optional<Mila::Deployment::KvCachePrice> uncompressed = !automatic ? bestOf( fit )
-                : reaches_depth ? bestOf( *at_depth ) : std::nullopt;
-            const auto other = named( with_fp8, fit.model.name() );
+            const auto other = std::ranges::find_if( with_fp8, [&fit]( const Mila::Deployment::PublishedModelFit& candidate )
+                {
+                    return candidate.model.name() == fit.model.name();
+                } );
 
-            if ( other != with_fp8.end()
-                && Mila::Deployment::chooseKvCache( uncompressed, bestOf( *other ) ) == Mila::Dnn::KvCacheCompression::FP8 )
+            if ( other != with_fp8.end() && meritOf( *other ) > meritOf( fit ) )
             {
                 fp8_chosen.insert( other->model.name() );
                 fits.push_back( std::move( *other ) );
@@ -201,7 +180,7 @@ namespace Mila::Assistant
                 continue;
             }
 
-            fits.push_back( std::move( reaches_depth ? *at_depth : fit ) );
+            fits.push_back( std::move( fit ) );
         }
 
         Mila::Deployment::rankPublishedModels( fits );
@@ -422,7 +401,8 @@ namespace Mila::Assistant
                     "longest that fits.", shortfall.contextLength(), formatBytes( shortfall.footprint().totalDeviceBytes() ), free );
 
             case DeviceShortfall::Reason::NothingAboveTheFloorFits:
-                return std::format( "Even a context of {} needs {} and this GPU has {} free.",
+                return std::format( "A context of {}, the shortest Mila Assistant chooses by itself, needs {} and this GPU has "
+                    "{} free. Closing other programs that use the GPU can free more.",
                     shortfall.contextLength(), formatBytes( shortfall.footprint().totalDeviceBytes() ), free );
 
             case DeviceShortfall::Reason::DeviceDoesNotReportMemory:

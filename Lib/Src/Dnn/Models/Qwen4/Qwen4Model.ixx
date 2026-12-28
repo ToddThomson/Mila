@@ -15,8 +15,10 @@ import Dnn.LanguageModelConfig;
 import Dnn.LanguageModelNetwork;
 import Dnn.Component;
 import Deployment.DeviceReading;
+import Deployment.DeviceReadings;
 import Deployment.Request;
 import Deployment.Plan;
+import Deployment.PlanMerit;
 import Deployment.Plans;
 import Deployment.Refusal;
 import Deployment.RefusedError;
@@ -134,6 +136,25 @@ namespace Mila::Dnn
             const PackageFiles& files,
             const Deployment::Request& requested )
         {
+            DeviceReadings readings;
+
+            return planDeployment( path, files, requested, readings );
+        }
+
+        /**
+         * @brief Plan against the readings given: free memory as it is now for a device they do not hold.
+         *
+         * @param path      The weights.
+         * @param files     The package's n-gram tables and expert ranking, found by name.
+         * @param requested The deployment asked for.
+         * @param readings  The devices' readings, shared by plans that are compared with each other.
+         */
+        static std::expected<Deployment::Plans, Deployment::Refusal> planDeployment(
+            const std::filesystem::path& path,
+            const PackageFiles& files,
+            const Deployment::Request& requested,
+            DeviceReadings& readings )
+        {
             if ( requested.getImageWeights() )
                 throw std::invalid_argument( "Qwen4Model::planDeployment: Qwen 4 reads no images" );
 
@@ -146,7 +167,7 @@ namespace Mila::Dnn
                         request.getWeightQuantization(), request.getKvCacheCompression(), "Qwen4Model::planDeployment",
                         [&]<typename TNetwork>()
                         {
-                            return planImpl<TNetwork>( path, request, device );
+                            return planImpl<TNetwork>( path, request, device, readings );
                         } );
                 } );
         }
@@ -800,7 +821,7 @@ namespace Mila::Dnn
 
         // The chunk a context length is decided at. A longer rung is taken only where that context leaves it room, since
         // its activations take memory from the experts, and so more of them are pinned.
-        static constexpr dim_t kContextChunk = 1024;
+        static constexpr dim_t kContextChunk = kFullPrefillChunk;
 
         // The longest context an automatic plan takes, a quarter of the trained 1,048,576. A longer one takes the memory
         // that holds experts on the device and the longer prefill chunk; a caller that wants it names it, or a ceiling.
@@ -936,7 +957,7 @@ namespace Mila::Dnn
                 return refusal( *planned );
 
             const dim_t step = Deployment::Request::kContextStep;
-            const dim_t floor = request.getContextFloor();
+            const dim_t floor = request.contextFloorWithin( planned->contextLength() );
 
             const auto planWithCeiling = [&]( dim_t ceiling )
             {
@@ -1033,7 +1054,8 @@ namespace Mila::Dnn
         static std::expected<Deployment::Plan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
             const Deployment::Request& requested,
-            DeviceId device_id )
+            DeviceId device_id,
+            DeviceReadings& readings )
         {
             const Deployment::Request request = withContextCeiling( requested );
             WeightsReader reader( path );
@@ -1066,7 +1088,7 @@ namespace Mila::Dnn
                 load_staging = std::max( load_staging, head.getStreamStagingBytes() );
             }
 
-            const DeviceReading reading = DeviceReading::take( device_id );
+            const DeviceReading reading = readings.of( device_id );
 
             if constexpr ( kSplitsExperts<TNetwork> )
             {

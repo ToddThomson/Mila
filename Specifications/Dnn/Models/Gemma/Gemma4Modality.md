@@ -89,19 +89,43 @@ n x `<|audio|>` + `<audio|>` (ids 256000, 258881, 258883). About 2.5M parameters
 
 ## 4. The 26B-A4B's Vision Tower
 
-`Gemma4ForConditionalGeneration`; no audio. Read at outline depth on 2026-10-04 (`Gemma4VisionModel`); the
-tower's layers are read in full when it is built.
+`Gemma4ForConditionalGeneration`; no audio. Read from `transformers` and the checkpoint's own tensors, 2026-12-28.
 
 - The same preprocessing, without the 3 x 3 merge: 16-pixel patches, `2 x (p - 0.5)` on the pixels.
 - `patch_embedder`: Linear 768->1152 plus a learned (x, y) table, [2, 10240, 1152].
-- 27 encoder layers, width 1152, 16 heads of 72, GeGLU 4304, two-dimensional RoPE (theta 100),
-  attending bidirectionally over one image's patches.
+- 27 encoder layers, width 1152, 16 heads of 72, GeGLU 4304 (tanh GELU), an RMSNorm before and after each half. No linear layer has
+  a bias. Q and K are RMS-normalized with a learned scale and V without one, and attention's scale is 1. Every patch of an image
+  attends every other. Two-dimensional RoPE (theta 100): the first 36 of a head's 72 values turn by the column, the last 36 by the row.
 - Pooler: 3 x 3 average by position to n soft tokens (280 by default), x sqrt(1152), then standardize
   (`std_bias`, `std_scale`).
 - `embed_vision`: RMSNorm without scale, Linear 1152->2816.
 
-About 411 million parameters (`Gemma4MoE.md`). Placement, prompt and mask are the 12B's; the tower is the
-new piece, and it runs at prefill only.
+356 tensors with `embed_vision`'s, 1,145,588,832 bytes at BF16: about 573 million parameters, 40.4 MB a layer. About 0.57 GB if its
+linear layers run at FP8. (Figures of 411 million and 820 MB, used here until 2026-12-28, had left out the GeGLU's gate.) Placement,
+prompt and mask are the 12B's; the tower is the new piece, and it runs at prefill only.
+
+**The picture's size.** The model takes 70, 140, 280, 560 or 1,120 soft tokens and starts at 280 (its card, and
+`image_processing_gemma4.py`). Mila refuses 1,120 today: a run is held to the sliding window and to the prefill chunk, both 1,024 at
+most (5.4). So 560 is the most it can offer until 5.4 changes. It also takes video, at 70 tokens a frame and 32 frames
+(`processor_config.json`).
+
+### 4.1 Where the tower's weights are
+
+The rule is every family's, in `../../../Deployment/Deployment.md` 2.2. This model's figures (*arithmetic*):
+
+| | Bytes | FP8 cache's tokens |
+|---|---|---|
+| Whole on the device, BF16 | 1.15 GB | 111,000 |
+| Whole on the device, FP8 | about 0.57 GB | about 55,500 |
+| A layer at a time, two slots | 81 MB | 7,800 |
+| Working memory, 280 tokens (2,520 patches) | about 61 MB | 5,900 |
+| Working memory, 1,120 tokens (10,080 patches) | about 243 MB, or 139 MB with the feed-forward run in blocks of patches | 23,500, or 13,500 |
+
+Working memory is a patch's values in the larger half of a layer: its input and the residual, the GeGLU's two projections and the
+output, at 2 bytes.
+
+**The copy for one picture**, where the weights wait in host memory: about 48 ms on the RTX 5060 Ti and 176 ms on the RTX 4070, at
+their measured 24 and 6.5 GB/s (`../../../Deployment/LayerSplit.md` 2).
 
 ## 5. Design
 
@@ -154,6 +178,17 @@ carries it to the load, and the families that have none refuse the request.
 - Soft-token placement: overwrite rows of the token embedding's output with the embedder's, before
   layer 0.
 - `GemmaVisionTower` (section 4), for the 26B.
+- `VisionAttentionOp`, for that tower and Qwen 4's: every patch of one image attends every other, with no cache and no state. The two
+  towers have the same heads, 16 of 72, and differ in the scale and in how a head's channels pair for the rotation
+  (`VisionRotaryLayout`), which the config gives. **Built on CUDA at BF16** (`VisionAttention.cu`, new), not yet in a tower; Metal's
+  is left. No kernel Mila had serves a head of 72. *Measured* 2026-12-28, one layer's attention with its rotation, times 27:
+
+  | Patches | A picture of | RTX 5060 Ti | RTX 4070 |
+  |---|---|---|---|
+  | 2,520 | 280 Gemma tokens | 25 ms | 25 ms |
+  | 10,080 | 1,120 Gemma tokens | 0.34 s | 0.30 s |
+  | 16,384 | 4,096 Qwen tokens | 0.86 s | 0.74 s |
+  | 65,536 | 16,384 Qwen tokens | 13.3 s | 11.2 s |
 
 ### 5.4 The mask
 
@@ -214,7 +249,7 @@ the family's name (`BACKLOG.md`, Model Handle). The file arrives as a revision o
 
 The planner prices a selected modality like any feature: its weights, the patch staging (one image is
 `n x 6912` values), and the embedder's scratch at its largest image. `PlanEqualsBuild` holds a selection.
-The 26B's tower also prices its encoder's activations over 2,520 patches.
+The 26B's tower also prices its encoder's activations, over 2,520 patches at 280 tokens (4.1).
 
 ### 5.7 Applications
 
@@ -251,7 +286,7 @@ The last work of v0.21.0, done only if everything else in it is finished (*decid
 12B takes a video as frames at 70 soft tokens each, with timestamps, so the resize, the embedder, the placement and the
 mask are the image's at a smaller budget. *Its design is not written:* how frames are read from a file on Windows, macOS
 and Linux, for all three applications; how many are taken, and the context they cost; and what Qwen 4 does differently, whose
-patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). Whether the 26B-A4B accepts video is not checked.
+patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video too (section 4).
 
 ## 6. Gates
 
@@ -259,6 +294,8 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). Whether the 26B-A4B accep
   2026-12-28, both cards): against HuggingFace's FP32 output, Mila's mean difference is 0.00362, 0.00496 and 0.00421 on a 20 x 14
   grid, a 280 x 1 strip and a single patch, where HuggingFace's own BF16 run is at 0.00359, 0.00489 and 0.00421. The patches are synthetic,
   flat ones among them (`hf_gemma_image_reference.py`); the resize is not part of it.
+- **The tower's attention:** against exact attention in double, in both layouts, no further from it than 1.25 times what rounding to BF16 costs
+  by itself. **Passes on CUDA** (both cards, 2026-12-28; `CudaVisionAttentionOp.Cuda.cpp`), from 1 patch to 2,520.
 - **The mask:** a run's first row changes when its last row's input changes, a text row before the run
   does not, and a run placed across a natural chunk boundary gives the output it gives inside one chunk.
 - **The model:** token for token against HuggingFace on an image prompt, fed HuggingFace's preprocessed
@@ -284,7 +321,7 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). Whether the 26B-A4B accep
 - **The applications:** Mila Assistant, Chat and the inference server, over the binding, each answer about an
   attached image, and each refuse one by name on a model that takes none.
 - **The 26B's tower:** tower parity against HuggingFace, then an image prompt token for token, at a
-  context the plan states.
+  context the plan states. The same picture gives the same bits with the tower on the device and passing through it a layer at a time.
 - **Audio, in v0.22.0:** the same three, on the framed samples, an audio prompt and an attached clip.
 
 ## 7. Phasing

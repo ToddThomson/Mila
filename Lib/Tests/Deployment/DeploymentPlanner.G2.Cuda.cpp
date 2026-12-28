@@ -184,10 +184,11 @@ namespace Mila::Tests::Deployment
         // Chat recorded 13312 and 33792. Flash prefill (ModelFamilyParity.md 8.4, L4) removed Llama's full-context
         // score buffers from the footprint (19456 and 50176 at chunk 512), and one activation slot set shared by
         // every block replaced 32 per-block sets, which let the top rung rise to 1024; the token embedding's output
-        // sized to one chunk rather than the context took them to these. The rule that chooses is unchanged.
+        // sized to one chunk rather than the context took them to 40960 and 73728. The first then rose again when the rule
+        // put context before the chunk short of 65536 tokens (Deployment.md section 5).
         expectRecordedChoices<Network>( "llama-3.1-8b-instruct-fp4", weights, networkConfigOf<LlamaCudaModel>( weights ),
             Request{}.withFP4Quantization().withAutomaticContextLength( 1024, kGemmaAndLlamaCeiling ),
-            Recorded{ kRtx4070FreeBytes, 40960, 1024, true },
+            Recorded{ kRtx4070FreeBytes, 41984, 512, false },
             Recorded{ kRtx5060TiFreeBytes, 73728, 1024, true } );
     }
 
@@ -206,11 +207,12 @@ namespace Mila::Tests::Deployment
         // full-context score buffer; flash at every length (ModelFamilyParity.md 8.4, L4) removed it from the
         // footprint, and the same reading buys this, with the token embedding's output a chunk wide rather than the
         // context. It rose again, from 11264, when a block's weights became one allocation and stopped rounding each
-        // tensor (MemoryFootprint.md 11.8.1). The rule that chooses is unchanged.
+        // tensor (MemoryFootprint.md 11.8.1), and from 18432 when the rule put context before the chunk short of 65536
+        // tokens (Deployment.md section 5).
         expectRecordedChoices<Network>( "qwen3.8-27b-fp4", weights, networkConfigOf<QwenCudaModel>( weights ),
             Request{}.withWeightQuantization( WeightQuantization::FP4 ).withAutomaticContextLength( 1024, kQwenCeiling ),
             Recorded{ kRtx4070FreeBytes, std::nullopt },
-            Recorded{ kRtx5060TiFreeBytes, 18432, 1024, true } );
+            Recorded{ kRtx5060TiFreeBytes, 27648, 64, false } );
     }
 
     TEST_F( DeploymentPlannerG2CudaTests, Qwen38_27B_Codebook )
@@ -226,10 +228,11 @@ namespace Mila::Tests::Deployment
         // Chat recorded 3072 on the RTX 4070, for the reason Qwen38_27B_Fp4 gives. The RTX 5060 Ti's row was above
         // 16384 already, where flash ran then too. Both rose with the token embedding's output a chunk wide, and the
         // RTX 5060 Ti's by one step more (73728) when RoPE stopped holding a table (MemoryFootprint.md 8.4). Both rose
-        // again, from 10240 and 74752, when a block's weights became one allocation (MemoryFootprint.md 11.8.1).
+        // again, from 10240 and 74752, when a block's weights became one allocation (MemoryFootprint.md 11.8.1), and the
+        // RTX 4070's from 19456 when the rule put context before the chunk short of 65536 tokens.
         expectRecordedChoices<Network>( "qwen3.8-27b-cb2-3", weights, networkConfigOf<QwenCudaModel>( weights ),
             Request{}.withPrecisionPlan().withAutomaticContextLength( 1024, kQwenCeiling ),
-            Recorded{ kRtx4070FreeBytes, 19456, 1024, true },
+            Recorded{ kRtx4070FreeBytes, 28672, 64, false },
             Recorded{ kRtx5060TiFreeBytes, 84992, 1024, true } );
     }
 }

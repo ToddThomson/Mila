@@ -31,8 +31,12 @@ namespace Mila::Deployment
      */
     export struct Request : LanguageModelConfig<Request>
     {
-        /// The grid the planner searches automatic context lengths on, and the smallest it will choose.
+        /// The grid the planner searches automatic context lengths on.
         static constexpr dim_t kContextStep = 1024;
+
+        /// The shortest context planned unasked: what a conversation with tools needs to go on, its standing prompt, a
+        /// long reply or summary written whole, and room for what is said (Deployment.md section 5).
+        static constexpr dim_t kShortestAutomaticContext = 16384;
 
         Request() = default;
 
@@ -56,14 +60,14 @@ namespace Mila::Deployment
          * @brief Leave the context length to the planner, between a floor and a ceiling.
          *
          * @param floor   The shortest context the caller accepts. Nothing fitting at or above it is a
-         *                refusal.
+         *                refusal. Zero for the library's, kShortestAutomaticContext.
          * @param ceiling The longest context worth considering; the model's trained maximum caps it
          *                anyway. Zero means that maximum.
-         * @throws std::invalid_argument when the floor is below one grid step or above a nonzero ceiling.
+         * @throws std::invalid_argument when a floor is below one grid step or above a nonzero ceiling.
          */
-        Request& withAutomaticContextLength( dim_t floor = kContextStep, dim_t ceiling = 0 )
+        Request& withAutomaticContextLength( dim_t floor = 0, dim_t ceiling = 0 )
         {
-            if ( floor < kContextStep || ( ceiling != 0 && floor > ceiling ) )
+            if ( ( floor != 0 && floor < kContextStep ) || ( ceiling != 0 && floor > ceiling ) )
             {
                 throw std::invalid_argument( std::format(
                     "Deployment::Request: automatic context floor {} must be at least {} and not above the ceiling {}",
@@ -162,9 +166,24 @@ namespace Mila::Deployment
             return context_length_ == 0;
         }
 
+        /// Zero when the request names none.
         [[nodiscard]] dim_t getContextFloor() const noexcept
         {
             return context_floor_;
+        }
+
+        /**
+         * @brief The shortest context to plan: the floor the request names, or the library's.
+         *
+         * @param longest The longest context that may be planned. The library's floor is never above it, so a model
+         *                trained for less than kShortestAutomaticContext is planned at all it has.
+         */
+        [[nodiscard]] dim_t contextFloorWithin( dim_t longest ) const noexcept
+        {
+            if ( context_floor_ != 0 )
+                return context_floor_;
+
+            return std::clamp( longest / kContextStep * kContextStep, kContextStep, kShortestAutomaticContext );
         }
 
         /// Zero when the model's trained maximum is the ceiling.
@@ -223,7 +242,7 @@ namespace Mila::Deployment
             std::string result = "Deployment::Request:\n";
             result += baseToString();
             result += std::format( "  context:             {}\n", isContextLengthAutomatic()
-                ? std::format( "automatic, {} to {}", context_floor_,
+                ? std::format( "automatic, {} to {}", context_floor_ == 0 ? kShortestAutomaticContext : context_floor_,
                     context_ceiling_ == 0 ? std::string( "trained maximum" ) : std::to_string( context_ceiling_ ) )
                 : std::to_string( context_length_ ) );
             result += std::format( "  allowed_devices:     {}\n", allowed_devices_.toString() );
@@ -243,7 +262,7 @@ namespace Mila::Deployment
 
     private:
 
-        dim_t context_floor_{ kContextStep };
+        dim_t context_floor_{ 0 };
         dim_t context_ceiling_{ 0 };
         std::size_t headroom_bytes_{ 0 };
         bool whole_device_memory_{ false };

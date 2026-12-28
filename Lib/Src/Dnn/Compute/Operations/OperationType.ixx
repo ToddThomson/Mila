@@ -40,6 +40,7 @@ namespace Mila::Dnn::Compute
 		MultiHeadAttentionOp,		///< Multi-head attention operation (MHA) for transformers
 		GroupedQueryAttentionOp,	///< Grouped Query Attention (GQA)
 		SharedKvAttentionOp,		///< Single-query attention over a KV cache another layer owns, writing nothing
+		VisionAttentionOp,			///< Every patch of an image attending every other, positions on two axes; no cache
 		QsaIndexerOp,				///< Qwen sparse attention's indexer: each query's key blocks, chosen from compressed keys
 		CausalConv1dOp,				///< Depthwise causal 1-D convolution over the sequence axis
 		GatedDeltaRuleOp,			///< Gated delta rule -- the linear-attention (DeltaNet) mixer
@@ -75,6 +76,7 @@ namespace Mila::Dnn::Compute
 		constexpr std::string_view MultiHeadAttention   = "MultiHeadAttentionOp";
 		constexpr std::string_view GroupedQueryAttention = "GroupedQueryAttentionOp";
 		constexpr std::string_view SharedKvAttention    = "SharedKvAttentionOp";
+		constexpr std::string_view VisionAttention      = "VisionAttentionOp";
 		constexpr std::string_view QsaIndexer           = "QsaIndexerOp";
 		constexpr std::string_view CausalConv1d        = "CausalConv1dOp";
 		constexpr std::string_view GatedDeltaRule       = "GatedDeltaRuleOp";
@@ -111,6 +113,7 @@ namespace Mila::Dnn::Compute
 			case OperationType::MultiHeadAttentionOp:    return OperationNames::MultiHeadAttention;
 			case OperationType::GroupedQueryAttentionOp: return OperationNames::GroupedQueryAttention;
 			case OperationType::SharedKvAttentionOp:     return OperationNames::SharedKvAttention;
+			case OperationType::VisionAttentionOp:       return OperationNames::VisionAttention;
 			case OperationType::QsaIndexerOp:            return OperationNames::QsaIndexer;
 			case OperationType::CausalConv1dOp:         return OperationNames::CausalConv1d;
 			case OperationType::GatedDeltaRuleOp:        return OperationNames::GatedDeltaRule;

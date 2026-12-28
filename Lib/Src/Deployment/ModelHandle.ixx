@@ -17,6 +17,7 @@ import Dnn.ILanguageModel;
 import Dnn.PromptPrefixReuse;
 import Dnn.Models.Conversation.Protocol;
 import Data.BpeTokenizer;
+import Deployment.DeviceReadings;
 import Deployment.Request;
 import Deployment.Plan;
 import Deployment.Plans;
@@ -91,6 +92,10 @@ namespace Mila::Deployment
          */
         static std::expected<Plans, Refusal> planFor(
             std::string_view name, const Request& request, const ModelStore& store = ModelStore{} );
+
+        /// planFor against the readings given, which plans that are compared with each other share.
+        static std::expected<Plans, Refusal> planFor( std::string_view name, const Request& request,
+            DeviceReadings& readings, const ModelStore& store = ModelStore{} );
 
         /**
          * @brief Whether a published model would open once installed, from its manifest alone: the reason it would

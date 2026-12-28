@@ -8,7 +8,7 @@ figure is marked measured, replayed (a recording run through a rule, no model ru
 ## 1. The need
 
 The 26B-A4B needs a card that holds all of it. On a 16 GB card that leaves 75,776 tokens of context and no room for its draft
-model, its vision tower would take about half of that context, and on a 12 GB card the model does not load. Its expert bank can be held
+model, its vision tower at BF16 (1.15 GB) would take more than all of that context, and on a 12 GB card the model does not load. Its expert bank can be held
 partly in pinned host memory, as Qwen 4's is. The planner decides how much for each machine, and the person sets nothing.
 
 ## 2. What it is worth
@@ -18,22 +18,25 @@ expert out of every layer frees 100.4 MB, less 6.7 MB for the two staging slots:
 
 **Experts a layer on the card** (*arithmetic*, FP8 cache, a prefill chunk of 1,024 rows):
 
-| Free to Mila | Context | Model alone | With the tower | With the draft model | With both |
-|---|---|---|---|---|---|
-| 16 GB card, 15.90 GB | 75,776 | 124 | 120 | 118 | 114 |
-| 16 GB card, 15.90 GB | 98,304 | 121 | 117 | 116 | 112 |
-| 12 GB card, 10.94 GB | 65,536 | 72 | 68 | 67 | 62 |
-| 12 GB card with no screen on it, 11.96 GB | 65,536 | 83 | 79 | 77 | 73 |
+| Free to Mila | Context | Model alone | Tower on the card | Tower a layer at a time | Draft model | Draft model, tower on the card | Draft model, tower a layer at a time |
+|---|---|---|---|---|---|---|---|
+| 16 GB card, 15.90 GB | 75,776 | 128 | 115 | 126 | 122 | 109 | 120 |
+| 16 GB card, 15.90 GB | 98,304 | 125 | 112 | 124 | 119 | 107 | 118 |
+| 12 GB card, 10.94 GB | 65,536 | 76 | 63 | 74 | 70 | 57 | 69 |
+| 12 GB card with no screen on it, 11.96 GB | 65,536 | 87 | 74 | 85 | 81 | 68 | 79 |
+| 24 GB card, 24.56 GB | 262,144, uncompressed cache | 128 | 128 | 128 | 128 | 128 | 128 |
+| 32 GB card, 33.00 GB | the same | 128 | 128 | 128 | 128 | 128 | 128 |
+| 48 GB card, 50.33 GB | the same | 128 | 128 | 128 | 128 | 128 | 128 |
 
-The inputs: everything beside the weights takes 1.74 GB at 65,536 tokens and that chunk (`../../Components/Attention/GQA/RopeInAttention.md` 3,
-priced 2026-10-01; freed memory since would add an expert or two); 10,320 bytes a token after that; 410 MB for the tower, its
-workspace not counted; 521 MB for the draft model, its workspace not counted; the 12 GB card is the RTX 4070 with 969 MiB in use, less the 0.92 GB the 5060 Ti
-loses to a process.
+The inputs: the planner's own price of the whole model, 15.79 GB at 65,536 tokens with that cache and chunk (2026-12-28); 10,320 bytes a
+token after that; 0.53 GB for the draft model, the planner's price too; for the tower at BF16 1.15 GB, or 81 MB for two layers' room, with 61 MB of
+working memory for a picture of 280 tokens (`Gemma4Modality.md` 4.1). The 12 GB card is the RTX 4070 with 969 MiB in use, less the 0.92 GB the
+5060 Ti loses to a process; the 24, 32 and 48 GB cards are taken to lose what the 5060 Ti does, 1,140 MiB. Mila has run on none of those three,
+and their speed is not measured.
 
-- **On 16 GB the split is small**: 4 to 16 experts of 128, 0.5 to 1.7 GB pinned.
-- **On 12 GB it is about 56% on the card and 5.7 GB pinned.** Two thirds holds only where no screen is on the card.
-- **It also restores the prefill chunk.** At 65,536 tokens a whole 26B is 216 MiB short of a 1,024-row chunk and plans 128
-  (the same pricing). About three experts a layer return it.
+- **On 16 GB the split is small**: up to 10 experts of 128 with the tower a layer at a time, 1.0 GB pinned beside the tower's 1.15.
+- **On 12 GB the model alone keeps 59% on the card, 5.2 GB pinned.**
+- **From 24 GB there is nothing to split.** The longest context, the uncompressed cache, the draft model and the tower fit together with 2.3 GB left.
 
 **Hit rates** (*replayed* 2026-12-28 from the three 513-token greedy replies `Drafting routing --target 26b` recorded on
 2026-10-06). The ranking for each reply is made from the other two; trading is `CudaExpertTrader`'s rule, each trade taken to land at once:
@@ -41,10 +44,10 @@ loses to a process.
 | Experts on the card | Lowest-numbered | A fixed ranking | The ranking and trading | Worst reply | Misses a token, of 240 |
 |---|---|---|---|---|---|
 | 64 | 49.8% | 71.7% | 92.4% | 91.9% | 18.3 |
-| 72 (12 GB) | 56.3% | 75.8% | 94.2% | 93.9% | 13.9 |
-| 83 (12 GB, no screen) | 65.4% | 81.2% | 96.1% | 95.5% | 9.4 |
-| 115 (16 GB, tower and draft model) | 89.0% | 94.7% | 99.2% | 98.7% | 1.9 |
-| 120 (16 GB, tower) | 92.6% | 97.0% | 99.6% | 99.2% | 1.0 |
+| 72 (12 GB, between the model alone and its draft model) | 56.3% | 75.8% | 94.2% | 93.9% | 13.9 |
+| 83 (12 GB, no screen, the same) | 65.4% | 81.2% | 96.1% | 95.5% | 9.4 |
+| 115 (16 GB, tower on the card) | 89.0% | 94.7% | 99.2% | 98.7% | 1.9 |
+| 120 (16 GB, draft model, tower a layer at a time) | 92.6% | 97.0% | 99.6% | 99.2% | 1.0 |
 
 The same script on Qwen 4's recordings gives 58.6% lowest-numbered and 93.4% ranked at 148 experts, against 58.5% and 92.3% in
 `../Qwen4/Qwen4-MoE.md` 7. **This is a first look, not the measurement**: three short greedy prompts, no thinking, no tools, and
@@ -52,8 +55,8 @@ routing read from a prefill of the reply. At 72 experts the first 32 tokens hit 
 
 **The cost** (*arithmetic*): a miss is 0.11 ms on the 5060 Ti and 0.48 ms on the 4070, from Qwen 4's timed misses by size.
 
-- **16 GB, tower and draft model:** about 0.2 ms on a token of about 7.7.
-- **12 GB decode:** 13.9 misses are 6.6 ms on about 7.5, near 70 tokens a second. If every expert missed, a token would take 0.80 GB
+- **16 GB, 115 experts:** about 0.2 ms on a token of about 7.7.
+- **12 GB decode, 72 experts:** 13.9 misses are 6.6 ms on about 7.5, near 70 tokens a second. If every expert missed, a token would take 0.80 GB
   and about 120 ms. That cannot happen with half the bank on the card: with no locality at all the rate would be about 17.
 - **12 GB prefill is the weak point.** A chunk of 512 rows or more copies every host expert, 5.6 GB, whatever the hit rate: about
   0.86 s at 6.5 GB/s, so at most about 1,200 tokens a second at a 1,024-row chunk. A 32K prompt is about 28 s, against 8.3 s measured on the
@@ -71,17 +74,17 @@ the experts. On Gemma that order would trade experts for context up to 262,144 o
 1. Plan the model whole, as now. If that plan has everything asked for, it is the plan: it names no expert count, and no slot,
    trader or host row is built.
 2. Otherwise keep the context the whole model gets, or 65,536 where it gets less or does not load, and move the fewest experts that
-   make room, in this order: the tower where one is asked for, the 1,024-row chunk, the draft model.
+   make room, in this order: the tower where one is asked for, the 1,024-row chunk, the draft model. A tower that would move experts passes
+   through the device a layer at a time instead (`../../../Deployment/Deployment.md` 2.2), so it moves two where it would have moved thirteen.
 3. Hold pinned memory to the host budget, as Qwen 4's plan does (`../../../Deployment/Deployment.md` 3.7).
 
-- **The draft model** is left out on 16 GB today because it would shorten the context. `draftModelFits` compares context and chunk alone, so
-  with a split it would always say yes. Its gain on this model whole is 1.1 to 1.6x by prompt (`Gemma4Mtp.md` 4.7). It has no experts, and a verify
+- **The draft model** is left out on 16 GB today because it would shorten the context. The one order that plans are compared by (`../../../Deployment/Deployment.md`
+  section 5) ranks it above experts, so with a split it would always be used. Its gain on this model whole is 1.1 to 1.6x by prompt (`Gemma4Mtp.md` 4.7). It has no experts, and a verify
   reads each missing expert once for all its rows, so it should not add misses a token (*derived*). It is chosen only where it is measured faster than the whole
   model without it.
-- **The KV cache rule** prefers the format that holds more experts on the card (`KvCacheChoice.ixx`). It stands for a split plan and never
+- **The KV cache** is the format that holds more experts on the card, by the same order. That stands for a split plan and never
   applies to a whole one.
-- **The tower's memory before the first picture** can hold copies of the experts it displaced, as the empty cache rows do for Qwen 4, so a
-  conversation with no picture would lose almost nothing. *Open*: it depends on when a tower is loaded (`Gemma4Modality.md` 5.3).
+- **The tower's memory before the first picture** needs no use of its own under that rule: a tower is on the device only where it displaces nothing.
 - **Empty cache rows** give Gemma little: 20 planes, about 200 slots at 65,536 tokens, 6 or 7 a layer. Left out of the first build.
 
 ## 4. What moves, and every file
@@ -158,4 +161,4 @@ minutes for eight tasks. Gemma's would run whole on the 5060 Ti, and the report 
 
 1. Whether a 12 GB card stays in, beside the 12B: section 5's recording decides, after the 12B's image path.
 2. May the planner move two or three experts to reach 98,304 tokens, the depth the model is measured reliable to on recall, when nothing was added?
-3. When a tower is loaded (`Gemma4Modality.md` 5.3), and whether its memory holds expert copies until then.
+3. The tower's rule, `../../../Deployment/Deployment.md` 2.2, is proposed.

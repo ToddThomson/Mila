@@ -890,10 +890,10 @@ module/header interaction of GitHub #30, before every module took `import std;`.
 
 A deployment request fixes or leaves to the planner the context, the weight format and the cache format,
 and nothing else. A unified Gemma 4 package can carry image and audio paths, and the 26B-A4B a vision tower
-of about 411 million parameters; Gemma 4 ships a draft model; and today the converter drops every
+of about 573 million parameters; Gemma 4 ships a draft model; and today the converter drops every
 modality tensor (`convert_weights.py`, `SKIPPED_PREFIXES`) and the loader builds what the code supports.
-So a use case cannot spend the card's memory on what it needs: on the 26B-A4B, a tower's 410 MB at FP8 is
-about 39K tokens of its context.
+So a use case cannot spend the card's memory on what it needs: on the 26B-A4B, a tower's 1.15 GB at BF16 is
+more than its whole context on a 16 GB card.
 
 Work: the manifest declares the features a package carries (`ModelHandle.md`); the request selects from
 them, each fixed or left to the planner; the planner prices the selection exactly -- `PlanEqualsBuild`
@@ -1886,7 +1886,7 @@ where the fix starts.
 
 `binding` · `api`
 
-Found 2026-12-24 comparing the two after `generate` gained a result. `Model.Generate` returns only a `FinishReason`, where C++ and Python return a `GenerateResult` with the prompt tokens reused. `LoadOptions` cannot leave a draft model out, and its `DeviceIndex` is 0 unless set, where the others choose the device. `FormatPrompt` takes no template variables, so a prompt cannot be rendered with thinking off although `GenerateOptions.Thinking` can say it was. The rule is `DotNetBinding.md` 1. Nothing fails when they part, because the C# library runs against a mock and the shared surface (phase 1b) is not built; a commit check that compares the overlap, with the deliberate differences listed, would.
+Found 2026-12-24 comparing the two after `generate` gained a result. `Model.Generate` returns only a `FinishReason`, where C++ and Python return a `GenerateResult` with the prompt tokens reused. `LoadOptions` cannot leave a draft model out, and its `DeviceIndex` is 0 unless set, where the others choose the device, and it cannot name the shortest context an automatic load may choose (Python's `min_context_length`). `FormatPrompt` takes no template variables, so a prompt cannot be rendered with thinking off although `GenerateOptions.Thinking` can say it was. The rule is `DotNetBinding.md` 1. Nothing fails when they part, because the C# library runs against a mock and the shared surface (phase 1b) is not built; a commit check that compares the overlap, with the deliberate differences listed, would.
 
 `Lib/Bindings/DotNet/Mila/Model.cs` (`Generate`), `LoadOptions.cs`, `ChatProtocol.cs` (`FormatPrompt`), `Lib/Bindings/Native/mila.h` @ 0.21.0-dev+218
 

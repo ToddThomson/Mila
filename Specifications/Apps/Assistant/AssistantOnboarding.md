@@ -710,8 +710,12 @@ offered; Qwen 4 35B-A3B is the general-purpose model beside Gemma (*Experts*, be
   run). The published list is priced the same way.
 - **Experts (2026-12-22):** a model that reaches the agentic depth uncompressed takes the FP8 cache all the same when its
   experts are split between the card and host memory and the FP8 plan holds more of them on the card at no less context.
+- **One order (2026-12-28):** the two rules above are lines of the one order every plan is compared by, for a load and for the published list alike
+  (`../../Deployment/Deployment.md` section 5). A longer context now takes the FP8 cache past 64K as well.
   Qwen 4 35B-A3B on the 5060 Ti plans 229,376 with 56 experts a layer uncompressed, 262,144 with 76 at FP8
   (`../../Dnn/Models/Qwen4/Qwen4-MoE.md` 9.9). Only such a model is priced with both caches; the rest are as they were.
+- **65,536 is a minimum (2026-12-28):** an automatic context is at least `kAgenticContextLength`, for a load and for the published list alike, and a model that cannot
+  hold it here is refused with what it needs and what is free. This replaces loading it at the most that fits. A person can still fix a shorter one.
 
 ### One download, of the model that suits this computer (round 13, 2026-11-26)
 

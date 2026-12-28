@@ -57,3 +57,33 @@ lighthouse on a cliff, and Mila said so too, in the same words. Run with ordinar
 HuggingFace's own scores move seventeen times further than rounding moves them, which is how the comparison knows the mask is right.
 
 The one test that failed was the test: it asked for a prompt to be resumed from caches it had itself just filled with text.
+
+## 2026-12-28: the tower was bigger than we thought
+
+The 12B sees through one small projection. The 26B has a tower, 27 layers that do nothing but look, and the design had carried its
+size since October: 411 million parameters. Reading the checkpoint's own tensors gave 573 million. The old count had forgotten the gate
+in each layer's feed-forward, a third of its weights.
+
+On the 16 GB card that turned a hard fit into none. The tower is larger than the memory the whole conversation has. But a tower works for a
+moment, once for each picture, and then waits. So its weights can wait elsewhere, in the computer's memory, and pass through the card a layer at a time,
+two slots taking turns. By arithmetic that costs a twentieth of a second for a picture.
+
+It would have been easy to make that the design, because it is what our cards need. On a card with 24 GB it would be a copy made for nothing.
+So the planner decides, for each device, and asking it what it would do on cards we do not own was worth doing for its own sake: with no
+tower in sight, it showed two places where a little more memory gets a worse plan.
+
+## 2026-12-28: one order
+
+The two bad plans turned out to be one mistake made in two places. The cache was chosen first, by a rule about context. Then the draft model was chosen, by a rule about
+what it displaced. Each rule was sensible, and neither could see what the other had given away.
+
+A sweep in steps of 32 MiB, from a 12 GB device to a 48 GB one, failed where it should, and at a third place nobody had noticed: with a little more memory the 26B
+lost a quarter of its conversation, to keep a cache format that hardly matters. Now there is one list of what counts, in order, and whole plans are compared by it. More memory can
+only add plans to choose from, so it cannot make the choice worse. The two old rules and the special request for a deep context all went away; each had
+been a line of the list, written somewhere else.
+
+The list has one line we do not trust yet. It puts a long conversation before a fast one. That wants a measurement, not an opinion.
+
+The list had an old habit in it. Below 65,536 tokens it still preferred a fast reader to a long memory, so with a little less room the 26B fell from 65,536 tokens to about two
+thousand, a model that forgets the question while it answers. The sweep had passed over this without a word, because it judged plans by the very list that chose them. Now a
+short context is never traded for speed, and none is planned that a conversation could not go on in.

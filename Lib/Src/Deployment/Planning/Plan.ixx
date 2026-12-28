@@ -44,10 +44,10 @@ namespace Mila::Deployment
             /// The model's trained maximum, or the request's ceiling.
             TrainedMaximum,
 
-            /// A longer context would have reduced the prefill chunk (section 5, rule 3).
+            /// A longer context would have reduced the prefill chunk (section 5).
             FullPrefillChunk,
 
-            /// A longer context fits at no chunk (section 5, rule 4).
+            /// A longer context fits at no chunk.
             DeviceMemory,
 
             /// A longer context leaves more weights in host memory than can be pinned (Deployment.md 3.7).

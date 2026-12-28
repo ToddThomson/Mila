@@ -17,6 +17,7 @@ import Dnn.Models.QuantizationDispatch;
 import Deployment.PrefillChunkRule;
 import Deployment.PrefillScoreRowsRule;
 import Deployment.DeviceReading;
+import Deployment.DeviceReadings;
 import Deployment.SpeculativeDecode;
 import Deployment.Request;
 import Deployment.Plan;
@@ -130,6 +131,23 @@ namespace Mila::Dnn
             const std::filesystem::path& path,
             const Deployment::Request& requested )
         {
+            DeviceReadings readings;
+
+            return planDeployment( path, requested, readings );
+        }
+
+        /**
+         * @brief Plan against the readings given: free memory as it is now for a device they do not hold.
+         *
+         * @param path      The weights.
+         * @param requested The deployment asked for.
+         * @param readings  The devices' readings, shared by plans that are compared with each other.
+         */
+        static std::expected<Deployment::Plans, Deployment::Refusal> planDeployment(
+            const std::filesystem::path& path,
+            const Deployment::Request& requested,
+            DeviceReadings& readings )
+        {
             const Deployment::Request request =
                 requested.resolveWeightQuantization( WeightsReader( path ).getWeightQuantization() );
 
@@ -139,7 +157,7 @@ namespace Mila::Dnn
                         path, request.getWeightQuantization(), request.getKvCacheCompression(), "GemmaModel::planDeployment",
                         [&]<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>()
                         {
-                            return planImpl<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>( path, request, device );
+                            return planImpl<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>( path, request, device, readings );
                         } );
                 } );
         }
@@ -955,7 +973,8 @@ namespace Mila::Dnn
         static std::expected<Deployment::Plan, DeviceShortfall> planImpl(
             const std::filesystem::path& path,
             const Deployment::Request& request,
-            DeviceId device_id )
+            DeviceId device_id,
+            DeviceReadings& readings )
         {
             WeightsReader reader( path );
             const auto& metadata = reader.getWeightsMetadata();
@@ -972,7 +991,7 @@ namespace Mila::Dnn
             const auto network = constructNetwork<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>(
                 "GemmaModel::planDeployment", metadata, device_id, request.getSpeculativeDecode(), request.getImageWeights() );
 
-            return planOnDevice( *network, request, DeviceReading::take( device_id ),
+            return planOnDevice( *network, request, readings.of( device_id ),
                 network->getConfig().getMaxSequenceLength(), metadata, reader.getWeightQuantization() );
         }
 

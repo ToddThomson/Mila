@@ -13,6 +13,7 @@ import Dnn.WeightQuantization;
 import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
 import Compute.DeviceType;
+import Deployment.DeviceReadings;
 import Deployment.InstalledModel;
 import Deployment.Request;
 import Deployment.Plans;
@@ -50,14 +51,18 @@ namespace Mila::Deployment
     /**
      * @brief Plan an installed model on the request's device, through its family's planner.
      *
-     * A request that names no weight format plans the one the weights are stored in (Deployment.md 12.6).
+     * A request that names no weight format plans the one the weights are stored in (Deployment.md 12.6). A family whose
+     * planner takes no readings reads the device itself.
      *
+     * @param model    The installed model.
+     * @param request  The deployment asked for.
+     * @param readings The devices' readings, shared by plans that are compared with each other.
      * @throws std::runtime_error as requirePlannable, and as the family's planDeployment.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision = TensorDataType::BF16>
         requires PrecisionSupportedOnDevice<TPrecision, TDeviceType>
     std::expected<Plans, Refusal> planDeployment(
-        const InstalledModel& model, const Request& request )
+        const InstalledModel& model, const Request& request, DeviceReadings& readings )
     {
         requirePlannable( model );
 
@@ -76,8 +81,10 @@ namespace Mila::Deployment
                     using Model = typename Architecture::template Model<TDeviceType, TPrecision>;
 
                     // A model that reads files of its package besides the weights is given the store's paths to them.
-                    if constexpr ( requires { Model::planDeployment( model.weightsPath(), model.packageFiles(), request ); } )
-                        planned = Model::planDeployment( model.weightsPath(), model.packageFiles(), request );
+                    if constexpr ( requires { Model::planDeployment( model.weightsPath(), model.packageFiles(), request, readings ); } )
+                        planned = Model::planDeployment( model.weightsPath(), model.packageFiles(), request, readings );
+                    else if constexpr ( requires { Model::planDeployment( model.weightsPath(), request, readings ); } )
+                        planned = Model::planDeployment( model.weightsPath(), request, readings );
                     else
                         planned = Model::planDeployment( model.weightsPath(), request );
                 }
@@ -116,6 +123,7 @@ namespace Mila::Deployment
         }
 
         std::vector<WeightQuantization> fitting;
+        DeviceReadings readings;
 
         try
         {
@@ -124,7 +132,7 @@ namespace Mila::Deployment
                 Request asked = request;
                 asked.withWeightQuantization( candidate );
 
-                if ( planDeployment<TDeviceType, TPrecision>( model, asked ).has_value() )
+                if ( planDeployment<TDeviceType, TPrecision>( model, asked, readings ).has_value() )
                 {
                     fitting.push_back( candidate );
                 }

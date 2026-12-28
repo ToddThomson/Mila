@@ -515,10 +515,12 @@ PUBLIC
         "Src/Deployment/Planning/PrefillChunkRule.ixx"
         "Src/Deployment/Planning/PrefillScoreRowsRule.ixx"
         "Src/Deployment/Planning/DeviceReading.ixx"
+        "Src/Deployment/Planning/DeviceReadings.ixx"
         "Src/Deployment/Planning/SpeculativeDecode.ixx"
         "Src/Deployment/Planning/AllowedDevices.ixx"
         "Src/Deployment/Planning/Request.ixx"
         "Src/Deployment/Planning/Plan.ixx"
+        "Src/Deployment/Planning/PlanMerit.ixx"
         "Src/Deployment/Planning/Plans.ixx"
         "Src/Deployment/Refusals/DeviceShortfall.ixx"
         "Src/Deployment/Refusals/Refusal.ixx"
@@ -573,9 +575,7 @@ PUBLIC
         "Src/Deployment/Refusals/OpenRefusal.ixx"
         "Src/Deployment/Refusals/OpenRefusedError.ixx"
         "Src/Deployment/Planning/PublishedModelFit.ixx"
-        "Src/Deployment/Planning/KvCachePrice.ixx"
         "Src/Deployment/Planning/ChosenDeployment.ixx"
-        "Src/Deployment/Planning/KvCacheChoice.ixx"
         "Src/Deployment/Planning/Preferences.ixx"
         "Src/Deployment/Planning/DeploymentChoice.ixx"
 
@@ -585,6 +585,9 @@ PUBLIC
         "Src/Dnn/Components/Attention/GQA/GroupedQueryAttention.ixx"
         "Src/Dnn/Components/Attention/GQA/GroupedQueryAttention.Config.ixx"
         "Src/Dnn/Components/Attention/GQA/SharedKvAttention.ixx"
+
+        "Src/Dnn/Components/Attention/Vision/VisionRotaryLayout.ixx"
+        "Src/Dnn/Components/Attention/Vision/VisionAttention.Config.ixx"
 
         "Src/Dnn/Components/Attention/OutputGate/AttentionOutputGate.Config.ixx"
         "Src/Dnn/Components/Attention/OutputGate/AttentionOutputGate.ixx"
@@ -737,6 +740,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Prefill.Bf16.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Flash.Packed.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Flash.WideHead.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/Vision/Kernels/VisionAttention.cu"
             # Gqa.Flash.Fa2.cu owns cuda_gqa_flash_prefill_ring_bf16 (the HS=256 local
             # sliding layers) as a row-split FA-2 kernel; Packed.cu owns the unbounded
             # symbol. Exactly one TU defines each flash entry point.
@@ -926,6 +930,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqaOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaSharedKvAttentionOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/QSA/CudaQsaIndexerOp.ixx"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/Vision/CudaVisionAttentionOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqa.Plans.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqa.Dispatch.ixx"
     

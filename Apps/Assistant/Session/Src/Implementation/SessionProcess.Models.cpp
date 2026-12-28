@@ -75,7 +75,8 @@ namespace Mila::Assistant
         }
         else
         {
-            request.withAutomaticContextLength();
+            // The master and the agents it calls work with tools over long conversations, so less is no session.
+            request.withAutomaticContextLength( Mila::Deployment::kAgenticContextLength );
         }
 
         return request;

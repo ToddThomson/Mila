@@ -6,6 +6,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
 
 
+# The shortest context "auto" loads a model with. The server's clients are agent harnesses, whose instructions and tools
+# alone take 20,000 tokens and more, so a model that cannot hold this is refused rather than served short.
+MINIMUM_AUTOMATIC_CONTEXT = 65536
+
+
 class ProtocolMode(str, Enum):
     openai = "openai"
     anthropic = "anthropic"
@@ -30,7 +35,8 @@ class Settings(BaseSettings):
         "auto",
         description=(
             "Tokens the model holds, prompt and reply together, passed to from_store(). 'auto' "
-            "takes the longest the GPU can hold; the length actually loaded is loaded.context_length."
+            f"takes the longest the GPU can hold, and at least {MINIMUM_AUTOMATIC_CONTEXT}; the length actually "
+            "loaded is loaded.context_length."
         ),
     )
     kv_cache: Literal["auto", "bf16", "fp8"] = Field(

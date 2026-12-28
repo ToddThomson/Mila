@@ -1606,7 +1606,7 @@ namespace Mila::ChatApp
 
             if ( automatic )
             {
-                request.withAutomaticContextLength( Deployment::Request::kContextStep );
+                request.withAutomaticContextLength();
             }
             else
             {
@@ -1696,7 +1696,8 @@ namespace Mila::ChatApp
 
                 case DeviceShortfall::Reason::NothingAboveTheFloorFits:
                     return std::format(
-                        "even context {} needs {} and this GPU {}.",
+                        "context {}, the shortest Mila chooses by itself, needs {} and this GPU {}. "
+                        "You can set a shorter one.",
                         shortfall.contextLength(), formatBytes( shortfall.footprint().totalDeviceBytes() ), available );
 
                 case DeviceShortfall::Reason::DeviceDoesNotReportMemory:

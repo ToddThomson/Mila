@@ -151,13 +151,31 @@ namespace Mila::Tests::Deployment
 
     TEST( AllowedDevicesTests, AFullPrefillChunkOutranksALongerContext )
     {
-        Answers answers{ { planOn( Device::Cuda( 0 ), 65536, false ), planOn( Device::Cuda( 1 ), 32768, true ) } };
+        Answers answers{ { planOn( Device::Cuda( 0 ), 131072, false ), planOn( Device::Cuda( 1 ), 65536, true ) } };
         const auto planned = answers.plan( Request{} );
 
         ASSERT_TRUE( planned.has_value() );
         ASSERT_EQ( planned->rankedPlans().size(), 2u );
         EXPECT_EQ( planned->best().device(), Device::Cuda( 1 ) );
         EXPECT_EQ( planned->rankedPlans()[ 1 ].device(), Device::Cuda( 0 ) );
+    }
+
+    TEST( AllowedDevicesTests, ShortOfTheAgenticDepthALongerContextOutranksAFullPrefillChunk )
+    {
+        Answers answers{ { planOn( Device::Cuda( 0 ), 32768, true ), planOn( Device::Cuda( 1 ), 49152, false ) } };
+        const auto planned = answers.plan( Request{} );
+
+        ASSERT_TRUE( planned.has_value() );
+        EXPECT_EQ( planned->best().device(), Device::Cuda( 1 ) );
+    }
+
+    TEST( AllowedDevicesTests, TheAgenticDepthOutranksAFullPrefillChunk )
+    {
+        Answers answers{ { planOn( Device::Cuda( 0 ), 32768, true ), planOn( Device::Cuda( 1 ), 65536, false ) } };
+        const auto planned = answers.plan( Request{} );
+
+        ASSERT_TRUE( planned.has_value() );
+        EXPECT_EQ( planned->best().device(), Device::Cuda( 1 ) );
     }
 
     TEST( AllowedDevicesTests, AtEqualChunksTheLongerContextWins )

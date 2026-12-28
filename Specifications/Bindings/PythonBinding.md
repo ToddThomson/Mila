@@ -73,6 +73,8 @@ value is a `ValueError` before any file is opened. The `context_length` property
 `Deployment::Plan`, since `get_config()["max_sequence_length"]` is the trained maximum. A refusal is caught
 as `Deployment::RefusedError` and rethrown as `RuntimeError` in the binding's own words (`describeRefusal`,
 `Mila_py.Wrappers.cpp`): the library names the reason and the numbers, the sentence is the presenter's.
+Both loads also take `min_context_length=None`, the request's floor (`Request::withAutomaticContextLength`): the shortest length `"auto"`
+may choose, below which the load is refused. None is the library's own, and a `context_length` given as a number does not use it.
 
 **Not exposed:** `GptModel`. This matters more than it looks — see *Weights* below.
 

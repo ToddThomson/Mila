@@ -7,7 +7,7 @@
 export module Deployment.PublishedModelFit;
 
 import std;
-import Dnn.TensorTypes;
+import Deployment.PlanMerit;
 import Deployment.Request;
 import Deployment.Plans;
 import Deployment.Refusal;
@@ -19,12 +19,6 @@ import Distribution.PublishedModel;
 namespace Mila::Deployment
 {
     using namespace Mila::Distribution;
-
-    /**
-     * @brief The context Mila's agentic verdict is measured at (Specifications/Tools/ContextProfile.md): a model is an agent
-     *        on this computer only when it is planned at least this long.
-     */
-    export inline constexpr Mila::Dnn::dim_t kAgenticContextLength = 65536;
 
     /**
      * @brief One published model planned on this computer: the plans when it fits, and otherwise exactly one of why

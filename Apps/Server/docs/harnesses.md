@@ -158,13 +158,13 @@ session runs out of room sooner on the 26B-A4B.
 
 ### Context Window
 
-MIS loads the model at the longest context the GPU can hold unless `MILA_CONTEXT_LENGTH`
-fixes one, and `/v1/models` reports it as `context_window`. The harnesses send large
-system prompts: 16,384 is the recommended minimum for Codex, and Claude Code's first
+MIS loads the model at the longest context the GPU can hold, and `/v1/models` reports it as
+`context_window`. It does not start with less than 65,536 tokens unless `MILA_CONTEXT_LENGTH`
+fixes a shorter length. The harnesses send large system prompts: 16,384 is the recommended minimum for Codex, and Claude Code's first
 request is about 20,400 tokens before any work is done. `MILA_KV_CACHE=fp8` holds the
 context in half the memory, and MIS uses it without being asked when that is what takes a
-model to 65,536 tokens. Qwen 3.8 27B FP4 falls short of that on a 16 GB card either way, so for
-Claude Code set both yourself:
+model to 65,536 tokens. Qwen 3.8 27B FP4 falls short of that on a 16 GB card either way, so MIS
+does not start with it until you set a shorter length. For Claude Code set both yourself:
 
 ```bash
 MILA_MODEL=Qwen3.8-27B-fp4

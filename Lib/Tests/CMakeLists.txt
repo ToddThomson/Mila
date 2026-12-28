@@ -337,6 +337,8 @@ if(MILA_ENABLE_CUDA)
         "Deployment/DeploymentPlanner.G2.Cuda.cpp"
         # Plan, then execute, through the public entry points; N4. Needs weights.
         "Deployment/DeploymentPlanner.Load.Cuda.cpp"
+        # What is chosen on made-up devices of up to 48 GB: decisions, not speed. Needs the package's files.
+        "Deployment/DeploymentPlanner.DeviceSizes.Cuda.cpp"
         # G1 on the real models: every rung the rule can pick builds what it prices. Needs exported weights.
         # Separate from the synthetic cases because together they crossed MSVC's section limit (C1128).
         "Deployment/PlanEqualsBuild.Cuda.cpp"
@@ -356,6 +358,7 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Attention/GQA/CudaGqaOp.UnwrittenRows.Cuda.cpp"
         "Dnn/Models/LlaMa/Llama.InstructionRetention.Cuda.cpp"
         "Dnn/Components/Attention/MHA/MultiHeadAttention.Cuda.cpp"
+        "Dnn/Components/Attention/Vision/CudaVisionAttentionOp.Cuda.cpp"
         "Dnn/Components/Attention/QSA/QsaIndexer.Cuda.cpp"
         "Dnn/Components/Connections/Residual.Cuda.cpp"
         "Dnn/Components/Connections/GatedResidual.Cuda.cpp"

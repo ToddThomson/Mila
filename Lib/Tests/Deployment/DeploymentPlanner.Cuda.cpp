@@ -85,6 +85,12 @@ namespace Mila::Tests::Deployment
                 Serialization::WeightsMetadata{}, "" );
         }
 
+        /// An automatic context searched down to one step of the grid, which the library alone would not plan unasked.
+        Request fromOneStep()
+        {
+            return Request{}.withAutomaticContextLength( Request::kContextStep );
+        }
+
         // What one context length costs against a budget: the chunk the rule picks and the whole footprint.
         struct Candidate
         {
@@ -130,7 +136,7 @@ namespace Mila::Tests::Deployment
                     fitting.push_back( candidate );
             }
 
-            const auto planned = plan( network, Request{}, budget );
+            const auto planned = plan( network, fromOneStep(), budget );
             const std::string at = std::format( "budget {}", budget );
 
             if ( weights_exceed )
@@ -154,23 +160,12 @@ namespace Mila::Tests::Deployment
             const Plan& best = *planned;
             const Candidate& largest = fitting.front();
 
+            // Every context here is short of the agentic depth, where the longest that fits is the answer whatever its chunk.
+            // DeploymentChoice.Cpu.cpp holds the rule past it.
             const Candidate* chosen = &largest;
-            Plan::ContextLimit limit = largest.context_length == kTrainedMaximum
+            const Plan::ContextLimit limit = largest.context_length == kTrainedMaximum
                 ? Plan::ContextLimit::TrainedMaximum
                 : Plan::ContextLimit::DeviceMemory;
-
-            for ( const Candidate& candidate : fitting )
-            {
-                if ( !candidate.prefill.isMemoryConstrained() )
-                {
-                    chosen = &candidate;
-
-                    if ( candidate.context_length < largest.context_length )
-                        limit = Plan::ContextLimit::FullPrefillChunk;
-
-                    break;
-                }
-            }
 
             EXPECT_EQ( best.contextLength(), chosen->context_length ) << at;
             EXPECT_EQ( best.prefillChunkRows(), chosen->prefill.chunk_rows ) << at;
@@ -253,7 +248,7 @@ namespace Mila::Tests::Deployment
     }
 
     // The whole objective against an oracle that prices every candidate, at every budget where the answer can
-    // change. This is the test that fails when rules 3 and 4 are swapped.
+    // change. This is the test that fails when a full chunk is ranked over a longer context.
     TEST_F( DeploymentPlannerCudaTests, Gemma_AgreesWithTheObjectiveAtEveryBudget )
     {
         const GemmaNetwork network( "gemma", gemmaConfig(), Device::Cuda( 0 ) );
@@ -376,7 +371,7 @@ namespace Mila::Tests::Deployment
 
         for ( std::size_t budget : budgetsWhereTheAnswerChanges( network ) )
         {
-            const auto automatic = plan( network, Request{}, budget );
+            const auto automatic = plan( network, fromOneStep(), budget );
 
             if ( !automatic )
             {

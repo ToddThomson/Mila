@@ -781,8 +781,8 @@ have; read `Quantization/KvCache/` for the code.
    layer on the cuBLASLt path -- an FP32 build, or head size 64 (Llama 3.2 1B) -- refuses FP8 KV at planning.
 5. **The request decides it, and a plan never changes it.** `KvCacheCompression::FP8` on
    the request, priced exactly by `getRequiredMemory` so that `PlanEqualsBuild` holds. `chooseDeployment`, which writes the
-   request for a caller that states none, prices both and picks FP8 where it alone reaches an agentic context or puts more
-   experts on the card (`KvCacheChoice.ixx`; `../../Deployment/Deployment.md`).
+   request for a caller that states none, plans both and takes the better plan, the uncompressed cache where
+   nothing else differs (`PlanMerit`; `../../Deployment/Deployment.md` section 5).
 6. **Gate, per family, written before the run:** `ModelFamilyParity.md`'s long-context protocol (G2 / L3) on the
    same weights, FP8 KV against BF16 KV, every band within 0.01 nats per token and the difference not growing with
    context; then the same protocol past the BF16 plan's context, to what the FP8 plan reaches, where the whole

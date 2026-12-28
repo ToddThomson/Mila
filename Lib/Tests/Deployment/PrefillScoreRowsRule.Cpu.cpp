@@ -270,7 +270,7 @@ namespace Mila::Tests::Deployment
         EXPECT_EQ( planned( text, fixed )->prefillChunkRows(), 256 );
         EXPECT_FALSE( planned( images, fixed ).has_value() );
 
-        const auto automatic = planned( images, Request() );
+        const auto automatic = planned( images, Request().withAutomaticContextLength( Request::kContextStep ) );
 
         ASSERT_TRUE( automatic.has_value() );
         EXPECT_GE( automatic->prefillChunkRows(), 512 );

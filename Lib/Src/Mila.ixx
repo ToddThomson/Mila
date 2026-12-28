@@ -212,6 +212,8 @@ export import Dnn.ConnectionType;
 export import Dnn.Components.MultiHeadAttention;
 export import Dnn.Components.Gqa;
 export import Dnn.Components.SharedKvAttention;
+export import Dnn.Components.VisionRotaryLayout;
+export import Dnn.Components.VisionAttentionConfig;
 export import Compute.GqaWorkspace;
 export import Dnn.Components.Lpe;
 export import Dnn.Components.Rope;
@@ -331,10 +333,12 @@ export import Dnn.Components.Qwen4Transformer;
 export import Deployment.PrefillChunkRule;
 export import Deployment.PrefillScoreRowsRule;
 export import Deployment.DeviceReading;
+export import Deployment.DeviceReadings;
 export import Deployment.SpeculativeDecode;
 export import Deployment.AllowedDevices;
 export import Deployment.Request;
 export import Deployment.Plan;
+export import Deployment.PlanMerit;
 export import Deployment.Plans;
 export import Deployment.DeviceShortfall;
 export import Deployment.Refusal;
@@ -405,9 +409,7 @@ export import Deployment.ModelHandle;
 export import Deployment.PublishedModelFit;
 
 // The KV cache and draft model a model runs with when the person names none (Deployment.md 12.11, 2.1).
-export import Deployment.KvCachePrice;
 export import Deployment.ChosenDeployment;
-export import Deployment.KvCacheChoice;
 export import Deployment.Preferences;
 export import Deployment.DeploymentChoice;
 

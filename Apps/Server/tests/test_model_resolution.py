@@ -82,7 +82,7 @@ def store(monkeypatch):
     )
 
     def make_session(label):
-        def from_store(name, context_length, device_index, kv_cache, **drafting):
+        def from_store(name, context_length, device_index, kv_cache, min_context_length, **drafting):
             holder["session"] = label
             holder["drafting"] = drafting
             holder["loaded_name"] = name
@@ -347,7 +347,7 @@ def test_the_draft_model_setting_reaches_the_families_that_may_carry_one(store, 
 def test_load_passes_the_configured_context_device_and_kv_cache(store, monkeypatch):
     captured = {}
 
-    def from_store(name, context_length, device_index, kv_cache, draft_model):
+    def from_store(name, context_length, device_index, kv_cache, min_context_length, draft_model):
         captured["draft_model"] = draft_model
         captured["context_length"] = context_length
         captured["device_index"] = device_index
@@ -376,8 +376,9 @@ def test_auto_context_is_the_default_and_the_card_reports_what_loaded(store, mon
 
     captured = {}
 
-    def from_store(name, context_length, device_index, kv_cache, draft_model):
+    def from_store(name, context_length, device_index, kv_cache, min_context_length, draft_model):
         captured["context_length"] = context_length
+        captured["min_context_length"] = min_context_length
         return FakeSession(name, 121856)
 
     monkeypatch.setattr(mila.GemmaModel, "from_store", staticmethod(from_store))
@@ -389,6 +390,7 @@ def test_auto_context_is_the_default_and_the_card_reports_what_loaded(store, mon
     ModelWorker()._load()
 
     assert captured["context_length"] == "auto"
+    assert captured["min_context_length"] == 65536
     assert loaded.context_length == 121856
     assert OpenAIModelsAdapter().format_models_response()["data"][0]["context_window"] == 121856
     assert AnthropicAdapter().format_models_response()["data"][0]["context_window"] == 121856

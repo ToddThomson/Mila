@@ -73,14 +73,17 @@ in this release and only if there is time, as for Gemma (5.8 there).
 
 Read 2026-12-27 from the published `vision_config` and `modeling_qwen4_moe.py` at `transformers` 5.27.1:
 
-- **Patches:** 16 x 16 pixels by 2 frames, projected to 1152, plus a learned 48 x 48 position grid resampled bilinearly to
-  the image's own grid.
+- **Patches:** 16 x 16 pixels by 2 frames, projected to 1152 with a bias, plus a learned 48 x 48 position grid resampled bilinearly to
+  the image's own grid. A still image is the same frame twice, so the projection's two halves add.
 - **27 blocks:** LayerNorm, attention with 16 heads of 72 and a two-dimensional rotary embedding, LayerNorm, a plain GELU MLP
-  of width 4304; every linear layer has a bias. Attention is bidirectional within one image.
+  of width 4304 (the tanh form); every linear layer has a bias. Attention is bidirectional within one image, scaled by 1/sqrt(72). Of a
+  head's 36 rotated pairs, value i with value i + 36, the first 18 turn by the row and the last 18 by the column.
 - **Merger:** each 2 x 2 group of patches becomes one token, through 4608 to the decoder's 2048. So one token covers
   32 x 32 pixels.
 - **Size:** 333 tensors, 446,571,248 parameters (*arithmetic*, from the config): about 893 MB at BF16, about 447 MB if its
-  weights run at FP8.
+  weights run at FP8, and 30.5 MB a block.
+- **Pixels** (`preprocessor_config.json`): sides rounded to 32, bicubic, values 2p - 1, and between 65,536 and 16,777,216 pixels, so 64 to
+  16,384 tokens. A 2560 x 1440 screen is 3,600 tokens and a 12-megapixel photo about 11,900 (*arithmetic*).
 
 Where the decoder differs from Gemma's with an image:
 
@@ -91,11 +94,48 @@ Where the decoder differs from Gemma's with an image:
 - **Image tokens attend causally**, as text does. Gemma's two-way mask is not used.
 - **The n-gram embedding reads token ids**, so at an image it sees the placeholder's id repeated.
 
-**Not known yet:** the resize, the pixel limits and the normalization, which are in the processor's configuration and are read
-before the tower is built; the tokens a typical image costs at those limits; and what the tower's bytes cost on the 16 GB card,
-where they compete with the context and with the experts held there.
+**Where the tower's weights are** is the planner's to decide, by the rule of `../../../Deployment/Deployment.md` 2.2, as Gemma's are. This
+model's figures (*arithmetic*):
 
-*Gate:* the tower's output against HuggingFace on the same pixel tensors; an image prompt token for token; the plan states the
+| | Bytes |
+|---|---|
+| Whole on the device, BF16 | 893 MB, the room of 12 experts a layer |
+| A block at a time, two slots | 61 MB, less than one expert a layer |
+| Working memory, a picture of 4,096 tokens (16,384 patches) | about 254 MB |
+| Working memory, 16,384 tokens (65,536 patches) | about 1.02 GB, or 0.91 GB with the MLP run in blocks of patches |
+
+The copy for one picture, where the weights wait in host memory, is about 37 ms on the RTX 5060 Ti and 137 ms on the RTX 4070.
+
+**How large a picture may be** is the plan's too. It starts from the model's own limit, 16,384 tokens, and is lower where the working memory
+or the context requires, which the plan says. No smaller limit is written into the model. The time a picture takes grows with the
+square of its patches. The tower's 27 attentions alone take 0.86 s at 4,096 tokens and 13.3 s at 16,384 on the RTX 5060 Ti, 0.74 s and 11.2 s on the
+RTX 4070 (*measured* 2026-12-28, the operation by itself, `../Gemma/Gemma4Modality.md` 5.3). The time to the first token is measured at both once
+the tower runs, before a default is settled.
+
+**What is planned on larger devices** (*planned* 2026-12-28 on made-up readings, by this family's planner; Q4_0 with Q8_0 dense layers, enough
+host memory for any split, each device losing the 1,140 MiB the 5060 Ti does, the picture's working memory taken as 230 MiB. No model ran, and speed on 24 GB and above is not measured):
+
+| Device | Text alone | Tower on the device, a 4,096-token picture | Tower a block at a time, the same picture |
+|---|---|---|---|
+| 12 GB | 262,144, FP8 cache, 40 experts a layer | 24 | 36 |
+| 16 GB | 262,144, FP8, 102 | 86 | 96 |
+| 24 GB | 262,144, FP8, 226 | 212 | 224 |
+| 32 GB | 262,144, uncompressed, all 256 | 256 | 256 |
+| 48 GB | the same | 256 | 256 |
+
+Every row but the 32 and 48 GB ones is a split bank. Every plan has the draft head and the 4,096-row chunk. Windows on DEV lets a program pin
+15.1 GiB, and beside that the RTX 4070 keeps 262,144 tokens with the FP8 cache, with 64 experts a layer, a 2,048-row chunk and no draft head (*planned* there 2026-12-28); a tower
+waiting in host memory takes from that limit as well.
+
+*The ceiling on an automatic context* (section 9, decision 7) matters from 24 GB up. Without it 24 GB would plan 1,048,576 tokens and hold 88 experts in
+place of 226, and 32 GB 210 in place of 256; 48 GB would hold all of them at 1,048,576 with the uncompressed cache, and give up nothing. What Mila has
+measured of this model's answers ends at 262,144 (section 8), so beyond it quality, not memory, is the reason to stop. *Decided 2026-12-28:* the ceiling
+becomes the depth the model's recall is measured to hold at, 90% at every planted depth with the cache it runs with, a fact kept with the model (`../../../Deployment/Deployment.md`
+section 5), and a person may still ask for more. By what is measured that is 229,376 with the FP8 cache, whose weakest cell at 262,144 is 84 of 96, and 131,072 with the
+uncompressed one. The ceiling stays 262,144 until it is built.
+
+*Gate:* before this model uses the shared attention, its accuracy at 16,384 patches, against the exact answer as at 2,520, the most it has been compared at (larger sizes were
+only timed); the tower's output against HuggingFace on the same pixel tensors; an image prompt token for token; the plan states the
 context with the tower and without it.
 
 ---
@@ -2028,9 +2068,8 @@ conversation, on the 4070 and on the 5060 Ti; the decision to ship, and in which
      planner otherwise takes the longest context that fits up to the trained maximum, and with an FP8 cache that spends on
      context the memory that holds experts and the longer chunk. A request that fixes a longer context, or names a higher
      ceiling, gets it where it fits.
-   - **Mila Assistant takes the FP8 cache where it holds more experts on the card** (*decided* 2026-12-22,
-     now the library's `chooseKvCache`, `../../../Deployment/Deployment.md` 12.11), at no less context than the uncompressed cache plans. The rule reads the plan, not the
-     family: a model with every expert on the card is chosen for as before (`../../../Apps/Assistant/AssistantOnboarding.md` 4.4).
+   - **The FP8 cache is taken where it holds more experts on the card** (*decided* 2026-12-22), at no less context than the uncompressed cache plans: two lines of the
+     one order that every plan is compared by (`../../../Deployment/Deployment.md` section 5 and 12.11).
    - **FP8, built on CUDA** (2026-12-22). The write, its scales and the fused reads existed (`PerTokenKvFp8`,
      `Gqa.Cache.Fp8.cu`); reading by a selection is new.
      1. Decode: the gather (`Gqa.Gather.cu`) copies the selected rows' codes and scales as they are, and the FP8 decode

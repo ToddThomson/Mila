@@ -26,6 +26,7 @@ import Compute.CudaGatedResidualOp;
 import Compute.CudaNgramEmbeddingOp;
 import Compute.CudaPerLayerEmbeddingOp;
 import Compute.CudaQsaIndexerOp;
+import Compute.CudaVisionAttentionOp;
 import Compute.CudaCausalConv1dOp;
 import Compute.CudaGatedDeltaRuleOp;
 import Compute.CudaRmsNormOp;
@@ -209,6 +210,16 @@ namespace Mila::Dnn::Compute
     struct OperationTraits<OperationType::SharedKvAttentionOp, DeviceType::Cuda, TensorDataType::BF16, void>
     {
         using type = CudaSharedKvAttentionOp<TensorDataType::BF16>;
+    };
+
+    // -------------------------------------------------------------------------
+    // VisionAttentionOp -- a vision tower's attention (Gemma4Modality.md 4). BF16 only.
+    // -------------------------------------------------------------------------
+
+    template<>
+    struct OperationTraits<OperationType::VisionAttentionOp, DeviceType::Cuda, TensorDataType::BF16, void>
+    {
+        using type = Cuda::Vision::CudaVisionAttentionOp<TensorDataType::BF16>;
     };
 
     // -------------------------------------------------------------------------

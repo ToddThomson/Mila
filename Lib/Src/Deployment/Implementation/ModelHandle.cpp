@@ -36,6 +36,7 @@ import Dnn.Models.ChatProtocolForArchitecture;
 import Data.BpeTokenizer;
 import Deployment.AllowedDevices;
 import Deployment.DeviceReading;
+import Deployment.DeviceReadings;
 import Deployment.Request;
 import Deployment.Plan;
 import Deployment.Plans;
@@ -370,6 +371,14 @@ namespace Mila::Deployment
     std::expected<Plans, Refusal> ModelHandle::planFor(
         std::string_view name, const Request& request, const ModelStore& store )
     {
+        DeviceReadings readings;
+
+        return planFor( name, request, readings, store );
+    }
+
+    std::expected<Plans, Refusal> ModelHandle::planFor(
+        std::string_view name, const Request& request, DeviceReadings& readings, const ModelStore& store )
+    {
         const InstalledModel installed = checkedNamed( name, request, store );
         const std::expected<DeviceType, Refusal> device_type = deviceTypeFor( request );
 
@@ -381,7 +390,7 @@ namespace Mila::Deployment
         return onDeviceType<std::expected<Plans, Refusal>>( *device_type, [&]<DeviceType TDeviceType>()
             {
                 return planDeployment<TDeviceType, DeviceTypeTraits<TDeviceType>::language_model_precision>(
-                    installed, request );
+                    installed, request, readings );
             } );
     }
 

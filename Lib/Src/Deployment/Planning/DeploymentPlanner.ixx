@@ -19,6 +19,7 @@ import Deployment.AllowedDevices;
 import Deployment.DeviceReading;
 import Deployment.Request;
 import Deployment.Plan;
+import Deployment.PlanMerit;
 import Deployment.Plans;
 import Deployment.Refusal;
 import Deployment.PrefillChunkRule;
@@ -52,11 +53,10 @@ namespace Mila::Deployment
     /**
      * @brief Plan a request on the device a reading describes, or refuse it.
      *
-     * The objective, strictly in this order (Deployment.md section 5): honour every value the request fixed;
-     * among context lengths that fit, the largest whose prefill chunk memory did not reduce; otherwise the
-     * largest that fits; otherwise a refusal. Automatic context lengths are searched from the ceiling down in
-     * steps of Request::kContextStep -- not by bisection, because a footprint need not rise with
-     * context -- and the search ends as soon as the weights alone exceed the budget, since no context length
+     * Every value the request fixed is honoured, or the request refused. Among the context lengths that fit, each at
+     * the longest chunk it leaves room for, the best is the one of most merit (PlanMerit). Automatic context lengths are
+     * searched from the ceiling down in steps of Request::kContextStep -- not by bisection, because a footprint need not
+     * rise with context -- and the search ends as soon as the weights alone exceed the budget, since no context length
      * shrinks them.
      *
      * A plan then takes a block of prefill score rows from the memory its context length and chunk left
@@ -167,7 +167,10 @@ namespace Mila::Deployment
             return planOf( priced, Plan::ContextLimit::FixedByCaller );
         }
 
-        const dim_t floor = request.getContextFloor();
+        const dim_t ceiling = request.getContextCeiling() == 0
+            ? trained_maximum
+            : std::min( request.getContextCeiling(), trained_maximum );
+        const dim_t floor = request.contextFloorWithin( ceiling );
 
         if ( floor > trained_maximum )
         {
@@ -181,20 +184,19 @@ namespace Mila::Deployment
                 DeviceShortfall::Reason::DeviceDoesNotReportMemory, reading, headroom, floor, MemoryStats{} ) );
         }
 
-        const dim_t ceiling = request.getContextCeiling() == 0
-            ? trained_maximum
-            : std::min( request.getContextCeiling(), trained_maximum );
         const dim_t step = Request::kContextStep;
         const dim_t top = std::max( ( ceiling / step ) * step, floor );
 
-        // The largest context length that fits, held while the search continues for one whose chunk memory did
-        // not reduce. It is the answer when there is none: a reduced chunk costs prefill throughput, and giving
-        // up context to avoid it is worth doing only while there is context left to give up.
-        std::optional<Priced> largest_fitting;
+        // The search goes on past the largest context length that fits, for one worth more by its longer chunk.
+        std::optional<dim_t> largest_fitting;
+        std::optional<Priced> best;
         Priced smallest_priced{ floor, {}, {} };
 
         for ( dim_t context_length = top; context_length >= floor; context_length -= step )
         {
+            if ( best && best->context_length >= kAgenticContextLength && context_length < kAgenticContextLength )
+                break;
+
             const Priced priced = priceAt( context_length );
             smallest_priced = priced;
 
@@ -205,37 +207,34 @@ namespace Mila::Deployment
                 continue;
 
             if ( !largest_fitting )
-                largest_fitting = priced;
+                largest_fitting = context_length;
 
-            if ( !priced.prefill.isMemoryConstrained() )
-            {
-                const Plan::ContextLimit limit = context_length < largest_fitting->context_length
-                    ? Plan::ContextLimit::FullPrefillChunk
-                    : context_length == top
-                        ? Plan::ContextLimit::TrainedMaximum
-                        : Plan::ContextLimit::DeviceMemory;
+            const PlanMerit merit = PlanMerit::of( context_length, priced.prefill );
 
-                return planOf( priced, limit );
-            }
+            if ( !best || merit > PlanMerit::of( best->context_length, best->prefill ) )
+                best = priced;
+
+            // What is left to search is shorter, and no chunk makes up for it.
+            if ( merit.prefill_rows == kFullPrefillChunk || !merit.reaches_agentic_depth )
+                break;
         }
 
-        if ( largest_fitting )
-        {
-            return planOf( *largest_fitting, largest_fitting->context_length == top
+        if ( !best )
+            return refusalOf( DeviceShortfall::Reason::NothingAboveTheFloorFits, smallest_priced );
+
+        return planOf( *best, best->context_length < *largest_fitting
+            ? Plan::ContextLimit::FullPrefillChunk
+            : best->context_length == top
                 ? Plan::ContextLimit::TrainedMaximum
                 : Plan::ContextLimit::DeviceMemory );
-        }
-
-        return refusalOf( DeviceShortfall::Reason::NothingAboveTheFloorFits, smallest_priced );
     }
 
     /**
      * @brief Plan a request on each device it allows, rank the plans, or refuse with every device's shortfall.
      *
      * Each allowed device of the model's type is planned alone, in device order; no plan splits a model
-     * (LayerSplit.md). Plans are ranked by section 5's rules 3 and 4 across devices -- a full prefill chunk first,
-     * then the longer context -- and plans equal on both keep device order, since nothing ranks devices by speed
-     * yet (Deployment.md 12.9). A present device the request does not allow is named in a refusal and never read.
+     * (LayerSplit.md). Plans are ranked by their merit (PlanMerit), and equal ones keep device order, since nothing
+     * ranks devices by speed yet (Deployment.md 12.9). A present device the request does not allow is named in a refusal and never read.
      *
      * @param request        What the caller asked for; its allowed devices decide which devices are planned.
      * @param device_type    The device type this model's build runs on.
@@ -311,16 +310,7 @@ namespace Mila::Deployment
                 Refusal::Reason::NoAllowedDeviceFits, std::move( shortfalls ), std::move( not_allowed ) ) );
         }
 
-        std::ranges::stable_sort( plans, []( const Plan& left, const Plan& right )
-            {
-                const bool left_full = !left.prefillChunking().isMemoryConstrained();
-                const bool right_full = !right.prefillChunking().isMemoryConstrained();
-
-                if ( left_full != right_full )
-                    return left_full;
-
-                return left.contextLength() > right.contextLength();
-            } );
+        std::ranges::stable_sort( plans, std::ranges::greater{}, []( const Plan& plan ) { return PlanMerit::of( plan ); } );
 
         return Plans( std::move( plans ) );
     }

@@ -188,11 +188,12 @@ namespace Mila::Assistant
     {
         if ( value.is_string() && value.get<std::string>() == "auto" )
         {
+            const std::optional<dim_t> previous = settings_.context_length;
             settings_.context_length.reset();
-            saveSettings();
 
             if ( !model_.resident() )
             {
+                saveSettings();
                 send( "info", { { "text", "Context set to auto; it is measured when a model loads." } } );
 
                 return;
@@ -203,6 +204,15 @@ namespace Mila::Assistant
             Deployment::Request automatic = requestFor( loaded_quantization_ );
             automatic.withKvCacheCompression( model_.request().getKvCacheCompression() );
             reopen( automatic, " (auto)" );
+
+            // Refused, the model is back at the length the person had set, and so is the setting: left automatic, the
+            // next start would refuse the model.
+            if ( !model_.resident() || !model_.request().isContextLengthAutomatic() )
+            {
+                settings_.context_length = previous;
+            }
+
+            saveSettings();
 
             return;
         }

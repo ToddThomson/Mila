@@ -351,10 +351,22 @@ namespace Mila::Bindings
          * Headroom stays the library's zero (Deployment.md 12.3): what else shares the device is known
          * only to the program calling this binding. The KV cache is not on it: chooseDeployment takes that
          * apart, as what the caller named.
+         *
+         * @param context_length     The length asked for; empty leaves it to the planner.
+         * @param min_context_length The shortest the planner may choose; empty takes the library's.
+         * @param device_index       The one device allowed; empty allows every CUDA device.
+         * @throws std::invalid_argument when min_context_length is less than one step of the planner's grid.
          */
         Deployment::Request sessionRequest(
-            std::optional<std::int64_t> context_length, std::optional<int> device_index )
+            std::optional<std::int64_t> context_length, std::optional<std::int64_t> min_context_length,
+            std::optional<int> device_index )
         {
+            if ( min_context_length && *min_context_length < Deployment::Request::kContextStep )
+            {
+                throw std::invalid_argument( std::format( "min_context_length must be at least {}, not {}.",
+                    Deployment::Request::kContextStep, *min_context_length ) );
+            }
+
             // No device named allows every CUDA device, and the planner gives the model the card where it gets the
             // longest context (LayerSplit.md 12.3).
             Deployment::Request request;
@@ -368,7 +380,7 @@ namespace Mila::Bindings
             }
             else
             {
-                request.withAutomaticContextLength();
+                request.withAutomaticContextLength( static_cast<dim_t>( min_context_length.value_or( 0 ) ) );
             }
 
             return request;
@@ -424,8 +436,8 @@ namespace Mila::Bindings
 
                 case DeviceShortfall::Reason::NothingAboveTheFloorFits:
                     return std::format(
-                        "'{}' does not fit on CUDA device {} at any context length: even {} needs {} and the "
-                        "device has {} free.",
+                        "'{}' does not fit on CUDA device {} at context_length {}, the shortest 'auto' may choose: "
+                        "it needs {} and the device has {} free. Pass a shorter context_length as a number.",
                         subject, device_index, shortfall.contextLength(),
                         formatGigabytes( shortfall.footprint().totalDeviceBytes() ), free );
 
@@ -980,11 +992,11 @@ namespace Mila::Bindings
     LlamaSession::~LlamaSession() = default;
 
     std::unique_ptr<LlamaSession> LlamaSession::load(
-        const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& quantization, const std::string& kv_cache )
+        const std::string& path, std::optional<std::int64_t> context_length, std::optional<std::int64_t> min_context_length,
+        std::optional<int> device_index, const std::string& quantization, const std::string& kv_cache )
     {
         const std::filesystem::path weights = Mila::Core::pathFromUtf8( path );
-        Deployment::Request request = sessionRequest( context_length, device_index );
+        Deployment::Request request = sessionRequest( context_length, min_context_length, device_index );
 
         applyQuantizationName( request, quantization, "LlamaModel.load" );
 
@@ -997,13 +1009,13 @@ namespace Mila::Bindings
     }
 
     std::unique_ptr<LlamaSession> LlamaSession::fromStore(
-        const std::string& name, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& kv_cache )
+        const std::string& name, std::optional<std::int64_t> context_length, std::optional<std::int64_t> min_context_length,
+        std::optional<int> device_index, const std::string& kv_cache )
     {
         const auto model = requireInstalledModel( name, ModelType::Llama );
 
         // Names no weight format, so the library loads the one the weights are stored in.
-        const Deployment::Request request = sessionRequest( context_length, device_index );
+        const Deployment::Request request = sessionRequest( context_length, min_context_length, device_index );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadInstalled<LlamaCudaBf16>( model, request, namedKvCache( kv_cache, name ), false, device_index );
@@ -1081,11 +1093,11 @@ namespace Mila::Bindings
     GemmaSession::~GemmaSession() = default;
 
     std::unique_ptr<GemmaSession> GemmaSession::load(
-        const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& quantization, const std::string& kv_cache )
+        const std::string& path, std::optional<std::int64_t> context_length, std::optional<std::int64_t> min_context_length,
+        std::optional<int> device_index, const std::string& quantization, const std::string& kv_cache )
     {
         const std::filesystem::path weights = Mila::Core::pathFromUtf8( path );
-        Deployment::Request request = sessionRequest( context_length, device_index );
+        Deployment::Request request = sessionRequest( context_length, min_context_length, device_index );
 
         applyQuantizationName( request, quantization, "GemmaModel.load" );
 
@@ -1098,13 +1110,13 @@ namespace Mila::Bindings
     }
 
     std::unique_ptr<GemmaSession> GemmaSession::fromStore(
-        const std::string& name, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& kv_cache, bool draft_model )
+        const std::string& name, std::optional<std::int64_t> context_length, std::optional<std::int64_t> min_context_length,
+        std::optional<int> device_index, const std::string& kv_cache, bool draft_model )
     {
         const auto model = requireInstalledModel( name, ModelType::Gemma );
 
         // Names no weight format, so the library loads the one the weights are stored in.
-        const Deployment::Request request = sessionRequest( context_length, device_index );
+        const Deployment::Request request = sessionRequest( context_length, min_context_length, device_index );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadInstalled<GemmaCudaBf16>( model, request, namedKvCache( kv_cache, name ), draft_model, device_index );
@@ -1187,11 +1199,11 @@ namespace Mila::Bindings
     QwenSession::~QwenSession() = default;
 
     std::unique_ptr<QwenSession> QwenSession::load(
-        const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& quantization, const std::string& kv_cache )
+        const std::string& path, std::optional<std::int64_t> context_length, std::optional<std::int64_t> min_context_length,
+        std::optional<int> device_index, const std::string& quantization, const std::string& kv_cache )
     {
         const std::filesystem::path weights = Mila::Core::pathFromUtf8( path );
-        Deployment::Request request = sessionRequest( context_length, device_index );
+        Deployment::Request request = sessionRequest( context_length, min_context_length, device_index );
 
         applyQuantizationName( request, quantization, "QwenModel.load" );
 
@@ -1204,13 +1216,13 @@ namespace Mila::Bindings
     }
 
     std::unique_ptr<QwenSession> QwenSession::fromStore(
-        const std::string& name, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& kv_cache )
+        const std::string& name, std::optional<std::int64_t> context_length, std::optional<std::int64_t> min_context_length,
+        std::optional<int> device_index, const std::string& kv_cache )
     {
         const auto model = requireInstalledModel( name, ModelType::Qwen );
 
         // Names no weight format, so the library loads the one the weights are stored in.
-        const Deployment::Request request = sessionRequest( context_length, device_index );
+        const Deployment::Request request = sessionRequest( context_length, min_context_length, device_index );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadInstalled<QwenCudaBf16>( model, request, namedKvCache( kv_cache, name ), false, device_index );
@@ -1296,11 +1308,11 @@ namespace Mila::Bindings
     Qwen4Session::~Qwen4Session() = default;
 
     std::unique_ptr<Qwen4Session> Qwen4Session::load(
-        const std::string& path, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& quantization, const std::string& kv_cache )
+        const std::string& path, std::optional<std::int64_t> context_length, std::optional<std::int64_t> min_context_length,
+        std::optional<int> device_index, const std::string& quantization, const std::string& kv_cache )
     {
         const std::filesystem::path weights = Mila::Core::pathFromUtf8( path );
-        Deployment::Request request = sessionRequest( context_length, device_index );
+        Deployment::Request request = sessionRequest( context_length, min_context_length, device_index );
 
         applyQuantizationName( request, quantization, "Qwen4Model.load" );
 
@@ -1313,13 +1325,13 @@ namespace Mila::Bindings
     }
 
     std::unique_ptr<Qwen4Session> Qwen4Session::fromStore(
-        const std::string& name, std::optional<std::int64_t> context_length, std::optional<int> device_index,
-        const std::string& kv_cache, bool draft_model )
+        const std::string& name, std::optional<std::int64_t> context_length, std::optional<std::int64_t> min_context_length,
+        std::optional<int> device_index, const std::string& kv_cache, bool draft_model )
     {
         const auto model = requireInstalledModel( name, ModelType::Qwen4 );
 
         // Names no weight format, so the library loads the one the weights are stored in.
-        const Deployment::Request request = sessionRequest( context_length, device_index );
+        const Deployment::Request request = sessionRequest( context_length, min_context_length, device_index );
 
         auto impl = std::make_unique<Impl>();
         impl->model = loadInstalled<Qwen4CudaBf16>( model, request, namedKvCache( kv_cache, name ), draft_model, device_index );

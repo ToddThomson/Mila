@@ -71,7 +71,7 @@ weights file (`Request::withImageWeights`; Gemma 4 on CUDA). The planner choosin
 handle's half.* The table
 above is incomplete: a package can carry features a deployment may or may not want -- an image path, an
 audio path, a vision tower, a draft model -- and on a 16 GB card they compete with context for the same
-bytes. The 26B-A4B's vision tower is about 410 MB at FP8, about 39K tokens of its cache.
+bytes. The 26B-A4B's vision tower is 1.15 GB at BF16, more than the whole of its cache on that card (2.2).
 
 | Knob | Selectable | Who decides |
 |---|---|---|
@@ -84,9 +84,9 @@ context the planner would choose without it still fits with it loaded; the plan 
 takes the default from the plan and never holds its own -- Chat offers a setting to turn it off.
 
 *Built 2026-12-23*, in `chooseDeployment` (12.11), above the planner as the cache's choice is.
-- **The rule** (`draftModelFits`). Once the cache is chosen, the model is priced again on that device with the draft model
-  its package carries, the context it has as the floor. The draft model is used when the context and the prefill chunk
-  are both no smaller. Experts it moves to host memory are not counted: Qwen 4's speedup was measured with them there.
+- **The rule.** The model is planned with the draft model its package carries and without it, with each KV cache, and the plan of most merit is taken
+  (section 5). So the draft model is used where it costs no context and no prefill chunk. The experts it moves to host memory rank below it: Qwen 4's
+  speedup was measured with them there.
 - **The tokens a round** are the architecture's (`draftTokens`): Gemma 4 12B 3, 26B-A4B 2, Qwen 4 six at most, its head
   stopping sooner where it is unsure. `InstalledModel::speculativeDecode` gives the file and the number.
 - **What the person settled** goes in as `Deployment::Preferences`: the cache, and whether a draft model may be used. Mila
@@ -101,7 +101,7 @@ takes the default from the plan and never holds its own -- Chat offers a setting
 The rules carry over unchanged. Each feature is fixed by the caller or left to the planner like any other
 value; the plan prices the selection exactly, and `PlanEqualsBuild` holds a selection as it holds the rest;
 a selection that does not fit is refused naming the feature and what fits without it -- "image input needs
-410 MB; at 64K nothing fits; at 25K it does" -- not discovered as an allocation failure; and a feature not
+1.2 GB on the device; at 64K nothing fits" -- not discovered as an allocation failure; and a feature not
 selected allocates nothing. The weight format remains the caller's.
 
 **The bytes a selection spends are recovered first.** One `cudaMalloc` per weight tensor, each rounded to
@@ -109,6 +109,50 @@ the 2 MiB granule, cost a model 64 to 679 MiB. Since 2026-10-19 a block's weight
 (`MemoryFootprint.md` 11.8.1), priced so that what the planner reads stays what the build allocates, and what
 rounding remains is 11 to 75 MiB a model. Gemma's keys stored once
 (`RopeInAttention.md`) is the family's own lever.
+
+### 2.2 Where a vision tower's weights are
+
+*Decided 2026-12-28: it is the planner's decision, both places exist, and both give the same output. The rule below is* proposed. *Nothing is built.*
+
+A tower runs once for each picture, before the prompt is read, and is idle otherwise. Its weights can sit in either of two places:
+
+- **On the device**, loaded with the model.
+- **In pinned host memory**, passing through the device a layer at a time in two slots, one computing while the other fills. Its bytes count in the
+  pinned budget (3.7) with the experts held there.
+
+**The rule** (*proposed*):
+
+1. Choose the deployment without images: its cache, context, prefill chunk, experts on the device and draft model.
+2. Price the same deployment with the tower on the device and the working memory of the largest picture asked for. If all five are unchanged, the tower
+   is on the device.
+3. Otherwise price it with the tower in host memory. Take that, unless the host budget makes it plan less than the tower on the device would, as on a machine
+   that is already pinning all it may.
+4. A picture's largest size starts at the model's limit. Where its working memory or its tokens would cost one of the five, or the context cannot hold
+   them, the plan lowers it, never below the size the model starts at; if that does not fit, the images are refused and the refusal says what fits without them.
+5. A device whose memory is the machine's keeps the tower loaded: there is no second place.
+
+The plan states the place, the largest picture and the reason for each, and a request can fix either.
+
+**Who decides that a model is loaded for images** (*proposed*). The planner, unless the request says. A package that carries image weights is
+priced with them at every load, as its draft model is:
+
+- **Where they cost none of the five,** the model is loaded for images, unasked.
+- **Where they would cost something,** it is loaded for text, and the plan says what images would take. A person who then gives it a picture is asking
+  for images: the model is planned again with them and loaded on that plan, and the application says what changed if they would notice it.
+- **A request may settle it** either way, for an application that always needs images or never does.
+
+**What a conversation with no picture gives up** is therefore nothing: no context, prefill chunk, expert, draft model or change of cache, and the same tokens. The
+tower's code runs only for a picture. What it may still use is pinned host memory that no other part of the plan wanted.
+
+**Working memory** is priced in both places. The tower finishes before the prefill begins, so its working memory and its two slots can be the decoder's own prefill
+workspace, taking new memory only for what is larger. *To be priced and measured next, before the tower's loading is built:* it decides whether a tower in host memory costs a 16 GB card anything at
+all. Without it Gemma 4 26B-A4B's plan there drops from a 1,024-row chunk to 512 for the 142 MB (*planned* 2026-12-28), so the rule would load it for text.
+
+**The figures** are each model's: `../Dnn/Models/Gemma/Gemma4Modality.md` 4.1 and `../Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1. By them the tower is on the device from
+24 GB for Gemma 4 26B-A4B and from 32 GB for Qwen 4, and in host memory below.
+
+*Gate:* on readings from 12 to 48 GB in small steps, for both models, with images and without, more memory never plans less. Text passes
+(`DeploymentPlanner.DeviceSizes.Cuda.cpp`, since 2026-12-28); images join when the tower is priced. These check decisions. Speed on 24 GB and above is not measured.
 
 ---
 
@@ -150,7 +194,9 @@ std::expected<Deployment::Plans, Deployment::Refusal> planDeployment( path, requ
   Headroom is a caller input: how much another process or a display needs is a fact about the user's
   machine, not a Mila constant.
 - **`DeviceReading`** — one device's identity, free bytes and allocation granularity, taken once by the
-  planner.
+  planner. **`DeviceReadings`** holds one for each device and is an input to `planDeployment` for Gemma and Qwen 4: a device it
+  does not hold is read when its graph exists (section 9) and keeps that reading, so plans that are compared are priced against the
+  same memory. A caller can give it readings of its own, to ask what another device would run. Llama and Qwen 3.8 still read the device for themselves.
 - **`Deployment::Plan`** — one deployment that can be loaded: the resolved values (devices,
   `DevicePlacement`, context length, prefill chunk), the readings they were decided against, the
   per-device and total `MemoryStats`, and for each value the **limit** that stopped it being larger
@@ -164,7 +210,7 @@ std::expected<Deployment::Plans, Deployment::Refusal> planDeployment( path, requ
   the objective (section 5), never empty. `best()` is `rankedPlans().front()`. Each entry is the best
   plan for one device set the planner considered — each card alone, and the cards together — so a
   caller who prefers "both cards at 65536" to "one card at 8192" loads that entry without planning
-  again. Same-device trades are not entries: a caller who wants the other side of rules 3 and 4 fixes
+  again. Same-device trades are not entries: a caller who wants the other side of a trade fixes
   the context (section 5). The ranking lives here rather than on a plan, because a loaded model keeps
   the plan it runs (section 3.6) and must not carry plans it is not running. Until a model splits, each
   allowed device alone is one entry, so a request allowing one device has one.
@@ -470,23 +516,81 @@ planner applies this order, strictly:
 2. **Fewest devices.** A model on one card beats the same model split: no crossings, and no second card
    (possibly the display) carrying part of it. Devices are only added when no single allowed device can
    hold an acceptable deployment.
-3. **A full prefill chunk over a longer context.** Among fitting context lengths, the largest one whose
-   prefill chunk is not reduced by memory.
-4. **Otherwise, the largest fitting context.** When every fitting context prefills below a full chunk.
-5. **Otherwise, no plan**, with the reason.
+3. **The plan of most merit.** Every plan that fits is compared whole, by these in order; the first that differs decides:
 
-Rules 3 and 4 are the order Chat's `"auto"` applies today (`Chat.Footprint.ixx:509-532`: a
-constrained chunk costs prefill throughput, and giving up context to avoid it is worth doing only while
-there is context to give up). Phase 3 moves that rule, it does not change it; candidate context lengths
-keep Chat's step of 1024 (`Chat.Footprint.ixx:368`) and its early stop once the weights alone exceed the
-budget.
+   1. It reaches 65,536 tokens, the depth agentic work is measured at (`kAgenticContextLength`).
+   2. The longer prefill chunk, up to 1,024 rows. Short of 65,536 tokens it does not count here: the model has too little context to give any of it for speed.
+   3. The longer context.
+   4. The longer prefill chunk: past 1,024 rows for a family that has one, and any at all short of 65,536 tokens.
+   5. The draft model in use.
+   6. More experts on the device.
+   7. The uncompressed KV cache.
+
+4. **Otherwise, no plan**, with the reason.
+
+*Decided 2026-12-28, but for one place in it:* **the order is one, `PlanMerit`, and nothing is chosen outside it.** The search over context lengths, the ranking of devices, and
+the choice of cache and draft model (12.11) all compare by it. Two properties follow. A plan that fits a device also fits one with more memory, so the best
+of them is never worse there. And a part that is chosen can be explained by the first line that differs.
+
+Before that the cache was chosen first, then the draft model, each by a rule of its own, and more memory could plan less: Gemma 4 26B-A4B fell from a 1,024-row chunk
+to 64 rows, and from 92,160 tokens to 66,560, and Qwen 4 moved up to 26 experts a layer to host memory (*planned*).
+
+- **The uncompressed cache is last** because it gives the least. The FP8 cache is within 0.01 nats a token of it on Llama and Gemma 4, no recall, tool call or instruction measured on Qwen 4 tells the two
+  apart, it decodes no slower, and it reads a prompt up to about 4% slower at the same chunk (`../Dnn/Quantization/Quantization.md` part III, `../Dnn/Models/Qwen4/Qwen4-MoE.md` 9).
+  So the uncompressed cache is taken where it costs nothing.
+- ***Open:* context before experts.** On a small device it buys context with speed: with 8,024 MiB free Qwen 4 is planned at 262,144 tokens with 8 of its 256 experts a layer
+  on the device. The order stands as it was until the rate at several splits is measured with a long conversation loaded.
+- **1,024 rows** is where Gemma's, Llama's and Qwen 3.8's chunks end, and the chunk Qwen 4's context was decided at already. It is not derived from a rate.
+
+**The shortest context planned unasked is 16,384 tokens** (`Request::kShortestAutomaticContext`, *provisional* 2026-12-28). Where that does not fit there is no plan, and the
+refusal says what it needs and what is free. It is what a conversation with tools needs to go on, from what Mila's own conversations hold and not from any card:
+
+- a standing prompt with its tools, 6,269 tokens before a word is said, the longest measured (`../Apps/Assistant/AssistantMasterSession.md`);
+- a reply or a summary written whole, up to 4,581 tokens measured (`../Agents/Compaction.md` 8);
+- which leaves about 5,500 of 16,384 for what is said and what tools return (*arithmetic*). At 8,192 the first two alone do not fit.
+
+**It is the library's fallback, for a caller that says nothing, and not what an agent needs.** An application that knows what its model is for names its own floor
+(`Request::withAutomaticContextLength`). Mila Assistant, whose master and agents work with tools over long conversations, and MIS, which serves agent harnesses, both name
+65,536 (*decided* 2026-12-28): a model that cannot hold that is refused with what it needs and what is free, never loaded short. Chat, and a program that names no floor, take the fallback.
+
+A shorter context is still planned for whoever fixes one, or names a lower floor in the request. A model trained for less is planned at all it has. The planner took any context from
+1,024 tokens before, and short of 65,536 preferred a full chunk to all of it: Gemma 4 26B-A4B went from 65,536 tokens with 14,752 MiB free to 2,048 just below that.
+
+**What context before the chunk costs, short of 65,536** (*measured* 2026-12-28, RTX 5060 Ti, FP8 cache, one run each, the first token of a 9,000-token prompt nothing of which was cached):
+Qwen 3.8 27B FP4 24.9 s at 53,248 tokens and a chunk of 64, against 5.9 s at 36,864 and 1,024; Gemma 4 26B-A4B 4.1 s at 51,200 and 128, against 1.7 s at 75,776 and 1,024 with
+560 MiB more. Later turns read only what is new, so the wait is mostly the first one's.
+
+**Context counts only as far as the model holds it.** *Decided 2026-12-28; not built, and due before 0.21 ships.* A plan's context counts, in lines 1 and 3, only up to the model's
+**measured depth**. Tokens past it count for nothing, so the memory they would take goes to the lines after: the draft model, the experts, the uncompressed cache.
+
+- **The measured depth** is the longest length at which recall is at least 90% at every planted depth, with the KV cache the plan would run with (`../Tools/ContextProfile.md`
+  section 9). So one model may have two, and the cache with the deeper one can be the better plan.
+- **It is a fact kept with the model**, never with a device.
+- **A model not measured stops at 65,536 tokens** in an automatic plan. So does one that passed at every length it was measured at, none of them that long.
+- **A person can still ask for more**, by fixing the context or naming a ceiling.
+- The family's own ceiling, Qwen 4's 262,144, goes when this is built.
+
+What is measured today, and what an automatic plan would then stop at:
+
+| Model | Cache | Weakest cell, by length | Measured depth | Planned today, at most |
+|---|---|---|---|---|
+| Qwen 4 35B-A3B Q4_0 | FP8 | 89 of 96 at 229,376; 84 at 262,144 | 229,376 | 262,144 |
+| the same | uncompressed | 91 at 131,072; 86 at 229,376 | 131,072 | 262,144 |
+| Gemma 4 26B-A4B Q4_0 | FP8 | 89 at 98,304; 78 at 131,072 | 98,304 | 262,144 |
+| Gemma 4 12B Q4_0 | uncompressed | 92 at 131,072, the longest asked | 131,072 | 262,144 |
+| Gemma 4 12B FP4 | uncompressed | 94 at 65,536; 84 at 131,072 | 65,536 | 262,144 |
+| Gemma 4 12B, either | FP8 | not measured | 65,536 by the rule | 262,144 |
+| Qwen 3.8 27B `cb2-3` | uncompressed | 94 at 74,752, the longest that fitted | 74,752 | 165,888 with FP8 |
+| Llama 3.2 3B, Llama 3.1 8B | either | not measured | 65,536 by the rule | 131,072 |
+
+Candidate context lengths are 1,024 apart, and the search stops once the weights alone exceed the budget.
 
 The budget on each device is its free memory at the reading, less the requested headroom. A caller who
 wants a different trade fixes that knob. Where a device's memory is the machine's, as on a Mac, this objective and
 this budget are in question: 12.10, a direction, not decided.
 
 **Memory a plan has left may buy prefill speed, and never costs context or chunk** (decided 2026-11-10;
-built at `0.21.0-dev+133`). Once rules 1 to 4 have fixed the context and the chunk, a second rule of
+built at `0.21.0-dev+133`). Once the rules above have fixed the context and the chunk, a second rule of
 the chunk's kind picks the prefill score rows (`choosePrefillScoreRows`,
 `Deployment/Planning/PrefillScoreRowsRule.ixx`): the largest rung of 1024 down to 32, no larger than the
 chunk, that the same budget holds with as much again left over, or none: a block that took the last of a
@@ -512,8 +616,8 @@ never phrases it.
 |---|---|---|
 | `ContextLimit` (`plan.contextLimitedBy()`) | `FixedByCaller` | the request fixed it |
 | | `TrainedMaximum` | the model's trained maximum, or the request's ceiling, or the family's own where the request names none (Qwen 4, 262,144 of 1,048,576) |
-| | `FullPrefillChunk` | a longer context would reduce the chunk (section 5, rule 3) |
-| | `DeviceMemory` | a longer context fits at no chunk (rule 4) |
+| | `FullPrefillChunk` | a longer context would reduce the chunk (section 5) |
+| | `DeviceMemory` | a longer context fits at no chunk |
 | | `HostMemory` | a longer context leaves more in host memory than can be pinned (section 3.7) |
 | `PrefillChunkLimit` (`plan.prefillChunkLimitedBy()`) | `LargestTheContextPermits` | memory did not reduce it |
 | | `DeviceMemory` | a larger rung does not fit |
@@ -522,7 +626,7 @@ never phrases it.
 | | `NoDeviceToPlanOn` | the request named none and the build sees no device the model runs on |
 | `DeviceShortfall::Reason` | `WeightsExceedDevice` | the weights alone exceed the device |
 | | `FixedContextDoesNotFit` | the context the request fixed fits at no chunk |
-| | `NothingAboveTheFloorFits` | no automatic context at or above the request's floor fits |
+| | `NothingAboveTheFloorFits` | no automatic context at or above the floor fits, the request's or the shortest planned unasked (section 5) |
 | | `DeviceDoesNotReportMemory` | an automatic context has no memory reading to be chosen against; where the device could not be read at all, `reading().unreadable_reason` says why, in the words of what failed |
 | | `HostMemoryDoesNotFit` | what the deployment and its load would pin exceeds what can be pinned (section 3.7): `hostBytesNeeded()` against `hostBytesAvailable()`, what is left now, or all the system allows where the request is against the whole device (`withWholeDeviceMemory`) |
 
@@ -693,7 +797,8 @@ fail once. Bounds are written here before any run.
   qwen3.8-27b-fp4 on the 5060 Ti plans 10240, and qwen3.8-27b-cb2-3 on the 4070 plans 8192.
   When a block's weights became one allocation (`MemoryFootprint.md` 11.8.1, 2026-10-19) Qwen's rows rose
   again: FP4 on the 5060 Ti to 18432, cb2-3 to 19456 on the 4070 and 84992 on the 5060 Ti. Gemma's and
-  Llama's did not move. `DeploymentPlanner.G2.Cuda.cpp` holds the new figures.
+  Llama's did not move. `DeploymentPlanner.G2.Cuda.cpp` holds the new figures. On 2026-12-28 the rule itself moved three rows, each short of 65,536 tokens, where context now
+  comes before the chunk (section 5): Llama on the 4070 to 41984 at chunk 512, FP4 on the 5060 Ti to 27648 and cb2-3 on the 4070 to 28672, both at chunk 64.
 
   Qwen FP4 on the 4070 has no plan: the scan found no fitting context, fell back to 4096, and Chat
   attempted the load anyway and failed on allocation (exit 5, weights 13.20 GB against 10.85 GB). After
@@ -708,7 +813,7 @@ fail once. Bounds are written here before any run.
   construction measurably holds, and every row matches.
 
 - **Negatives.** N1: the transformer re-reads free memory during build — G1 fails on the display card
-  when free memory is changed between plan and build. N2: rules 3 and 4 swapped — G2 fails. N3:
+  when free memory is changed between plan and build. N2: the context ranked over the prefill chunk — G2 fails. N3:
   granularity taken from the bound context — G3 fails. N4: a plan priced for Gemma 4 12B passed with
   Llama 3.1 8B's package — the load refuses before constructing anything. (An N5 for an infeasible plan
   passed to `load` was retired on 2026-09-23: under section 3.3 no such plan can exist.)
@@ -829,7 +934,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
 
    **Built at `0.21.0-dev+127`** as `AllowedDevices` on the request (`withAllowedDevices`, `AllowedDevices::parse`
    for the text forms) and `planOnAllowedDevices`, which every family's `planDeployment` calls. Each allowed device
-   is planned alone; plans rank by section 5's rules 3 and 4 across devices, and plans equal on both keep device
+   is planned alone; plans rank by section 5's order across devices, and equal ones keep device
    order, the order a request with no device chose before, since nothing ranks by speed yet (12.9). A request that
    names a device of another type than the model's is malformed until the handle chooses the type (`ModelHandle.md`
    10.7). With no device set, Chat, Mila Assistant's session and the Python binding allow every GPU of the build's type
@@ -867,7 +972,7 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
       that fits: a context floor in the request, the agentic bar's 64K being the candidate for Mila Assistant's agent and
       Chat's floor open. *Since 2026-11-30* Mila Assistant asks for that floor on CUDA too, for each cache in turn, and
       loads a model neither reaches at the most that fits (`Apps/Assistant/AssistantOnboarding.md` 4.4, *the floor*): unasked,
-      rule 3 planned Qwen 3.8 `fp4-cb3` at 32,768 on the 16 GB card where the floor gives 79,872. Without a cache that grows, every position planned is wired for as long as the model is used.
+      a full chunk was put first and Qwen 3.8 `fp4-cb3` planned at 32,768 on the 16 GB card where the floor gives 79,872. Without a cache that grows, every position planned is wired for as long as the model is used.
       When the floor does not fit, trades in an order still to be set (proposed: the drafter off, then a smaller chunk,
       then a refusal that names the memory); the weight format stays the caller's (decision 1). Between turns the
       memory is held as *Holding memory* below decides, only once the budget is one the machine can give.
@@ -930,23 +1035,31 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
       (`Dnn/Compute/Devices/Metal/MetalBackend.md` 5, *Weights*), so that a reading taken after a load is not the file cache's copy. A
       cache that grows (`Dnn/Quantization/KvCache/KvCacheGrowth.md`) is parked behind both.
 11. **Which KV cache a model runs with when nobody names one. *Decided 2026-12-23*** for both apps, and 2026-12-27 for the
-    Python binding and the inference server; Mila Assistant's rule since 2026-11-25, now the library's: `Mila::Deployment::chooseKvCache` over two `KvCachePrice`s, and
-    `chooseDeployment`, which has the planner price them and returns the request, the plan it chose and an account for a log.
-    The planner still prices a format and never picks one; this sits above it, on `ModelHandle::planFor`.
-    - **The rule.** The uncompressed cache, but FP8 where it alone reaches `kAgenticContextLength` (65,536), or where the
-      model's experts are split between the card and host memory and FP8 holds more of them on the card at no less context.
-    - **The context.** An automatic one is asked for at 65,536 or more first, with each cache, since rule 3 of section 5
-      otherwise gives up context for a full prefill chunk. A model neither cache takes there is loaded at the most that
-      fits, uncompressed. A fixed context, or a ceiling below 65,536, is asked for as it is.
-    - **The cost.** FP8 is priced only for a model short of 65,536 or with split experts, and the load opens the plan that was chosen.
+    Python binding and the inference server; by the one order of section 5 since 2026-12-28. The planner prices the format a request names and never picks one;
+    `Mila::Deployment::chooseDeployment` sits above it, on `ModelHandle::planFor`, and returns the request, the plan it chose and an account for a log.
+    - **The rule.** The model is planned with each cache, with its draft model and without, all against one reading of the device, and the plan of most merit is taken.
+      It is planned once where the first of them, uncompressed with the draft model, has all the context and chunk there is and no experts to place.
+    - **The context.** Reaching 65,536 tokens comes first in the order, so nothing asks for it separately, and a model that cannot is compared the same way.
+      A fixed context is planned as fixed, with the FP8 cache where it fits with no other.
     - **An explicit setting wins.** `kv_cache` is `auto` unless set, in Chat (`ChatConfiguration.md` 6), in every load of the
       Python binding, and in the inference server (`MILA_KV_CACHE`). A loaded session's `kv_cache` says which it runs with.
     - **What it changes in Chat** (*measured* 2026-12-23, automatic context, each installed model loaded with the old default
       and with the rule). On the 5060 Ti: Gemma 4 26B-A4B 37,888 to 75,776, Qwen 3.8 `fp4-cb3` 32,768 to 79,872, both on FP8;
       Qwen 4 keeps 262,144 and gains the 4,096-row chunk. On the 4070 Qwen 4 goes from 47,104 to 98,304. Gemma 4 12B, Qwen 3.8
       `cb2-3` and `fp4` are as they were on both. The Llama packages installed here predate the template record and do not open.
-    - *Open:* a context fixed below 65,536 that fits only with the FP8 cache is refused, since neither case of the rule
-      covers it.
+    - **What the one order changed** (*planned* 2026-12-28, text alone, on each card as it was then: 15,166 MiB free on the 5060 Ti, 11,100 on the 4070; every other model that is planned
+      there is unchanged):
+
+      | Card | Model | Before | After |
+      |---|---|---|---|
+      | 5060 Ti | Qwen 3.8 27B `fp4-cb3` | 79,872, chunk 64, FP8 | 71,680, chunk 512, FP8 |
+      | 5060 Ti | Qwen 3.8 27B `cb2-3` | 84,992, chunk 1,024, uncompressed | 165,888, chunk 1,024, FP8 |
+      | 5060 Ti | Qwen 3.8 27B FP4 | left to its load, uncompressed | 53,248, chunk 64, FP8 |
+      | 5060 Ti | Llama 3.2 3B BF16 | 73,728, chunk 1,024, uncompressed | 131,072, chunk 1,024, FP8 |
+      | 4070 | Gemma 4 12B Q4_0 | 219,136, uncompressed, no draft model | 262,144, FP8, draft model |
+      | 4070 | Gemma 4 12B FP4 | 237,568, uncompressed | 262,144, FP8 |
+      | 4070 | Qwen 4 35B-A3B Q4_0 | 75,776, uncompressed, 58 experts a layer | 147,456, FP8, 58 |
+      | 4070 | Qwen 3.8 27B `cb2-3` | left to its load, uncompressed | 55,296, chunk 128, FP8 |
 12. **A device has one owner. *Decided 2026-12-26; not built.*** Today a second program plans on whatever memory the first
     has left. Between programs this decides who has a device; inside one, its own policy decides who runs on it
     (`Agents/Scheduler.md` 2).

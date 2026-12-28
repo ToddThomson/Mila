@@ -456,7 +456,7 @@ namespace Mila::ChatApp
         {
             request.withContextLength( fixed_context_length );
         } else {
-            request.withAutomaticContextLength( Deployment::Request::kContextStep );
+            request.withAutomaticContextLength();
         }
 
         const std::optional<std::vector<Dnn::WeightQuantization>> fitting =

@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Callable
 
 import mila
-from mila_llm_server.config import settings, loaded
+from mila_llm_server.config import MINIMUM_AUTOMATIC_CONTEXT, settings, loaded
 from mila_llm_server.schemas.internal import GenerationEnd, Sampling
 
 # Degeneration backstop. A bad sample can fail to emit a call or stop token and instead
@@ -279,11 +279,16 @@ class ModelWorker:
 
         # from_store, not load: every published model is already quantized,
         # and only the record knows to what.
+        if settings.context_length == "auto":
+            _log.info("Choosing a context length of at least %d; MILA_CONTEXT_LENGTH set to a number runs a shorter one",
+                      MINIMUM_AUTOMATIC_CONTEXT)
+
         self._model = session.from_store(
             record.name,
             settings.context_length,
             settings.device_index,
             settings.kv_cache,
+            min_context_length=MINIMUM_AUTOMATIC_CONTEXT,
             **drafting,
         )
 

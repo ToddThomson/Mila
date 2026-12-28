@@ -371,3 +371,7 @@ Decided 2026-10-03, before any profile has run.
 5. **Reliable depth** is the deepest band at which exact recall is at least 90% at every planted depth, instruction
    retention at least 90%, and tool-call fidelity at least 90% (well-formed, right tool, exact arguments). Until
    Phase 2 lands for a configuration, its reliable depth is reported on recall alone and says so.
+   *Decided 2026-12-28:* **the recall bar alone sets how much context counts in an automatic plan** (`../Deployment/Deployment.md` section 5), a depth for each model, measured with
+   the KV cache it is planned with; 65,536 where nothing is measured. Ninety percent at every planted depth, not on average: Gemma 4 26B-A4B at 128K recalls every record at the start and end and 78 of 96 in the
+   middle, which an average would hide. By it Gemma 4 26B-A4B stops at 98,304 on what is measured today, where the planner goes to 262,144. With 96 questions a cell, a
+   result within about six points of the bar is measured again with more before it counts (*arithmetic*, two standard errors of 90% over 96).
