@@ -36,6 +36,7 @@ namespace Mila::Tests::Dnn::Models
 
         using GemmaFp16 = GemmaModel<DeviceType::Metal, kPrecision>;
         using TinyGemma = GemmaTransformer<DeviceType::Metal, kPrecision, Quant::Weight::NoWeightQuant, GemmaFp16::GemmaSlidingKvPolicy>;
+        using TinyQuantizedGemma = GemmaTransformer<DeviceType::Metal, kPrecision, Quant::Weight::PerGroupInt4<32>, GemmaFp16::GemmaSlidingKvPolicy>;
 
         constexpr dim_t kContextLength = 256;
         constexpr dim_t kDraftTokens = 4;
@@ -103,6 +104,43 @@ namespace Mila::Tests::Dnn::Models
         }
     }
 
+    /// The plan's price of the tiny network with a draft model against what its build allocates, category by category.
+    template<typename TNetwork>
+    void expectPricedAsBuilt()
+    {
+        const BuildContext priced = BuildContext( shape_t{ 1, kContextLength }, RuntimeMode::Inference, false )
+            .withAllocationGranularity( allocationGranularity( Device::Metal( 0 ) ) )
+            .withPrefillSize( Common::kTinyPrefillRows );
+
+        MemoryStats predicted_with;
+        MemoryStats predicted_without;
+
+        {
+            TNetwork predictor( "tiny", tinyConfig(), Device::Metal( 0 ) );
+            predicted_without = predictor.getRequiredMemory( priced );
+        }
+
+        {
+            TNetwork predictor( "tiny", tinyConfig(), Device::Metal( 0 ) );
+            predictor.addDrafter( tinyDrafterConfig( predictor.getConfig() ) );
+            predicted_with = predictor.getRequiredMemory( priced );
+        }
+
+        MemoryStats built;
+
+        {
+            TNetwork network( "tiny", tinyConfig(), Device::Metal( 0 ) );
+            network.addDrafter( tinyDrafterConfig( network.getConfig() ) );
+            network.build( priced );
+            built = network.getMemoryStats();
+        }
+
+        EXPECT_EQ( predicted_with.device_parameter_bytes, built.device_parameter_bytes );
+        EXPECT_EQ( predicted_with.device_state_bytes, built.device_state_bytes );
+        EXPECT_EQ( predicted_with.device_scratch_bytes, built.device_scratch_bytes );
+        EXPECT_GT( predicted_with.device_parameter_bytes, predicted_without.device_parameter_bytes );
+    }
+
     class GemmaDraftModelMetalTests : public ::testing::Test
     {
     protected:
@@ -125,37 +163,15 @@ namespace Mila::Tests::Dnn::Models
     // Deployment.md 2.1: a selection is priced exactly, category by category.
     TEST_F( GemmaDraftModelMetalTests, PricedAsBuilt )
     {
-        const BuildContext priced = BuildContext( shape_t{ 1, kContextLength }, RuntimeMode::Inference, false )
-            .withAllocationGranularity( allocationGranularity( Device::Metal( 0 ) ) )
-            .withPrefillSize( Common::kTinyPrefillRows );
+        expectPricedAsBuilt<TinyGemma>();
+    }
 
-        MemoryStats predicted_with;
-        MemoryStats predicted_without;
+    // A quantized network, whose draft model's head is at six bits as its own table is (Gemma4Mtp.md 4.7).
+    TEST_F( GemmaDraftModelMetalTests, PricedAsBuiltWithASixBitHead )
+    {
+        static_assert( TinyQuantizedGemma::DrafterType::HeadType::kWeightDtype == TensorDataType::UINT8 );
 
-        {
-            TinyGemma predictor( "tiny", tinyConfig(), Device::Metal( 0 ) );
-            predicted_without = predictor.getRequiredMemory( priced );
-        }
-
-        {
-            TinyGemma predictor( "tiny", tinyConfig(), Device::Metal( 0 ) );
-            predictor.addDrafter( tinyDrafterConfig( predictor.getConfig() ) );
-            predicted_with = predictor.getRequiredMemory( priced );
-        }
-
-        MemoryStats built;
-
-        {
-            TinyGemma network( "tiny", tinyConfig(), Device::Metal( 0 ) );
-            network.addDrafter( tinyDrafterConfig( network.getConfig() ) );
-            network.build( priced );
-            built = network.getMemoryStats();
-        }
-
-        EXPECT_EQ( predicted_with.device_parameter_bytes, built.device_parameter_bytes );
-        EXPECT_EQ( predicted_with.device_state_bytes, built.device_state_bytes );
-        EXPECT_EQ( predicted_with.device_scratch_bytes, built.device_scratch_bytes );
-        EXPECT_GT( predicted_with.device_parameter_bytes, predicted_without.device_parameter_bytes );
+        expectPricedAsBuilt<TinyQuantizedGemma>();
     }
 
     // Gemma4Mtp.md 4.3: a draft reads the caches and writes nothing, so the decode after it is the decode without it, bit for
@@ -216,7 +232,7 @@ namespace Mila::Tests::Dnn::Models
     TEST_F( GemmaDraftModelMetalTests, Gemma4_12B_GreedyDraftedReplyIsThePlainModelsChoice )
     {
         const fs::path weights = gemmaData( "gemma4_12b_it_qat_q4_0.safetensors" );
-        const fs::path drafter = gemmaData( "gemma4_12b_it_qat_drafter_bf16.bin" );
+        const fs::path drafter = gemmaData( "gemma4_12b_it_qat_drafter_int6_head.safetensors" );
         const fs::path tokenizer_path = gemmaData( "gemma_tokenizer.bin" );
 
         if ( !fs::exists( weights ) || !fs::exists( drafter ) || !fs::exists( tokenizer_path ) )

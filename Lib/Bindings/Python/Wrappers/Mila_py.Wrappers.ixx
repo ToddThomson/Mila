@@ -120,8 +120,7 @@ namespace Mila::Bindings
     /**
      * @brief A client-executed tool result in Gemma's <|tool_response> grammar.
      *
-     * A JSON envelope surfaces only its primary output field; metadata siblings are dropped, and
-     * a failed tool's `error` is surfaced explicitly so the model does not blind-retry.
+     * The whole text, as Google's template writes a result given as text.
      */
     export std::string gemmaFormatToolResponse( const std::string& name, const std::string& result );
 
@@ -142,8 +141,9 @@ namespace Mila::Bindings
     //
     // A context length of nullopt is automatic: the library's planner chooses the longest that
     // fits the device (Specifications/Deployment/Deployment.md). A fixed one that does not fit is refused
-    // before anything is allocated, never attempted. kv_cache is "bf16" or "fp8" on every load:
-    // the cache is a deployment choice, not a property of the weights.
+    // before anything is allocated, never attempted. kv_cache is "auto", "bf16" or "fp8" on every
+    // load: the cache is a deployment choice, not a property of the weights, and "auto" has the
+    // library make it as it does for Chat and Mila Assistant (Deployment.md 12.11).
     //
     // A session's generate takes each sampling knob optionally: one not given is the model's
     // publisher's setting for the thinking the prompt was rendered with (ChatConfiguration.md

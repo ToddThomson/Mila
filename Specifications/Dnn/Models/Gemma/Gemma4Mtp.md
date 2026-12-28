@@ -2,13 +2,12 @@
 
 Speculative decoding for Gemma 4 12B and 26B-A4B, each with the draft model Google trained for it.
 
-*Status: built, but for the packages. Designed 2026-10-04. Stage 1 is built and measured for both models (5.1): the drafter component, its
+*Status: built, and in both packages. Designed 2026-10-04. Stage 1 is built and measured for both models (5.1): the drafter component, its
 parity with HuggingFace, its acceptance and the verify cost. The 12B's loop is built, greedy and sampled, and
 replayed (4.7); the 26B-A4B's is built and measured, 1.1x to 1.26x at K = 1 to 2 (4.7, step 5); the speculative sampler, which draws every
 row at once and walks acceptance on the device, is built (4.8). Supersedes `SpeculativeDecoding.md` for Gemma: that document
 proposed a drafter with its own KV cache and a compile-time drafter axis, and Google's drafter is
-neither. What is left is `BACKLOG.md`, Gemma 4 Complete, "Gemma 4 packages do not carry Google's drafters, so no
-load can use them".*
+neither.*
 
 ---
 
@@ -409,6 +408,22 @@ Best K moves up by about one with the cheaper step: 2 on the 26B-A4B except pros
 to 3). The sampled first-draft gate holds within 2 standard errors in every cell. The drafter a package carries is
 then about 0.53 GB rather than 0.85.
 
+**In the packages -- 2026-12-27.** Both packages carry their drafter under the manifest's `drafter` role, its head packed at six
+bits (`convert_drafter.py --head int6`, whose codes and scales are the CUDA quantizer's bit for bit) and the rest in BF16.
+`GemmaTransformer` builds the drafter's head in its own table's format, so a quantized network has the six-bit head and prices
+it. A BF16 drafter file is still taken on CUDA, quantized on load; Metal takes six-bit codes only as stored. Through the
+Python binding on the RTX 5060 Ti, three prompts of 384 tokens, every default left alone:
+
+| Model | Context planned | Greedy, prose / code / chat | Sampled, prose / code / chat |
+|---|---|---|---|
+| 12B, 54 tokens a second without | 262,144, as without | 1.71 / 2.51 / 2.12x | 1.62 / 2.52 / 2.04x |
+| 26B-A4B, 131 without | 75,776, and no drafter | 1.00x | 1.00x |
+| 26B-A4B asked for 20,480 tokens and the FP8 cache | 20,480 | 1.19 / 1.62 / 1.45x | 1.10 / 1.61 / 1.32x |
+
+**A 16 GB card does not run the 26B-A4B with its drafter unless asked for a short context.** Its weights with the drafter are 14.94
+GB of the 15.89 GB free there, and the planner gives up no context for a faster reply (`Deployment.md` 2.1): at 20,480 tokens in
+FP8 it drafts, at 24,576 it does not, and in the BF16 cache not at 16,384. A larger card is not measured.
+
 **Replay.** The verify is a recording of its own (`DecodeGraph.md`), keyed by R: its token buffer and the context's
 decode position are device memory, so one recording replays every round at a fixed K.
 
@@ -759,7 +774,8 @@ continues with the acceptance length.
   for token exactly if decode moves to the same kernels (4.7, option (a)). *What the test holds a reply to, on either
   card* (2026-12-27, `Gemma4_12B_GreedyDraftedReplyIsThePlainModelsChoice`): the drafted reply is fed through the plain
   model a token at a time, and every token of it is within 0.5 of a logit of the plain model's first choice, the near-tie
-  4.7 measured; most positions are decided by more than that, so a drafter that keeps wrong tokens fails.
+  4.7 measured; most positions are decided by more than that, so a drafter that keeps wrong tokens fails. The 26B-A4B is held
+  to the same from its installed package: 254 of 256 tokens are its first choice, the other two 0.25 and 0.5 of a logit under it.
 - A forced partial accept leaves the caches and the next logits equal to a run that never drafted past
   it, including a rewind across a ring wrap.
 - The measured speedup set beside section 3's prediction; a gap between them is explained before stage 3.
@@ -778,7 +794,8 @@ Decided 2026-10-04, as recommended:
 1. **The verify path** (4.2): (b), a multi-row decode, built only if the loop pays; (a), the prefill path,
    is the measurement's first arm, since it needs no code.
 2. **The drafter's format.** BF16 as shipped to start; its head at the 12B's six-bit table format (about
-   2.5x fewer head bytes) is measured beside it, and kept if acceptance length holds.
+   2.5x fewer head bytes) is measured beside it, and kept if acceptance length holds. It held, and the packages carry the
+   six-bit head (4.7).
 3. **K and its schedule.** Settled by the stage 1 measurement: fixed K against HuggingFace's heuristic
    (raise K after a fully accepted round, lower it after a rejection).
 

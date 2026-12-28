@@ -50,7 +50,7 @@ The values that decide how a model runs, and which of them a caller can choose t
 | Context length | yes, `withContextLength` | caller, or Chat's `"auto"` |
 | Prefill chunk | no | the transformer, at build |
 | Weight format | only for a BF16 package, by quantize-on-load to FP8 or FP4; a pre-quantized package fixes it (`requireStoredQuantizationMatches`) | caller |
-| KV-cache compression | yes, `withKvCacheCompression( FP8 )`: every Llama layer, Gemma's global layers and Qwen's full-attention layers (its DeltaNet layers hold no cache), CUDA BF16 builds only (`dispatchKvCacheCompression`; Qwen's since `Qwen3.8.md` *The fp4-cb3 allocation*, the line here corrected 2026-11-25) | caller; priced, never chosen by the planner (`Quantization.md` KV decision 5). A caller whose person names no cache has `chooseDeployment` choose one per model from the planner's prices (12.11): Mila Assistant and Chat do |
+| KV-cache compression | yes, `withKvCacheCompression( FP8 )`: every Llama layer, Gemma's global layers and Qwen's full-attention layers (its DeltaNet layers hold no cache), CUDA BF16 builds only (`dispatchKvCacheCompression`; Qwen's since `Qwen3.8.md` *The fp4-cb3 allocation*, the line here corrected 2026-11-25) | caller; priced, never chosen by the planner (`Quantization.md` KV decision 5). A caller whose person names no cache has `chooseDeployment` choose one per model from the planner's prices (12.11): Mila Assistant, Chat, the Python binding and the inference server do |
 | Batch | fixed at 1 | not a knob |
 
 The planner decides the first four. Weight format and KV-cache compression stay the caller's
@@ -90,11 +90,12 @@ takes the default from the plan and never holds its own -- Chat offers a setting
   stopping sooner where it is unsure. `InstalledModel::speculativeDecode` gives the file and the number.
 - **What the person settled** goes in as `Deployment::Preferences`: the cache, and whether a draft model may be used. Mila
   Assistant leaves both open. Chat's `draft_model` is `auto` or `off`; the Python binding's `from_store` takes
-  `draft_model=True` for Gemma and Qwen 4, and the inference server `MILA_DRAFT_MODEL`. Both name their cache, BF16 by default.
+  `draft_model=True` for Gemma and Qwen 4, and the inference server `MILA_DRAFT_MODEL`.
 - **On the two cards** (*measured*). The 5060 Ti runs Qwen 4 at 262,144 with its head, 70 experts a layer on the card
   in place of 84. The 4070 leaves it out: at 98,304 the plan already pins nearly all the host memory Windows allows,
   and the experts the head displaces have nowhere to go. A 12 GB card with more host memory is not measured.
-- No Gemma 4 package carries a drafter yet (`BACKLOG.md`), so the rule has run on Qwen 4 alone.
+- **On Gemma 4** (*measured 2026-12-27*, 5060 Ti). The 12B keeps its 262,144 with the drafter and writes 1.6 to 2.5 times
+  faster. The 26B-A4B's plan takes the whole card, so the rule leaves its drafter out (`Gemma4Mtp.md` 4.7).
 
 The rules carry over unchanged. Each feature is fixed by the caller or left to the planner like any other
 value; the plan prices the selection exactly, and `PlanEqualsBuild` holds a selection as it holds the rest;
@@ -927,8 +928,8 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
     - **Before it:** the weights' load, which held the weights twice, read past the file cache since `0.21.0-dev+137`
       (`Dnn/Compute/Devices/Metal/MetalBackend.md` 5, *Weights*), so that a reading taken after a load is not the file cache's copy. A
       cache that grows (`Dnn/Quantization/KvCache/KvCacheGrowth.md`) is parked behind both.
-11. **Which KV cache a model runs with when nobody names one. *Decided 2026-12-23*** for both apps; Mila Assistant's rule
-    since 2026-11-25, now the library's: `Mila::Deployment::chooseKvCache` over two `KvCachePrice`s, and
+11. **Which KV cache a model runs with when nobody names one. *Decided 2026-12-23*** for both apps, and 2026-12-27 for the
+    Python binding and the inference server; Mila Assistant's rule since 2026-11-25, now the library's: `Mila::Deployment::chooseKvCache` over two `KvCachePrice`s, and
     `chooseDeployment`, which has the planner price them and returns the request, the plan it chose and an account for a log.
     The planner still prices a format and never picks one; this sits above it, on `ModelHandle::planFor`.
     - **The rule.** The uncompressed cache, but FP8 where it alone reaches `kAgenticContextLength` (65,536), or where the
@@ -937,8 +938,8 @@ new dimension of the planner, not beside it. *The allowed devices are built (12.
       otherwise gives up context for a full prefill chunk. A model neither cache takes there is loaded at the most that
       fits, uncompressed. A fixed context, or a ceiling below 65,536, is asked for as it is.
     - **The cost.** FP8 is priced only for a model short of 65,536 or with split experts, and the load opens the plan that was chosen.
-    - **An explicit setting wins.** Chat's `kv_cache` is `auto` unless set (`ChatConfiguration.md` 6). The inference server and
-      the Python binding take the cache they are given, BF16 by default, and do not choose.
+    - **An explicit setting wins.** `kv_cache` is `auto` unless set, in Chat (`ChatConfiguration.md` 6), in every load of the
+      Python binding, and in the inference server (`MILA_KV_CACHE`). A loaded session's `kv_cache` says which it runs with.
     - **What it changes in Chat** (*measured* 2026-12-23, automatic context, each installed model loaded with the old default
       and with the rule). On the 5060 Ti: Gemma 4 26B-A4B 37,888 to 75,776, Qwen 3.8 `fp4-cb3` 32,768 to 79,872, both on FP8;
       Qwen 4 keeps 262,144 and gains the 4,096-row chunk. On the 4070 Qwen 4 goes from 47,104 to 98,304. Gemma 4 12B, Qwen 3.8

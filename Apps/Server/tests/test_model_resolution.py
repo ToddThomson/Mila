@@ -41,11 +41,12 @@ class FakeRecord:
 
 
 class FakeSession:
-    """What ModelWorker reads off a loaded session: the context length the load resolved."""
+    """What ModelWorker reads off a loaded session: the context length and the KV cache the load resolved."""
 
-    def __init__(self, name, context_length=4096):
+    def __init__(self, name, context_length=4096, kv_cache="bf16"):
         self.name = name
         self.context_length = context_length
+        self.kv_cache = kv_cache
 
 
 class FakeStore:
@@ -414,16 +415,16 @@ def test_context_length_setting_refuses_anything_else(monkeypatch, value):
         Settings(_env_file=None)
 
 
-def test_kv_cache_setting_defaults_to_bf16(monkeypatch):
+def test_kv_cache_setting_defaults_to_auto(monkeypatch):
     from mila_llm_server.config import Settings
 
     monkeypatch.delenv("MILA_KV_CACHE", raising=False)
 
-    assert Settings(_env_file=None).kv_cache == "bf16"
+    assert Settings(_env_file=None).kv_cache == "auto"
 
 
-@pytest.mark.parametrize("value, accepted", [("fp8", True), ("bf16", True), ("fp4", False), ("int8", False)])
-def test_kv_cache_setting_takes_bf16_or_fp8(monkeypatch, value, accepted):
+@pytest.mark.parametrize("value, accepted", [("auto", True), ("fp8", True), ("bf16", True), ("fp4", False), ("int8", False)])
+def test_kv_cache_setting_takes_auto_bf16_or_fp8(monkeypatch, value, accepted):
     from pydantic import ValidationError
 
     from mila_llm_server.config import Settings

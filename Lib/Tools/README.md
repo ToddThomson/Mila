@@ -44,8 +44,8 @@ the tests link it and build without the tools. Include it after `import Mila;`.
 
 `convert_weights.py` and `convert_tokenizer.py` under `Gpt2/`, `Llama/` and `Gemma/`, over a shared
 `MilaWeightWriter` in `common.py`. `Gemma/convert_drafter.py` converts Google's Gemma 4 draft model into a file of
-its own, `drafter.*` (`Specifications/Dnn/Models/Gemma/Gemma4Mtp.md`). Converters always write BF16; quantization is a separate offline
-step — `Quantization/` for the sub-4-bit formats, `ExportArtifact` for FP8 and FP4. Requires PyTorch
+its own, `drafter.*` (`Specifications/Dnn/Models/Gemma/Gemma4Mtp.md`). Converters write a model's weights in BF16, and a draft
+model's packed where its package carries it so; quantization is otherwise a separate offline step — `Quantization/` for the sub-4-bit formats, `ExportArtifact` for FP8 and FP4. Requires PyTorch
 and Transformers — see `Converters/README.md` for the interpreter constraint.
 `Gemma/gemma_4_26b_moe/hf_gemma_router_reference.py` captures the HuggingFace router reference that
 `Specifications/Notebooks/Gemma4MoE.md` Phase 5 gates against; it reads the router tensors by byte range and

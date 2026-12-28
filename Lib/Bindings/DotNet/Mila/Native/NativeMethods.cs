@@ -97,6 +97,9 @@ internal static unsafe partial class NativeMethods
     internal static partial int mila_model_context_length(ModelHandle model, out long contextLength);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int mila_model_kv_cache(ModelHandle model, out nint kvCache);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int mila_model_family(ModelHandle model, out nint family);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]

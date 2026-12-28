@@ -141,19 +141,6 @@ hold, in the library and not in an application (`ModelHandle.md` 10.3).
 
 `Specifications/Dnn/Models/ModelFamilyParity.md` 8.2, G2
 
-#### Gemma 4 packages do not carry Google's drafters, so no load can use them
-
-`open` · `gemma` · `distribution` · `mila-src`
-
-The drafted loop is built and measured for both models, and a load uses a package's drafter unasked wherever the plan stays as it is.
-That has run on Qwen 4's package alone, since no Gemma package has a drafter. Left: each Gemma 4 package exported again with its own,
-its head in the six-bit table format (about 0.53 GB).
-
-Gate: each package carries its drafter as a manifest role; a load decodes with it token for token as without it, at the measured
-speedup, wherever the planned context fits with it resident; `PlanEqualsBuild` holds with it; and Chat's setting turns it off.
-
-`Specifications/Dnn/Models/Gemma/Gemma4Mtp.md` 4.7, 4.8 · `Specifications/Deployment/Deployment.md` 2.1
-
 ### Qwen 4, a General-Purpose Model
 
 #### Qwen 4 35B-A3B's rates beside llama.cpp and Strata are from before its replies were made faster
@@ -910,40 +897,6 @@ The most it can win is the GPU's idle time between command buffers, about 2 ms a
 A model's own defects, and gaps between the families, the user admitted to this release with no ROADMAP criterion
 behind them.
 
-#### The inference server gives the Gemma 4 26B-A4B about a third of the context Chat gives it on the same 16 GB card
-
-`open` · `gemma` · `apps` · `binding` · `measured`
-
-Chat and Mila Assistant choose the KV cache with `chooseDeployment`, which takes FP8 for this model and plans 75,776 tokens on the RTX 5060
-Ti. The server and the Python binding hold it in BF16 unless told otherwise and load it at 27,648, under half of the 64K set as the minimum
-for agentic work, where Claude Code's first request alone is about 20,400. A person has to know to set `MILA_KV_CACHE=fp8`. That the two do
-not choose was written down with the rule, with no reason given.
-
-Gate: at its defaults the server loads each published model at the context Chat plans for it on the same card, and a KV cache the person names
-is kept.
-
-**Next:** needs a decision: whether the server and the binding use the library's choice, in `Deployment.md` 12.11.
-
-`Specifications/Deployment/Deployment.md` 12.11 · `Apps/Server/src/mila_llm_server/config.py` (`kv_cache`) ·
-`Lib/Bindings/Python/Mila_py.cpp`
-
-#### The Python binding and Mila's context measurements cut a Gemma tool result down to one field, where Google's template gives the model the whole text
-
-`open` · `gemma` · `apps` · `mila-src`
-
-`formatToolResponse` parses a JSON envelope and keeps one output field, for the sake of Codex's, where the template renders the text whole.
-The agents, Chat and the inference server render through `GemmaChatProtocol`, which does as the template does; the binding's wrappers and
-`Tools/ContextProfile` still cut. The cut belongs in the server's wire work, for the one client that needs it, if it is needed at all.
-
-To check with it: a turn that carries both text and calls, which Codex and Claude Code send, renders its text again after the results and
-starts the reply outside any turn. Mila's port matches the template; whether Google's own serving does this, and whether moving or dropping
-the text helps Gemma, is not known.
-
-**Next:** needs a decision: whether anything still needs the cut, or it goes.
-
-`Lib/Src/Dnn/Models/Gemma/Gemma.Protocol.ixx` (`formatToolResponse`) · `Lib/Bindings/Python/Wrappers/Mila_py.Wrappers.cpp` ·
-`Lib/Tools/ContextProfile/ContextProfile.ixx`
-
 #### Gemma 4 12B in BF16 strays ten times further from HuggingFace at two positions near its sliding window, on CUDA and on a Mac
 
 `open` · `gemma` · `measured`
@@ -968,21 +921,6 @@ Gate: a call whose boolean is written `True` runs with the value it means, and a
 **Next:** needs a decision: whether the reader takes `True` and `False`.
 
 `Lib/Src/Dnn/Models/Qwen/Qwen.Protocol.ixx` (`typedParameterValue`)
-
-#### Mila's Gemma 4 tokenizer still makes 210 tokens the model never learned
-
-`open` · `gemma` · `tokenizer` · `distribution`
-
-On 2026-10-30 Google removed 239 merges from the 12B's `tokenizer.json`, so that text no longer becomes one of these tokens; asked to repeat
-such a string (its example is `adiganik`), the model wrote something else. Mila's file is from 2026-06-20 and has them. No weights or token
-ids change. The QAT repository the package comes from did not have the change on 2026-12-26. Each Gemma package is exported again for its
-drafter (above), and the tokenizer goes with it. Not checked: the 26B's repository, and what a chat saved with the old tokenizer needs.
-
-Gate: the tokenizer in both packages gives the ids of Google's corrected file, `adiganik` among them.
-
-**Next:** needs a check: the 26B's repository, and a saved chat.
-
-[Google's change](https://huggingface.co/google/gemma-4-12B-it/discussions/55) · `Lib/Tools/Converters/Gemma/`
 
 ### Internal fixes
 
@@ -1053,11 +991,14 @@ Gate: v0.21.0 is released by the script, from one command, with the maintainer's
 
 #### A greedy reply through the inference server can depend on the request before it
 
-`open` · `mila-src` · `binding` · `apps`
+`open` · `mila-src` · `binding` · `apps` · `measured`
 
-Reusing a cached prompt prefix rounds a prompt differently from a whole prefill. A seeded call prefills whole for that reason, and an unseeded
-greedy request still reuses, so at a near-tie its reply depends on what the server ran before. Not checked: how often greedy flips on real
-prompts, and so whether greedy calls should prefill whole too.
+A turn that reuses the model's own earlier reply reads rows decode wrote, which round differently from a prefill's. Against the whole prompt
+prefilled, the next greedy reply differed on 1 of 24 questions with Gemma 4 12B, 7 of 22 with Llama 3.1 8B and 13 of 20 with Qwen 4 35B-A3B;
+reusing only the prompt changed none. A request with `seed` prefills whole and always gives one reply, greedy or not. Prefilling every greedy
+request whole would cost it the reuse, seconds on a long conversation. Not checked: why Qwen 4 differs so much more often.
+
+**Next:** needs a decision: whether a greedy request without a seed prefills whole.
 
 `Lib/Bindings/Python/Wrappers/Mila_py.Wrappers.cpp` · `Specifications/Dnn/Core/Generation/PromptCaching.md` section 5
 

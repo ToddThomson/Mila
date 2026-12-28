@@ -9,8 +9,7 @@
  * it through the binding, so neither carries a copy that can drift.
  *
  * It was seeded from the union of the two prior implementations -- the Python
- * gemma_protocol.py, which carried the spec-verified behaviors (the <|"|> string delimiter,
- * tool-response output-field distillation, failed-tool error surfacing), and the C++
+ * gemma_protocol.py, which carried the spec-verified <|"|> string delimiter, and the C++
  * GemmaToolCallParser it replaces. The template, the <|tool> declaration renderer and answer
  * extraction came down later, from the same Python module, which then retired: until they did,
  * Gemma's grammar was written THREE times (this module, gemma_protocol.py, and a second
@@ -984,86 +983,11 @@ namespace Mila::Dnn::Gemma
         return renderToolCall( name, arguments_json ).text;
     }
 
-    // A JSON-envelope tool result surfaces exactly one of these fields to the
-    // model; sibling fields (chunk ids, exit codes, timing) are metadata the model
-    // must NOT see, or it echoes them back as content.
-    inline constexpr std::string_view kOutputKeys[] = { "output", "result", "content", "stdout", "text" };
-
-    /**
-     * @brief Render a client-executed tool result into Gemma's <|tool_response> grammar.
-     *
-     * When the result is a JSON envelope only its primary output field is surfaced
-     * (the first non-empty of output/result/content/stdout/text); metadata siblings
-     * are dropped. A failed tool ({"content": "", "error": "..."}) has no usable
-     * output field, so its `error` is surfaced explicitly -- without it the model
-     * sees an empty result and blind-retries. A non-JSON result is passed through
-     * under the `value:` key, which is what the canonical template emits for a
-     * non-mapping response.
-     */
-    export std::string formatToolResponse( std::string_view name, std::string_view result_json )
-    {
-        nlohmann::json parsed;
-        bool is_object = false;
-
-        try
-        {
-            parsed = nlohmann::json::parse( result_json );
-            is_object = parsed.is_object();
-        }
-        catch ( const nlohmann::json::parse_error& )
-        {
-            is_object = false;
-        }
-
-        Conversation::PromptText response;
-        response.markup( kToolResponseOpen );
-        response.markup( "response:" );
-        response.data( name );
-        response.markup( "{" );
-
-        if ( is_object )
-        {
-            nlohmann::json fields = nlohmann::json::object();
-
-            for ( const auto key : kOutputKeys )
-            {
-                const auto it = parsed.find( std::string( key ) );
-
-                if ( it != parsed.end() && it->is_string() && !detail::trim( it->get<std::string>() ).empty() )
-                {
-                    fields[ "result" ] = it->get<std::string>();
-                    break;
-                }
-            }
-
-            const auto error = parsed.find( "error" );
-
-            if ( error != parsed.end() && error->is_string() && !detail::trim( error->get<std::string>() ).empty() )
-                fields[ "error" ] = error->get<std::string>();
-
-            if ( fields.empty() )
-                fields[ "result" ] = parsed.dump();
-
-            detail::renderArguments( response, fields );
-        }
-        else
-        {
-            response.markup( "value:" );
-            detail::renderStringValue( response, std::string( result_json ) );
-        }
-
-        response.markup( "}" );
-        response.markup( kToolResponseClose );
-
-        return response.text;
-    }
-
     /**
      * @brief Render a tool result as Google's template renders a result given as text.
      *
-     * The whole text under `value:`, with nothing distilled: a result that happens to be a JSON
-     * envelope reaches the model as that text, exactly as the template writes it. formatToolResponse
-     * is the distilling form the applications use today.
+     * The whole text under `value:`: a result that happens to be JSON reaches the model as that text,
+     * exactly as the template writes it.
      */
     export Conversation::PromptText renderToolResponseText( std::string_view name, std::string_view result )
     {
@@ -1077,6 +1001,12 @@ namespace Mila::Dnn::Gemma
         response.markup( kToolResponseClose );
 
         return response;
+    }
+
+    /// renderToolResponseText as one string, for reading and comparing: encoded, its result's markers would be markers.
+    export std::string formatToolResponse( std::string_view name, std::string_view result )
+    {
+        return renderToolResponseText( name, result ).text;
     }
 
     // --- Tool declarations (schemas -> system-turn suffix) -------------------

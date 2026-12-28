@@ -154,7 +154,9 @@ generation ends there for every consumer. Both applications render through
 every call, and `Chat::generateResponse()` dispatches every call, adds the calls and their
 results to the history, and renders it again, which resumes the same model turn, looping
 up to a small round cap. A result is rendered as the template renders text, whole under
-`value:`. (The runtime grammar replaced the retired `Chat.GemmaToolCallParser.ixx` on
+`value:`, by every caller: `formatToolResponse` kept one field of a JSON result until 2026-12-27.
+A model turn with both text and calls also renders as the template does it, its text after the
+results. (The runtime grammar replaced the retired `Chat.GemmaToolCallParser.ixx` on
 2026-07-07; Chat rendered its own prompt until 2026-10-20.)
 
 **One implementation, in the library.** The grammar was once written three times, in the library, in the server and in the

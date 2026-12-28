@@ -128,7 +128,9 @@ namespace Mila::Dnn
         using LocalBlockType = GemmaBlock<TDeviceType, TPrecision, /*kGlobal*/ false, TWeightQuantization, TKvCachePolicy, kFeedForward>;
         using GlobalBlockType = GemmaBlock<TDeviceType, TPrecision, /*kGlobal*/ true, TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>;
         using TransformerBlockType = ITransformerBlock<TDeviceType, TPrecision>;
-        using DrafterType = GemmaDrafter<TDeviceType, TPrecision>;
+        // The draft model's head has the table's format: most of a draft step's bytes, and at six bits it drafts what it
+        // does in BF16 (Gemma4Mtp.md 4.7).
+        using DrafterType = GemmaDrafter<TDeviceType, TPrecision, NoWeightQuant, TableQuantizationPolicy>;
 
         /// Where a draft model can run: wherever the device has its read-only attention over this network's caches at this precision,
         /// CUDA at BF16 and Metal at FP16 and BF16.

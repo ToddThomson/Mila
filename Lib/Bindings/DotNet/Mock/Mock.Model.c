@@ -24,6 +24,7 @@ struct mila_model
 {
     const mock_model_record* record;
     int64_t context_length;
+    const char* kv_cache;
 };
 
 struct mila_stop_source
@@ -51,9 +52,10 @@ static mila_status validate_load_options( const mila_load_options* options )
 
     const char* kv_cache = options->kv_cache;
 
-    if ( kv_cache != NULL && strcmp( kv_cache, "bf16" ) != 0 && strcmp( kv_cache, "fp8" ) != 0 )
+    if ( kv_cache != NULL && strcmp( kv_cache, "auto" ) != 0 && strcmp( kv_cache, "bf16" ) != 0
+        && strcmp( kv_cache, "fp8" ) != 0 )
     {
-        return mock_fail( MILA_ERROR_INVALID_ARGUMENT, "kv_cache must be 'bf16' or 'fp8', not '%s'", kv_cache );
+        return mock_fail( MILA_ERROR_INVALID_ARGUMENT, "kv_cache must be 'auto', 'bf16' or 'fp8', not '%s'", kv_cache );
     }
 
     return MILA_OK;
@@ -105,6 +107,14 @@ MILA_API mila_status mila_model_from_store( const char* name, const mila_load_op
         model->context_length = options->context_length;
     }
 
+    /* The mock's choice for "auto" is always "bf16". */
+    model->kv_cache = "bf16";
+
+    if ( options != NULL && options->kv_cache != NULL && strcmp( options->kv_cache, "fp8" ) == 0 )
+    {
+        model->kv_cache = "fp8";
+    }
+
     *out_model = model;
 
     return MILA_OK;
@@ -122,6 +132,18 @@ MILA_API mila_status mila_model_context_length( mila_model* model, int64_t* out_
     *out_context_length = model->context_length;
 
     return MILA_OK;
+}
+
+MILA_API mila_status mila_model_kv_cache( mila_model* model, char** out_kv_cache )
+{
+    mock_clear_error();
+
+    if ( model == NULL || out_kv_cache == NULL )
+    {
+        return mock_fail( MILA_ERROR_INVALID_ARGUMENT, "model and out_kv_cache must not be null" );
+    }
+
+    return mock_copy_out( model->kv_cache, out_kv_cache );
 }
 
 MILA_API mila_status mila_model_family( mila_model* model, char** out_family )

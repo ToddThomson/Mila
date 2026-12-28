@@ -47,6 +47,9 @@ namespace Mila::Bindings
         /// As LlamaSession::contextLength.
         std::int64_t contextLength() const;
 
+        /// As LlamaSession::kvCache.
+        std::string kvCache() const;
+
         /// Experts of each layer held on the device; nothing when every one is.
         std::optional<std::int64_t> expertsOnDevice() const;
 

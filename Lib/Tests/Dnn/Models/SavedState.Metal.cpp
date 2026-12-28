@@ -137,7 +137,7 @@ namespace Mila::Tests::Dnn::Models
     {
         using Gemma = GemmaModel<DeviceType::Metal, kPrecision>;
         const fs::path weights = modelsDirectory() / "gemma" / "gemma4_12b_it_qat_q4_0.safetensors";
-        const fs::path drafter = modelsDirectory() / "gemma" / "gemma4_12b_it_qat_drafter_bf16.bin";
+        const fs::path drafter = modelsDirectory() / "gemma" / "gemma4_12b_it_qat_drafter_int6_head.safetensors";
         const fs::path tokenizer = modelsDirectory() / "gemma" / "gemma_tokenizer.bin";
 
         if ( !fs::exists( drafter ) || !fs::exists( tokenizer ) )

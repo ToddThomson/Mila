@@ -288,8 +288,8 @@ class ModelWorker:
         )
 
         loaded.context_length = self._model.context_length
-        _log.info("Context length %d (configured %s), %s KV cache",
-                  loaded.context_length, settings.context_length, settings.kv_cache.upper())
+        _log.info("Context length %d (configured %s), %s KV cache (configured %s)",
+                  loaded.context_length, settings.context_length, self._model.kv_cache.upper(), settings.kv_cache)
 
         loaded.mila_version = mila.version()
         loaded.device = _device_record(settings.device_index)

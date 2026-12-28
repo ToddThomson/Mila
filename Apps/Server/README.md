@@ -149,7 +149,7 @@ up when you run MIS from the checkout.
 | `MILA_MODEL` | `gemma-4-12b-it-fp4` | Name of an installed model in the local store |
 | `MILA_PROTOCOL` | `openai` | API protocol to expose: `openai` or `anthropic` (one per launch) |
 | `MILA_CONTEXT_LENGTH` | `auto` | Tokens the model holds, prompt and reply together. `auto` takes the longest the GPU can hold; a number that does not fit stops startup, naming what it needs and what is free |
-| `MILA_KV_CACHE` | `bf16` | How the model holds its context: `bf16` or `fp8`. `fp8` takes half the memory, so `auto` fits a longer context |
+| `MILA_KV_CACHE` | `auto` | How the model holds its context: `auto`, `bf16` or `fp8`. `fp8` takes half the memory, and `auto` uses it for a model that needs it to hold a long context on your GPU, or runs faster with it |
 | `MILA_DRAFT_MODEL` | `true` | Use the draft model some models come with, which makes replies faster, where it fits without shortening the context |
 | `MILA_DEVICE_INDEX` | `0` | CUDA device ordinal |
 | `MILA_KEEPALIVE_INTERVAL` | `15.0` | Seconds between SSE keepalive pings during prefill, and between checks that the client of a reply not streamed is still there |

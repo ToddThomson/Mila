@@ -134,7 +134,8 @@ rule and no declared tools (section 9, decision 2): the calls are history the mo
 records at each of the five depths, so forty questions a conversation; each question is a user turn asking for one
 record's value, then a model turn with thinking off. Every turn is rendered by the family's protocol in `Lib/Src`
 (`formatTurn`, `formatToolResponse`); Llama's tool turn is not there yet (`ModelFamilyParity.md` 3.3), and Llama's
-recall waits for it rather than the tool carrying a third copy of the grammar.
+recall waits for it rather than the tool carrying a third copy of the grammar. Since `+233` Gemma's result is written as Google's
+template writes it, under `value:`; the Gemma figures here are from before, when a JSON record stood under `result:` with the same text.
 
 **Who writes the reply** (decided 2026-12-25; recall and tools). For Qwen 4 the loaded model does, through its own `generate`, with the
 draft head, the sampler, the replay and the expert trades a user's reply has (`Measurement/ModelReplies.h`). Until then every reply was

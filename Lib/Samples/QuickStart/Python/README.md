@@ -118,8 +118,8 @@ over the same prompt so the knobs are visible side by side. On the `--weights` p
 | `mila.ModelStore` | `root`, `list`, `locate(name)`, `remove(name)`, `usage`, `install(package_directory, ...)`, `pull(name, owner, transport=None)`, `list_hub_models(owner, transport=None)` |
 | `mila.http_transport` | The standard-library transport `pull` uses when none is passed; `mila.default_hub_owner()` names the owner Mila publishes under |
 | `mila.fitting_weight_quantizations` | `(name, device_index=None)` → the weight formats an installed model runs at on the card, stored format first; `[]` when none fits. `mila.stored_weight_quantization(name)` names the stored one |
-| `mila.GemmaModel` | `from_store(name, context_length="auto", device_index=None)`, `load(path, context_length="auto", device_index=None, quantization="fp4")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `get_config`, `__repr__` |
-| `mila.LlamaModel` | `from_store(name, context_length="auto", device_index=None)`, `load(path, context_length="auto", device_index=None, quantization="bf16")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `get_config`, `__repr__` |
+| `mila.GemmaModel` | `from_store(name, context_length="auto", device_index=None, kv_cache="auto")`, `load(path, context_length="auto", device_index=None, quantization="fp4", kv_cache="auto")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `kv_cache`, `get_config`, `__repr__` |
+| `mila.LlamaModel` | `from_store(name, context_length="auto", device_index=None, kv_cache="auto")`, `load(path, context_length="auto", device_index=None, quantization="bf16", kv_cache="auto")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `kv_cache`, `get_config`, `__repr__` |
 | `mila.StopController` | `request_stop`, `stop_requested` |
 
 The GIL is released around generation, so a streaming callback runs on a live

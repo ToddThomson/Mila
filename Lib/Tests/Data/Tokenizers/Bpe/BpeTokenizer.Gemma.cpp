@@ -170,6 +170,30 @@ namespace Mila::Data::Tests
         EXPECT_EQ( tokenizer->decode( ids ), kAgenticText );
     }
 
+    // Google took 239 merges out of Gemma 4's tokenizer.json on 2026-10-30, so that text no longer becomes one of 210
+    // tokens the model cannot repeat (`adiganik` was 194961).
+    TEST( BpeTokenizerGemma, Encode_TokensGoogleRetired_ComeOutAsPieces )
+    {
+        auto p = gemma_tokenizer_path();
+
+        if ( !fs::exists( p ) )
+        {
+            GTEST_SKIP() << "Gemma tokenizer binary not present at: " << p.string();
+        }
+
+        std::shared_ptr<BpeTokenizer> tokenizer = BpeTokenizer::loadGemma( p );
+
+        // HuggingFace `tokenizers` on the corrected tokenizer.json of google/gemma-4-12B-it, without special tokens.
+        const std::vector<std::pair<std::string, std::vector<TokenId>>> expected = {
+            { "adiganik", { 57195, 727 } }, { "getstarcoredata", { 828, 53870, 1516 } }, { "IMQTTRVM", { 68511, 19137 } },
+            { "SRPParaPkg", { 9633, 22231 } }, { " SRPGo", { 21024, 5988 } }, { " minGoto", { 1322, 39871 } } };
+
+        for ( const auto& [text, ids] : expected )
+        {
+            EXPECT_EQ( tokenizer->encode( text ), ids ) << text << ": convert the tokenizer again (convert_tokenizer.py)";
+        }
+    }
+
     TEST( BpeTokenizerGemma, EncodeDecode_Roundtrip_RestoresText )
     {
         auto p = gemma_tokenizer_path();

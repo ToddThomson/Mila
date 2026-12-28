@@ -410,8 +410,8 @@ take several tokens. `KvCacheView` is plain addresses, which Metal's dispatch al
 as stage 1 of `Gemma4Mtp.md` 5.1 holds it, in FP16 and BF16.
 
 **Not in this change.** Decode replay: Metal records nothing (4.4) and the loop runs without it, as one-token decode
-does today. A drafter in a package: `BACKLOG.md`, *Gemma 4 packages do not carry Google's drafters*, unchanged; the gate
-loads the drafter's own file as the CUDA tests do. The 26B-A4B compiles with it, and does not fit a 16 GB Mac.
+does today. The gate loads the drafter's own file as the CUDA tests do, its head packed at six bits as the packages carry it
+since 2026-12-27, because Metal takes that format only as stored. The 26B-A4B compiles with it, and does not fit a 16 GB Mac.
 
 **Gate, written before any code.**
 

@@ -1,8 +1,8 @@
 // Unit tests for the canonical Gemma 4 grammar module (Dnn.Models.GemmaProtocol).
 // This is the union-of-both-implementations coverage the drought never had: it pins the
 // spec-verified behaviors the runtime module now owns -- the <|"|> string delimiter on both
-// parse and format, integer-preserving argument coercion, namespace stripping, and the
-// tool-response output-field distillation with failed-tool error surfacing.
+// parse and format, integer-preserving argument coercion, namespace stripping, and a tool
+// result rendered whole.
 
 #include <gtest/gtest.h>
 #include <string>
@@ -180,35 +180,18 @@ namespace Mila::Tests::Dnn::Models
             std::string( kToolCallOpen ) + "call:ping{}" + std::string( kToolCallClose ) );
     }
 
-    // ---- formatToolResponse: envelope distillation --------------------------
+    // ---- formatToolResponse: the result as Google's template writes it ------
 
-    TEST( GemmaProtocolResponse, DistillsPrimaryOutputField )
+    TEST( GemmaProtocolResponse, AJsonResultReachesTheModelWhole )
     {
-        const std::string out = formatToolResponse( "get_weather", R"({"output":"cloudy, 18C","chunk_id":7})" );
-
-        // The metadata sibling is dropped; the output is surfaced as `result`.
-        EXPECT_NE( out.find( "result:" ), std::string::npos );
-        EXPECT_NE( out.find( "cloudy, 18C" ), std::string::npos );
-        EXPECT_EQ( out.find( "chunk_id" ), std::string::npos );
+        EXPECT_EQ( formatToolResponse( "get_weather", R"({"output":"cloudy, 18C","chunk_id":7})" ),
+            R"(<|tool_response>response:get_weather{value:<|"|>{"output":"cloudy, 18C","chunk_id":7}<|"|>}<tool_response|>)" );
     }
 
-    TEST( GemmaProtocolResponse, FailedToolSurfacesErrorField )
+    TEST( GemmaProtocolResponse, AFailedToolsErrorReachesTheModelWithTheRest )
     {
-        // Empty content must not shadow the error; without the error the model
-        // sees an empty result and blind-retries.
-        const std::string out = formatToolResponse( "run", R"({"content":"","error":"command not found"})" );
-
-        EXPECT_NE( out.find( "error:" ), std::string::npos );
-        EXPECT_NE( out.find( "command not found" ), std::string::npos );
-    }
-
-    TEST( GemmaProtocolResponse, NonJsonResultPassesThroughAsString )
-    {
-        const std::string out = formatToolResponse( "echo", "plain text result" );
-
-        EXPECT_NE( out.find( std::string( kToolResponseOpen ) + "response:echo{" ), std::string::npos );
-        EXPECT_NE( out.find( "plain text result" ), std::string::npos );
-        EXPECT_NE( out.find( std::string( kStringDelimiter ) ), std::string::npos );
+        EXPECT_EQ( formatToolResponse( "run", R"({"content":"","error":"command not found"})" ),
+            R"(<|tool_response>response:run{value:<|"|>{"content":"","error":"command not found"}<|"|>}<tool_response|>)" );
     }
 
     // ---- Argument-order parity with gemma_protocol.py -----------------------
@@ -238,14 +221,6 @@ namespace Mila::Tests::Dnn::Models
     {
         EXPECT_EQ( formatToolCall( "get_weather", R"({"location":"Paris","units":"c"})" ),
             formatToolCall( "get_weather", R"({"units":"c","location":"Paris"})" ) );
-    }
-
-    TEST( GemmaProtocolParity, FailedToolResponseSortsErrorBeforeResult )
-    {
-        // The exact input that split the two implementations: the response fields are
-        // built {result, error}, so insertion order and sorted order disagree.
-        EXPECT_EQ( formatToolResponse( "run", R"({"output":"partial","error":"boom"})" ),
-            R"(<|tool_response>response:run{error:<|"|>boom<|"|>,result:<|"|>partial<|"|>}<tool_response|>)" );
     }
 
     TEST( GemmaProtocolParity, ManyArgumentsRenderInSortedOrder )

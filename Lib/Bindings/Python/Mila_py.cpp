@@ -582,7 +582,7 @@ static void bind_llama_model( py::module_& m )
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
             py::arg( "quantization" ) = "bf16",
-            py::arg( "kv_cache" ) = "bf16",
+            py::arg( "kv_cache" ) = "auto",
             "Load Llama 3.x Instruct weights from an unquantized Mila weights file.\n\n"
             "Args:\n"
             "    path:           Path to a Mila weights file.\n"
@@ -591,8 +591,10 @@ static void bind_llama_model( py::module_& m )
             "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
-            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n"
+            "    kv_cache:       'bf16', 'fp8', which holds the context in half the memory, or\n"
+            "                    'auto' (default): 'fp8' for a model that needs it to hold a long\n"
+            "                    context on this GPU or runs faster with it, else 'bf16'. The\n"
+            "                    kv_cache property reports the one chosen.\n"
             "    quantization:   'bf16', 'fp8', 'fp4' or 'q4_0', applied at load time\n"
             "                    (default: 'bf16'). FP4 and Q4_0 require SM >= 8.0 (RTX 30xx\n"
             "                    or newer); FP8 requires SM >= 8.9 (RTX 40xx or newer).\n\n"
@@ -613,7 +615,7 @@ static void bind_llama_model( py::module_& m )
             py::arg( "name" ),
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
-            py::arg( "kv_cache" ) = "bf16",
+            py::arg( "kv_cache" ) = "auto",
             "Load an installed Llama model by store name, as its weights already are.\n\n"
             "The record settles the quantization, so a published FP4 or FP8 model\n"
             "loads without the caller knowing what it is. Nothing is downloaded: an\n"
@@ -626,8 +628,10 @@ static void bind_llama_model( py::module_& m )
             "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
-            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n\n"
+            "    kv_cache:       'bf16', 'fp8', which holds the context in half the memory, or\n"
+            "                    'auto' (default): 'fp8' for a model that needs it to hold a long\n"
+            "                    context on this GPU or runs faster with it, else 'bf16'. The\n"
+            "                    kv_cache property reports the one chosen.\n\n"
             "Raises RuntimeError if the model does not fit the GPU at that length, naming\n"
             "what it needs and what is free." )
         .def( "generate",
@@ -704,6 +708,10 @@ static void bind_llama_model( py::module_& m )
             []( const LlamaSession& self ) { return self.contextLength(); },
             "Tokens this model can hold, prompt and reply together: the number passed\n"
             "to the load, or the one 'auto' chose." )
+        .def_property_readonly( "kv_cache",
+            []( const LlamaSession& self ) { return self.kvCache(); },
+            "How this model holds its context, 'bf16' or 'fp8': the one passed to the load,\n"
+            "or the one 'auto' chose." )
         .def( "__repr__",
             []( const LlamaSession& self ) { return self.repr(); } );
 }
@@ -733,7 +741,7 @@ static void bind_gemma_model( py::module_& m )
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
             py::arg( "quantization" ) = "fp4",
-            py::arg( "kv_cache" ) = "bf16",
+            py::arg( "kv_cache" ) = "auto",
             "Load Gemma 4 weights from an unquantized Mila weights file.\n\n"
             "Args:\n"
             "    path:           Path to a Mila weights file.\n"
@@ -742,8 +750,10 @@ static void bind_gemma_model( py::module_& m )
             "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
-            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n"
+            "    kv_cache:       'bf16', 'fp8', which holds the context in half the memory, or\n"
+            "                    'auto' (default): 'fp8' for a model that needs it to hold a long\n"
+            "                    context on this GPU or runs faster with it, else 'bf16'. The\n"
+            "                    kv_cache property reports the one chosen.\n"
             "    quantization:   'bf16', 'fp8', 'fp4' or 'q4_0', applied at load time\n"
             "                    (default: 'fp4' -- a BF16 Gemma 4 12B needs ~24 GB\n"
             "                    and OOMs at load on the cards this targets).\n\n"
@@ -764,7 +774,7 @@ static void bind_gemma_model( py::module_& m )
             py::arg( "name" ),
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
-            py::arg( "kv_cache" ) = "bf16",
+            py::arg( "kv_cache" ) = "auto",
             py::arg( "draft_model" ) = true,
             "Load an installed Gemma model by store name, as its weights already are.\n\n"
             "Args:\n"
@@ -775,8 +785,10 @@ static void bind_gemma_model( py::module_& m )
             "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
-            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n"
+            "    kv_cache:       'bf16', 'fp8', which holds the context in half the memory, or\n"
+            "                    'auto' (default): 'fp8' for a model that needs it to hold a long\n"
+            "                    context on this GPU or runs faster with it, else 'bf16'. The\n"
+            "                    kv_cache property reports the one chosen.\n"
             "    draft_model:    True (default) uses the small draft model some models come\n"
             "                    with, which makes replies faster, where it fits beside the\n"
             "                    model without shortening the context. False leaves it out.\n\n"
@@ -861,6 +873,10 @@ static void bind_gemma_model( py::module_& m )
             []( const GemmaSession& self ) { return self.contextLength(); },
             "Tokens this model can hold, prompt and reply together: the number passed\n"
             "to the load, or the one 'auto' chose." )
+        .def_property_readonly( "kv_cache",
+            []( const GemmaSession& self ) { return self.kvCache(); },
+            "How this model holds its context, 'bf16' or 'fp8': the one passed to the load,\n"
+            "or the one 'auto' chose." )
         .def( "__repr__",
             []( const GemmaSession& self ) { return self.repr(); } );
 }
@@ -890,7 +906,7 @@ static void bind_qwen_model( py::module_& m )
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
             py::arg( "quantization" ) = "fp4",
-            py::arg( "kv_cache" ) = "bf16",
+            py::arg( "kv_cache" ) = "auto",
             "Load Qwen 3.8 weights from a Mila weights file.\n\n"
             "Args:\n"
             "    path:           Path to a Mila weights file.\n"
@@ -899,8 +915,10 @@ static void bind_qwen_model( py::module_& m )
             "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
-            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n"
+            "    kv_cache:       'bf16', 'fp8', which holds the context in half the memory, or\n"
+            "                    'auto' (default): 'fp8' for a model that needs it to hold a long\n"
+            "                    context on this GPU or runs faster with it, else 'bf16'. The\n"
+            "                    kv_cache property reports the one chosen.\n"
             "    quantization:   'bf16', 'fp8', 'fp4', 'cb2-3' or 'fp4-cb3'\n"
             "                    (default: 'fp4' -- a BF16 27B fits no card this\n"
             "                    targets). 'cb2-3' and 'fp4-cb3' name plans fitted\n"
@@ -922,7 +940,7 @@ static void bind_qwen_model( py::module_& m )
             py::arg( "name" ),
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
-            py::arg( "kv_cache" ) = "bf16",
+            py::arg( "kv_cache" ) = "auto",
             "Load an installed Qwen model by store name, as its weights already are.\n\n"
             "Args:\n"
             "    name:           Store name, e.g. 'Qwen3.8-27B-fp4'.\n"
@@ -932,8 +950,10 @@ static void bind_qwen_model( py::module_& m )
             "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
-            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n\n"
+            "    kv_cache:       'bf16', 'fp8', which holds the context in half the memory, or\n"
+            "                    'auto' (default): 'fp8' for a model that needs it to hold a long\n"
+            "                    context on this GPU or runs faster with it, else 'bf16'. The\n"
+            "                    kv_cache property reports the one chosen.\n\n"
             "Raises RuntimeError if the model does not fit the GPU at that length, naming\n"
             "what it needs and what is free." )
         .def( "generate",
@@ -1017,6 +1037,10 @@ static void bind_qwen_model( py::module_& m )
             []( const QwenSession& self ) { return self.contextLength(); },
             "Tokens this model can hold, prompt and reply together: the number passed\n"
             "to the load, or the one 'auto' chose." )
+        .def_property_readonly( "kv_cache",
+            []( const QwenSession& self ) { return self.kvCache(); },
+            "How this model holds its context, 'bf16' or 'fp8': the one passed to the load,\n"
+            "or the one 'auto' chose." )
         .def( "__repr__",
             []( const QwenSession& self ) { return self.repr(); } );
 }
@@ -1046,7 +1070,7 @@ static void bind_qwen4_model( py::module_& m )
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
             py::arg( "quantization" ) = "q4_0-q8_0",
-            py::arg( "kv_cache" ) = "bf16",
+            py::arg( "kv_cache" ) = "auto",
             "Load Qwen 4 weights from a Mila weights file, with the package's n-gram table\n"
             "and expert ranking beside it.\n\n"
             "Args:\n"
@@ -1056,8 +1080,10 @@ static void bind_qwen4_model( py::module_& m )
             "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
-            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n"
+            "    kv_cache:       'bf16', 'fp8', which holds the context in half the memory, or\n"
+            "                    'auto' (default): 'fp8' for a model that needs it to hold a long\n"
+            "                    context on this GPU or runs faster with it, else 'bf16'. The\n"
+            "                    kv_cache property reports the one chosen.\n"
             "    quantization:   'q4_0-q8_0' (default), 'q4_0' or 'bf16'. The second holds the\n"
             "                    layers around the experts at BF16, in more memory; a file stored\n"
             "                    as 'q4_0-q8_0' loads only as that.\n\n"
@@ -1078,7 +1104,7 @@ static void bind_qwen4_model( py::module_& m )
             py::arg( "name" ),
             py::arg( "context_length" ) = "auto",
             py::arg( "device_index" ) = py::none(),
-            py::arg( "kv_cache" ) = "bf16",
+            py::arg( "kv_cache" ) = "auto",
             py::arg( "draft_model" ) = true,
             "Load an installed Qwen 4 model by store name, as its weights already are.\n\n"
             "Args:\n"
@@ -1089,8 +1115,10 @@ static void bind_qwen4_model( py::module_& m )
             "    device_index:   A CUDA device index, or None (default) for every CUDA\n"
             "                    device: Mila chooses the one where the model gets the\n"
             "                    longest context.\n"
-            "    kv_cache:       'bf16' (default) or 'fp8'. FP8 holds the context in half\n"
-            "                    the memory, so more of it fits.\n"
+            "    kv_cache:       'bf16', 'fp8', which holds the context in half the memory, or\n"
+            "                    'auto' (default): 'fp8' for a model that needs it to hold a long\n"
+            "                    context on this GPU or runs faster with it, else 'bf16'. The\n"
+            "                    kv_cache property reports the one chosen.\n"
             "    draft_model:    True (default) uses the small draft model some models come\n"
             "                    with, which makes replies faster, where it fits beside the\n"
             "                    model without shortening the context. False leaves it out.\n\n"
@@ -1179,6 +1207,10 @@ static void bind_qwen4_model( py::module_& m )
             []( const Qwen4Session& self ) { return self.contextLength(); },
             "Tokens this model can hold, prompt and reply together: the number passed\n"
             "to the load, or the one 'auto' chose." )
+        .def_property_readonly( "kv_cache",
+            []( const Qwen4Session& self ) { return self.kvCache(); },
+            "How this model holds its context, 'bf16' or 'fp8': the one passed to the load,\n"
+            "or the one 'auto' chose." )
         .def_property_readonly( "experts_on_device",
             []( const Qwen4Session& self ) { return self.expertsOnDevice(); },
             "Experts of each layer held on the GPU, the rest being in the computer's memory;\n"
@@ -1374,10 +1406,8 @@ static void bind_chat_protocol( py::module_& m )
         &Mila::Bindings::gemmaFormatToolResponse,
         py::arg( "name" ), py::arg( "result" ),
         "A client-executed tool result in Gemma's <|tool_response> grammar.\n\n"
-        "A JSON envelope surfaces only its primary output field (the first non-empty of\n"
-        "output/result/content/stdout/text); metadata siblings would be echoed back as\n"
-        "content. A failed tool's 'error' is surfaced explicitly, without which the model\n"
-        "sees an empty result and blind-retries." );
+        "The model reads the whole text, as the model's own template gives it: a result that\n"
+        "is JSON is written as that JSON." );
 
     m.def( "gemma_extract_answer",
         &Mila::Bindings::gemmaExtractAnswer,

@@ -33,11 +33,11 @@ class Settings(BaseSettings):
             "takes the longest the GPU can hold; the length actually loaded is loaded.context_length."
         ),
     )
-    kv_cache: Literal["bf16", "fp8"] = Field(
-        "bf16",
+    kv_cache: Literal["auto", "bf16", "fp8"] = Field(
+        "auto",
         description=(
-            "How the model holds its context, passed to from_store(). 'fp8' holds it in half the memory, "
-            "so 'auto' fits more of it."
+            "How the model holds its context, passed to from_store(). 'fp8' holds it in half the memory, and "
+            "'auto' takes it for a model that needs it to hold a long context on this GPU, or runs faster with it."
         ),
     )
     draft_model: bool = Field(

@@ -189,6 +189,7 @@ returns the same result (`PythonBinding.md`); the inference server puts it in ea
 | `kv_token_history_` tracks the caches exactly | assigned after prefill, appended in lockstep with each decode |
 | Reuse never changes which tokens the caches hold | token equality + deterministic positional K/V |
 | Reuse can change a reply | measured 2026-10-18, Llama 3.2 3B BF16, temperature 1.0, seed 42: the same prompt prefilled whole and from a reused prefix departs at the tenth token. A seeded caller turns reuse off (`reuse_kv_prefix`); the binding does whenever a seed is given. Pinned by `PrefixReuseCudaTests` |
+| Reuse changes a greedy reply where it reuses the model's own reply | measured 2026-12-27, through the binding, 9 to 24 questions a model over a 1,650-token system prompt, against the prompt prefilled whole. A prompt's rows reused: 0 of 23 replies differ on Gemma 4 12B, 0 of 21 on Llama 3.1 8B; Qwen 4 reused none there. The reply's rows reused, which decode wrote: Gemma 1 of 24, Llama 7 of 22, Qwen 4 35B-A3B 13 of 20, the same with its draft model and without. A prompt prefilled whole twice gives one reply on all three |
 | Thread safety unchanged | the model is not thread-safe; MIS serializes per instance |
 
 **A reply read and rendered again is the text the model wrote** (2026-12-22). Reuse compares tokens, so a history

@@ -35,6 +35,8 @@ namespace Mila::Tests::Dnn::Models
         using GemmaBf16 = GemmaModel<DeviceType::Cuda, TensorDataType::BF16>;
         using TinyGemma = GemmaTransformer<DeviceType::Cuda, TensorDataType::BF16,
             Quant::Weight::NoWeightQuant, GemmaBf16::GemmaSlidingKvPolicy>;
+        using TinyQuantizedGemma = GemmaTransformer<DeviceType::Cuda, TensorDataType::BF16,
+            Quant::Weight::PerGroupInt4<32>, GemmaBf16::GemmaSlidingKvPolicy>;
         using CountedTinyGemma = Common::CountedDecodeNetwork<TinyGemma>;
 
         constexpr dim_t kContextLength = 256;
@@ -109,6 +111,43 @@ namespace Mila::Tests::Dnn::Models
         }
     }
 
+    /// The plan's price of the tiny network with a draft model against what its build allocates, category by category.
+    template<typename TNetwork>
+    void expectPricedAsBuilt()
+    {
+        const BuildContext priced = BuildContext( shape_t{ 1, kContextLength }, RuntimeMode::Inference, false )
+            .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) )
+            .withPrefillSize( Common::kTinyPrefillRows );
+
+        MemoryStats predicted_with;
+        MemoryStats predicted_without;
+
+        {
+            TNetwork predictor( "tiny", tinyConfig(), Device::Cuda( 0 ) );
+            predicted_without = predictor.getRequiredMemory( priced );
+        }
+
+        {
+            TNetwork predictor( "tiny", tinyConfig(), Device::Cuda( 0 ) );
+            predictor.addDrafter( tinyDrafterConfig( predictor.getConfig() ) );
+            predicted_with = predictor.getRequiredMemory( priced );
+        }
+
+        MemoryStats built;
+
+        {
+            TNetwork network( "tiny", tinyConfig(), Device::Cuda( 0 ) );
+            network.addDrafter( tinyDrafterConfig( network.getConfig() ) );
+            network.build( priced );
+            built = network.getMemoryStats();
+        }
+
+        EXPECT_EQ( predicted_with.device_parameter_bytes, built.device_parameter_bytes );
+        EXPECT_EQ( predicted_with.device_state_bytes, built.device_state_bytes );
+        EXPECT_EQ( predicted_with.device_scratch_bytes, built.device_scratch_bytes );
+        EXPECT_GT( predicted_with.device_parameter_bytes, predicted_without.device_parameter_bytes );
+    }
+
     class GemmaDraftModelCudaTests : public ::testing::Test
     {
     protected:
@@ -125,37 +164,15 @@ namespace Mila::Tests::Dnn::Models
     // nothing for it. One network alive at a time, as PlanEqualsBuild.Cuda.cpp prices.
     TEST_F( GemmaDraftModelCudaTests, PricedAsBuilt )
     {
-        const BuildContext priced = BuildContext( shape_t{ 1, kContextLength }, RuntimeMode::Inference, false )
-            .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) )
-            .withPrefillSize( Common::kTinyPrefillRows );
+        expectPricedAsBuilt<TinyGemma>();
+    }
 
-        MemoryStats predicted_with;
-        MemoryStats predicted_without;
+    // A quantized network, whose draft model's head is at six bits as its own table is (Gemma4Mtp.md 4.7).
+    TEST_F( GemmaDraftModelCudaTests, PricedAsBuiltWithASixBitHead )
+    {
+        static_assert( TinyQuantizedGemma::DrafterType::HeadType::kWeightDtype == TensorDataType::UINT8 );
 
-        {
-            TinyGemma predictor( "tiny", tinyConfig(), Device::Cuda( 0 ) );
-            predicted_without = predictor.getRequiredMemory( priced );
-        }
-
-        {
-            TinyGemma predictor( "tiny", tinyConfig(), Device::Cuda( 0 ) );
-            predictor.addDrafter( tinyDrafterConfig( predictor.getConfig() ) );
-            predicted_with = predictor.getRequiredMemory( priced );
-        }
-
-        MemoryStats built;
-
-        {
-            TinyGemma network( "tiny", tinyConfig(), Device::Cuda( 0 ) );
-            network.addDrafter( tinyDrafterConfig( network.getConfig() ) );
-            network.build( priced );
-            built = network.getMemoryStats();
-        }
-
-        EXPECT_EQ( predicted_with.device_parameter_bytes, built.device_parameter_bytes );
-        EXPECT_EQ( predicted_with.device_state_bytes, built.device_state_bytes );
-        EXPECT_EQ( predicted_with.device_scratch_bytes, built.device_scratch_bytes );
-        EXPECT_GT( predicted_with.device_parameter_bytes, predicted_without.device_parameter_bytes );
+        expectPricedAsBuilt<TinyQuantizedGemma>();
     }
 
     // Gemma4Mtp.md 4.3: a draft reads the caches and writes nothing, so the decode after it is the decode without it,
@@ -379,19 +396,10 @@ namespace Mila::Tests::Dnn::Models
         EXPECT_THROW( ( void )Deployment::Request().withSpeculativeDecode( "drafter.bin", 8 ), std::invalid_argument );
     }
 
-    // Gemma4Mtp.md 5.2: greedy generation with the draft model differs from greedy generation without it only at
-    // near-ties (Gemma.DraftedReplyCheck.h).
-    TEST_F( GemmaDraftModelCudaTests, Gemma4_12B_GreedyDraftedReplyIsThePlainModelsChoice )
+    /// Greedy generation with the draft model, replayed and called, then read back through the plain model.
+    void expectGreedyDraftedReplyIsThePlainModelsChoice( const fs::path& weights, const fs::path& drafter,
+        const fs::path& tokenizer_path, KvCacheCompression kv_cache, dim_t draft_tokens )
     {
-        const fs::path weights = gemmaData( "gemma4_12b_it_qat_q4_0.safetensors" );
-        const fs::path drafter = gemmaData( "gemma4_12b_it_qat_drafter_bf16.bin" );
-        const fs::path tokenizer_path = gemmaData( "gemma_tokenizer.bin" );
-
-        if ( !fs::exists( weights ) || !fs::exists( drafter ) || !fs::exists( tokenizer_path ) )
-        {
-            GTEST_SKIP() << "Needs " << weights.string() << ", " << drafter.string() << " and the Gemma tokenizer";
-        }
-
         auto tokenizer = Mila::Data::BpeTokenizer::loadGemma( tokenizer_path );
 
         const std::vector<Mila::Dnn::Conversation::Turn> history{ { Mila::Dnn::Conversation::Role::User,
@@ -419,10 +427,11 @@ namespace Mila::Tests::Dnn::Models
 
         const Deployment::Request plain_request = Deployment::Request()
             .withWeightQuantization( WeightQuantization::Q4_0 )
+            .withKvCacheCompression( kv_cache )
             .withContextLength( 4096 );
-        const Deployment::Request drafted_request = Deployment::Request( plain_request ).withSpeculativeDecode( drafter, kDraftTokens );
+        const Deployment::Request drafted_request = Deployment::Request( plain_request ).withSpeculativeDecode( drafter, draft_tokens );
 
-        // One 12B on the card at a time.
+        // One model on the card at a time.
         const auto drafted = generate( drafted_request, true );
         const auto drafted_called = generate( drafted_request, false );
 
@@ -432,5 +441,43 @@ namespace Mila::Tests::Dnn::Models
 
         const auto plain = GemmaBf16::load( weights, plain_request );
         expectDraftedReplyIsThePlainModelsChoice( *plain, prompt, drafted );
+    }
+
+    // Gemma4Mtp.md 5.2: greedy generation with the draft model differs from greedy generation without it only at
+    // near-ties (Gemma.DraftedReplyCheck.h).
+    TEST_F( GemmaDraftModelCudaTests, Gemma4_12B_GreedyDraftedReplyIsThePlainModelsChoice )
+    {
+        const fs::path weights = gemmaData( "gemma4_12b_it_qat_q4_0.safetensors" );
+        const fs::path drafter = gemmaData( "gemma4_12b_it_qat_drafter_int6_head.safetensors" );
+        const fs::path tokenizer_path = gemmaData( "gemma_tokenizer.bin" );
+
+        if ( !fs::exists( weights ) || !fs::exists( drafter ) || !fs::exists( tokenizer_path ) )
+        {
+            GTEST_SKIP() << "Needs " << weights.string() << ", " << drafter.string() << " and the Gemma tokenizer";
+        }
+
+        expectGreedyDraftedReplyIsThePlainModelsChoice( weights, drafter, tokenizer_path, KvCacheCompression::None, kDraftTokens );
+    }
+
+    // The mixture of experts, whose check of a draft reads the experts of every token at once. Its package, from the model
+    // store, on a card with room for it beside its draft model.
+    TEST_F( GemmaDraftModelCudaTests, Gemma4_26B_A4B_GreedyDraftedReplyIsThePlainModelsChoice )
+    {
+        const auto installed = InstalledModel::find( "gemma-4-26b-a4b-it-q4_0" );
+
+        if ( !installed || !installed->isComplete() || !installed->speculativeDecode() )
+        {
+            GTEST_SKIP() << "Needs gemma-4-26b-a4b-it-q4_0 with its draft model in the model store";
+        }
+
+        if ( DeviceReading::take( Device::Cuda( 0 ) ).free_bytes < 15'700'000'000 )
+        {
+            GTEST_SKIP() << "Needs 15.7 GB free on the card";
+        }
+
+        const auto draft = installed->speculativeDecode();
+
+        expectGreedyDraftedReplyIsThePlainModelsChoice( installed->weightsPath(), draft->draft_model, installed->tokenizerPath(),
+            KvCacheCompression::FP8, draft->draft_tokens );
     }
 }

@@ -162,6 +162,11 @@ namespace Mila::Tests::Deployment
         expectLoadWithinPlan( "gemma-4-12b-it-q4_0", KvCacheCompression::None, false );
     }
 
+    TEST( LoadWithinPlanCudaTests, Gemma4_12B_Q4_0_Drafted )
+    {
+        expectLoadWithinPlan( "gemma-4-12b-it-q4_0", KvCacheCompression::None, true );
+    }
+
     TEST( LoadWithinPlanCudaTests, Qwen4_35B_A3B_Q8_0_Drafted )
     {
         expectLoadWithinPlan( "qwen4-35b-a3b-q4_0-q8_0", KvCacheCompression::FP8, true );

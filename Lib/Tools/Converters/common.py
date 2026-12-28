@@ -719,35 +719,68 @@ def _expected_numpy_dtype(dtype: str):
     }[dtype]
 
 
+def _signed_extreme_steps(weight: np.ndarray, group: int, half: int) -> Tuple[np.ndarray, np.ndarray]:
+    """Q4_0's rounding rule for codes of 2 x half steps: the steps [rows, columns] in uint8 and the scales
+    [rows, columns / group] in float16. A group's value of largest magnitude is -half steps of its scale."""
+    rows, columns = weight.shape
+    values = weight.reshape(rows, columns // group, group)
+    magnitudes = np.abs(values)
+
+    # The first value of the largest magnitude; a group of zeros keeps +0, whatever the signs of its zeros.
+    holder = magnitudes.argmax(axis=2, keepdims=True)
+    extreme = np.take_along_axis(values, holder, axis=2)
+    extreme = np.where(np.take_along_axis(magnitudes, holder, axis=2) > 0, extreme, np.float32(0))
+    scale = extreme / np.float32(-half)
+    inverse = np.divide(np.float32(1), scale, out=np.zeros_like(scale), where=scale != 0)
+
+    # The product is rounded before the half and 0.5 are added, as the rule has it.
+    steps = np.minimum(np.trunc(values * inverse + np.float32(half + 0.5)), 2 * half - 1).astype(np.uint8)
+
+    return steps.reshape(rows, columns), scale[:, :, 0].astype(np.float16)
+
+
+def _require_whole_groups(caller: str, weight: np.ndarray, group: int):
+    if weight.dtype != np.float32 or weight.shape[1] % group != 0:
+        raise ValueError(f'{caller}: {weight.dtype} {weight.shape} is not float32 with rows of whole groups of {group}')
+
+
 def pack_q4_0(weight: np.ndarray, group: int = 32) -> Tuple[np.ndarray, np.ndarray]:
     """A float32 matrix [rows, columns] as Q4_0: codes [rows, columns / 2] in uint8, scales [rows, columns / group] in float16.
 
     The rule and the layout are Int4Packing.ixx's, bit for bit, so what is packed here equals what Mila packs on load.
     """
+    _require_whole_groups('pack_q4_0', weight, group)
+
     rows, columns = weight.shape
-
-    if weight.dtype != np.float32 or columns % group != 0:
-        raise ValueError(f'pack_q4_0: {weight.dtype} {weight.shape} is not float32 with rows of whole groups of {group}')
-
     codes = np.empty((rows, columns // 2), np.uint8)
     scales = np.empty((rows, columns // group), np.float16)
 
     # A slice of rows at a time: an output head at float32 is 2 GB.
     for first in range(0, rows, 8192):
-        values = weight[first:first + 8192].reshape(-1, columns // group, group)
-        magnitudes = np.abs(values)
-
-        # The first value of the largest magnitude; a group of zeros keeps +0, whatever the signs of its zeros.
-        holder = magnitudes.argmax(axis=2, keepdims=True)
-        extreme = np.take_along_axis(values, holder, axis=2)
-        extreme = np.where(np.take_along_axis(magnitudes, holder, axis=2) > 0, extreme, np.float32(0))
-        scale = extreme / np.float32(-8)
-        inverse = np.divide(np.float32(1), scale, out=np.zeros_like(scale), where=scale != 0)
-
-        # The product is rounded before 8.5 is added, as the rule has it.
-        steps = np.minimum(np.trunc(values * inverse + np.float32(8.5)), 15).astype(np.uint8).reshape(-1, columns)
+        steps, scales[first:first + 8192] = _signed_extreme_steps(weight[first:first + 8192], group, 8)
         codes[first:first + 8192] = steps[:, 0::2] | (steps[:, 1::2] << 4)
-        scales[first:first + 8192] = scale[:, :, 0].astype(np.float16)
+
+    return codes, scales
+
+
+def pack_int6(weight: np.ndarray, group: int = 32) -> Tuple[np.ndarray, np.ndarray]:
+    """A float32 matrix [rows, columns] as six-bit codes [rows, 3 x columns / 4] in uint8 and scales [rows, columns / group]
+    in float16.
+
+    The rule and the layout are Int6Packing.ixx's, bit for bit: a row's low nibbles, then its high two bits, four to a byte.
+    """
+    _require_whole_groups('pack_int6', weight, group)
+
+    rows, columns = weight.shape
+    codes = np.empty((rows, columns // 2 + columns // 4), np.uint8)
+    scales = np.empty((rows, columns // group), np.float16)
+
+    for first in range(0, rows, 8192):
+        steps, scales[first:first + 8192] = _signed_extreme_steps(weight[first:first + 8192], group, 32)
+        low, high = steps & 0xF, steps >> 4
+        codes[first:first + 8192, :columns // 2] = low[:, 0::2] | (low[:, 1::2] << 4)
+        codes[first:first + 8192, columns // 2:] = (
+            high[:, 0::4] | (high[:, 1::4] << 2) | (high[:, 2::4] << 4) | (high[:, 3::4] << 6))
 
     return codes, scales
 

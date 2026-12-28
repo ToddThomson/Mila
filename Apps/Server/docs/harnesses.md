@@ -151,10 +151,10 @@ with a tool and answering from it:
 |---|---|---|---|---|
 | Codex CLI | 0.162.1 | yes | yes | yes |
 | Claude Code | 2.1.300 | yes | yes | yes, with `MILA_KV_CACHE=fp8` and `MILA_CONTEXT_LENGTH=32768` |
-| Hermes Agent | 0.22.2 | yes | yes, with `MILA_KV_CACHE=fp8` | the 2.82-bit build only, with `MILA_CONTEXT_LENGTH=65792` |
+| Hermes Agent | 0.22.2 | yes | yes | the 2.82-bit build only, with `MILA_CONTEXT_LENGTH=65792` |
 
-Claude Code fills most of the 26B-A4B's 27,648-token context on a 16 GB card, so a long
-session there runs out of room sooner than on the 12B.
+The 26B-A4B holds 75,776 tokens on a 16 GB card and the 12B its full 262,144, so a long
+session runs out of room sooner on the 26B-A4B.
 
 ### Context Window
 
@@ -162,8 +162,9 @@ MIS loads the model at the longest context the GPU can hold unless `MILA_CONTEXT
 fixes one, and `/v1/models` reports it as `context_window`. The harnesses send large
 system prompts: 16,384 is the recommended minimum for Codex, and Claude Code's first
 request is about 20,400 tokens before any work is done. `MILA_KV_CACHE=fp8` holds the
-context in half the memory, so the same card fits a longer one. On a 16 GB card, run Qwen 3.8
-27B for Claude Code with both:
+context in half the memory, and MIS uses it without being asked when that is what takes a
+model to 65,536 tokens. Qwen 3.8 27B FP4 falls short of that on a 16 GB card either way, so for
+Claude Code set both yourself:
 
 ```bash
 MILA_MODEL=Qwen3.8-27B-fp4
@@ -178,9 +179,8 @@ compensate: Claude Code compacts before it reaches `window - 33,000` tokens, and
 instructions are about 20,000, so at 32,768 it compacts on every turn and never finishes.
 
 Hermes Agent reads the context window MIS reports and refuses a model below 64,000 tokens.
-On a 16 GB card that leaves Gemma 4 12B, which loads with its full window; the 2.82-bit
-Qwen 3.8 27B with `MILA_CONTEXT_LENGTH=65792`; and Gemma 4 26B-A4B with `MILA_KV_CACHE=fp8` and
-`MILA_CONTEXT_LENGTH=65536` (27,648 without the FP8 cache). Qwen 3.8 27B FP4 holds 32,768 there.
+On a 16 GB card that leaves Gemma 4 12B, Gemma 4 26B-A4B, and the 2.82-bit Qwen 3.8 27B with
+`MILA_CONTEXT_LENGTH=65792`. Qwen 3.8 27B FP4 holds 32,768 there at most.
 Do not set Hermes's `context_length` above what MIS reports to get past the check: the
 conversation then outgrows the real window and MIS refuses it mid-task.
 

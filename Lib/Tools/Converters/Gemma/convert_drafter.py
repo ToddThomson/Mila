@@ -27,6 +27,10 @@ Norms are written raw, as for the target (convert_weights.py).
 Usage:
     python Gemma/convert_drafter.py --model google/gemma-4-12B-it-qat-q4_0-unquantized-assistant \
         --output <weights-dir>/Gemma/gemma4_12b_it_qat_drafter_bf16.bin
+
+    # As a package carries it: the head packed at six bits, 0.53 GB for 0.85. ExportArtifact --transcode makes the .safetensors
+    python Gemma/convert_drafter.py --model google/gemma-4-12B-it-qat-q4_0-unquantized-assistant --head int6 \
+        --output <weights-dir>/Gemma/gemma4_12b_it_qat_drafter_int6_head.bin
 """
 
 import sys
@@ -36,13 +40,19 @@ sys.path.insert( 0, str( Path( __file__ ).resolve().parent.parent ) )
 import argparse
 import json
 
-from common import MilaStreamingWeightWriter, ShardedCheckpoint
+import torch
+
+from common import MilaStreamingWeightWriter, ShardedCheckpoint, pack_int6
 from convert_weights import GemmaTensor, _materialize, _output_shape, _value
 
 SUPPORTED_DRAFTERS = [
     'google/gemma-4-12B-it-qat-q4_0-unquantized-assistant',
     'google/gemma-4-26B-A4B-it-qat-q4_0-unquantized-assistant',
 ]
+
+
+HEAD = 'drafter.head.weight'
+HEAD_FORMATS = ( 'bf16', 'int6' )
 
 
 def _resolve_checkpoint( model_name: str ) -> Path:
@@ -178,7 +188,10 @@ def _expected_shape( name: str, geometry: dict ):
     }.get( stem, ( hidden, ) )
 
 
-def convert_drafter( model_name: str, output_path: str ):
+def convert_drafter( model_name: str, output_path: str, head: str = 'bf16' ):
+    if head not in HEAD_FORMATS:
+        raise ValueError( f'{head} is not one of {", ".join( HEAD_FORMATS )}' )
+
     root = _resolve_checkpoint( model_name )
     config = json.loads( (root / 'config.json').read_text( encoding='utf-8' ) )
     geometry = resolve_drafter_geometry( config )
@@ -203,6 +216,12 @@ def convert_drafter( model_name: str, output_path: str ):
         if tuple( shape ) != tuple( want ):
             raise ValueError( f'{tensor.mila}: checkpoint gives {shape}, the config implies {want}' )
 
+        if tensor.mila == HEAD and head == 'int6':
+            rows, columns = shape
+            writer.declare( HEAD, 'uint8', ( rows, columns // 2 + columns // 4 ) )
+            writer.declare( f'{HEAD}_scale', 'float16', ( rows, columns // 32 ) )
+            continue
+
         writer.declare( tensor.mila, 'float32' if tensor.transform == 'scalar' else 'bfloat16', shape )
 
     consumed = set()
@@ -210,6 +229,14 @@ def convert_drafter( model_name: str, output_path: str ):
     with writer:
         for tensor in tensors:
             consumed.update( tensor.sources )
+
+            if tensor.mila == HEAD and head == 'int6':
+                # Through BF16 whatever the source, so the codes are those Mila makes of the BF16 file.
+                codes, scales = pack_int6( checkpoint.tensor( tensor.sources[ 0 ] ).to( torch.bfloat16 ).to( torch.float32 ).numpy() )
+                writer.write( HEAD, codes )
+                writer.write( f'{HEAD}_scale', scales )
+                continue
+
             writer.write( tensor.mila, _materialize( tensor, checkpoint, 'bfloat16' ) )
 
     unconsumed = checkpoint.names() - consumed
@@ -226,6 +253,8 @@ if __name__ == '__main__':
     parser.add_argument( '--model', type=str, required=True,
         help=f'HuggingFace drafter name ({", ".join( SUPPORTED_DRAFTERS )}) or a local checkpoint directory' )
     parser.add_argument( '--output', type=str, required=True, help='Output path for the Mila weight file' )
+    parser.add_argument( '--head', type=str, default='bf16', choices=HEAD_FORMATS,
+        help='The format of the output head: as shipped, or at six bits as a package carries it' )
 
     args = parser.parse_args()
-    convert_drafter( args.model, args.output )
+    convert_drafter( args.model, args.output, args.head )

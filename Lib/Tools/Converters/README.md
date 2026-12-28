@@ -146,6 +146,11 @@ python Gemma/convert_weights.py --model google/gemma-4-12b-it --output <weights-
 # The 26B-A4B is used only in its quantization-aware form.
 python Gemma/convert_weights.py --model google/gemma-4-12B-it-qat-q4_0-unquantized --output <weights-dir>/gemma/gemma4_12b_it_qat_bf16.bin
 python Gemma/convert_weights.py --model google/gemma-4-26B-A4B-it-qat-q4_0-unquantized --output <weights-dir>/gemma/gemma4_26b_a4b_it_qat_bf16.bin
+
+# Google's draft model for each, its output head at six bits as a package carries it, then ExportArtifact --transcode for the
+# .safetensors. Without --head it is BF16 as shipped, which Tools/Drafting compares
+python Gemma/convert_drafter.py --model google/gemma-4-12B-it-qat-q4_0-unquantized-assistant --head int6 --output <weights-dir>/gemma/gemma4_12b_it_qat_drafter_int6_head.bin
+python Gemma/convert_drafter.py --model google/gemma-4-26B-A4B-it-qat-q4_0-unquantized-assistant --head int6 --output <weights-dir>/gemma/gemma4_26b_a4b_it_qat_drafter_int6_head.bin
 ```
 
 | Option | Values | Default |
@@ -187,6 +192,9 @@ python Gemma/convert_weights.py --model google/gemma-4-26B-A4B-it-qat-q4_0-unqua
 > `Lib/Tests/Data/Tokenizers/Bpe/BpeTokenizer.Gemma.cpp` holds it to HuggingFace's ids on agentic text --
 > indentation, runs of spaces and the tool-call delimiter `<|"|>` -- which a single-spaced sentence, the
 > check the script prints, cannot catch.
+> **Convert it from `google/gemma-4-12b-it`**, for every Gemma 4 model: on 2026-10-30 Google took 239 merges out of that
+> repository's `tokenizer.json`, whose 210 tokens the models never learned, and the quantization-aware repositories and the
+> 26B-A4B's still had them on 2026-12-27. The files are otherwise the same.
 
 ---
 

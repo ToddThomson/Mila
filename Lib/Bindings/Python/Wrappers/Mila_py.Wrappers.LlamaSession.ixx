@@ -66,6 +66,9 @@ namespace Mila::Bindings
         /// The context length this session was built for: the caller's, or the one the planner chose.
         std::int64_t contextLength() const;
 
+        /// The KV cache this session runs with, "bf16" or "fp8": the caller's, or the one the library chose.
+        std::string kvCache() const;
+
         std::string repr() const;
 
         ~LlamaSession();

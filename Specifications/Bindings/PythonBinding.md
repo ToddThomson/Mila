@@ -26,14 +26,14 @@ landed.
 
 ## Current surface
 
-As of `0.21.0-dev+227`. Source: `Lib/Bindings/Python/Mila_py.cpp`.
+As of `0.21.0-dev+233`. Source: `Lib/Bindings/Python/Mila_py.cpp`.
 
 | Symbol | Members |
 |---|---|
 | `mila.initialize` | `log_level` = `trace \| info \| warning \| error` |
 | `mila.BpeTokenizer` | `from_store(name)`, `load_llama32`, `load_gemma`, `encode`, `decode`, `token_to_string`, `is_valid_token`, `vocab_size`, `bos_token_id`, `eos_token_id`, `pad_token_id` |
-| `mila.LlamaModel` | `from_store(name, context_length="auto", device_index=None)`, `load(path, context_length="auto", device_index=None, quantization="bf16")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `get_config`, `__repr__` |
-| `mila.GemmaModel` | `from_store(name, context_length="auto", device_index=None, kv_cache="bf16", draft_model=True)`, `load(path, context_length="auto", device_index=None, quantization="fp4")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `get_config`, `__repr__` |
+| `mila.LlamaModel` | `from_store(name, context_length="auto", device_index=None, kv_cache="auto")`, `load(path, context_length="auto", device_index=None, quantization="bf16", kv_cache="auto")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `kv_cache`, `get_config`, `__repr__` |
+| `mila.GemmaModel` | `from_store(name, context_length="auto", device_index=None, kv_cache="auto", draft_model=True)`, `load(path, context_length="auto", device_index=None, quantization="fp4", kv_cache="auto")`, `generate(prompt_tokens, on_token, ...)`, `context_length`, `kv_cache`, `get_config`, `__repr__` |
 | `mila.QwenModel` | as `GemmaModel`; `load` also takes `quantization="cb2-3"` |
 | `mila.Qwen4Model` | as `GemmaModel` |
 | `mila.ChatProtocol` | the loaded model's own chat template, reply reader and tool grammar, whichever family it is (`ModelHandle.md` 3.4). `format_prompt` returns a dict that `BpeTokenizer.encode` takes whole; its `text` alone loses which markers are the template's |

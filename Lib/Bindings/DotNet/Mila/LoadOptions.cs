@@ -9,6 +9,9 @@ public sealed record LoadOptions
     /// <summary>The CUDA ordinal, as <see cref="CudaDevice.Index"/> reports it.</summary>
     public int DeviceIndex { get; init; }
 
-    /// <summary>"bf16" or "fp8"; null for "bf16". FP8 holds the context in half the memory.</summary>
+    /// <summary>
+    /// "auto", "bf16" or "fp8", which holds the context in half the memory; null for "auto", which takes FP8 for a model
+    /// that needs it to hold a long context on this device, or runs faster with it.
+    /// </summary>
     public string? KvCache { get; init; }
 }

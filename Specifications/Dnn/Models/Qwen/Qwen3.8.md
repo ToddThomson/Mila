@@ -3008,7 +3008,7 @@ rule and the scale format are held unless the measured context falls short.
 - **The 2.82-bit build** is blocked on the tool-name defect above.
 
 **FP8 KV, measured (2026-10-15).** `QwenModel` dispatches the KV policy as Llama does, and the binding (`kv_cache`),
-the inference server (`MILA_KV_CACHE`) and Chat (`kv_cache`) ask for it; BF16 stays the default. The plan equals the
+the inference server (`MILA_KV_CACHE`) and Chat (`kv_cache`) ask for it; left unset, the library chooses (`../../../Deployment/Deployment.md` 12.11). The plan equals the
 build at every rung (`PlanEqualsBuild` at 32,768). On the 5060 Ti:
 
 | | Context | Chunk | Prefill, ~17K-token prompt |

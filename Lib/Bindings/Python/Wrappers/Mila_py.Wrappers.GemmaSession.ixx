@@ -51,6 +51,9 @@ namespace Mila::Bindings
         /// As LlamaSession::contextLength.
         std::int64_t contextLength() const;
 
+        /// As LlamaSession::kvCache.
+        std::string kvCache() const;
+
         std::string repr() const;
 
         ~GemmaSession();

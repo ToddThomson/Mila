@@ -156,7 +156,7 @@ typedef struct mila_load_options {
     uint32_t struct_size;             /* sizeof( mila_load_options ) */
     int64_t context_length;           /* 0 = automatic: the planner's longest that fits */
     int32_t device_index;
-    const char* kv_cache;             /* "bf16" or "fp8"; null = "bf16" */
+    const char* kv_cache;             /* "auto", "bf16" or "fp8"; null = "auto" */
 } mila_load_options;
 
 typedef struct mila_generate_options {
@@ -179,6 +179,7 @@ typedef void ( *mila_token_callback )( int32_t token, void* user_data );
 |---|---|
 | `mila_status mila_model_from_store(const char* name, const mila_load_options* options, mila_model** out)` | `GemmaSession`, `LlamaSession` or `QwenSession` `::fromStore`, by the record's `family`; `options` may be null |
 | `mila_status mila_model_context_length(mila_model*, int64_t* out)` | `contextLength()` |
+| `mila_status mila_model_kv_cache(mila_model*, char** out_kv_cache)` | `kvCache()` |
 | `mila_status mila_model_family(mila_model*, char** out_family)` | the record's `family` |
 | `mila_status mila_model_generate(mila_model*, const int32_t* prompt, int64_t prompt_count, const mila_generate_options* options, mila_token_callback on_token, void* user_data, mila_stop_source* stop, mila_finish_reason* out_reason)` | `generate` |
 | `void mila_model_free(mila_model*)` | |
@@ -240,7 +241,7 @@ written the same way.
 | `ModelStore` (static) | `List()` -> `IReadOnlyList<StoredModel>` |
 | `Tokenizer` | `FromStore(name)`, `Encode(FormattedPrompt)` -> `int[]`, `Encode(string)` -> `int[]`, `Decode(ReadOnlySpan<int>)`, `EosTokenId` -> `int?` |
 | `ChatProtocol` | `ForInstalledModel(name)`, `FormatPrompt(IReadOnlyList<ChatTurn>, string? toolsJson)` -> `FormattedPrompt(Prompt, BeginsInReasoning)`, `ParseReply(text, beginsInReasoning)` -> `ParsedReply` |
-| `Model` | `FromStore(name, LoadOptions?)`, `ContextLength`, `Family`, `Generate(ReadOnlySpan<int> prompt, Action<int> onToken, GenerateOptions?, CancellationToken)` -> `FinishReason` |
+| `Model` | `FromStore(name, LoadOptions?)`, `ContextLength`, `KvCache`, `Family`, `Generate(ReadOnlySpan<int> prompt, Action<int> onToken, GenerateOptions?, CancellationToken)` -> `FinishReason` |
 | Records | `CudaDevice`, `StoredModel`, `ChatTurn`, `ToolCall`, `FormattedPrompt`, `ParsedReply`, `LoadOptions`, `GenerateOptions` (each knob `T?`), enums `LogLevel`, `FinishReason`, `MilaStatus` |
 
 `Model.Generate` throws `InvalidOperationException` when called while another `Generate` on the same model

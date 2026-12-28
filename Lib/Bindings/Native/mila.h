@@ -160,7 +160,7 @@ typedef struct mila_load_options
     uint32_t struct_size;
     int64_t context_length; /* 0 = automatic: the planner's longest that fits */
     int32_t device_index;
-    const char* kv_cache; /* "bf16" or "fp8"; null = "bf16" */
+    const char* kv_cache; /* "auto", "bf16" or "fp8"; null = "auto", the library's choice for the model */
 } mila_load_options;
 
 /* Which of mila_generate_options' knobs are given; a knob not given is the publisher's setting. */
@@ -194,6 +194,9 @@ typedef void ( *mila_token_callback )( int32_t token, void* user_data );
 MILA_API mila_status mila_model_from_store( const char* name, const mila_load_options* options, mila_model** out_model );
 
 MILA_API mila_status mila_model_context_length( mila_model* model, int64_t* out_context_length );
+
+/* The KV cache it runs with, "bf16" or "fp8". Free with mila_string_free. */
+MILA_API mila_status mila_model_kv_cache( mila_model* model, char** out_kv_cache );
 
 /* "gemma", "llama", "qwen" or "qwen4". Free with mila_string_free. */
 MILA_API mila_status mila_model_family( mila_model* model, char** out_family );

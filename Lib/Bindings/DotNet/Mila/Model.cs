@@ -61,6 +61,18 @@ public sealed unsafe class Model : IDisposable
         }
     }
 
+    /// <summary>How the model holds its context, "bf16" or "fp8": the one asked for, or the one chosen.</summary>
+    public string KvCache
+    {
+        get
+        {
+            int status = NativeMethods.mila_model_kv_cache(handle, out nint kvCache);
+            NativeResult.ThrowIfFailed(status);
+
+            return NativeResult.TakeString(kvCache);
+        }
+    }
+
     /// <summary>"gemma", "llama", "qwen" or "qwen4".</summary>
     public string Family
     {

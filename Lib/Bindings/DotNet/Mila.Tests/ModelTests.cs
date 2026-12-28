@@ -14,6 +14,7 @@ public sealed class ModelTests
 
         Assert.Equal("gemma", model.Family);
         Assert.Equal(4096, model.ContextLength);
+        Assert.Equal("bf16", model.KvCache);
     }
 
     [Fact]
@@ -25,6 +26,15 @@ public sealed class ModelTests
 
         Assert.Equal("llama", model.Family);
         Assert.Equal(1024, model.ContextLength);
+        Assert.Equal("fp8", model.KvCache);
+    }
+
+    [Fact]
+    public void AnAutomaticKvCacheCanBeNamed()
+    {
+        using Model model = Model.FromStore("mock-llama-it", new LoadOptions { KvCache = "auto" });
+
+        Assert.Equal("bf16", model.KvCache);
     }
 
     [Fact]

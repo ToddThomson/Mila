@@ -142,7 +142,7 @@ each row is in scope unless it cannot fit 16 GB; the last column says whether th
 | Model | Upstream capability | In Mila | Fits 16 GB | Tracked |
 |---|---|---|---|---|
 | Gemma 4 12B | Image and audio input, encoder-free: patches and waveforms projected into the decoder, no vision tower | -- the converter skips `embed_vision` and `embed_audio` | not priced; about 52M parameters, 105 MB at BF16 (derived) | BACKLOG, Gemma 4 Complete; `Gemma4Modality.md` |
-| Gemma 4 12B, 26B-A4B | Multi-token prediction: a dedicated draft model for speculative decoding | Y, built and measured for both; no installed package carries the drafter | yes, about 0.53 GB with its head at six bits | BACKLOG, "Gemma 4 packages do not carry Google's drafters"; `Gemma4Mtp.md` |
+| Gemma 4 12B, 26B-A4B | Multi-token prediction: a dedicated draft model for speculative decoding | Y, built and measured for both, and in both packages | yes, about 0.53 GB with its head at six bits | `Gemma4Mtp.md` 4.7 |
 | Gemma 4 12B | 262144-token context | Y; one of G2's three quality tests passed to 262144 | yes, at Q4_0 | BACKLOG, "Gemma's quality has not been gated across the 262144 tokens" |
 | Gemma 4 12B | Quantization-aware 4-bit checkpoint (int4, group 32) | Y, `PerGroupInt4<32>` since `0.21.0-dev+12`; ships as its own package, `gemma-4-12b-it-q4_0` (G6) | yes | `Quantization.md`, Q4_0 |
 | Gemma 4 26B-A4B | Mixture of experts | Y, in `Lib/Src`, unpublished | yes, at 8192 and the 12B's chunk, since the routed buffers were pooled (3.6) | BACKLOG, "Announce the Gemma 4 26B-A4B mixture of experts" |
