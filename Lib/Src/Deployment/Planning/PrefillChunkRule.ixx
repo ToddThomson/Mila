@@ -33,13 +33,21 @@ namespace Mila::Deployment
      *                   say, and takes the largest rung the context permits.
      * @param longest    Passes over any rung longer than this; zero for none. For a family that
      *                   decides its context at a shorter chunk than it would run with room to spare.
+     * @param shortest   Passes over any rung shorter than this; zero for none. For a network that must take some
+     *                   run of tokens whole, as an image's are.
      */
     export template<typename TNetwork>
     PrefillChunking choosePrefillChunk(
-        const TNetwork& network, const BuildContext& context, std::size_t free_bytes, dim_t longest = 0 )
+        const TNetwork& network, const BuildContext& context, std::size_t free_bytes, dim_t longest = 0, dim_t shortest = 0 )
     {
         const dim_t context_length = context.inputShape()[ 1 ];
-        const dim_t smallest_rung = std::ranges::min( TNetwork::kPrefillChunkRungs );
+        dim_t smallest_rung = std::ranges::max( TNetwork::kPrefillChunkRungs );
+
+        for ( const dim_t rung : TNetwork::kPrefillChunkRungs )
+        {
+            if ( rung >= shortest )
+                smallest_rung = std::min( smallest_rung, rung );
+        }
 
         PrefillChunking chunking;
 
@@ -53,7 +61,7 @@ namespace Mila::Deployment
 
         for ( dim_t candidate : TNetwork::kPrefillChunkRungs )
         {
-            if ( candidate > context_length || ( longest > 0 && candidate > longest ) )
+            if ( candidate > context_length || candidate < smallest_rung || ( longest > 0 && candidate > longest ) )
                 continue;
 
             // The first rung the context admits at all, memory aside.

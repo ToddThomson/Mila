@@ -1289,8 +1289,9 @@ covered, driver rounding, is predicted instead (11.8).
   that moment, so two predictions made at different moments can disagree.
 - **What is left out:** the fixed remainder (11.5) and the small-allocation overhead (11.8), under 30 MiB
   together on the models measured in 2026-09, and up to 60 MiB on Qwen 4 35B-A3B with its drafter (11.5, measured
-  2026-12-27; whether a plan should leave room for it is open), and on a card that drives a display the Windows budget cut (11.5). Mila
-  holds nothing back for any of them. A pick that leaves less than the cut free on a display card spills once
+  2026-12-27), and on a card that drives a display the Windows budget cut (11.5). Mila holds nothing back for any of them today.
+  **The driver's own memory is to be accounted for** (*decided* 2026-12-28, not built; how is in 11.5); the budget cut is a
+  separate question, with a proposal in 11.5.1. A pick that leaves less than the cut free on a display card spills once
   Windows lowers the budget; a pick that leaves less than the shortfall free fails where the driver does not
   spill (11.10).
 - **Only device bytes count.** Host-resident allocations, such as Qwen's embedding table, do not.
@@ -1378,15 +1379,33 @@ already gone. An allocation trace shows Mila allocating at most 0.25 MiB after t
 ends at 15 and 11 MiB, so 2 and 20 MiB of it come with recording the decode step; what the rest is has not been
 shown. The 1 MiB on Gemma's second load is the unfilled part of a packed block (11.8).
 
+**A plan accounts for the memory the driver takes for itself** (*decided* 2026-12-28, not built). No figure is written in for a card
+or a model: Mila works it out on the card it finds (`MilaVision.md` 3.1). The way is chosen by measurement, between at least two:
+
+- **a. The driver takes its memory before the plan reads what is free,** so the reading includes it. The blunt form is known to
+  cost too much: with `CUDA_MODULE_LOADING=EAGER` every kernel in the program is loaded, used or not. On the RTX 5060 Ti (*measured* once,
+  2026-12-27) Gemma then ended 201 MiB beyond its plan where it ends 17 with lazy loading, and its load and replies took 10.0 s against
+  7.4. Nor is it enough: Qwen 4 with its drafter still took another 66 MiB between the load and the last stage. The form worth
+  measuring loads only the kernels a model runs, and records a decode step.
+- **b. Mila holds back an amount it measured on that card.** It costs no time at a load, but the first load on a card has nothing measured,
+  and a new driver or a new build makes a kept number stale.
+
+**The RTX 4070's 253 MiB is probably not this memory.** `ScratchReservation.Cuda.cpp` read 262.6 MiB of growth there in five of six
+lazy processes and 10.0 in the sixth, which was put down to kernels being loaded. The recorded runs of 2026-09-29 say otherwise: free
+memory at the end was 2,685.4 MiB in a lazy run with the step and 2,938.0 in one without it, after the same work by the same kernels, and
+2,489.4 in every eager run. So eager loading costs 196 MiB there, as on the RTX 5060 Ti, and the other 252.6 is a step some runs do not
+take, on the card that drives a display (arithmetic on those readings, not a new measurement). That is how the budget cut below behaves. A
+measurement on that card reads Windows' budget and the process's own use beside free memory, or it cannot tell the two apart.
+
 **The Windows budget cut is not memory Mila uses.** Reproduced without Mila on the RTX 4070 that drives the
 display: once the process has written about 8.1 GiB, Windows lowers the process's video memory budget by
 326 MiB, then returns 12 MiB. CUDA's free memory equals that budget less the process's usage at every
 reading, so it falls by the same amount. Memory that is allocated but never written does not trigger it.
 Reserving memory up front (`SetVideoMemoryReservation`) does not prevent it, and neither the trigger nor the
 size can be read before it happens. It is Windows policy on that machine, so `Lib/Src` neither models it nor
-holds memory back for it (11.3). A caller that wants to know whether a card drives a display can
-ask NVML, which reported the RTX 4070 as driving one and the RTX 5060 Ti as not. Display mode, asked
-first, is deprecated on driver 610.88; display active answers.
+holds memory back for it (11.3); 11.5.1 proposes to change that. A caller that wants to know whether a card drives a display can
+ask NVML, but its answer moves: display active read enabled for the RTX 4070 when this was written, and disabled on 2026-09-29 and
+2026-12-28, with the desktop's memory on the card each time. Display mode is deprecated on driver 610.88.
 
 **The cut moves with the desktop.** On 2026-09-16 the residual on the RTX 4070 read 720 MiB twice with
 about 1450 MiB of the card in use before the run, and 1025 MiB with 1805 MiB in use, the card then
@@ -1398,6 +1417,52 @@ measurement of that desktop.
 
 None of the measured sizes in this section is a constant in `Lib/Src`. They record the size of what the
 prediction leaves out.
+
+#### 11.5.1 The budget cut: a proposal
+
+*Proposed* 2026-12-28; nothing is built. It would replace the rule above that `Lib/Src` leaves the cut alone. That rule rests on
+the trigger and the size being unreadable beforehand. Both can be read by bringing the cut on.
+
+**Measured 2026-12-28** with a program that has no Mila in it (CUDA and DXGI alone). It wrote a card full in 256 MiB steps down to 300 MiB free, held it for
+5 s, released it, and did it all again. Two processes on the RTX 4070 and one on the RTX 5060 Ti, MiB:
+
+| | Budget at the start | Budget changes | Held full | Released |
+|---|---|---|---|---|
+| RTX 4070, four fills of four | 11,242.0 | falls to 10,955.9 between 7,936 and 8,192 written | 10,955.9 throughout | back to 11,242.0 at once, and still there 12 s later |
+| RTX 5060 Ti, two fills | 15,282.0 | never | 15,282.0 | 15,282.0 |
+
+- **The cut does not stay.** It ends when the memory is released, so filling a card first and reading it afterwards tells a plan nothing.
+- **It can be read while the card is full,** 286.1 MiB each time, and it came back the same at the next fill.
+- CUDA's free memory equalled the budget less the process's use at every reading.
+- *Not shown:* the larger cuts recorded above, up to 1,180 MiB, with more on the desktop; what filling a card does to other programs' windows; and what happens in the last 300 MiB.
+
+So the proposal is:
+
+1. **Fill the card, read the budget while it is full, release it, and plan against the lowest budget read.** On Windows only, and only for a
+   plan that memory limits. No number is kept: each load reads the card as it is. Filling took 1 to 2 s on the RTX 4070 with the probe's own pauses
+   taken out (arithmetic).
+2. **Look once more after the load.** The process's use is compared with its budget. If it is over, Mila plans again on the budget it
+   now has and loads again, before the first reply. That costs a second load, and only when the desktop has moved in between.
+3. **Say so when it happens later.** The desktop can take more during a conversation. The application then says that the model no
+   longer fits the card and that replies will be slower.
+
+It asks Windows for the budget and never asks whether the card drives a display, since NVML's answer moves.
+
+**What it costs in context on the RTX 4070** (arithmetic from each model's cache, BF16, not planner runs). It costs the cut itself, and only
+to a plan that fills the card:
+
+| Model | Tokens a MiB | A cut of 320 MiB | A cut of 1,180 MiB |
+|---|---|---|---|
+| Gemma 4 12B | 64 | 20,480 | 75,520 |
+| Llama 3.1 8B | 8 | 2,560 | 9,440 |
+
+Qwen 4 35B-A3B can give up experts on the card rather than context, which costs rate, and by how much is not measured.
+
+**Not proposed: a fixed amount held back.** To be safe it would be the largest cut seen, taken from every load whether the cut comes or not,
+and it would be one desktop's figure (*The cut moves with the desktop*, above).
+
+**The other systems.** Linux has no per-process budget (11.10), so steps 1 and 2 have nothing to do there and another program taking memory is step 3's
+case. A Mac has one memory, and its budget is `Deployment.md`'s.
 
 ### 11.6 Callers
 
@@ -1557,7 +1622,7 @@ differ, and what is not:
   (`kDriverOversubscribesToHostMemory`, `Chat.Footprint.ixx`). On Linux, and on Windows in a process that
   sees more than one GPU, a prediction that falls short of consumption is the difference between a load that
   runs and one that fails, not between fast and slow. With rounding predicted (11.8) the shortfall measured
-  on Windows is under 30 MiB, and nothing holds it back (11.3).
+  on Windows is up to 60 MiB, which a plan is to account for (11.3).
 - **Free memory is the whole device's.** `cudaMemGetInfo` reports what is free on the device across all
   processes; there is no per-process budget to read.
 - **Driver rounding is unmeasured.** Linux takes the rule in 11.8. A driver that rounds finer than the

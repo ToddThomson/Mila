@@ -106,8 +106,8 @@ digest of name and arguments (`ModelHandle.md` section 5).
 Content given as parts is reduced to its text parts, joined with nothing between them on every route and for every
 role, because Google's and Qwen's templates join a message's parts so and the model was trained on what they render; a
 client that wants a break between two parts sends one. A part the server cannot pass to the model (an image, a
-file) is refused with a 400 naming it, never dropped. In v0.21.0 image and audio parts are to pass to a model that
-accepts them (`../../Dnn/Models/Gemma/Gemma4Modality.md` 5.7); until that is built, the tables below refuse them for every
+file) is refused with a 400 naming it, never dropped. In v0.21.0 image parts are to pass to a model that
+accepts them (`../../Dnn/Models/Gemma/Gemma4Modality.md` 5.7), and audio parts in v0.22.0; until that is built, the tables below refuse them for every
 model.
 
 ### 3.2 One reply, parsed once -- an amendment to `ModelHandle.md` 3.4

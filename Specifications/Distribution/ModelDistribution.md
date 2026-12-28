@@ -205,6 +205,10 @@ only one that is prose.
   lacks. `text` is every model's. Image, video and audio are each a modality.
 - **MTP** is a capability only where the package carries a `drafter` file and this Mila supports drafting for that
   model. It is not a separate flag, so the file and the claim cannot disagree.
+- **The weights of an input besides text are a file of their own**, with their own role, as the drafter is (*decided*
+  2026-12-28, not built; `../Dnn/Models/Gemma/Gemma4Modality.md` 5.5). A load refuses a tensor no component has, so weights
+  added to the `weights` file would stop an older Mila loading the model; a file whose role it does not know, it leaves
+  alone. The exporter declares the modality only where the package carries its file.
 - **Each one a model has can be turned off.** Modalities and the drafter cost device memory, so they are
   deployment knobs, priced by the planner (`Deployment.md` 2.1). Thinking and tool calls are generation
   settings. `instruct` is what the model is, not a setting.
@@ -638,7 +642,7 @@ the one-minor rule above. Its successor is Qwen 4 27B, which has no official rel
 Mila publishes it.
 
 A model's own later builds -- a new revision of the same weights, or an input the same weights gain, such as
-the 12B's image and audio embedders -- stay revisions of its repository, under the rule above.
+the 12B's image embedder, and its audio one in v0.22.0 -- stay revisions of its repository, under the rule above.
 
 ### The release gate
 

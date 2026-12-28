@@ -320,8 +320,8 @@ Added in round 2 (2026-12-19, section 13):
    model as the master (13.1, 13.3). On the dev machine Qwen 4 35B-A3B, with expert caching, is the first candidate
    for the supervisor and a candidate for the master; it is built general purpose, and its role is measured
    (`../Dnn/Models/Qwen4/Qwen4-MoE.md` 1). *Current thinking* since 2026-12-25: Qwen 4 is the interactive master there (14.2). If it
-   is also the supervisor, one model fills both roles at different times. Gemma 4 26B-A4B runs whole on the 5060 Ti, never
-   offloaded. A person's machine stays open.
+   is also the supervisor, one model fills both roles at different times. Gemma 4 26B-A4B runs whole on the 5060 Ti
+   today (`../Dnn/Models/Gemma/Gemma4Experts.md` for what a split would add there). A person's machine stays open.
 8. **When the master takes its card back:** at once, parking the supervisor mid-step, or when the supervisor's
    current step ends. The supervisor can be interrupted (13.1); when is open.
 9. **Whether the supervisor works in small steps** that each record their result in the workspace graph (13.4).

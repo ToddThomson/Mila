@@ -36,7 +36,7 @@ the implementation. Every element on the main path earns its place by helping th
 showing what Mila is doing, or setting a boundary that matters.
 
 **An app adds no capability to the library** (CLAUDE.md). The window shows what the library and the
-session already do. Video, which no Mila model takes, has no place in it.
+session already do. What no Mila model takes yet, such as video, it does not offer.
 
 ### 1.1 The features, and the spec that decides each
 
@@ -56,7 +56,7 @@ Where two specs disagree on a feature, the one in the middle column decides.
 | What leaves the computer, and what Mila can reach | `AssistantInterface.md` 5.7, 4.12 | |
 | Commands, and what holds them | `../../Agents/ContainedPrograms.md` | `AssistantProjects.md` 3.6 |
 | Web pages and web search | section 3.7 | `../../Agents/ToolCalling.md` 5 |
-| Images and audio | `../../Dnn/Models/Gemma/Gemma4Modality.md` 5.7 | section 6.4 |
+| Images; audio from v0.22.0 | `../../Dnn/Models/Gemma/Gemma4Modality.md` 5.7 | section 6.4 |
 | What Mila knows of the person | `AssistantPersonRecord.md` | |
 | Where everything is kept | `AssistantProjects.md` 10.1 | `AssistantInterface.md` 8 (records and events), `AssistantStoreProtection.md` (encryption, undecided) |
 | The first run, the model suggested, updates | `AssistantOnboarding.md` | `../../Deployment/ModelSelection.md` |
@@ -169,7 +169,7 @@ the overview's place while none is loaded:
   thinking -- and *Manage models…*, which opens Settings at *Models*. Read-only there; a change is made under the
   limits (below) or in Settings.
 - *Transcript:*
-  - User turns, right-aligned, with their attachments as thumbnails (image) or a small player (audio).
+  - User turns, right-aligned, with their attachments as thumbnails (image) or a small player (audio, from v0.22.0).
   - Assistant turns, full width. The reasoning channel is a collapsed block above the answer ("Thought
     for 412 tokens"), expandable, streamed live when open. Every tool call is shown, in order of occurrence
     (2026-12-07; a chat setting choosing what is shown is for later). A call that
@@ -411,7 +411,8 @@ its own, `about`, when the page says `ready`.
 "stats": { "prefill_ms", "tokens_per_second", "tokens", "rounds", "finish" } | null }]`
 
 The same shape is the stored conversation (section 6.3). An attachment's bytes are not stored in phase 1;
-a reopened conversation shows the attachment's name only. A call keeps what its card showed live, so a
+a reopened conversation shows the attachment's name only. Image input changes that: the conversation keeps the image's
+original file, which the model needs whenever it reads the conversation again (`Gemma4Modality.md` 5.7, decided 2026-12-28). A call keeps what its card showed live, so a
 reopened card reads the same: the `summary` of its `turn.tool_call`, the person's `decision` (null when the
 call was not asked about), and the `result` and `is_error` of its `turn.tool_result`. A call the person
 stopped before it ran has a `result` of null and is shown as not run. (Phase 4: the real session stored
@@ -577,7 +578,8 @@ diagnostics and so the consumer's. Anything the session process would have to gr
   differ from what was sampled by a token or two; Llama, whose reply Chat parses itself, reports 0.
 - **Every attachment is refused, by name.** Mila runs no model's image or audio input yet
   (`isSupportedModality`), so `session.state` lists no modality and `attachment.add` answers
-  `attachment.refused`. Taking them from every model that accepts them is v0.21.0 work (`Gemma4Modality.md` 5.7).
+  `attachment.refused`. Giving images to every model that accepts them is v0.21.0 work, and audio v0.22.0's
+  (`Gemma4Modality.md` 5.7).
 - **The stored conversation also keeps `turns`**, the history as the model read it (6.3), so a reopened
   conversation is prefilled exactly rather than rebuilt from what the page shows.
 
@@ -645,8 +647,8 @@ whose folder no longer exists, or that cannot be granted on this computer, opens
 ### 6.4 Attachments
 
 The page never decodes a file. It previews it with an object URL, asks the bridge for its path, and sends
-`attachment.add` with the path; the session reads and decodes it as the console's `/image` and `/audio`
-do (`Gemma4Modality.md` 5.7: PNG and JPEG; WAV mixed to mono and resampled to 16 kHz). Paths, not bytes,
+`attachment.add` with the path; the session reads and decodes it as the console's `/image` does (`Gemma4Modality.md`
+5.7: PNG and JPEG; from v0.22.0 a WAV too, mixed to mono and resampled to 16 kHz). Paths, not bytes,
 because the window and the session are on one machine and the session decodes anyway. Where the bridge
 returns no path -- a picture dragged out of a web page, which is not a file on disk -- the page refuses
 it as not saved on this computer. The attach button needs no fallback: a file the window's picker

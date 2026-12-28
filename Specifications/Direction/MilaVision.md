@@ -259,6 +259,29 @@ only ever be an explicit opt-in for a specific request, since it would send data
 person's data is accepted. Tool connections already pass through the grant's own transport (`../Agents/ToolCalling.md` decision
 3), so that is where it can be held. Connections the app makes outside the tools need the same check.
 
+### 3.1 The person brings the work, Mila does the setup
+
+**Mila is not about hardware, specific models or configuration** (*decided* 2026-12-28). The rest of this section is
+*proposed*.
+
+A person or a program says what it wants done. Mila finds what the machine has, and decides how to run well on it.
+
+- **Mila decides what it can work out.** Which device, how much context, which cache, whether a draft model runs, and
+  which experts sit on the card all follow from the machine and the work. None is a question for the person.
+- **There are no configurations per card.** A 12 GB card, a 16 GB card and a Mac are inputs to one planner. A model has no
+  rule of its own about where it must fit.
+- **What one model gains, others can use.** A way of running well, such as expert caching, belongs where every model that
+  needs it can reach it.
+- **Every decision can be seen and changed.** The plan says what was chosen and why, and a developer can fix any part of
+  it. Hide complexity, never capability.
+- **Mila says so when it can't run well,** in plain words, with what would help. It never leaves the person to find a
+  setting.
+
+**The test for every feature:** does this ask the person for something Mila could work out? If so, it is not finished.
+
+**The check:** on each machine we test, a fresh install reaches a first useful reply with no hardware, format or memory
+question asked, and no setting changed.
+
 ## 4. Two perspectives, one Mila
 
 **Current thinking:** the activity view pairs human and digital intelligence, and the digital-world view gives the

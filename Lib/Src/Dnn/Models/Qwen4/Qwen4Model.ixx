@@ -134,6 +134,9 @@ namespace Mila::Dnn
             const PackageFiles& files,
             const Deployment::Request& requested )
         {
+            if ( requested.getImageWeights() )
+                throw std::invalid_argument( "Qwen4Model::planDeployment: Qwen 4 reads no images" );
+
             const Deployment::Request request =
                 requested.resolveWeightQuantization( WeightsReader( path ).getWeightQuantization() );
 

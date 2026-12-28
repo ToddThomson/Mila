@@ -804,9 +804,12 @@ unmeasured). Reaches Chat's `/model` switching and any Python program that loads
 `ScratchReservationCudaTests.Gemma4_12B_Fp4_Context8192` (`ScratchReservation.Cuda.cpp:150`) bounds device memory
 growth during generation at 64 MiB on the current device. On the RTX 4070 the reading is bimodal, 262.6 or 10.0
 MiB: under `CUDA_MODULE_LOADING=LAZY` (the default) five of six fresh processes read 262.6, under `EAGER` every run
-reads 10.0. So the step is the driver loading kernels inside the measured window. Predicted and reported scratch
-were identical in every run. The fix warms the kernels before the window opens. Not measured: why identical runs
-land in different modes, and why the 5060 Ti never shows the step.
+reads 10.0. That was read as the driver loading kernels inside the measured window. Predicted and reported scratch
+were identical in every run.
+
+2026-12-28: the step is probably Windows lowering the process's budget on a card that drives a display, not kernels: a lazy run without
+it does the same work and ends with 252.6 MiB more free (`MemoryFootprint.md` 11.5). That would explain why identical runs differ and why
+the 5060 Ti never shows it. Warming the kernels would then not fix the test; reading the budget beside free memory would.
 
 ## An out-of-range token id is an illegal memory access, not an error
 
@@ -904,6 +907,24 @@ Gemma 4's drafter is not part of this: v0.21.0 ships it in each package, on by d
 (`BACKLOG.md`, Gemma 4 Complete), and choosing it in a request is this entry's.
 
 `ROADMAP.md`, Future, v0.22.0 Deployment Planning · `Specifications/Deployment/Deployment.md`
+
+## Gemma 4 12B can take sound, and no application can give it any
+
+`gemma` · `mila-src` · `agents` · `apps`
+
+Moved from v0.21.0 on 2026-12-28. The model's part is small: 40 ms frames through `embed_audio`, one projection of about 2.5
+million parameters that `convert_weights.py` skips, with ordinary causal attention; its weights, about 5 MB, arrive as a file
+of their own in the package. The work is the applications': reading a WAV
+at any rate and resampling it, a player in Mila Assistant's transcript, Chat's `/audio`, the inference server's audio blocks in
+both protocols over the binding, and the gates on CUDA and Metal. No other model Mila publishes takes sound, Qwen 4 35B-A3B
+included, so an attached clip would work with the 12B alone.
+
+First, what a person needs: to talk to Mila, or to have a recording written down. The model hears at most 30 seconds a clip, and
+how well it follows a longer recording cut into clips is not measured. Talking needs a microphone and live speech, and may be
+better served by a small speech model that works beside any chat model. A `Mila::Agents` message is designed in v0.21.0 to hold
+other media than images, so none of this changes it.
+
+`Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 3 and 5.7 · `ROADMAP.md`, Future, v0.22.0 Audio Input
 
 ## Other people's tool servers and code an agent writes cannot run held to a grant
 

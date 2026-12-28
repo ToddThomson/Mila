@@ -529,12 +529,16 @@ result"). Every kernel in it is Mila's own:
 ## 8. Expert Residency — an Open Design Axis
 
 **2026-12-19:** the first residency design is Qwen 4 35B-A3B's, in `Dnn/Models/Qwen4/Qwen4-MoE.md` 5 and 6: the bank in
-pinned host memory, device slots read beside mapped host memory so decode replays. Gemma 4 26B-A4B stays wholly
-resident. What proves family-neutral there is carried back here.
+pinned host memory, device slots read beside mapped host memory so decode replays. What proves family-neutral there is
+carried back here.
+
+**2026-12-28:** Gemma 4 26B-A4B is to use it too, whole where that is best and split where it is not
+(`Dnn/Models/Gemma/Gemma4Experts.md`, *decided*, not built), and the code both share moves out of Qwen 4's network.
 
 *What follows was written 2026-09, before that design, and is kept for its arithmetic. Qwen 4 has since answered its three
 questions: the most used experts are kept on the card, a miss is read from host memory within the step, and a prefill stages the
-host's experts through the card (`Qwen4-MoE.md` 5 and 6).*
+host's experts through the card (`Qwen4-MoE.md` 5 and 6). So item 3 below no longer holds: a split does solve a fit problem, at
+the cost of copying the host's experts for each long prefill chunk.*
 
 A model that fits keeps its whole expert bank on the card. The **working
 set is far smaller than the resident set**: in Gemma 4 26B-A4B, top-8 of 128

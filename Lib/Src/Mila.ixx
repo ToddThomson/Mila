@@ -167,6 +167,8 @@ export import Dnn.Model;
 export import Dnn.SequenceLogLikelihood;
 export import Dnn.WeightQuantization;
 export import Dnn.KvCacheCompression;
+export import Dnn.PreparedImage;
+export import Dnn.PlacedImage;
 export import Dnn.ModelState;
 export import Dnn.SavedPosition;
 export import Dnn.PromptChunks;
@@ -300,6 +302,9 @@ export import Dnn.Components.ITransformerBlock;
 export import Dnn.Components.GemmaBlock;
 export import Dnn.Components.GemmaDraftBlock;
 export import Dnn.Components.GemmaDrafter;
+export import Dnn.Components.GemmaImageEmbedderConfig;
+export import Dnn.Components.GemmaMultimodalEmbedder;
+export import Dnn.Components.GemmaImageEmbedder;
 export import Dnn.Components.GemmaTransformer;
 
 export import Dnn.Components.QwenPrecisionPlan;

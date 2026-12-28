@@ -4,7 +4,7 @@
  */
 
 module;
-#include <cuda_fp16.h>
+#include <cuda_bf16.h>
 #include "Kernels/LayerNorm.cuh"
 
 export module Compute.CudaLayerNormOp;
@@ -56,7 +56,10 @@ namespace Mila::Dnn::Compute::Cuda::LayerNorm
      * - Operation owns ephemeral forward-pass statistics (mean/rstd) required for backward
      * - All dimension computation happens once in build() for zero-overhead hot-path execution
      *
-     * @tparam TPrecision Abstract tensor precision (FP32, FP16, etc.)
+     * At BF16 it is inference only and normalizes the last axis only: what Gemma 4's image embedder runs. Both limits are
+     * refused at build().
+     *
+     * @tparam TPrecision Abstract tensor precision (FP32, BF16)
      */
     export template<TensorDataType TPrecision>
         requires PrecisionSupportedOnDevice<TPrecision, DeviceType::Cuda>
@@ -68,6 +71,9 @@ namespace Mila::Dnn::Compute::Cuda::LayerNorm
         using TensorType = Tensor<TPrecision, MR>;
         using NativeType = typename Mila::Dnn::Compute::Cuda::TensorDataTypeMap<TPrecision>::device_type;
         using CudaExecutionContext = ExecutionContext<DeviceType::Cuda>;
+
+        /// The BF16 kernel covers contiguous rows and has no backward pass.
+        static constexpr bool kForwardRowsOnly = ( TPrecision == TensorDataType::BF16 );
 
         CudaLayerNormOp( IExecutionContext* context, const LayerNormConfig& config )
             : context_( validateExecutionContext_<DeviceType::Cuda>( context, "CudaLayerNormOp" ) )
@@ -239,15 +245,30 @@ namespace Mila::Dnn::Compute::Cuda::LayerNorm
             max_norm_dim_ = norm_dim;
             max_num_slices_ = num_slices;
 
-            auto device = context_->getDeviceId();
+            if constexpr ( kForwardRowsOnly )
+            {
+                if ( config.isTrainingMode() )
+                {
+                    throw std::invalid_argument( "CudaLayerNormOp::build - BF16 has no backward pass; train at FP32" );
+                }
 
-            mean_tensor_ = std::make_shared<TensorType>( device, shape_t{ max_num_slices_ } );
-            mean_tensor_->setName( "mean" );
-            mean_ = static_cast<NativeType*>(mean_tensor_->rawData());
+                if ( inner_size != 1 )
+                {
+                    throw std::invalid_argument( "CudaLayerNormOp::build - BF16 normalizes the last axis only" );
+                }
+            }
+            else
+            {
+                auto device = context_->getDeviceId();
 
-            rstd_tensor_ = std::make_shared<TensorType>( device, shape_t{ max_num_slices_ } );
-            rstd_tensor_->setName( "rstd" );
-            rstd_ = static_cast<NativeType*>(rstd_tensor_->rawData());
+                mean_tensor_ = std::make_shared<TensorType>( device, shape_t{ max_num_slices_ } );
+                mean_tensor_->setName( "mean" );
+                mean_ = static_cast<NativeType*>(mean_tensor_->rawData());
+
+                rstd_tensor_ = std::make_shared<TensorType>( device, shape_t{ max_num_slices_ } );
+                rstd_tensor_->setName( "rstd" );
+                rstd_ = static_cast<NativeType*>(rstd_tensor_->rawData());
+            }
 
             OperationBaseType::build( config );
         }
@@ -291,7 +312,12 @@ namespace Mila::Dnn::Compute::Cuda::LayerNorm
 
             cudaStream_t stream = context_->getStream();
 
-            if ( norm_axis == static_cast<std::int64_t>(input_shape.size() - 1) && inner_size == 1 )
+            if constexpr ( kForwardRowsOnly )
+            {
+                Detail::cuda_layernorm_impl<NativeType>::forward_fast(
+                    Y, X, weight_, bias_, static_cast<int>(num_slices), norm_dim, config_.getEpsilon(), stream );
+            }
+            else if ( norm_axis == static_cast<std::int64_t>(input_shape.size() - 1) && inner_size == 1 )
             {
                 Detail::cuda_layernorm_impl<NativeType>::forward_fast(
                     Y, X,
@@ -329,6 +355,7 @@ namespace Mila::Dnn::Compute::Cuda::LayerNorm
             const ITensor& input,
             const ITensor& output_grad,
             ITensor& input_grad ) const
+            requires ( !kForwardRowsOnly )
         {
             const auto& input_shape = input.shape();
 

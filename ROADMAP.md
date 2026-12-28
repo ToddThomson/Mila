@@ -53,8 +53,9 @@ deployment's features, use cases and that rebuild are v0.22.0's (**Future**, bel
 
 **Once it is set, the date is fixed and the scope drains, except for *The Desktop Agent*.** What has not landed by then
 returns to [`Vnext.md`](Issues/Vnext.md) and the release ships with what it has, its claim stated as
-narrowed. ***The Desktop Agent*'s use of more than one intelligence is tentative and drains first.** Image and audio
-input is committed, for every model that accepts it. Apart from that part,
+narrowed. ***The Desktop Agent*'s use of more than one intelligence is tentative and drains first.** Image
+input is committed, for every model that accepts it; video input is done last, only if everything else is finished, and
+audio input is v0.22.0's. Apart from its use of more than one intelligence,
 *The Desktop Agent* neither drains nor narrows: its code is not compromised to hold the date, and if it is not done the
 date moves. **Nor does *Mila on Apple Silicon*:** the Mac version of Mila has full parity with the
 Windows version in this release.
@@ -79,16 +80,15 @@ the planner's range, and every application.
 
 **Modality is the largest single item in the release, and the two models differ in it.** The 12B is a
 unified transformer and encoder-free — no vision tower — so images enter through `vision_embedder` and
-an embedding projection directly into the decoder at up to 280 soft tokens, and audio through
-`embed_audio`, a single projection of raw 40 ms frames rather than an encoder. The converter skips both
+an embedding projection directly into the decoder at up to 280 soft tokens. The converter skips both
 today. Image tokens take ordinary positions, but the tokens of one picture attend each other in both
-directions; that mask, the largest piece, is built on CUDA, and its Metal half, the embedders, the prompt that carries media, the agents API's
-way to pass it and the applications remain (`Gemma4Modality.md`). **Every application takes images and audio, for every
+directions; that mask, the largest piece, is built on CUDA, and its Metal half, the embedder, the prompt that carries images, the agents API's
+way to pass them and the applications remain (`Gemma4Modality.md`). **Every application takes images, for every
 model it runs that accepts them**: Mila Assistant, Chat and the inference server, with the Python binding beneath the
-last. **The 26B-A4B is a mixture of experts with a vision tower** — 27 layers, about 411 million parameters, about 410 MB at FP8 — which its
+last. The 12B alone also takes audio, whose work is nearly all in the applications, and that is v0.22.0's. **The 26B-A4B is a mixture of experts with a vision tower** — 27 layers, about 411 million parameters, about 410 MB at FP8 — which its
 loader skips today (`Gemma4MoE.md`), and on the 16 GB card those bytes are context: about 39K tokens of the
 26B's cache. Everything the 12B's image path builds carries over, leaving the tower as the new piece. **Both
-models' media input is committed**, and Qwen 4's below.
+models' image input is committed**, and Qwen 4's below.
 
 **The 4-bit 12B has to hold its quality at the context lengths agentic work runs at, and today it
 does not.** Mila's FP4 package predicts text worse the more of it the model has read -- about twice
@@ -121,8 +121,7 @@ to the 262144 its weights declare, and Gemma's quality has not been gated across
 card, so where their benchmark reference runs is `ModelEval.md` decision 1, as it is for Qwen.
 
 **Success criteria:** Gemma 4 12B accepts an image and answers about it, with the embedder gated
-against HuggingFace and then token-for-token on a mixed prompt; Gemma 4 12B accepts audio, gated against
-HuggingFace as its image path is; Mila Assistant, Chat and the inference server each accept an image and an audio clip
+against HuggingFace and then token-for-token on a mixed prompt; Mila Assistant, Chat and the inference server each accept an image
 for every model that takes one, and refuse it by name for a model that does not; modality is declared
 in the manifest; the 26B-A4B is published in Google's
 quantization-aware Q4_0 and holds every parity row the 12B holds (`ModelFamilyParity.md` §3.6) — it
@@ -458,6 +457,17 @@ and per-request statelessness. It keeps its second job as the conformance oracle
 session classes are gone; a new architecture is added in one place, and no dispatch site outside the handle carries a
 per-family branch; and the foreign-harness tool flows established in v0.20 -- Codex CLI and Claude Code CLI over the
 OpenAI and Anthropic wire shapes -- still pass unchanged.
+
+#### Audio Input
+
+*Gemma 4 12B listens, in every application.*
+
+The 12B takes sound through one small projection, so the model's part is small. The work is each application's way to take a
+recording, and what a person needs from one -- to talk to Mila, or to have a recording written down -- is settled first,
+since the model hears at most 30 seconds a clip.
+
+**Success criteria:** the 12B's audio path is gated against HuggingFace as its image path is; Mila Assistant, Chat and the
+inference server each accept a recording for every model that takes one, and refuse it by name for a model that does not.
 
 #### Qwen 4 27B
 

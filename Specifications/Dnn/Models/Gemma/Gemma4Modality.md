@@ -1,12 +1,16 @@
 # Gemma 4 Modality
 
-Image and audio input for Gemma 4: the 12B's image and audio paths, the 26B-A4B's vision tower, and how
-an image or a clip reaches the model from every application.
+Image, video and audio input for Gemma 4: the 12B's image and audio paths, the 26B-A4B's vision tower, and how
+an image reaches the model from every application.
 
-*Status: design, 2026-10-04; the mask (5.4) is built on CUDA, the rest is not. Everything here is built on CUDA and on Metal. Section 1 answers the two questions that
-sized Gemma's image path, which closed their BACKLOG entry; the work is `BACKLOG.md`'s "Gemma 4 12B is multimodal
-and Mila drops its image and audio weights" and "The 26B-A4B's vision tower is dropped when it loads". Every
-application takes images and audio, for every model that accepts them (5.7, decided 2026-12-27).*
+*Status: design, 2026-10-04; on CUDA the 12B reads an image from prepared pixels (5.2 to 5.4), and the resize, the
+package, the applications and Metal are not built. Everything here is built on CUDA and on
+Metal. **Images are v0.21.0's**, in every application, for every model that accepts them (5.7, decided 2026-12-27). **Video
+is the last work of v0.21.0**, done only if everything else is finished (5.8), and **audio is v0.22.0's** (both decided
+2026-12-28). Section 1 answers the two questions that sized Gemma's image path, which closed their BACKLOG entry; the work
+is `BACKLOG.md`'s "Gemma 4 12B can read images, and Mila drops the weights it reads them with", "The 26B-A4B's vision tower
+is skipped when the model is converted" and "No Mila model can be asked about a video", and audio's entry is in
+`Issues/Vnext.md`.*
 
 ---
 
@@ -72,7 +76,7 @@ The soft tokens are the `<|image|>` run; the delimiters are text.
 
 ## 3. The 12B's Audio Path
 
-Not an encoder. `model.embed_audio.embedding_projection` [3840, 640] is the only audio tensor:
+v0.22.0's; its facts are kept here. Not an encoder. `model.embed_audio.embedding_projection` [3840, 640] is the only audio tensor:
 
 ```
 16 kHz mono samples, zero-padded to a multiple of 640, cut into 640-sample frames (40 ms)
@@ -103,7 +107,7 @@ new piece, and it runs at prefill only.
 
 ### 5.1 Where each step lives
 
-- **The application decodes files.** A PNG or JPEG becomes RGB pixels, a WAV becomes 16 kHz mono samples,
+- **The application decodes files.** A PNG or JPEG becomes RGB pixels, and with audio a WAV becomes 16 kHz mono samples,
   in the application: Chat and Mila Assistant's session in C++, the inference server in Python. A vendored decoder is
   a `NOTICE.md` entry. Two C++ applications decode the same files, so whether the decoder is theirs or
   `Mila::Agents`' (`../../../Direction/Direction.md` 3.3) is decided with the API of 5.7.
@@ -118,19 +122,34 @@ Generation takes the prompt's tokens and the media it refers to: an ordered list
 one per placeholder. The family's protocol (`Gemma.Protocol.ixx`) expands each placeholder to its
 delimited run once the item's n is known. A prompt with no media is today's path, byte for byte.
 
+**Built on CUDA for images** (`0.21.0-dev+234`). `GenerateParams::images` borrows a list of `PreparedImage`s: the grid and
+the merged patches as 8-bit pixels, which is what HuggingFace's resize leaves. `placeImages` pairs them with the prompt's runs of
+`<|image|>` and refuses a count or a length that differs. A model says whether it takes them (`LanguageModel::readsImages`), and
+one that does not refuses. The protocol's expansion of the placeholder is not built: a caller gives the expanded prompt.
+
 **Prefix reuse keys on content, not token ids.** Every image's run is the same `<|image|>` id repeated, so
 `GemmaModel`'s token-equality test (`kv_token_history_`) would call two different images equal. Reuse
-compares each media item's identity (a hash of its decoded content) as well as the tokens, and a rewind
+compares each media item's identity as well as the tokens, and a rewind
 that lands inside a run is refused: the positions before it attended to the positions after it.
+The same holds for every record of what the caches contain: the prompt end and the shared prefix a network
+saves, and the tokens a `ModelState` keeps for a conversation set aside (`cached_tokens`, `saved_prompt`),
+each of which carries the identities of the media among its tokens. For an image the identity is its grid and pixels, compared
+exactly: they are held anyway for as long as the caches may be read again, about 1.9 MB at 280 tokens, and copies share them.
+`sharedWithImages` stops a reused prefix at the first image that differs, and `outsideImages` moves a rewind to before a run.
 
 ### 5.3 Components
 
 Built or not, per deployment (`Deployment.md` 2.1, `ModelHandle.md` 3.8); a modality not selected
-allocates nothing, and its weights stay in the file.
+allocates nothing, and its weights stay in the file. `Request::withImageWeights` selects the image path with its file, the plan
+carries it to the load, and the families that have none refuse the request.
 
-- `GemmaImageEmbedder` (2.2): `LayerNorm` exists; the factorized position lookup and the patch preparation
-  are new.
-- `MultimodalEmbedder`: RMSNorm without scale, then a `Linear`. The 12B's image and audio paths and the
+- `GemmaImageEmbedder` (2.2), built on CUDA. It takes one image's patches in reading order and the grid's width and height, which
+  is all their positions need. The position table is a `TokenEmbedding` of 2,240 rows, column p's vector at row 2p and row p's at
+  2p + 1, so the lookup needed no new operation.
+- `LayerNorm` in BF16, which the embedder runs three times: the precision the weights are published in, rather than an embedder at
+  FP32 (*decided* 2026-12-28). CUDA's kernel (`LayerNorm.Bf16.cu`) is forward only, over contiguous rows. Metal has no `LayerNorm`,
+  and gains one at FP16, as every operation there.
+- `GemmaMultimodalEmbedder`: RMSNorm without scale, then a `Linear`. The 12B's image and audio paths and the
   26B's tower all end in it.
 - Soft-token placement: overwrite rows of the token embedding's output with the embedder's, before
   layer 0.
@@ -149,7 +168,10 @@ path. Decode is untouched: images arrive only in prefill.
 **A run never crosses a prefill chunk.** A row can attend a later row only if that row's keys exist when
 it runs. The chunker ends a chunk before a run that would not fit and starts the next one at it; a run
 longer than the chunk is refused with the chunk it needs. At 280 tokens against chunks of hundreds or
-more, this changes where a chunk ends, not how many there are. The sliding ring holds
+more, this changes where a chunk ends, not how many there are. The planner's shortest chunks are below that
+(`kPrefillChunkRungs`: 1024, 512, 256, 128, 64), so a plan that loads images takes a chunk of at least 512. Two
+places cut a prompt into chunks, the network's `prefillWithImages` and `LanguageModel::prefillPausing`, and both take
+their boundaries from one rule, `prefillChunkEnd`. The planner asks the network for its `shortestPrefillChunk`. The sliding ring holds
 `window + chunk - 1` rows, so a run inside one chunk is always resident for its own rows.
 
 **A run is no longer than the sliding window.** HuggingFace's mask is the sliding mask OR the run: a run
@@ -173,12 +195,20 @@ cannot run on a Mac. Attention's prefill there needs the same bound for each row
 
 ### 5.5 Weights
 
-The converter keeps `model.vision_embedder.`, `model.embed_vision.` and `model.embed_audio.`
-(`convert_weights.py` skips them today), at BF16. The manifest declares the modalities the package
-carries, and the handle reads them from there rather than from the family's name (`BACKLOG.md`, Model
-Handle). Adding tensors to a package leaves it readable by the previous minor (`ModelDistribution.md`
-*Compatibility*). They arrive as a revision of the Q4_0 12B's repository, `gemma-4-12b-it-q4_0`, the model
-that supersedes the FP4 package (`ModelFamilyParity.md` G6).
+**The image tensors are a file of their own in the package**, with a role of its own in the manifest, as the drafter has
+(`kDrafterRole`): `image`, `kImageRole` (*decided* 2026-12-28). `convert_image.py` writes it: `model.vision_embedder.` and
+`model.embed_vision.`, which `convert_weights.py` skips, at BF16. The 7 GB weights file does not change, an installed 12B gains images by a
+download of about 100 MB, and a build that does not read the role never opens the file: the store records a file whose role
+it does not know and loads the model without it. Each vision tower is packaged the same way, and so is audio's projection,
+about 5 MB, when it comes in v0.22.0; nothing of audio is in v0.21.0's packages.
+
+They cannot go in the weights file. `GemmaTransformer::loadParameters` resolves every tensor there to a component, and
+`findComponent` throws for a name the network does not have, so a build without the embedder would refuse the whole
+package (read from the code 2026-12-28, not run).
+
+The manifest declares `image` only where the package carries the file, and the handle reads it from there rather than from
+the family's name (`BACKLOG.md`, Model Handle). The file arrives as a revision of the Q4_0 12B's repository,
+`gemma-4-12b-it-q4_0`, the model that supersedes the FP4 package (`ModelFamilyParity.md` G6).
 
 ### 5.6 Footprint
 
@@ -188,50 +218,88 @@ The 26B's tower also prices its encoder's activations over 2,520 patches.
 
 ### 5.7 Applications
 
-**Every application takes images and audio, for every model it runs that accepts them** (*decided* 2026-12-27, for
-v0.21.0). For a model whose manifest declares no such modality, each refuses the attachment by name.
+**Every application takes images, for every model it runs that accepts them** (*decided* 2026-12-27, for v0.21.0). For a
+model whose manifest declares no such modality, each refuses the attachment by name.
 
 - **`Mila::Agents`** carries media in a message, since Chat and Mila Assistant reach a model through it alone, and a
   developer's program then has it too. This replaces 2026-10-20's placing of it in v0.22.0, made when the whole
-  agents API was that release's. *Its design is not written*, and comes before the applications: how a message holds
-  its media, what the session keeps of it, and what compaction does with it.
-- **Mila Assistant** attaches an image or a clip dropped on the window or picked (`../../../Apps/Assistant/MilaAssistant.md` 6.4),
+  agents API was that release's. *Its design is not written*, and comes before the applications. Decided for it
+  (2026-12-28):
+  - **The conversation keeps the image**, not its name alone: whenever the cache is lost, as when a conversation is opened
+    after a restart, the model reads the conversation again and needs the image itself. It keeps the original file, not
+    the resized pixels: an application can show it again, and another model resizes it in its own way.
+  - **Compaction keeps an image while there is room**, since one costs at most 282 tokens; the summary describes one that
+    is dropped.
+  - **A tool can bring an image**, not the person alone: Mila Assistant will open one from a project's folder. So a tool's
+    result can hold one, as a person's message can.
+  - **A message can hold other kinds of media**, so that video and audio change no design.
+- **Mila Assistant** attaches an image dropped on the window or picked (`../../../Apps/Assistant/MilaAssistant.md` 6.4),
   and shows it in the conversation.
-- **Chat** attaches one to the next message: `/image <path>` and `/audio <path>` (PNG and JPEG; WAV at any rate,
-  mixed to mono and resampled to 16 kHz). Chat renders Gemma's prompt through the library's template (since `+82`),
-  which is what expands the runs.
-- **The inference server** accepts image and audio content blocks in both wire protocols, over the Python binding,
-  which passes media with the prompt.
+- **Chat** attaches one to the next message: `/image <path>` (PNG and JPEG). Chat renders Gemma's prompt through the
+  library's template (since `+82`), which is what expands the runs.
+- **The inference server** accepts image content blocks in both wire protocols, over the Python binding, which passes
+  media with the prompt.
 - **Selecting a modality in a deployment request** (5.3) stays v0.22.0's, with the rest of a deployment's features.
+
+**Audio is v0.22.0's** (*decided* 2026-12-28; it had been this release's since the day before). The 12B is the only model Mila
+publishes that takes it, its clips are at most 30 seconds, and nearly all of its work is the applications': a WAV at any rate
+mixed to mono and resampled to 16 kHz, a player, Chat's `/audio`, and audio blocks in both wire protocols.
+
+### 5.8 Video
+
+The last work of v0.21.0, done only if everything else in it is finished (*decided* 2026-12-28); otherwise it moves on. The
+12B takes a video as frames at 70 soft tokens each, with timestamps, so the resize, the embedder, the placement and the
+mask are the image's at a smaller budget. *Its design is not written:* how frames are read from a file on Windows, macOS
+and Linux, for all three applications; how many are taken, and the context they cost; and what Qwen 4 does differently, whose
+patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). Whether the 26B-A4B accepts video is not checked.
 
 ## 6. Gates
 
-- **Embedder parity:** the image and audio embedders' outputs against HuggingFace's on the same
-  preprocessed tensors (`pixel_values`, `image_position_ids`; the framed samples).
+- **Embedder parity:** the image embedder's output against HuggingFace's on the same patches. **Passes on CUDA** (*measured*
+  2026-12-28, both cards): against HuggingFace's FP32 output, Mila's mean difference is 0.00362, 0.00496 and 0.00421 on a 20 x 14
+  grid, a 280 x 1 strip and a single patch, where HuggingFace's own BF16 run is at 0.00359, 0.00489 and 0.00421. The patches are synthetic,
+  flat ones among them (`hf_gemma_image_reference.py`); the resize is not part of it.
 - **The mask:** a run's first row changes when its last row's input changes, a text row before the run
   does not, and a run placed across a natural chunk boundary gives the output it gives inside one chunk.
-- **The model:** token for token against HuggingFace on an image prompt and on an audio prompt, fed
-  HuggingFace's preprocessed tensors, by the oracle the text path uses.
+- **The model:** token for token against HuggingFace on an image prompt, fed HuggingFace's preprocessed
+  tensors, by the oracle the text path uses. **Passes on CUDA** (*measured* 2026-12-28, both cards;
+  `hf_gemma4_12b_image_prompt_reference.py`), on a 20 x 13 picture and a question: Mila's greedy reply of 33 tokens is
+  HuggingFace's FP32 reply. Along it, the logits' mean relative L2 from FP32, with the picture near the start (286 tokens) and
+  after 900 tokens of a book, where a chunk of 1,024 would cut it:
+
+  | Prompt | Mila, RTX 5060 Ti | Mila, RTX 4070 | HuggingFace BF16 | HuggingFace FP32, causal over the picture |
+  |---|---|---|---|---|
+  | 286 tokens | 0.0242 | 0.0233 | 0.0252 | 0.427 |
+  | 1,186 tokens | 0.0193 | 0.0170 | 0.0187 | 0.355 |
+
+  The worst single position is further out on the short prompt, 0.076 and 0.090 against HuggingFace BF16's 0.045. One picture and
+  one question: it shows the path is right, not how well the model sees.
 - **Preprocessing:** Mila's resize against torchvision's on the same images, its difference measured and
   recorded. A bicubic resize is not bit-reproducible across libraries, so it is gated by its effect: the
   answer to an image prompt with Mila's pixels against the answer with HuggingFace's.
-- **Prefix reuse:** two prompts that differ only in their image never reuse each other's cache.
+- **Prefix reuse:** two prompts that differ only in their image never reuse each other's cache, nor do two
+  conversations set aside and restored. **Passes on CUDA** (`GemmaModel.Image.Cuda.cpp`): the same picture again
+  reuses all but the last token, another picture under the same tokens reuses nothing from its first token on, and a conversation
+  restored brings its picture with its caches.
 - **The applications:** Mila Assistant, Chat and the inference server, over the binding, each answer about an
-  attached image and an attached clip, and each refuse one by name on a model that takes none.
+  attached image, and each refuse one by name on a model that takes none.
 - **The 26B's tower:** tower parity against HuggingFace, then an image prompt token for token, at a
   context the plan states.
+- **Audio, in v0.22.0:** the same three, on the framed samples, an audio prompt and an attached clip.
 
 ## 7. Phasing
 
 1. **The mask**, across every prefill path, on synthetic runs; no weights involved. Built on CUDA; Metal's is left.
-2. **The 12B's image path:** converter, embedder, placement, the prompt with media, prefix reuse by
-   content. Parity, then token for token.
-3. **Audio:** a framing and one `MultimodalEmbedder`.
-4. **The applications:** media in a `Mila::Agents` message; then Mila Assistant's attachments, Chat's `/image` and
-   `/audio`, the binding and the inference server.
-5. **The 26B's tower.** Committed to v0.21.0 (decided 2026-12-27; it was the first work to drain).
+2. **The 12B's image path:** converter and the package's image file, embedder, placement, the prompt with media, prefix reuse by
+   content. Parity, then token for token. Built on CUDA (`0.21.0-dev+234`) as far as prepared pixels
+   in an expanded prompt. Left: the resize, the protocol's expansion, the package's file through the store and the handle, and Metal.
+3. **The applications:** images in a `Mila::Agents` message; then Mila Assistant's attachments, Chat's `/image`, the
+   binding and the inference server.
+4. **The 26B's tower.** Committed to v0.21.0 (decided 2026-12-27; it was the first work to drain).
+5. **Video** (5.8), last of everything in v0.21.0 and only if there is time.
+6. **Audio**, in v0.22.0: a framing and one `MultimodalEmbedder`, then the applications.
 
-Qwen 4 35B-A3B's tower follows on what phases 2 and 4 build; its facts and its own work are `../Qwen4/Qwen4-MoE.md` 2.1.
+Qwen 4 35B-A3B's tower follows on what phases 2 and 3 build; its facts and its own work are `../Qwen4/Qwen4-MoE.md` 2.1.
 
 ## 8. Decisions
 
@@ -247,7 +315,6 @@ Decided 2026-10-04, as recommended:
 
 ## 9. Non-Goals
 
-- Video. The 12B accepts it (frames at 70 soft tokens, with timestamps); not in this release.
 - Audio on the 26B-A4B, which has none.
 - The E2B and E4B models' audio and vision encoders.
 - Generating images or audio.

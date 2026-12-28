@@ -37,9 +37,12 @@ import Dnn.RuntimeMode;
 import Dnn.Components.GemmaTransformer;
 import Dnn.Components.GemmaConfig;
 import Dnn.Components.GemmaFeedForward;
+import Dnn.Components.GemmaImageEmbedderConfig;
 import Dnn.Components.MixtureOfExperts;
 import Dnn.GenerateParams;
 import Dnn.GenerationPause;
+import Dnn.PreparedImage;
+import Dnn.PlacedImage;
 import Dnn.GenerateStatus;
 import Dnn.GenerateResult;
 import Dnn.PromptPrefixReuse;
@@ -370,6 +373,7 @@ namespace Mila::Dnn
         void forgetCachedPrompt() noexcept override
         {
             kv_token_history_.clear();
+            cached_images_.clear();
             saved_prompt_length_ = 0;
         }
 
@@ -377,6 +381,7 @@ namespace Mila::Dnn
         void onSaveState( ModelState& state ) override
         {
             state.cached_tokens = kv_token_history_;
+            state.cached_images = cached_images_;
 
             const auto saved = static_cast<std::size_t>( std::min<std::int64_t>(
                 state.saved_positions[ indexOf( SavedPosition::PromptEnd ) ] >= 0 ? saved_prompt_length_ : 0, static_cast<std::int64_t>( kv_token_history_.size() ) ) );
@@ -388,6 +393,7 @@ namespace Mila::Dnn
         void onRestoreState( const ModelState& state ) override
         {
             kv_token_history_ = state.cached_tokens;
+            cached_images_ = state.cached_images;
             saved_prompt_length_ = static_cast<std::int64_t>( state.saved_prompt.size() );
         }
 
@@ -416,6 +422,8 @@ namespace Mila::Dnn
                 for ( auto id : params.stop_tokens )
                     stop_ids.insert( static_cast<std::int32_t>( id ) );
 
+            const std::vector<PlacedImage> images = placeImages( prompt_tokens, kImageToken, params.images );
+
             const std::int64_t seq_len = static_cast<std::int64_t>( prompt_tokens.size() );
             auto prefill_input = makeTokenTensor( prompt_tokens );
 
@@ -435,7 +443,10 @@ namespace Mila::Dnn
             while ( common < comparable && kv_token_history_[ static_cast<std::size_t>( common ) ] == prompt_tokens[ static_cast<std::size_t>( common ) ] )
                 ++common;
 
-            const std::int64_t reuse = std::min( common, seq_len - 1 );
+            // Up to an image the caches do not hold, and never from inside one: its tokens attend each other in both
+            // directions, so they are read together (Gemma4Modality.md 5.4).
+            const std::int64_t reuse = outsideImages(
+                std::min( sharedWithImages( common, images, cached_images_ ), seq_len - 1 ), images );
 
             // A long reply wraps the sliding layers' rings past the window a rewind into it needs, and the rewind is
             // refused; the end of the previous prompt, which the network saved, is then the furthest point reused.
@@ -456,7 +467,7 @@ namespace Mila::Dnn
             }
 
             auto& logits = this->prefillPausing( prefill_input, reused, plan_.prefillChunkRows(), params.pause,
-                params.reuse_kv_prefix ? params.shared_prefix : 0 );
+                params.reuse_kv_prefix ? outsideImages( params.shared_prefix, images ) : 0, images );
 
             if ( reused > 0 )
                 Logging::Logger::info( std::format(
@@ -464,6 +475,7 @@ namespace Mila::Dnn
 
             // The caches now hold exactly the prompt; decode appends below in lockstep.
             kv_token_history_.assign( prompt_tokens.begin(), prompt_tokens.end() );
+            cached_images_ = images;
 
             // The first token, chosen before the save below is enqueued: the host waits for this step alone, so the
             // reply begins without waiting for the copy. A drafted reply reads it from slot 0 of its round.
@@ -711,6 +723,11 @@ namespace Mila::Dnn
             return config_.getMaxSequenceLength();
         }
 
+        bool readsImages() const noexcept override
+        {
+            return plan_.imageWeights().has_value();
+        }
+
         dim_t vocabSize() const noexcept override
         {
             return config_.getVocabSize();
@@ -862,7 +879,8 @@ namespace Mila::Dnn
             TDeviceType, TPrecision, TWeightQuantization, GemmaSlidingKvPolicy, kFeedForward, TGlobalKvCachePolicy>;
 
         /**
-         * @brief The network a plan prices and a load builds: the package's, with the request's draft model beside it.
+         * @brief The network a plan prices and a load builds: the package's, with the request's draft model and image
+         *        embedder beside it.
          *
          * One construction for both, so what the planner priced is what the load builds (Deployment.md 2.1). A draft
          * is checked by a multi-token decode, so selecting one raises the network's decode tokens to the draft and the
@@ -870,6 +888,34 @@ namespace Mila::Dnn
          */
         template<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>
         static std::unique_ptr<ChassisTransformer<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>> constructNetwork(
+            std::string_view caller, const WeightsMetadata& metadata, DeviceId device_id,
+            const std::optional<SpeculativeDecode>& speculative_decode,
+            const std::optional<std::filesystem::path>& image_weights )
+        {
+            auto network = constructDecoder<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>(
+                caller, metadata, device_id, speculative_decode );
+
+            if ( !image_weights )
+                return network;
+
+            if constexpr ( !decltype( network )::element_type::kImagesRun )
+            {
+                throw std::invalid_argument( std::format(
+                    "{}: images are not read on {} at {}; they are on CUDA at BF16", caller,
+                    deviceTypeToString( TDeviceType ), tensorDataTypeToString( TPrecision ) ) );
+            }
+            else
+            {
+                network->addImageEmbedder( GemmaImageEmbedderConfig::fromMetadata(
+                    WeightsReader( *image_weights ).getWeightsMetadata() ) );
+
+                return network;
+            }
+        }
+
+        /// The package's network, with the request's draft model beside it.
+        template<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>
+        static std::unique_ptr<ChassisTransformer<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>> constructDecoder(
             std::string_view caller, const WeightsMetadata& metadata, DeviceId device_id,
             const std::optional<SpeculativeDecode>& speculative_decode )
         {
@@ -924,7 +970,7 @@ namespace Mila::Dnn
             // Construction commits no device memory, but it creates the execution context, which holds some;
             // the reading is taken after it, as the load's build will find the device (Deployment.md 9).
             const auto network = constructNetwork<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>(
-                "GemmaModel::planDeployment", metadata, device_id, request.getSpeculativeDecode() );
+                "GemmaModel::planDeployment", metadata, device_id, request.getSpeculativeDecode(), request.getImageWeights() );
 
             return planOnDevice( *network, request, DeviceReading::take( device_id ),
                 network->getConfig().getMaxSequenceLength(), metadata, reader.getWeightQuantization() );
@@ -949,7 +995,7 @@ namespace Mila::Dnn
                 "GemmaModel::load", path, reader );
 
             auto network = constructNetwork<TWeightQuantization, TGlobalKvCachePolicy, kFeedForward>(
-                "GemmaModel::load", metadata, plan.device(), plan.speculativeDecode() );
+                "GemmaModel::load", metadata, plan.device(), plan.speculativeDecode(), plan.imageWeights() );
 
             network->build( plan.buildContext() );
 
@@ -963,6 +1009,15 @@ namespace Mila::Dnn
                 {
                     WeightsReader drafter_reader( plan.speculativeDecode()->draft_model );
                     network->loadDrafterParameters( drafter_reader );
+                }
+            }
+
+            if constexpr ( decltype( network )::element_type::kImagesRun )
+            {
+                if ( plan.imageWeights() )
+                {
+                    WeightsReader image_reader( *plan.imageWeights() );
+                    network->loadImageParameters( image_reader );
                 }
             }
 
@@ -1064,6 +1119,9 @@ namespace Mila::Dnn
         // bounded by the deployment context length.
         std::vector<std::int32_t> kv_token_history_;
 
+        // The images among those tokens, which are alike whatever the image, in position order.
+        std::vector<PlacedImage> cached_images_;
+
         // The length of the prompt whose end the network saved (savePosition), 0 when none: the prefix the next
         // generation returns to when a long reply has wrapped the sliding layers' rings past it.
         std::int64_t saved_prompt_length_{ 0 };
@@ -1095,11 +1153,12 @@ namespace Mila::Dnn
         }
 
         // Gemma 4's image, audio and video markers, the same ids at every size (each checkpoint's config.json:
-        // boi 255999, image 258880, eoi 258882, boa 256000, audio 258881, eoa 258883, video 258884). No deployment
-        // carries a modality yet (Gemma4Modality.md), so a text reply never spends a token on one; the 12B has sampled
-        // `<image|>` mid-sentence when nothing stopped it.
+        // boi 255999, image 258880, eoi 258882, boa 256000, audio 258881, eoa 258883, video 258884). A reply is text
+        // whatever the prompt held, so it never spends a token on one; the 12B has sampled `<image|>` mid-sentence when
+        // nothing stopped it. The checkpoint's own suppress_tokens names two, 258882 and 258883.
+        static constexpr std::int32_t kImageToken = 258880;
         static constexpr std::array<std::int32_t, 7> kModalityMarkerTokens = {
-            255999, 258880, 258882, 256000, 258881, 258883, 258884 };
+            255999, kImageToken, 258882, 256000, 258881, 258883, 258884 };
 
         // A reduced test vocabulary has none of the markers.
         std::vector<std::int32_t> suppressedTokens() const override

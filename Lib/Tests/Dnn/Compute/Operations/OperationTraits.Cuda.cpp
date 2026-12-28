@@ -177,14 +177,10 @@ namespace Mila::Tests::Dnn::Compute::Operations
         TensorDataType::BF16, void> );
     static_assert( !OperationSupported<OperationType::GeluOp, DeviceType::Cuda, TensorDataType::BF16, void> );
 
-    // LayerNorm is registered at FP32 and FP16 -- and NOT BF16, which is the odd row
-    // in the whole table given BF16 is the primary target and FP16 is slated for
-    // removal (Production Hardening, "Remove FP16"). Pinned so that removal has to
-    // confront this line rather than discover it: deleting the FP16 row leaves
-    // LayerNorm CUDA at FP32 only.
+    // LayerNorm's BF16 row is forward only, for Gemma 4's image embedder. It has no FP16 row.
     static_assert( OperationSupported<OperationType::LayerNormOp, DeviceType::Cuda, TensorDataType::FP32, void> );
-    static_assert( OperationSupported<OperationType::LayerNormOp, DeviceType::Cuda, TensorDataType::FP16, void> );
-    static_assert( !OperationSupported<OperationType::LayerNormOp, DeviceType::Cuda, TensorDataType::BF16, void> );
+    static_assert( !OperationSupported<OperationType::LayerNormOp, DeviceType::Cuda, TensorDataType::FP16, void> );
+    static_assert( OperationSupported<OperationType::LayerNormOp, DeviceType::Cuda, TensorDataType::BF16, void> );
 
     // ====================================================================
     // E. The policy axis is part of the key, not decoration

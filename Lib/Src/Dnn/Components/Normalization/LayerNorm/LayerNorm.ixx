@@ -404,6 +404,29 @@ namespace Mila::Dnn
             return stats;
         }
 
+        /// What onBuilding() would allocate for this context, without allocating.
+        MemoryStats getRequiredMemory( const BuildContext& context ) const override
+        {
+            validateBuildContext( context );
+
+            const std::size_t granularity = context.getAllocationGranularity();
+            const std::size_t output_bytes = occupiedDeviceBytes(
+                storageBytes<TPrecision>( elementCount( context.inputShape() ) ), granularity );
+            const std::size_t parameter_bytes = storageBytes<TPrecision>( computeNormalizedFeatureCount( context.inputShape() ) );
+            const std::size_t parameters = config_.hasBias() ? 2 : 1;
+
+            MemoryStats stats;
+            stats.device_parameter_bytes += parameters * occupiedDeviceBytes( parameter_bytes, granularity );
+            stats.device_state_bytes += output_bytes;
+
+            if ( context.isTrainingMode() )
+            {
+                stats.device_gradient_bytes += output_bytes + parameters * occupiedDeviceBytes( parameter_bytes, granularity );
+            }
+
+            return stats;
+        }
+
         std::string toString() const override
         {
             std::ostringstream oss;

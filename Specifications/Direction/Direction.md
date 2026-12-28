@@ -304,7 +304,7 @@ a wrapper; the second without the first is v0.20.
 
 Every workstream proves the contract on the families the release publishes, Gemma 4, Llama 3 and
 Qwen 4, and the next architecture then arrives in one place (section 6.2). The same release finishes
-those families, Gemma's image and audio input included, which every application takes, so the contract
+those families, Gemma's image input included, which every application takes, so the contract
 is proven on families with nothing left over. Qwen 4 35B-A3B is the one new here. Qwen 3.8 is deprecated
 (2026-12-27) and Qwen 4 27B replaces it, in this release or a later one, since it has no official release
 yet. The ROADMAP carries that half and its criteria.

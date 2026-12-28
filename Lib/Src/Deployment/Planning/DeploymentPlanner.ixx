@@ -87,6 +87,12 @@ namespace Mila::Deployment
         const std::size_t headroom = request.getHeadroom();
         const std::size_t budget = deviceBudget( request, reading );
 
+        // A network that takes some run of tokens whole, as an image's are, is planned at no shorter a chunk.
+        dim_t shortest_chunk = 0;
+
+        if constexpr ( requires { network.shortestPrefillChunk(); } )
+            shortest_chunk = network.shortestPrefillChunk();
+
         struct Priced
         {
             dim_t context_length;
@@ -102,7 +108,7 @@ namespace Mila::Deployment
             // Zero tells the rule the device could not say, so a device that reported memory and has none left
             // after the headroom is given one byte instead: the rule then returns its smallest rung, not fitting.
             const PrefillChunking prefill = choosePrefillChunk(
-                network, context, reports_memory ? std::max<std::size_t>( budget, 1 ) : 0, longest_chunk );
+                network, context, reports_memory ? std::max<std::size_t>( budget, 1 ) : 0, longest_chunk, shortest_chunk );
 
             return Priced{ context_length, prefill,
                 network.getRequiredMemory( context.withPrefillSize( prefill.chunk_rows ) ) };
@@ -129,7 +135,7 @@ namespace Mila::Deployment
             return Plan(
                 reading, priced.context_length, limit, priced.prefill, priced.footprint,
                 request.getWeightQuantization(), request.getKvCacheCompression(),
-                metadata, std::string( stored_quantization ), request.getSpeculativeDecode() );
+                metadata, std::string( stored_quantization ), request.getSpeculativeDecode(), request.getImageWeights() );
         };
 
         auto refusalOf = [&]( DeviceShortfall::Reason reason, const Priced& priced )

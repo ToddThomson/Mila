@@ -1,10 +1,8 @@
 /**
  * @file LayerNorm.Cuda.cpp
- * @brief Concrete-component tests for LayerNorm<DeviceType::Cuda, FP32>.
+ * @brief Concrete-component tests for LayerNorm on CUDA: FP32 forward and backward, and BF16 forward.
  *
- * The CUDA LayerNormOp is specialized for
- * FP32 and FP16 (no BF16 -- GPT-2 lineage); FP16 is not used elsewhere in Mila,
- * so this file tests the validated FP32 path explicitly (no precision sweep).
+ * GPT-2 runs FP32 and Gemma 4's image embedder runs BF16, which has no backward pass.
  *
  * Compiled only under MILA_ENABLE_CUDA; SetUp() skips if no device at runtime.
  */
@@ -520,5 +518,130 @@ namespace Mila::Tests::Dnn::Components::Normalization::LayerNorm
         LayerNormCuda norm( "layernorm", config(), Device::Cuda( 0 ) );
 
         EXPECT_EQ( norm.getType(), ComponentType::LayerNorm );
+    }
+
+    // ====================================================================
+    // BF16, forward only
+    // ====================================================================
+
+    class LayerNormBf16CudaTests : public ::testing::Test
+    {
+    protected:
+        using Norm = Mila::Dnn::LayerNorm<DeviceType::Cuda, TensorDataType::BF16>;
+        using Bf16Tensor = Tensor<TensorDataType::BF16, CudaDeviceMemoryResource>;
+
+        void SetUp() override
+        {
+            if ( getDeviceCount( DeviceType::Cuda ) == 0 )
+            {
+                GTEST_SKIP() << "CUDA device not available";
+            }
+
+            context_ = createExecutionContext( Device::Cuda( 0 ) );
+        }
+
+        Bf16Tensor toBf16( const HostTensor& host )
+        {
+            Bf16Tensor device( Device::Cuda( 0 ), host.shape() );
+            copy( host, device, context_.get() );
+            context_->synchronize();
+
+            return device;
+        }
+
+        HostTensor toFloat( const Bf16Tensor& device )
+        {
+            auto host = toHost<TensorDataType::FP32>( device, context_.get() );
+            context_->synchronize();
+
+            return host;
+        }
+
+        /// Rows of `channels` values against the reference on the BF16 values the kernel itself reads.
+        void expectMatchesReference( dim_t rows, dim_t channels, bool has_bias, float epsilon = kEpsilon, bool flat = false )
+        {
+            const shape_t shape{ 1, rows, channels };
+            Norm norm( "layernorm", LayerNormConfig( shape_t{ channels } ).withEpsilon( epsilon ).withBias( has_bias ), Device::Cuda( 0 ) );
+            norm.build( BuildContext( shape, RuntimeMode::Inference, false ) );
+
+            HostTensor weight( Device::Cpu(), shape_t{ channels } );
+            HostTensor bias( Device::Cpu(), shape_t{ channels } );
+
+            for ( dim_t i = 0; i < channels; ++i )
+            {
+                weight.data()[ i ] = 0.5f + 0.25f * static_cast<float>( i % 5 );
+                bias.data()[ i ] = 0.125f * static_cast<float>( ( i % 7 ) - 3 );
+            }
+
+            auto parameters = norm.getParameters();
+            copy( weight, *static_cast<Bf16Tensor*>( parameters[ 0 ] ), context_.get() );
+
+            if ( has_bias )
+            {
+                copy( bias, *static_cast<Bf16Tensor*>( parameters[ 1 ] ), context_.get() );
+            }
+
+            HostTensor input( Device::Cpu(), shape );
+
+            // Offset far from zero, where a variance taken as a mean of squares less a squared mean is lost.
+            for ( dim_t i = 0; i < input.size(); ++i )
+            {
+                input.data()[ i ] = flat ? 0.75f + 0.0078125f * static_cast<float>( i % 2 )
+                    : 20.0f + static_cast<float>( std::sin( 0.37 * static_cast<double>( i ) ) );
+            }
+
+            const Bf16Tensor device_input = toBf16( input );
+            const HostTensor rounded_input = toFloat( device_input );
+            const HostTensor output = toFloat( norm.forward( device_input ) );
+
+            std::vector<float> expected;
+            referenceForward( rounded_input.data(), weight.data(), has_bias ? bias.data() : nullptr, rows, channels, epsilon, expected );
+
+            ASSERT_EQ( output.size(), static_cast<dim_t>( expected.size() ) );
+
+            for ( dim_t i = 0; i < output.size(); ++i )
+            {
+                // Half a BF16 step of the value, with a little for the FP32 sums.
+                ASSERT_NEAR( output.data()[ i ], expected[ i ], std::abs( expected[ i ] ) * 0.0045f + 1e-4f ) << "at index " << i;
+            }
+        }
+
+        std::unique_ptr<IExecutionContext> context_;
+    };
+
+    // The embedder's two widths, then widths a warp does not divide and one narrower than a warp.
+    TEST_F( LayerNormBf16CudaTests, Forward_MatchesReferenceAtEveryWidth )
+    {
+        for ( const dim_t channels : { 6912, 3840, 1003, 7 } )
+        {
+            SCOPED_TRACE( channels );
+            expectMatchesReference( 37, channels, true );
+        }
+    }
+
+    TEST_F( LayerNormBf16CudaTests, Forward_MatchesReferenceWithoutBias )
+    {
+        expectMatchesReference( 3, 3840, false );
+    }
+
+    // A nearly flat patch of an image: its variance is of epsilon's size, so a fixed epsilon gives another answer.
+    TEST_F( LayerNormBf16CudaTests, Forward_WeighsAFlatRowAgainstTheConfiguredEpsilon )
+    {
+        expectMatchesReference( 2, 6912, true, 1e-5f, true );
+        expectMatchesReference( 2, 6912, true, 1e-3f, true );
+    }
+
+    TEST_F( LayerNormBf16CudaTests, Build_RefusesTraining )
+    {
+        Norm norm( "layernorm", LayerNormConfig( shape_t{ kChannels } ), Device::Cuda( 0 ) );
+
+        EXPECT_THROW( norm.build( BuildContext( shape_t{ 1, 3, kChannels }, RuntimeMode::Training ) ), std::invalid_argument );
+    }
+
+    TEST_F( LayerNormBf16CudaTests, Build_RefusesAnAxisThatIsNotTheLast )
+    {
+        Norm norm( "layernorm", LayerNormConfig( std::int64_t{ 1 } ), Device::Cuda( 0 ) );
+
+        EXPECT_THROW( norm.build( BuildContext( shape_t{ 2, 3, kChannels }, RuntimeMode::Inference, false ) ), std::invalid_argument );
     }
 }

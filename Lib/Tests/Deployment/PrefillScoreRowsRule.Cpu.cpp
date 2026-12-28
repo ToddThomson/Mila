@@ -231,4 +231,49 @@ namespace Mila::Tests::Deployment
         EXPECT_EQ( BuildContext().getPrefillScoreRows(), 0 );
         EXPECT_THROW( (void)context.withPrefillScoreRows( -1 ), std::invalid_argument );
     }
+
+    // An image's tokens are read in one chunk (Gemma4Modality.md 5.4), so a plan that loads its weights gives up context,
+    // or refuses, before it takes a chunk that cannot hold one.
+    TEST( PrefillChunkRule, TakesNoChunkShorterThanTheNetworkCanRead )
+    {
+        struct ReadsImages : MadeUpNetwork
+        {
+            dim_t shortestPrefillChunk() const noexcept
+            {
+                return 280;
+            }
+        };
+
+        MadeUpNetwork text;
+        text.wants_score_rows = false;
+        ReadsImages images;
+        images.wants_score_rows = false;
+
+        // Room for a context of 8192 at a chunk of 256, and not at 512.
+        const std::size_t room = bytesAt( text, 8192, 256, 0 );
+        const BuildContext context = contextOf( 8192, 1024 );
+
+        EXPECT_EQ( choosePrefillChunk( text, context, room ).chunk_rows, 256 );
+        EXPECT_EQ( choosePrefillChunk( text, context, room, 0, 280 ).chunk_rows, 512 );
+        EXPECT_FALSE( choosePrefillChunk( text, context, room, 0, 280 ).fits_available_memory );
+        EXPECT_EQ( choosePrefillChunk( text, context, std::size_t{ 1 } << 40, 0, 280 ).chunk_rows, 1024 );
+
+        const auto planned = [&]( const auto& network, const Request& request )
+        {
+            return planOnDevice( network, request, readingOf( room ), 65536, Serialization::WeightsMetadata{}, "" );
+        };
+
+        Request fixed;
+        fixed.withContextLength( 8192 );
+
+        ASSERT_TRUE( planned( text, fixed ).has_value() );
+        EXPECT_EQ( planned( text, fixed )->prefillChunkRows(), 256 );
+        EXPECT_FALSE( planned( images, fixed ).has_value() );
+
+        const auto automatic = planned( images, Request() );
+
+        ASSERT_TRUE( automatic.has_value() );
+        EXPECT_GE( automatic->prefillChunkRows(), 512 );
+        EXPECT_LT( automatic->contextLength(), 8192 );
+    }
 }

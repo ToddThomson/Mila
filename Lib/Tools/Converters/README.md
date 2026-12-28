@@ -122,7 +122,7 @@ Gemma 4 is Apache 2.0 and ungated — no authentication step.
 Targets are the Gemma 4 text chassis, dense and mixture of experts. The 5:1 sliding/global layer
 interleave, decoupled `head_dim`, K=V global layers, GeGLU FFN, sandwich norm, QK-norm and the routed
 feed-forward are all read from `config.json`, so the converter adapts to the geometry rather than
-hardcoding it. The vision tower is skipped at the checkpoint index.
+hardcoding it. Its image and audio tensors are skipped: the 12B's image input is a file of its own (`convert_image.py`).
 
 ### Supported models
 
@@ -151,6 +151,9 @@ python Gemma/convert_weights.py --model google/gemma-4-26B-A4B-it-qat-q4_0-unqua
 # .safetensors. Without --head it is BF16 as shipped, which Tools/Drafting compares
 python Gemma/convert_drafter.py --model google/gemma-4-12B-it-qat-q4_0-unquantized-assistant --head int6 --output <weights-dir>/gemma/gemma4_12b_it_qat_drafter_int6_head.bin
 python Gemma/convert_drafter.py --model google/gemma-4-26B-A4B-it-qat-q4_0-unquantized-assistant --head int6 --output <weights-dir>/gemma/gemma4_26b_a4b_it_qat_drafter_int6_head.bin
+
+# The 12B's image input, a file of its own (100 MB, BF16), then ExportArtifact --transcode for the .safetensors
+python Gemma/convert_image.py --model google/gemma-4-12B-it-qat-q4_0-unquantized --output <weights-dir>/gemma/gemma4_12b_it_qat_image_bf16.bin
 ```
 
 | Option | Values | Default |

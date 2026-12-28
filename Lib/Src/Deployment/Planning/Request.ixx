@@ -139,6 +139,24 @@ namespace Mila::Deployment
             return speculative_decode_;
         }
 
+        /**
+         * @brief Read images too: the image weights loaded beside the model and priced with it (Deployment.md 2.1).
+         *
+         * @param image_weights The image weights file, one made for this model.
+         */
+        Request& withImageWeights( std::filesystem::path image_weights )
+        {
+            image_weights_ = std::move( image_weights );
+
+            return *this;
+        }
+
+        /// The image weights selected, if any.
+        [[nodiscard]] const std::optional<std::filesystem::path>& getImageWeights() const noexcept
+        {
+            return image_weights_;
+        }
+
         [[nodiscard]] bool isContextLengthAutomatic() const noexcept
         {
             return context_length_ == 0;
@@ -217,6 +235,9 @@ namespace Mila::Deployment
                     speculative_decode_->draft_tokens, Core::utf8FromPath( speculative_decode_->draft_model ) );
             }
 
+            if ( image_weights_ )
+                result += std::format( "  image_weights:       '{}'\n", Core::utf8FromPath( *image_weights_ ) );
+
             return result;
         }
 
@@ -228,5 +249,6 @@ namespace Mila::Deployment
         bool whole_device_memory_{ false };
         AllowedDevices allowed_devices_;
         std::optional<SpeculativeDecode> speculative_decode_;
+        std::optional<std::filesystem::path> image_weights_;
     };
 }

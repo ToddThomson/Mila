@@ -112,6 +112,9 @@ namespace Mila::Distribution
     /// The draft model a package carries for speculative decoding. Its presence is the MTP claim.
     export inline constexpr std::string_view kDrafterRole = "drafter";
 
+    /// What turns an image into the model's own tokens: an embedder or a vision tower. Read only by a load that takes images.
+    export inline constexpr std::string_view kImageRole = "image";
+
     /// Every model reads text, so a manifest names it for the reader and no reader needs it named.
     export inline constexpr std::string_view kTextModality = "text";
 

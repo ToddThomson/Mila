@@ -84,6 +84,7 @@ add_executable( MilaTests
     # The stored-weights quantization rule: one shared refusal, four families, and a
     # failure mode that loads and runs rather than erroring.
     "Dnn/Core/LanguageModelConfig.cpp"
+    "Dnn/Core/PlacedImage.cpp"
     "Dnn/Models/Gemma/Gemma.Protocol.cpp"
     "Dnn/Models/Qwen/Qwen.Protocol.cpp"
     # Each template's protocol against the checkpoint's own chat_template.jinja (ModelHandle.md P1).
@@ -390,6 +391,7 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Transformers/Llama/Llama.HuggingFaceReference.Cuda.cpp"
         "Dnn/Components/Transformers/Gemma/Gemma.Block.Cuda.cpp"
         "Dnn/Components/Transformers/Gemma/Gemma.Cuda.cpp"
+        "Dnn/Components/Transformers/Gemma/Gemma.ImageEmbedder.Cuda.cpp"
         "Dnn/Components/Transformers/Gemma/Gemma.MixtureOfExperts.Cuda.cpp"
         "Dnn/Components/Transformers/Qwen/Qwen.Block.Cuda.cpp"
         "Dnn/Components/Transformers/Qwen/Qwen.DeltaNetBlock.Cuda.cpp"
@@ -431,6 +433,8 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Models/Gemma/Gemma.ToolCallStop.Cuda.cpp"
         # Q4_0 at BF16 against HuggingFace FP32 on the package's decoded weights: Metal's bar (Notebooks/MetalGemma.md 1.3).
         "Dnn/Models/Gemma/GemmaModel.HuggingFaceReference.Cuda.cpp"
+        # An image in the prompt, against HuggingFace's FP32 run on the same weights.
+        "Dnn/Models/Gemma/GemmaModel.Image.Cuda.cpp"
         "Dnn/Models/LlaMa/LlamaModel.Footprint.Cuda.cpp"
         "Dnn/Models/LlaMa/LlamaModel.Generation.Cuda.cpp"
         "Dnn/Models/LlaMa/LlamaModel.HuggingFaceReference.Cuda.cpp"

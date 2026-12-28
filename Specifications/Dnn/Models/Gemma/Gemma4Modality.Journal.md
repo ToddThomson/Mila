@@ -1,0 +1,59 @@
+# Gemma 4 Modality: Journal
+
+How `Gemma4Modality.md` was designed and built, in dated entries. It decides nothing; the spec does.
+
+## 2026-12-28: images first, video last, audio later
+
+The design was nearly three months old when the work came back to it, so it was read against the code before anything was
+built. Most of it held. Media enters a model at prefill alone, so decoding, its replay and the draft model stay as they are,
+and a prompt's markers and a person's words have been kept apart since `+231`, so nobody can type a picture into a prompt.
+
+Three things had moved. The embedder's `LayerNorm`, which the design counted as built, exists on CUDA at FP32 and FP16 only,
+from GPT-2, and not at all on Metal. The planner can choose a prefill chunk shorter than one picture. And two pieces written
+since cut prompts or keep their tokens without knowing of pictures: the prefill that pauses for another conversation, and the
+state of a conversation set aside.
+
+Audio then left the release. It had been asked for because the 12B can hear, and its part in the model is one small
+projection. But the 12B is the only model that hears, a clip is at most 30 seconds, and what a person wants from sound, to
+talk or to have a recording written down, is a feature of its own. Nearly all the work was in the applications. Video
+stayed, as the last thing to be done, because two families take it and it builds on pictures.
+
+One question about pictures shaped the rest: a conversation read again after a restart needs the picture, not its name. So
+the conversation keeps it, and the message that carries it is designed before any application.
+
+The weights were to be added to the package's one large file, with audio's few megabytes put in early to save a second
+download. Reading the loader ended that: it wants a component for every tensor it finds, so a Mila without the embedder
+would have refused the model altogether. The drafter already showed the way, a small file beside the large one, and with it
+the reason to carry audio early was gone.
+
+## 2026-12-28: the embedder sees what HuggingFace's sees
+
+The first part of the image path went in the same day, and it was mostly parts Mila had. The table of positions turned out to be a
+token embedding with 2,240 words, two for each place along a side, so looking up where a patch sits is the lookup every prompt
+already does. Only the layer norm was new.
+
+That one had a trap in it. Photographs hold flat patches, a clear sky or a white page, whose values barely vary, and a layer norm
+divides by how much they vary. The usual shortcut, a mean of squares less a squared mean, loses exactly that. So the kernel
+takes the mean first and measures the spread about it, and a test feeds it a row that is nearly flat.
+
+Held against HuggingFace on patches made for the purpose, Mila came as close to the full-precision answer as HuggingFace's own
+run in the same precision, on both cards, at the first try. It has not yet seen a photograph, and the model has not yet been
+told that it can see.
+
+## 2026-12-28: the model describes a picture
+
+The pieces met the same day. A picture is now an argument of a reply, beside the prompt it stands in, and the tokens it takes
+the place of only say where. The transformer writes the picture's rows over theirs, tells attention how far each row may look,
+and goes on as it always did; nothing below it changed, because the mask had been built in October.
+
+Most of the work was in the places that had never heard of a picture. Two of them cut a prompt into chunks, and now share one
+rule for where to stop. The memory of what the caches hold compared tokens, and every picture is the same token repeated, so
+it now holds the pictures too and compares them pixel by pixel. A hash was the first idea and turned out to be more trouble than
+the pixels, which are small and already in memory.
+
+For the check there was no image library in the reference's environment, so it reads a drawing from this repository with its own few
+lines, cropped so that nothing is resized. HuggingFace said it was a minimalist illustration of a sailboat at sunset with a
+lighthouse on a cliff, and Mila said so too, in the same words. Run with ordinary causal attention over the picture,
+HuggingFace's own scores move seventeen times further than rounding moves them, which is how the comparison knows the mask is right.
+
+The one test that failed was the test: it asked for a prompt to be resumed from caches it had itself just filled with text.

@@ -125,6 +125,9 @@ namespace Mila::Dnn
             if ( requested.getSpeculativeDecode() )
                 throw std::invalid_argument( "QwenModel::planDeployment: Qwen has no draft model to decode with" );
 
+            if ( requested.getImageWeights() )
+                throw std::invalid_argument( "QwenModel::planDeployment: Qwen reads no images" );
+
             // After the checks the request answers alone, so a malformed one is refused before the package is read.
             const Deployment::Request request =
                 requested.resolveWeightQuantization( WeightsReader( path ).getWeightQuantization() );

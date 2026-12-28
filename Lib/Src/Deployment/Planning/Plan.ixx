@@ -78,12 +78,14 @@ namespace Mila::Deployment
             KvCacheCompression kv_cache_compression,
             const WeightsMetadata& priced_for,
             std::string priced_stored_quantization,
-            std::optional<SpeculativeDecode> speculative_decode = std::nullopt )
+            std::optional<SpeculativeDecode> speculative_decode = std::nullopt,
+            std::optional<std::filesystem::path> image_weights = std::nullopt )
             : reading_( reading ), context_length_( context_length ), context_limit_( context_limit ),
               prefill_( prefill ), footprint_( footprint ), weight_quantization_( weight_quantization ),
               kv_cache_compression_( kv_cache_compression ),
               priced_for_( priced_for ), priced_stored_quantization_( std::move( priced_stored_quantization ) ),
-              speculative_decode_( std::move( speculative_decode ) )
+              speculative_decode_( std::move( speculative_decode ) ),
+              image_weights_( std::move( image_weights ) )
         {
         }
 
@@ -152,6 +154,12 @@ namespace Mila::Deployment
         [[nodiscard]] const std::optional<SpeculativeDecode>& speculativeDecode() const noexcept
         {
             return speculative_decode_;
+        }
+
+        /// The image weights the footprint includes, if the request selected them.
+        [[nodiscard]] const std::optional<std::filesystem::path>& imageWeights() const noexcept
+        {
+            return image_weights_;
         }
 
         /**
@@ -318,6 +326,7 @@ namespace Mila::Deployment
         WeightsMetadata priced_for_;
         std::string priced_stored_quantization_;
         std::optional<SpeculativeDecode> speculative_decode_;
+        std::optional<std::filesystem::path> image_weights_;
         std::optional<dim_t> experts_on_device_;
         std::vector<std::size_t> pinned_host_blocks_;
     };

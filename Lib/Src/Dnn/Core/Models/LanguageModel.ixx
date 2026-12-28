@@ -23,6 +23,8 @@ import Dnn.GenerateParams;
 import Dnn.SamplingParams;
 import Dnn.GenerateResult;
 import Dnn.GenerationPause;
+import Dnn.PreparedImage;
+import Dnn.PlacedImage;
 import Dnn.Samplers.TokenSampler;
 import Dnn.Samplers.SpeculativeSampler;
 import Dnn.Samplers.SamplingConfig;
@@ -84,6 +86,12 @@ namespace Mila::Dnn
             const GenerateParams& params = {},
             std::stop_token stop = {} ) override
         {
+            if ( !params.images.empty() && !readsImages() )
+            {
+                throw std::invalid_argument(
+                    "LanguageModel::generate: the prompt has images and this model was not loaded to read them" );
+            }
+
             // Each call is one reply: a presence penalty counts only the tokens this call produces. A model that
             // has never sampled under a penalty builds no sampler here; its first sample does.
             if ( token_sampler_ || params.sampling.presence_penalty != 0.0f || params.held_token >= 0 )
@@ -569,29 +577,30 @@ namespace Mila::Dnn
          * @param pause  Where the generation gives way to another conversation; none prefills the prompt whole.
          * @param shared_prefix The prompt's first tokens other prompts begin with too (GenerateParams::shared_prefix):
          *               when they are not in the caches yet, the prefill stops at their end for the network to save it.
+         * @param images The prompt's images, none of which `start` or `shared_prefix` lies inside.
          */
         TensorType& prefillPausing( const TokenTensor& prompt, dim_t start, dim_t chunk, GenerationPause* pause,
-            dim_t shared_prefix = 0 )
+            dim_t shared_prefix = 0, std::span<const PlacedImage> images = {} )
         {
             auto& network = this->getNetwork();
             const dim_t length = prompt.shape()[ 1 ];
 
             if ( shared_prefix > start && shared_prefix < length && shared_prefix >= chunk )
             {
-                ( void )prefillPausing( prompt.view( shape_t{ prompt.shape()[ 0 ], shared_prefix }, 0 ), start, chunk, pause );
+                ( void )prefillPausing( prompt.view( shape_t{ prompt.shape()[ 0 ], shared_prefix }, 0 ), start, chunk, pause, 0, images );
                 network.savePosition( SavedPosition::SharedPrefix );
                 start = shared_prefix;
             }
 
             if ( pause == nullptr || chunk <= 0 || length - start <= chunk )
-                return start > 0 ? network.prefillFrom( prompt, start ) : network.prefill( prompt );
+                return network.prefillWithImages( prompt, start, images );
 
             dim_t from = start;
 
             while ( true )
             {
-                const dim_t end = std::min( from + chunk, length );
-                TensorType& logits = network.prefillFrom( prompt.view( shape_t{ prompt.shape()[ 0 ], end }, 0 ), from );
+                const dim_t end = prefillChunkEnd( from, chunk, length, images );
+                TensorType& logits = network.prefillWithImages( prompt.view( shape_t{ prompt.shape()[ 0 ], end }, 0 ), from, images );
 
                 if ( end == length )
                     return logits;
@@ -660,6 +669,12 @@ namespace Mila::Dnn
             return { prefix.begin(), prefix.end() };
         }
 
+        /// Whether the model reads a prompt's images (GenerateParams::images); a family that can answers for how it was loaded.
+        [[nodiscard]] virtual bool readsImages() const noexcept
+        {
+            return false;
+        }
+
         /**
          * @brief Forget which tokens the caches hold, after a generation that threw.
          *
@@ -677,6 +692,7 @@ namespace Mila::Dnn
             state.cached_tokens.clear();
             state.saved_prompt.clear();
             state.shared_prefix.clear();
+            state.cached_images.clear();
         }
 
         /// Take the records onSaveState kept back.

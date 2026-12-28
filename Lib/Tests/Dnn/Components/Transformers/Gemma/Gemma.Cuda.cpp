@@ -328,12 +328,15 @@ namespace Mila::Tests::Dnn::Components::Transformers::Gemma
     }
 
     // The premise the model-level report rests on, asserted at model scale: a constructed
-    // graph holds no device memory, which is what makes prediction possible at all.
-    TEST_F( GemmaRequiredMemoryCudaTests, Construct_AllocatesNoDeviceMemory )
+    // graph holds no device memory but its execution context's, which is what makes prediction possible at all.
+    TEST_F( GemmaRequiredMemoryCudaTests, Construct_AllocatesNoDeviceMemoryOfItsOwn )
     {
         GemmaCuda unbuilt( "gemma", allLocalConfig(), Device::Cuda( 0 ) );
+        const MemoryStats held = unbuilt.getMemoryStats();
 
-        EXPECT_EQ( unbuilt.getMemoryStats().totalBytes(), 0u );
+        EXPECT_EQ( held.device_parameter_bytes, 0u );
+        EXPECT_EQ( held.device_state_bytes,
+            unbuilt.getExecutionContext()->getHeldDeviceBytes( allocationGranularity( Device::Cuda( 0 ) ) ) );
     }
 
     TEST_F( GemmaTransformerCudaTests, Build_ThrowsOnNonRank2Input )

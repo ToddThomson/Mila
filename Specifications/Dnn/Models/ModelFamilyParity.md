@@ -30,7 +30,8 @@ is legitimate only when the architecture rules it out, and then the reason is wr
 capabilities were left out or deferred to fit it. The 16 GB RTX 5060 Ti is now the card Mila is designed
 for: **a capability the base model has upstream is in scope unless it cannot fit 16 GB at the published
 precision**, and "it did not fit 12 GB" no longer justifies leaving it out. 12 GB remains a supported card
-for the models that fit it -- it is a tier, not the ceiling.
+for the models that fit it -- it is a tier, not the ceiling. A mixture of experts is planned for the machine it is on: whole
+where that is best, part of its experts in host memory where it is not (`Gemma/Gemma4Experts.md`).
 
 **Capabilities are shared; depth of optimization follows the card**. Every family keeps
 the capabilities above, but how far each model is tuned -- its kernels' efficiency, its long-context
@@ -85,7 +86,7 @@ kept for the model already published, and a gap in it is not work. The table is 
 | Embedding table and output head quantized with the body | -- | Y | Y | partial | Llama's are always BF16: about 1.4 GiB on 3.1 8B. Qwen 4's head is quantized with its Q8_0 dense layers |
 | A tied checkpoint's embedding and head held once | -- | Y | n/a | n/a | Llama 3.2 1B and 3B tie them upstream (3.1 8B does not); the converter copies the table into `lm_head.weight` and the transformer loads both, a second BF16 copy of 0.73 GiB on the 3B and 0.49 GiB on the 1B, in the package and on the device. Gemma shares one table. Neither Qwen ties |
 | Sub-4-bit codebook weights | -- | -- | Y | -- | the fitting and packing tools and the dispatch are Qwen 3.8's own. No new work: a model runs in the format it was trained for, or Q4_0 |
-| Experts split between the card and host memory | n/a | n/a | n/a | Y | for a model too large for the card, Qwen 4 the first; Gemma 4 26B-A4B stays whole on its card (`Qwen4/Qwen4-MoE.md` 1) |
+| Experts split between the card and host memory | n/a | -- (26B-A4B) | n/a | Y | Qwen 4 the first; Gemma 4 26B-A4B whole where that is best and split where it is not (`Gemma/Gemma4Experts.md`), BACKLOG |
 | FP8 KV cache, on the caller's request | Y | Y | Y | Y | `dispatchKvCacheCompression`; Gemma's global layers only, its sliding ring stays BF16 (`../Quantization/Quantization.md` KV decision 6). `chooseDeployment` picks it where it is worth it |
 | Sequence log-likelihood at the network layer, for the quality harness | Y | Y | Y | -- | `sequenceLogLikelihood` and `sequenceLogLikelihoodFrom` on each family's transformer, reached through `Tools/Measurement/LogLikelihoodHarness.h`. Qwen 4's config has the window and its transformer no implementation, so an in-library perplexity gate cannot measure it |
 | Deployment planning, exact footprint | Y | Y | Y | Y | `Deployment.md` Phases 1 to 4 |
@@ -141,10 +142,11 @@ each row is in scope unless it cannot fit 16 GB; the last column says whether th
 
 | Model | Upstream capability | In Mila | Fits 16 GB | Tracked |
 |---|---|---|---|---|
-| Gemma 4 12B | Image and audio input, encoder-free: patches and waveforms projected into the decoder, no vision tower | -- the converter skips `embed_vision` and `embed_audio` | not priced; about 52M parameters, 105 MB at BF16 (derived) | BACKLOG, Gemma 4 Complete; `Gemma4Modality.md` |
+| Gemma 4 12B | Image and audio input, encoder-free: patches and waveforms projected into the decoder, no vision tower | -- the converter skips `embed_vision` and `embed_audio` | not priced; about 52M parameters, 105 MB at BF16 (derived) | Images: BACKLOG, Gemma 4 Complete. Audio: `Vnext.md`, for v0.22.0. `Gemma4Modality.md` |
 | Gemma 4 12B, 26B-A4B | Multi-token prediction: a dedicated draft model for speculative decoding | Y, built and measured for both, and in both packages | yes, about 0.53 GB with its head at six bits | `Gemma4Mtp.md` 4.7 |
 | Gemma 4 12B | 262144-token context | Y; one of G2's three quality tests passed to 262144 | yes, at Q4_0 | BACKLOG, "Gemma's quality has not been gated across the 262144 tokens" |
 | Gemma 4 12B | Quantization-aware 4-bit checkpoint (int4, group 32) | Y, `PerGroupInt4<32>` since `0.21.0-dev+12`; ships as its own package, `gemma-4-12b-it-q4_0` (G6) | yes | `Quantization.md`, Q4_0 |
+| Gemma 4 26B-A4B | Vision tower (27 layers, width 1152, about 411M parameters) | -- the converter skips `model.vision_tower.*` | about 410 MB at FP8 (derived): half the context of the whole model, or about 5 experts a layer in host memory | BACKLOG, Gemma 4 Complete; `Gemma/Gemma4Modality.md` 4 |
 | Gemma 4 26B-A4B | Mixture of experts | Y, in `Lib/Src`, unpublished | yes, at 8192 and the 12B's chunk, since the routed buffers were pooled (3.6) | BACKLOG, "Announce the Gemma 4 26B-A4B mixture of experts" |
 | Gemma 4 26B-A4B | Quantization-aware 4-bit checkpoint (Q4_0, instruct only) | Y, `PerGroupInt4<32>` in the bank since `0.21.0-dev+24`; unpublished | yes, the same bytes as `PerGroupFp4<64>` | `Gemma4MoE.md` Phase 9; 8.2, G5 |
 | Qwen 4 35B-A3B | Vision tower (27 layers, width 1152, about 447M parameters) and three-part positions (mrope) | -- the converter skips `model.visual.*` | not priced; about 893 MB at BF16 (derived), beside the context and the experts on the card | BACKLOG, Qwen 4; `Qwen4-MoE.md` 2.1 |
@@ -670,11 +672,11 @@ harness for the card's quality line.
 - The 26B-A4B is a first publish, so it is not held for the 12B. Neither is the 12B's Q4_0 build, since
   2026-10-20: it changes the variant and the base model, so it is a new model, `gemma-4-12b-it-q4_0`, and
   the FP4 package is superseded rather than republished (`ModelDistribution.md`, *A model replaced by
-  another*). It ships when its own gates pass; G7's image and audio embedders
-  come later as a revision of its repository.
+  another*). It ships when its own gates pass; G7's image embedder
+  comes later as a revision of its repository.
 
-**G7 -- Image and audio input.** *Closes:* "Two questions decide the size of Gemma's image path" and "Gemma 4
-12B is multimodal and Mila drops its image and audio weights".
+**G7 -- Image input.** *Closes:* "Two questions decide the size of Gemma's image path" and "Gemma 4 12B can read
+images, and Mila drops the weights it reads them with". Audio left G7 for v0.22.0 on 2026-12-28.
 
 - The two questions are reading, not building, and they decided what the 12B's one republish would carry, so
   they were answered early -- before G4 lands. Since 2026-10-20 the embedders are a revision of the Q4_0 12B's

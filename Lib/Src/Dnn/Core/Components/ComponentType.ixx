@@ -65,6 +65,10 @@ namespace Mila::Dnn
         SharedKvAttention,
         SharedExpertGate,
 
+        // Composite components added after them.
+        MultimodalEmbedder,
+        ImageEmbedder,
+
         // Reserve range for custom components (1000+)
         CustomComponentStart = 1000,
 
@@ -137,6 +141,10 @@ namespace Mila::Dnn
                 return "SharedKvAttention";
             case ComponentType::SharedExpertGate:
                 return "SharedExpertGate";
+            case ComponentType::MultimodalEmbedder:
+                return "MultimodalEmbedder";
+            case ComponentType::ImageEmbedder:
+                return "ImageEmbedder";
 
             case ComponentType::Network:
                 return "Network";
@@ -213,6 +221,10 @@ namespace Mila::Dnn
             return ComponentType::SharedKvAttention;
         if ( low == "sharedexpertgate" )
             return ComponentType::SharedExpertGate;
+        if ( low == "multimodalembedder" )
+            return ComponentType::MultimodalEmbedder;
+        if ( low == "imageembedder" )
+            return ComponentType::ImageEmbedder;
         if ( low == "network" )
             return ComponentType::Network;
 
@@ -287,6 +299,10 @@ namespace Mila::Dnn
                 return "skva";
             case ComponentType::SharedExpertGate:
                 return "segate";
+            case ComponentType::MultimodalEmbedder:
+                return "mmemb";
+            case ComponentType::ImageEmbedder:
+                return "imemb";
             case ComponentType::Network:
                 return "net";
 
@@ -357,6 +373,10 @@ namespace Mila::Dnn
             return ComponentType::SharedKvAttention;
         if ( s == "segate" )
             return ComponentType::SharedExpertGate;
+        if ( s == "mmemb" )
+            return ComponentType::MultimodalEmbedder;
+        if ( s == "imemb" )
+            return ComponentType::ImageEmbedder;
         if ( s == "net" )
             return ComponentType::Network;
         

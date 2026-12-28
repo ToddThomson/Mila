@@ -66,7 +66,8 @@ measurement knob on every family's public request is a diagnostic in the user's 
 
 ### 2.1 Features, selected per deployment
 
-*Direction, decided 2026-10-04; the draft model's default is built, the rest is not. `ModelHandle.md` 3.8 holds the
+*Direction, decided 2026-10-04. Built: the draft model's default, and since 2026-12-28 an image path a request fixes by its
+weights file (`Request::withImageWeights`; Gemma 4 on CUDA). The planner choosing one is not. `ModelHandle.md` 3.8 holds the
 handle's half.* The table
 above is incomplete: a package can carry features a deployment may or may not want -- an image path, an
 audio path, a vision tower, a draft model -- and on a 16 GB card they compete with context for the same

@@ -9,6 +9,7 @@ import std;
 import Data.Tokenizer;
 import Dnn.SamplingParams;
 import Dnn.GenerationPause;
+import Dnn.PreparedImage;
 import Dnn.TensorTypes;
 
 namespace Mila::Dnn
@@ -57,5 +58,9 @@ namespace Mila::Dnn
         /// Where the reply gives the device to another conversation when one asks; none by default. Borrowed: it
         /// outlives the call.
         GenerationPause* pause{ nullptr };
+
+        /// The prompt's images, in the order it has them: each takes a run of the model's image token, one for each of
+        /// its patches. A model that reads no images refuses them. Borrowed: they outlive the call.
+        std::span<const PreparedImage> images{};
     };
 }

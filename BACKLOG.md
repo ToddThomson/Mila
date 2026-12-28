@@ -55,30 +55,26 @@ fixes a defect, and new work for it goes to `Vnext.md`.
 
 ### Gemma 4 Complete
 
-#### Gemma 4 12B is multimodal and Mila drops its image and audio weights
+#### Gemma 4 12B can read images, and Mila drops the weights it reads them with
 
 `in progress` · `gemma` · `mila-src` · `agents` · `apps`
 
-The 12B takes images and audio with no encoder: each 48-pixel patch or 40 ms of sound goes through one small projection into
-the decoder, and `convert_weights.py` skips both projections. The attention mask an image needs is built on CUDA. Left, in the
-design's order: the same mask in Metal's prefill, which refuses one today; the image embedder, soft-token placement and a prompt that carries media; prefill chunks that never split an
-image, and prefix reuse keyed on the media rather than its token ids; the resize, matched to torchvision's; audio; the
-converter, the manifest and the footprint; media in a `Mila::Agents` message, whose design comes first; then every
-application, for every model that accepts them: Mila Assistant's attachments, Chat (`/image`, `/audio`), and the inference
-server's content blocks in both protocols, over the binding. Loading a modality takes its markers out of
-`GemmaModel::suppressedTokens`. Choosing a modality in a deployment request is v0.22.0's.
+The 12B takes images with no encoder: each 48-pixel patch goes through one small embedder into the decoder. On CUDA the
+library answers about an image given as prepared pixels, as HuggingFace does. Left, in the design's order: the resize, matched to
+torchvision's; the prompt's image marker expanded by the protocol; the weights file in the package and the handle; Metal's part, which is the mask its prefill refuses today and an FP16 `LayerNorm`; images in a `Mila::Agents` message, whose design comes first; then every
+application, for every model that accepts them: Mila Assistant's attachments, Chat (`/image`), and the inference server's
+content blocks in both protocols, over the binding. Audio, and choosing a modality in a deployment request, are v0.22.0's.
 
-Gate: embedder parity against HuggingFace, then token for token on an image prompt and on an audio prompt, on CUDA and on
-Metal; Mila Assistant, Chat and the inference server each answer about an attached image and an attached clip, and refuse one
-by name on a model that takes none.
+Gate: embedder parity against HuggingFace, then token for token on an image prompt, on CUDA and on Metal; Mila Assistant, Chat
+and the inference server each answer about an attached image, and refuse one by name on a model that takes none.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 7
 
-#### The 26B-A4B's vision tower is dropped when it loads
+#### The 26B-A4B's vision tower is skipped when the model is converted
 
 `open` · `gemma` · `mila-src`
 
-The loader skips the tower's 355 tensors: 27 layers, about 820 MB at BF16 and 410 at FP8. The image path the 12B's work builds
+`convert_weights.py` skips the tower's 355 tensors: 27 layers, about 820 MB at BF16 and 410 at FP8. The image path the 12B's work builds
 carries over, so the tower is the new piece, on CUDA and on Metal. On the 16 GB card its bytes are about 39K tokens of context.
 Choosing a modality in a deployment request is v0.22.0's, so this release still needs a rule for when a tower is loaded, and
 Qwen 4's needs the same one.
@@ -88,6 +84,42 @@ Gate: tower parity against HuggingFace, then an image prompt token for token, at
 **Next:** needs a decision: when a tower is loaded, in `Gemma4Modality.md` 5.3.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
+
+#### Gemma 4 26B-A4B runs only where a card holds all of it
+
+`open` · `gemma` · `moe` · `mila-src` · `perf`
+
+On a 16 GB card the whole model leaves 75,776 tokens of context, no room for its draft model, and a vision tower that would cost
+about half that context; on a 12 GB card it does not load. Part of its experts can wait in pinned host memory, as Qwen 4's do, and
+the planner decides how much for each machine, whole where that is best. By arithmetic a 16 GB card moves 4 to 16 of each layer's
+128 experts and a 12 GB card about 56. Left: Gemma's expert choices recorded on real tasks; Qwen 4's placing, staging and trading moved
+to a place both models use; and Gemma on it. Not before the 12B's image input or this release's defects. Q4_0 on Windows and
+Linux; a Mac's memory is one, so it gains nothing there.
+
+Serves the criterion that the 26B-A4B accepts an image at a context the plan states. A 12 GB card is in no criterion yet.
+
+Gate: a split model writes the same tokens as a whole one at the same context, chunk and cache; a machine that holds it whole today
+gets the same plan at the same rates; Qwen 4's plans, tokens and rates do not change.
+
+**Next:** record Gemma's expert choices once the 12B takes images; the result decides whether 12 GB stays in.
+
+`Specifications/Dnn/Models/Gemma/Gemma4Experts.md`
+
+#### No Mila model can be asked about a video
+
+`open` · `gemma` · `qwen` · `mila-src` · `apps`
+
+**Done last, and only if everything else in this release is finished**; otherwise it goes to `Vnext.md`. Gemma 4 12B and Qwen 4
+35B-A3B accept video, and Mila gives them none. To the 12B a video is a series of small pictures of 70 tokens each with their
+times, so it builds on image input. Left: frames read from a video file on Windows, macOS and Linux, for the window, Chat and
+the server alike; how many frames are taken and what they cost in context; each family's own form of a video in the prompt; and
+whether the 26B-A4B accepts one.
+
+Gate: token for token against HuggingFace on a video prompt, and each application answers about a short video.
+
+**Next:** needs design, in `Gemma4Modality.md` 5.8, after image input is finished.
+
+`Specifications/Dnn/Models/Gemma/Gemma4Modality.md` 5.8 · `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1
 
 #### Gemma caches each global layer's keys and values separately, though its checkpoint makes them equal
 
@@ -932,13 +964,33 @@ Defects in the library the user admitted to this release with no ROADMAP criteri
 
 Every allocation Mila makes in a load and its first replies is now in the plan's price: a model loaded a second time in a process takes no
 more than its plan says, on Gemma 4 12B and Qwen 4 35B-A3B. The first load still does. The driver takes memory of its own once in a
-process, 16 MiB with Gemma and 60 MiB with Qwen 4 and its drafter, and the plan holds nothing back for it.
+process, 16 MiB with Gemma and 60 MiB with Qwen 4 and its drafter on the RTX 5060 Ti, and the plan holds nothing back for it. A plan is to
+account for it, with no figure written in for a card or a model: Mila works it out on the card it finds.
 
-**Next:** needs a decision: whether a plan leaves room for what the driver takes, or goes on holding nothing back.
+**Next:** once the 12B's image work is committed, measure on the RTX 4070 as well, in fresh processes, lazy and eager, with Windows' budget
+read beside free memory so its cut is not counted here. Then compare the two ways: the driver made to take its memory before the
+plan reads what is free, or an amount measured on that card and held back.
 
-Gate: free memory after a load and the first decode steps is at least the margin the plan states, on both models.
+Gate: free memory after a load and the first decode steps is at least the margin the plan states, on both cards and both models, at the
+first load of a fresh process, a plan that fills the card included.
 
 `Specifications/Dnn/Core/Components/MemoryFootprint.md` 11.3 and 11.5 · `Lib/Tests/Deployment/LoadWithinPlan.Cuda.cpp`
+
+#### Windows can take back part of a card after a model has filled it
+
+`open` · `models` · `mila-src` · `measured`
+
+On a card that drives a display, Windows lowers what a process may use once it has written most of the card: 313 to 1,180 MiB on the
+RTX 4070, after the plan was made. Mila holds nothing back for it and does not look again, so part of a model that filled the card moves to the
+computer's memory, and replies slow down with no error. No application holds anything back either.
+
+**Next:** needs a decision on the proposal in 11.5.1. The cut ends when the memory is released, but it can be read while the card is full: fill
+it, read the budget, release it, and plan on that; then look once more after the load.
+
+Gate: on the RTX 4070 driving a display, a plan that fills the card leaves the process within Windows' budget after the load and a long
+prompt, and a cut that still comes is said in plain words.
+
+`Specifications/Dnn/Core/Components/MemoryFootprint.md` 11.3 and 11.5.1
 
 #### A reply that quotes a tool call's markers as plain words is read as a call
 

@@ -7,6 +7,7 @@ export module Dnn.ModelState;
 
 import std;
 import Dnn.ITensor;
+import Dnn.PlacedImage;
 import Dnn.SavedPosition;
 import Dnn.TensorTypes;
 
@@ -39,7 +40,8 @@ namespace Mila::Dnn
             return held;
         }
 
-        /// The host memory the state takes, for the planner's budget and for measuring.
+        /// The host memory the state takes, for the planner's budget and for measuring. The pixels of its images are left
+        /// out: a copy of an image shares them with the program that gave it.
         [[nodiscard]] std::size_t hostBytes() const noexcept
         {
             std::size_t bytes = 0;
@@ -80,6 +82,9 @@ namespace Mila::Dnn
         std::vector<std::int32_t> cached_tokens;
         std::vector<std::int32_t> saved_prompt;
         std::vector<std::int32_t> shared_prefix;
+
+        /// The images among the tokens the caches hold.
+        std::vector<PlacedImage> cached_images;
 
         /// The sampler's random stream, when the model has sampled.
         std::optional<std::mt19937> sampling_stream;

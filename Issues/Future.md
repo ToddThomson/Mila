@@ -666,15 +666,13 @@ Whether observation should offer a typed convenience is decided-deferred to v0.2
 
 Woven through live code; trace live-vs-dead first, and 8 `REVIEW:` markers already scope it.
 
-Note the odd row it collides with: CUDA `LayerNormOp` is registered at FP32 and FP16 and *not*
-BF16, so deleting the FP16 row leaves CUDA LayerNorm FP32-only. Pinned by a `static_assert`, so this
-work must confront it.
-
 **Measured 2026-09-26 at `0.21.0-dev+8`** (`x64-claude-verify`, sm_89 fatbin of `MilaTests.exe`, kernels
 classified by name): 64 of 455 kernels are FP16, 174 KiB of 1984 KiB device code per architecture (8.8%),
 11 of them training kernels. Its five FP16-named `.cu` files took 97 s of the 990 s of CUDA compile time in
 the ninja log (9.8%). For comparison, FP32 is 171 kernels and 778 KiB (39.2%): 260 KiB of that is DeltaNet's
 FP32 instantiations and 150 KiB is training kernels. 2026-09-26: Mila models use BF16, not FP16.
+
+2026-12-28: CUDA's FP16 `LayerNorm` is gone, replaced by a BF16 one.
 
 2026-11-04: FP16 stays for Metal (`Specifications/Dnn/Compute/Devices/Metal/MetalBackend.md` section 3), so this entry can only mean CUDA's
 FP16 rows and their kernels. Its measurements above are all CUDA's and still stand.

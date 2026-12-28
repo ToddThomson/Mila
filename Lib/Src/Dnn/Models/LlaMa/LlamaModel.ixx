@@ -109,6 +109,9 @@ namespace Mila::Dnn
             if ( requested.getSpeculativeDecode() )
                 throw std::invalid_argument( "LlamaModel::planDeployment: Llama has no draft model to decode with" );
 
+            if ( requested.getImageWeights() )
+                throw std::invalid_argument( "LlamaModel::planDeployment: Llama reads no images" );
+
             // After the checks the request answers alone, so a malformed one is refused before the package is read.
             const Deployment::Request request =
                 requested.resolveWeightQuantization( WeightsReader( path ).getWeightQuantization() );

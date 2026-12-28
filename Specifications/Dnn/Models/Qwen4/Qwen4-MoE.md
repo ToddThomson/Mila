@@ -27,8 +27,9 @@ belongs to one of them is carried to it in the same change.
 - **Its place among Mila's agents** (*current thinking*, 2026-12-25, `../../../Direction/DynamicDeployment.md` 14): the
   interactive master on the 5060 Ti, with agents of a smaller dense model on the 4070. Where there is one device, it does
   scheduled work as several agents over a paged cache. Neither is built.
-- **Gemma 4 26B-A4B stays whole on its card** (*decided*). It runs within 16 GB of VRAM with no offloading or expert
-  caching. Expert caching is for a model too large for the card, Qwen 4 the first.
+- **Gemma 4 26B-A4B is whole on its card where that is best, and split where it is not** (*decided* 2026-12-28; it had been
+  whole always). The planner decides for each machine, whole first (`../Gemma/Gemma4Experts.md` 3). Not built: today it
+  runs only whole.
 - **Rate is measured, not assumed away** (*decided*). Latency and decode rate are measured, in each role considered,
   before either is relied on.
 - **Qwen 4 27B is a model of its own** (*decided* 2026-12-27): the dense model that replaces Qwen 3.8, with no official
@@ -67,8 +68,8 @@ Not on the card: a tool-calling format, and the `transformers` version it requir
 
 The model accepts images, and v0.21.0 gives it image input. The path from an application to the prompt is Gemma's
 (`../Gemma/Gemma4Modality.md` 5): the decoded image as the boundary, a prompt that carries media, prefix reuse by content,
-and what each application offers. This section holds what is this model's. Video, which the model also accepts, is not in
-this release, as for Gemma.
+and what each application offers. This section holds what is this model's. Video, which the model also accepts, is done last
+in this release and only if there is time, as for Gemma (5.8 there).
 
 Read 2026-12-27 from the published `vision_config` and `modeling_qwen4_moe.py` at `transformers` 5.27.1:
 

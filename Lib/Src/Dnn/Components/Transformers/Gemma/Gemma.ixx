@@ -41,6 +41,7 @@ import Dnn.Components.GemmaConfig;
 import Dnn.Components.GemmaFeedForward;
 import Dnn.Components.GemmaBlock;
 import Dnn.Components.GemmaDrafter;
+import Dnn.Components.GemmaImageEmbedder;
 import Dnn.Components.ITransformerBlock;
 import Dnn.Samplers.SamplingConfig;
 import Dnn.SamplingParams;
@@ -53,6 +54,8 @@ import Dnn.TensorDataType;
 import Dnn.TensorDataTypeTraits;
 import Dnn.LanguageModelNetwork;
 import Dnn.PromptChunks;
+import Dnn.PreparedImage;
+import Dnn.PlacedImage;
 import Dnn.Component;
 import Dnn.ComponentType;
 import Dnn.ModelType;
@@ -136,6 +139,12 @@ namespace Mila::Dnn
         /// CUDA at BF16 and Metal at FP16 and BF16.
         static constexpr bool kDraftModelRuns = OperationSupported<OperationType::SharedKvAttentionOp, TDeviceType, TPrecision, void>;
 
+        using ImageEmbedderType = GemmaImageEmbedder<TDeviceType, TPrecision>;
+
+        /// Where an image can be read: where the prefill attends an image's tokens in both directions (setPrefillKeyBounds),
+        /// CUDA's fused kernels in BF16. Metal's take no such bound yet, and it has no LayerNorm in FP16.
+        static constexpr bool kImagesRun = TDeviceType == DeviceType::Cuda && TPrecision == TensorDataType::BF16;
+
         /// Where a decode can take several tokens in a row, the verify of a draft.
         static constexpr bool kDecodesTokens = TDeviceType == DeviceType::Cuda || TDeviceType == DeviceType::Metal;
 
@@ -196,6 +205,11 @@ namespace Mila::Dnn
          */
         TensorType& prefillFrom( const TokenIndexType& input, dim_t start_offset ) override
         {
+            return prefillWithImages( input, start_offset, {} );
+        }
+
+        TensorType& prefillWithImages( const TokenIndexType& input, dim_t start_offset, std::span<const PlacedImage> images ) override
+        {
             if ( !this->isBuilt() )
                 throw std::runtime_error( "GemmaTransformer must be built before calling prefill()." );
 
@@ -206,6 +220,9 @@ namespace Mila::Dnn
                     "GemmaTransformer::prefillFrom: start_offset {} must lie inside the prompt (length {})",
                     start_offset, T_prompt ) );
 
+            if ( !images.empty() )
+                requireImagesRead( input.shape()[ 0 ] );
+
             this->discardSavedPositionsAt( start_offset );
 
             std::int64_t offset = start_offset;
@@ -215,14 +232,18 @@ namespace Mila::Dnn
             prompt_chunks_.begin();
 
             // Chunked prefill: slice the prompt into prefill_chunk_size_ chunks and
-            // feed each through the heterogeneous layer list to populate the KV cache.
+            // feed each through the heterogeneous layer list to populate the KV cache. A chunk
+            // ends early where it would cut an image.
             while ( offset < T_prompt )
             {
-                const std::int64_t T_actual = std::min( prefill_chunk_size_, T_prompt - offset );
+                const std::int64_t T_actual = prefillChunkEnd( offset, prefill_chunk_size_, T_prompt, images ) - offset;
 
                 const auto chunk_input = prompt_chunks_.chunk( input, offset, T_actual, this->getExecutionContext() );
 
                 TensorType* block_input = &token_embedding_->forward( chunk_input );
+
+                // Causal attention again when the chunk's blocks are done, or have thrown.
+                const KeyBoundsScope bounds( embedImages( *block_input, offset, offset + T_actual, images ), this->getExecutionContext() );
 
                 for ( auto* block : blocks_ )
                 {
@@ -706,6 +727,68 @@ namespace Mila::Dnn
         }
 
         // ====================================================================
+        // Images (Gemma4Modality.md 5)
+        // ====================================================================
+
+        /**
+         * @brief Build an image embedder beside the blocks: a child of this network, priced and built with it.
+         *
+         * Before build().
+         *
+         * @param image_config The embedder's geometry, GemmaImageEmbedderConfig::fromMetadata() of its weights.
+         * @throws std::logic_error      when built already, or an embedder was added before.
+         * @throws std::invalid_argument when its soft tokens are not this network's width, or an image could be longer
+         *                               than the sliding layers' window, across which its tokens would not all attend.
+         */
+        void addImageEmbedder( const GemmaImageEmbedderConfig& image_config )
+            requires ( kImagesRun )
+        {
+            if ( this->isBuilt() || image_embedder_ != nullptr )
+                throw std::logic_error( "GemmaTransformer::addImageEmbedder: before build(), once" );
+
+            if ( image_config.getModelDim() != config_.getModelDim() )
+            {
+                throw std::invalid_argument( std::format(
+                    "GemmaTransformer::addImageEmbedder: the image weights are for a model of width {}, and this one's is {}",
+                    image_config.getModelDim(), config_.getModelDim() ) );
+            }
+
+            if ( image_config.getMaxPatches() > config_.getWindow() )
+            {
+                throw std::invalid_argument( std::format(
+                    "GemmaTransformer::addImageEmbedder: an image of {} tokens is longer than the attention window of {}",
+                    image_config.getMaxPatches(), config_.getWindow() ) );
+            }
+
+            // No context of its own: as a child it is given this network's, which it runs on.
+            image_embedder_ = std::make_shared<ImageEmbedderType>( this->getName() + ".image_embedder", image_config );
+
+            this->addComponent( image_embedder_ );
+        }
+
+        /// Load the image embedder's own weights file into the embedder added before build().
+        void loadImageParameters( WeightsReader& reader )
+            requires ( kImagesRun )
+        {
+            if ( image_embedder_ == nullptr )
+                throw std::logic_error( "GemmaTransformer::loadImageParameters: no image embedder was added" );
+
+            image_embedder_->loadParameters( reader );
+        }
+
+        /// The shortest prefill chunk a plan may choose: an image's tokens, which one chunk holds whole; zero for any.
+        [[nodiscard]] dim_t shortestPrefillChunk() const noexcept
+        {
+            if constexpr ( kImagesRun )
+            {
+                if ( image_embedder_ != nullptr )
+                    return image_embedder_->getConfig().getMaxPatches();
+            }
+
+            return 0;
+        }
+
+        // ====================================================================
         // What Gemma 4's draft model reads (Gemma4Mtp.md 2.1)
         // ====================================================================
 
@@ -925,6 +1008,12 @@ namespace Mila::Dnn
             {
                 if ( drafter_ != nullptr )
                     stats += drafter_->getRequiredMemory( drafterContext( context ) );
+            }
+
+            if constexpr ( kImagesRun )
+            {
+                if ( image_embedder_ != nullptr )
+                    stats += image_embedder_->getRequiredMemory( imageContext( context ) );
             }
 
             const std::size_t granularity = context.getAllocationGranularity();
@@ -1166,6 +1255,12 @@ namespace Mila::Dnn
                     drafter_->build( drafterContext( context ) );
             }
 
+            if constexpr ( kImagesRun )
+            {
+                if ( image_embedder_ != nullptr )
+                    image_embedder_->build( imageContext( context ) );
+            }
+
             if ( context.isInferenceMode() )
             {
                 allocateAndWireGqaWorkspace( B, input_shape[ 1 ] );
@@ -1230,6 +1325,9 @@ namespace Mila::Dnn
 
         // The draft model, when addDrafter() selected one; owned by the component tree as well.
         std::shared_ptr<DrafterType> drafter_{ nullptr };
+
+        // The image embedder, when addImageEmbedder() selected one; owned by the component tree as well.
+        std::shared_ptr<ImageEmbedderType> image_embedder_{ nullptr };
 
         using DraftSamplerType = typename OperationTraits<OperationType::SamplingOp, TDeviceType, TPrecision>::type;
 
@@ -1443,6 +1541,103 @@ namespace Mila::Dnn
             return gqaWorkspaceDeviceBytes<TDeviceType, TPrecision>( granularity, B, config_.getNumHeads(), HS_max, T_ctx,
                 prefill_chunk, score_block > 0 ? score_block : prefill_chunk,
                 prefillScoreWidth( T_ctx, prefill_chunk, score_block ) );
+        }
+
+        /// Clears the key bounds of a chunk that set them, however its passes end.
+        class KeyBoundsScope
+        {
+        public:
+            KeyBoundsScope( bool set, IExecutionContext* context ) noexcept
+                : context_( set ? context : nullptr )
+            {
+            }
+
+            ~KeyBoundsScope()
+            {
+                if ( context_ != nullptr )
+                    context_->clearPrefillKeyBounds();
+            }
+
+            KeyBoundsScope( const KeyBoundsScope& ) = delete;
+            KeyBoundsScope& operator=( const KeyBoundsScope& ) = delete;
+
+        private:
+            IExecutionContext* context_;
+        };
+
+        void requireImagesRead( dim_t sequences ) const
+        {
+            if ( image_embedder_ == nullptr )
+            {
+                throw std::logic_error(
+                    "GemmaTransformer::prefillWithImages: this network was not built with an image embedder (addImageEmbedder)" );
+            }
+
+            if ( sequences != 1 )
+            {
+                throw std::invalid_argument( std::format(
+                    "GemmaTransformer::prefillWithImages: images are read for one sequence, and the prompt has {}", sequences ) );
+            }
+        }
+
+        /**
+         * @brief Write each image of chunk [first, end) over its rows of the chunk's token embeddings, and let those rows
+         *        attend to the image's last token.
+         *
+         * The embeddings are already scaled and a soft token is not (Gemma4Modality.md 5.1).
+         *
+         * @return Whether the chunk holds an image, so whether key bounds are set.
+         */
+        bool embedImages( TensorType& embeddings, dim_t first, dim_t end, std::span<const PlacedImage> images )
+        {
+            if constexpr ( kImagesRun )
+            {
+                const dim_t width = config_.getModelDim();
+                std::vector<dim_t> bounds;
+
+                for ( const PlacedImage& placed : images )
+                {
+                    if ( placed.end() <= first || placed.position >= end )
+                        continue;
+
+                    if ( bounds.empty() )
+                    {
+                        bounds.resize( static_cast<std::size_t>( end - first ) );
+                        std::ranges::iota( bounds, first );
+                    }
+
+                    const dim_t row = placed.position - first;
+                    auto rows = embeddings.view( shape_t{ 1, placed.image.tokens(), width }, row * width );
+
+                    copy( image_embedder_->embed( placed.image ), rows, this->getExecutionContext() );
+                    std::fill_n( bounds.begin() + row, placed.image.tokens(), placed.end() - 1 );
+                }
+
+                if ( bounds.empty() )
+                    return false;
+
+                this->getExecutionContext()->setPrefillKeyBounds( first, bounds );
+
+                return true;
+            }
+            else
+            {
+                ( void )embeddings;
+                ( void )first;
+                ( void )end;
+                ( void )images;
+
+                return false;
+            }
+        }
+
+        /// The context the image embedder is built and priced at: one image of the most patches it is given.
+        BuildContext imageContext( const BuildContext& context ) const
+            requires ( kImagesRun )
+        {
+            const GemmaImageEmbedderConfig& image_config = image_embedder_->getConfig();
+
+            return context.forChild( shape_t{ 1, image_config.getMaxPatches(), image_config.getPatchDim() } );
         }
 
         /// The context the draft model is built and priced at: the network's context, at the draft model's width.

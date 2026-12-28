@@ -379,8 +379,8 @@ namespace Mila::Dnn::Compute
     // -------------------------------------------------------------------------
     // LayerNormOp -- CUDA specializations
     //
-    // GPT-2 lineage. FP32 and FP16 kernels only (no BF16 LayerNorm kernel); the
-    // GPT-2 inference path runs at FP32.
+    // GPT-2 runs at FP32. BF16 is forward only, over contiguous rows, for Gemma 4's
+    // image embedder.
     // -------------------------------------------------------------------------
 
     template<>
@@ -390,9 +390,9 @@ namespace Mila::Dnn::Compute
     };
 
     template<>
-    struct OperationTraits<OperationType::LayerNormOp, DeviceType::Cuda, TensorDataType::FP16, void>
+    struct OperationTraits<OperationType::LayerNormOp, DeviceType::Cuda, TensorDataType::BF16, void>
     {
-        using type = Cuda::LayerNorm::CudaLayerNormOp<TensorDataType::FP16>;
+        using type = Cuda::LayerNorm::CudaLayerNormOp<TensorDataType::BF16>;
     };
 
     // -------------------------------------------------------------------------
