@@ -154,8 +154,8 @@ def not_offered(kind: str, name: str | None) -> None:
 def text_of(content, *, field_name: str) -> str:
     """
     The text of a message's content, given as text or as a list of parts, which join with nothing between them, as
-    the models' own templates join them. A part the model cannot be given -- an image, a file, audio -- is refused
-    rather than dropped.
+    the models' own templates join them. A part the server does not take -- an image, a file, audio -- is refused
+    rather than dropped, whichever model answers.
     """
     if content is None:
         return ""
@@ -178,7 +178,7 @@ def text_of(content, *, field_name: str) -> str:
         if kind in ("text", "input_text", "output_text"):
             texts.append(part.get("text", ""))
         else:
-            raise RequestError(f"{field_name} holds a '{kind}' part, which this model cannot be given")
+            raise RequestError(f"{field_name} holds a '{kind}' part, and this server takes text alone")
 
     return "".join(texts)
 

@@ -132,6 +132,7 @@ namespace Mila::Dnn::Qwen
 
             const nlohmann::ordered_json tools = parseTools( options.tools_json );
             const bool first_is_system = history.front().role == Conversation::Role::System;
+            const std::string system_text = first_is_system ? history.front().content.asReadText() : std::string{};
 
             Conversation::PromptText prompt;
 
@@ -158,7 +159,7 @@ namespace Mila::Dnn::Qwen
 
                 if ( first_is_system )
                 {
-                    const auto content = detail::trim( history.front().content );
+                    const auto content = detail::trim( system_text );
 
                     if ( !content.empty() )
                     {
@@ -168,7 +169,7 @@ namespace Mila::Dnn::Qwen
                 }
 
                 prompt.markup( "<|im_end|>\n" );
-            } else if ( first_is_system && !detail::trim( history.front().content ).empty() ) {
+            } else if ( first_is_system && !detail::trim( system_text ).empty() ) {
                 prompt.markup( "<|im_start|>system\n" );
 
                 if ( !instructions.empty() )
@@ -177,7 +178,7 @@ namespace Mila::Dnn::Qwen
                     prompt.markup( "\n\n" );
                 }
 
-                prompt.data( detail::trim( history.front().content ) );
+                prompt.data( detail::trim( system_text ) );
                 prompt.markup( "<|im_end|>\n" );
             } else if ( !instructions.empty() ) {
                 prompt.markup( "<|im_start|>system\n" );
@@ -190,7 +191,8 @@ namespace Mila::Dnn::Qwen
             for ( std::size_t index = 0; index < history.size(); ++index )
             {
                 const auto& turn = history[ index ];
-                const auto content = detail::trim( turn.content );
+                const std::string read = turn.content.asReadText();
+                const auto content = detail::trim( read );
 
                 switch ( turn.role )
                 {
@@ -279,7 +281,7 @@ namespace Mila::Dnn::Qwen
                 }
 
                 text.markup( "\n" );
-                text.append( formatToolResult( result.tool_name, result.content ) );
+                text.append( formatToolResult( result.tool_name, result.content.asReadText() ) );
             }
 
             const bool thinking = variable( options, "enable_thinking" ) == "true";
@@ -350,7 +352,8 @@ namespace Mila::Dnn::Qwen
                     continue;
                 }
 
-                const auto content = detail::trim( history[ index ].content );
+                const std::string read = history[ index ].content.asReadText();
+                const auto content = detail::trim( read );
 
                 if ( !( content.starts_with( kToolResponseOpen ) && content.ends_with( kToolResponseClose ) ) )
                 {

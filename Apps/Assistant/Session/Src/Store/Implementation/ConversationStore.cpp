@@ -193,6 +193,9 @@ namespace Mila::Assistant
         // Its round record goes with it: it holds all the conversation held (ToolCalling.md 4.1).
         std::filesystem::remove( RoundRecord::pathFor( directory_, id ), failed );
 
+        // And its pictures (Messages.md 8.3).
+        std::filesystem::remove_all( directory_ / id, failed );
+
         return std::filesystem::remove( pathOf( id ), failed );
     }
 

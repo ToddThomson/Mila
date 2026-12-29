@@ -494,8 +494,11 @@ function askForProject()
  * conversation, or the first of a new chat when the session holds one opened from a list. The attachments waiting
  * in the bar go with the new chat.
  */
-function sendTurn( text, attachmentIds, focus = barProject( state ) )
+function sendTurn( message, attachmentIds, focus = barProject( state ) )
 {
+    const text = typeof message === 'string' ? message : message.text;
+    const pieces = typeof message === 'string' ? [ { source: 'typed', text } ] : message.pieces;
+
     // An earlier chat is only read: what is written there goes on in the current chat, which is shown again
     // (AssistantMasterSession.md 7). The setup's chat hands off to a new one (AssistantOnboarding.md 4.4).
     if ( state.viewing !== null )
@@ -515,7 +518,10 @@ function sendTurn( text, attachmentIds, focus = barProject( state ) )
 
     // Where Mila looks: the project the input recognised in the message, else the project in focus, or none for
     // the Workspace. The conversation is one; the session turns it to the project (AssistantMasterSession.md 4.2).
-    send( { type: 'turn.send', stream_id: stream, text, attachment_ids: attachmentIds, focus } );
+    // Its pictures come before its words, and each piece of text says whether it was typed (Messages.md 5.2).
+    const parts = [ ...attachmentIds.map( ( id ) => ( { type: 'image', attachment_id: id } ) ), ...pieces.map( ( piece ) => ( { type: 'text', ...piece } ) ) ];
+
+    send( { type: 'turn.send', stream_id: stream, text, parts, attachment_ids: attachmentIds, focus } );
 }
 
 /**
@@ -961,6 +967,7 @@ const actions = {
     shortcutLabel,
     transmit: ( message ) => transport.send( message ),
     pathForFile: ( file ) => transport.pathForFile( file ),
+    keepPicture: ( file ) => transport.keepPicture( file ),
     getState: () => state
 };
 

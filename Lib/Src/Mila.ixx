@@ -167,6 +167,7 @@ export import Dnn.Model;
 export import Dnn.SequenceLogLikelihood;
 export import Dnn.WeightQuantization;
 export import Dnn.KvCacheCompression;
+export import Dnn.DecodedImage;
 export import Dnn.PreparedImage;
 export import Dnn.PlacedImage;
 export import Dnn.ModelState;
@@ -351,6 +352,9 @@ export import Deployment.DeploymentPlanner;
 // The conversation a chat template renders, and the protocol interface each template implements.
 export import Dnn.Models.Conversation.Role;
 export import Dnn.Models.Conversation.ToolCall;
+export import Dnn.Models.Conversation.ContentSource;
+export import Dnn.Models.Conversation.ImageContent;
+export import Dnn.Models.Conversation.Content;
 export import Dnn.Models.Conversation.Turn;
 export import Dnn.Models.Conversation.TemplateVariable;
 export import Dnn.Models.Conversation.PromptOptions;
@@ -376,6 +380,7 @@ export import Dnn.Models.LlamaChatProtocol;
 
 export import Dnn.Models.GemmaModel;
 export import Dnn.Models.GemmaModelConfig;
+export import Dnn.Models.GemmaImagePreparation;
 export import Dnn.Models.GemmaProtocol;
 export import Dnn.Models.GemmaChatProtocol;
 
@@ -534,6 +539,8 @@ export import Data.TokenSequenceLoader;
 // ============================================================================
 // Agents - a model at work in a program (Direction.md 3.2, ToolCalling.md)
 // ============================================================================
+export import Agents.ImageDetails;
+export import Agents.ImageDecoder;
 export import Agents.ToolNeeds;
 export import Agents.ResultOrigin;
 export import Agents.ToolResult;

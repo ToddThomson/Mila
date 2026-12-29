@@ -103,6 +103,9 @@ namespace Mila::ChatApp
         request.withAllowedDevices( devices ).withKvCacheCompression(
             kv_cache.value_or( Dnn::KvCacheCompression::None ) );
 
+        // Chat takes no pictures until its decoder is contained (Messages.md 4.4), so it does not hold the weights for them.
+        request.withTextAlone();
+
         if ( quantization_applied_at_load )
         {
             request.withWeightQuantization( quantization );

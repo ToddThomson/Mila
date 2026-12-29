@@ -138,6 +138,23 @@ VARIABLES = {
 }
 
 
+# Messages with pictures, for the family whose model reads them. The template writes one image token for each, which the
+# checkpoint's processor repeats for each patch between its two markers.
+IMAGE_CASES = {
+    "gemma": {
+        "image_then_text": ([{"role": "user", "content": [
+            {"type": "image"}, {"type": "text", "text": "  What is in this picture?\n"}]}], None, {}),
+        "text_between_images": ([{"role": "user", "content": [
+            {"type": "text", "text": "Compare "}, {"type": "image"}, {"type": "text", "text": " with "}, {"type": "image"}]},
+            {"role": "assistant", "content": "They match."},
+            {"role": "user", "content": [{"type": "image"}]}], None, {}),
+        "image_in_result": ([SYSTEM, ASK, {"role": "assistant", "content": "", "tool_calls": [WEATHER_CALL]},
+                             {"role": "tool", "tool_call_id": "c1", "name": "get_weather", "content": [
+                                 {"type": "image"}, {"type": "text", "text": "Sunny, 21 C"}]}], [WEATHER], {}),
+    },
+}
+
+
 def load_template(family):
     directory, special = TEMPLATES[family]
     snapshots = sorted((HUB / directory / "snapshots").iterdir(), key=lambda path: path.stat().st_mtime)
@@ -170,6 +187,8 @@ def main():
     for name, (base, variables) in VARIABLES[arguments.family].items():
         messages, tools, _ = CASES[base]
         cases[name] = (messages, tools, variables)
+
+    cases.update(IMAGE_CASES.get(arguments.family, {}))
 
     # Qwen 4's template orders a run of results by their call ids; a Mila turn carries none, so its results keep the
     # order they are given, as the template keeps them without ids.

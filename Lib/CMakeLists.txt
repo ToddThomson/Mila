@@ -530,6 +530,9 @@ PUBLIC
         # The one runtime-to-compile-time quantization bridge, imported by the models below.
         "Src/Dnn/Models/Conversation/Conversation.Role.ixx"
         "Src/Dnn/Models/Conversation/Conversation.ToolCall.ixx"
+        "Src/Dnn/Models/Conversation/Conversation.ContentSource.ixx"
+        "Src/Dnn/Models/Conversation/Conversation.ImageContent.ixx"
+        "Src/Dnn/Models/Conversation/Conversation.Content.ixx"
         "Src/Dnn/Models/Conversation/Conversation.Turn.ixx"
         "Src/Dnn/Models/Conversation/Conversation.TemplateVariable.ixx"
         "Src/Dnn/Models/Conversation/Conversation.PromptOptions.ixx"
@@ -552,6 +555,7 @@ PUBLIC
         "Src/Dnn/Models/LlaMa/Llama.ChatProtocol.ixx"
         "Src/Dnn/Models/LlaMa/Llama.Architecture.ixx"
         "Src/Dnn/Models/Gemma/GemmaModel.ixx"
+        "Src/Dnn/Models/Gemma/Gemma.ImagePreparation.ixx"
         "Src/Dnn/Models/Gemma/Gemma.Protocol.ixx"
         "Src/Dnn/Models/Gemma/Gemma.ChatProtocol.ixx"
         "Src/Dnn/Models/Gemma/Gemma.Architecture.ixx"
@@ -600,6 +604,7 @@ PUBLIC
         "Src/Dnn/Core/Models/Model.ixx"
         "Src/Dnn/Core/Generation/SequenceLogLikelihood.ixx"
         "Src/Dnn/Core/Generation/PromptPrefixReuse.ixx"
+        "Src/Dnn/Core/Generation/DecodedImage.ixx"
         "Src/Dnn/Core/Generation/PreparedImage.ixx"
         "Src/Dnn/Core/Generation/PlacedImage.ixx"
         "Src/Dnn/Core/Models/ModelState.ixx"
@@ -1344,6 +1349,8 @@ target_sources(Mila
     PUBLIC
         FILE_SET module_files
         TYPE CXX_MODULES FILES
+            "Src/Agents/Images/ImageDetails.ixx"
+            "Src/Agents/Images/ImageDecoder.ixx"
             "Src/Agents/Tools/ToolNeeds.ixx"
             "Src/Agents/Tools/ResultOrigin.ixx"
             "Src/Agents/Tools/ToolResult.ixx"
@@ -1417,8 +1424,23 @@ target_sources(Mila
         "Src/Networking/Implementation/HttpReplyReader.cpp"
         "Src/Agents/Implementation/Agent.cpp"
         "Src/Agents/Implementation/SharedModel.cpp"
+        "Src/Agents/Images/Implementation/ImageDetails.cpp"
+        "Src/Agents/Images/Implementation/ImageDecoder.cpp"
         "Src/Agents/ProvidedTools/Implementation/WebPageReader.cpp"
 )
+
+# ----------------------------------------------------------------------------
+# Mila::Agents -- the system's picture decoder (Messages.md 4)
+#
+# Windows' own. macOS's (ImageIO) and Linux's (libjpeg-turbo and libpng) are not written: until they are, a picture is
+# refused there by name.
+# ----------------------------------------------------------------------------
+if(WIN32)
+    target_sources(Mila PRIVATE "Src/Agents/Images/Implementation/ImageDecoder.Windows.cpp")
+    target_link_libraries(Mila PRIVATE ole32 windowscodecs)
+else()
+    target_sources(Mila PRIVATE "Src/Agents/Images/Implementation/ImageDecoder.Absent.cpp")
+endif()
 
 # ----------------------------------------------------------------------------
 # Mila::Agents -- the file calls a tool's grant makes

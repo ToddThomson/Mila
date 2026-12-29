@@ -55,6 +55,14 @@ namespace Mila::Assistant
 
             return lower;
         }
+
+        constexpr std::string_view kKept = "kept";
+        constexpr std::string_view kWaiting = "waiting";
+
+        bool waits( const nlohmann::json& entry )
+        {
+            return entry.value( "state", std::string( kKept ) ) != kKept;
+        }
     }
 
     PersonRecord::PersonRecord( std::filesystem::path file )
@@ -99,7 +107,8 @@ namespace Mila::Assistant
         return entries;
     }
 
-    nlohmann::json PersonRecord::add( std::string_view text, std::string_view kind, nlohmann::json from, std::string_view by )
+    nlohmann::json PersonRecord::add( std::string_view text, std::string_view kind, nlohmann::json from, std::string_view by,
+        const std::vector<std::string>& had_read, std::string_view name )
     {
         const std::string line = oneLine( text );
 
@@ -120,22 +129,114 @@ namespace Mila::Assistant
 
         std::vector<nlohmann::json> entries = stored();
 
-        for ( const nlohmann::json& entry : entries )
+        for ( nlohmann::json& entry : entries )
         {
-            if ( folded( entry.value( "text", std::string{} ) ) == folded( line ) )
+            if ( folded( entry.value( "text", std::string{} ) ) != folded( line ) )
             {
-                return entry;
+                continue;
             }
+
+            if ( waits( entry ) && had_read.empty() )
+            {
+                entry[ "state" ] = kKept;
+                entry[ "from" ] = std::move( from );
+                entry.erase( "had_read" );
+                save( entries );
+            }
+
+            return entry;
         }
 
         const auto now = std::chrono::floor<std::chrono::seconds>( std::chrono::system_clock::now() );
         nlohmann::json entry = { { "id", newStoreIdentifier( "person" ) }, { "text", line }, { "kind", kind },
-            { "from", std::move( from ) }, { "by", by }, { "time", std::format( "{:%FT%TZ}", now ) } };
+            { "from", std::move( from ) }, { "by", by }, { "time", std::format( "{:%FT%TZ}", now ) },
+            { "state", had_read.empty() ? kKept : kWaiting } };
+
+        if ( !had_read.empty() )
+        {
+            entry[ "had_read" ] = had_read;
+        }
+
+        if ( !name.empty() )
+        {
+            entry[ "name" ] = name;
+        }
 
         entries.push_back( entry );
         save( entries );
 
         return entry;
+    }
+
+    std::optional<nlohmann::json> PersonRecord::keep( std::string_view id )
+    {
+        std::vector<nlohmann::json> entries = stored();
+        const auto found = std::ranges::find_if( entries, [id]( const nlohmann::json& entry )
+            {
+                return entry.value( "id", std::string{} ) == id && waits( entry );
+            } );
+
+        if ( found == entries.end() )
+        {
+            return std::nullopt;
+        }
+
+        ( *found )[ "state" ] = kKept;
+        found->erase( "had_read" );
+        std::optional<nlohmann::json> kept( std::in_place, *found );
+
+        if ( kept->contains( "name" ) )
+        {
+            entries.erase( found );
+        }
+
+        save( entries );
+
+        return kept;
+    }
+
+    std::size_t PersonRecord::sortEarlier( const std::function<bool( const nlohmann::json& )>& is_trusted )
+    {
+        std::vector<nlohmann::json> entries = stored();
+        std::size_t waiting = 0;
+        bool changed = false;
+
+        for ( nlohmann::json& entry : entries )
+        {
+            if ( entry.contains( "state" ) )
+            {
+                continue;
+            }
+
+            const bool trusted = is_trusted( entry );
+            entry[ "state" ] = trusted ? kKept : kWaiting;
+            waiting += trusted ? 0 : 1;
+            changed = true;
+        }
+
+        if ( changed )
+        {
+            save( entries );
+        }
+
+        return waiting;
+    }
+
+    bool isFromThePersonAlone( const nlohmann::json& entry, const std::optional<nlohmann::json>& chat )
+    {
+        if ( entry.value( "by", std::string{} ) == "person" )
+        {
+            return true;
+        }
+
+        if ( !chat || !chat->is_object() || !chat->value( "sources_kept", false ) )
+        {
+            return false;
+        }
+
+        const auto exposure = chat->find( "exposure" );
+
+        return exposure != chat->end() && exposure->is_array() && exposure->empty();
     }
 
     bool PersonRecord::remove( std::string_view id )
@@ -158,7 +259,8 @@ namespace Mila::Assistant
 
     std::string PersonRecord::promptView() const
     {
-        const std::vector<nlohmann::json> newest_first = entries();
+        std::vector<nlohmann::json> newest_first = entries();
+        std::erase_if( newest_first, waits );
 
         if ( newest_first.empty() )
         {

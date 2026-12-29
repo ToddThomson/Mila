@@ -103,6 +103,18 @@ namespace Mila::Assistant
             {
                 modalities.push_back( modality );
             }
+
+            // Asked of the model itself, which reads pictures only where its package carries their weights.
+            if ( model_.agent().model().model().readsImages() && !std::ranges::contains( modalities, nlohmann::ordered_json( "image" ) ) )
+            {
+                modalities.push_back( "image" );
+            }
+        }
+
+        {
+            const std::lock_guard<std::mutex> lock( picture_model_mutex_ );
+            picture_model_ = resident ? model_.name() : std::string{};
+            picture_model_reads_ = resident && model_.agent().model().model().readsImages();
         }
 
         // The setup's download runs on its own thread, and the session is at work while it does.

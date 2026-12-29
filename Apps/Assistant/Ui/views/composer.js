@@ -2,14 +2,18 @@
 // that becomes Stop while a reply is written. In a chat it is the reply box; elsewhere what is typed goes on with the
 // conversation begun here, or begins a chat. A file dropped anywhere on the main pane attaches.
 
-import { element, iconButton, setIcon, clear, previewOrIcon, milaMark } from '../dom.js';
+import { attachmentName, element, iconButton, setIcon, clear, previewOrIcon, milaMark } from '../dom.js';
 import { isBusy, barProject, chatEnded, onboardingRunning, conversationShowsExchange, otherChat, projectNamedIn,
     messageFocus, chatContext, currentChat } from '../state.js';
 import { barPrompt } from '../format.js';
+import { textOfPieces } from '../message-parts.js';
+import { createMessageEditor } from './message-editor.js';
 
-const maximumRows = 12;
-
-const imageTypes = [ 'image/png', 'image/jpeg' ];
+// The kinds a system decodes (Messages.md 4); a HEIC is one Chromium names only on some systems, so its name counts too.
+const imageTypes = [ 'image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif' ];
+const imageExtensions = [ '.png', '.jpg', '.jpeg', '.webp', '.heic', '.heif' ];
+// What the page itself can draw.
+const previewTypes = [ 'image/png', 'image/jpeg', 'image/webp' ];
 const audioTypes = [ 'audio/wav', 'audio/x-wav', 'audio/wave' ];
 
 export function createComposerView( root, dropZone, actions )
@@ -21,7 +25,8 @@ export function createComposerView( root, dropZone, actions )
     const otherIcon = element( 'span', 'other-chat-icon' );
     const otherStatus = element( 'span', 'other-chat-status' );
     const chips = element( 'div', 'attachment-chips' );
-    const input = element( 'textarea', 'composer-input' );
+    const fields = element( 'div', 'composer-fields' );
+    const hiddenNote = element( 'div', 'hidden-line composer-hidden-line' );
     const line = element( 'div', 'composer-line' );
     const row = element( 'div', 'composer-row' );
     const attach = iconButton( 'quiet-icon attach-button', 'attach', 'Attach a file', 'attach' );
@@ -43,14 +48,18 @@ export function createComposerView( root, dropZone, actions )
     // The project chip the person set aside, until the message no longer names it.
     let setAside = null;
     let shownFocus = null;
+    // The files whose previews wait for the session to accept them: a preview reads the file, which for one kept online
+    // would fetch it (Messages.md 8.1).
+    const waitingFiles = new Map();
+
+    const editor = createMessageEditor( fields, { changed: onInput, pressed: onInputPointerDown, submit: submitTurn, pasted: onPasted } );
 
     other.type = 'button';
     other.hidden = true;
     other.addEventListener( 'animationend', () => other.classList.remove( 'lit' ) );
     setIcon( otherIcon, 'chats' );
     other.append( otherIcon, otherStatus );
-    input.rows = 1;
-    input.setAttribute( 'aria-label', 'Message' );
+    hiddenNote.hidden = true;
     picker.type = 'file';
     picker.multiple = true;
     picker.hidden = true;
@@ -59,37 +68,30 @@ export function createComposerView( root, dropZone, actions )
     focusRemove.type = 'button';
     focusMark.append( focusName, focusRemove );
     row.append( attach, focusMark, hint, submit );
-    line.append( milaMark( 'composer-mark' ), input );
-    form.append( other, chips, line, row );
+    line.append( milaMark( 'composer-mark' ), fields );
+    form.append( other, chips, hiddenNote, line, row );
     root.append( form, picker );
     dropZone.append( dropOverlay );
-
-    function resize()
-    {
-        input.style.height = 'auto';
-
-        const style = window.getComputedStyle( input );
-        const lineHeight = parseFloat( style.lineHeight );
-        const limit = lineHeight * maximumRows;
-        const height = Math.min( input.scrollHeight, limit );
-
-        input.style.height = height + 'px';
-    }
 
     function submitTurn()
     {
         const state = actions.getState();
-        const text = input.value.trim();
+        const pieces = editor.pieces();
+        const attachments = state.attachments.filter( ( attachment ) => attachment.status !== 'refused' );
 
-        if ( isBusy( state ) || text.length === 0 || state.session === null || state.session.model === null )
+        // A picture still being opened may yet be refused, so the message waits for it rather than go without it.
+        const opening = attachments.some( ( attachment ) => attachment.status === 'pending' );
+
+        if ( isBusy( state ) || opening || ( pieces.length === 0 && attachments.length === 0 ) || state.session === null || state.session.model === null )
             return;
 
-        const attachmentIds = state.attachments.filter( ( attachment ) => attachment.status !== 'refused' ).map( ( attachment ) => attachment.id );
+        // Only typed words name where Mila looks.
+        const focus = messageFocus( state, editor.typedText(), setAside );
 
-        actions.sendTurn( text, attachmentIds, messageFocus( state, text, setAside ) );
-        input.value = '';
+        actions.sendTurn( { text: textOfPieces( pieces ), pieces }, attachments.map( ( attachment ) => attachment.id ), focus );
+        editor.setTyped( '' );
         setAside = null;
-        resize();
+        renderHidden();
         renderFocus( actions.getState() );
     }
 
@@ -115,18 +117,11 @@ export function createComposerView( root, dropZone, actions )
         submitTurn();
     }
 
-    function onKeyDown( event )
-    {
-        if ( event.key !== 'Enter' || event.shiftKey || event.isComposing )
-            return;
-
-        event.preventDefault();
-        submitTurn();
-    }
-
     function kindOf( file )
     {
-        if ( imageTypes.includes( file.type ) )
+        const name = file.name.toLowerCase();
+
+        if ( imageTypes.includes( file.type ) || imageExtensions.some( ( extension ) => name.endsWith( extension ) ) )
             return 'image';
 
         if ( audioTypes.includes( file.type ) )
@@ -135,23 +130,30 @@ export function createComposerView( root, dropZone, actions )
         return null;
     }
 
-    function addFile( file )
+    /**
+     * A file as an attachment. A picture with no path, such as a snip, is kept by the window in a file of its own.
+     *
+     * @param source attached, dropped or pasted.
+     */
+    async function addFile( file, source )
     {
         const identifier = 'attachment-' + nextAttachmentNumber;
         nextAttachmentNumber = nextAttachmentNumber + 1;
 
         const kind = kindOf( file );
-        const path = actions.pathForFile( file );
-        const request = { type: 'attachment.add', attachment_id: identifier, kind, name: file.name, path };
+        const named = actions.pathForFile( file );
+        const path = named === null && kind === 'image' ? await actions.keepPicture( file ) : named;
+        // Chromium calls every picture pasted without a file image.png, which names nothing.
+        const name = named === null && source === 'pasted' ? '' : file.name;
+        const request = { type: 'attachment.add', attachment_id: identifier, kind, name, path, source };
         const reason = localRefusal( kind, path );
 
         if ( reason === null )
         {
-            // The preview stays in the page: the session reads the file from its path.
-            const previewUrl = kind === 'image' ? URL.createObjectURL( file ) : null;
-            const shown = { ...request, previewUrl };
+            if ( previewTypes.includes( file.type ) )
+                waitingFiles.set( identifier, file );
 
-            actions.dispatch( shown );
+            actions.dispatch( request );
             actions.transmit( request );
 
             return;
@@ -164,27 +166,54 @@ export function createComposerView( root, dropZone, actions )
     }
 
     /**
-     * What the page can refuse without asking: a file of no kind a model reads, or one that is
-     * not on this computer, such as a picture dragged out of a web page.
+     * What the page can refuse without asking: a file of no kind a model reads, or one with no path on this computer.
      */
     function localRefusal( kind, path )
     {
         if ( kind === null )
-            return 'Only PNG and JPEG images and WAV audio can be attached.';
+            return 'Only pictures can be attached: PNG, JPEG, WebP and HEIC.';
 
         if ( path === null )
-            return 'Only files saved on this computer can be attached.';
+            return kind === 'image' ? 'This picture is too large to paste. Save it, then attach the file.' : 'Only files saved on this computer can be attached.';
 
         return null;
     }
 
-    function addFiles( files )
+    function addFiles( files, source = 'attached' )
     {
         if ( attachRefusal !== null )
             return;
 
         for ( const file of files )
-            addFile( file );
+            addFile( file, source );
+    }
+
+    /** A paste of a picture alone attaches it; one that has words is its words, whatever picture of them came with it. */
+    function onPasted( clipboard )
+    {
+        if ( clipboard.getData( 'text/plain' ).length > 0 || clipboard.files.length === 0 )
+            return false;
+
+        addFiles( Array.from( clipboard.files ), 'pasted' );
+
+        return true;
+    }
+
+    /** A picture dragged from a web page by its address alone. The address is not fetched (Messages.md 8.1). */
+    function isPictureAddress( event )
+    {
+        const { types } = event.dataTransfer;
+
+        return !types.includes( 'Files' ) && types.includes( 'text/uri-list' ) && /<img\b/i.test( event.dataTransfer.getData( 'text/html' ) );
+    }
+
+    function refuseAddress()
+    {
+        const identifier = 'attachment-' + nextAttachmentNumber;
+        nextAttachmentNumber = nextAttachmentNumber + 1;
+
+        actions.dispatch( { type: 'attachment.add', attachment_id: identifier, kind: 'image', name: 'Picture', path: null } );
+        actions.dispatch( { type: 'attachment.refused', attachment_id: identifier, reason: 'Copy the picture and paste it here.' } );
     }
 
     function onAttachClick()
@@ -213,6 +242,8 @@ export function createComposerView( root, dropZone, actions )
         const identifier = target.dataset.identifier;
         const removed = actions.getState().attachments.find( ( attachment ) => attachment.id === identifier );
         const message = { type: 'attachment.remove', attachment_id: identifier };
+
+        waitingFiles.delete( identifier );
 
         if ( removed !== undefined && removed.previewUrl !== null )
             URL.revokeObjectURL( removed.previewUrl );
@@ -244,6 +275,17 @@ export function createComposerView( root, dropZone, actions )
 
     function onDrop( event )
     {
+        if ( event.dataTransfer !== null && isPictureAddress( event ) )
+        {
+            event.preventDefault();
+            event.stopPropagation();
+
+            if ( attachRefusal === null )
+                refuseAddress();
+
+            return;
+        }
+
         if ( !hasFiles( event ) )
             return;
 
@@ -251,7 +293,7 @@ export function createComposerView( root, dropZone, actions )
         dropOverlay.hidden = true;
 
         const files = Array.from( event.dataTransfer.files );
-        addFiles( files );
+        addFiles( files, 'dropped' );
     }
 
     function onOtherClick()
@@ -274,19 +316,19 @@ export function createComposerView( root, dropZone, actions )
 
     function onFocusRemove()
     {
-        setAside = projectNamedIn( actions.getState(), input.value );
+        setAside = projectNamedIn( actions.getState(), editor.typedText() );
         renderFocus( actions.getState() );
-        input.focus();
+        editor.focus();
     }
 
     function onInput()
     {
-        resize();
-
         const state = actions.getState();
 
-        if ( setAside !== null && projectNamedIn( state, input.value ) !== setAside )
+        if ( setAside !== null && projectNamedIn( state, editor.typedText() ) !== setAside )
             setAside = null;
+
+        renderHidden();
 
         renderFocus( state );
     }
@@ -294,28 +336,28 @@ export function createComposerView( root, dropZone, actions )
     form.addEventListener( 'submit', onSubmit );
     focusRemove.addEventListener( 'click', onFocusRemove );
     other.addEventListener( 'click', onOtherClick );
-    input.addEventListener( 'pointerdown', onInputPointerDown );
-    input.addEventListener( 'keydown', onKeyDown );
-    input.addEventListener( 'input', onInput );
     attach.addEventListener( 'click', onAttachClick );
     picker.addEventListener( 'change', onPickerChange );
     chips.addEventListener( 'click', onChipClick );
     dropZone.addEventListener( 'dragover', onDragOver );
     dropZone.addEventListener( 'dragleave', onDragLeave );
-    dropZone.addEventListener( 'drop', onDrop );
+    // Before a field takes the drop for itself, which would put a picture's address in it as text.
+    dropZone.addEventListener( 'drop', onDrop, { capture: true } );
     submit.type = 'submit';
 
     function buildChip( attachment )
     {
         const chip = element( 'span', 'attachment-chip' );
         const icon = element( 'span', 'attachment-icon' );
-        const name = element( 'span', 'attachment-name', attachment.name );
-        const removeLabel = 'Remove ' + attachment.name;
+        const refused = attachment.status === 'refused';
+        const shownName = attachmentName( attachment );
+        const name = element( 'span', 'attachment-name', refused ? attachment.reason : shownName );
+        const removeLabel = 'Remove ' + shownName;
         const remove = iconButton( 'quiet-icon chip-remove', 'close', removeLabel, 'remove-attachment' );
 
-        chip.classList.toggle( 'refused', attachment.status === 'refused' );
+        chip.classList.toggle( 'refused', refused );
         chip.classList.toggle( 'pending', attachment.status === 'pending' );
-        chip.title = attachment.status === 'refused' ? attachment.reason : attachment.name;
+        chip.title = shownName;
         remove.dataset.identifier = attachment.id;
         setIcon( icon, attachment.kind === 'audio' ? 'audio' : 'image' );
         chip.append( previewOrIcon( attachment, icon ), name, remove );
@@ -329,6 +371,7 @@ export function createComposerView( root, dropZone, actions )
             return;
 
         lastAttachments = state.attachments;
+        showPreviews( state.attachments );
         clear( chips );
 
         for ( const attachment of state.attachments )
@@ -340,6 +383,23 @@ export function createComposerView( root, dropZone, actions )
         chips.hidden = state.attachments.length === 0;
     }
 
+    /** Previews for what the session has accepted, which it has found to be on this computer and a picture. */
+    function showPreviews( attachments )
+    {
+        for ( const attachment of attachments )
+        {
+            const file = waitingFiles.get( attachment.id );
+
+            if ( file === undefined || attachment.status === 'pending' )
+                continue;
+
+            waitingFiles.delete( attachment.id );
+
+            if ( attachment.status === 'accepted' )
+                attachment.previewUrl = URL.createObjectURL( file );
+        }
+    }
+
     /**
      * Why attach is off for this model, in the reader's words, or null when it is on.
      */
@@ -349,7 +409,7 @@ export function createComposerView( root, dropZone, actions )
             return 'Load a model to attach files.';
 
         if ( session.modalities.length === 0 )
-            return session.model + ' reads text only, so it cannot take images or audio.';
+            return session.model + ' reads text only, so it cannot take pictures.';
 
         return null;
     }
@@ -359,7 +419,7 @@ export function createComposerView( root, dropZone, actions )
         const accepted = [];
 
         if ( session !== null && session.modalities.includes( 'image' ) )
-            accepted.push( ...imageTypes );
+            accepted.push( ...imageTypes, ...imageExtensions );
 
         if ( session !== null && session.modalities.includes( 'audio' ) )
             accepted.push( ...audioTypes );
@@ -378,7 +438,7 @@ export function createComposerView( root, dropZone, actions )
         attachRefusal = refusalFor( session );
         attach.classList.toggle( 'disabled', attachRefusal !== null );
         attach.setAttribute( 'aria-disabled', attachRefusal === null ? 'false' : 'true' );
-        attach.title = attachRefusal === null ? 'Attach an image or audio clip' : attachRefusal;
+        attach.title = attachRefusal === null ? 'Attach a picture' : attachRefusal;
         picker.accept = acceptFor( session );
 
         const project = state.projects.find( ( candidate ) => candidate.id === barProject( state ) ) ?? null;
@@ -391,10 +451,10 @@ export function createComposerView( root, dropZone, actions )
         // Going on with the conversation shown, it is a reply, wherever the person is (review, 2026-12-10).
         const replying = state.place !== 'chat' && conversationShowsExchange( state );
 
-        input.placeholder = !loaded ? ( waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation' )
+        editor.setPlaceholder( !loaded ? ( waiting ? 'Getting Mila ready…' : 'Load a model to start a conversation' )
             : replying ? 'Reply to Mila'
-            : barPrompt( project === null ? state.place : 'project', project === null ? null : project.name, state.askingForProject, chatEnded( state ) );
-        input.disabled = !loaded;
+            : barPrompt( project === null ? state.place : 'project', project === null ? null : project.name, state.askingForProject, chatEnded( state ) ) );
+        editor.setDisabled( !loaded );
         submit.disabled = elsewhere;
         hint.hidden = elsewhere;
 
@@ -417,9 +477,10 @@ export function createComposerView( root, dropZone, actions )
 
     function renderFocus( state )
     {
-        const named = projectNamedIn( state, input.value );
+        const typed = editor.typedText();
+        const named = projectNamedIn( state, typed );
         const chip = named !== null && named !== setAside;
-        const focus = messageFocus( state, input.value, setAside );
+        const focus = messageFocus( state, typed, setAside );
         const project = state.projects.find( ( candidate ) => candidate.id === focus ) ?? null;
         // In the Workspace the input says nothing: it is open to anything.
         const name = project === null ? '' : project.name;
@@ -435,6 +496,15 @@ export function createComposerView( root, dropZone, actions )
         focusRemove.hidden = !chip;
         focusName.textContent = name;
         focusMark.title = name;
+    }
+
+    /** Something hidden in a short paste, said over the box; a block says its own. */
+    function renderHidden()
+    {
+        const said = editor.sentenceHiddenLine();
+
+        hiddenNote.hidden = said === null;
+        hiddenNote.textContent = said === null ? '' : said;
     }
 
     // A state in a word (CLAUDE.md, Mila Assistant's UI): none for a conversation at rest.
@@ -472,19 +542,18 @@ export function createComposerView( root, dropZone, actions )
 
     function focus()
     {
-        input.focus();
+        editor.focus();
     }
 
     /** Words put in the bar for the person to go on from, the caret after them; nothing is sent. */
     function prefill( text )
     {
-        if ( input.disabled )
+        if ( editor.isDisabled() )
             return;
 
-        input.value = text;
+        editor.setTyped( text );
         onInput();
-        input.focus();
-        input.setSelectionRange( text.length, text.length );
+        editor.focus();
     }
 
     /**
@@ -492,7 +561,7 @@ export function createComposerView( root, dropZone, actions )
      */
     function play( text )
     {
-        input.value = text;
+        editor.setTyped( text );
         onInput();
         submitTurn();
     }

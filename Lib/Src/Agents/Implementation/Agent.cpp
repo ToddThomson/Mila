@@ -25,6 +25,11 @@ import Distribution.ModelStore;
 import Distribution.SamplingRecommendation;
 import Distribution.FamilySampling;
 import Deployment.ModelHandle;
+import Dnn.DecodedImage;
+import Dnn.PreparedImage;
+import Dnn.Models.Conversation.Content;
+import Agents.ImageDecoder;
+import Agents.ExposureSource;
 import Agents.Tool;
 import Agents.ToolQuestion;
 import Agents.ToolAnswer;
@@ -148,6 +153,26 @@ namespace Mila::Agents
         std::jthread watcher_;
     };
 
+    namespace
+    {
+        /// Give a model that takes no pictures a line in the place of each (Messages.md 3).
+        void asTheModelTakes( std::vector<Conversation::Turn>& turns, bool reads_images )
+        {
+            if ( reads_images )
+            {
+                return;
+            }
+
+            for ( Conversation::Turn& turn : turns )
+            {
+                if ( !turn.content.images().empty() )
+                {
+                    turn.content = turn.content.asRead( false );
+                }
+            }
+        }
+    }
+
     std::optional<OpenRefusal> Agent::check( std::string_view name, const Deployment::Request& request, const ModelStore& store )
     {
         const std::optional<InstalledModel> installed = InstalledModel::find( name, store );
@@ -252,16 +277,16 @@ namespace Mila::Agents
         return std::move( *this );
     }
 
-    Conversation::Prompt Agent::prompt( std::string_view message ) const
+    Conversation::Prompt Agent::prompt( const Conversation::Content& message ) const
     {
         const auto conversation = session_.conversation();
         std::vector<Conversation::Turn> turns( conversation.begin(), conversation.end() );
-        turns.push_back( { Conversation::Role::User, std::string( message ) } );
+        turns.push_back( { Conversation::Role::User, message } );
 
         return render( turns );
     }
 
-    dim_t Agent::promptTokens( std::string_view message ) const
+    dim_t Agent::promptTokens( const Conversation::Content& message ) const
     {
         return static_cast<dim_t>( encode( prompt( message ) ).size() );
     }
@@ -283,18 +308,25 @@ namespace Mila::Agents
         return compactionTrigger( *policy );
     }
 
-    Response Agent::respond( std::string_view message, const EventSink& on_event, std::stop_token stop )
+    Response Agent::respond( const Conversation::Content& message, const EventSink& on_event, std::stop_token stop )
     {
         return respond( message, std::span<const Conversation::ToolCall>{}, on_event, stop );
     }
 
-    Response Agent::respond( std::string_view message, std::span<const Conversation::ToolCall> placed,
+    Response Agent::respond( const Conversation::Content& message, std::span<const Conversation::ToolCall> placed,
         const EventSink& on_event, std::stop_token stop )
     {
         // Refused before anything joins or runs, so no placed call runs ahead of one that cannot.
         for ( const auto& call : placed )
         {
             session_.gate().checkPlaced( call.name, call.arguments );
+        }
+
+        if ( const auto images = message.images(); !images.empty() && !handle().model().readsImages() )
+        {
+            throw std::invalid_argument( images.front().name.empty()
+                ? std::format( "'{}' takes no pictures, so the message was not sent", handle().name() )
+                : std::format( "'{}' takes no pictures, so '{}' was not sent", handle().name(), images.front().name ) );
         }
 
         const auto conversation = session_.conversation();
@@ -313,7 +345,7 @@ namespace Mila::Agents
         }
     }
 
-    Response Agent::respondToMessage( std::string_view message, std::span<const Conversation::ToolCall> placed,
+    Response Agent::respondToMessage( const Conversation::Content& message, std::span<const Conversation::ToolCall> placed,
         const EventSink& on_event, std::stop_token stop )
     {
         const auto emit = [&]( const AgentEvent& event )
@@ -334,8 +366,9 @@ namespace Mila::Agents
         std::vector<Conversation::Turn>& history = session_.turns();
         const AgentLimits& limits = session_.limits();
 
-        history.push_back( { Conversation::Role::User, std::string( message ) } );
+        history.push_back( { Conversation::Role::User, message } );
         continued_.reset();
+        dropUnusedImages();
 
         RoundPrompt next = nextRound();
         Conversation::Prompt& prompt = next.prompt;
@@ -376,6 +409,12 @@ namespace Mila::Agents
             response.status = GenerateStatus::ContextOverflow;
 
             return response;
+        }
+
+        // Before any call runs, so the first one is already asked about.
+        for ( ExposureSource& source : exposureOf( message, std::chrono::system_clock::now() ) )
+        {
+            session_.gate().expose( std::move( source ) );
         }
 
         if ( !placed.empty() )
@@ -428,6 +467,9 @@ namespace Mila::Agents
                 {
                     return static_cast<int>( std::min<dim_t>( tokens_allowed, std::numeric_limits<int>::max() ) );
                 } );
+
+            const std::vector<PreparedImage> images = preparedImages( prompt );
+            params.images = images;
 
             // The next conversation then reads its own words alone, and not the system prompt and the tools again.
             params.shared_prefix = sharedPrefix( next );
@@ -618,13 +660,14 @@ namespace Mila::Agents
 
             if ( !runs_calls )
             {
-                history.push_back( { Conversation::Role::Assistant, reply.content, {}, {}, std::move( reasoning ) } );
+                history.push_back( { Conversation::Role::Assistant,
+                    { reply.content, Conversation::ContentSource::Model }, {}, {}, std::move( reasoning ) } );
 
                 return response;
             }
 
             history.push_back(
-                { Conversation::Role::Assistant, reply.content, calls, {}, std::move( reasoning ) } );
+                { Conversation::Role::Assistant, { reply.content, Conversation::ContentSource::Model }, calls, {}, std::move( reasoning ) } );
 
             if ( limits.rounds && round + 1 >= *limits.rounds )
             {
@@ -667,7 +710,7 @@ namespace Mila::Agents
                     for ( std::size_t rest = index + 1; rest < calls.size(); ++rest )
                     {
                         history.push_back( { Conversation::Role::Tool,
-                            std::string( stoppedResult( clock, false ) ), {}, calls[ rest ].name } );
+                            { std::string( stoppedResult( clock, false ) ), Conversation::ContentSource::Tool }, {}, calls[ rest ].name } );
                     }
 
                     response.status = GenerateStatus::ClientCancelled;
@@ -744,7 +787,7 @@ namespace Mila::Agents
 
         continued_.reset();
 
-        return compactConversation( std::nullopt, emit, stop );
+        return compactConversation( nullptr, emit, stop );
     }
 
     const Deployment::Plan& Agent::plan() const noexcept
@@ -877,6 +920,7 @@ namespace Mila::Agents
         const auto rendered = [&]( std::span<const Conversation::Turn> turns )
             {
                 RoundPrompt whole{ render( turns ), {}, framed_by, turns.size() };
+                whole.rendered_images = whole.prompt.images.size();
                 whole.tokens = encode( whole.prompt );
                 whole.rendered_text = whole.prompt.text.size();
                 whole.rendered_tokens = whole.tokens.size();
@@ -897,6 +941,9 @@ namespace Mila::Agents
             // changed, and reads what it wrote where it wrote it, its turn still open.
             next = rendered( history.first( continued_->rendered_turns ) );
             next.prompt.append( continued_->prompt, continued_->rendered_text );
+            next.prompt.images.insert( next.prompt.images.end(),
+                continued_->prompt.images.begin() + static_cast<std::ptrdiff_t>( continued_->rendered_images ),
+                continued_->prompt.images.end() );
             next.tokens.insert( next.tokens.end(),
                 continued_->tokens.begin() + static_cast<std::ptrdiff_t>( continued_->rendered_tokens ),
                 continued_->tokens.end() );
@@ -911,10 +958,13 @@ namespace Mila::Agents
             --first_result;
         }
 
-        const Conversation::Prompt after = handle().protocol()->continueWithToolResults(
-            history.subspan( first_result ), promptOptions() );
+        std::vector<Conversation::Turn> results( history.begin() + static_cast<std::ptrdiff_t>( first_result ), history.end() );
+        asTheModelTakes( results, handle().model().readsImages() );
+
+        const Conversation::Prompt after = handle().protocol()->continueWithToolResults( results, promptOptions() );
 
         next.prompt.append( after );
+        next.prompt.images.insert( next.prompt.images.end(), after.images.begin(), after.images.end() );
         next.prompt.reply_begins_in_reasoning = after.reply_begins_in_reasoning;
 
         const std::vector<std::int32_t> added = encode( after );
@@ -1001,6 +1051,7 @@ namespace Mila::Agents
         }
 
         turns.insert( turns.end(), history.begin(), history.end() );
+        asTheModelTakes( turns, handle().model().readsImages() );
 
         return handle().protocol()->formatPrompt( turns, options );
     }
@@ -1028,6 +1079,88 @@ namespace Mila::Agents
     std::vector<std::int32_t> Agent::encode( const Conversation::Prompt& prompt ) const
     {
         return handle().tokenizer().encodeSegments( prompt.text, prompt.segments );
+    }
+
+    const PreparedImage& Agent::preparedImage( const Conversation::ImageContent& image )
+    {
+        const auto held = std::ranges::find( prepared_images_, image, &std::pair<Conversation::ImageContent, PreparedImage>::first );
+
+        if ( held != prepared_images_.end() )
+        {
+            return held->second;
+        }
+
+        return prepared_images_.emplace_back( image, handle().model().prepareImage( decodeImage( image ) ) ).second;
+    }
+
+    std::vector<PreparedImage> Agent::preparedImages( const Conversation::Prompt& prompt )
+    {
+        std::vector<PreparedImage> prepared;
+
+        for ( const Conversation::ImageContent& image : prompt.images )
+        {
+            prepared.push_back( preparedImage( image ) );
+        }
+
+        return prepared;
+    }
+
+    void Agent::dropUnusedImages()
+    {
+        std::vector<Conversation::ImageContent> held;
+
+        for ( const Conversation::Turn& turn : session_.conversation() )
+        {
+            held.append_range( turn.content.images() );
+        }
+
+        std::erase_if( prepared_images_, [&]( const auto& prepared )
+            {
+                return std::ranges::find( held, prepared.first ) == held.end();
+            } );
+    }
+
+    std::vector<Conversation::Content::Part> Agent::carriedImages(
+        std::span<const Conversation::Turn> replaced, const Conversation::Content* message, const CompactionPolicy& policy )
+    {
+        std::vector<Conversation::Content::Part> carried;
+
+        if ( !handle().model().readsImages() )
+        {
+            return carried;
+        }
+
+        const dim_t most = compactionTrigger( policy ) / 4;
+        dim_t taken = 0;
+
+        for ( const Conversation::Turn& turn : std::views::reverse( replaced ) )
+        {
+            for ( const Conversation::Content::Part& part : std::views::reverse( turn.content.parts() ) )
+            {
+                const auto* image = std::get_if<Conversation::Content::Image>( &part );
+                const bool answered = message != nullptr && std::ranges::find( message->parts(), part ) != message->parts().end();
+
+                if ( image == nullptr || answered || std::ranges::find( carried, part ) != carried.end() )
+                {
+                    continue;
+                }
+
+                taken += preparedImage( image->image ).tokens();
+
+                if ( taken > most )
+                {
+                    std::ranges::reverse( carried );
+
+                    return carried;
+                }
+
+                carried.push_back( part );
+            }
+        }
+
+        std::ranges::reverse( carried );
+
+        return carried;
     }
 
     dim_t Agent::sharedPrefix( const RoundPrompt& round )
@@ -1065,9 +1198,9 @@ namespace Mila::Agents
         return static_cast<dim_t>( tokens.size() ) >= compactionTrigger( *policy );
     }
 
-    bool Agent::messageFitsAlone( std::string_view message ) const
+    bool Agent::messageFitsAlone( const Conversation::Content& message ) const
     {
-        const std::array<Conversation::Turn, 1> alone{ Conversation::Turn{ Conversation::Role::User, std::string( message ) } };
+        const std::array<Conversation::Turn, 1> alone{ Conversation::Turn{ Conversation::Role::User, message } };
 
         return fitsContext( encode( render( alone ) ) );
     }
@@ -1075,7 +1208,7 @@ namespace Mila::Agents
     template<typename TEmit>
     bool Agent::compactNow( CompactionRun& run, const TEmit& emit )
     {
-        const CompactionOutcome outcome = compactConversation( run.message, emit, run.stop );
+        const CompactionOutcome outcome = compactConversation( &run.message, emit, run.stop );
 
         if ( outcome == CompactionOutcome::Compacted || outcome == CompactionOutcome::ReasoningCleared )
         {
@@ -1091,18 +1224,39 @@ namespace Mila::Agents
 
     bool Agent::isSummaryTurn( const Conversation::Turn& turn ) noexcept
     {
-        return turn.role == Conversation::Role::User && turn.content.starts_with( kSummaryHeading );
+        if ( turn.role != Conversation::Role::User || turn.content.empty() )
+        {
+            return false;
+        }
+
+        const auto* first = std::get_if<Conversation::Content::Text>( &turn.content.parts().front() );
+
+        return first != nullptr && first->text.starts_with( kSummaryHeading );
     }
 
-    std::string Agent::messageSection( std::string_view message )
+    void Agent::addMessageSection( Conversation::Content& content, const Conversation::Content& message )
     {
-        return std::format( "\n\n{}\n\n{}", kMessageHeading, message );
+        content.add( Conversation::Content::Text( std::format( "\n\n{}\n\n", kMessageHeading ), Conversation::ContentSource::Model ) );
+
+        for ( const Conversation::Content::Part& part : message.parts() )
+        {
+            content.add( part );
+        }
     }
 
-    void Agent::takeMessageFromSummaryTurn( std::string_view message )
+    void Agent::takeMessageFromSummaryTurn( const Conversation::Content& message )
     {
-        std::string& content = session_.turns().front().content;
-        content.resize( content.size() - messageSection( message ).size() );
+        // The parts addMessageSection added: the message's own, and its heading before them.
+        Conversation::Content& content = session_.turns().front().content;
+        const std::size_t kept = content.parts().size() - message.parts().size() - 1;
+        Conversation::Content without;
+
+        for ( const Conversation::Content::Part& part : std::span( content.parts() ).first( kept ) )
+        {
+            without.add( part );
+        }
+
+        content = std::move( without );
     }
 
     std::size_t Agent::turnInProgress( bool message_is_pending ) const
@@ -1166,7 +1320,7 @@ namespace Mila::Agents
         // The note below is itself tokens, and decoding a cut can round either way.
         static constexpr dim_t kMarginTokens = 32;
 
-        const std::vector<std::int32_t> tokens = handle().tokenizer().encodeData( turn.content );
+        const std::vector<std::int32_t> tokens = handle().tokenizer().encodeData( turn.content.asReadText() );
         const dim_t kept = static_cast<dim_t>( tokens.size() ) - tokens_over - kMarginTokens;
 
         if ( kept <= 0 )
@@ -1174,11 +1328,11 @@ namespace Mila::Agents
             return false;
         }
 
-        turn.content = handle().tokenizer().decode(
+        std::string beginning = handle().tokenizer().decode(
             std::span<const std::int32_t>( tokens.data(), static_cast<std::size_t>( kept ) ) );
 
-        dropIncompleteLastCharacter( turn.content );
-        turn.content += "\n[The rest of this turn was too long to read.]";
+        dropIncompleteLastCharacter( beginning );
+        turn.content = beginning + "\n[The rest of this turn was too long to read.]";
 
         return true;
     }
@@ -1200,6 +1354,9 @@ namespace Mila::Agents
         GenerateParams params;
         params.sampling = samplingWith( variables );
         params.max_new_tokens = static_cast<int>( std::min<dim_t>( policy.summary_tokens, std::numeric_limits<int>::max() ) );
+
+        const std::vector<PreparedImage> images = preparedImages( prompt );
+        params.images = images;
 
         Conversation::ReplyReader reader = handle().protocol()->readReply( prompt );
 
@@ -1241,7 +1398,7 @@ namespace Mila::Agents
     }
 
     template<typename TEmit>
-    CompactionOutcome Agent::compactConversation( std::optional<std::string_view> message, const TEmit& emit, std::stop_token stop )
+    CompactionOutcome Agent::compactConversation( const Conversation::Content* message, const TEmit& emit, std::stop_token stop )
     {
         const CompactionPolicy& policy = *session_.compaction();
         std::vector<Conversation::Turn>& history = session_.turns();
@@ -1319,8 +1476,15 @@ namespace Mila::Agents
             }
         } else {
             const Conversation::PromptOptions options = summaryOptions( policy );
-            const Conversation::Turn instruction{ Conversation::Role::User,
-                policy.instruction.empty() ? defaultCompactionInstruction( policy.summary_tokens ) : policy.instruction };
+            std::string asked_for = policy.instruction.empty() ? defaultCompactionInstruction( policy.summary_tokens ) : policy.instruction;
+
+            // Those too old to be carried are gone but for what the summary says of them.
+            if ( std::ranges::any_of( read, []( const Conversation::Turn& turn ) { return !turn.content.images().empty(); } ) )
+            {
+                asked_for += kDescribeImages;
+            }
+
+            const Conversation::Turn instruction{ Conversation::Role::User, { std::move( asked_for ), Conversation::ContentSource::Program } };
 
             Conversation::Prompt prompt;
             std::vector<std::int32_t> tokens;
@@ -1363,7 +1527,7 @@ namespace Mila::Agents
             {
                 failure = "there is no room to write a summary";
             } else {
-                const std::string_view earlier = isSummaryTurn( history.front() ) ? std::string_view( history.front().content ) : std::string_view{};
+                const std::string earlier = isSummaryTurn( history.front() ) ? history.front().content.text() : std::string{};
                 bool worth_another_try = false;
                 summary = writeSummary( policy, prompt, tokens, options.template_variables, earlier, stop, failure, worth_another_try );
 
@@ -1405,16 +1569,28 @@ namespace Mila::Agents
             }
         }
 
+        Conversation::Content shortened( std::move( text ), Conversation::ContentSource::Model );
+
+        if ( const auto images = carriedImages( std::span( history ).first( turns_to_replace ), message, policy ); !images.empty() )
+        {
+            shortened.add( Conversation::Content::Text( std::format( "\n\n{}\n", kImagesHeading ), Conversation::ContentSource::Model ) );
+
+            for ( const Conversation::Content::Part& image : images )
+            {
+                shortened.add( image );
+            }
+        }
+
         if ( message )
         {
-            text += messageSection( *message );
+            addMessageSection( shortened, *message );
         }
 
         // The vector the response holds a reference to stays the same object.
         std::vector<Conversation::Turn> replaced;
         replaced.swap( history );
 
-        history.push_back( { Conversation::Role::User, std::move( text ) } );
+        history.push_back( { Conversation::Role::User, std::move( shortened ) } );
         history.insert( history.end(),
             replaced.begin() + static_cast<std::ptrdiff_t>( turns_to_replace + ( message_is_pending ? 1 : 0 ) ), replaced.end() );
 
@@ -1438,7 +1614,7 @@ namespace Mila::Agents
     }
 
     template<typename TEmit>
-    void Agent::dropOldestUnread( std::string_view message, const TEmit& emit )
+    void Agent::dropOldestUnread( const Conversation::Content& message, const TEmit& emit )
     {
         const CompactionPolicy& policy = *session_.compaction();
         std::vector<Conversation::Turn>& history = session_.turns();
@@ -1447,22 +1623,26 @@ namespace Mila::Agents
         const std::size_t first_droppable = isSummaryTurn( history.front() ) ? 1 : 0;
         const std::size_t pending = history.size() - 1;
 
-        std::string opening = first_droppable == 1 ? history.front().content : std::string( kSummaryHeading );
+        Conversation::Content opening = first_droppable == 1 ? history.front().content
+            : Conversation::Content( std::string( kSummaryHeading ), Conversation::ContentSource::Model );
+        std::string added;
 
-        if ( !opening.contains( kTurnsDroppedNote ) )
+        if ( !opening.text().contains( kTurnsDroppedNote ) )
         {
-            opening += std::format( "\n\n{}", kTurnsDroppedNote );
+            added += std::format( "\n\n{}", kTurnsDroppedNote );
         }
 
         if ( first_droppable == 0 && !policy.kept.empty() )
         {
-            opening += std::format( "\n\n{}", kKeptHeading );
+            added += std::format( "\n\n{}", kKeptHeading );
 
             for ( const std::string& entry : policy.kept )
             {
-                opening += std::format( "\n\n{}", entry );
+                added += std::format( "\n\n{}", entry );
             }
         }
+
+        opening.add( Conversation::Content::Text( std::move( added ), Conversation::ContentSource::Model ) );
 
         // The opening joins the first turn kept, or the message as a summary's turn does, so that a template that
         // wants turns to alternate is given what it always is.
@@ -1475,9 +1655,21 @@ namespace Mila::Agents
                     turn.reasoning.clear();
                 }
 
-                remaining.front().content = first == pending
-                    ? opening + messageSection( message )
-                    : std::format( "{}\n\n{}", opening, remaining.front().content );
+                Conversation::Content joined = opening;
+
+                if ( first == pending )
+                {
+                    addMessageSection( joined, message );
+                } else {
+                    joined.add( Conversation::Content::Text( "\n\n", Conversation::ContentSource::Model ) );
+
+                    for ( const Conversation::Content::Part& part : remaining.front().content.parts() )
+                    {
+                        joined.add( part );
+                    }
+                }
+
+                remaining.front().content = std::move( joined );
 
                 return remaining;
             };
@@ -1577,7 +1769,7 @@ namespace Mila::Agents
         {
             // Every call in the conversation keeps a result, so the next prompt renders.
             session_.turns().push_back(
-                { Conversation::Role::Tool, std::string( stoppedResult( clock, outcome.ran ) ), {}, call.name } );
+                { Conversation::Role::Tool, { std::string( stoppedResult( clock, outcome.ran ) ), Conversation::ContentSource::Tool }, {}, call.name } );
 
             return false;
         }
@@ -1604,7 +1796,7 @@ namespace Mila::Agents
         called.decision = ToolDecision::NotRun;
         emit( called );
 
-        session_.turns().push_back( { Conversation::Role::Tool, result, {}, call.name } );
+        session_.turns().push_back( { Conversation::Role::Tool, { result, Conversation::ContentSource::Tool }, {}, call.name } );
     }
 
     void Agent::answerUnreadable( std::string_view span )
@@ -1616,26 +1808,80 @@ namespace Mila::Agents
         if ( !why.empty() )
             result += " " + why;
 
-        session_.turns().push_back( { Conversation::Role::Tool, std::move( result ), {}, std::string( kUnreadableCallName ) } );
+        session_.turns().push_back(
+            { Conversation::Role::Tool, { std::move( result ), Conversation::ContentSource::Tool }, {}, std::string( kUnreadableCallName ) } );
     }
 
-    void Agent::cutToResultTokens( ToolOutcome& outcome ) const
+    void Agent::cutToResultTokens( ToolOutcome& outcome )
     {
-        const std::vector<std::int32_t> tokens = handle().tokenizer().encodeData( outcome.result );
-        const dim_t total = static_cast<dim_t>( tokens.size() );
-        const dim_t kept = *outcome.result_tokens;
-
-        if ( total <= kept )
+        if ( resultTokens( outcome.result ) > *outcome.result_tokens )
         {
-            return;
+            outcome.result = cutResult( outcome.result, *outcome.result_tokens, ", the most this tool may give" );
+        }
+    }
+
+    dim_t Agent::resultTokens( const Conversation::Content& result )
+    {
+        dim_t tokens = static_cast<dim_t>( handle().tokenizer().encodeData( result.text() ).size() );
+
+        // A model that takes no pictures reads a line in each one's place, which is counted with the prompt.
+        if ( handle().model().readsImages() )
+        {
+            for ( const Conversation::ImageContent& image : result.images() )
+            {
+                tokens += preparedImage( image ).tokens();
+            }
         }
 
-        outcome.result = handle().tokenizer().decode(
-            std::span<const std::int32_t>( tokens.data(), static_cast<std::size_t>( kept ) ) );
+        return tokens;
+    }
 
-        dropIncompleteLastCharacter( outcome.result );
-        outcome.result += std::format(
-            "\n[The result was cut to its first {} of {} tokens, the most this tool may give.]", kept, total );
+    Conversation::Content Agent::cutResult( const Conversation::Content& result, dim_t kept, std::string_view why )
+    {
+        const std::vector<std::int32_t> tokens = handle().tokenizer().encodeData( result.text() );
+        const dim_t total = static_cast<dim_t>( tokens.size() );
+        std::vector<Conversation::ImageContent> images = result.images();
+        const std::size_t image_count = images.size();
+        dim_t text_kept = kept;
+
+        if ( handle().model().readsImages() )
+        {
+            for ( const Conversation::ImageContent& image : images )
+            {
+                text_kept -= preparedImage( image ).tokens();
+            }
+
+            while ( text_kept < 0 && !images.empty() )
+            {
+                text_kept += preparedImage( images.back() ).tokens();
+                images.pop_back();
+            }
+        }
+
+        std::string text = result.text();
+
+        if ( total > text_kept )
+        {
+            text = handle().tokenizer().decode(
+                std::span<const std::int32_t>( tokens.data(), static_cast<std::size_t>( std::max<dim_t>( text_kept, 0 ) ) ) );
+
+            dropIncompleteLastCharacter( text );
+            text += std::format( "\n[The result was cut to its first {} of {} tokens{}.]", text_kept, total, why );
+        }
+
+        if ( images.size() < image_count )
+        {
+            text += std::format( "\n[{} of its {} pictures were left out for want of room.]", image_count - images.size(), image_count );
+        }
+
+        Conversation::Content cut( std::move( text ), Conversation::ContentSource::Tool );
+
+        for ( Conversation::ImageContent& image : images )
+        {
+            cut.add( Conversation::Content::Image( std::move( image ), Conversation::ContentSource::Tool ) );
+        }
+
+        return cut;
     }
 
     std::string_view Agent::stoppedResult( const ResponseClock& clock, bool while_running ) noexcept
@@ -1651,7 +1897,7 @@ namespace Mila::Agents
     template<typename TEmit>
     void Agent::addResult( const Conversation::ToolCall& call, ToolOutcome outcome, const TEmit& emit, CompactionRun& compaction )
     {
-        std::string& result = outcome.result;
+        Conversation::Content& result = outcome.result;
         bool is_error = outcome.is_error;
         std::vector<Conversation::Turn>& history = session_.turns();
 
@@ -1667,22 +1913,18 @@ namespace Mila::Agents
 
         if ( tokensOverReplyRoom( prompt_tokens ) > 0 )
         {
-            const std::vector<std::int32_t> result_tokens = handle().tokenizer().encodeData( result );
-            const dim_t total = static_cast<dim_t>( result_tokens.size() );
+            const Conversation::Content whole = std::move( result );
+            const dim_t total = resultTokens( whole );
             dim_t kept = total - tokensOverReplyRoom( prompt_tokens );
 
-            result = std::format(
-                "Error: the result of '{}' was {} tokens, and the context has no room left for it.", call.name, total );
+            result = Conversation::Content( std::format(
+                "Error: the result of '{}' was {} tokens, and the context has no room left for it.", call.name, total ),
+                Conversation::ContentSource::Tool );
             is_error = true;
 
             while ( kept > 0 )
             {
-                std::string cut = handle().tokenizer().decode(
-                    std::span<const std::int32_t>( result_tokens.data(), static_cast<std::size_t>( kept ) ) );
-
-                dropIncompleteLastCharacter( cut );
-                cut += std::format(
-                    "\n[The result was cut to its first {} of {} tokens to fit the context.]", kept, total );
+                Conversation::Content cut = cutResult( whole, kept, " to fit the context" );
 
                 history.back().content = cut;
                 prompt_tokens = nextRound().tokens;
@@ -1701,7 +1943,9 @@ namespace Mila::Agents
             history.back().content = result;
         }
 
-        AgentEvent called{ AgentEvent::Kind::ToolCalled, history.back().content };
+        const std::string words = history.back().content.text();
+
+        AgentEvent called{ AgentEvent::Kind::ToolCalled, words };
         called.call = &call;
         called.is_error = is_error;
         called.decision = outcome.decision;

@@ -5,6 +5,7 @@
 import { protocol } from 'electron';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { chatPictureFile } from './kept-pictures.js';
 import { appScheme, appFile, appFramePolicy } from './app-frame.js';
 
 export const pageScheme = 'mila';
@@ -57,9 +58,11 @@ function notFound()
 }
 
 /**
- * Only files inside the page's folder are served; a path that climbs out of it is not found.
+ * Only files inside the page's folder are served, and the pictures of a chat; a path that climbs out is not found.
+ *
+ * @param chatsFolder Gives the folder of the session's chats, or null before the session has said it.
  */
-export function servePage( pageRoot )
+export function servePage( pageRoot, chatsFolder = () => null )
 {
     async function handle( request )
     {
@@ -67,6 +70,15 @@ export function servePage( pageRoot )
             return notFound();
 
         const parsed = new URL( request.url );
+        const picture = chatPictureFile( chatsFolder(), parsed.pathname );
+
+        if ( picture !== null )
+        {
+            const headers = { 'content-type': picture.contentType, 'x-content-type-options': 'nosniff' };
+
+            return readFile( picture.file ).then( ( body ) => new Response( body, { headers } ), notFound );
+        }
+
         const relative = decodeURIComponent( parsed.pathname );
         const file = path.resolve( pageRoot, '.' + relative );
         const inside = file.startsWith( pageRoot + path.sep );

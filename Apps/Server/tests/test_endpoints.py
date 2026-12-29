@@ -472,7 +472,10 @@ def test_an_image_part_is_refused_not_dropped(serve):
     http, _ = serve(OpenAIAdapter(), mila.ChatProtocol.qwen(), "Hi.")
     content = [{"type": "text", "text": "What is this?"}, {"type": "image_url", "image_url": {"url": "x"}}]
 
-    assert http.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": content}]}).status_code == 400
+    refused = http.post("/v1/chat/completions", json={"messages": [{"role": "user", "content": content}]})
+
+    assert refused.status_code == 400
+    assert "this server takes text alone" in refused.text
 
 
 def test_a_malformed_call_is_answered_as_text_not_dispatched(serve):

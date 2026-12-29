@@ -7,6 +7,7 @@ module Assistant.RecordSearch;
 
 import std;
 import nlohmann.json;
+import Assistant.StoredContent;
 
 import Mila;
 
@@ -233,7 +234,7 @@ namespace Mila::Assistant
 
                 if ( role == "user" )
                 {
-                    asked = text( message, "content" );
+                    asked = storedText( message );
 
                     if ( index + 1 < messages->size() && text( ( *messages )[ index + 1 ], "role" ) == "assistant" )
                     {

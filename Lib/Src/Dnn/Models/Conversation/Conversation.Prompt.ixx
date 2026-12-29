@@ -6,6 +6,7 @@
 export module Dnn.Models.Conversation.Prompt;
 
 import std;
+export import Dnn.Models.Conversation.ImageContent;
 export import Dnn.Models.Conversation.PromptText;
 
 namespace Mila::Dnn::Conversation
@@ -23,5 +24,8 @@ namespace Mila::Dnn::Conversation
     export struct Prompt : PromptText
     {
         bool reply_begins_in_reasoning{ false };
+
+        /// The pictures the text has positions for, in order. A model that reads none is given a prompt with none.
+        std::vector<ImageContent> images;
     };
 }

@@ -36,6 +36,8 @@ import Assistant.PromptTool;
 import Assistant.RecordSearch;
 import Assistant.ResidentAgent;
 import Assistant.RoundRecord;
+import Assistant.AttachedPictures;
+import Assistant.ChatPictures;
 import Assistant.RoundTimer;
 import Assistant.SearchKeyFile;
 import Assistant.SearchKeyStore;
@@ -286,11 +288,20 @@ namespace Mila::Assistant
         /// *This chat has read* (AssistantInterface.md 5.6); null in a chat that has not.
         nlohmann::json hasRead( const Mila::Agents::ToolQuestion& question ) const;
 
+        /// One thing from outside a chat has read or been given, in the person's words.
+        std::string sourceWords( const Mila::Agents::ExposureSource& source ) const;
+
+        /// The latest things from outside the open chat has, three at most; none for a chat with none.
+        std::vector<std::string> outsideWords() const;
+
         /**
          * @brief In a chat that has read from outside, the address or search words a call sends when the person's own
          *        messages never wrote them, compared literally; null otherwise (AssistantInterface.md 5.6).
          */
         nlohmann::json notInPersonsWords( const Mila::Agents::ToolQuestion& question ) const;
+
+        /// Whether words that are not the person's own are in something they pasted, so the question can say so.
+        bool inWhatWasBrought( const nlohmann::json& words ) const;
 
         void callAnswered( const ToolCall& call, std::string_view result, bool is_error, bool exposes );
 
@@ -846,6 +857,9 @@ namespace Mila::Assistant
 
         void forgetAboutPerson( const nlohmann::json& request );
 
+        /// person.keep: an entry that waited is kept, and every later chat is told it (AssistantPersonRecord.md 3.1).
+        void keepAboutPerson( const nlohmann::json& request );
+
         /// skip_question: the name skipped, or the whole setup, which ends it.
         std::string skipQuestion( const std::string& arguments );
 
@@ -959,10 +973,18 @@ namespace Mila::Assistant
         // ---- Attachments ------------------------------------------------------------------
 
         /**
-         * @brief Every attachment is refused, by name: no model this build runs takes an image or audio yet
-         *        (InstalledModel's isSupportedModality), so session.state lists no modality to accept one for.
+         * @brief Open a picture the page attaches and hold it until its message is sent, or refuse it by name.
+         *
+         * Runs on the thread of its own that attachments have, so neither a reply nor the person's Stop waits for a large one.
          */
-        void refuseAttachment( const nlohmann::json& request );
+        void addAttachment( const nlohmann::json& request );
+
+        /**
+         * @brief What the person sent, each part with where it came from, or why it cannot be sent.
+         *
+         * `parts` holds texts, each with its `source`, and the pictures' ids. A request without them is typed text.
+         */
+        std::expected<Mila::Dnn::Conversation::Content, std::string> messageContent( const nlohmann::json& request );
 
         // ---- Events of the process's own --------------------------------------------------
 
@@ -1025,9 +1047,10 @@ namespace Mila::Assistant
 
         static std::string_view roleName( Role role );
 
-        static nlohmann::json turnToJson( const Turn& turn );
+        /// Keeps the turn's pictures with the open chat first.
+        nlohmann::json turnToJson( const Turn& turn );
 
-        static Turn turnFromJson( const nlohmann::json& stored );
+        Turn turnFromJson( const nlohmann::json& stored, const std::string& chat ) const;
 
         /// The turn in flight, as its rounds come to it.
         struct TurnRecord
@@ -1058,6 +1081,10 @@ namespace Mila::Assistant
         std::string no_model_reason_;
 
         ConversationStore store_;
+
+        // The pictures of those conversations, beside them.
+        ChatPictures chat_pictures_;
+
         ProjectStore projects_;
 
         /// What Mila knows of the person, beside the settings (AssistantPersonRecord.md 2).
@@ -1105,6 +1132,14 @@ namespace Mila::Assistant
         std::mutex output_mutex_;
 
         RequestQueue queue_;
+
+        // The pictures the page attached, opened by a thread of their own, and whether the resident model takes any: that
+        // thread may not ask the model, which a load can replace meanwhile.
+        AttachedPictures attached_pictures_;
+        RequestQueue attachment_queue_;
+        std::mutex picture_model_mutex_;
+        std::string picture_model_;
+        bool picture_model_reads_{ false };
 
         // Locks the model's memory while Mila is in use and lets it go when it is not (Deployment.md 12.10); what it
         // brings back first is the page's "Getting ready".
@@ -1343,7 +1378,8 @@ namespace Mila::Assistant
         // A project's app read and changed by Mila, each new version checked by the window first (4.6).
         AppChanges app_changes_{ [this]( std::string_view type, nlohmann::ordered_json fields ) { send( type, std::move( fields ) ); } };
 
-        // Last, so it is joined before anything it uses is destroyed.
+        // Last, so they are joined before anything they use is destroyed.
         std::jthread onboarding_worker_;
+        std::jthread attachment_worker_;
     };
 }

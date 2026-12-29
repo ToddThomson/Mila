@@ -89,12 +89,14 @@ add_executable( MilaTests
     "Dnn/Models/Qwen/Qwen.Protocol.cpp"
     # Each template's protocol against the checkpoint's own chat_template.jinja (ModelHandle.md P1).
     "Dnn/Models/ChatProtocolForArchitecture.cpp"
+    "Dnn/Models/Conversation.Content.cpp"
     "Dnn/Models/Conversation.PromptText.cpp"
     "Dnn/Models/Conversation.ReplyReader.cpp"
     "Dnn/Models/Conversation.RepetitionWatch.cpp"
     "Dnn/Models/Conversation.CallCycle.cpp"
     "Dnn/Models/QuantizationDispatch.cpp"
     "Dnn/Models/Gemma/Gemma.ChatProtocol.cpp"
+    "Dnn/Models/Gemma/Gemma.ImagePreparation.cpp"
     "Dnn/Models/LlaMa/Llama.ChatProtocol.cpp"
     "Dnn/Models/Qwen/Qwen.ChatProtocol.cpp"
     "Dnn/Models/Qwen4/Qwen4.ChatProtocol.cpp"
@@ -209,11 +211,17 @@ target_sources( MilaTests PRIVATE
     "Agents/ToolGate.cpp"
     "Agents/Session.cpp"
     "Agents/WebPageReader.cpp"
+    "Agents/ImageDecoder.cpp"
 )
+
+# The pictures ImageDecoder.cpp opens, drawn by the script beside them.
+set_source_files_properties( "Agents/ImageDecoder.cpp" PROPERTIES
+    COMPILE_DEFINITIONS "MILA_TEST_PICTURES_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/Agents/Pictures\"" )
 
 if(MILA_ENABLE_CUDA)
     target_sources( MilaTests PRIVATE
         "Agents/Agent.Cuda.cpp"
+        "Agents/Agent.Images.Cuda.cpp"
         "Agents/SharedModel.Cuda.cpp"
     )
 endif()

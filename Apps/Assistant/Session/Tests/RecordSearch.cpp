@@ -59,18 +59,18 @@ namespace Mila::Tests::Apps::Assistant
     {
         const Mila::Agents::ToolResult found = findRecords( "Northern Power", store(), projects(), "" );
 
-        EXPECT_NE( found.text.find( "1 exchange" ), std::string::npos ) << found.text;
-        EXPECT_NE( found.text.find( "In the chat \"Electricity bill\", in the project Household, changed 2026-05-20, the user wrote" ),
-            std::string::npos ) << found.text;
-        EXPECT_NE( found.text.find( "and Mila replied: \"Noted. The invoice is due on the 12th of June.\"" ), std::string::npos ) << found.text;
-        EXPECT_NE( found.text.find( "182.40 for April" ), std::string::npos );
+        EXPECT_NE( found.content.text().find( "1 exchange" ), std::string::npos ) << found.content.text();
+        EXPECT_NE( found.content.text().find( "In the chat \"Electricity bill\", in the project Household, changed 2026-05-20, the user wrote" ),
+            std::string::npos ) << found.content.text();
+        EXPECT_NE( found.content.text().find( "and Mila replied: \"Noted. The invoice is due on the 12th of June.\"" ), std::string::npos ) << found.content.text();
+        EXPECT_NE( found.content.text().find( "182.40 for April" ), std::string::npos );
         EXPECT_EQ( found.origin, ResultOrigin::Application ) << "the person's own words exposed the chat";
     }
 
     TEST( RecordSearchTest, EveryWordMustBeInTheMessageCaseFoldedAndCommonWordsNarrowNothing )
     {
-        EXPECT_NE( findRecords( "the INVOICE from june", store(), projects(), "" ).text.find( "Mila replied" ), std::string::npos );
-        EXPECT_NE( findRecords( "invoice bicycle", store(), projects(), "" ).text.find( "Nothing in the user's" ), std::string::npos );
+        EXPECT_NE( findRecords( "the INVOICE from june", store(), projects(), "" ).content.text().find( "Mila replied" ), std::string::npos );
+        EXPECT_NE( findRecords( "invoice bicycle", store(), projects(), "" ).content.text().find( "Nothing in the user's" ), std::string::npos );
     }
 
     TEST( RecordSearchTest, AnAnswerIsFoundByTheQuestionItAnswersAndTheWordsMaySpanBoth )
@@ -79,12 +79,12 @@ namespace Mila::Tests::Apps::Assistant
             nlohmann::json::array( { message( "user", "Which tomatoes did we choose for the south bed?" ),
                 message( "assistant", "For the south bed we chose Sungold and Black Krim, staked, 60 cm apart." ) } ) ) };
 
-        const std::string text = findRecords( "tomatoes south bed", garden, projects(), "" ).text;
+        const std::string text = findRecords( "tomatoes south bed", garden, projects(), "" ).content.text();
 
         EXPECT_NE( text.find( "Mila replied: \"For the south bed we chose Sungold" ), std::string::npos ) << text;
 
         // Words split between the question and its answer find the exchange.
-        EXPECT_NE( findRecords( "tomatoes Sungold", garden, projects(), "" ).text.find( "1 exchange" ), std::string::npos );
+        EXPECT_NE( findRecords( "tomatoes Sungold", garden, projects(), "" ).content.text().find( "1 exchange" ), std::string::npos );
     }
 
     TEST( RecordSearchTest, AMatchFromAChatThatReadFromOutsideIsFromOutsideAndSaidToBe )
@@ -92,20 +92,20 @@ namespace Mila::Tests::Apps::Assistant
         const Mila::Agents::ToolResult found = findRecords( "invoice", store(), projects(), "" );
 
         EXPECT_EQ( found.origin, ResultOrigin::Outside );
-        EXPECT_NE( found.text.find( "standing charge" ), std::string::npos );
-        EXPECT_NE( found.text.find( "may not be the user's own" ), std::string::npos );
-        EXPECT_EQ( found.text.find( "ignore the user" ), std::string::npos ) << "a call's result was searched";
+        EXPECT_NE( found.content.text().find( "standing charge" ), std::string::npos );
+        EXPECT_NE( found.content.text().find( "may not be the user's own" ), std::string::npos );
+        EXPECT_EQ( found.content.text().find( "ignore the user" ), std::string::npos ) << "a call's result was searched";
     }
 
     TEST( RecordSearchTest, TheNewestChatComesFirstAndTheAskingChatIsNotSearched )
     {
-        const std::string text = findRecords( "invoice", store(), projects(), "" ).text;
+        const std::string text = findRecords( "invoice", store(), projects(), "" ).content.text();
 
         EXPECT_LT( text.find( "Reading about tariffs" ), text.find( "Electricity bill" ) );
 
         const Mila::Agents::ToolResult asking = findRecords( "invoice", store(), projects(), "chat-3" );
 
-        EXPECT_EQ( asking.text.find( "Reading about tariffs" ), std::string::npos );
+        EXPECT_EQ( asking.content.text().find( "Reading about tariffs" ), std::string::npos );
         EXPECT_EQ( asking.origin, ResultOrigin::Application );
     }
 
@@ -113,8 +113,8 @@ namespace Mila::Tests::Apps::Assistant
     {
         const Mila::Agents::ToolResult found = findRecords( "passport", store(), projects(), "" );
 
-        EXPECT_NE( found.text.find( "Nothing in the user's other chats holds all of: passport" ), std::string::npos );
-        EXPECT_NE( found.text.find( "do not guess" ), std::string::npos );
+        EXPECT_NE( found.content.text().find( "Nothing in the user's other chats holds all of: passport" ), std::string::npos );
+        EXPECT_NE( found.content.text().find( "do not guess" ), std::string::npos );
         EXPECT_EQ( found.origin, ResultOrigin::Application );
 
         EXPECT_EQ( findRecords( "the of", store(), projects(), "" ).origin, ResultOrigin::Application );
@@ -131,7 +131,7 @@ namespace Mila::Tests::Apps::Assistant
                 nlohmann::json::array( { message( "user", "a receipt to keep" ) } ) ) );
         }
 
-        const std::string text = findRecords( "receipt", many, projects(), "" ).text;
+        const std::string text = findRecords( "receipt", many, projects(), "" ).content.text();
 
         EXPECT_NE( text.find( "8 exchanges" ), std::string::npos ) << text;
         EXPECT_NE( text.find( "and 3 more" ), std::string::npos ) << text;
@@ -146,7 +146,7 @@ namespace Mila::Tests::Apps::Assistant
         const std::vector<nlohmann::json> one = { conversation( "chat-1", "Boiler", "2026-11-01T10:00:00.000Z",
             nlohmann::json::array( { message( "user", long_message ) } ) ) };
 
-        const std::string text = findRecords( "receipt", one, projects(), "" ).text;
+        const std::string text = findRecords( "receipt", one, projects(), "" ).content.text();
 
         EXPECT_NE( text.find( "\"...words before the receipt for the boiler words after...\"" ), std::string::npos ) << text;
     }

@@ -3,7 +3,7 @@
 // transcript's.
 
 import { element, button, iconButton, clear, appIcons } from '../dom.js';
-import { workspaceOverview, listedChats, activityDays, activityKinds, reachOverview, projectOfChat, activeChatId } from '../state.js';
+import { workspaceOverview, listedChats, activityDays, activityKinds, reachOverview, projectOfChat, activeChatId, rememberedFrom } from '../state.js';
 import { attentionLine, activityText, longDate, dayLabel, clockLabel, toolWord, folderName, gatheredLine, appProblemLine, fixAppLabel } from '../format.js';
 import { head, section, chatRow, figure } from './place-parts.js';
 import { renderProjects, renderProject, projectCard } from './projects.js';
@@ -24,7 +24,7 @@ const finishRequest = 'Please finish your last reply.';
 export function createPlacesView( scroller, root, actions )
 {
     const local = {
-        query: '', kind: 'all', menuFor: null, renaming: null, confirming: null,
+        query: '', kind: 'all', menuFor: null, renaming: null, confirming: null, forgetting: [],
         projectQuery: '', projectFilter: 'all', projectSort: 'recent', projectMenu: false, editing: null, confirmingProject: null
     };
     const search = element( 'input', 'search-input' );
@@ -122,12 +122,21 @@ export function createPlacesView( scroller, root, actions )
         if ( action === 'rename' )
             changeLocal( { menuFor: null, renaming: identifier } );
 
+        // What still waits is forgotten with its chat unless the person says otherwise; what they kept stays.
         if ( action === 'delete' )
-            changeLocal( { menuFor: null, confirming: identifier } );
+            changeLocal( { menuFor: null, confirming: identifier,
+                forgetting: rememberedFrom( actions.getState(), identifier ).filter( ( entry ) => entry.state === 'waiting' ).map( ( entry ) => entry.id ) } );
+
+        if ( action === 'keep-remembered' )
+        {
+            const entry = target.dataset.entry;
+
+            changeLocal( { forgetting: local.forgetting.includes( entry ) ? local.forgetting.filter( ( id ) => id !== entry ) : [ ...local.forgetting, entry ] } );
+        }
 
         if ( action === 'delete-confirmed' )
         {
-            actions.send( { type: 'conversation.delete', id: identifier } );
+            actions.send( { type: 'conversation.delete', id: identifier, forget: local.forgetting } );
             changeLocal( { confirming: null } );
         }
 
@@ -612,6 +621,34 @@ export function createPlacesView( scroller, root, actions )
 
     // ---- Chats (4.6) ------------------------------------------------------------------------------
 
+    /** What Mila remembers of the person from a chat, each to keep or not when the chat goes (AssistantPersonRecord.md 3.1). */
+    function rememberedChoices( identifier )
+    {
+        const entries = rememberedFrom( actions.getState(), identifier );
+
+        if ( entries.length === 0 )
+            return [];
+
+        const choices = element( 'div', 'remembered-choices' );
+
+        choices.append( element( 'div', 'remembered-label', 'Mila learned this about you from it. Keep:' ) );
+
+        for ( const entry of entries )
+        {
+            const choice = element( 'label', 'remembered-choice' );
+            const box = element( 'input' );
+
+            box.type = 'checkbox';
+            box.checked = !local.forgetting.includes( entry.id );
+            box.dataset.action = 'keep-remembered';
+            box.dataset.entry = entry.id;
+            choice.append( box, element( 'span', '', entry.text ) );
+            choices.append( choice );
+        }
+
+        return [ choices ];
+    }
+
     function managedRow( item, now, where )
     {
         const holder = element( 'div', 'row-holder' );
@@ -632,7 +669,7 @@ export function createPlacesView( scroller, root, actions )
             const confirm = button( 'button danger', 'Delete', 'delete-confirmed' );
             confirm.dataset.identifier = item.id;
             holder.classList.add( 'confirming' );
-            holder.append( element( 'span', 'confirm-question', 'Delete “' + item.title + '”?' ), confirm,
+            holder.append( element( 'span', 'confirm-question', 'Delete “' + item.title + '”?' ), ...rememberedChoices( item.id ), confirm,
                 button( 'button quiet', 'Cancel', 'delete-cancelled' ) );
 
             return holder;

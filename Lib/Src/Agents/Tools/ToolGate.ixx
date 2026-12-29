@@ -23,6 +23,8 @@ import Agents.ResultOrigin;
 import Agents.ToolResult;
 import Agents.ExposureSource;
 import Agents.GrantRefusal;
+import Agents.ImageDecoder;
+import Dnn.Models.Conversation.Content;
 
 namespace Mila::Agents
 {
@@ -35,7 +37,8 @@ namespace Mila::Agents
      * conversation: what it sends is approved call by call, so that answer counts as once. A call allowed runs with
      * the gate's grant narrowed to the tool's needs (ToolCalling.md 3.4). Needs nothing of a model.
      *
-     * Once a call of a tool whose result comes from outside has run, the conversation is exposed, and from then on a
+     * Once a call of a tool whose result comes from outside has run, or the person has pasted, dropped or attached
+     * something (Messages.md 5.1), the conversation is exposed, and from then on a
      * call that writes files, uses the network or runs programs is asked every time: no allow rule or answer for the
      * conversation covers it (ToolCalling.md 3.3, *What a result may cause*).
      */
@@ -163,6 +166,12 @@ namespace Mila::Agents
             exposure_ = std::move( exposure );
         }
 
+        /// Count what the person brought from outside as read from there, from the next call on.
+        void expose( ExposureSource source )
+        {
+            exposure_.push_back( std::move( source ) );
+        }
+
         /// The tools the person allowed for the conversation, by name.
         [[nodiscard]] const std::set<std::string, std::less<>>& allowedForConversation() const noexcept
         {
@@ -226,7 +235,7 @@ namespace Mila::Agents
 
             if ( !isAllowed( outcome.decision ) )
             {
-                outcome.result = refusal( outcome.decision, name, arguments );
+                outcome.result = words( refusal( outcome.decision, name, arguments ) );
 
                 return outcome;
             }
@@ -419,6 +428,56 @@ namespace Mila::Agents
             }
         }
 
+        static Mila::Dnn::Conversation::Content words( std::string text )
+        {
+            return Mila::Dnn::Conversation::Content( std::move( text ), Mila::Dnn::Conversation::ContentSource::Tool );
+        }
+
+        static std::size_t sizeOf( const Mila::Dnn::Conversation::Content& content )
+        {
+            std::size_t bytes = content.text().size();
+
+            for ( const Mila::Dnn::Conversation::ImageContent& image : content.images() )
+            {
+                bytes += image.bytes().size();
+            }
+
+            return bytes;
+        }
+
+        /// A tool's pictures opened with the checks a person's have, whatever the tool says of them. One that fails is a
+        /// line the model reads in its place.
+        static Mila::Dnn::Conversation::Content withImagesOpened( const Mila::Dnn::Conversation::Content& content )
+        {
+            using Mila::Dnn::Conversation::Content;
+            using Mila::Dnn::Conversation::ContentSource;
+
+            Content opened;
+
+            for ( const Content::Part& part : content.parts() )
+            {
+                const Content::Image* image = std::get_if<Content::Image>( &part );
+
+                if ( image == nullptr )
+                {
+                    opened.add( part );
+
+                    continue;
+                }
+
+                try
+                {
+                    opened.add( Content::Image( openImage( image->image.file, image->image.name ), ContentSource::Tool ) );
+                }
+                catch ( const std::exception& error )
+                {
+                    opened.add( Content::Text( std::format( "\n[A picture could not be opened: {}]\n", error.what() ), ContentSource::Tool ) );
+                }
+            }
+
+            return opened;
+        }
+
         /// The gate's grant narrowed to the tool's needs, with the room its result has, no more than its result limit.
         ToolGrant grantFor( const Tool& tool, const std::optional<ResultRoom>& room, const ToolOutcome& outcome ) const
         {
@@ -477,23 +536,23 @@ namespace Mila::Agents
             {
                 ToolResult returned = tool.run( arguments, grant, call_stop.get_token() );
                 origin = returned.origin.value_or( tool.result_origin );
-                outcome.result = std::move( returned.text );
-                outcome.returned_bytes = outcome.result.size();
+                outcome.returned_bytes = sizeOf( returned.content );
+                outcome.result = withImagesOpened( returned.content );
                 outcome.is_error = returned.failed;
             }
             catch ( const GrantRefusal& refused )
             {
                 // Decided from the grant before anything was opened or sent, so the call read nothing from outside.
-                outcome.result = std::format( "Error: tool '{}' failed: {}", tool.name, refused.what() );
+                outcome.result = words( std::format( "Error: tool '{}' failed: {}", tool.name, refused.what() ) );
                 origin = ResultOrigin::Application;
             }
             catch ( const std::exception& error )
             {
-                outcome.result = std::format( "Error: tool '{}' failed: {}", tool.name, error.what() );
+                outcome.result = words( std::format( "Error: tool '{}' failed: {}", tool.name, error.what() ) );
             }
             catch ( ... )
             {
-                outcome.result = std::format( "Error: tool '{}' failed", tool.name );
+                outcome.result = words( std::format( "Error: tool '{}' failed", tool.name ) );
             }
 
             outcome.duration = std::chrono::steady_clock::now() - started;
@@ -506,14 +565,14 @@ namespace Mila::Agents
 
             if ( halted.stop_requested() )
             {
-                outcome.result.clear();
+                outcome.result = {};
                 outcome.stopped = true;
             }
             else if ( timed_out )
             {
                 // What it returned once asked to stop may be partial, so the model is told only that it ran out.
-                outcome.result = std::format(
-                    "Error: tool '{}' ran out of its {} ms, so it may not have finished.", tool.name, time->count() );
+                outcome.result = words( std::format(
+                    "Error: tool '{}' ran out of its {} ms, so it may not have finished.", tool.name, time->count() ) );
                 outcome.is_error = true;
                 outcome.timed_out = true;
             }

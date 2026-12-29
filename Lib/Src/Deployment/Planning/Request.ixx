@@ -151,8 +151,23 @@ namespace Mila::Deployment
         Request& withImageWeights( std::filesystem::path image_weights )
         {
             image_weights_ = std::move( image_weights );
+            text_alone_ = false;
 
             return *this;
+        }
+
+        /// Read no images, whatever the package carries: a model that accepts them is otherwise loaded ready for them (Deployment.md 2.2).
+        Request& withTextAlone()
+        {
+            image_weights_.reset();
+            text_alone_ = true;
+
+            return *this;
+        }
+
+        [[nodiscard]] bool isTextAlone() const noexcept
+        {
+            return text_alone_;
         }
 
         /// The image weights selected, if any.
@@ -257,6 +272,9 @@ namespace Mila::Deployment
             if ( image_weights_ )
                 result += std::format( "  image_weights:       '{}'\n", Core::utf8FromPath( *image_weights_ ) );
 
+            if ( text_alone_ )
+                result += "  images:              none, text alone\n";
+
             return result;
         }
 
@@ -269,5 +287,6 @@ namespace Mila::Deployment
         AllowedDevices allowed_devices_;
         std::optional<SpeculativeDecode> speculative_decode_;
         std::optional<std::filesystem::path> image_weights_;
+        bool text_alone_{ false };
     };
 }

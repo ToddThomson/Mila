@@ -46,6 +46,14 @@ export function languageOfFence( info )
     return word.length > 0 && highlighter.getLanguage( word ) !== undefined ? word : null;
 }
 
+/** The language a pasted text seems to be in, or null when highlight.js is not sure of one. */
+export function guessedLanguage( text )
+{
+    const guess = highlighter.highlightAuto( text.slice( 0, 20000 ) );
+
+    return guess.relevance >= 5 && guess.language !== undefined ? guess.language : null;
+}
+
 /** The text as HTML, each piece in a span naming what it is; null for a language that is not coloured. */
 export function colouredHtml( text, language )
 {

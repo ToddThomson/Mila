@@ -11,6 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createKeptPictures } from './kept-pictures.js';
 import { registerPageSchemes, servePage, serveApps, isPageUrl, pageUrl } from './page-protocol.js';
 import { frameMayLoad, refuseNetwork, webRtcPolicy } from './app-frame.js';
 import { startSessionProcess } from './session-process.js';
@@ -62,6 +63,11 @@ const captureGuard = createCaptureGuard( ( hidden ) =>
     if ( mainWindow !== null && !mainWindow.isDestroyed() )
         mainWindow.setContentProtection( hidden );
 } );
+
+// Pictures pasted without a file, on their way to the session (Messages.md 8.1), and the folder of the session's chats.
+const keptPictures = createKeptPictures( path.join( app.getPath( 'userData' ), 'Pasted' ) );
+let chatsFolder = null;
+
 let sessionProcess = null;
 let pageReady = false;
 let held = [];
@@ -318,6 +324,15 @@ function onSessionMessage( message )
 {
     // Followed as the session says it, not as the page reads it, so a page still loading leaves nothing shown.
     captureGuard.observe( message );
+    keptPictures.answered( message );
+
+    // Where the chats are, for the pictures the page is served from them; the page never learns the path.
+    if ( message !== null && typeof message === 'object' && message.type === 'chats.folder' )
+    {
+        chatsFolder = typeof message.location === 'string' && message.location.length > 0 ? message.location : null;
+
+        return;
+    }
 
     // A file or folder of a root shown in the system's file manager (AssistantProjects.md 4.1), named by the session,
     // which holds it inside the root; the page never names a path the window opens. It is shown, never opened.
@@ -520,6 +535,8 @@ function onPageMessage( event, message )
 
         releaseLaunch();
     }
+
+    keptPictures.sent( message );
 
     if ( sessionProcess !== null )
         sessionProcess.send( message );
@@ -777,7 +794,7 @@ async function onReady()
     session.defaultSession.setPermissionRequestHandler( onPermissionRequest );
     session.defaultSession.setPermissionCheckHandler( onPermissionCheck );
     await refuseNetwork( session.defaultSession );
-    servePage( pageRoot );
+    servePage( pageRoot, () => chatsFolder );
     serveApps( pageRoot );
     buildMenu();
 
@@ -788,6 +805,8 @@ async function onReady()
             mainWindow.setTitleBarOverlay( titleBarOverlay() );
     } );
     ipcMain.on( 'mila:send', onPageMessage );
+    await keptPictures.empty();
+    ipcMain.handle( 'mila:keep-picture', ( event, bytes ) => isFromPage( event ) ? keptPictures.keep( bytes ) : null );
     startSession();
     watchUse();
     createWindow();

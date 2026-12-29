@@ -17,6 +17,7 @@ import Assistant.ExposureRecord;
 namespace Mila::Assistant::Tests
 {
     using Mila::Agents::ExposureSource;
+    using Mila::Dnn::Conversation::ContentSource;
 
     TEST( ExposureRecord, AStoredExposureComesBackAsItWas )
     {
@@ -47,5 +48,18 @@ namespace Mila::Assistant::Tests
         EXPECT_EQ( read[ 0 ].tool, "unknown" );
         EXPECT_EQ( read[ 1 ].tool, "unknown" );
         EXPECT_FALSE( read[ 2 ].when.has_value() );
+    }
+
+    TEST( ExposureRecordTests, WhatThePersonBrought_IsKeptAndSaidInWords )
+    {
+        ExposureSource text{ {}, {}, std::nullopt, ContentSource::Pasted };
+        ExposureSource snip{ {}, {}, std::nullopt, ContentSource::Pasted, true };
+        ExposureSource photo{ {}, {}, std::nullopt, ContentSource::Attached, true, "photo.jpg" };
+        const std::vector<ExposureSource> exposure{ text, snip, photo };
+
+        EXPECT_EQ( exposureFromJson( nlohmann::json::parse( exposureToJson( exposure ).dump() ) ), exposure );
+        EXPECT_EQ( broughtWords( text ), "text you pasted" );
+        EXPECT_EQ( broughtWords( snip ), "a picture you pasted" );
+        EXPECT_EQ( broughtWords( photo ), "photo.jpg, which you attached" );
     }
 }

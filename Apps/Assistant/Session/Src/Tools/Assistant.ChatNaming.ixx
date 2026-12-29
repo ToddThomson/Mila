@@ -7,6 +7,7 @@ export module Assistant.ChatNaming;
 
 import std;
 import nlohmann.json;
+import Assistant.StoredContent;
 
 namespace Mila::Assistant
 {
@@ -37,14 +38,20 @@ namespace Mila::Assistant
 
         for ( const nlohmann::json& message : messages )
         {
-            if ( !message.is_object() || message.value( "role", std::string{} ) != "user" || message.value( "app", false )
-                || !message.contains( "content" ) || !message[ "content" ].is_string() )
+            if ( !message.is_object() || message.value( "role", std::string{} ) != "user" || message.value( "app", false ) )
+            {
+                continue;
+            }
+
+            const std::string text = storedText( message );
+
+            if ( text.empty() )
             {
                 continue;
             }
 
             written += written.empty() ? "" : "\n\n";
-            written += message[ "content" ].get<std::string>();
+            written += text;
         }
 
         if ( written.find_first_not_of( " \t\r\n" ) == std::string::npos )

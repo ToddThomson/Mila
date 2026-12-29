@@ -3,8 +3,8 @@
 Image, video and audio input for Gemma 4: the 12B's image and audio paths, the 26B-A4B's vision tower, and how
 an image reaches the model from every application.
 
-*Status: design, 2026-10-04; on CUDA the 12B reads an image from prepared pixels (5.2 to 5.4), and the resize, the
-package, the applications and Metal are not built. Everything here is built on CUDA and on
+*Status: design, 2026-10-04; on CUDA the 12B reads a picture from its file, through the library, `Mila::Agents` and Mila Assistant
+(`0.21.0-dev+237`). Metal, Chat, the inference server and the published package are left. Everything here is built on CUDA and on
 Metal. **Images are v0.21.0's**, in every application, for every model that accepts them (5.7, decided 2026-12-27). **Video
 is the last work of v0.21.0**, done only if everything else is finished (5.8), and **audio is v0.22.0's** (both decided
 2026-12-28). Section 1 answers the two questions that sized Gemma's image path, which closed their BACKLOG entry; the work
@@ -174,7 +174,8 @@ delimited run once the item's n is known. A prompt with no media is today's path
 **Built on CUDA for images** (`0.21.0-dev+234`). `GenerateParams::images` borrows a list of `PreparedImage`s: the grid and
 the merged patches as 8-bit pixels, which is what HuggingFace's resize leaves. `placeImages` pairs them with the prompt's runs of
 `<|image|>` and refuses a count or a length that differs. A model says whether it takes them (`LanguageModel::readsImages`), and
-one that does not refuses. The protocol's expansion of the placeholder is not built: a caller gives the expanded prompt.
+one that does not refuses. **The protocol expands the placeholder** (`0.21.0-dev+237`): a message's picture gives its count of tokens from its width and
+height alone, so a prompt is measured before anything is decoded, and `ILanguageModel::prepareImage` makes the patches from a `DecodedImage`.
 
 **Prefix reuse keys on content, not token ids.** Every image's run is the same `<|image|>` id repeated, so
 `GemmaModel`'s token-equality test (`kv_token_history_`) would call two different images equal. Reuse
@@ -283,8 +284,7 @@ model whose manifest declares no such modality, each refuses the attachment by n
 
 - **`Mila::Agents`** carries media in a message, since Chat and Mila Assistant reach a model through it alone, and a
   developer's program then has it too. This replaces 2026-10-20's placing of it in v0.22.0, made when the whole
-  agents API was that release's. Its design is `../../../Agents/Messages.md`, not built, and comes before the
-  applications. Decided for it (2026-12-28):
+  agents API was that release's. Its design is `../../../Agents/Messages.md`, built on Windows. Decided for it (2026-12-28):
   - **The conversation keeps the image**, not its name alone: whenever the cache is lost, as when a conversation is opened
     after a restart, the model reads the conversation again and needs the image itself. It keeps the original file, not
     the resized pixels: an application can show it again, and another model resizes it in its own way.
@@ -336,9 +336,9 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video
 
   The worst single position is further out on the short prompt, 0.076 and 0.090 against HuggingFace BF16's 0.045. One picture and
   one question: it shows the path is right, not how well the model sees.
-- **Preprocessing:** Mila's resize against torchvision's on the same images, its difference measured and
-  recorded. A bicubic resize is not bit-reproducible across libraries, so it is gated by its effect: the
-  answer to an image prompt with Mila's pixels against the answer with HuggingFace's.
+- **Preprocessing:** Mila's resize against torchvision's on the same images. **Passes, every value equal** (`hf_gemma_image_resize_reference.py`,
+  `Gemma.ImagePreparation.cpp`), where a small difference had been expected. **The whole path,** a 960 x 640 PNG file decoded, resized and asked about, gives HuggingFace's FP32 reply token
+  for token on both cards (`hf_gemma4_12b_image_prompt_reference.py --whole`), and the same through `Mila::Agents`.
 - **Prefix reuse:** two prompts that differ only in their image never reuse each other's cache, nor do two
   conversations set aside and restored. **Passes on CUDA** (`GemmaModel.Image.Cuda.cpp`): the same picture again
   reuses all but the last token, another picture under the same tokens reuses nothing from its first token on, and a conversation
@@ -353,10 +353,10 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video
 
 1. **The mask**, across every prefill path, on synthetic runs; no weights involved. Built on CUDA; Metal's is left.
 2. **The 12B's image path:** converter and the package's image file, embedder, placement, the prompt with media, prefix reuse by
-   content. Parity, then token for token. Built on CUDA (`0.21.0-dev+234`) as far as prepared pixels
-   in an expanded prompt. Left: the resize, the protocol's expansion, the package's file through the store and the handle, and Metal.
-3. **The applications:** images in a `Mila::Agents` message; then Mila Assistant's attachments, Chat's `/image`, the
-   binding and the inference server.
+   content. Parity, then token for token. Built on CUDA (`0.21.0-dev+237`), the package's file through the store and the handle included. Left: Metal, and
+   the image file in the published package.
+3. **The applications:** images in a `Mila::Agents` message and Mila Assistant's attachments, built on Windows (`0.21.0-dev+237`); then Chat's `/image`, the
+   binding and the inference server, once their decoder is contained (`../../../Agents/Messages.md` 4.4).
 4. **The 26B's tower.** Committed to v0.21.0 (decided 2026-12-27; it was the first work to drain).
 5. **Video** (5.8), last of everything in v0.21.0 and only if there is time.
 6. **Audio**, in v0.22.0: a framing and one `MultimodalEmbedder`, then the applications.

@@ -5,6 +5,7 @@ set(CMAKE_CXX_SCAN_FOR_MODULES ON)
 include( GoogleTest )
 include( "${CMAKE_CURRENT_SOURCE_DIR}/../KeyStore.cmake" )
 include( "${CMAKE_CURRENT_SOURCE_DIR}/../FolderWatcher.cmake" )
+include( "${CMAKE_CURRENT_SOURCE_DIR}/../FilePlace.cmake" )
 include( "${CMAKE_CURRENT_SOURCE_DIR}/../CommandShell.cmake" )
 
 add_executable( AssistantSessionTests
@@ -16,6 +17,8 @@ add_executable( AssistantSessionTests
     "ExposureRecord.cpp"
     "SearchKeyStore.cpp"
     "ConversationStore.cpp"
+    "StoredContent.cpp"
+    "AttachedPictures.cpp"
     "ProjectStore.cpp"
     "ProjectsFolder.cpp"
     "Journal.cpp"
@@ -55,6 +58,9 @@ add_executable( AssistantSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/Journal.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/ProjectPlacement.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/StoreFile.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/ChatPictures.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/StoredContent.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Implementation/AttachedPictures.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/RoundRecord.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/PersonRecord.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Implementation/ProjectPlan.cpp"
@@ -85,6 +91,10 @@ add_executable( AssistantSessionTests
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/DataTools.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Data/Implementation/AppChanges.cpp"
 )
+
+# The library's test pictures.
+set_source_files_properties( "AttachedPictures.cpp" PROPERTIES
+    COMPILE_DEFINITIONS "MILA_TEST_PICTURES_DIR=\"${CMAKE_SOURCE_DIR}/Lib/Tests/Agents/Pictures\"" )
 
 # BASE_DIRS is explicit because a module file set otherwise roots itself at this directory, and the modules being tested
 # are the session's own.
@@ -123,6 +133,10 @@ PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.Journal.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.ProjectPlacement.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.StoreFile.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.ChatPictures.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.StoredContent.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Tools/Assistant.AttachedPictures.ixx"
+        "${CMAKE_CURRENT_SOURCE_DIR}/../${MILA_SESSION_FILE_PLACE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.WorkspaceFolder.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.ProjectsFolder.ixx"
         "${CMAKE_CURRENT_SOURCE_DIR}/../Src/Store/Assistant.RoundRecord.ixx"

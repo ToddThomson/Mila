@@ -85,7 +85,7 @@ namespace Mila::Tests::Apps::Assistant
     TEST_F( ChangeRecorderTest, ThePersonsChangesAreTheirOwnVersionBeforeEachOfMilas )
     {
         write( root / "notes.txt", "one" );
-        EXPECT_EQ( recorder.run( root, callOf( "call-1" ), {}, writing( "notes.txt", "Mila's" ) ).text, "written" );
+        EXPECT_EQ( recorder.run( root, callOf( "call-1" ), {}, writing( "notes.txt", "Mila's" ) ).content.text(), "written" );
 
         write( root / "notes.txt", "the person's again" );
         (void)recorder.run( root, callOf( "call-2" ), {}, writing( "notes.txt", "Mila's again" ) );

@@ -7,8 +7,10 @@
 #include <gtest/gtest.h>
 #include <chrono>
 #include <condition_variable>
+#include <cstdint>
 #include <format>
 #include <functional>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <stdexcept>
@@ -166,7 +168,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( outcome.decision, ToolDecision::NotOffered );
         EXPECT_TRUE( outcome.is_error );
         EXPECT_FALSE( outcome.ran );
-        EXPECT_EQ( outcome.result, "Error: there is no tool named 'get_capital'. The tools are: delete_file." );
+        EXPECT_EQ( outcome.result.text(), "Error: there is no tool named 'get_capital'. The tools are: delete_file." );
         EXPECT_TRUE( asked_.empty() );
     }
 
@@ -180,7 +182,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( outcome.decision, ToolDecision::InvalidArguments );
         EXPECT_TRUE( outcome.is_error );
         EXPECT_FALSE( outcome.ran );
-        EXPECT_EQ( outcome.result, "Error: the arguments do not match the parameters of 'delete_file': 'path' is required." );
+        EXPECT_EQ( outcome.result.text(), "Error: the arguments do not match the parameters of 'delete_file': 'path' is required." );
         EXPECT_TRUE( asked_.empty() );
         EXPECT_TRUE( ran_.empty() );
     }
@@ -199,7 +201,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( outcome.decision, ToolDecision::AllowedByRule );
         EXPECT_FALSE( outcome.is_error );
         EXPECT_TRUE( outcome.ran );
-        EXPECT_EQ( outcome.result, "deleted" );
+        EXPECT_EQ( outcome.result.text(), "deleted" );
         ASSERT_EQ( ran_.size(), 1u );
         EXPECT_EQ( ran_.front(), kArguments );
         EXPECT_TRUE( asked_.empty() );
@@ -222,7 +224,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( outcome.decision, ToolDecision::DeniedByRule );
         EXPECT_TRUE( outcome.is_error );
         EXPECT_FALSE( outcome.ran );
-        EXPECT_EQ( outcome.result, "The user's rules do not allow this tool call." );
+        EXPECT_EQ( outcome.result.text(), "The user's rules do not allow this tool call." );
         EXPECT_EQ( asked_.size(), 1u ) << "a denied call was asked about";
         EXPECT_EQ( ran_.size(), 1u );
     }
@@ -312,7 +314,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( outcome.decision, ToolDecision::DeclinedByPerson );
         EXPECT_TRUE( outcome.is_error );
         EXPECT_FALSE( outcome.ran );
-        EXPECT_EQ( outcome.result, "The user declined to run this tool call." );
+        EXPECT_EQ( outcome.result.text(), "The user declined to run this tool call." );
         EXPECT_TRUE( ran_.empty() );
     }
 
@@ -322,7 +324,7 @@ namespace Mila::Tests::AI
 
         EXPECT_EQ( outcome.decision, ToolDecision::NoOneToAsk );
         EXPECT_TRUE( outcome.is_error );
-        EXPECT_EQ( outcome.result, "The user declined to run this tool call." );
+        EXPECT_EQ( outcome.result.text(), "The user declined to run this tool call." );
         EXPECT_TRUE( ran_.empty() );
     }
 
@@ -372,7 +374,7 @@ namespace Mila::Tests::AI
 
         EXPECT_TRUE( outcome.ran );
         EXPECT_TRUE( outcome.is_error );
-        EXPECT_EQ( outcome.result, "Error: tool 'delete_file' failed: the disk is read only" );
+        EXPECT_EQ( outcome.result.text(), "Error: tool 'delete_file' failed: the disk is read only" );
         EXPECT_FALSE( outcome.returned_bytes );
     }
 
@@ -399,13 +401,13 @@ namespace Mila::Tests::AI
 
         EXPECT_TRUE( failed.ran );
         EXPECT_TRUE( failed.is_error );
-        EXPECT_EQ( failed.result, "Exit code: 1\nerror C2664" ) << "the model reads the tool's own words";
+        EXPECT_EQ( failed.result.text(), "Exit code: 1\nerror C2664" ) << "the model reads the tool's own words";
 
         fails = false;
         const ToolOutcome worked = gate_.answer( "run_command", R"({"command":"cmake --build build"})", allowed, {} );
 
         EXPECT_FALSE( worked.is_error );
-        EXPECT_EQ( worked.result, "Exit code: 0" );
+        EXPECT_EQ( worked.result.text(), "Exit code: 0" );
     }
 
     TEST_F( ToolGateTest, ACallThatRunsOutOfItsTimeIsAskedToStopAndTheResponseGoesOn )
@@ -432,7 +434,7 @@ namespace Mila::Tests::AI
         EXPECT_TRUE( outcome.timed_out );
         EXPECT_FALSE( outcome.stopped ) << "a call out of its own time does not stop the response";
         EXPECT_TRUE( outcome.is_error );
-        EXPECT_EQ( outcome.result, "Error: tool 'slow_delete' ran out of its 50 ms, so it may not have finished." );
+        EXPECT_EQ( outcome.result.text(), "Error: tool 'slow_delete' ran out of its 50 ms, so it may not have finished." );
     }
 
     TEST_F( ToolGateTest, AToolThatSetsNoTimeRunsWithinTheResponsesToolTime )
@@ -443,7 +445,7 @@ namespace Mila::Tests::AI
             AgentLimits{ .tool_time = std::chrono::milliseconds( 50 ) } );
 
         EXPECT_TRUE( outcome.timed_out );
-        EXPECT_EQ( outcome.result, "Error: tool 'delete_file' ran out of its 50 ms, so it may not have finished." );
+        EXPECT_EQ( outcome.result.text(), "Error: tool 'delete_file' ran out of its 50 ms, so it may not have finished." );
     }
 
     TEST_F( ToolGateTest, AResultLimitIsTheToolsOwnElseTheResponses )
@@ -583,7 +585,7 @@ namespace Mila::Tests::AI
         const ToolOutcome outside = gate_.answer( "find_records", R"({"words":"invoice"})", allowed, {} );
 
         EXPECT_TRUE( outside.exposes );
-        EXPECT_EQ( outside.result, "a page's passage" );
+        EXPECT_EQ( outside.result.text(), "a page's passage" );
         ASSERT_EQ( gate_.exposure().size(), 1u );
         EXPECT_EQ( gate_.exposure().front().tool, "find_records" );
     }
@@ -620,7 +622,7 @@ namespace Mila::Tests::AI
         const ToolOutcome outcome = gate_.answer( "list_folder", R"({"url":"."})", allowed, {} );
 
         EXPECT_TRUE( outcome.is_error );
-        EXPECT_NE( outcome.result.find( "granted no folder" ), std::string::npos ) << outcome.result;
+        EXPECT_NE( outcome.result.text().find( "granted no folder" ), std::string::npos ) << outcome.result.text();
         EXPECT_FALSE( outcome.exposes ) << "the grant's own refusal exposed the conversation";
         EXPECT_FALSE( gate_.isExposed() );
 
@@ -768,7 +770,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( outcome.decision, ToolDecision::PlacedByProgram );
         EXPECT_TRUE( isAllowed( outcome.decision ) );
         EXPECT_TRUE( outcome.ran );
-        EXPECT_EQ( outcome.result, "deleted" );
+        EXPECT_EQ( outcome.result.text(), "deleted" );
         EXPECT_EQ( ran_.size(), 1u );
         EXPECT_TRUE( asked_.empty() );
     }
@@ -850,5 +852,39 @@ namespace Mila::Tests::AI
 
         EXPECT_EQ( gate_.tools().size(), 1u );
         EXPECT_NO_THROW( gate_.add( with( []( Tool& tool ) { tool.name = "Delete-File_2"; } ) ) );
+    }
+
+    TEST_F( ToolGateTest, WhatThePersonPastedHoldsTheConversationToAsking )
+    {
+        gate_.setRules( ToolRules{}.add( { "*", ToolPermission::Allow } ) );
+        EXPECT_EQ( answer( {} ).decision, ToolDecision::AllowedByRule );
+
+        gate_.expose( ExposureSource{ {}, {}, std::nullopt, Mila::Dnn::Conversation::ContentSource::Pasted } );
+
+        EXPECT_EQ( answer( {} ).decision, ToolDecision::NoOneToAsk );
+        EXPECT_EQ( answer( answering( { ToolAnswer::Deny } ) ).decision, ToolDecision::DeclinedByPerson );
+        ASSERT_EQ( asked_.back().exposure.size(), 1u );
+        EXPECT_EQ( asked_.back().exposure.front().brought, Mila::Dnn::Conversation::ContentSource::Pasted );
+        EXPECT_EQ( ran_.size(), 1u );
+    }
+
+    // A tool's picture passes the same checks as the person's: what cannot be opened reaches the model as a line that says so.
+    TEST_F( ToolGateTest, AToolsPictureThatCannotBeOpenedIsALineThatSaysSo )
+    {
+        const auto bytes = std::make_shared<const std::vector<std::uint8_t>>( 64, std::uint8_t{ 7 } );
+        const Mila::Dnn::Conversation::ImageContent claimed( bytes, Mila::Dnn::Conversation::ImageContent::Format::Png, "chart.png", 100, 100 );
+
+        gate_.add( Tool{ "draw_chart", "Draw a chart.", R"({"type":"object","properties":{}})",
+            [claimed]( std::string_view, const ToolGrant&, std::stop_token ) -> ToolResult
+            {
+                return ToolResult( Mila::Dnn::Conversation::Content{ "Drawn.", claimed } );
+            } } );
+
+        const ToolOutcome outcome = gate_.answer( "draw_chart", "{}", []( const ToolQuestion& ) { return ToolAnswer::Once; }, {} );
+
+        EXPECT_TRUE( outcome.result.images().empty() );
+        EXPECT_NE( outcome.result.text().find( "Drawn." ), std::string::npos );
+        EXPECT_NE( outcome.result.text().find( "chart.png" ), std::string::npos ) << outcome.result.text();
+        EXPECT_TRUE( outcome.exposes );
     }
 }

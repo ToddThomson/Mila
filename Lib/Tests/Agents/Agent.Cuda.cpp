@@ -198,7 +198,7 @@ namespace Mila::Tests::AI
             EXPECT_FALSE( conversation[ 1 ].tool_calls.empty() );
             EXPECT_EQ( conversation[ 2 ].role, Conversation::Role::Tool );
             EXPECT_EQ( conversation[ 2 ].tool_name, "get_weather" );
-            EXPECT_EQ( conversation[ 2 ].content, kWeatherResult );
+            EXPECT_EQ( conversation[ 2 ].content.text(), kWeatherResult );
 
             // Descent: the objects that ran.
             EXPECT_NE( agent.model().template as<TModel>(), nullptr ) << name;
@@ -895,7 +895,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( results_.front(), "The user declined to run this tool call." );
 
         const auto conversation = agent_->session().conversation();
-        EXPECT_EQ( conversation[ 2 ].content, "The user declined to run this tool call." );
+        EXPECT_EQ( conversation[ 2 ].content.text(), "The user declined to run this tool call." );
         EXPECT_EQ( conversation.back().role, Conversation::Role::Assistant );
     }
 
@@ -959,7 +959,7 @@ namespace Mila::Tests::AI
         ASSERT_FALSE( called.empty() ) << last_.text;
         EXPECT_TRUE( arguments_seen_.empty() );
         EXPECT_EQ( called.front().decision, ToolDecision::DeniedByRule );
-        EXPECT_EQ( agent_->session().conversation()[ 2 ].content, "The user's rules do not allow this tool call." );
+        EXPECT_EQ( agent_->session().conversation()[ 2 ].content.text(), "The user's rules do not allow this tool call." );
         EXPECT_EQ( agent_->session().conversation().back().role, Conversation::Role::Assistant );
     }
 
@@ -1020,7 +1020,7 @@ namespace Mila::Tests::AI
         const auto conversation = agent_->session().conversation();
         ASSERT_EQ( conversation.size(), 3u );
         EXPECT_EQ( conversation.back().role, Conversation::Role::Tool );
-        EXPECT_EQ( conversation.back().content, "The user stopped the reply before this tool call ran." );
+        EXPECT_EQ( conversation.back().content.text(), "The user stopped the reply before this tool call ran." );
     }
 
     TEST_F( AgentOnGemmaCuda, AMessageTheContextCannotHoldIsNotGeneratedFromAndDoesNotJoin )
@@ -1069,7 +1069,7 @@ namespace Mila::Tests::AI
         for ( std::size_t index = 0; index < before.size(); ++index )
         {
             EXPECT_EQ( after[ index ].role, before[ index ].role ) << index;
-            EXPECT_EQ( after[ index ].content, before[ index ].content ) << index;
+            EXPECT_EQ( after[ index ].content.text(), before[ index ].content.text() ) << index;
         }
 
         respond( "Now say goodbye in one word." );
@@ -1229,7 +1229,7 @@ namespace Mila::Tests::AI
 
         ASSERT_NE( note, std::string::npos ) << result.substr( result.size() - 200 );
         EXPECT_TRUE( forecast.starts_with( result.substr( 0, note ) ) ) << "the cut is not the result's beginning";
-        EXPECT_EQ( agent_->session().conversation()[ 2 ].content, result );
+        EXPECT_EQ( agent_->session().conversation()[ 2 ].content.text(), result );
 
         // The cut leaves the model a position to answer in, so the response never overflowed with no word of why.
         EXPECT_EQ( last_.rounds, 2 );
@@ -1261,7 +1261,7 @@ namespace Mila::Tests::AI
         ASSERT_NE( note, std::string::npos ) << result;
         EXPECT_TRUE( result.ends_with( " tokens, the most this tool may give.]" ) ) << result;
         EXPECT_TRUE( forecast.starts_with( result.substr( 0, note ) ) ) << "the cut is not the result's beginning";
-        EXPECT_EQ( agent_->session().conversation()[ 2 ].content, result );
+        EXPECT_EQ( agent_->session().conversation()[ 2 ].content.text(), result );
     }
 
     TEST_F( AgentOnGemmaCuda, ACallOutOfItsTimeEndsAndTheResponseGoesOn )
@@ -1315,7 +1315,7 @@ namespace Mila::Tests::AI
         EXPECT_TRUE( results_.empty() ) << "a stopped call was reported";
         EXPECT_EQ( last_.status, GenerateStatus::ClientCancelled );
         EXPECT_FALSE( last_.time_limit_reached );
-        EXPECT_EQ( agent_->session().conversation().back().content,
+        EXPECT_EQ( agent_->session().conversation().back().content.text(),
             "The user stopped the reply while this tool call ran, so it may not have finished." );
     }
 
@@ -1345,7 +1345,7 @@ namespace Mila::Tests::AI
         EXPECT_TRUE( tool_saw_stop );
         EXPECT_TRUE( last_.time_limit_reached );
         EXPECT_EQ( last_.status, GenerateStatus::ClientCancelled );
-        EXPECT_EQ( agent_->session().conversation().back().content,
+        EXPECT_EQ( agent_->session().conversation().back().content.text(),
             "The response ran out of time while this tool call ran, so it may not have finished." );
     }
 
@@ -1364,7 +1364,7 @@ namespace Mila::Tests::AI
         ASSERT_FALSE( arguments_seen_.empty() ) << last_.text;
         EXPECT_FALSE( last_.time_limit_reached );
         EXPECT_EQ( last_.status, GenerateStatus::Success ) << to_string( last_.status );
-        EXPECT_EQ( agent_->session().conversation()[ 2 ].content, kWeatherResult );
+        EXPECT_EQ( agent_->session().conversation()[ 2 ].content.text(), kWeatherResult );
     }
 
     TEST_F( AgentOnGemmaCuda, ThePromptOfANextMessageLeavesTheConversationAlone )
@@ -1753,7 +1753,7 @@ namespace Mila::Tests::AI
 
             for ( const Conversation::Turn& turn : turns )
             {
-                text += std::format( "{}|{}|{}|{}|{}\n", static_cast<int>( turn.role ), turn.content, turn.tool_name,
+                text += std::format( "{}|{}|{}|{}|{}\n", static_cast<int>( turn.role ), turn.content.text(), turn.tool_name,
                     turn.reasoning, turn.tool_calls.size() );
             }
 
@@ -1876,7 +1876,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( began_, 0 );
         EXPECT_TRUE( summarized_.empty() );
         ASSERT_EQ( conversation().size(), 2u );
-        EXPECT_EQ( conversation()[ 0 ].content, "Say hello." );
+        EXPECT_EQ( conversation()[ 0 ].content.text(), "Say hello." );
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, BeforeAResponseTheHistoryBecomesOneTurnHoldingTheSummaryKeptTextAndMessage )
@@ -1905,10 +1905,10 @@ namespace Mila::Tests::AI
         const Conversation::Turn& turn = conversation().front();
 
         EXPECT_EQ( turn.role, Conversation::Role::User );
-        EXPECT_NE( turn.content.find( kSummary ), std::string::npos );
-        EXPECT_NE( turn.content.find( "Always name the warehouse." ), std::string::npos );
-        EXPECT_NE( turn.content.find( "Never guess." ), std::string::npos );
-        EXPECT_TRUE( turn.content.ends_with( "Say hello." ) ) << turn.content;
+        EXPECT_NE( turn.content.text().find( kSummary ), std::string::npos );
+        EXPECT_NE( turn.content.text().find( "Always name the warehouse." ), std::string::npos );
+        EXPECT_NE( turn.content.text().find( "Never guess." ), std::string::npos );
+        EXPECT_TRUE( turn.content.text().ends_with( "Say hello." ) ) << turn.content.text();
         EXPECT_EQ( conversation()[ 1 ].role, Conversation::Role::Assistant );
 
         EXPECT_NE( agent_->prompt( "Next." ).text.find( "You are terse." ), std::string::npos )
@@ -1931,11 +1931,11 @@ namespace Mila::Tests::AI
         EXPECT_EQ( response.rounds, 2 );
 
         ASSERT_GE( conversation().size(), 4u );
-        EXPECT_NE( conversation()[ 0 ].content.find( "What is the weather in Paris right now?" ), std::string::npos );
+        EXPECT_NE( conversation()[ 0 ].content.text().find( "What is the weather in Paris right now?" ), std::string::npos );
         EXPECT_EQ( conversation()[ 1 ].role, Conversation::Role::Assistant );
         EXPECT_EQ( conversation()[ 1 ].tool_calls.size(), arguments_seen_.size() );
         EXPECT_EQ( conversation()[ 2 ].role, Conversation::Role::Tool );
-        EXPECT_EQ( conversation()[ 2 ].content, result );
+        EXPECT_EQ( conversation()[ 2 ].content.text(), result );
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, AResultThatWouldBeCutIsKeptWholeWhenCompactingMakesItsRoom )
@@ -2258,7 +2258,7 @@ namespace Mila::Tests::AI
 
         EXPECT_EQ( response.status, GenerateStatus::ContextOverflow );
         ASSERT_EQ( conversation().size(), 1u );
-        EXPECT_TRUE( conversation().front().content.ends_with( long_summary ) ) << "the message stayed in the summary's turn";
+        EXPECT_TRUE( conversation().front().content.text().ends_with( long_summary ) ) << "the message stayed in the summary's turn";
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, AToolAllowedForTheConversationStaysAllowedAcrossACompaction )
@@ -2359,9 +2359,9 @@ namespace Mila::Tests::AI
 
         ASSERT_GE( conversation().size(), 2u );
         EXPECT_EQ( conversation().front().role, Conversation::Role::User );
-        EXPECT_NE( conversation().front().content.find( "are gone" ), std::string::npos ) << "the model was not told";
-        EXPECT_NE( conversation().front().content.find( "Never guess." ), std::string::npos );
-        EXPECT_NE( conversation().front().content.find( earlier[ dropped_.front() ].content ), std::string::npos )
+        EXPECT_NE( conversation().front().content.text().find( "are gone" ), std::string::npos ) << "the model was not told";
+        EXPECT_NE( conversation().front().content.text().find( "Never guess." ), std::string::npos );
+        EXPECT_NE( conversation().front().content.text().find( earlier[ dropped_.front() ].content.text() ), std::string::npos )
             << "the first turn kept lost its text to the opening";
     }
 
@@ -2382,7 +2382,7 @@ namespace Mila::Tests::AI
 
         EXPECT_EQ( response.status, GenerateStatus::Success ) << to_string( response.status );
         ASSERT_EQ( dropped_.size(), 1u );
-        EXPECT_NE( conversation().front().content.find( "HELIOTROPE" ), std::string::npos );
+        EXPECT_NE( conversation().front().content.text().find( "HELIOTROPE" ), std::string::npos );
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, OneTurnTooLongLeavesOnlyTheMessageWhenNoSummaryCanBeWritten )
@@ -2400,7 +2400,7 @@ namespace Mila::Tests::AI
         EXPECT_EQ( response.status, GenerateStatus::Success ) << to_string( response.status );
         ASSERT_EQ( dropped_.size(), 1u );
         EXPECT_EQ( dropped_.front(), 2u );
-        EXPECT_TRUE( conversation().front().content.ends_with( "Say hello." ) ) << conversation().front().content;
+        EXPECT_TRUE( conversation().front().content.text().ends_with( "Say hello." ) ) << conversation().front().content.text();
     }
 
     TEST_F( AgentCompactsOnGemmaCuda, NothingIsDroppedUnreadUnlessAMessageIsWaiting )
@@ -2577,7 +2577,7 @@ namespace Mila::Tests::AI
             ASSERT_EQ( conversation[ 1 ].tool_calls.size(), 1u ) << *installed;
             EXPECT_EQ( conversation[ 1 ].tool_calls.front().name, "read_notes" ) << *installed;
             EXPECT_EQ( conversation[ 2 ].role, Conversation::Role::Tool ) << *installed;
-            EXPECT_TRUE( saysTheCodeWord( conversation[ 2 ].content ) ) << *installed << ": " << conversation[ 2 ].content;
+            EXPECT_TRUE( saysTheCodeWord( conversation[ 2 ].content.text() ) ) << *installed << ": " << conversation[ 2 ].content.text();
             ran += ( ran.empty() ? "" : ", " ) + *installed;
         }
 

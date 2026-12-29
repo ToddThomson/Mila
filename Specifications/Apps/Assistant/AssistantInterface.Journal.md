@@ -347,3 +347,11 @@ and became the project's.
 
 The spec had grown a layer for each of these, and a reader met four answers to the same question in order of their dates.
 It was cut to the current one, and the layers came here.
+
+## 2026-12-28: whose words
+
+A message had been a string, so a paragraph copied from a stranger's web page and a sentence the person had thought of looked alike once sent. A message is now a list of parts, and each says how it arrived. The page
+learns this from the browser, which names the kind of every edit; whatever is not plainly typing counts as a paste.
+
+What we had not expected was in the pictures. The kept copy of a photo is meant to lose its place, its time and its camera. The code that dropped those blocks looked right, read right, and dropped nothing: the
+compiler answered a search in a small constant list wrongly whenever it stood inside a lambda. No reading of the code would have found it. A test that planted a camera's name in a photo and then looked for it in the copy did.

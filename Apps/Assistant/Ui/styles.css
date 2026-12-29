@@ -1072,6 +1072,31 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .attachment-icon svg { width: 15px; height: 15px; }
 
+.attachment-picture { display: block; max-width: min(320px, 100%); max-height: 260px; border: 1px solid var(--rule); border-radius: 10px; object-fit: contain; }
+
+/* What the person pasted, apart from what they typed (Messages.md 8.2): tinted in the sentence, or a block of its own. */
+.pasted-words { border-radius: 4px; background: color-mix(in srgb, var(--accent-2) 14%, transparent); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
+.pasted-block {
+  margin: 6px 0;
+  border: 1px solid var(--rule);
+  border-left: 3px solid color-mix(in srgb, var(--accent-2) 55%, transparent);
+  border-radius: 8px;
+  background: var(--surface);
+  overflow: hidden;
+  text-align: left;
+}
+
+.pasted-head { display: flex; align-items: center; justify-content: space-between; min-height: 24px; padding: 2px 4px 2px 10px; font-size: 12px; color: var(--muted); }
+
+.pasted-text { max-height: 320px; padding: 2px 12px 10px; overflow: auto; white-space: pre-wrap; }
+
+.pasted-code { max-height: 320px; margin: 0; padding: 4px 12px 10px; overflow: auto; background: var(--code-bg); font: 13px/1.55 var(--mono); white-space: pre; overflow-wrap: normal; tab-size: 4; }
+
+.hidden-line { padding: 2px 10px 4px; font-size: 12px; color: var(--attention); overflow-wrap: anywhere; }
+
+.hidden-character { margin: 0 1px; padding: 0 4px; border-radius: 4px; background: var(--attention-soft); color: var(--attention); font: 11px var(--sans); white-space: nowrap; }
+
 .attachment-thumbnail { width: 28px; height: 28px; margin-left: -5px; border-radius: 5px; object-fit: cover; }
 
 .notice { margin: 0 0 22px; font-size: 13px; color: var(--muted); text-align: center; }
@@ -1904,9 +1929,47 @@ body.resizing-split { cursor: row-resize; user-select: none; }
 
 .composer-mark { flex: none; width: 19px; height: auto; margin-top: 8px; }
 
+/* The box's text: a field, and for each long paste a block with a field after it. */
+.composer-fields { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+
+.composer-field { position: relative; min-width: 0; }
+
+.composer-field.pasted-block { overflow: hidden; }
+
+/* The field's own text again behind it, to carry the tint and the marks; the field draws the words. */
+.composer-mirror {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+
+.composer-field:not(.pasted-block) .composer-mirror { top: 0; padding: 5px 0; line-height: 1.45; }
+
+.composer-field.pasted-block .composer-mirror { display: none; }
+
+.composer-field.code .composer-input { padding: 4px 12px 8px; background: var(--code-bg); font: 13px/1.55 var(--mono); white-space: pre; tab-size: 4; }
+
+.composer-field.pasted-block .composer-input { padding: 2px 12px 8px; }
+
+.hidden-mark { position: relative; }
+
+.hidden-mark::after { content: ''; position: absolute; top: -2px; left: -1px; width: 2px; height: 1.3em; background: var(--attention); }
+
+.composer-hidden-line { flex-basis: 100%; padding: 0 0 4px; }
+
+.hidden-line[hidden] { display: none; }
+
 .composer-input {
+  position: relative;
   display: block;
-  flex: 1;
+  box-sizing: border-box;
+  width: 100%;
   min-width: 0;
   min-height: 32px;
   padding: 5px 0;
@@ -2729,6 +2792,16 @@ textarea.project-edit { display: block; width: 100%; resize: vertical; }
 .known-row[data-kind="inferred"] .known-text { font-style: italic; }
 
 .known-meta { font-size: 13px; color: var(--muted); }
+
+.known-heading { padding: 10px 14px 4px; font-size: 13px; color: var(--muted); }
+
+.known-row.waiting { background: var(--attention-soft); }
+
+.remembered-choices { display: flex; flex-basis: 100%; flex-direction: column; gap: 4px; font-size: 14px; }
+
+.remembered-label { color: var(--muted); }
+
+.remembered-choice { display: flex; align-items: baseline; gap: 8px; overflow-wrap: anywhere; }
 
 .known-add { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--rule); }
 

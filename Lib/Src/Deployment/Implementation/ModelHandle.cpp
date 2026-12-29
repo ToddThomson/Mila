@@ -48,6 +48,7 @@ import Distribution.ModelCapabilities;
 import Distribution.ModelStore;
 import Distribution.ModelHub;
 import Distribution.ModelManifest;
+import Distribution.StoredModel;
 import Distribution.PublishedModel;
 import Dnn.WeightQuantization;
 import Deployment.OpenRefusal;
@@ -97,6 +98,53 @@ namespace Mila::Deployment
                     throw std::invalid_argument( std::format(
                         "ModelHandle: this build of Mila runs no language model on {}", deviceTypeToString( device_type ) ) );
             }
+        }
+
+        /// Whether this build reads images with a model of the architecture on the device type.
+        template<DeviceType TDeviceType>
+        bool readsImagesOn( std::string_view architecture )
+        {
+            bool reads = false;
+
+            Architectures::visit( architecture, [&]( auto named )
+                {
+                    using Architecture = typename decltype( named )::type;
+
+                    if constexpr ( runsOnDevice<Architecture, TDeviceType>() )
+                    {
+                        using Model = typename Architecture::template Model<TDeviceType, DeviceTypeTraits<TDeviceType>::language_model_precision>;
+
+                        if constexpr ( requires { Model::kReadsImages; } )
+                            reads = Model::kReadsImages;
+                    }
+                } );
+
+            return reads;
+        }
+
+        /**
+         * @brief The request with the package's own image weights, so that a model that accepts images is loaded ready
+         *        for them unasked (Deployment.md 2.2). Unchanged where it names some, asks for text alone, or has none.
+         */
+        template<DeviceType TDeviceType>
+        Request withPackageImages( const InstalledModel& installed, const Request& request )
+        {
+            Request ready = request;
+
+            if ( request.getImageWeights() || request.isTextAlone() || !readsImagesOn<TDeviceType>( installed.architecture() ) )
+                return ready;
+
+            const StoredModel& stored = installed.stored();
+
+            for ( const auto& file : stored.record.files )
+            {
+                const auto path = stored.file_paths.find( file.path );
+
+                if ( file.role == kImageRole && path != stored.file_paths.end() )
+                    ready.withImageWeights( path->second );
+            }
+
+            return ready;
         }
 
         /// @tparam TDeployment Request, planned by the load, or Plan, loaded as it is.
@@ -346,7 +394,7 @@ namespace Mila::Deployment
 
         LoadedModel loaded = onDeviceType<LoadedModel>( *device_type, [&]<DeviceType TDeviceType>()
             {
-                return loadOn<TDeviceType>( installed, request );
+                return loadOn<TDeviceType>( installed, withPackageImages<TDeviceType>( installed, request ) );
             } );
 
         return ModelHandle( installed, std::move( loaded.model ), std::move( tokenizer ), std::move( protocol ),
@@ -390,7 +438,7 @@ namespace Mila::Deployment
         return onDeviceType<std::expected<Plans, Refusal>>( *device_type, [&]<DeviceType TDeviceType>()
             {
                 return planDeployment<TDeviceType, DeviceTypeTraits<TDeviceType>::language_model_precision>(
-                    installed, request, readings );
+                    installed, withPackageImages<TDeviceType>( installed, request ), readings );
             } );
     }
 
@@ -466,7 +514,19 @@ namespace Mila::Deployment
 
         return onDeviceType<std::expected<Plans, Refusal>>( *device_type, [&]<DeviceType TDeviceType>()
             {
-                return planWeightsAt<TDeviceType>( published.manifest()->architecture, header, files, request );
+                // Its image weights are not here to be priced, so their size is left free for them.
+                Request asked = request;
+
+                if ( !request.isTextAlone() && readsImagesOn<TDeviceType>( published.manifest()->architecture ) )
+                {
+                    for ( const auto& file : published.manifest()->files )
+                    {
+                        if ( file.role == kImageRole )
+                            asked.withHeadroom( asked.getHeadroom() + static_cast<std::size_t>( file.bytes ) );
+                    }
+                }
+
+                return planWeightsAt<TDeviceType>( published.manifest()->architecture, header, files, asked );
             } );
     }
 
@@ -483,7 +543,7 @@ namespace Mila::Deployment
         return onDeviceType<std::optional<std::vector<WeightQuantization>>>( *device_type, [&]<DeviceType TDeviceType>()
             {
                 return Mila::Deployment::fittingWeightQuantizations<TDeviceType,
-                    DeviceTypeTraits<TDeviceType>::language_model_precision>( model, request );
+                    DeviceTypeTraits<TDeviceType>::language_model_precision>( model, withPackageImages<TDeviceType>( model, request ) );
             } );
     }
 

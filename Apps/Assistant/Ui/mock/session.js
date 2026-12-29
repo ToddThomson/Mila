@@ -52,7 +52,7 @@ export function createMockSession( options )
     const personRecord = [];
     let personSerial = 0;
 
-    function keepAboutPerson( text, kind, from, by )
+    function keepAboutPerson( text, kind, from, by, hadRead = [] )
     {
         const line = typeof text === 'string' ? text.trim().replace( /\s+/g, ' ' ) : '';
 
@@ -63,7 +63,8 @@ export function createMockSession( options )
         {
             personSerial += 1;
             personRecord.push( { id: `person-mock-${ personSerial }`, text: line, kind, from, by,
-                time: new Date( options.now() ).toISOString().slice( 0, 19 ) + 'Z' } );
+                time: new Date( options.now() ).toISOString().slice( 0, 19 ) + 'Z', state: hadRead.length > 0 ? 'waiting' : 'kept',
+                ...( hadRead.length > 0 ? { had_read: hadRead } : {} ) } );
         }
 
         return true;
@@ -1078,7 +1079,7 @@ export function createMockSession( options )
         const stamp = new Date( options.now() );
         const updated = stamp.toISOString();
         const sentAttachments = reply.attachments.length > 0 ? reply.attachments : null;
-        const userMessage = { role: 'user', content: reply.request.text, thought: null, tool_calls: null, attachments: sentAttachments, stats: null,
+        const userMessage = { role: 'user', content: storedContent( reply.request ), thought: null, tool_calls: null, attachments: sentAttachments, stats: null,
             focus: typeof reply.request.focus === 'string' && projects.has( reply.request.focus ) ? reply.request.focus : null };
         const toolCalls = reply.toolCalls.length > 0 ? reply.toolCalls : null;
         const thought = reply.thought.length > 0 ? reply.thought : null;
@@ -1231,7 +1232,7 @@ export function createMockSession( options )
     /**
      * The accepted attachments a turn names, as a stored message keeps them; each is used once.
      */
-    function takeAttachments( identifiers )
+    function takeAttachments( identifiers = [] )
     {
         const taken = [];
 
@@ -1250,13 +1251,21 @@ export function createMockSession( options )
         return taken;
     }
 
+    /** As the session stores a message: a string when all of it was typed, else its text with where each part came from. */
+    function storedContent( request )
+    {
+        const texts = ( request.parts ?? [] ).filter( ( part ) => part.type === 'text' );
+
+        return texts.every( ( part ) => part.source === 'typed' ) ? request.text : texts.map( ( part ) => ( { ...part } ) );
+    }
+
     function refusalFor( request )
     {
         if ( session.model === null )
             return 'No model is loaded to read it.';
 
         if ( request.kind !== 'image' && request.kind !== 'audio' )
-            return 'Only PNG and JPEG images and WAV audio can be attached.';
+            return 'Only pictures can be attached: PNG, JPEG, WebP and HEIC.';
 
         if ( !session.model.modalities.includes( request.kind ) )
         {
@@ -1693,6 +1702,14 @@ export function createMockSession( options )
     {
         if ( !conversations.delete( request.id ) )
             return;
+
+        for ( const id of request.forget ?? [] )
+        {
+            const at = personRecord.findIndex( ( entry ) => entry.id === id );
+
+            if ( at >= 0 )
+                personRecord.splice( at, 1 );
+        }
 
         forgetEverywhere( request.id );
         clearNotesFrom( request.id );
@@ -2173,6 +2190,19 @@ export function createMockSession( options )
                     return emitError( 'Write one statement about yourself, of at most 300 characters.', 'settings' );
 
                 return emitState();
+
+            case 'person.keep':
+            {
+                const waiting = personRecord.find( ( entry ) => entry.id === request.id && entry.state === 'waiting' );
+
+                if ( waiting === undefined )
+                    return emitError( 'That entry is no longer waiting.', 'settings' );
+
+                waiting.state = 'kept';
+                delete waiting.had_read;
+
+                return emitState();
+            }
 
             case 'person.forget':
             {

@@ -224,8 +224,9 @@ namespace Mila::Dnn::Qwen
      */
     export inline std::string formatTurn( const Conversation::Turn& message )
     {
+        const std::string content = message.content.asReadText();
         std::string turn;
-        turn.reserve( 128 + message.content.size() );
+        turn.reserve( 128 + content.size() );
 
         if ( message.role == Conversation::Role::Tool )
         {
@@ -233,7 +234,7 @@ namespace Mila::Dnn::Qwen
             turn += "user\n";
             turn += kToolResponseOpen;
             turn += "\n";
-            turn += message.content;
+            turn += content;
             turn += "\n";
             turn += kToolResponseClose;
             turn += kTurnClose;
@@ -251,18 +252,18 @@ namespace Mila::Dnn::Qwen
             // it off and only the answer is stored -- and the span still has to be present,
             // because its shape is what tells the model how that turn was generated.
             turn += std::format( "assistant\n{}\n\n{}\n\n", kThinkOpen, kThinkClose );
-            turn += message.content;
+            turn += content;
 
             for ( const auto& call : message.tool_calls )
             {
-                turn += message.content.empty() ? "" : "\n\n";
+                turn += content.empty() ? "" : "\n\n";
                 turn += formatToolCall( call.name, call.arguments );
             }
         }
         else
         {
             turn += message.role == Conversation::Role::System ? "system\n" : "user\n";
-            turn += message.content;
+            turn += content;
         }
 
         turn += kTurnClose;
@@ -330,7 +331,7 @@ namespace Mila::Dnn::Qwen
         {
             if ( message.role == Conversation::Role::System )
             {
-                configured_system = message.content;
+                configured_system = message.content.asReadText();
             }
         }
 

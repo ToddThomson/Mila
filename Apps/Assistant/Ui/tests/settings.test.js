@@ -137,4 +137,15 @@ function aboutYouHoldsTheNameAndWhatMilaKnowsEachDeletedOnItsOwn()
     assert.equal( field.value, '' );
 }
 
+test( 'an entry that waits is kept or removed at one press', () =>
+{
+    const known = settings.find( ( setting ) => setting.id === 'person_record' );
+    const sent = [];
+    const view = { local: {}, transmit: ( message ) => sent.push( message ), changeLocal: () => {} };
+
+    known.onAction( 'person-keep', { dataset: { id: 'person-2' } }, view );
+    known.onAction( 'forget-confirmed', { dataset: { id: 'person-3' } }, view );
+    assert.deepEqual( sent, [ { type: 'person.keep', id: 'person-2' }, { type: 'person.forget', id: 'person-3' } ] );
+} );
+
 test( 'About you holds the name and what Mila knows, each entry deleted on its own', aboutYouHoldsTheNameAndWhatMilaKnowsEachDeletedOnItsOwn );

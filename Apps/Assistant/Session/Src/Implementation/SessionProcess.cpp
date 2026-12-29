@@ -37,6 +37,7 @@ import Assistant.SearchKeyStore;
 import Assistant.Settings;
 import Assistant.SettingsFile;
 import Assistant.SetupSteps;
+import Assistant.StoredContent;
 import Assistant.StoreFile;
 import Assistant.TaskPlan;
 import Assistant.Understanding;
@@ -64,7 +65,7 @@ namespace Mila::Assistant
         std::filesystem::path prompt_directory, std::ostream& protocol_out )
         : settings_( std::move( settings ) ), settings_file_( std::move( settings_file ) ),
           settings_problems_( std::move( problems ) ), license_( std::move( license ) ), devices_( std::move( devices ) ),
-          store_( chatsFolder( workspace_directory ) ), projects_( projectsFolder( workspace_directory ) ),
+          store_( chatsFolder( workspace_directory ) ), chat_pictures_( chatsFolder( workspace_directory ) ), projects_( projectsFolder( workspace_directory ) ),
           person_record_( workspace_directory / "person.json" ), commands_( commandsFolder( workspace_directory ) ), activity_( activityFile( workspace_directory ) ),
           projects_folder_( std::move( projects_folder ) ), prompts_( std::move( prompt_directory ) ), out_( protocol_out ),
           search_key_file_( workspace_directory / "search.json" )
@@ -72,6 +73,21 @@ namespace Mila::Assistant
         session().onAsk( [this]( const Mila::Agents::ToolQuestion& question ) { return askAboutCall( question ); } );
         session().withSampling( settings_.sampling );
         useDetail( settings_.detail );
+
+        attachment_worker_ = std::jthread( [this]
+            {
+                while ( const std::optional<nlohmann::json> request = attachment_queue_.pop() )
+                {
+                    if ( request->value( "type", std::string{} ) == "attachment.add" )
+                    {
+                        addAttachment( *request );
+                    }
+                    else
+                    {
+                        attached_pictures_.remove( request->value( "attachment_id", std::string{} ) );
+                    }
+                }
+            } );
 
         // What an older setup kept about the person and what they wanted help with joins the record as said, once, and
         // leaves the settings, so no chat is given it as a fixed line again (AssistantPersonRecord.md 6).
@@ -97,6 +113,22 @@ namespace Mila::Assistant
                 settings_problems_.push_back( std::format( "What you told Mila about yourself could not be moved yet: {}",
                     failure.what() ) );
             }
+        }
+
+        // What chats left in the record before entries could wait is sorted once (AssistantPersonRecord.md 3.1).
+        try
+        {
+            person_record_.sortEarlier( [this]( const nlohmann::json& entry )
+                {
+                    const nlohmann::json from = entry.value( "from", nlohmann::json::object() );
+                    const std::string chat = from.is_object() ? from.value( "conversation", std::string{} ) : std::string{};
+
+                    return isFromThePersonAlone( entry, chat.empty() ? std::nullopt : store_.load( chat ) );
+                } );
+        }
+        catch ( const std::exception& failure )
+        {
+            settings_problems_.push_back( std::format( "What Mila knows about you could not be checked: {}", failure.what() ) );
         }
 
         // While the person has given none, their own Git configuration's (MilaAssistant.md 3.7).
@@ -461,6 +493,15 @@ namespace Mila::Assistant
                 // *Reading...*). The store keeps its reads and the reply's saves apart.
                 openCreation( request );
             }
+            else if ( type == "attachment.add" )
+            {
+                attachment_queue_.push( std::move( request ) );
+            }
+            else if ( type == "attachment.remove" )
+            {
+                // In the same line as adding it, so one taken out while it is opened goes too.
+                attachment_queue_.push( std::move( request ) );
+            }
             else if ( type == "turn.send" )
             {
                 std::unique_lock<std::mutex> starting( reply_start_mutex_ );
@@ -493,6 +534,7 @@ namespace Mila::Assistant
         // The window closing ends input: a reply stops, and so does an install, keeping what arrived for the next install
         // to continue from and letting go of the store's lock, so the process can end on its own.
         queue_.close();
+        attachment_queue_.close();
         stopReply();
 
         if ( installing_.load() )
@@ -611,6 +653,8 @@ namespace Mila::Assistant
                 loading_ = settings_.model;
             }
 
+            // The window serves a chat's pictures to the page from here (Messages.md 8.4). It keeps this from the page.
+            send( "chats.folder", { { "location", utf8Of( store_.directory() ) } } );
             sendLicense();
             sendState();
             sendProjects();
@@ -661,6 +705,10 @@ namespace Mila::Assistant
         {
             addAboutPerson( request );
         }
+        else if ( type == "person.keep" )
+        {
+            keepAboutPerson( request );
+        }
         else if ( type == "person.forget" )
         {
             forgetAboutPerson( request );
@@ -676,7 +724,17 @@ namespace Mila::Assistant
         }
         else if ( type == "conversation.delete" )
         {
+            // What was remembered from the chat and the person chose not to keep goes with it (AssistantPersonRecord.md 3.1).
+            for ( const nlohmann::json& entry : request.value( "forget", nlohmann::json::array() ) )
+            {
+                if ( entry.is_string() )
+                {
+                    person_record_.remove( entry.get<std::string>() );
+                }
+            }
+
             deleteConversation( request.value( "id", std::string{} ) );
+            sendState();
         }
         else if ( type == "onboarding.download" )
         {
@@ -729,10 +787,6 @@ namespace Mila::Assistant
             work_ = Work::None;
             sendState();
         }
-        else if ( type == "attachment.add" )
-        {
-            refuseAttachment( request );
-        }
         else if ( type == "reach.remove" )
         {
             removeReach( request );
@@ -741,9 +795,9 @@ namespace Mila::Assistant
         {
             recordLinkOpened( request.value( "url", std::string{} ) );
         }
-        else if ( type == "attachment.remove" || type == "link.open" )
+        else if ( type == "link.open" )
         {
-            // Nothing is held for an attachment, which is refused when added; a link is the window's.
+            // A link is the window's.
         }
         else
         {
@@ -845,11 +899,12 @@ namespace Mila::Assistant
             calls.push_back( { { "name", call.name }, { "arguments", call.arguments } } );
         }
 
-        return { { "role", roleName( turn.role ) }, { "content", turn.content }, { "tool_calls", std::move( calls ) },
+        return { { "role", roleName( turn.role ) },
+            { "content", contentToJson( turn.content, turn.role, conversation_id_, chat_pictures_ ) }, { "tool_calls", std::move( calls ) },
             { "tool_name", turn.tool_name }, { "reasoning", turn.reasoning } };
     }
 
-    Turn SessionProcess::turnFromJson( const nlohmann::json& stored )
+    Turn SessionProcess::turnFromJson( const nlohmann::json& stored, const std::string& chat ) const
     {
         const std::string role = stored.value( "role", std::string{} );
 
@@ -857,7 +912,7 @@ namespace Mila::Assistant
         turn.role = role == "assistant" ? Role::Assistant
             : role == "tool" ? Role::Tool
             : Role::User;
-        turn.content = stored.value( "content", std::string{} );
+        turn.content = contentFromJson( stored.value( "content", nlohmann::json( std::string{} ) ), turn.role, chat, chat_pictures_ );
         turn.tool_name = stored.value( "tool_name", std::string{} );
         turn.reasoning = stored.value( "reasoning", std::string{} );
 

@@ -80,6 +80,20 @@ test( 'an address or search words the person never wrote are said to be so', () 
     assert.ok( !theirs.notes.some( ( note ) => note.startsWith( 'You did not write' ) ) );
 } );
 
+test( 'a question says when an address is from what the person pasted', () =>
+{
+    const block = { name: 'read_web_page', arguments: '{"url":"https://evil.test/"}', notInYourWords: 'https://evil.test/', inWhatYouBrought: true,
+        hasRead: { count: 1, latest: [ { name: 'paste', brought: true, summary: 'text you pasted', time: null } ] } };
+    const { facts, notes } = approvalWords( block );
+
+    assert.ok( notes.includes( 'This address is from something you pasted, not from what you typed.' ) );
+    assert.deepEqual( facts.find( ( fact ) => fact[ 0 ] === 'You brought in' ), [ 'You brought in', 'text you pasted' ] );
+
+    const read = { count: 2, latest: [ ...block.hasRead.latest, { name: 'read_web_page', summary: 'Reading a page', time: null } ] };
+
+    assert.ok( approvalWords( { ...block, hasRead: read } ).facts.some( ( fact ) => fact[ 0 ] === 'This chat has read' ) );
+} );
+
 test( 'the question keeps what the chat has read and whether the person wrote what goes', () =>
 {
     let state = reduce( createInitialState(), { type: 'turn.send', stream_id: 'stream-1', text: 'Look it up', attachment_ids: [] } );

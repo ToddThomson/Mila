@@ -56,6 +56,12 @@ export function previewOrIcon( attachment, icon )
     return thumbnail;
 }
 
+/** What an attachment is called: its file's name, or Picture for one pasted without a file. */
+export function attachmentName( attachment )
+{
+    return attachment.name.length > 0 ? attachment.name : 'Picture';
+}
+
 export function clear( target )
 {
     target.replaceChildren();

@@ -421,6 +421,25 @@ namespace Mila::Assistant
             return "Nothing was saved: give the name the user asked to be called, in a few words.";
         }
 
+        // Every later chat is told the name, so outside words may not have put it there (AssistantPersonRecord.md 3.1).
+        if ( const std::vector<std::string> had_read = outsideWords(); !had_read.empty() )
+        {
+            const nlohmann::json from = { { "conversation", conversation_id_ }, { "title", conversation_title_ } };
+
+            try
+            {
+                person_record_.add( std::format( "Wants to be called {}", name ), "said", from, settings_.model, had_read, name );
+                sendState();
+            }
+            catch ( const std::exception& failure )
+            {
+                return std::format( "Nothing was saved: {}.", failure.what() );
+            }
+
+            return "The name waits for the user to keep it, in Settings under About you, because this chat has read something "
+                "from outside. Say so in a sentence.";
+        }
+
         settings_.person_name = name;
         saveSettings();
 
@@ -454,8 +473,14 @@ namespace Mila::Assistant
 
         try
         {
-            const nlohmann::json kept = person_record_.add( text, kind, from, settings_.model );
+            const nlohmann::json kept = person_record_.add( text, kind, from, settings_.model, outsideWords() );
             sendState();
+
+            if ( kept.value( "state", std::string{} ) == "waiting" )
+            {
+                return "This waits for the user to keep it, in Settings under About you, because this chat has read something "
+                    "from outside. No other chat is told it until then. Go on with what you were doing.";
+            }
 
             // The chat's own turns hold it from here; later chats are given it with the record (AssistantPersonRecord.md 4).
             return kept.value( "kind", std::string{} ) == kind
@@ -512,6 +537,34 @@ namespace Mila::Assistant
         catch ( const std::exception& failure )
         {
             sendError( std::format( "That could not be deleted: {}", failure.what() ), "settings" );
+        }
+    }
+
+    void SessionProcess::keepAboutPerson( const nlohmann::json& request )
+    {
+        try
+        {
+            const std::optional<nlohmann::json> kept = person_record_.keep( request.value( "id", std::string{} ) );
+
+            if ( !kept )
+            {
+                sendError( "That entry is no longer waiting.", "settings" );
+
+                return;
+            }
+
+            if ( kept->contains( "name" ) )
+            {
+                settings_.person_name = kept->value( "name", settings_.person_name );
+                saveSettings();
+                tools_changed_for_next_turn_ = true;
+            }
+
+            sendState();
+        }
+        catch ( const std::exception& failure )
+        {
+            sendError( std::format( "That could not be kept: {}", failure.what() ), "settings" );
         }
     }
 

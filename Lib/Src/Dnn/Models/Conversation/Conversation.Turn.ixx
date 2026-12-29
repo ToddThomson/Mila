@@ -6,6 +6,7 @@
 export module Dnn.Models.Conversation.Turn;
 
 import std;
+export import Dnn.Models.Conversation.Content;
 export import Dnn.Models.Conversation.Role;
 export import Dnn.Models.Conversation.ToolCall;
 
@@ -20,7 +21,7 @@ namespace Mila::Dnn::Conversation
     export struct Turn
     {
         Role role;
-        std::string content;
+        Content content;
 
         /// Non-empty only on an Assistant turn in which the model issued calls.
         std::vector<ToolCall> tool_calls;

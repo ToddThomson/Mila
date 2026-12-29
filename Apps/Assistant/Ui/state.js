@@ -761,7 +761,8 @@ function reduceTurnSend( state, message )
 {
     const included = state.attachments.filter( ( attachment ) => message.attachment_ids.includes( attachment.id ) );
     const attachments = included.map( sentAttachment );
-    const entry = { kind: 'user', text: message.text, attachments };
+    const pieces = message.parts?.filter( ( part ) => part.type === 'text' ).map( ( part ) => ( { source: part.source, text: part.text } ) );
+    const entry = { kind: 'user', text: message.text, pieces, attachments };
     const added = appendEntry( state, entry );
 
     return { ...added, attachments: [] };
@@ -1007,6 +1008,7 @@ function reduceToolApproval( turn, message )
 {
     const change = { choices: message.choices, reaches: message.reaches ?? null, changesFolder: message.changes_folder ?? null,
         hasRead: message.has_read ?? null, notInYourWords: message.not_in_your_words ?? null,
+        inWhatYouBrought: message.in_what_you_brought === true,
         projectFolders: Array.isArray( message.folders ) ? message.folders : [],
         places: Array.isArray( message.places ) ? message.places : [],
         proposed: message.project !== null && typeof message.project === 'object' ? message.project : null };
@@ -1147,6 +1149,35 @@ function reduceTurnEnd( turn, message )
     return { ...turn, blocks, streaming: false, finish: message.finish, answer: message.answer, message: stored };
 }
 
+/** What Mila remembers of the person from one chat, kept or waiting (AssistantPersonRecord.md 3.1). */
+export function rememberedFrom( state, conversationId )
+{
+    return ( state.session?.person_record ?? [] ).filter( ( entry ) => entry.from?.conversation === conversationId );
+}
+
+/**
+ * A stored message's words with where each came from, and its pictures, which the window serves from the chat's own
+ * folder (Specifications/Agents/Messages.md 8.3, 8.4).
+ */
+function storedMessage( stored, conversationId )
+{
+    const carried = stored.attachments ?? [];
+
+    if ( !Array.isArray( stored.content ) )
+        return { text: stored.content, attachments: carried };
+
+    const pieces = stored.content.filter( ( part ) => part.type === 'text' ).map( ( part ) => ( { source: part.source, text: part.text } ) );
+    const pictures = stored.content.filter( ( part ) => part.type === 'image' );
+    const attachments = pictures.map( ( picture ) =>
+    {
+        const shown = /\.(jpg|png|webp)$/.test( picture.file ?? '' );
+
+        return { kind: 'image', name: picture.name ?? '', previewUrl: shown ? '/chat-pictures/' + conversationId + '/' + picture.file : null };
+    } );
+
+    return { text: pieces.map( ( piece ) => piece.text ).join( '' ), pieces, attachments: [ ...carried, ...attachments ] };
+}
+
 function reduceConversationLoaded( state, message )
 {
     let entries = [];
@@ -1162,8 +1193,7 @@ function reduceConversationLoaded( state, message )
 
         if ( stored.role === 'user' )
         {
-            const attachments = stored.attachments === null ? [] : stored.attachments;
-            const user = { kind: 'user', id: identifier, text: stored.content, attachments, app: stored.app === true };
+            const user = { kind: 'user', id: identifier, ...storedMessage( stored, message.id ), app: stored.app === true };
             entries = [ ...entries, user ];
 
             continue;

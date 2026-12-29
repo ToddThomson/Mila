@@ -9,10 +9,14 @@
 # Each is run in FP32, in BF16, and in FP32 with causal masks throughout, which is the mistake the comparison must see.
 # Logits are before the final softcap.
 #
-# The picture is one in this repository, cropped to whole patches so that no resize is part of the comparison.
+# The picture is one in this repository, cropped to whole patches so that no resize is part of the comparison. With
+# --whole it is the picture as its file holds it, resized by HuggingFace's own image processor (torchvision), and only
+# the `chat` prompt's reply is recorded: what an application that opens the file must answer.
 #
 #   python Gemma/gemma_4_BF16/hf_gemma4_12b_image_prompt_reference.py \
 #       --output <Data>/Models/Gemma/gemma4_12b_it_q4_0_image_prompt_reference.safetensors
+#   python Gemma/gemma_4_BF16/hf_gemma4_12b_image_prompt_reference.py --whole \
+#       --output <Data>/Models/Gemma/gemma4_12b_it_q4_0_whole_picture_reference.safetensors
 
 import argparse
 import json
@@ -86,6 +90,18 @@ def read_png( path ):
                 out[ x ] = ( int( line[ x - 3 ] ) + predicted ) % 256
 
     return rows[ 1 :, 3 : ].reshape( height, width, 3 ).astype( np.uint8 )
+
+
+def processed( pixels ):
+    """The whole picture's patches and grid, as the checkpoint's processor resizes it."""
+    from transformers.models.gemma4_unified.image_processing_gemma4_unified import Gemma4UnifiedImageProcessor
+
+    out = Gemma4UnifiedImageProcessor()( images=[ torch.from_numpy( pixels.copy() ).permute( 2, 0, 1 ) ], return_tensors='pt' )
+    count = int( out[ 'num_soft_tokens_per_image' ][ 0 ] )
+    positions = out[ 'image_position_ids' ][ 0 ][ : count ]
+    patches = ( out[ 'pixel_values' ][ 0 ][ : count ] * 255 ).round().to( torch.uint8 )
+
+    return patches, int( positions[ :, 1 ].max() ) + 1, int( positions[ :, 0 ].max() ) + 1
 
 
 class HeldPackage( DecodedPackage ):
@@ -168,6 +184,7 @@ def main():
     parser = argparse.ArgumentParser( description=__doc__ )
     parser.add_argument( '--output', type=Path, required=True )
     parser.add_argument( '--device', default='cuda' )
+    parser.add_argument( '--whole', action='store_true' )
     arguments = parser.parse_args()
     started = time.time()
 
@@ -176,10 +193,15 @@ def main():
     tokenizer = transformers.AutoTokenizer.from_pretrained( root )
 
     pixels = read_png( PICTURE )
-    rows, columns = pixels.shape[ 0 ] // PATCH, pixels.shape[ 1 ] // PATCH
-    top = ( pixels.shape[ 0 ] - rows * PATCH ) // 2
-    pixels = torch.from_numpy( pixels[ top : top + rows * PATCH, : columns * PATCH ].copy() )
-    patches = pixels.view( rows, PATCH, columns, PATCH, 3 ).permute( 0, 2, 1, 3, 4 ).reshape( rows * columns, -1 ).contiguous()
+
+    if arguments.whole:
+        patches, rows, columns = processed( pixels )
+    else:
+        rows, columns = pixels.shape[ 0 ] // PATCH, pixels.shape[ 1 ] // PATCH
+        top = ( pixels.shape[ 0 ] - rows * PATCH ) // 2
+        pixels = torch.from_numpy( pixels[ top : top + rows * PATCH, : columns * PATCH ].copy() )
+        patches = pixels.view( rows, PATCH, columns, PATCH, 3 ).permute( 0, 2, 1, 3, 4 ).reshape( rows * columns, -1 ).contiguous()
+
     positions = torch.tensor( [ [ c, r ] for r in range( rows ) for c in range( columns ) ] )
 
     rendered = tokenizer.apply_chat_template( [ { 'role': 'user', 'content': [ { 'type': 'image' }, { 'type': 'text', 'text': QUESTION } ] } ],
@@ -220,6 +242,10 @@ def main():
             if len( reply ) in ( 1, 2, 8 ):
                 print( f'{len( reply )} replied  {time.time() - started:.0f} s', flush=True )
 
+        if arguments.whole:
+            del tensors[ 'across.prompt' ]
+            break
+
         for case, prompt in ( ( 'chat', chat ), ( 'across', across ) ):
             tensors[ f'{case}.{name}.logits' ] = logits_of( prompt + reply[ : -1 ], len( prompt ) - 1 )
 
@@ -230,7 +256,7 @@ def main():
 
     tensors[ 'reply' ] = torch.tensor( reply, dtype=torch.int32 )
 
-    for case in ( 'chat', 'across' ):
+    for case in () if arguments.whole else ( 'chat', 'across' ):
         want = tensors[ f'{case}.fp32.logits' ]
 
         for name in ( 'bf16', 'causal' ):

@@ -59,11 +59,11 @@ fixes a defect, and new work for it goes to `Vnext.md`.
 
 `in progress` · `gemma` · `mila-src` · `agents` · `apps`
 
-The 12B takes images with no encoder: each 48-pixel patch goes through one small embedder into the decoder. On CUDA the
-library answers about an image given as prepared pixels, as HuggingFace does. Left, in the design's order: the resize, matched to
-torchvision's; the prompt's image marker expanded by the protocol; the weights file in the package and the handle; Metal's part, which is the mask its prefill refuses today and an FP16 `LayerNorm`; images in a `Mila::Agents` message, whose design comes first; then every
-application, for every model that accepts them: Mila Assistant's attachments, Chat (`/image`), and the inference server's
-content blocks in both protocols, over the binding. A package with image weights is loaded ready for them, unasked. Audio is v0.22.0's.
+The 12B takes images with no encoder: each 48-pixel patch goes through one small embedder into the decoder. On Windows with CUDA it answers
+about a picture's file as HuggingFace does, through the library, `Mila::Agents` and Mila Assistant. Left: the image file in the published
+package, with the store counting `image` among what a model can do; Metal's part, which is the mask its prefill refuses today and an FP16
+`LayerNorm`; the decoders of macOS and Linux; then Chat (`/image`), and the inference server's content blocks in both protocols, over the
+binding, once their decoder is contained. Audio is v0.22.0's.
 
 Gate: embedder parity against HuggingFace, then token for token on an image prompt, on CUDA and on Metal; Mila Assistant, Chat
 and the inference server each answer about an attached image, and refuse one by name on a model that takes none.
@@ -696,16 +696,13 @@ model; or the public words say that the session is not confined.
 
 `Apps/Assistant/Session/Src/main.cpp` · `Apps/Assistant/Window/src/main.js` · `Specifications/Apps/Assistant/MilaAssistant.md` section 9, item 4
 
-#### What Mila reads can plant something it remembers about the person, and deleting the chat does not remove it
+#### A chat Mila deletes, or one deleted with its project, leaves what was remembered from it
 
-`open` · `apps`
+`in progress` · `apps`
 
-`remember_about_user` is allowed by a standing rule, also in a chat that has read a web page or a file. Its entry goes into the system prompt of
-every later chat, where a model trusts it most. A project's note from such a chat waits for the person, and this does not. An entry also stays
-when the chat it came from is deleted.
-
-Work: an entry from a chat with outside content waits in one list in Settings; the entries already saved whose chat had some, or cannot be
-checked, go on that list; deleting a chat asks about each entry from it.
+Built: an entry from a chat with outside content waits in Settings until the person keeps it, those already saved were sorted onto the same
+list, and the question before deleting a chat asks about each entry from it. **Left:** the same question when Mila is asked to delete a chat,
+and for each chat of a deleted project. Those leave the entries as they are.
 
 Gate: with a scripted model that obeys a planted instruction, the entry reaches no other chat until the person keeps it; a record from before is
 sorted as the design says; and deleting a chat leaves only the entries the person chose to keep.
@@ -713,14 +710,14 @@ sorted as the design says; and deleting a chat leaves only the entries the perso
 `Apps/Assistant/Session/Src/Tools/Assistant.WorkspaceTools.ixx:65` (`standingRules`) · `Apps/Assistant/Session/Src/Implementation/SessionProcess.Onboarding.cpp:448` ·
 `Specifications/Apps/Assistant/AssistantPersonRecord.md` 3.1
 
-#### Text a person pastes counts as words they typed, and a picture is decoded where a flaw could reach everything
+#### A picture is decoded where a flaw could reach everything, and a chat does not list what came into it
 
-`open` · `apps` · `agents` · `mila-src`
+`in progress` · `apps` · `agents` · `mila-src`
 
-A pasted paragraph exposes nothing today, and an address inside it is reported as the person's own. Images are not built yet, and are to be
-decoded in a contained process before v0.21.0 ships. Work: the parts of a message with their source, the paste told from typing, its block and
-its hidden characters, the list of what came in and what Mila did after, the photo's details left out of the kept copy, and the contained decoder on
-three platforms: Mila Assistant first, then Chat and the inference server, which refuse pictures until theirs is contained.
+Built on Windows: a message's parts with their source, the paste told from typing, its block and its hidden characters, and a kept picture
+without the photo's details. A picture is still decoded in the session's own process, and is to be decoded in a contained one before v0.21.0
+ships. **Left:** the list of what came in and what Mila did after; a HEIC shown in the window; the planted instructions on real models; and the
+contained decoder on three platforms: Mila Assistant first, then Chat and the inference server, which refuse pictures until theirs is contained.
 
 Gate: `Messages.md` sections 9 and 11, with what Gemma 4 12B and Qwen 4 35B-A3B did with each planted instruction reported.
 

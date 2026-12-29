@@ -26,6 +26,8 @@ import Distribution.ModelStore;
 import Distribution.SamplingRecommendation;
 import Distribution.FamilySampling;
 import Deployment.ModelHandle;
+import Dnn.PreparedImage;
+import Dnn.Models.Conversation.Content;
 import Agents.Tool;
 import Agents.ToolQuestion;
 import Agents.ToolAnswer;
@@ -169,10 +171,18 @@ namespace Mila::Agents
          * @throws std::invalid_argument for a template variable the session asks for that the template does not
          *         accept.
          */
-        [[nodiscard]] Conversation::Prompt prompt( std::string_view message = {} ) const;
+        [[nodiscard]] Conversation::Prompt prompt( const Conversation::Content& message = {} ) const;
 
         /// The tokens of prompt( message ), and as it throws.
-        [[nodiscard]] dim_t promptTokens( std::string_view message = {} ) const;
+        [[nodiscard]] dim_t promptTokens( const Conversation::Content& message = {} ) const;
+
+        /**
+         * @brief A prompt's pictures as the model reads them, in order, for GenerateParams::images: a program that runs a
+         *        prompt of the agent's on the model itself gives them with it. Copies share their pixels.
+         *
+         * @throws std::runtime_error when a picture's file cannot be decoded.
+         */
+        [[nodiscard]] std::vector<PreparedImage> preparedImages( const Conversation::Prompt& prompt );
 
         /**
          * @brief The tokens the conversation takes in the context now: the system prompt, the tools and every turn,
@@ -209,12 +219,16 @@ namespace Mila::Agents
          * A response that throws -- the GPU's memory taken by another application, say -- leaves the conversation as it
          * was before it, so the message can be sent again. Calls it already ran are not undone.
          *
-         * @param message  What the user says.
+         * A message may hold pictures, and text the person did not write (`Content::pasted`). Anything they pasted, dropped
+         * or attached is outside content: the conversation is exposed by it as by a web page (ToolGate).
+         *
+         * @param message  What the user says: a string, or a list of strings and pictures (openImage).
          * @param on_event Every event in order; may be empty.
          * @param stop     Stops the reply; a call waiting for the person's answer does not run, and a call running is
          *                 asked to stop.
+         * @throws std::invalid_argument for a message with a picture, to a model that takes none, before it joins.
          */
-        Response respond( std::string_view message, const EventSink& on_event = {}, std::stop_token stop = {} );
+        Response respond( const Conversation::Content& message, const EventSink& on_event = {}, std::stop_token stop = {} );
 
         /**
          * @brief Answer one message after calls the program places itself, such as reading notes it keeps for the
@@ -229,7 +243,7 @@ namespace Mila::Agents
          * @throws std::invalid_argument for a placed call of a tool not offered, or with arguments its parameters
          *         refuse, before the message joins.
          */
-        Response respond( std::string_view message, std::span<const Conversation::ToolCall> placed,
+        Response respond( const Conversation::Content& message, std::span<const Conversation::ToolCall> placed,
             const EventSink& on_event = {}, std::stop_token stop = {} );
 
         /**
@@ -284,6 +298,9 @@ namespace Mila::Agents
         static constexpr std::string_view kSummaryHeading = "A summary of the conversation so far:";
         static constexpr std::string_view kKeptHeading = "Keep to these, word for word:";
         static constexpr std::string_view kMessageHeading = "The message being answered:";
+        static constexpr std::string_view kImagesHeading = "The newest pictures in it:";
+        static constexpr std::string_view kDescribeImages =
+            " Say what each picture in the conversation shows, as far as the work needs it.";
         static constexpr std::string_view kTurnsDroppedNote =
             "Earlier turns of this conversation are gone, because no summary of them could be written.";
 
@@ -298,7 +315,7 @@ namespace Mila::Agents
         void setTemplateVariables( std::map<std::string, std::string> variables );
 
         /// The response respond gives, without its guarantee for a response that throws.
-        Response respondToMessage( std::string_view message, std::span<const Conversation::ToolCall> placed,
+        Response respondToMessage( const Conversation::Content& message, std::span<const Conversation::ToolCall> placed,
             const EventSink& on_event, std::stop_token stop );
 
         /// Each variable the session asks for is checked alone, so one the template refuses takes no other with it.
@@ -325,6 +342,7 @@ namespace Mila::Agents
             std::size_t rendered_turns = 0;
             std::size_t rendered_text = 0;
             std::size_t rendered_tokens = 0;
+            std::size_t rendered_images = 0;
         };
 
         /**
@@ -369,6 +387,24 @@ namespace Mila::Agents
         std::vector<std::int32_t> encode( const Conversation::Prompt& prompt ) const;
 
         /**
+         * @brief A picture as the model reads it, prepared once and kept while the conversation holds it.
+         *
+         * @throws std::runtime_error when its file cannot be decoded.
+         */
+        const PreparedImage& preparedImage( const Conversation::ImageContent& image );
+
+        /// Let go of the prepared pictures the conversation no longer holds.
+        void dropUnusedImages();
+
+        /**
+         * @brief The newest pictures of the turns a summary replaces, oldest first, which are carried after it: as many as
+         *        take no more than a quarter of the prompt length that sets compaction off (Messages.md 7). Those of the message
+         *        being answered are left to it.
+         */
+        std::vector<Conversation::Content::Part> carriedImages( std::span<const Conversation::Turn> replaced,
+            const Conversation::Content* message, const CompactionPolicy& policy );
+
+        /**
          * @brief How many of a prompt's first tokens every conversation of this session begins with: the system prompt
          *        and the tools as the template writes them, up to the first message's own words.
          *
@@ -381,7 +417,7 @@ namespace Mila::Agents
         /// One response's compaction: what it answers, what stops it, and whether it has failed once already.
         struct CompactionRun
         {
-            std::string_view message;
+            const Conversation::Content& message;
             std::stop_token stop;
             Response& response;
             bool gave_up{ false };
@@ -392,7 +428,7 @@ namespace Mila::Agents
 
         [[nodiscard]] bool compactionIsDue( const std::vector<std::int32_t>& tokens, const CompactionRun& run ) const;
 
-        [[nodiscard]] bool messageFitsAlone( std::string_view message ) const;
+        [[nodiscard]] bool messageFitsAlone( const Conversation::Content& message ) const;
 
         /// @return True when the conversation changed. Whatever else happened, this response tries no more.
         template<typename TEmit>
@@ -400,10 +436,11 @@ namespace Mila::Agents
 
         [[nodiscard]] static bool isSummaryTurn( const Conversation::Turn& turn ) noexcept;
 
-        [[nodiscard]] static std::string messageSection( std::string_view message );
+        /// Add the message being answered to the turn a summary is in, under its heading.
+        static void addMessageSection( Conversation::Content& content, const Conversation::Content& message );
 
         /// A message that turned out not to fit even beside its summary leaves the conversation as a dropped one does.
-        void takeMessageFromSummaryTurn( std::string_view message );
+        void takeMessageFromSummaryTurn( const Conversation::Content& message );
 
         /// Where the turn in progress begins: the message not yet answered, or the latest reply with calls and its
         /// results. Those stay as they stand.
@@ -440,7 +477,7 @@ namespace Mila::Agents
             std::string& failure, bool& worth_another_try );
 
         template<typename TEmit>
-        CompactionOutcome compactConversation( std::optional<std::string_view> message, const TEmit& emit, std::stop_token stop );
+        CompactionOutcome compactConversation( const Conversation::Content* message, const TEmit& emit, std::stop_token stop );
 
         /// Anything but the message pending and an earlier summary.
         [[nodiscard]] bool hasTurnsToDrop() const;
@@ -454,7 +491,7 @@ namespace Mila::Agents
          * that something is gone. The message pending is the conversation's last turn.
          */
         template<typename TEmit>
-        void dropOldestUnread( std::string_view message, const TEmit& emit );
+        void dropOldestUnread( const Conversation::Content& message, const TEmit& emit );
 
         /// A prompt that leaves the model no position to answer in is not generated from.
         bool fitsContext( const std::vector<std::int32_t>& tokens ) const noexcept;
@@ -491,7 +528,18 @@ namespace Mila::Agents
         void answerUnreadable( std::string_view span );
 
         /// Cut a result to the most tokens its tool may give the model, and tell the model so.
-        void cutToResultTokens( ToolOutcome& outcome ) const;
+        void cutToResultTokens( ToolOutcome& outcome );
+
+        /// The positions a result's text and its pictures take.
+        dim_t resultTokens( const Conversation::Content& result );
+
+        /**
+         * @brief A result cut to its first `kept` tokens: its text first, and then whole pictures from the last, since half
+         *        a picture is none (Messages.md 6). The model is told what was left out.
+         *
+         * @param why Ends the sentence that says the text was cut.
+         */
+        Conversation::Content cutResult( const Conversation::Content& result, dim_t kept, std::string_view why );
 
         static std::string_view stoppedResult( const ResponseClock& clock, bool while_running ) noexcept;
 
@@ -535,6 +583,8 @@ namespace Mila::Agents
         // sharedPrefix()'s prompt, and the framing it was rendered with.
         std::string shared_prefix_framing_;
         std::vector<std::int32_t> shared_prefix_tokens_;
+
+        std::vector<std::pair<Conversation::ImageContent, PreparedImage>> prepared_images_;
     };
 
     /// The agent every published model runs as: CUDA, computing in BF16 whatever its weights' format.

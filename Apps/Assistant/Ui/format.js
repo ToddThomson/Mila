@@ -888,10 +888,17 @@ export function approvalWords( block )
         const latest = block.hasRead.latest.map( source => source.summary );
         const more = block.hasRead.count - latest.length;
 
-        facts.push( [ 'This chat has read', latest.join( '; ' ) + ( more > 0 ? ' and ' + more + ' more' : '' ) ] );
+        // What the person brought in is outside content too, and nothing Mila read of its own accord (Messages.md 5.4).
+        const brought = block.hasRead.latest.every( source => source.brought === true ) && more === 0;
+
+        facts.push( [ brought ? 'You brought in' : 'This chat has read', latest.join( '; ' ) + ( more > 0 ? ' and ' + more + ' more' : '' ) ] );
     }
 
-    if ( typeof block.notInYourWords === 'string' )
+    if ( typeof block.notInYourWords === 'string' && block.inWhatYouBrought )
+        notes.push( block.name === 'web_search'
+            ? 'These search words are from something you pasted, not from what you typed.'
+            : 'This address is from something you pasted, not from what you typed.' );
+    else if ( typeof block.notInYourWords === 'string' )
         notes.push( block.name === 'web_search'
             ? 'You did not write these search words in this chat.'
             : 'You did not write this address in this chat.' );

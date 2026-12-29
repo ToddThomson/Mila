@@ -727,9 +727,12 @@ function personSetting( key, label, terms, placeholder, area = 'you', offered = 
 }
 
 /** Where an entry came from, as the person reads it: the chat by its title, the setup, or Settings. */
-function entrySource( entry )
+function entrySource( entry, conversations )
 {
     const from = entry.from ?? {};
+
+    if ( typeof from.conversation === 'string' && Array.isArray( conversations ) && !conversations.some( ( item ) => item.id === from.conversation ) )
+        return 'from a chat since deleted';
 
     if ( typeof from.title === 'string' && from.title.length > 0 )
         return 'from ' + from.title;
@@ -743,9 +746,31 @@ function entrySource( entry )
     return 'from a chat';
 }
 
+/** An entry that waits for the person (AssistantPersonRecord.md 3.1): its chat had something from outside. */
+function waitingRow( entry, conversations )
+{
+    const row = element( 'div', 'known-row waiting' );
+    const words = element( 'div', 'known-words' );
+    const read = Array.isArray( entry.had_read ) && entry.had_read.length > 0 ? 'which had read ' + entry.had_read.join( ', ' ) : '';
+    const when = typeof entry.time === 'string' ? entry.time.slice( 0, 10 ) : '';
+    const keep = button( 'chip-button', 'Keep', 'person-keep' );
+    const remove = button( 'chip-button quiet', 'Remove', 'forget-confirmed' );
+    const meta = [ [ entrySource( entry, conversations ), read ].filter( ( part ) => part.length > 0 ).join( ', ' ), when ];
+
+    words.append( element( 'span', 'known-text', entry.text ), element( 'span', 'known-meta', meta.filter( ( part ) => part.length > 0 ).join( ' · ' ) ) );
+    keep.dataset.id = entry.id;
+    keep.setAttribute( 'aria-label', 'Keep: ' + entry.text );
+    remove.dataset.id = entry.id;
+    remove.setAttribute( 'aria-label', 'Remove: ' + entry.text );
+    row.append( words, keep, remove );
+
+    return row;
+}
+
 /**
- * What Mila knows of the person (AssistantPersonRecord.md 5): every entry, newest first, marked said or inferred, where
- * it came from and when, each deleted on its own; and a box to add one of their own, kept as said.
+ * What Mila knows of the person (AssistantPersonRecord.md 5): first what waits for them, then every kept entry, newest
+ * first, marked said or inferred, where it came from and when, each deleted on its own; and a box to add one of their
+ * own, kept as said.
  */
 const knownAboutYou = {
     id: 'person_record',
@@ -754,7 +779,7 @@ const knownAboutYou = {
     terms: [ 'about', 'yourself', 'know', 'learned', 'memory', 'said', 'inferred', 'person', 'forget' ],
     needs: 'session',
     layout: 'list',
-    reads: [ 'session' ],
+    reads: [ 'session', 'conversations' ],
     note: ( state ) => ( state.session?.person_record ?? [] ).length === 0
         ? 'Nothing yet. Mila learns about you as you talk, and keeps it here.' : null,
     offered: () => true,
@@ -762,13 +787,24 @@ const knownAboutYou = {
     {
         const list = element( 'div', 'known-list' );
 
-        for ( const entry of state.session.person_record ?? [] )
+        const entries = state.session.person_record ?? [];
+        const waiting = entries.filter( ( entry ) => entry.state === 'waiting' );
+
+        if ( waiting.length > 0 )
+            list.append( element( 'div', 'known-heading', 'Waiting for you' ), ...waiting.map( ( entry ) => waitingRow( entry, state.conversations ) ) );
+
+        const kept = entries.filter( ( entry ) => entry.state !== 'waiting' );
+
+        if ( waiting.length > 0 && kept.length > 0 )
+            list.append( element( 'div', 'known-heading', 'Kept' ) );
+
+        for ( const entry of kept )
         {
             const row = element( 'div', 'known-row' );
             const text = element( 'span', 'known-text', entry.text );
             const kind = entry.kind === 'inferred' ? 'Inferred by Mila' : 'Said by you';
             const when = typeof entry.time === 'string' ? entry.time.slice( 0, 10 ) : '';
-            const meta = element( 'span', 'known-meta', [ kind, entrySource( entry ), when ].filter( ( part ) => part.length > 0 ).join( ' · ' ) );
+            const meta = element( 'span', 'known-meta', [ kind, entrySource( entry, state.conversations ), when ].filter( ( part ) => part.length > 0 ).join( ' · ' ) );
             const words = element( 'div', 'known-words' );
             words.append( text, meta );
             row.dataset.kind = entry.kind === 'inferred' ? 'inferred' : 'said';
@@ -817,6 +853,9 @@ const knownAboutYou = {
             view.transmit( { type: 'person.forget', id: target.dataset.id } );
             view.changeLocal( { confirmingForget: null } );
         }
+
+        if ( action === 'person-keep' )
+            view.transmit( { type: 'person.keep', id: target.dataset.id } );
 
         if ( action === 'person-add' )
         {

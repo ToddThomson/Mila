@@ -31,6 +31,9 @@ PUBLIC
         "Src/Store/Assistant.Journal.ixx"
         "Src/Store/Assistant.ProjectPlacement.ixx"
         "Src/Store/Assistant.StoreFile.ixx"
+        "Src/Store/Assistant.ChatPictures.ixx"
+        "Src/Store/Assistant.StoredContent.ixx"
+        "Src/Tools/Assistant.AttachedPictures.ixx"
         "Src/Store/Assistant.WorkspaceFolder.ixx"
         "Src/Store/Assistant.ProjectsFolder.ixx"
         "Src/Store/Assistant.RoundRecord.ixx"
@@ -98,6 +101,9 @@ target_sources( mila-session PRIVATE
     "Src/Store/Implementation/Journal.cpp"
     "Src/Store/Implementation/ProjectPlacement.cpp"
     "Src/Store/Implementation/StoreFile.cpp"
+    "Src/Store/Implementation/ChatPictures.cpp"
+    "Src/Store/Implementation/StoredContent.cpp"
+    "Src/Tools/Implementation/AttachedPictures.cpp"
     "Src/Store/Implementation/RoundRecord.cpp"
     "Src/Store/Implementation/PersonRecord.cpp"
     "Src/Store/Implementation/ProjectPlan.cpp"
@@ -157,6 +163,10 @@ include( "${CMAKE_CURRENT_SOURCE_DIR}/KeyStore.cmake" )
 
 target_sources( mila-session PUBLIC FILE_SET module_files TYPE CXX_MODULES FILES "${MILA_SESSION_KEY_STORE}" )
 target_link_libraries( mila-session PRIVATE ${MILA_SESSION_KEY_STORE_LIBRARIES} )
+
+include( "${CMAKE_CURRENT_SOURCE_DIR}/FilePlace.cmake" )
+
+target_sources( mila-session PUBLIC FILE_SET module_files TYPE CXX_MODULES FILES "${MILA_SESSION_FILE_PLACE}" )
 
 include( "${CMAKE_CURRENT_SOURCE_DIR}/FolderWatcher.cmake" )
 

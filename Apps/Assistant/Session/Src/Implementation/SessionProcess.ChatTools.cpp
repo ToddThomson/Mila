@@ -52,6 +52,8 @@ namespace Mila::Assistant
     using Mila::Dnn::GenerateStatus;
     using Mila::Dnn::WeightQuantization;
     using Mila::Dnn::Compute::DeviceOutOfMemoryError;
+    using Mila::Dnn::Conversation::Content;
+    using Mila::Dnn::Conversation::ContentSource;
     using Mila::Dnn::Conversation::Role;
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
@@ -432,7 +434,7 @@ namespace Mila::Assistant
 
                 if ( writes )
                 {
-                    result.text += ignoredNote( arguments );
+                    result.content.add( Mila::Dnn::Conversation::Content::Text( ignoredNote( arguments ), Mila::Dnn::Conversation::ContentSource::Tool ) );
                 }
 
                 return result;

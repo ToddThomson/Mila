@@ -446,7 +446,7 @@ namespace Mila::ChatApp
         }
 
         Deployment::Request request;
-        request.withWholeDeviceMemory();
+        request.withWholeDeviceMemory().withTextAlone();
 
         // The row is answered on the one card the listing names beneath the table.
         if ( device )

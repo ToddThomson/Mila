@@ -1,5 +1,5 @@
-// The page's bridge, and the page's only reach beyond itself: send, onMessage and pathForFile
-// (MilaAssistant.md 6.2). Runs sandboxed, so it may require only what Electron's sandbox allows.
+// The page's bridge, and the page's only reach beyond itself: send, onMessage, pathForFile and keepPicture
+// (MilaAssistant.md 6.2, Messages.md 8.1). Runs sandboxed, so it may require only what Electron's sandbox allows.
 
 const { contextBridge, ipcRenderer, webUtils } = require( 'electron' );
 
@@ -26,6 +26,12 @@ function pathForFile( file )
     return found.length > 0 ? found : null;
 }
 
-const bridge = { send, onMessage, pathForFile };
+/** A picture that has no file, such as a pasted snip, kept by the window: its path, or null when it is too large. */
+function keepPicture( bytes )
+{
+    return ipcRenderer.invoke( 'mila:keep-picture', bytes );
+}
+
+const bridge = { send, onMessage, pathForFile, keepPicture };
 
 contextBridge.exposeInMainWorld( 'mila', bridge );

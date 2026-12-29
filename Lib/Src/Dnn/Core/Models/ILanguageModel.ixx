@@ -9,9 +9,11 @@ export module Dnn.ILanguageModel;
 
 import std;
 import Dnn.Component;
+import Dnn.DecodedImage;
 import Dnn.GenerateParams;
 import Dnn.GenerateResult;
 export import Dnn.ModelState;
+export import Dnn.PreparedImage;
 import Dnn.RuntimeMode;
 import Dnn.TensorDataType;
 import Compute.DeviceId;
@@ -43,6 +45,16 @@ namespace Mila::Dnn
             const std::function<void( std::int32_t )>& on_token,
             const GenerateParams& params = {},
             std::stop_token stop = {} ) = 0;
+
+        /// Whether the model reads a prompt's images (GenerateParams::images), which is decided when it is loaded.
+        [[nodiscard]] virtual bool readsImages() const noexcept = 0;
+
+        /**
+         * @brief A picture as this model reads it: resized its own way and cut into its patches, one a position of the prompt.
+         *
+         * @throws std::logic_error On a model that reads no images.
+         */
+        [[nodiscard]] virtual PreparedImage prepareImage( const DecodedImage& image ) const = 0;
 
         /// Watch activations through matching components on matching passes; returns how many matched.
         virtual std::size_t observe(

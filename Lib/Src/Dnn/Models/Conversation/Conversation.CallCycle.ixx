@@ -31,7 +31,7 @@ namespace Mila::Dnn::Conversation
         struct Round
         {
             std::vector<std::pair<std::string, std::string>> calls;
-            std::vector<std::string_view> results;
+            std::vector<const Content*> results;
         };
 
         /// Arguments as parsed JSON with its keys sorted, so the order the model wrote them in is not a difference.
@@ -72,7 +72,7 @@ namespace Mila::Dnn::Conversation
 
                     rounds.push_back( std::move( round ) );
                 } else if ( turn.role == Role::Tool && !rounds.empty() ) {
-                    rounds.back().results.push_back( turn.content );
+                    rounds.back().results.push_back( &turn.content );
                 }
             }
 
@@ -142,7 +142,7 @@ namespace Mila::Dnn::Conversation
 
                     for ( std::size_t cycle = 1; unchanged && cycle < kRepeats; ++cycle )
                     {
-                        unchanged = at( cycle, position ).results[ slot ] == at( 0, position ).results[ slot ];
+                        unchanged = *at( cycle, position ).results[ slot ] == *at( 0, position ).results[ slot ];
                     }
                 }
             }

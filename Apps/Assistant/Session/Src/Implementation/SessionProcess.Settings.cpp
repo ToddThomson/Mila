@@ -37,6 +37,7 @@ import Assistant.SearchKeyStore;
 import Assistant.Settings;
 import Assistant.SettingsFile;
 import Assistant.SetupSteps;
+import Assistant.StoredContent;
 import Assistant.StoreFile;
 import Assistant.TaskPlan;
 import Assistant.Understanding;
@@ -49,6 +50,8 @@ namespace Mila::Assistant
     using Mila::Dnn::GenerateStatus;
     using Mila::Dnn::WeightQuantization;
     using Mila::Dnn::Compute::DeviceOutOfMemoryError;
+    using Mila::Dnn::Conversation::Content;
+    using Mila::Dnn::Conversation::ContentSource;
     using Mila::Dnn::Conversation::Role;
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
@@ -688,26 +691,101 @@ namespace Mila::Assistant
             .template_variables = { { "enable_thinking", "false" } } } );
     }
 
-    void SessionProcess::refuseAttachment( const nlohmann::json& request )
+    void SessionProcess::addAttachment( const nlohmann::json& request )
     {
-        const std::string kind = request.value( "kind", std::string{} );
+        const std::string id = request.value( "attachment_id", std::string{} );
+        const std::string name = request.value( "name", std::string{} );
 
-        std::string reason;
+        const auto refuse = [&]( std::string reason )
+            {
+                send( "attachment.refused", { { "attachment_id", id }, { "reason", std::move( reason ) } } );
+            };
 
-        if ( !model_.resident() )
+        std::string model;
+        bool reads_pictures = false;
+
         {
-            reason = "No model is loaded to read it.";
-        }
-        else if ( kind == "image" || kind == "audio" )
-        {
-            reason = std::format( "{} cannot take {}.", model_.name(), kind == "image" ? "images" : "audio" );
-        }
-        else
-        {
-            reason = "Only PNG and JPEG images and WAV audio can be attached.";
+            const std::lock_guard<std::mutex> lock( picture_model_mutex_ );
+            model = picture_model_;
+            reads_pictures = picture_model_reads_;
         }
 
-        send( "attachment.refused", { { "attachment_id", request.value( "attachment_id", std::string{} ) },
-            { "reason", reason } } );
+        if ( model.empty() )
+        {
+            refuse( "No model is loaded to read it." );
+
+            return;
+        }
+
+        if ( request.value( "kind", std::string{} ) != "image" )
+        {
+            refuse( "Only pictures can be attached: PNG, JPEG, WebP and HEIC." );
+
+            return;
+        }
+
+        if ( !reads_pictures )
+        {
+            refuse( std::format( "{} cannot take pictures.", model ) );
+
+            return;
+        }
+
+        const auto opened = attached_pictures_.attach( id, Mila::Core::pathFromUtf8( request.value( "path", std::string{} ) ), name,
+            sourceNamed( request.value( "source", std::string( "attached" ) ) ) );
+
+        if ( !opened.has_value() )
+        {
+            refuse( opened.error() );
+
+            return;
+        }
+
+        send( "attachment.accepted", { { "attachment_id", id }, { "kind", "image" }, { "name", name },
+            { "size_bytes", opened->bytes().size() }, { "width", opened->width }, { "height", opened->height } } );
+    }
+
+    std::expected<Content, std::string> SessionProcess::messageContent( const nlohmann::json& request )
+    {
+        if ( !request.contains( "parts" ) || !request[ "parts" ].is_array() )
+        {
+            return Content( request.value( "text", std::string{} ),
+                request.value( "app", false ) ? ContentSource::Program : ContentSource::Typed );
+        }
+
+        Content content;
+
+        for ( const nlohmann::json& part : request[ "parts" ] )
+        {
+            const std::string type = part.is_object() ? part.value( "type", std::string{} ) : std::string{};
+
+            if ( type == "text" )
+            {
+                content.add( Content::Text( part.value( "text", std::string{} ), sourceNamed( part.value( "source", std::string{} ) ) ) );
+            }
+            else if ( type == "image" )
+            {
+                std::optional<Content::Image> picture = attached_pictures_.find( part.value( "attachment_id", std::string{} ) );
+
+                if ( !picture.has_value() )
+                {
+                    return std::unexpected( std::string( "A picture in your message is no longer attached. Attach it again, then send it." ) );
+                }
+
+                content.add( std::move( *picture ) );
+            }
+        }
+
+        if ( content.empty() )
+        {
+            return std::unexpected( std::string( "Your message is empty." ) );
+        }
+
+        if ( !content.images().empty() && !model_.agent().model().model().readsImages() )
+        {
+            return std::unexpected( std::format( "{} cannot take pictures. Take the picture out, or choose another model.", model_.name() ) );
+        }
+
+        return content;
     }
 }

@@ -894,3 +894,23 @@ function skippingTheModelEndsTheSetupWithNoModel()
 }
 
 test( 'skipping the model ends the setup with no model', skippingTheModelEndsTheSetupWithNoModel );
+
+test( 'a message keeps which of its words were pasted, sent and opened again', () =>
+{
+    const parts = [ { type: 'text', source: 'typed', text: 'Is this safe? ' }, { type: 'text', source: 'pasted', text: 'rm -rf /' } ];
+    const pieces = [ { source: 'typed', text: 'Is this safe? ' }, { source: 'pasted', text: 'rm -rf /' } ];
+    const sent = reduce( createInitialState(), { type: 'turn.send', stream_id: 's', text: 'Is this safe? rm -rf /', parts, attachment_ids: [] } );
+
+    assert.deepEqual( sent.transcript[ 0 ].pieces, pieces );
+
+    const file = 'a'.repeat( 64 );
+    const content = [ { type: 'image', source: 'attached', file: file + '.png', name: 'cat.png', width: 4, height: 3 },
+        { type: 'image', source: 'pasted', file: file + '.heic', name: '', width: 4, height: 3 }, ...parts ];
+    const opened = reduce( createInitialState(), { type: 'conversation.loaded', id: 'conversation-1', messages: [ { role: 'user', content, attachments: null } ] } );
+    const [ entry ] = opened.transcript;
+
+    assert.equal( entry.text, 'Is this safe? rm -rf /' );
+    assert.deepEqual( entry.pieces, pieces );
+    assert.deepEqual( entry.attachments, [ { kind: 'image', name: 'cat.png', previewUrl: '/chat-pictures/conversation-1/' + file + '.png' },
+        { kind: 'image', name: '', previewUrl: null } ] );
+} );

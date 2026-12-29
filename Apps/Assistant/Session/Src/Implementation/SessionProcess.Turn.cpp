@@ -38,6 +38,7 @@ import Assistant.SearchKeyStore;
 import Assistant.Settings;
 import Assistant.SettingsFile;
 import Assistant.SetupSteps;
+import Assistant.StoredContent;
 import Assistant.StoreFile;
 import Assistant.TaskPlan;
 import Assistant.UnaskedRule;
@@ -52,6 +53,8 @@ namespace Mila::Assistant
     using Mila::Dnn::GenerateStatus;
     using Mila::Dnn::WeightQuantization;
     using Mila::Dnn::Compute::DeviceOutOfMemoryError;
+    using Mila::Dnn::Conversation::Content;
+    using Mila::Dnn::Conversation::ContentSource;
     using Mila::Dnn::Conversation::Role;
     using Mila::Dnn::Conversation::ToolCall;
     using Mila::Dnn::Conversation::Turn;
@@ -84,6 +87,17 @@ namespace Mila::Assistant
         {
             busy_ = false;
             sendError( "No model is loaded. Choose one from the model menu.", "turn" );
+            sendState();
+
+            return;
+        }
+
+        const std::expected<Content, std::string> message = messageContent( request );
+
+        if ( !message.has_value() )
+        {
+            busy_ = false;
+            sendError( message.error(), "turn" );
             sendState();
 
             return;
@@ -148,7 +162,30 @@ namespace Mila::Assistant
 
         // Stored at once with the person's message, so the list shows the conversation on send and a quit during
         // the reply keeps what they wrote; the reply is stored when it ends.
-        conversation_messages_.push_back( { { "role", "user" }, { "content", text }, { "thought", nullptr },
+        nlohmann::json shown = text;
+
+        if ( !from_app )
+        {
+            try
+            {
+                shown = contentToJson( *message, Role::User, conversation_id_, chat_pictures_ );
+            }
+            catch ( const std::exception& failure )
+            {
+                if ( conversation_messages_.empty() )
+                {
+                    forgetConversation();
+                }
+
+                busy_ = false;
+                sendError( std::format( "Your message was not sent, because its picture could not be kept: {}", failure.what() ), "turn" );
+                sendState();
+
+                return;
+            }
+        }
+
+        conversation_messages_.push_back( { { "role", "user" }, { "content", std::move( shown ) }, { "thought", nullptr },
             { "tool_calls", nullptr }, { "attachments", nullptr }, { "stats", nullptr },
             { "focus", conversation_project_.empty() ? nlohmann::json( nullptr ) : nlohmann::json( conversation_project_ ) } } );
 
@@ -160,8 +197,18 @@ namespace Mila::Assistant
 
         Turn sent;
         sent.role = Role::User;
-        sent.content = text;
+        sent.content = *message;
         saveConversation( &sent );
+
+        // Kept with the chat now, so the message box lets go of them.
+        for ( const nlohmann::json& part : request.value( "parts", nlohmann::json::array() ) )
+        {
+            if ( part.is_object() && part.contains( "attachment_id" ) && part[ "attachment_id" ].is_string() )
+            {
+                attached_pictures_.remove( part[ "attachment_id" ].get<std::string>() );
+            }
+        }
+
         sendConversations();
 
         turn_id_ = std::format( "turn-{}", ++turn_number_ );
@@ -261,7 +308,7 @@ namespace Mila::Assistant
 
         try
         {
-            responded = agent.respond( text, placed,
+            responded = agent.respond( *message, placed,
                 [&]( const AgentEvent& event ) { onAgentEvent( event, timer, stop ); }, stop );
 
             // Closed with the turn, so a conversation deleted between turns takes its record with it.
@@ -330,7 +377,7 @@ namespace Mila::Assistant
         {
             send( "info", { { "text", std::format( "The prompt is {} tokens and the context is {}, so there is no "
                 "room to answer. Start a new conversation, or choose a longer context.",
-                agent.promptTokens( text ), agent.plan().contextLength() ) } } );
+                agent.promptTokens( *message ), agent.plan().contextLength() ) } } );
         }
 
         // A chat with no name is named as the reply ends, so the person's first words never wait for a name, and within
@@ -634,11 +681,13 @@ namespace Mila::Assistant
             approval_.emplace( Approval{ turn_id_, call_id, std::move( answer ), !every_time, folder_asked, places } );
         }
 
+        const nlohmann::json not_theirs = notInPersonsWords( question );
+
         nlohmann::ordered_json approval = { { "stream_id", kStreamId }, { "turn_id", turn_id_ }, { "call_id", call_id },
             { "choices", choices }, { "reaches", reaches( question ) },
             { "changes_folder", changes_folder ? conversationFolder() : nlohmann::json( nullptr ) },
             { "has_read", hasRead( question ) },
-            { "not_in_your_words", notInPersonsWords( question ) } };
+            { "not_in_your_words", not_theirs }, { "in_what_you_brought", inWhatWasBrought( not_theirs ) } };
 
         // A session in a project of sessions alone is offered the project's own folder first (10.1); a chat in a project
         // that works in its folder holds it already and is never asked.
@@ -778,12 +827,35 @@ namespace Mila::Assistant
             // A conversation reopened from before the mark was stored knows only the tool.
             sources.push_back( {
                 { "name", source->tool },
-                { "summary", source->arguments.empty() ? source->tool : callSummary( prompt_tools_, source->tool, source->arguments ) },
+                { "brought", source->brought.has_value() },
+                { "summary", sourceWords( *source ) },
                 { "time", source->when ? nlohmann::json( std::format( "{:%FT%TZ}",
                     std::chrono::floor<std::chrono::milliseconds>( *source->when ) ) ) : nlohmann::json( nullptr ) } } );
         }
 
         return { { "count", question.exposure.size() }, { "latest", std::move( sources ) } };
+    }
+
+    std::string SessionProcess::sourceWords( const Mila::Agents::ExposureSource& source ) const
+    {
+        if ( source.brought.has_value() )
+        {
+            return broughtWords( source );
+        }
+
+        return source.arguments.empty() ? source.tool : callSummary( prompt_tools_, source.tool, source.arguments );
+    }
+
+    std::vector<std::string> SessionProcess::outsideWords() const
+    {
+        std::vector<std::string> words;
+
+        for ( const Mila::Agents::ExposureSource& source : session().exposure() | std::views::reverse | std::views::take( 3 ) )
+        {
+            words.push_back( sourceWords( source ) );
+        }
+
+        return words;
     }
 
     nlohmann::json SessionProcess::notInPersonsWords( const Mila::Agents::ToolQuestion& question ) const
@@ -810,16 +882,27 @@ namespace Mila::Assistant
 
         const std::string sent = arguments[ argument ].get<std::string>();
 
+        // One typed piece at a time, so an address inside pasted text is not taken for the person's, nor one that two pieces
+        // make together (Messages.md 5.5).
         for ( const nlohmann::json& message : conversation_messages_ )
         {
-            if ( message.value( "role", std::string{} ) == "user"
-                && message.value( "content", std::string{} ).find( sent ) != std::string::npos )
+            if ( message.value( "role", std::string{} ) == "user" && !message.value( "app", false )
+                && std::ranges::any_of( typedPieces( message ), [&sent]( const std::string& piece ) { return piece.contains( sent ); } ) )
             {
                 return nullptr;
             }
         }
 
         return sent;
+    }
+
+    bool SessionProcess::inWhatWasBrought( const nlohmann::json& words ) const
+    {
+        return words.is_string() && std::ranges::any_of( conversation_messages_, [&words]( const nlohmann::json& message )
+            {
+                return message.is_object() && message.value( "role", std::string{} ) == "user" && !message.value( "unmarked", false )
+                    && storedText( message ).contains( words.get<std::string>() );
+            } );
     }
 
     void SessionProcess::callAnswered( const ToolCall& call, std::string_view result, bool is_error, bool exposes )

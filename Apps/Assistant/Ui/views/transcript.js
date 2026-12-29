@@ -2,7 +2,8 @@
 // and the session's quiet lines. An entry or a block is rebuilt only when the reducer gave it a
 // new object, so a streamed token touches one element.
 
-import { element, button, iconButton, setIcon, clear, previewOrIcon, stepMark, planList } from '../dom.js';
+import { attachmentName, element, button, iconButton, setIcon, clear, stepMark, planList } from '../dom.js';
+import { appendPiece } from './message-text.js';
 import { renderMarkdown } from '../markdown.js';
 import { summarizeTurn, isBusy, emptyScreen, setupPane, planRunSections, isPlanCall, chatWindowRunOf } from '../state.js';
 import { resultView } from './call-results.js';
@@ -94,6 +95,9 @@ export function createTranscriptView( scroller, container, actions )
             const message = { type: 'model.load', name: target.dataset.name, quantization: null };
             actions.send( message );
         }
+
+        if ( action === 'open-about-you' )
+            actions.openSettings( 'you' );
 
         // The publisher is asked only when the person says to, there or here (AssistantOnboarding.md 4.2).
         if ( action === 'open-models' )
@@ -428,7 +432,14 @@ function buildUserTurn( entry )
         turn.append( strip );
     }
 
-    const bubble = element( 'div', 'user-bubble', entry.text );
+    if ( entry.text.length === 0 )
+        return turn;
+
+    const bubble = element( 'div', 'user-bubble' );
+
+    for ( const piece of entry.pieces ?? [ { source: 'typed', text: entry.text } ] )
+        appendPiece( bubble, piece );
+
     turn.append( bubble );
 
     return turn;
@@ -438,12 +449,26 @@ function buildAttachmentReference( attachment )
 {
     const chip = element( 'span', 'attachment-reference' );
     const icon = element( 'span', 'attachment-icon' );
-    const name = element( 'span', 'attachment-name', attachment.name );
+    const name = element( 'span', 'attachment-name', attachmentName( attachment ) );
 
     setIcon( icon, attachment.kind === 'audio' ? 'audio' : 'image' );
-    chip.append( previewOrIcon( attachment, icon ), name );
+    chip.append( icon, name );
 
-    return chip;
+    if ( attachment.previewUrl === undefined || attachment.previewUrl === null )
+        return chip;
+
+    const picture = element( 'img', 'attachment-picture' );
+
+    picture.alt = attachmentName( attachment );
+    picture.title = attachmentName( attachment );
+    picture.addEventListener( 'error', () =>
+    {
+        name.textContent = attachmentName( attachment ) + ' is missing';
+        picture.replaceWith( chip );
+    } );
+    picture.src = attachment.previewUrl;
+
+    return picture;
 }
 
 // ---- Assistant turns -------------------------------------------------------------------------
@@ -890,6 +915,9 @@ function createToolRecord( block )
     const approval = element( 'div', 'tool-approval' );
     const made = button( 'link tool-made', 'Open', 'open-made-file' );
 
+    // What Mila would remember of the person, waiting for them to keep it (AssistantPersonRecord.md 3.1).
+    const remembers = block.name === 'remember_about_user' || block.name === 'remember_name' ? button( 'link tool-made', 'Keep or remove it', 'open-about-you' ) : undefined;
+
     // A program run_program opened, ended from here while it stays open beside Mila (markWindowRuns).
     const end = block.name === 'run_program' ? button( 'setup-button tool-end', 'End', 'program-end' ) : undefined;
     const offer = element( 'div', 'tool-offer' );
@@ -912,8 +940,14 @@ function createToolRecord( block )
         card.insertBefore( end, plan );
     }
 
+    if ( remembers !== undefined )
+    {
+        remembers.hidden = true;
+        card.insertBefore( remembers, plan );
+    }
+
     return { element: card, toggle, summary, status, detail, argumentsBody, resultBody, items, itemsLabel, itemsList, itemsKey: null,
-        thinkingLabel, thinkingBody, approval, made, offer, plan, planKey: null, offerKey: null, choices: null, end };
+        thinkingLabel, thinkingBody, approval, made, offer, plan, planKey: null, offerKey: null, choices: null, end, remembers };
 }
 
 const choiceLabels = {
@@ -937,7 +971,17 @@ function toolStatus( block )
     if ( block.result === null )
         return 'Running';
 
-    return block.isError ? 'Failed' : '';
+    if ( block.isError )
+        return 'Failed';
+
+    return waitsForPerson( block ) ? 'Waiting for you' : '';
+}
+
+/** Whether what a call would remember of the person waits for them, as the session's answer to it says. */
+function waitsForPerson( block )
+{
+    return ( block.name === 'remember_about_user' || block.name === 'remember_name' ) && typeof block.result === 'string'
+        && /^(This|The name) waits for the user/.test( block.result );
 }
 
 export { failureText } from './call-results.js';
@@ -1017,6 +1061,9 @@ function updateTool( built, block, expanded, busy )
         built.summary.textContent = line;
 
     built.detail.hidden = !open;
+
+    if ( built.remembers !== undefined )
+        built.remembers.hidden = !waitsForPerson( block );
 
     // What a call would do is shown only while the person is asked to allow it: that is what they allow. Otherwise the
     // call is what it found.

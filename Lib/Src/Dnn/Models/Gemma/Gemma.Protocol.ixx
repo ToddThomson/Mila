@@ -50,6 +50,11 @@ namespace Mila::Dnn::Gemma
     export inline constexpr std::string_view kToolResponseOpen = "<|tool_response>";
     export inline constexpr std::string_view kToolResponseClose = "<tool_response|>";
 
+    /// A picture's positions stand between these two, each one kImage.
+    export inline constexpr std::string_view kImageOpen = "<|image>";
+    export inline constexpr std::string_view kImage = "<|image|>";
+    export inline constexpr std::string_view kImageClose = "<image|>";
+
     // Gemma inconsistently wraps tool-call string values in this registered
     // delimiter instead of plain double quotes (e.g. cmd: <|"|>ls -F<|"|>).
     // Confirmed empirically 2026-07-06; the earlier "not observed" note in the
@@ -1167,13 +1172,14 @@ namespace Mila::Dnn::Gemma
      */
     export inline std::string formatTurn( const Conversation::Turn& message )
     {
+        const std::string content = message.content.asReadText();
         std::string turn;
-        turn.reserve( 64 + message.content.size() );
+        turn.reserve( 64 + content.size() );
 
         turn += kTurnOpen;
         turn += roleSpelling( message.role );
         turn += "\n";
-        turn += message.content;
+        turn += content;
 
         for ( const auto& call : message.tool_calls )
             turn += formatToolCall( call.name, call.arguments );
@@ -1223,7 +1229,7 @@ namespace Mila::Dnn::Gemma
                 continue;
 
             system_content += system_content.empty() ? "" : "\n\n";
-            system_content += message.content;
+            system_content += message.content.asReadText();
         }
 
         // No separator: <|tool> is atomic, and the template appends declarations directly.
@@ -1251,7 +1257,7 @@ namespace Mila::Dnn::Gemma
             prompt += kTurnOpen;
             prompt += roleSpelling( last.role );
             prompt += "\n";
-            prompt += last.content;
+            prompt += last.content.asReadText();
 
             return prompt;
         }

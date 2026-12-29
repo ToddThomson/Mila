@@ -109,3 +109,11 @@ ordinary size counts with the length of the conversation and the speed of the re
 
 Qwen 4 on the smaller card looked like the exception. Its experts already hold nearly all the memory Windows lets a program pin, and pinning the tower as well cost it 32,768 tokens and half its chunk. But a tower does not
 have to be pinned. Left in ordinary memory, with each layer stepping through a small pinned buffer, it was 1 to 5 ms slower a picture, and the plan did not move. That was better everywhere, so it became the only way.
+
+## 2026-12-28: from the file
+
+Until now somebody had to hand the model a picture already cut into patches, and the numbers came from HuggingFace. This time the only thing given was a PNG file: a sailboat, a sunset, a
+lighthouse on a cliff. Mila opened it, shrank it, laid it in the prompt and answered in the words HuggingFace's full-precision run had used, all of them.
+
+The resize was the step we had written an excuse for in advance. A bicubic resize, the design said, is not the same from one library to another, so judge it by its effect. It turned out the difference has a cause, and
+the cause can be copied: torchvision rounds its weights to 16-bit integers and works in two passes. Done that way, every value was equal, and the excuse came out of the design.

@@ -63,17 +63,26 @@ namespace Mila::Assistant
     {
         nlohmann::json turns = nlohmann::json::array();
 
-        for ( const Turn& turn : session().conversation() )
+        try
         {
-            if ( turn.role != Role::System )
+            for ( const Turn& turn : session().conversation() )
             {
-                turns.push_back( turnToJson( turn ) );
+                if ( turn.role != Role::System )
+                {
+                    turns.push_back( turnToJson( turn ) );
+                }
+            }
+
+            if ( sent != nullptr )
+            {
+                turns.push_back( turnToJson( *sent ) );
             }
         }
-
-        if ( sent != nullptr )
+        catch ( const std::exception& failure )
         {
-            turns.push_back( turnToJson( *sent ) );
+            sendError( std::format( "This conversation could not be saved: {}", failure.what() ), nullptr );
+
+            return;
         }
 
         const nlohmann::json conversation = {
@@ -93,6 +102,8 @@ namespace Mila::Assistant
             { "created", conversation_created_ },
             { "updated", timestamp() },
             { "messages", conversation_messages_ },
+            // Each message says where its parts came from: a string is all typed (Messages.md 8.3).
+            { "sources_kept", true },
             { "links_opened", conversation_links_ },
             { "project_sessions", conversation_project_sessions_ },
             { "exposure", exposureToJson( session().exposure() ) },
@@ -406,6 +417,9 @@ namespace Mila::Assistant
         params.sampling = agent.sampling();
         params.max_new_tokens = reply_tokens;
 
+        const std::vector<Mila::Dnn::PreparedImage> images = agent.preparedImages( prompt );
+        params.images = images;
+
         std::vector<std::int32_t> written;
         GenerateStatus status = GenerateStatus::ClientCancelled;
 
@@ -709,7 +723,7 @@ namespace Mila::Assistant
 
         for ( const nlohmann::json& turn : conversation->value( "turns", nlohmann::json::array() ) )
         {
-            turns.push_back( turnFromJson( turn ) );
+            turns.push_back( turnFromJson( turn, id ) );
         }
 
         // No tool is allowed for it yet: what the person allowed when it was written is asked about again. A
@@ -740,6 +754,19 @@ namespace Mila::Assistant
         conversation_context_ = conversation_project_;
         loadPlan();
         conversation_messages_ = conversation->value( "messages", nlohmann::json::array() );
+
+        // A chat stored before that cannot say what the person typed, so none of its messages counts as their words.
+        if ( !conversation->value( "sources_kept", false ) )
+        {
+            for ( nlohmann::json& message : conversation_messages_ )
+            {
+                if ( message.is_object() && message.value( "role", std::string{} ) == "user" )
+                {
+                    message[ "unmarked" ] = true;
+                }
+            }
+        }
+
         conversation_links_ = conversation->value( "links_opened", nlohmann::json::array() );
 
         const nlohmann::json project_sessions = conversation->value( "project_sessions", nlohmann::json( nullptr ) );

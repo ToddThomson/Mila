@@ -164,7 +164,7 @@ class AnthropicMessages(ChatEndpoint):
                             text_of(block.get("content"), field_name=f"{where}.content[{position}].content"),
                             field_name=f"{where}.content[{position}].tool_use_id"))
                     else:
-                        raise RequestError(f"{where}.content[{position}] is a '{kind}' block, which this model cannot be given")
+                        raise RequestError(f"{where}.content[{position}] is a '{kind}' block, and this server takes text alone")
 
                 if texts:
                     turns.append({"role": "user", "content": "".join(texts)})

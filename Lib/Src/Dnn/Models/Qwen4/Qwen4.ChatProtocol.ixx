@@ -158,11 +158,11 @@ namespace Mila::Dnn::Qwen4
                 switch ( turn.role )
                 {
                     case Conversation::Role::System:
-                        appendTurn( prompt, "system", turn.content );
+                        appendTurn( prompt, "system", turn.content.asReadText() );
                         break;
 
                     case Conversation::Role::User:
-                        appendTurn( prompt, "user", turn.content );
+                        appendTurn( prompt, "user", turn.content.asReadText() );
                         break;
 
                     case Conversation::Role::Assistant:
@@ -173,7 +173,7 @@ namespace Mila::Dnn::Qwen4
                     }
 
                     case Conversation::Role::Tool:
-                        appendToolResult( prompt, turn.content );
+                        appendToolResult( prompt, turn.content.asReadText() );
                         break;
                 }
             }
@@ -222,7 +222,7 @@ namespace Mila::Dnn::Qwen4
                     throw std::invalid_argument( "Qwen 4 chat template: only tool results continue a reply that made calls" );
                 }
 
-                appendToolResult( text, result.content );
+                appendToolResult( text, result.content.asReadText() );
             }
 
             const bool thinking = variable( options, "enable_thinking" ) == "true";
@@ -340,7 +340,7 @@ namespace Mila::Dnn::Qwen4
             prompt.markup( Qwen::kThinkOpen );
             prompt.data( reasoning );
             prompt.markup( Qwen::kThinkClose );
-            prompt.data( detail::trim( turn.content ) );
+            prompt.data( detail::trim( turn.content.asReadText() ) );
 
             for ( const auto& call : turn.tool_calls )
             {

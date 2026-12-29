@@ -95,11 +95,11 @@ namespace Mila::Dnn::Llama
             const std::optional<nlohmann::ordered_json> tools = parseTools( options.tools_json );
 
             auto turns = history;
-            std::string_view system_message;
+            std::string system_message;
 
             if ( !turns.empty() && turns.front().role == Conversation::Role::System )
             {
-                system_message = detail::trim( turns.front().content );
+                system_message = detail::trim( turns.front().content.asReadText() );
                 turns = turns.subspan( 1 );
             }
 
@@ -140,7 +140,7 @@ namespace Mila::Dnn::Llama
                     "with its proper arguments that best answers the given prompt.\n\n" );
                 prompt.markup( detail::kCallFormat );
                 appendTools( prompt, *tools );
-                prompt.data( detail::trim( turns.front().content ) );
+                prompt.data( detail::trim( turns.front().content.asReadText() ) );
                 prompt.markup( detail::kEndOfTurn );
                 turns = turns.subspan( 1 );
             }
@@ -150,7 +150,7 @@ namespace Mila::Dnn::Llama
                 if ( turn.role == Conversation::Role::Tool )
                 {
                     prompt.markup( detail::header( "ipython" ) );
-                    prompt.append( formatToolResult( turn.tool_name, turn.content ) );
+                    prompt.append( formatToolResult( turn.tool_name, turn.content.asReadText() ) );
                     prompt.markup( detail::kEndOfTurn );
                 } else if ( !turn.tool_calls.empty() ) {
                     prompt.markup( detail::header( "assistant" ) );
@@ -158,7 +158,7 @@ namespace Mila::Dnn::Llama
                     prompt.markup( detail::kEndOfTurn );
                 } else {
                     prompt.markup( detail::header( roleSpelling( turn.role ) ) );
-                    prompt.data( detail::trim( turn.content ) );
+                    prompt.data( detail::trim( turn.content.asReadText() ) );
                     prompt.markup( detail::kEndOfTurn );
                 }
             }
@@ -200,7 +200,7 @@ namespace Mila::Dnn::Llama
             Conversation::PromptText text;
             text.markup( detail::kEndOfTurn );
             text.markup( detail::header( "ipython" ) );
-            text.append( formatToolResult( results.front().tool_name, results.front().content ) );
+            text.append( formatToolResult( results.front().tool_name, results.front().content.asReadText() ) );
             text.markup( detail::kEndOfTurn );
             text.markup( detail::header( "assistant" ) );
 

@@ -67,7 +67,7 @@ measurement knob on every family's public request is a diagnostic in the user's 
 ### 2.1 Features, selected per deployment
 
 *Direction, decided 2026-10-04. Built: the draft model's default, and since 2026-12-28 an image path a request fixes by its
-weights file (`Request::withImageWeights`; Gemma 4 on CUDA). A model loaded for images unasked (2.2) is not. `ModelHandle.md` 3.8 holds the
+weights file (`Request::withImageWeights`; Gemma 4 on CUDA). A model with image weights is loaded with them unasked (2.2). `ModelHandle.md` 3.8 holds the
 handle's half.* The table
 above is incomplete: a package can carry features a deployment may or may not want -- an image path, an
 audio path, a vision tower, a draft model -- and on a 16 GB card they compete with context for the same
@@ -113,7 +113,8 @@ rounding remains is 11 to 75 MiB a model. Gemma's keys stored once
 
 ### 2.2 Images, and where a vision tower's weights are
 
-*Decided 2026-12-28. Built: Gemma 4 12B on CUDA, for a request that names the image weights. The planner's part and both towers are not.*
+*Decided 2026-12-28. Built: Gemma 4 12B on CUDA, loaded with its image weights unasked by the model handle, `Request::withTextAlone` leaving them out (`0.21.0-dev+237`). The
+planner's choice of a tower's place, the largest image a plan states, and both towers are not. A published model listed before it is installed is planned with its image file's size kept free.*
 
 **An image is input of the same standing as text.**
 

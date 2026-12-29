@@ -1,4 +1,5 @@
-// The page's one way to the session: send( message ), onMessage( handler ) and pathForFile( file ).
+// The page's one way to the session: send( message ), onMessage( handler ), pathForFile( file ) and
+// keepPicture( file ).
 // The window's bridge when the page is hosted (window.mila, from the preload script), and the
 // in-page mock session otherwise. Nothing else in the page knows which it has.
 
@@ -8,6 +9,7 @@ function bridgeTransport( bridge )
         send: ( message ) => bridge.send( message ),
         onMessage: ( handler ) => bridge.onMessage( handler ),
         pathForFile: ( file ) => bridge.pathForFile( file ),
+        keepPicture: async ( file ) => bridge.keepPicture( await file.arrayBuffer() ),
         development: null
     };
 }
@@ -103,7 +105,8 @@ async function mockTransport( location )
 
     function pathForFile( file )
     {
-        return '/mock/' + file.name;
+        // A picture pasted without a file, which Chromium names so, has no path.
+        return file.name === 'image.png' ? null : '/mock/' + file.name;
     }
 
     const listing = scenarioModule.scenarios.map( ( scenario ) => ( { number: scenario.number, title: scenario.title } ) );
@@ -119,7 +122,9 @@ async function mockTransport( location )
         autoplay: parameters.get( 'autoplay' ) !== null
     };
 
-    return { send, onMessage, pathForFile, development };
+    const keepPicture = async () => '/mock/pasted.png';
+
+    return { send, onMessage, pathForFile, keepPicture, development };
 }
 
 export async function createTransport( location )

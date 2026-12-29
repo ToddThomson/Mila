@@ -39,9 +39,11 @@ import Dnn.Components.GemmaTransformer;
 import Dnn.Components.GemmaConfig;
 import Dnn.Components.GemmaFeedForward;
 import Dnn.Components.GemmaImageEmbedderConfig;
+import Dnn.Models.GemmaImagePreparation;
 import Dnn.Components.MixtureOfExperts;
 import Dnn.GenerateParams;
 import Dnn.GenerationPause;
+import Dnn.DecodedImage;
 import Dnn.PreparedImage;
 import Dnn.PlacedImage;
 import Dnn.GenerateStatus;
@@ -116,6 +118,22 @@ namespace Mila::Dnn
         GemmaModel& operator=( GemmaModel&& ) = default;
 
         ~GemmaModel() = default;
+
+        /// Whether a model of this family can be loaded to read images on this device, at this precision.
+        static constexpr bool kReadsImages = GemmaTransformer<TDeviceType, TPrecision>::kImagesRun;
+
+        [[nodiscard]] bool readsImages() const noexcept override
+        {
+            return plan_.imageWeights().has_value();
+        }
+
+        [[nodiscard]] PreparedImage prepareImage( const DecodedImage& image ) const override
+        {
+            if ( !readsImages() )
+                throw std::logic_error( "GemmaModel::prepareImage: the model was loaded for text alone" );
+
+            return Gemma::prepareImage( image );
+        }
 
         /**
          * @brief Decide how this package would run on the devices the request allows, allocating nothing.
@@ -739,11 +757,6 @@ namespace Mila::Dnn
         dim_t maxSequenceLength() const noexcept override
         {
             return config_.getMaxSequenceLength();
-        }
-
-        bool readsImages() const noexcept override
-        {
-            return plan_.imageWeights().has_value();
         }
 
         dim_t vocabSize() const noexcept override

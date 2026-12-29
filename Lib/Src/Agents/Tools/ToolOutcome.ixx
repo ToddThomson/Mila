@@ -7,6 +7,7 @@ export module Agents.ToolOutcome;
 
 import std;
 import Dnn.TensorTypes;
+export import Dnn.Models.Conversation.Content;
 import Agents.ToolDecision;
 
 namespace Mila::Agents
@@ -19,7 +20,7 @@ namespace Mila::Agents
         ToolDecision decision{ ToolDecision::NotOffered };
 
         /// What the model reads, unless the response was stopped.
-        std::string result;
+        Mila::Dnn::Conversation::Content result;
 
         /// Whether the result is an error: the call did not run, failed, or ran out of its time.
         bool is_error{ true };

@@ -4,7 +4,8 @@ How Mila Assistant learns about the person it works for, keeps it, and gives it 
 half of the context Mila builds, beside each project's journal (`../../Direction/MilaVision.md` 1.1 and 6).
 
 **Status:** direction decided 2026-12-06 (section 1); phase 1 built the same day, with nothing in it platform-specific.
-Phases 2 and 3 are *proposed* and not built. Section 3.1, what waits for the person, is decided 2026-12-28 and not built.
+Phases 2 and 3 are *proposed* and not built. Section 3.1, what waits for the person, was decided
+2026-12-28 and is built (`0.21.0-dev+237`), but for two ways of deleting a chat.
 
 ## 1. Decided
 
@@ -57,7 +58,7 @@ deletion and the person's own entry, or the model's new one. The record is the p
 
 ### 3.1 What waits for the person
 
-**Decided 2026-12-28, not built.** An entry goes into every later chat, where a model trusts it most. So one that outside words
+**Decided 2026-12-28, built `0.21.0-dev+237`.** An entry goes into every later chat, where a model trusts it most. So one that outside words
 could have planted waits until the person keeps it.
 
 - **From a chat with outside content, an entry waits.** Outside content is `AssistantInterface.md` 5.6's: a page, a file, a paste, an attachment and
@@ -70,8 +71,8 @@ could have planted waits until the person keeps it.
   content, or if its chat cannot be checked: the chat is gone, or it is older than the mark on pasted text and so cannot say
   what was typed. **That is every entry a chat has made until now.** What the person wrote in Settings stays kept.
 - **Deleting a chat asks about what was remembered from it.** The question lists those entries, kept and waiting, each to keep or remove. One
-  kept says it came from a chat since deleted. The same holds when Mila is asked to delete it, and for each chat of a deleted
-  project.
+  kept says it came from a chat since deleted. The same is to hold when Mila is asked to delete it, and for each chat of a deleted
+  project; **those two are not built,** and leave the entries as they are.
 
 *The tests:* a scripted model that obeys a planted instruction, and the entry in no other chat's prompt until it is kept; a record from
 before the rule, sorted as above; a chat deleted with each answer.

@@ -11,6 +11,8 @@ export module Dnn.Models.GemmaChatProtocol;
 
 import std;
 import Dnn.Models.Conversation;
+import Dnn.TensorTypes;
+import Dnn.Models.GemmaImagePreparation;
 import Dnn.Models.GemmaProtocol;
 
 import nlohmann.json;
@@ -155,7 +157,7 @@ namespace Mila::Dnn::Gemma
             enum class Previous { None, Think, Tool, ToolCall, ToolResponse };
 
             Previous previous = Previous::None;
-            Conversation::PromptText prompt;
+            Conversation::Prompt prompt;
             prompt.markup( kBos );
 
             if ( thinking || !declarations.text.empty() || first_is_system )
@@ -172,7 +174,7 @@ namespace Mila::Dnn::Gemma
 
                 if ( first_is_system )
                 {
-                    prompt.data( detail::templateTrim( history.front().content ) );
+                    prompt.data( detail::templateTrim( history.front().content.asReadText() ) );
                 }
 
                 if ( !declarations.text.empty() )
@@ -240,14 +242,29 @@ namespace Mila::Dnn::Gemma
                 {
                     for ( std::size_t next = index + 1; next < turns.size() && turns[ next ].role == Conversation::Role::Tool; ++next )
                     {
-                        prompt.append( renderToolResponseText( turns[ next ].tool_name, turns[ next ].content ) );
+                        appendToolResult( prompt, turns[ next ] );
                         results = true;
                         previous = Previous::ToolResponse;
                     }
                 }
 
-                const std::string content = model ? detail::stripThinking( turn.content ) : std::string( detail::templateTrim( turn.content ) );
-                prompt.data( content );
+                bool has_content = false;
+
+                for ( const Conversation::Content::Part& part : turn.content.asRead( true ).parts() )
+                {
+                    if ( const auto* image = std::get_if<Conversation::Content::Image>( &part ) )
+                    {
+                        appendImage( prompt, image->image );
+                        has_content = true;
+
+                        continue;
+                    }
+
+                    const std::string& text = std::get<Conversation::Content::Text>( part ).text;
+                    const std::string written = model ? detail::stripThinking( text ) : std::string( detail::templateTrim( text ) );
+                    prompt.data( written );
+                    has_content = has_content || !written.empty();
+                }
 
                 std::optional<Conversation::Role> next_role;
 
@@ -264,7 +281,7 @@ namespace Mila::Dnn::Gemma
                     && ( turn.tool_calls.empty() || results );
 
                 // A turn that ends on its results with nothing after them stays open: that is the resume.
-                const bool resumes = results && detail::templateTrim( content ).empty() && !next_role.has_value();
+                const bool resumes = results && !has_content && !next_role.has_value();
 
                 if ( previous == Previous::ToolCall && !results )
                 {
@@ -294,7 +311,9 @@ namespace Mila::Dnn::Gemma
                 begins_in_reasoning = true;
             }
 
-            return { std::move( prompt ), begins_in_reasoning };
+            prompt.reply_begins_in_reasoning = begins_in_reasoning;
+
+            return prompt;
         }
 
         const Conversation::ReplyGrammar& replyGrammar() const noexcept override
@@ -323,7 +342,7 @@ namespace Mila::Dnn::Gemma
                 throw std::invalid_argument( "Gemma chat template: a reply that made calls continues with their results" );
             }
 
-            Conversation::PromptText text;
+            Conversation::Prompt text;
 
             for ( const auto& result : results )
             {
@@ -332,7 +351,7 @@ namespace Mila::Dnn::Gemma
                     throw std::invalid_argument( "Gemma chat template: a tool result must name its tool" );
                 }
 
-                text.append( renderToolResponseText( result.tool_name, result.content ) );
+                appendToolResult( text, result );
             }
 
             const bool thinking = variable( options, "enable_thinking" ) == "true";
@@ -343,7 +362,9 @@ namespace Mila::Dnn::Gemma
                 text.markup( "thought\n" );
             }
 
-            return { std::move( text ), thinking };
+            text.reply_begins_in_reasoning = thinking;
+
+            return text;
         }
 
         const Conversation::ProtocolMarkers& markers() const noexcept override
@@ -370,6 +391,33 @@ namespace Mila::Dnn::Gemma
         std::string_view variable( const Conversation::PromptOptions& options, std::string_view name ) const
         {
             return Conversation::resolveTemplateVariable( variables_, options.template_variables, name );
+        }
+
+        /// The template writes one image token, which the reference's processor repeats for each patch between two markers.
+        static void appendImage( Conversation::Prompt& prompt, const Conversation::ImageContent& image )
+        {
+            std::string run( kImageOpen );
+
+            for ( dim_t token = imageGrid( image.width, image.height ).tokens(); token > 0; --token )
+            {
+                run += kImage;
+            }
+
+            run += kImageClose;
+            prompt.markup( run );
+            prompt.images.push_back( image );
+        }
+
+        /// A result's text and then its pictures, which is the template's order wherever they stood in it.
+        static void appendToolResult( Conversation::Prompt& prompt, const Conversation::Turn& result )
+        {
+            const Conversation::Content read = result.content.asRead( true );
+            prompt.append( renderToolResponseText( result.tool_name, read.text() ) );
+
+            for ( const Conversation::ImageContent& image : read.images() )
+            {
+                appendImage( prompt, image );
+            }
         }
 
         /// The template requires arguments to be a mapping; it renders keys sorted (dictsort).

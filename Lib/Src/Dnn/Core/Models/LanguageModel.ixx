@@ -23,6 +23,7 @@ import Dnn.GenerateParams;
 import Dnn.SamplingParams;
 import Dnn.GenerateResult;
 import Dnn.GenerationPause;
+import Dnn.DecodedImage;
 import Dnn.PreparedImage;
 import Dnn.PlacedImage;
 import Dnn.Samplers.TokenSampler;
@@ -112,6 +113,17 @@ namespace Mila::Dnn
 
                 throw;
             }
+        }
+
+        /// A family that can read images answers for how it was loaded.
+        [[nodiscard]] bool readsImages() const noexcept override
+        {
+            return false;
+        }
+
+        [[nodiscard]] PreparedImage prepareImage( const DecodedImage& ) const override
+        {
+            throw std::logic_error( "LanguageModel::prepareImage: this model reads no images" );
         }
 
         // ====================================================================
@@ -667,12 +679,6 @@ namespace Mila::Dnn
             const auto prefix = prompt.first( static_cast<std::size_t>( kept ) );
 
             return { prefix.begin(), prefix.end() };
-        }
-
-        /// Whether the model reads a prompt's images (GenerateParams::images); a family that can answers for how it was loaded.
-        [[nodiscard]] virtual bool readsImages() const noexcept
-        {
-            return false;
         }
 
         /**

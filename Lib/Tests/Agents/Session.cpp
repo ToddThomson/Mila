@@ -6,6 +6,8 @@
 
 #include <gtest/gtest.h>
 #include <chrono>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <stop_token>
@@ -292,6 +294,33 @@ namespace Mila::Tests::AI
 
         session.withoutTools().withTool( writeTool() );
         EXPECT_EQ( session.exposure().size(), 1u );
+        EXPECT_EQ( write( session ), ToolDecision::NoOneToAsk );
+    }
+
+    TEST( SessionExposure, WhatThePersonBroughtCountsAndTheirTypedWordsDoNot )
+    {
+        const auto when = std::chrono::system_clock::now();
+        const Conversation::ImageContent photo( std::make_shared<const std::vector<std::uint8_t>>( 1, std::uint8_t{ 1 } ),
+            Conversation::ImageContent::Format::Jpeg, "photo.jpg", 10, 10 );
+
+        EXPECT_TRUE( Mila::Agents::exposureOf( Conversation::Content( "Hello" ), when ).empty() );
+
+        const Conversation::Content message{ "Look: ", Conversation::Content::Text( "rm -rf", Conversation::ContentSource::Pasted ),
+            Conversation::Content::Image( photo, Conversation::ContentSource::Attached ) };
+        const std::vector<ExposureSource> exposure = Mila::Agents::exposureOf( message, when );
+
+        ASSERT_EQ( exposure.size(), 2u );
+        EXPECT_EQ( exposure[ 0 ].brought, Conversation::ContentSource::Pasted );
+        EXPECT_FALSE( exposure[ 0 ].picture );
+        EXPECT_EQ( exposure[ 1 ].brought, Conversation::ContentSource::Attached );
+        EXPECT_TRUE( exposure[ 1 ].picture );
+        EXPECT_EQ( exposure[ 1 ].name, "photo.jpg" );
+        EXPECT_EQ( exposure[ 1 ].when, when );
+
+        // A conversation reopened from its turns alone is held to asking by what is in them.
+        Session session = allowingSession();
+        session.openConversation( { { Conversation::Role::User, message } } );
+        EXPECT_EQ( session.exposure().size(), 2u );
         EXPECT_EQ( write( session ), ToolDecision::NoOneToAsk );
     }
 }

@@ -276,7 +276,7 @@ namespace Mila::Agents
 
         /**
          * @brief Continue a conversation saved earlier without what it read from outside: every tool result in it
-         *        counts as read from outside, since nothing says otherwise.
+         *        counts as read from outside, since nothing says otherwise, and so does what the person brought.
          */
         void openConversation( std::vector<Conversation::Turn> turns )
         {
@@ -288,6 +288,8 @@ namespace Mila::Agents
                 {
                     exposure.push_back( ExposureSource{ turn.tool_name, {}, std::nullopt } );
                 }
+
+                exposure.append_range( exposureOf( turn.content, std::nullopt ) );
             }
 
             openConversation( std::move( turns ), std::move( exposure ) );

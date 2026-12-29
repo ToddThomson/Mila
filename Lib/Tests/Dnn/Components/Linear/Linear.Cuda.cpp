@@ -1551,13 +1551,13 @@ namespace Mila::Tests::Dnn::Components::Linear
         context->synchronize();
 
         auto& expected_device = quantize_on_load.forward( device_input );
-        context->synchronize();
+        quantize_on_load.synchronize();
         HostFp32 expected( Device::Cpu(), expected_device.shape() );
         copy( expected_device, expected, context.get() );
         context->synchronize();
 
         auto& actual_device = from_artifact.forward( device_input );
-        context->synchronize();
+        from_artifact.synchronize();
         HostFp32 actual( Device::Cpu(), actual_device.shape() );
         copy( actual_device, actual, context.get() );
         context->synchronize();
@@ -1673,13 +1673,13 @@ namespace Mila::Tests::Dnn::Components::Linear
         context->synchronize();
 
         auto& expected_device = quantize_on_load.forward( device_input );
-        context->synchronize();
+        quantize_on_load.synchronize();
         HostFp32 expected( Device::Cpu(), expected_device.shape() );
         copy( expected_device, expected, context.get() );
         context->synchronize();
 
         auto& actual_device = from_artifact.forward( device_input );
-        context->synchronize();
+        from_artifact.synchronize();
         HostFp32 actual( Device::Cpu(), actual_device.shape() );
         copy( actual_device, actual, context.get() );
         context->synchronize();

@@ -149,7 +149,7 @@ namespace Mila::Tests::Apps::Assistant
                             std::lock_guard<std::mutex> lock( mutex_ );
                             ++closed_;
                             changed_.notify_all();
-                        } ).text;
+                        } ).content.text();
                 } catch ( const std::exception& error ) {
                     return std::string( "refused: " ) + error.what();
                 }
@@ -223,11 +223,11 @@ namespace Mila::Tests::Apps::Assistant
 
         const Mila::Agents::ToolResult ended = read( "build/calc.exe" );
 
-        EXPECT_NE( ended.text.find( "calc.exe ran beside Mila and was closed" ), std::string::npos ) << ended.text;
-        EXPECT_NE( ended.text.find( "result: 42" ), std::string::npos ) << ended.text;
+        EXPECT_NE( ended.content.text().find( "calc.exe ran beside Mila and was closed" ), std::string::npos ) << ended.content.text();
+        EXPECT_NE( ended.content.text().find( "result: 42" ), std::string::npos ) << ended.content.text();
         EXPECT_FALSE( ended.failed );
         EXPECT_TRUE( results_.unread( kChat ).empty() ) << "read once, it is not placed again";
-        EXPECT_TRUE( read( "build/calc.exe", "conversation-2" ).text.starts_with( "refused: " ) ) << "another chat's program";
+        EXPECT_TRUE( read( "build/calc.exe", "conversation-2" ).content.text().starts_with( "refused: " ) ) << "another chat's program";
     }
 
     TEST_F( ProgramToolTest, AProgramThatExitedWithAnErrorEndedInFailureBesideOneThatExitedClean )
@@ -239,7 +239,7 @@ namespace Mila::Tests::Apps::Assistant
         const Mila::Agents::ToolResult crashed = read( "build/calc.exe" );
 
         EXPECT_TRUE( crashed.failed );
-        EXPECT_NE( crashed.text.find( "Exit code: 3" ), std::string::npos ) << crashed.text;
+        EXPECT_NE( crashed.content.text().find( "Exit code: 3" ), std::string::npos ) << crashed.content.text();
 
         container_->exit_code = 0;
         run( "build/calc.exe" );
@@ -261,9 +261,9 @@ namespace Mila::Tests::Apps::Assistant
 
         const Mila::Agents::ToolResult open = read( "build/calc.exe" );
 
-        EXPECT_NE( open.text.find( "calc.exe is still open beside Mila" ), std::string::npos ) << open.text;
+        EXPECT_NE( open.content.text().find( "calc.exe is still open beside Mila" ), std::string::npos ) << open.content.text();
         EXPECT_FALSE( open.failed );
-        EXPECT_TRUE( read( "build/other.exe" ).text.starts_with( "refused: " ) );
+        EXPECT_TRUE( read( "build/other.exe" ).content.text().starts_with( "refused: " ) );
     }
 
     // 2026-12-19: the Calculator App's tkinter program runs beside Mila too.
@@ -300,7 +300,7 @@ namespace Mila::Tests::Apps::Assistant
             [&python]( const std::filesystem::path& script )
             {
                 return script.extension() == ".py" ? std::optional<std::filesystem::path>( python / "pythonw.exe" ) : std::nullopt;
-            } ).text;
+            } ).content.text();
 
         EXPECT_NE( told.find( "calculator.py is opening beside Mila" ), std::string::npos ) << told;
         ASSERT_TRUE( awaitClosed( 1 ) );

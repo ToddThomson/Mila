@@ -13,6 +13,9 @@ export module Dnn.Models.Conversation;
 
 export import Dnn.Models.Conversation.Role;
 export import Dnn.Models.Conversation.ToolCall;
+export import Dnn.Models.Conversation.ContentSource;
+export import Dnn.Models.Conversation.ImageContent;
+export import Dnn.Models.Conversation.Content;
 export import Dnn.Models.Conversation.Turn;
 export import Dnn.Models.Conversation.TemplateVariable;
 export import Dnn.Models.Conversation.PromptOptions;
