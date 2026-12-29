@@ -125,16 +125,41 @@ Working memory is a patch's values in the larger half of a layer: its input and 
 output, at 2 bytes.
 
 **The copy for one picture**, where the weights wait in host memory: about 48 ms on the RTX 5060 Ti and 176 ms on the RTX 4070, at
-their measured 24 and 6.5 GB/s (`../../../Deployment/LayerSplit.md` 2).
+their measured 24 and 6.5 GB/s (`../../../Deployment/LayerSplit.md` 2). With two slots most of it is hidden behind the computing: a 280-token picture takes 4 ms more than
+with the tower on the device on the first (*measured* with random weights, `../../../Deployment/Deployment.md` 2.2). The second does not hold this model.
+
+### 4.2 The rate to meet
+
+llama.cpp, build b13579, on the RTX 5060 Ti (*measured* 2026-12-28): Google's Q4_0 weights and picture files, one 960 x 624 picture in 260 tokens, a prompt of 286, no reuse, its prompt cache and
+checkpoints off, 1,024-row batches. Its times are its own prompt timer's, and Mila's are a call of the library with the pixels already prepared, so neither has the picture's file opened and resized.
+Medians of 7.
+
+| | llama.cpp | Mila |
+|---|---|---|
+| 12B, 262,144 tokens, uncompressed cache: the picture and a question | 159 ms | 114 ms |
+| 12B, text of the same length | 128 ms (315 tokens) | 110 ms |
+| 26B-A4B, the tower alone | 137 ms | 86 ms with random weights, without norms, gates or additions |
+| 26B-A4B, FP8 cache, text of the same length | 89 ms (315 tokens) | 69 ms |
+| 26B-A4B, FP8 cache, context planned for text, whole on the card | 53,760, with 128 MiB kept free | 73,728 to 75,776 |
+
+**The 26B-A4B with pictures on this card**, in the ways llama.cpp offers:
+
+| | Context | First token with the picture | Reply |
+|---|---|---|---|
+| Whole model and tower on the card | 4,096, and still short of the memory it wanted | 253 ms | -- |
+| Tower on the card, some experts on the CPU | 65,536 as asked | 352 ms | 89 tokens a second, against 101 whole |
+| Tower on the CPU | 53,760 | 5,130 ms | 100 tokens a second |
+
+So each way gives up context, the rate or the wait. Mila's rule (`../../../Deployment/Deployment.md` 2.2) gives up none of them: by addition, 69 and 89 ms make about 160 ms at its full context, to be
+measured when the tower runs.
 
 ## 5. Design
 
 ### 5.1 Where each step lives
 
-- **The application decodes files.** A PNG or JPEG becomes RGB pixels, and with audio a WAV becomes 16 kHz mono samples,
-  in the application: Chat and Mila Assistant's session in C++, the inference server in Python. A vendored decoder is
-  a `NOTICE.md` entry. Two C++ applications decode the same files, so whether the decoder is theirs or
-  `Mila::Agents`' (`../../../Direction/Direction.md` 3.3) is decided with the API of 5.7.
+- **Files are decoded above the model.** A PNG or JPEG becomes RGB pixels, and with audio a WAV becomes 16 kHz mono
+  samples. Pictures are decoded by `Mila::Agents`, through the system's own decoders, for every application and the
+  inference server alike (`../../../Agents/Messages.md` 4).
 - **The library does everything the model defines.** Resize, patchify, merge, framing, the embedder, the
   placement and the mask are the model's, so they live in `Lib/Src` beside it, and every application
   gets the same result from the same pixels. The boundary type is a decoded image (width, height, RGB8)
@@ -163,8 +188,8 @@ exactly: they are held anyway for as long as the caches may be read again, about
 
 ### 5.3 Components
 
-Built or not, per deployment (`Deployment.md` 2.1, `ModelHandle.md` 3.8); a modality not selected
-allocates nothing, and its weights stay in the file. `Request::withImageWeights` selects the image path with its file, the plan
+The image path is built for every load whose package carries it, unless the program asks for text alone (`../../../Deployment/Deployment.md` 2.2, decided 2026-12-28); then it
+allocates nothing and its weights stay in the file. Built so far: `Request::withImageWeights` selects the image path with its file, the plan
 carries it to the load, and the families that have none refuse the request.
 
 - `GemmaImageEmbedder` (2.2), built on CUDA. It takes one image's patches in reading order and the grid's width and height, which
@@ -204,7 +229,7 @@ path. Decode is untouched: images arrive only in prefill.
 it runs. The chunker ends a chunk before a run that would not fit and starts the next one at it; a run
 longer than the chunk is refused with the chunk it needs. At 280 tokens against chunks of hundreds or
 more, this changes where a chunk ends, not how many there are. The planner's shortest chunks are below that
-(`kPrefillChunkRungs`: 1024, 512, 256, 128, 64), so a plan that loads images takes a chunk of at least 512. Two
+(`kPrefillChunkRungs`: 1024, 512, 256, 128, 64), so a plan that reads images, which is every plan not asked for text alone, takes a chunk of at least 512. Two
 places cut a prompt into chunks, the network's `prefillWithImages` and `LanguageModel::prefillPausing`, and both take
 their boundaries from one rule, `prefillChunkEnd`. The planner asks the network for its `shortestPrefillChunk`. The sliding ring holds
 `window + chunk - 1` rows, so a run inside one chunk is always resident for its own rows.
@@ -258,8 +283,8 @@ model whose manifest declares no such modality, each refuses the attachment by n
 
 - **`Mila::Agents`** carries media in a message, since Chat and Mila Assistant reach a model through it alone, and a
   developer's program then has it too. This replaces 2026-10-20's placing of it in v0.22.0, made when the whole
-  agents API was that release's. *Its design is not written*, and comes before the applications. Decided for it
-  (2026-12-28):
+  agents API was that release's. Its design is `../../../Agents/Messages.md`, not built, and comes before the
+  applications. Decided for it (2026-12-28):
   - **The conversation keeps the image**, not its name alone: whenever the cache is lost, as when a conversation is opened
     after a restart, the model reads the conversation again and needs the image itself. It keeps the original file, not
     the resized pixels: an application can show it again, and another model resizes it in its own way.
@@ -274,7 +299,7 @@ model whose manifest declares no such modality, each refuses the attachment by n
   library's template (since `+82`), which is what expands the runs.
 - **The inference server** accepts image content blocks in both wire protocols, over the Python binding, which passes
   media with the prompt.
-- **Selecting a modality in a deployment request** (5.3) stays v0.22.0's, with the rest of a deployment's features.
+- **No application asks for images.** A model that accepts them is loaded ready for them (5.3). Choosing among a deployment's other features stays v0.22.0's.
 
 **Audio is v0.22.0's** (*decided* 2026-12-28; it had been this release's since the day before). The 12B is the only model Mila
 publishes that takes it, its clips are at most 30 seconds, and nearly all of its work is the applications': a WAV at any rate
@@ -347,8 +372,9 @@ Decided 2026-10-04, as recommended:
    is refused (5.4).
 2. **The resize** reproduces torchvision's antialiased bicubic, the reference's own; the preprocessing gate
    (section 6) measures what remains.
-3. **Chat's image decoder** is a vendored single-file decoder (`stb_image`), its licence read at the source
-   and recorded in `NOTICE.md`, rather than a system library a user would have to install.
+3. **The image decoder** is the system's: Windows Imaging Component, ImageIO on macOS, and libjpeg-turbo with libpng on
+   Linux, in `Mila::Agents` (`../../../Agents/Messages.md` 4). *Decided* 2026-12-28, in place of a vendored `stb_image`,
+   whose own documentation advises against it for files that are not trusted.
 
 ## 9. Non-Goals
 

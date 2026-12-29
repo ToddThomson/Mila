@@ -682,6 +682,30 @@ their recommendations were taken on 2026-11-18.
 - **Decisions move here.** When an open or proposed item is settled, its standing changes here in the same change, and
   the design that owns the area carries it (`../README.md` rule 1).
 
+### 12.1 The four words are true, or we say where they are not
+
+**Decided 2026-12-28.** Mila is *local*, *private*, *safe* and *secure*, and saying so is not enough. **v0.21.0 ships only when each
+of the four is true of what it ships, or our public words say plainly where it is not.** Section 3 says what each word promises.
+
+- **Every session takes the component it is working on** and asks what could make each of the four words false there.
+- **What it finds goes in that component's spec,** with the test that shows each word holds. A word with no test is reported as
+  *not shown*, however sure the design looks.
+- **A gap is fixed in that session, or filed in `Issues/Untriaged.md` with the word it breaks,** and triage decides from there. It is
+  never left only in a conversation. **No untriaged gap against the four words may be left when v0.21.0 ships.**
+- **Each session's final report says where the four words stand** for that component.
+
+*Shown* means a test ran and passed. The first component held to this is what a message carries: `../Agents/Messages.md` 9.
+
+**Known at the start, each filed:** the inference server accepts connections from the whole network by default and checks no key;
+no test drives a whole turn to show that nothing leaves without approval; what Mila's Windows build of MXC sends has not been
+traced; nothing confines `mila-session`; what Mila remembers about a person can be planted by what it reads, and outlives the
+chat it came from. **Nothing Mila keeps is encrypted.** Whether it will be is open (section 6), and until then *private* is said
+with that beside it.
+
+**Where the public words must say what is not there:** Mila opens a picture only inside a container (`../Agents/Messages.md` 4.4). **On Windows
+older than its container supports there are no pictures,** and no commands: Windows 10, Windows 11 before 24H2, and a later one without its
+updates (`../Agents/ContainedPrograms.md` 4.10). On Linux both need bubblewrap installed.
+
 **Releases.** What v0.21.0 takes of this vision is `ROADMAP.md`'s, under *The Desktop Agent*: one conversation with
 Mila, projects with their history, and project apps with their connectors. The steps of section 11 not named there are
 unplaced.

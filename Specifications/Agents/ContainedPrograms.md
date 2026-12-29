@@ -258,8 +258,8 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   deliberate step. Measured under it on both platforms before the change: Mila's request with and without the network
   (Windows' deny list, the Mac's proxy), and the record; the four Required events are the same for every contract, and
   `MXC.VerboseDenials` is suppressed under it as under `1.0.0` (`docs/development/architecture/telemetry.md`).
-- **Availability is asked, not assumed:** `mxc_platform_support_json` at load; on a Windows build older than
-  26300.9550 the container is absent and so is the tool.
+- **Availability is asked, not assumed:** `mxc_platform_support_json` at load. On a Windows older than the versions below the
+  container is absent, and so is what needs it: commands, and pictures (`Messages.md` 4.4).
 - **Telemetry stays off.** Microsoft's builds of MXC can send diagnostic events; one is sent only when the run's
   request enables it, the person has consented through MXC's own prompt, and administrative policy allows it
   (MXC's `docs/telemetry.md`). Mila writes `telemetry.enabled: false` in every request and never shows MXC's prompt,
@@ -283,9 +283,18 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
   run showing its events carry no provider group. MXC's architecture page adds that Windows' own Required and Optional
   diagnostic-data settings do not gate these events, and its `telemetry.md` asks a product that ships the routed
   build to tell its users.
-- **Windows versions.** MXC's own table (`docs/backends/process-container/os-version-support.md`, v1.1.0) lists
-  process isolation from 26100.9278 on 24H2 and 26200.9278 on 25H2, so "26H2 or later" in section 6 may be narrower
-  than MXC; Mila asks MXC at load either way. Unmeasured: no 24H2 or 25H2 machine has been tried. From v1.1.0
+- **Windows versions.** What MXC's own table lists for process isolation (`docs/backends/process-container/os-version-support.md`,
+  v1.3.0), all Windows 11, and what Mila has tried:
+
+  | Release | From build | Tried by Mila |
+  |---|---|---|
+  | 24H2 | 26100.9278 | No |
+  | 25H2 | 26200.9278 | No |
+  | 26H2 | 26300.9550 | Yes: 26300.9711, 26300.10253 |
+  | 26H1 | 28000.2804 | No |
+
+  Older releases and Windows 10 are not in it. Mila asks MXC at load and keeps no list of its own, so a 24H2 or 25H2 MXC accepts is
+  used. The words people read say 26H2 or later until an earlier one has been measured (`../../Issues/Untriaged.md`). From v1.1.0
   ProcessContainer runs only on Windows' native PSEC and refuses a request PSEC cannot enforce before launch; the
   AppContainer tier and the host-ACL fallback are gone.
 
@@ -377,7 +386,7 @@ grant reads what the person keeps under `HKCU`, which no grant gives. It is a kn
 The setting says what it does and what it does not: commands run in a Windows container limited to the project
 folder and the program folders shown, on a desktop of their own, with no network unless a command asks for it and
 the person allows it, and then public addresses only, where an allowed command can send what it reads; on Windows, on
-Windows 11 26H2 or later. It never calls the tool sandboxed. The known gaps -- a file given a second name during a
+Windows 11 26H2 or later, the only release measured (4.10). It never calls the tool sandboxed. The known gaps -- a file given a second name during a
 run (4.3), and the registry under `HKCU` read (4.9) -- are stated where the setting is.
 
 ## 7. Modules

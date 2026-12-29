@@ -104,10 +104,11 @@ model's figures (*arithmetic*):
 | Working memory, a picture of 4,096 tokens (16,384 patches) | about 254 MB |
 | Working memory, 16,384 tokens (65,536 patches) | about 1.02 GB, or 0.91 GB with the MLP run in blocks of patches |
 
-The copy for one picture, where the weights wait in host memory, is about 37 ms on the RTX 5060 Ti and 137 ms on the RTX 4070.
+The copy for one picture, where the weights wait in host memory, is about 37 ms on the RTX 5060 Ti and 137 ms on the RTX 4070, nearly all of it hidden behind the computing. On the RTX 4070
+the experts pin almost all that Windows allows, so the tower waits in ordinary memory and passes through two pinned buffers of 61 MB together; the plan then keeps its context, chunk and experts (2.2 there).
 
-**How large a picture may be** is the plan's too. It starts from the model's own limit, 16,384 tokens, and is lower where the working memory
-or the context requires, which the plan says. No smaller limit is written into the model. The time a picture takes grows with the
+**How large a picture may be** is the plan's too. Every plan reads one of the normal size, *decided* as 4,096 tokens, a 2560 x 1440 screen whole. Beyond that it reads up to the model's own limit, 16,384 tokens, where the working memory
+and the context leave room, which the plan says. No smaller limit is written into the model. The time a picture takes grows with the
 square of its patches. The tower's 27 attentions alone take 0.86 s at 4,096 tokens and 13.3 s at 16,384 on the RTX 5060 Ti, 0.74 s and 11.2 s on the
 RTX 4070 (*measured* 2026-12-28, the operation by itself, `../Gemma/Gemma4Modality.md` 5.3). The time to the first token is measured at both once
 the tower runs, before a default is settled.
@@ -124,8 +125,8 @@ host memory for any split, each device losing the 1,140 MiB the 5060 Ti does, th
 | 48 GB | the same | 256 | 256 |
 
 Every row but the 32 and 48 GB ones is a split bank. Every plan has the draft head and the 4,096-row chunk. Windows on DEV lets a program pin
-15.1 GiB, and beside that the RTX 4070 keeps 262,144 tokens with the FP8 cache, with 64 experts a layer, a 2,048-row chunk and no draft head (*planned* there 2026-12-28); a tower
-waiting in host memory takes from that limit as well.
+15.1 GiB, and beside that the RTX 4070 keeps 262,144 tokens with the FP8 cache, with 64 experts a layer, a 2,048-row chunk and no draft head (*planned* there 2026-12-28), with the tower
+in ordinary memory as without it. The table's last two columns were planned with the picture's working memory taken from the device, before the decoder's workspace was to hold it; by its price (2.2 there) a block at a time then costs no expert.
 
 *The ceiling on an automatic context* (section 9, decision 7) matters from 24 GB up. Without it 24 GB would plan 1,048,576 tokens and hold 88 experts in
 place of 226, and 32 GB 210 in place of 256; 48 GB would hold all of them at 1,048,576 with the uncompressed cache, and give up nothing. What Mila has

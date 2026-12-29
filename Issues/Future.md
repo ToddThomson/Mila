@@ -903,22 +903,6 @@ Found 2026-12-14 measuring `AssistantMasterSession.md` 8.4 on the RTX 5060 Ti: 6
 
 `Lib/Src/Dnn/Components/Transformers/Qwen` (`copyStateOut` / `copyStateIn` of the DeltaNet and attention blocks) @ 0.21.0-dev+194
 
-## Nothing at the operating system's level confines `mila-session`, so a defect in the grant reaches whatever the person can
-
-`apps` · `agents`
-
-Found 2026-11-17 reviewing MXC v1.1.0. Every tool runs in
-`mila-session` as the person, held only by the grant and the question before each call; MXC holds only the programs
-`run_command` starts. A second layer would confine the session itself, on both platforms by one design (the parity
-rule, `CLAUDE.md`): an AppContainer on Windows; on macOS the App Sandbox, or a Seatbelt profile the window applies when it
-starts the session. Decided 2026-11-14 that the App Sandbox belongs with a decision to sell through the Mac App
-Store, since it moves the model store into the app's container and needs a security-scoped grant per folder, so that
-road needs a decision again. Not known: whether Metal and CUDA work inside either confinement, where the model store
-and conversations would live, and how a folder the person chooses reaches a confined session on each platform.
-Not decided (to review later): captured here, not v0.21.0 work.
-
-`Apps/Assistant/Session/Src/main.cpp`; `Apps/Assistant/Window/src/main.js` (starts the session); `Specifications/Apps/Assistant/MilaAssistant.md` section 9 item 4 (*Decided 2026-11-14*, App Sandbox) @ 0.21.0-dev+151
-
 ## Nobody has checked whether CUDA's one-row Q4_0 product is limited by arithmetic, as Metal's was
 
 `perf` · `mila-src`

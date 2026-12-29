@@ -67,7 +67,7 @@ measurement knob on every family's public request is a diagnostic in the user's 
 ### 2.1 Features, selected per deployment
 
 *Direction, decided 2026-10-04. Built: the draft model's default, and since 2026-12-28 an image path a request fixes by its
-weights file (`Request::withImageWeights`; Gemma 4 on CUDA). The planner choosing one is not. `ModelHandle.md` 3.8 holds the
+weights file (`Request::withImageWeights`; Gemma 4 on CUDA). A model loaded for images unasked (2.2) is not. `ModelHandle.md` 3.8 holds the
 handle's half.* The table
 above is incomplete: a package can carry features a deployment may or may not want -- an image path, an
 audio path, a vision tower, a draft model -- and on a 16 GB card they compete with context for the same
@@ -75,7 +75,8 @@ bytes. The 26B-A4B's vision tower is 1.15 GB at BF16, more than the whole of its
 
 | Knob | Selectable | Who decides |
 |---|---|---|
-| Modalities (text always; image, audio where the package carries them) | per request | caller, or the planner within a stated floor of text context |
+| Images, where the package carries their weights | always on; a program can ask for text alone | the planner, for the tower's place and the largest image (2.2) |
+| Audio, where the package carries it (v0.22.0) | per request | caller, or the planner within a stated floor of text context |
 | Draft model | per request, where the package carries one | caller, or the planner: on at the measured K where its speedup is measured and the planned context fits with it |
 
 *The draft model's default, decided 2026-10-06.* Every Gemma 4 package carries its drafter. Left to the
@@ -110,49 +111,102 @@ the 2 MiB granule, cost a model 64 to 679 MiB. Since 2026-10-19 a block's weight
 rounding remains is 11 to 75 MiB a model. Gemma's keys stored once
 (`RopeInAttention.md`) is the family's own lever.
 
-### 2.2 Where a vision tower's weights are
+### 2.2 Images, and where a vision tower's weights are
 
-*Decided 2026-12-28: it is the planner's decision, both places exist, and both give the same output. The rule below is* proposed. *Nothing is built.*
+*Decided 2026-12-28. Built: Gemma 4 12B on CUDA, for a request that names the image weights. The planner's part and both towers are not.*
 
-A tower runs once for each picture, before the prompt is read, and is idle otherwise. Its weights can sit in either of two places:
+**An image is input of the same standing as text.**
+
+1. **A model that accepts images is loaded ready for them.** Its package's image weights are part of every plan, unasked. Only a program that asks for text alone gets a
+   plan without them. So no image ever makes a model load again. A package that carries no image weights, as those published before v0.21.0, loads for text and says so.
+2. **An image of the normal size is part of what a plan must hold,** like the shortest context a request accepts. A deployment that cannot read one is not a candidate. Where nothing fits, the refusal
+   names the images, and says what fits for a program that asks for text alone.
+3. **The planner decides where a tower's weights are,** on every device: on the device where there is room, otherwise in host memory. Both places give the same output.
+4. **In host memory a tower takes nothing from the conversation.** It runs in the decoder's prefill workspace, which is idle until the prompt is read, so the plan keeps its
+   context, prefill chunk, experts, draft model and cache. Where that workspace is smaller than a normal image needs, the difference is priced as device memory.
+5. **Two things may be traded: images above the normal size, and how fast one is read.** They come last in the order of merit (section 5): first the largest image a plan can read, up to the
+   model's limit, then the tower on the device. Neither is ever bought with a line above it. A request can fix either.
+
+The plan states the largest image it reads, where the tower is, and the reason for each.
+
+**The normal size** is a fact of the model.
+
+| Model | Normal | Its limit |
+|---|---|---|
+| Gemma 4, both | 280 tokens, where the model starts | 1,120, of which Mila can offer 560 today (`../Dnn/Models/Gemma/Gemma4Modality.md` 5.4) |
+| Qwen 4 35B-A3B | 4,096 tokens (*decided* 2026-12-28): a 2560 x 1440 screen whole, at 3,600; its card names no usual size | 16,384 |
+
+**The two places.**
 
 - **On the device**, loaded with the model.
-- **In pinned host memory**, passing through the device a layer at a time in two slots, one computing while the other fills. Its bytes count in the
-  pinned budget (3.7) with the experts held there.
+- **In ordinary host memory**, read at the load. For an image each layer is copied to one of two pinned buffers and from there to one of two slots in the workspace, one layer computing while the next
+  arrives. Only the two buffers count in the pinned budget (3.7): 61 MB for Qwen 4's tower and 81 MB for Gemma's, in place of 0.89 and 1.15 GB.
 
-**The rule** (*proposed*):
+*Not taken: the whole tower in pinned memory.* It is 1 to 5 ms faster an image, and on a machine that already pins all it may it costs the conversation (Qwen 4 on the RTX 4070, below).
+A device whose memory is the machine's keeps the tower loaded: there is no second place.
 
-1. Choose the deployment without images: its cache, context, prefill chunk, experts on the device and draft model.
-2. Price the same deployment with the tower on the device and the working memory of the largest picture asked for. If all five are unchanged, the tower
-   is on the device.
-3. Otherwise price it with the tower in host memory. Take that, unless the host budget makes it plan less than the tower on the device would, as on a machine
-   that is already pinning all it may.
-4. A picture's largest size starts at the model's limit. Where its working memory or its tokens would cost one of the five, or the context cannot hold
-   them, the plan lowers it, never below the size the model starts at; if that does not fit, the images are refused and the refusal says what fits without them.
-5. A device whose memory is the machine's keeps the tower loaded: there is no second place.
+**What the planner has to price.** The tower's working memory and its two slots against the workspace, *priced* from the workspaces' own lists of slots, with the working memory of the larger half of a layer:
 
-The plan states the place, the largest picture and the reason for each, and a request can fix either.
+| Model, prefill chunk | Workspace, as one block | Largest image inside it |
+|---|---|---|
+| Gemma 4 26B-A4B, 1,024 | 203 MB, and 34 MB of attention buffers | 560 tokens in 159 to 202 MB; 1,120 tokens in 220 MB, with the attention buffers |
+| Gemma 4 26B-A4B, 512 | 103 MB, and 17 MB | 280 tokens in 101 MB, with one slot |
+| Qwen 4, 4,096 | 728 MB, and 67 MB | about 10,700 tokens |
+| Qwen 4, 2,048 | 373 MB, and 34 MB | about 5,000 tokens |
 
-**Who decides that a model is loaded for images** (*proposed*). The planner, unless the request says. A package that carries image weights is
-priced with them at every load, as its draft model is:
+So at the chunks both models plan on Mila's two cards a normal image fits, with both slots. Without sharing the workspace, Gemma 4 26B-A4B's plan on a 16 GB card drops from a 1,024-row chunk to 512 for the 142 MB (*planned*).
 
-- **Where they cost none of the five,** the model is loaded for images, unasked.
-- **Where they would cost something,** it is loaded for text, and the plan says what images would take. A person who then gives it a picture is asking
-  for images: the model is planned again with them and loaded on that plan, and the application says what changed if they would notice it.
-- **A request may settle it** either way, for an application that always needs images or never does.
+**What each place costs in time** (*measured* 2026-12-28 with the library's `Linear` and vision attention at each tower's sizes and random weights; the norms, gates and additions are left out, and no real tower has run).
+27 layers, to the last one's output, which was the same bit for bit in every place:
 
-**What a conversation with no picture gives up** is therefore nothing: no context, prefill chunk, expert, draft model or change of cache, and the same tokens. The
-tower's code runs only for a picture. What it may still use is pinned host memory that no other part of the plan wanted.
+| Image | RTX 5060 Ti: on the device, host memory | RTX 4070 |
+|---|---|---|
+| Gemma 4, 280 tokens | 85, 89 ms | this model does not fit |
+| Gemma 4, 560 tokens | 211, 216 ms | -- |
+| Gemma 4, 1,120 tokens | 583, 589 ms | -- |
+| Qwen 4, 1,024 tokens | 131, 135 ms | 113, 130 ms |
+| Qwen 4, 4,096 tokens | 1,144, 1,153 ms | 954, 963 ms |
 
-**Working memory** is priced in both places. The tower finishes before the prefill begins, so its working memory and its two slots can be the decoder's own prefill
-workspace, taking new memory only for what is larger. *To be priced and measured next, before the tower's loading is built:* it decides whether a tower in host memory costs a 16 GB card anything at
-all. Without it Gemma 4 26B-A4B's plan there drops from a 1,024-row chunk to 512 for the 142 MB (*planned* 2026-12-28), so the rule would load it for text.
+With one slot an image takes 34 to 114 ms longer than with two (*measured* with pinned weights). Qwen 4 at 11,881 tokens takes 8.1 s on the 5060 Ti in either place, measured with pinned weights.
+
+**The workspace is free to lend.** With every activation the components publish overwritten by NaN between two turns, both Gemma 4 models and Qwen 4 wrote the same tokens as without
+(*measured*, 5060 Ti, and Qwen 4 on the 4070 as well). A block's query, key and value splits are not published and were not overwritten; each pass writes them before it reads them.
+
+**Two changes come first:** each model's workspace becomes one block of memory that either the decoder or the tower lies in, where Gemma's is an allocation for each slot and Qwen 4's is
+one only in part; and Gemma's 47 MB table of positions, larger than a slot, gives up only the rows an image needs, picked in host memory.
+
+**Qwen 4 on the RTX 4070, where pinned memory is short.** Its experts already pin 14,518 of the 15,418 MiB Windows allows. The tower would fit in the 900 MiB left, but the last block pinned needs twice its size free
+(3.7), so the plan pays for it. *Planned* 2026-12-28 on that card's own readings, 11,106 MiB free, the tower taken as 878 MiB and the two buffers as 60:
+
+| The tower's weights | Context | Chunk | Experts a layer | Pinned memory left |
+|---|---|---|---|---|
+| none, text alone | 262,144 | 2,048 | 64 | 900 MiB |
+| pinned whole | 229,376 | 1,024 | 70 | 432 MiB |
+| in ordinary memory, two pinned buffers | 262,144 | 2,048 | 64 | 840 MiB |
+
+So the two buffers are what this card needs, and the workspace at its 2,048-row chunk holds a normal image. On the 5060 Ti, which leaves 3,198 MiB unpinned, all three plans are the same.
+
+- *Open:* whether the 4070 can carry a master with this model at all. The last rate measured there is 24.7 ms a token, about 40 tokens a second, at 65,536 tokens and 78 experts, short of the 45 a master needs (section 5). It is not measured at today's plan.
+- *Open:* ordinary memory can be written to the page file on a computer short of it, and an image then waits on the drive; reading 1.15 GB took 0.36 s.
+
+**Why no image may cost a second load** (*measured* 2026-12-28, 5060 Ti where not said, weights read from the drive and then from Windows' file cache). A saved cache goes back only into the loaded model that
+saved it, so the whole conversation is read again:
+
+| | Release and plan | Load | Read 8,192 tokens | Read 65,000 tokens |
+|---|---|---|---|---|
+| Gemma 4 12B | 0.1 s | 2.0, 1.0 s | 2.8 s | 35.6 s |
+| Gemma 4 26B-A4B | 0.8 s | 3.1, 1.5 s | 1.5 s | 20.6 s |
+| Qwen 4 | 1.7 s | 7.4, 6.9 s | 2.4 s | 18.2 s |
+| Qwen 4, RTX 4070 | 1.7 s | 7.7, 7.2 s | 10.3 s | 81.0 s |
 
 **The figures** are each model's: `../Dnn/Models/Gemma/Gemma4Modality.md` 4.1 and `../Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1. By them the tower is on the device from
 24 GB for Gemma 4 26B-A4B and from 32 GB for Qwen 4, and in host memory below.
 
-*Gate:* on readings from 12 to 48 GB in small steps, for both models, with images and without, more memory never plans less. Text passes
-(`DeploymentPlanner.DeviceSizes.Cuda.cpp`, since 2026-12-28); images join when the tower is priced. These check decisions. Speed on 24 GB and above is not measured.
+*Gates:*
+- On readings from 12 to 48 GB in small steps, for both models, more memory never plans less, and every plan reads a normal image. Text passes
+  (`DeploymentPlanner.DeviceSizes.Cuda.cpp`, since 2026-12-28); images join when the tower is priced. These check decisions. Speed on 24 GB and above is not measured.
+- On both of Mila's cards, the plan with images has the context, chunk, experts, draft model and cache of the plan for text alone, and text replies are the same tokens at the same rate.
+- The same image gives the same bits with the tower in either place.
 
 ---
 
@@ -525,8 +579,14 @@ planner applies this order, strictly:
    5. The draft model in use.
    6. More experts on the device.
    7. The uncompressed KV cache.
+   8. The larger image it can read, and then a vision tower on the device (2.2; *not built*).
+
+   Every plan compared reads an image of the normal size, where the model accepts images and the request does not ask for text alone (2.2; *not built*).
 
 4. **Otherwise, no plan**, with the reason.
+
+**What a master needs at least** (*decided* 2026-12-28): 65,536 tokens of context, 45 tokens a second, and to read an image of the normal size. The planner holds the first and the third. It does not
+predict a rate, so the second is measured, for each model on each device.
 
 *Decided 2026-12-28, but for one place in it:* **the order is one, `PlanMerit`, and nothing is chosen outside it.** The search over context lengths, the ranking of devices, and
 the choice of cache and draft model (12.11) all compare by it. Two properties follow. A plan that fits a device also fits one with more memory, so the best

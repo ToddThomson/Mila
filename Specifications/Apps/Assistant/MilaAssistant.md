@@ -646,6 +646,10 @@ whose folder no longer exists, or that cannot be granted on this computer, opens
 
 ### 6.4 Attachments
 
+*To change with `../../Agents/Messages.md` 5 and 8, which are not built: pasted text marked as pasted, a pasted picture, a
+picture dragged from a web page, a fourth call on the bridge, and pictures kept in a folder beside the chat. What follows is
+today's design.*
+
 The page never decodes a file. It previews it with an object URL, asks the bridge for its path, and sends
 `attachment.add` with the path; the session reads and decodes it as the console's `/image` does (`Gemma4Modality.md`
 5.7: PNG and JPEG; from v0.22.0 a WAV too, mixed to mono and resampled to 16 kHz). Paths, not bytes,

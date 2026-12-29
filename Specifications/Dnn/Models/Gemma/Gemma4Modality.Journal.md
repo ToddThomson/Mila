@@ -87,3 +87,25 @@ The list has one line we do not trust yet. It puts a long conversation before a 
 The list had an old habit in it. Below 65,536 tokens it still preferred a fast reader to a long memory, so with a little less room the 26B fell from 65,536 tokens to about two
 thousand, a model that forgets the question while it answers. The sweep had passed over this without a word, because it judged plans by the very list that chose them. Now a
 short context is never traded for speed, and none is planned that a conversation could not go on in.
+
+## 2026-12-28: the room was already there
+
+A decoder reads a prompt in chunks, and the memory it does that in sits unused until the next one. A tower runs before the reading starts. So the tower can work in the decoder's own room, and
+priced slot by slot, it fits: 142 MB of tower inside 203 MB of workspace, on the card where we had thought the 26B could not have pictures without giving something up.
+
+We built a tower of random numbers with the right shape and ran it both ways. Fed from the computer's memory, a layer at a time, it was 3 ms slower than one that lived on the card, in 83. On the
+other card, behind a slower link, it was 92 ms slower. Then we filled the decoder's room with NaN between two turns of a real conversation, to see if anybody missed what was there. Nobody did.
+
+The plan had been to load a model for text and load it again when a picture arrived. Timed, that is a wait of twenty to forty seconds in a long conversation, and a minute and a half with Qwen 4 on the smaller card, nearly all of it spent reading what had
+already been read. A tower read from the drive on its own takes about half a second.
+
+## 2026-12-28: a picture is not an extra
+
+From those numbers we had drawn a rule: no tower ever lives on a card, and it is read when the first picture comes. It was wrong, for the reason the design had already given once that day. Two cards had been
+measured, and the rule was for every card. With room to spare the tower belongs on the device, and saying where is the planner's work.
+
+The larger mistake was underneath. Every version so far had asked what pictures cost a conversation in text, as if text were the model and pictures an extra. A model that sees is now loaded able to see, and a picture of
+ordinary size counts with the length of the conversation and the speed of the reply as something a plan has to hold. With that, loading a model twice stopped being a case to handle.
+
+Qwen 4 on the smaller card looked like the exception. Its experts already hold nearly all the memory Windows lets a program pin, and pinning the tower as well cost it 32,768 tokens and half its chunk. But a tower does not
+have to be pinned. Left in ordinary memory, with each layer stepping through a small pinned buffer, it was 1 to 5 ms slower a picture, and the plan did not move. That was better everywhere, so it became the only way.

@@ -4,7 +4,7 @@ How Mila Assistant learns about the person it works for, keeps it, and gives it 
 half of the context Mila builds, beside each project's journal (`../../Direction/MilaVision.md` 1.1 and 6).
 
 **Status:** direction decided 2026-12-06 (section 1); phase 1 built the same day, with nothing in it platform-specific.
-Phases 2 and 3 are *proposed* and not built.
+Phases 2 and 3 are *proposed* and not built. Section 3.1, what waits for the person, is decided 2026-12-28 and not built.
 
 ## 1. Decided
 
@@ -28,6 +28,7 @@ One record per workspace: a list of entries, each
 | `from` | where it came from: a chat (its id and title), `setup`, `settings` (the person wrote it there), or a process |
 | `by` | who wrote it: the model's name, or `person` |
 | `time` | when, ISO 8601 in UTC |
+| `state` | *Not built:* `kept`, or `waiting` for the person (3.1) |
 
 *Where:* `person.json` in the Assistant area, beside `settings.json`; it is to move to the Workspace's `.mila`, the Workspace's
 memory, with the chats (`AssistantProjects.md` 10.1).
@@ -53,6 +54,27 @@ deletion and the person's own entry, or the model's new one. The record is the p
 - **Phase 3, across the workspace** (*proposed, not built*). Scheduled processes, the supervisor's among them
   (`../../Direction/MilaVision.md` 9.3), read the projects' journals and chats and write what they find, `from` naming the
   process. These are inferred by nature.
+
+### 3.1 What waits for the person
+
+**Decided 2026-12-28, not built.** An entry goes into every later chat, where a model trusts it most. So one that outside words
+could have planted waits until the person keeps it.
+
+- **From a chat with outside content, an entry waits.** Outside content is `AssistantInterface.md` 5.6's: a page, a file, a paste, an attachment and
+  the rest. The model may still call `remember_about_user` unasked, and the reply goes on. The name Mila calls the person follows
+  the same rule.
+- **What waits reaches no prompt,** no search and no process.
+- **One list, never a question each time.** Settings, *About you*, opens with *Waiting for you*: each entry, the chat it came from and
+  what that chat had read, with *Keep* and *Remove*. The card in the chat says the entry waits and links there.
+- **What is already saved is not trusted either.** When this first runs, every saved entry goes on the list if its chat had outside
+  content, or if its chat cannot be checked: the chat is gone, or it is older than the mark on pasted text and so cannot say
+  what was typed. **That is every entry a chat has made until now.** What the person wrote in Settings stays kept.
+- **Deleting a chat asks about what was remembered from it.** The question lists those entries, kept and waiting, each to keep or remove. One
+  kept says it came from a chat since deleted. The same holds when Mila is asked to delete it, and for each chat of a deleted
+  project.
+
+*The tests:* a scripted model that obeys a planted instruction, and the entry in no other chat's prompt until it is kept; a record from
+before the rule, sorted as above; a chat deleted with each answer.
 
 ## 4. How a chat is given it
 
@@ -103,7 +125,7 @@ Whether they are encrypted is undecided (2026-12-27): `AssistantStoreProtection.
 
 ## 9. Open
 
-- Whether an inferred entry is shown to the person for a yes before every chat is given it, or kept and shown in
+- Whether an inferred entry from a chat with no outside content also waits for a yes, or is kept and shown in
   Settings as phase 1 does.
 - Which model runs phase 2's pass.
 - The budget, once a record is large enough to measure what a model does with it.

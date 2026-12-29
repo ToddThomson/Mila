@@ -63,7 +63,7 @@ The 12B takes images with no encoder: each 48-pixel patch goes through one small
 library answers about an image given as prepared pixels, as HuggingFace does. Left, in the design's order: the resize, matched to
 torchvision's; the prompt's image marker expanded by the protocol; the weights file in the package and the handle; Metal's part, which is the mask its prefill refuses today and an FP16 `LayerNorm`; images in a `Mila::Agents` message, whose design comes first; then every
 application, for every model that accepts them: Mila Assistant's attachments, Chat (`/image`), and the inference server's
-content blocks in both protocols, over the binding. Audio, and choosing a modality in a deployment request, are v0.22.0's.
+content blocks in both protocols, over the binding. A package with image weights is loaded ready for them, unasked. Audio is v0.22.0's.
 
 Gate: embedder parity against HuggingFace, then token for token on an image prompt, on CUDA and on Metal; Mila Assistant, Chat
 and the inference server each answer about an attached image, and refuse one by name on a model that takes none.
@@ -81,7 +81,7 @@ context, so the planner decides, for this tower and Qwen 4's, whether the weight
 Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states, the same with the tower in
 either place; and on made-up devices of 12 to 48 GB, more memory never plans less.
 
-**Next:** needs a decision: the rule proposed in `Specifications/Deployment/Deployment.md` 2.2.
+**Next:** after the 12B's image path. The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready for images, and a tower in host memory runs in the decoder's prefill workspace.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
 
@@ -274,6 +274,22 @@ model installed.
 **Next:** follows a guide, `RELEASING.md` steps 1 to 5.
 
 `Apps/Server/setup.py` · `RELEASING.md` *Publishing the wheels*
+
+#### The inference server accepts connections from the whole network by default, and checks no key
+
+`open` · `apps` · `docs`
+
+`mila-server` listens on every address of the computer (`host` is `0.0.0.0`) and has no key check in its source, so anyone on the same
+network can use the model and read its replies. Proposed: this computer only by default, and a setting to open it to the network that says
+what that means. The README's table and its `uvicorn` example say `0.0.0.0` too. The container has to listen on every address inside itself
+(`Docker/run-mis.sh`), so there the published port decides, and the instructions should publish it to this computer alone.
+
+Gate: as installed, a connection from another computer is refused and one from this computer is answered, on Windows, macOS and Linux.
+
+**Next:** needs a decision: whether opening it to the network requires a key; and a check of whether a web page open in the browser of the same
+computer can reach it.
+
+`Apps/Server/src/mila_llm_server/config.py:68` · `Apps/Server/README.md` · `MilaVision.md` 12.1
 
 #### Mila Assistant may carry Rust code inside MXC's library without that code's licences
 
@@ -637,6 +653,103 @@ project's own files -- and contained commands, once they run unasked.
 **Next:** needs a decision: which model may read a page for the person, and what may still run unasked afterwards.
 
 `Specifications/Agents/ToolCalling.md` section 9, decision 2 · `Specifications/Apps/Assistant/AssistantInterface.md` 5.6
+
+#### Nothing shows that Mila Assistant sends nothing without approval, through a whole turn
+
+`open` · `apps` · `agents`
+
+Tests cover the gate, the web reader and the summary of what was sent, each alone. The one that drives a whole turn with no approval through a
+scripted transport, and fails when a connection is asked for, is not built. So *local* is designed and not shown. What a person pastes, drops
+or attaches joins it (`Messages.md` 9.1).
+
+Gate: the test passes with every tool that can reach the network called and nobody answering, and fails with the gate's check removed.
+
+`Specifications/Apps/Assistant/AssistantInterface.md` 5.7 · `Specifications/Direction/MilaVision.md` section 11, step 4
+
+#### What Mila's build of MXC sends from Windows has not been traced
+
+`open` · `apps` · `agents` · `distribution`
+
+Microsoft's builds of MXC send four events for each run whatever a program asks. Mila builds its own for Windows so that they are not sent,
+and that build's source says so, but no trace of a run has confirmed it.
+
+Gate: a trace of Windows' events during a command shows Mila's carry no provider group, and a capture of the network shows no connection from
+the run's host; repeated for each MXC version Mila ships.
+
+**Next:** needs a check: an event trace of one command on the build that ships.
+
+`Specifications/Agents/ContainedPrograms.md` 4.10 · `Lib/Deps/mxc/SOURCE.md`
+
+#### Nothing confines `mila-session`, so a flaw in Mila reaches whatever the person can
+
+`open` · `apps` · `agents`
+
+Every tool runs in `mila-session` as the person, held by the grant and the question before each call. MXC holds only the programs a command
+starts. A second layer would confine the session itself, by one design on Windows, macOS and Linux. Not known: whether CUDA and Metal work
+inside a container on each, where the model store and the chats would live, and how a folder the person chooses reaches it. The App Sandbox on
+the Mac was put with a decision to sell through the Mac App Store (2026-11-14), so that road needs a decision again.
+
+Gate: on each platform a test program in the session's place cannot read a file outside what the session needs, and Mila Assistant runs a
+model; or the public words say that the session is not confined.
+
+**Next:** needs a check: CUDA inside a process container, and Metal under Seatbelt, before any design.
+
+`Apps/Assistant/Session/Src/main.cpp` · `Apps/Assistant/Window/src/main.js` · `Specifications/Apps/Assistant/MilaAssistant.md` section 9, item 4
+
+#### What Mila reads can plant something it remembers about the person, and deleting the chat does not remove it
+
+`open` · `apps`
+
+`remember_about_user` is allowed by a standing rule, also in a chat that has read a web page or a file. Its entry goes into the system prompt of
+every later chat, where a model trusts it most. A project's note from such a chat waits for the person, and this does not. An entry also stays
+when the chat it came from is deleted.
+
+Work: an entry from a chat with outside content waits in one list in Settings; the entries already saved whose chat had some, or cannot be
+checked, go on that list; deleting a chat asks about each entry from it.
+
+Gate: with a scripted model that obeys a planted instruction, the entry reaches no other chat until the person keeps it; a record from before is
+sorted as the design says; and deleting a chat leaves only the entries the person chose to keep.
+
+`Apps/Assistant/Session/Src/Tools/Assistant.WorkspaceTools.ixx:65` (`standingRules`) · `Apps/Assistant/Session/Src/Implementation/SessionProcess.Onboarding.cpp:448` ·
+`Specifications/Apps/Assistant/AssistantPersonRecord.md` 3.1
+
+#### Text a person pastes counts as words they typed, and a picture is decoded where a flaw could reach everything
+
+`open` · `apps` · `agents` · `mila-src`
+
+A pasted paragraph exposes nothing today, and an address inside it is reported as the person's own. Images are not built yet, and are to be
+decoded in a contained process before v0.21.0 ships. Work: the parts of a message with their source, the paste told from typing, its block and
+its hidden characters, the list of what came in and what Mila did after, the photo's details left out of the kept copy, and the contained decoder on
+three platforms: Mila Assistant first, then Chat and the inference server, which refuse pictures until theirs is contained.
+
+Gate: `Messages.md` sections 9 and 11, with what Gemma 4 12B and Qwen 4 35B-A3B did with each planted instruction reported.
+
+`Specifications/Agents/Messages.md` · `SessionProcess::notInPersonsWords`
+
+#### Hidden characters in a web page or a file Mila reads are never shown
+
+`open` · `agents` · `apps`
+
+Text can carry characters with no width, marks that turn its direction, and an invisible copy of the alphabet that spells whole sentences. A
+model reads them and a person sees nothing. Pasted text gets a design for this (`Messages.md` 8.2); what a tool reads has none.
+
+Gate: a page and a file that hold each kind are given to the model with them written out, and the person sees that they were there.
+
+An absence: no code in `Lib/Src/Agents` or `Apps/Assistant` looks for them.
+
+#### Mila keeps projects in Documents, which Windows may copy to OneDrive, and does not say so
+
+`open` · `apps`
+
+The folder Mila proposes for projects is `Documents/Mila`. Where Windows backs Documents up to OneDrive, a project's files, its records, its app and
+its plan go to Microsoft with it. The chats are to move there too (`AssistantProjects.md` 10.1), unencrypted.
+
+Gate: Mila says when the folder is one that is copied online before a project is made there; and the chats do not move into such a folder while they
+are not encrypted.
+
+**Next:** needs a decision: warn and let the person choose, or propose a folder that is not copied.
+
+`Apps/Assistant/Session/Src/Store/Assistant.ProjectsFolder.ixx:121` (`proposedProjectsFolder`) · `Specifications/Apps/Assistant/AssistantProjects.md` 10.1
 
 #### A file changed just as the Project Explorer opens can be missed on Windows
 

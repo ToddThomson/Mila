@@ -1985,3 +1985,11 @@ Beside it, in both modes, `reset()` can meet the producer part way through a bat
 Gemma 4 12B Q4_0 on the RTX 5060 Ti, 2,048 tokens, 2026-12-27: 726 ms to the first token of the first reply, 637 to 639 ms in the next three. The host memory for the saved rings is allocated, and pinned, in the first save, which comes before the wait for the first token; how much of the 90 ms that is was not measured apart from other first-use costs. Allocating it in the load would move it there.
 
 `Lib/Src/Dnn/Models/Gemma/GemmaModel.ixx` (`savePosition`) @ 0.21.0-dev+231
+
+## A saved cache cannot go back into a fresh load of the same model
+
+`mila-src` · `agents` · `perf` · `measured`
+
+`restoreState` takes a state only on the loaded model that saved it, so when a model is released and loaded again, or an application is restarted, the whole conversation is read again: 18 to 36 s for 65,000 tokens on the RTX 5060 Ti, and 81 s for Qwen 4 on the RTX 4070 (2026-12-28, `Specifications/Deployment/Deployment.md` 2.2). The saved rows would hold for another load of the same weights at the same cache format. What else has to match, such as the context length and Gemma's sliding ring, and whether a state is kept only in memory or on the drive too, is to be designed.
+
+`Lib/Src/Dnn/Core/Models/LanguageModel.ixx:267` (`restoreState`), `Lib/Src/Dnn/Core/Models/ModelState.ixx` @ 0.21.0-dev+235

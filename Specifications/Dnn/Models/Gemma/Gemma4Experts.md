@@ -161,4 +161,3 @@ minutes for eight tasks. Gemma's would run whole on the 5060 Ti, and the report 
 
 1. Whether a 12 GB card stays in, beside the 12B: section 5's recording decides, after the 12B's image path.
 2. May the planner move two or three experts to reach 98,304 tokens, the depth the model is measured reliable to on recall, when nothing was added?
-3. The tower's rule, `../../../Deployment/Deployment.md` 2.2, is proposed.

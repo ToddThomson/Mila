@@ -639,10 +639,15 @@ only fail. The session finds this by asking the library for a grant of one.
 `../../Direction/MilaVision.md` section 8 as the phases below need. The vision's wider questions stay there.
 
 **A chat is *exposed* once anything enters it that may not direct Mila:** a page, search results, a file or a file's
-name, a command's output, an attachment, a match from another chat, or a marked note. The person's words and the app's
-own prompts and answers (`request_folder`'s, the plan's, a refusal) do not expose it. The person's own files count until
+name, a command's output, anything the person pastes, drops or attaches, a match from another chat, or a marked note. The words the
+person types and the app's own prompts and answers (`request_folder`'s, the plan's, a refusal) do not expose it. The person's own files count until
 question E is settled, because the cost of counting them is more questions and the cost of not counting them could be
 harm.
+
+**Only the words a person types direct Mila** (*decided* 2026-12-28, *not built*). Text, code, pictures and files that are pasted,
+dropped or attached are outside content, however they arrive. Until then pasted text counted as the person's words, because the
+app could not tell it apart. Now it has to: a paste is a part of its own in the message, marked as pasted, and the mark
+survives storage, compaction and a change of model (`../../Agents/Messages.md` 5). As built today, pasted text still counts as typed.
 
 **The mark is on the chat, not on each passage.** What the model writes after reading something takes the least trust
 of what it read, so everything after the first exposure is exposed anyway. A mark on the chat survives storage,
@@ -671,7 +676,8 @@ clear. Tracking passages can come later if the questions prove too many.
    `list_folder` of the empty folder, after which every write was asked; a listing that finds nothing still exposes the
    chat, filed rather than changed.
 2. **The question says why:** *This chat has read* and its latest sources. For an address or search words it also says
-   when they do not appear in the person's own messages, by literal comparison in the app.
+   when they do not appear in the words the person typed, by literal comparison in the app. Pasted text does not count (*decided*
+   2026-12-28; today it does).
 3. **The app's own tools follow the table below.**
 4. **What the chat writes to a lasting record carries the mark** (section 8).
 
@@ -687,6 +693,7 @@ clear. Tracking passages can come later if the questions prove too many.
 | `make_project`, `change_project`, `rename_chat` | Runs, as the person asked or agreed in words (5.4) | Asked |
 | `delete_from_workspace` | Asked every time | Asked every time |
 | `note_understanding` | Runs; the note can reach new chats | Runs; the note waits for the person |
+| `remember_about_user` | Runs; the entry reaches every new chat's system prompt | Runs; the entry waits for the person, in one list (*decided* 2026-12-28, `AssistantPersonRecord.md` 3.1). **Not built:** today it is kept at once (`BACKLOG.md`) |
 | The plan's tools | Run | Run |
 | `read_web_page`, `web_search` | Asked every time (5.7) | Asked every time |
 
@@ -704,11 +711,19 @@ marked note starts exposed.
 
 **What this does not do.** A label does not stop a model from following what it read. The protection is that the
 consequences are held by code: what leaves, what changes and what lasts each pass a check the model cannot talk its way
-past. Text the person pastes counts as their words, because the app cannot tell it apart.
+past. It does not stop a wrong answer, nor a file changed in the project's own folder, which runs unasked by rule 1's exception.
+A program that types for the person looks like typing.
+
+**What a paste or an attachment adds.** From then until the chat ends, these are asked where they were not: making or changing a
+project, renaming a chat, searching past chats, searching every project's records, and each file written outside the project's
+own folder, which *Allow for this chat* no longer covers. The person chooses when several places match, and a project's note waits
+for them, as does what Mila remembers about them. Nothing else in the table changes: the web, commands with the network, programs and deletions were asked every time
+already, and the project's own files, records, app and plan still run unasked. `../../Agents/Messages.md` 5.4 has the full list.
 
 **Checked by** tests with a scripted model that obeys a hostile page, needing no real model: it cannot write, send or
 run without a question; an earlier allowance stops covering it; its note reaches no new chat until accepted; the mark
-survives storage, compaction and a change of model. Each test fails with its check removed. How many extra questions a
+survives storage, compaction and a change of model. Each test fails with its check removed. For what a person pastes, drops or
+attaches, `../../Agents/Messages.md` 9 and 11 list the tests, planted instructions on real models among them; none is built. How many extra questions a
 real folder task costs is counted before question E is settled.
 
 ### 5.7 What leaves this computer
