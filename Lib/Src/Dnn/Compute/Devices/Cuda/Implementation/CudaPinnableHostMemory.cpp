@@ -103,18 +103,30 @@ namespace Mila::Dnn::Compute
             return {};
         }
 
-        // Every program's, over all adapters, since they share one amount. Windows before 11 24H2 refuses the query, and
+        // Every program's, over all adapters, since they share one amount. A pinned block is reported on each adapter its
+        // program uses, so this program's own is left out of each and counted once. Another program's cannot be told apart
+        // and may count more than once, which plans less and never too much. Windows before 11 24H2 refuses the query, and
         // then only this program's own is counted.
-        std::uint64_t used = 0;
+        std::uint64_t used = own.currentUsage;
 
         for ( const ComPtr<IDXCoreAdapter>& adapter : adapters )
         {
             Usage usage;
 
-            if ( SUCCEEDED( adapter->QueryState( kUsageOfAllPrograms, &host_memory, &usage ) ) )
+            if ( FAILED( adapter->QueryState( kUsageOfAllPrograms, &host_memory, &usage ) ) )
             {
-                used += usage.resident;
+                continue;
             }
+
+            DXCoreAdapterMemoryBudget own_there{};
+
+            // Where this program's own is not said, all of the adapter's is counted.
+            if ( FAILED( adapter->QueryState( DXCoreAdapterState::AdapterMemoryBudget, &host_memory, &own_there ) ) )
+            {
+                own_there = {};
+            }
+
+            used += less( usage.resident, own_there.currentUsage );
         }
 
         return { .available_bytes = static_cast<std::size_t>( std::min( less( own.budget, own.currentUsage ), less( shared, used ) ) ),

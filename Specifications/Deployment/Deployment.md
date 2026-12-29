@@ -470,6 +470,16 @@ little, and ran as usual.
 
 - *Open:* two programs opening on two devices at the same moment both read the same amount as left, and can both lose their cards.
 
+**A pinned block is counted once for each card its program uses** (*measured* 2026-12-29, Windows, driver 621.24). With one card in use, 3 GiB pinned lowers what is left by 3 GiB. With both, Windows
+reports the block on both adapters, the reading added them, and what was left fell by 437 MiB more. Every program that plans uses every card it may read, so this was
+the usual case. The count erred low: it shortened a plan, and did not let one take too much. It grew with what was held: beside a split Qwen 4, with 9,934 MiB pinned, the reading would have said nothing was left where
+5,560 MiB was (*arithmetic*, from the two counters). The table above was measured with one card for each program, so it did not show this.
+
+Since 2026-12-29 this program's own memory, which Windows gives for each adapter, is taken out of the sum and counted once. Another program's cannot be told apart, so it stays counted for each card it uses, which is
+safe and may refuse a second model that would fit.
+
+The count of all programs also lags: read at once after 3 GiB were pinned, it held 2 of them, where the program's own figure held all 3. So for a moment another program reads too much, which is the open race above.
+
 **What it does not cover.** Programs that are not Mila's take memory as they like, so step 4 can refuse for them too. Windows and
 WSL, or a container, do not see each other's claims.
 

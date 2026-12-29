@@ -4,16 +4,21 @@
 Reads the .mert files ExpertRoutingRecorder writes (Specifications/Dnn/Components/MixtureOfExperts/MixtureOfExperts.md 8.1) and
 replays every routing through simulated caches of expert weights on the GPU: LRU and LFU over one
 pool, LRU with an equal budget per layer, a static set pinned by frequency (ranked on the whole
-trace, or on its first part and scored on the rest), pinned plus LRU, and the offline optimum
-(Belady) as the ceiling no policy can pass. For each policy and size it reports the decode hit
+trace, or on its first part and scored on the rest), pinned plus LRU, the placement Mila runs, and
+the offline optimum (Belady) as the ceiling no policy can pass. For each policy and size it reports the decode hit
 rate, the bytes a decode step moves over the host link, and what that costs at each link's speed.
 
 Standard library only:
 
     python expert_cache_report.py traces/*.mert
     python expert_cache_report.py traces/*.mert --by role --json report.json
+    python expert_cache_report.py traces/*.mert --by session --prefill bypass --policies ranked,ranked-traded
     python expert_cache_report.py --synthetic demo.mert      write a synthetic trace to try it on
     python test_expert_cache_report.py                        the tool's own tests
+
+ranked and ranked-traded are Mila's own placement: as many experts of every layer, chosen by their use in
+the other groups' traces, then left there or traded by CudaExpertTrader's rule. A group is never ranked on
+its own trace, so they need --by role, session or file.
 
 The link times and tokens per second are arithmetic on the bytes, not measurements: transfers at
 the link's full rate, either serial with the step or fully hidden behind it.
@@ -63,6 +68,16 @@ POLICIES = ("lru", "lru-layer", "lfu", "pinned-oracle", "pinned-layer-oracle", "
 
 # Policies that learn from the first part of the trace and are scored on the rest.
 TRAINED_POLICIES = ("pinned-train", "pinned-lru")
+
+# Policies placed by the other groups' traces, asked for by name.
+RANKED_POLICIES = ("ranked", "ranked-traded")
+
+# CudaExpertTrader's rule: the decode steps between two choices, the part of a score each choice keeps, the uses a host
+# expert must lead by, and the trades a layer makes from one choice.
+TRADE_INTERVAL = 32
+SCORE_DECAY = 0.8
+TRADE_MARGIN = 2.0
+MAXIMUM_TRADES = 8
 
 
 # ---------------------------------------------------------------------------
@@ -423,6 +438,54 @@ class PinnedLruCache:
         return self.lru.access(key, position)
 
 
+class TradingCache:
+    """A fixed number of experts of every layer, traded for others by use as CudaExpertTrader does.
+
+    A trade is taken to land at once, where the library's takes a few steps. Only decode counts as use.
+    """
+
+    def __init__(self, ranking: dict[str, list[int]], per_layer: int):
+        self.order = {layer: {expert: place for place, expert in enumerate(experts)} for layer, experts in ranking.items()}
+        self.resident = {layer: set(experts[:per_layer]) for layer, experts in ranking.items()}
+        self.scores = {layer: [0.0] * len(experts) for layer, experts in ranking.items()}
+        self.uses = {layer: [0] * len(experts) for layer, experts in ranking.items()}
+        self.steps: collections.Counter = collections.Counter()
+        self.trades = 0
+
+    def access(self, key, position: int) -> bool:
+        return key[1] in self.resident[key[0]]
+
+    def end_step(self, step: Step) -> None:
+        """Count one decode step's experts, and choose trades after every TRADE_INTERVAL of them."""
+        layer = step.layer
+
+        for _, expert in step.keys:
+            self.uses[layer][expert] += 1
+
+        self.steps[layer] += 1
+
+        if self.steps[layer] % TRADE_INTERVAL:
+            return
+
+        scores = [score * SCORE_DECAY + used for score, used in zip(self.scores[layer], self.uses[layer])]
+        self.scores[layer] = scores
+        self.uses[layer] = [0] * len(scores)
+        resident = self.resident[layer]
+        order = self.order[layer]
+
+        most_used = sorted((expert for expert in range(len(scores)) if expert not in resident),
+                           key=lambda expert: (-scores[expert], order[expert]))
+        least_used = sorted(resident, key=lambda expert: (scores[expert], -order[expert]))
+
+        for arriving, leaving in list(zip(most_used, least_used))[:MAXIMUM_TRADES]:
+            if scores[arriving] <= scores[leaving] + TRADE_MARGIN:
+                break
+
+            resident.remove(leaving)
+            resident.add(arriving)
+            self.trades += 1
+
+
 class OptimalCache:
     """Belady: on a miss with the cache full, evict the expert whose next use is furthest away."""
 
@@ -540,6 +603,28 @@ def per_layer_ranking(steps: list[Step], per_layer: int) -> list[tuple]:
     return pinned
 
 
+def ranking_from(groups: list[list[Step]], expert_count: int) -> dict[str, list[int]]:
+    """Each layer's experts, the most used in decode first, every group counting equally."""
+    shares: dict[str, list[float]] = {}
+
+    for steps in groups:
+        counts: dict[str, collections.Counter] = collections.defaultdict(collections.Counter)
+
+        for step in steps:
+            if step.pass_kind == PASS_DECODE:
+                counts[step.layer].update(expert for _, expert in step.keys)
+
+        for layer, used in counts.items():
+            total = sum(used.values())
+            share = shares.setdefault(layer, [0.0] * expert_count)
+
+            for expert, count in used.items():
+                share[expert] += count / total
+
+    return {layer: sorted(range(expert_count), key=lambda expert: (-share[expert], expert))
+            for layer, share in shares.items()}
+
+
 def decode_step_count(steps: list[Step], start: int = 0) -> int:
     """Decode steps of the whole model: the most decode router calls any one layer made."""
     per_layer: collections.Counter = collections.Counter()
@@ -552,7 +637,7 @@ def decode_step_count(steps: list[Step], start: int = 0) -> int:
 
 
 def simulate(steps: list[Step], policy: str, capacity: int, layers: int, prefill: str, train_fraction: float,
-             pinned_share: float, warmup_steps: int) -> Tally:
+             pinned_share: float, warmup_steps: int, ranking: dict[str, list[int]] | None = None) -> Tally:
     sequence = access_sequence(steps, prefill)
     split = int(len(steps) * train_fraction) if policy in TRAINED_POLICIES else 0
 
@@ -571,6 +656,11 @@ def simulate(steps: list[Step], policy: str, capacity: int, layers: int, prefill
     elif policy == "pinned-lru":
         pinned_count = int(capacity * pinned_share)
         cache = PinnedLruCache(frequency_ranking(steps, split)[:pinned_count], capacity)
+    elif policy == "ranked":
+        cache = PinnedCache((layer, expert) for layer, experts in ranking.items()
+                            for expert in experts[:capacity // max(layers, 1)])
+    elif policy == "ranked-traded":
+        cache = TradingCache(ranking, capacity // max(layers, 1))
     elif policy == "optimal":
         cache = OptimalCache(capacity, next_uses(sequence))
     else:
@@ -611,6 +701,10 @@ def simulate(steps: list[Step], policy: str, capacity: int, layers: int, prefill
         else:
             tally.prefill_accesses += 1
             tally.prefill_hits += int(hit)
+
+        if policy == "ranked-traded" and steps[index].pass_kind == PASS_DECODE and (
+                position + 1 == len(sequence) or sequence[position + 1][0] != index):
+            cache.end_step(steps[index])
 
     return tally
 
@@ -702,18 +796,22 @@ def capacities(sizes: list[int], gigabytes: list[float], layers: int, expert_byt
     return result
 
 
-def report_group(name: str, steps: list[Step], arguments) -> dict:
+def report_group(name: str, steps: list[Step], arguments, others: list[list[Step]] = ()) -> dict:
     layers = len({step.layer for step in steps})
     top_k = max((len(step.keys) for step in steps if step.pass_kind == PASS_DECODE and step.rows == 1), default=0)
     expert_count = arguments.expert_count_seen.get(name, 0)
     total_experts = layers * expert_count if expert_count else len({key for step in steps for key in step.keys})
     expert_bytes = arguments.expert_bytes
     rows = []
+    ranking = None
+
+    if any(policy in RANKED_POLICIES for policy in arguments.policies):
+        ranking = ranking_from(others, expert_count)
 
     for label, capacity in capacities(arguments.sizes, arguments.gb, layers, expert_bytes, total_experts):
         for policy in arguments.policies:
             tally = simulate(steps, policy, capacity, layers, arguments.prefill, arguments.train_fraction,
-                             arguments.pinned_share, arguments.warmup)
+                             arguments.pinned_share, arguments.warmup, ranking)
             misses_per_step = tally.decode_misses / tally.decode_steps if tally.decode_steps else float("nan")
             bytes_per_step = misses_per_step * expert_bytes
             row = {
@@ -816,7 +914,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--expert-bytes", type=int, default=GEMMA_26B_Q4_0_EXPERT_BYTES,
                         help="bytes one expert's weights take (default: Gemma 4 26B-A4B at Q4_0, %(default)s)")
     parser.add_argument("--policies", type=lambda text: text.split(","), default=list(POLICIES),
-                        help="comma-separated, from " + ", ".join(POLICIES))
+                        help="comma-separated, from " + ", ".join(POLICIES + RANKED_POLICIES))
     parser.add_argument("--link", dest="links", type=parse_link, action="append",
                         help="a host link as name=GB/s; repeatable (default " + " ".join(DEFAULT_LINKS) + ")")
     parser.add_argument("--step-ms", type=float, default=DEFAULT_STEP_MS,
@@ -848,8 +946,11 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("give one or more .mert traces, or --synthetic PATH")
 
     for policy in arguments.policies:
-        if policy not in POLICIES:
+        if policy not in POLICIES + RANKED_POLICIES:
             parser.error(f"unknown policy '{policy}'")
+
+        if policy in RANKED_POLICIES and arguments.by == "all":
+            parser.error(f"'{policy}' ranks a group by the others: give --by role, session or file")
 
     if arguments.links is None:
         arguments.links = [parse_link(text) for text in DEFAULT_LINKS]
@@ -873,7 +974,12 @@ def main(argv: list[str] | None = None) -> int:
     for step in steps:
         grouped[step.group].append(step)
 
-    groups = [report_group(name, group_steps, arguments) for name, group_steps in grouped.items()]
+    if len(grouped) == 1 and any(policy in RANKED_POLICIES for policy in arguments.policies):
+        parser.error("one group has no others to be ranked by")
+
+    groups = [report_group(name, group_steps, arguments,
+                           [other for other_name, other in grouped.items() if other_name != name])
+              for name, group_steps in grouped.items()]
 
     for group in groups:
         print_group(group, arguments, sys.stdout)

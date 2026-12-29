@@ -81,7 +81,8 @@ this tower and Qwen 4's; then the image file in the published package; Metal's a
 Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states, the same with the tower in
 either place; and on made-up devices of 12 to 48 GB, more memory never plans less.
 
-**Next:** the shared workspace. The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready for images, and a tower in host memory runs in the decoder's prefill workspace.
+**Next:** the 26B-A4B's experts, the entry below, which make room for the tower; then the tower a layer at a time; then the shared workspace, for this tower and Qwen 4's.
+The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready for images, and a tower in host memory runs in the decoder's prefill workspace.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
 
@@ -91,17 +92,17 @@ either place; and on made-up devices of 12 to 48 GB, more memory never plans les
 
 On a 16 GB card the whole model leaves 75,776 tokens of context, no room for its draft model, and a vision tower larger than
 that context; on a 12 GB card it does not load. Part of its experts can wait in pinned host memory, as Qwen 4's do, and
-the planner decides how much for each machine, whole where that is best. By arithmetic a 16 GB card moves up to 10 of each layer's
-128 experts, a 12 GB card about 52, and a card of 24 GB or more none. Left: Gemma's expert choices recorded on real tasks; Qwen 4's placing, staging and trading moved
-to a place both models use; and Gemma on it. Not before the 12B's image input or this release's defects. Q4_0 on Windows and
+the planner decides how much for each machine, by the one order: context before experts, up to the depth the model is measured to recall at, 98,304 tokens. By arithmetic a 16 GB card
+moves about 10 of each layer's 128 experts for that context, the draft model and the tower, a 12 GB card about 52, and a card of 24 GB or more none. Recorded on ten tasks, 99.9% of the experts a reply uses are on a 16 GB card at that split, and 94.1% on a 12 GB one. Left: Qwen 4's placing, staging and trading moved
+to a place both models use; and Gemma on it, with the measured depth. Q4_0 on Windows and
 Linux; a Mac's memory is one, so it gains nothing there.
 
 Serves the criterion that the 26B-A4B accepts an image at a context the plan states. A 12 GB card is in no criterion yet.
 
-Gate: a split model writes the same tokens as a whole one at the same context, chunk and cache; a machine that holds it whole today
-gets the same plan at the same rates; Qwen 4's plans, tokens and rates do not change.
+Gate: a split model writes the same tokens as a whole one at the same context, chunk and cache; a machine that holds it whole with all of
+that keeps its rates; on 16 GB it writes 45 tokens a second or more with a long conversation loaded; Qwen 4's plans, tokens and rates do not change.
 
-**Next:** record Gemma's expert choices once the 12B takes images; the result decides whether 12 GB stays in.
+**Next:** what is behind the card lost at a Qwen 4 test (`Issues/Untriaged.md`), then the shared code. Whether 12 GB stays in waits for the time to read a long prompt there.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Experts.md`
 

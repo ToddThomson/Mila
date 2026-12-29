@@ -532,7 +532,7 @@ result"). Every kernel in it is Mila's own:
 pinned host memory, device slots read beside mapped host memory so decode replays. What proves family-neutral there is
 carried back here.
 
-**2026-12-28:** Gemma 4 26B-A4B is to use it too, whole where that is best and split where it is not
+**2026-12-29:** Gemma 4 26B-A4B is to use it too, context before experts
 (`Dnn/Models/Gemma/Gemma4Experts.md`, *decided*, not built), and the code both share moves out of Qwen 4's network.
 
 *What follows was written 2026-09, before that design, and is kept for its arithmetic. Qwen 4 has since answered its three

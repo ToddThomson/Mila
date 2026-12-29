@@ -17,6 +17,22 @@ namespace Dnn::Compute::Devices::Tests
     {
         constexpr std::size_t kMebibyte = std::size_t{ 1 } << 20;
 
+        /// Uses every card as planning does, by reading its free memory: a pinned block is reported on each card in use.
+        void useEveryCard()
+        {
+            int cards = 0;
+            ASSERT_EQ( cudaGetDeviceCount( &cards ), cudaSuccess );
+
+            for ( int card = 0; card < cards; ++card )
+            {
+                std::size_t free_bytes = 0;
+                std::size_t total_bytes = 0;
+
+                ASSERT_EQ( cudaSetDevice( card ), cudaSuccess );
+                ASSERT_EQ( cudaMemGetInfo( &free_bytes, &total_bytes ), cudaSuccess );
+            }
+        }
+
         std::shared_ptr<Device> firstCudaDevice()
         {
             for ( const DeviceId& id : DeviceRegistry::instance().listDeviceIds() )
@@ -80,6 +96,7 @@ namespace Dnn::Compute::Devices::Tests
         constexpr double kOthers = 1024.0 * kMebibyte;
 #endif
 
+        ASSERT_NO_FATAL_FAILURE( useEveryCard() );
         ASSERT_EQ( cudaSetDevice( device->getDeviceId().index ), cudaSuccess );
 
         {

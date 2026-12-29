@@ -41,15 +41,13 @@ Word: *secure*. A note from a chat that read something from outside waits for th
 paste counted as typed. Those notes are given to new chats. What Mila remembers about the person has the same doubt and is decided
 (`AssistantPersonRecord.md` 3.1); notes already kept are not. Found while writing that rule.
 
-## What Windows says can still be pinned falls 392 MiB more than was pinned
+## Beside a program that holds pinned memory on two cards, a second program is told less is left than there is
 
-`Lib/Tests/Dnn/Compute/Devices/Cuda/PinnedHostMemory.Cuda.cpp:103` (`TheSystemSaysWhatIsLeft`), `CudaPinnableHostMemory.cpp` @ 1ad78ea7
+`Lib/Src/Dnn/Compute/Devices/Cuda/Implementation/CudaPinnableHostMemory.cpp` (`readPinnableHostMemory`), `Specifications/Deployment/Deployment.md` 3.7 @ 23099843
 
-The test pins 3 GiB and expects what is left to fall by as much, to within 128 MiB. On the PC it falls by 411,443,200 bytes more, the same to the byte in six
-runs of six, with nothing else running, in `0.21.0-dev+235`'s test program as in today's. Either the figure after is too low, and a plan made while Mila holds host memory is
-shorter than it need be, or the figure before is too high, and a plan can take more than there is, which costs the program its card (`Deployment.md` 3.7). Which is not known. `readPinnableHostMemory` gives the smaller of two figures: this program's budget less its use, and
-the shared memory less every program's use. Before the 3 GiB the first is the smaller. Which of the two is given after, and which moves too far, was not read. The
-driver is 621.24; whether it changed since the test last passed is not known. Found in the full suite.
+Windows reports a pinned block on every card its program uses, and a program that plans uses them all. This program's own is counted once; another's cannot be told apart, so it counts twice. With a split Qwen 4 open in Mila
+Assistant, 9.7 GiB pinned, a second program would read nothing left where 5.4 GiB is (*arithmetic*), and Qwen 4 on the other card would be refused. It errs safe. Two ways not tried: free memory read without using a card, so
+a program is on one adapter only, and Windows' per-program counters. Found while correcting the count of a program's own.
 
 ## A Llama 3.1 package installed before versions were recorded fails a test instead of skipping it
 
@@ -84,5 +82,9 @@ same order, in the same `+237` program, passed at 00:02 the next night. `+230` p
 have begun it. Between `+230` and `+235` nothing changed in the expert operation, the execution context or the memory resources.
 
 *Seen while it passes:* the program commits 26.5 GiB, the computer 45 of the 53 its RAM and page file allow, and free memory falls to 4 MB of 32 GB. The plan leaves 0.02 GiB of the card. *Ruled out:* memory of the
-model before it not yet given back; it is, within a second, at three switches of three. *Not known:* which limit was met. `D:/Claude/suite237/switch.py` records the program and the computer every 10 ms
+model before it not yet given back; it is, within a second, at three switches of three. *Also ruled out, 2026-12-29:* the reading of what can be pinned, which errs low; a graphics engine that stopped, since Windows logged none; a second program
+using 1 or 4 GiB of the full card, where Windows moves memory and the copy succeeds; and this program's own commit refused, which refuses the one allocation and leaves the card working. *Seen in both logs:* all 1,191 device
+allocations succeed, and the first copy after them is what fails, at the same operation both times. That fits memory that cannot be made resident at the first use, which is not shown.
+
+*Not known:* which limit was met. `D:/Claude/suite237/switch.py` records the program and the computer every 10 ms
 and `watch.ps1` each test; the next failure should be caught with them. In Mila Assistant the like would be a session that loads model after model. Found in the full suite.

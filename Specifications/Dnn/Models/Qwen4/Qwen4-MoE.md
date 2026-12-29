@@ -28,7 +28,7 @@ belongs to one of them is carried to it in the same change.
   interactive master on the 5060 Ti, with agents of a smaller dense model on the 4070. Where there is one device, it does
   scheduled work as several agents over a paged cache. Neither is built.
 - **Gemma 4 26B-A4B is whole on its card where that is best, and split where it is not** (*decided* 2026-12-28; it had been
-  whole always). The planner decides for each machine, whole first (`../Gemma/Gemma4Experts.md` 3). Not built: today it
+  whole always). The planner decides for each machine by the one order, context before experts (`../Gemma/Gemma4Experts.md` 3). Not built: today it
   runs only whole.
 - **Rate is measured, not assumed away** (*decided*). Latency and decode rate are measured, in each role considered,
   before either is relied on.

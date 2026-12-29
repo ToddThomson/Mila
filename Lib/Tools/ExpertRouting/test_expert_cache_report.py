@@ -158,6 +158,40 @@ class CacheTests(unittest.TestCase):
         self.assertEqual(tally.decode_hits, 2)
 
 
+class TradingTests(unittest.TestCase):
+    """The placement Mila runs: a ranking from other traces, then trades by use."""
+
+    LAYER = "m.tf_layer_0.ffn.router"
+
+    def steps(self, experts, count, pass_kind=report.PASS_DECODE):
+        return [report.Step(pass_kind, self.LAYER, [(self.LAYER, expert) for expert in experts], 1, "all")] * count
+
+    def simulate(self, policy, steps, prefill="bypass"):
+        return report.simulate(steps, policy, 2, 1, prefill, 0.5, 0.5, 0, {self.LAYER: [0, 1, 2, 3]})
+
+    def test_an_expert_used_more_takes_the_place_of_one_used_less(self):
+        steps = self.steps([2, 3], 2 * report.TRADE_INTERVAL)
+
+        self.assertEqual(self.simulate("ranked", steps).decode_hits, 0)
+        self.assertEqual(self.simulate("ranked-traded", steps).decode_hits, 2 * report.TRADE_INTERVAL)
+
+    def test_a_lead_no_longer_than_the_margin_trades_nothing(self):
+        steps = self.steps([2], 2) + self.steps([0], report.TRADE_INTERVAL - 2) + self.steps([2], report.TRADE_INTERVAL)
+
+        self.assertEqual(self.simulate("ranked-traded", steps).decode_hits, report.TRADE_INTERVAL - 2)
+
+    def test_a_prompt_is_no_use(self):
+        steps = self.steps([2, 3], 2 * report.TRADE_INTERVAL, report.PASS_PREFILL) + self.steps([2, 3], 1)
+
+        self.assertEqual(self.simulate("ranked-traded", steps, "touch").decode_hits, 0)
+
+    def test_every_other_group_counts_equally(self):
+        long = self.steps([0], 100)
+        short = self.steps([1], 2) + self.steps([2], 1)
+
+        self.assertEqual(report.ranking_from([long, short], 4)[self.LAYER], [0, 1, 2, 3])
+
+
 class ReportTests(unittest.TestCase):
 
     def test_report_writes_json_and_csv(self):
