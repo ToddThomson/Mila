@@ -100,8 +100,7 @@ today. Image tokens take ordinary positions, but the tokens of one picture atten
 directions; that mask, the largest piece, is built on CUDA, and its Metal half, the embedder, the prompt that carries images, the agents API's
 way to pass them and the applications remain (`Gemma4Modality.md`). **Every application takes images, for every
 model it runs that accepts them**: Mila Assistant, Chat and the inference server, with the Python binding beneath the
-last. The 12B alone also takes audio, whose work is nearly all in the applications, and that is v0.22.0's. **The 26B-A4B is a mixture of experts with a vision tower** — 27 layers, about 573 million parameters, 1.15 GB at BF16 — which its
-converter skips today. On the 16 GB card that is more than the 26B's whole context, so where the tower's weights wait is the planner's
+last. The 12B alone also takes audio, whose work is nearly all in the applications, and that is v0.22.0's. **The 26B-A4B is a mixture of experts with a vision tower** — 27 layers, about 573 million parameters, 1.15 GB at BF16. On the 16 GB card that is more than the 26B's whole context, so where the tower's weights wait is the planner's
 decision, from each device's memory (`Deployment.md` 2.2). Everything the 12B's image path builds carries over, leaving the tower as the new piece. **Both
 models' image input is committed**, and Qwen 4's below.
 

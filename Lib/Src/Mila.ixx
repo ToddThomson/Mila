@@ -308,6 +308,11 @@ export import Dnn.Components.GemmaDrafter;
 export import Dnn.Components.GemmaImageEmbedderConfig;
 export import Dnn.Components.GemmaMultimodalEmbedder;
 export import Dnn.Components.GemmaImageEmbedder;
+export import Dnn.Components.GemmaVisionTowerConfig;
+export import Dnn.Components.GemmaVisionTowerWorkspace;
+export import Dnn.Components.GemmaVisionLayer;
+export import Dnn.Components.GemmaVisionPooler;
+export import Dnn.Components.GemmaVisionTower;
 export import Dnn.Components.GemmaTransformer;
 
 export import Dnn.Components.QwenPrecisionPlan;

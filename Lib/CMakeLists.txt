@@ -455,6 +455,11 @@ PUBLIC
         "Src/Dnn/Components/Transformers/Gemma/Gemma.ImageEmbedder.Config.ixx"
         "Src/Dnn/Components/Transformers/Gemma/Gemma.MultimodalEmbedder.ixx"
         "Src/Dnn/Components/Transformers/Gemma/Gemma.ImageEmbedder.ixx"
+        "Src/Dnn/Components/Transformers/Gemma/Gemma.VisionTower.Config.ixx"
+        "Src/Dnn/Components/Transformers/Gemma/Gemma.VisionTower.Workspace.ixx"
+        "Src/Dnn/Components/Transformers/Gemma/Gemma.VisionLayer.ixx"
+        "Src/Dnn/Components/Transformers/Gemma/Gemma.VisionPooler.ixx"
+        "Src/Dnn/Components/Transformers/Gemma/Gemma.VisionTower.ixx"
         "Src/Dnn/Components/Transformers/Gemma/Gemma.ixx"
 
         "Src/Dnn/Components/Transformers/Qwen/Qwen.PrecisionPlan.ixx"
@@ -746,6 +751,7 @@ if(MILA_HAS_CUDA)
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Flash.Packed.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/Kernels/Gqa.Flash.WideHead.cu"
             "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/Vision/Kernels/VisionAttention.cu"
+            "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/Vision/Kernels/VisionPooling.cu"
             # Gqa.Flash.Fa2.cu owns cuda_gqa_flash_prefill_ring_bf16 (the HS=256 local
             # sliding layers) as a row-split FA-2 kernel; Packed.cu owns the unbounded
             # symbol. Exactly one TU defines each flash entry point.
@@ -936,6 +942,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaSharedKvAttentionOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/QSA/CudaQsaIndexerOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/Vision/CudaVisionAttentionOp.ixx"
+                "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/Vision/CudaVisionPoolingOp.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqa.Plans.ixx"
                 "Src/Dnn/Compute/Devices/Cuda/Operations/Attention/GQA/CudaGqa.Dispatch.ixx"
     

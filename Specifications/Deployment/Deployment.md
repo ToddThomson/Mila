@@ -114,7 +114,7 @@ rounding remains is 11 to 75 MiB a model. Gemma's keys stored once
 ### 2.2 Images, and where a vision tower's weights are
 
 *Decided 2026-12-28. Built: Gemma 4 12B on CUDA, loaded with its image weights unasked by the model handle, `Request::withTextAlone` leaving them out (`0.21.0-dev+237`). The
-planner's choice of a tower's place, the largest image a plan states, and both towers are not. A published model listed before it is installed is planned with its image file's size kept free.*
+planner's choice of a tower's place, the largest image a plan states, and Qwen 4's tower are not. Gemma 4 26B-A4B's tower runs, whole on the card alone (`0.21.0-dev+238`). A published model listed before it is installed is planned with its image file's size kept free.*
 
 **An image is input of the same standing as text.**
 
@@ -150,12 +150,15 @@ A device whose memory is the machine's keeps the tower loaded: there is no secon
 
 | Model, prefill chunk | Workspace, as one block | Largest image inside it |
 |---|---|---|
-| Gemma 4 26B-A4B, 1,024 | 203 MB, and 34 MB of attention buffers | 560 tokens in 159 to 202 MB; 1,120 tokens in 220 MB, with the attention buffers |
-| Gemma 4 26B-A4B, 512 | 103 MB, and 17 MB | 280 tokens in 101 MB, with one slot |
+| Gemma 4 26B-A4B, 1,024 | 203 MB, and 34 MB of attention buffers | 1,120 tokens in 197 MB, with both slots |
+| Gemma 4 26B-A4B, 512 | 103 MB, and 17 MB | 560 tokens in 99 MB, with one slot; 280 in 110 MB, with both and the attention buffers |
 | Qwen 4, 4,096 | 728 MB, and 67 MB | about 10,700 tokens |
 | Qwen 4, 2,048 | 373 MB, and 34 MB | about 5,000 tokens |
 
-So at the chunks both models plan on Mila's two cards a normal image fits, with both slots. Without sharing the workspace, Gemma 4 26B-A4B's plan on a 16 GB card drops from a 1,024-row chunk to 512 for the 142 MB (*planned*).
+Gemma's rows are the built tower's own list (*priced* 2026-12-29): 29 MB for a normal image, its feed-forward taking a quarter of the patches at a time, and 81 MB for both slots.
+
+So at the chunks both models plan on Mila's two cards a normal image fits, with both slots. Without sharing the workspace, Gemma 4 26B-A4B's plan on a 16 GB card drops from a 1,024-row chunk to 512 for two slots and the working memory
+(*planned* 2026-12-28, at 142 MB), and with the tower whole on the card it holds 512 tokens and not 1,024 (*planned* 2026-12-29, 87 MB over with 77 MB of working memory; with 29 MB, 39 over by arithmetic).
 
 **What each place costs in time** (*measured* 2026-12-28 with the library's `Linear` and vision attention at each tower's sizes and random weights; the norms, gates and additions are left out, and no real tower has run).
 27 layers, to the last one's output, which was the same bit for bit in every place:

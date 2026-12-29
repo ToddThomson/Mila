@@ -39,6 +39,7 @@ import Dnn.Components.GemmaTransformer;
 import Dnn.Components.GemmaConfig;
 import Dnn.Components.GemmaFeedForward;
 import Dnn.Components.GemmaImageEmbedderConfig;
+import Dnn.Components.GemmaVisionTowerConfig;
 import Dnn.Models.GemmaImagePreparation;
 import Dnn.Components.MixtureOfExperts;
 import Dnn.GenerateParams;
@@ -937,8 +938,14 @@ namespace Mila::Dnn
             }
             else
             {
-                network->addImageEmbedder( GemmaImageEmbedderConfig::fromMetadata(
-                    WeightsReader( *image_weights ).getWeightsMetadata() ) );
+                // The image weights say which of the two they are: the 12B's embedder, or the 26B-A4B's tower.
+                const WeightsReader image_reader( *image_weights );
+                const WeightsMetadata& image_metadata = image_reader.getWeightsMetadata();
+
+                if ( image_metadata.architecture == GemmaVisionTowerConfig::kArchitecture )
+                    network->addVisionTower( GemmaVisionTowerConfig::fromMetadata( image_metadata ) );
+                else
+                    network->addImageEmbedder( GemmaImageEmbedderConfig::fromMetadata( image_metadata ) );
 
                 return network;
             }

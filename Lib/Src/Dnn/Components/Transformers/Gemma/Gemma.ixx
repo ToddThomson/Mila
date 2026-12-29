@@ -42,6 +42,7 @@ import Dnn.Components.GemmaFeedForward;
 import Dnn.Components.GemmaBlock;
 import Dnn.Components.GemmaDrafter;
 import Dnn.Components.GemmaImageEmbedder;
+import Dnn.Components.GemmaVisionTower;
 import Dnn.Components.ITransformerBlock;
 import Dnn.Samplers.SamplingConfig;
 import Dnn.SamplingParams;
@@ -140,6 +141,7 @@ namespace Mila::Dnn
         static constexpr bool kDraftModelRuns = OperationSupported<OperationType::SharedKvAttentionOp, TDeviceType, TPrecision, void>;
 
         using ImageEmbedderType = GemmaImageEmbedder<TDeviceType, TPrecision>;
+        using VisionTowerType = GemmaVisionTower<TDeviceType, TPrecision>;
 
         /// Where an image can be read: where the prefill attends an image's tokens in both directions (setPrefillKeyBounds),
         /// CUDA's fused kernels in BF16. Metal's take no such bound yet, and it has no LayerNorm in FP16.
@@ -743,22 +745,7 @@ namespace Mila::Dnn
         void addImageEmbedder( const GemmaImageEmbedderConfig& image_config )
             requires ( kImagesRun )
         {
-            if ( this->isBuilt() || image_embedder_ != nullptr )
-                throw std::logic_error( "GemmaTransformer::addImageEmbedder: before build(), once" );
-
-            if ( image_config.getModelDim() != config_.getModelDim() )
-            {
-                throw std::invalid_argument( std::format(
-                    "GemmaTransformer::addImageEmbedder: the image weights are for a model of width {}, and this one's is {}",
-                    image_config.getModelDim(), config_.getModelDim() ) );
-            }
-
-            if ( image_config.getMaxPatches() > config_.getWindow() )
-            {
-                throw std::invalid_argument( std::format(
-                    "GemmaTransformer::addImageEmbedder: an image of {} tokens is longer than the attention window of {}",
-                    image_config.getMaxPatches(), config_.getWindow() ) );
-            }
+            requireImagesFit( "addImageEmbedder", image_config.getModelDim(), image_config.getMaxPatches() );
 
             // No context of its own: as a child it is given this network's, which it runs on.
             image_embedder_ = std::make_shared<ImageEmbedderType>( this->getName() + ".image_embedder", image_config );
@@ -766,14 +753,33 @@ namespace Mila::Dnn
             this->addComponent( image_embedder_ );
         }
 
-        /// Load the image embedder's own weights file into the embedder added before build().
+        /**
+         * @brief Build a vision tower beside the blocks in place of an image embedder, for the model that has one.
+         *
+         * Before build(), on addImageEmbedder()'s terms.
+         *
+         * @param tower_config The tower's geometry, GemmaVisionTowerConfig::fromMetadata() of its weights.
+         */
+        void addVisionTower( const GemmaVisionTowerConfig& tower_config )
+            requires ( kImagesRun )
+        {
+            requireImagesFit( "addVisionTower", tower_config.getModelDim(), tower_config.getMaxTokens() );
+
+            vision_tower_ = std::make_shared<VisionTowerType>( this->getName() + ".vision_tower", tower_config );
+
+            this->addComponent( vision_tower_ );
+        }
+
+        /// Load the image weights file into the embedder or the tower added before build().
         void loadImageParameters( WeightsReader& reader )
             requires ( kImagesRun )
         {
-            if ( image_embedder_ == nullptr )
-                throw std::logic_error( "GemmaTransformer::loadImageParameters: no image embedder was added" );
-
-            image_embedder_->loadParameters( reader );
+            if ( vision_tower_ != nullptr )
+                vision_tower_->loadParameters( reader );
+            else if ( image_embedder_ != nullptr )
+                image_embedder_->loadParameters( reader );
+            else
+                throw std::logic_error( "GemmaTransformer::loadImageParameters: no image embedder or vision tower was added" );
         }
 
         /// The shortest prefill chunk a plan may choose: an image's tokens, which one chunk holds whole; zero for any.
@@ -781,6 +787,9 @@ namespace Mila::Dnn
         {
             if constexpr ( kImagesRun )
             {
+                if ( vision_tower_ != nullptr )
+                    return vision_tower_->getConfig().getMaxTokens();
+
                 if ( image_embedder_ != nullptr )
                     return image_embedder_->getConfig().getMaxPatches();
             }
@@ -1014,6 +1023,9 @@ namespace Mila::Dnn
             {
                 if ( image_embedder_ != nullptr )
                     stats += image_embedder_->getRequiredMemory( imageContext( context ) );
+
+                if ( vision_tower_ != nullptr )
+                    stats += vision_tower_->getRequiredMemory( imageContext( context ) );
             }
 
             const std::size_t granularity = context.getAllocationGranularity();
@@ -1259,6 +1271,9 @@ namespace Mila::Dnn
             {
                 if ( image_embedder_ != nullptr )
                     image_embedder_->build( imageContext( context ) );
+
+                if ( vision_tower_ != nullptr )
+                    vision_tower_->build( imageContext( context ) );
             }
 
             if ( context.isInferenceMode() )
@@ -1326,8 +1341,10 @@ namespace Mila::Dnn
         // The draft model, when addDrafter() selected one; owned by the component tree as well.
         std::shared_ptr<DrafterType> drafter_{ nullptr };
 
-        // The image embedder, when addImageEmbedder() selected one; owned by the component tree as well.
+        // What reads an image, when addImageEmbedder() or addVisionTower() selected it: one of the two at most, owned by
+        // the component tree as well.
         std::shared_ptr<ImageEmbedderType> image_embedder_{ nullptr };
+        std::shared_ptr<VisionTowerType> vision_tower_{ nullptr };
 
         using DraftSamplerType = typename OperationTraits<OperationType::SamplingOp, TDeviceType, TPrecision>::type;
 
@@ -1565,12 +1582,41 @@ namespace Mila::Dnn
             IExecutionContext* context_;
         };
 
+        // The tower's operations exist only where images run, so its type is not named anywhere else.
+        bool hasImageInput() const noexcept
+        {
+            if constexpr ( kImagesRun )
+                return image_embedder_ != nullptr || vision_tower_ != nullptr;
+            else
+                return false;
+        }
+
+        void requireImagesFit( const char* caller, dim_t model_dim, dim_t tokens ) const
+        {
+            if ( this->isBuilt() || hasImageInput() )
+                throw std::logic_error( std::format( "GemmaTransformer::{}: before build(), once", caller ) );
+
+            if ( model_dim != config_.getModelDim() )
+            {
+                throw std::invalid_argument( std::format(
+                    "GemmaTransformer::{}: the image weights are for a model of width {}, and this one's is {}",
+                    caller, model_dim, config_.getModelDim() ) );
+            }
+
+            if ( tokens > config_.getWindow() )
+            {
+                throw std::invalid_argument( std::format(
+                    "GemmaTransformer::{}: an image of {} tokens is longer than the attention window of {}",
+                    caller, tokens, config_.getWindow() ) );
+            }
+        }
+
         void requireImagesRead( dim_t sequences ) const
         {
-            if ( image_embedder_ == nullptr )
+            if ( !hasImageInput() )
             {
-                throw std::logic_error(
-                    "GemmaTransformer::prefillWithImages: this network was not built with an image embedder (addImageEmbedder)" );
+                throw std::logic_error( "GemmaTransformer::prefillWithImages: this network was built with neither an image "
+                    "embedder (addImageEmbedder) nor a vision tower (addVisionTower)" );
             }
 
             if ( sequences != 1 )
@@ -1609,7 +1655,10 @@ namespace Mila::Dnn
                     const dim_t row = placed.position - first;
                     auto rows = embeddings.view( shape_t{ 1, placed.image.tokens(), width }, row * width );
 
-                    copy( image_embedder_->embed( placed.image ), rows, this->getExecutionContext() );
+                    const TensorType& soft_tokens =
+                        vision_tower_ != nullptr ? vision_tower_->embed( placed.image ) : image_embedder_->embed( placed.image );
+
+                    copy( soft_tokens, rows, this->getExecutionContext() );
                     std::fill_n( bounds.begin() + row, placed.image.tokens(), placed.end() - 1 );
                 }
 
@@ -1631,10 +1680,13 @@ namespace Mila::Dnn
             }
         }
 
-        /// The context the image embedder is built and priced at: one image of the most patches it is given.
+        /// The context the image embedder or the vision tower is built and priced at: one image of the most tokens it is given.
         BuildContext imageContext( const BuildContext& context ) const
             requires ( kImagesRun )
         {
+            if ( vision_tower_ != nullptr )
+                return context.forChild( shape_t{ 1, vision_tower_->getConfig().getMaxTokens(), vision_tower_->squareDim() } );
+
             const GemmaImageEmbedderConfig& image_config = image_embedder_->getConfig();
 
             return context.forChild( shape_t{ 1, image_config.getMaxPatches(), image_config.getPatchDim() } );

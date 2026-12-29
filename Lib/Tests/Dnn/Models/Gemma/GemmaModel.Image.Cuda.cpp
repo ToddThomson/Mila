@@ -1,15 +1,18 @@
 /**
  * @file GemmaModel.Image.Cuda.cpp
- * @brief A picture in Gemma 4 12B's prompt: against HuggingFace's run on the same weights, and what a tiny network must
- *        hold whatever its weights are.
+ * @brief A picture in Gemma 4 12B's and 26B-A4B's prompts: against HuggingFace's runs on the same weights, and what a tiny
+ *        network must hold whatever its weights are.
  *
- * Gemma4Modality.md 6. The real model needs its weights, its image weights and the capture, so those tests never run in CI:
+ * Gemma4Modality.md 6. A real model needs its weights, its image weights and the capture, so those tests never run in CI:
  *     python Gemma/gemma_4_BF16/hf_gemma4_12b_image_prompt_reference.py \
  *         --output <repo>/Data/Models/Gemma/gemma4_12b_it_q4_0_image_prompt_reference.safetensors
+ *     python Gemma/gemma_4_26b_moe/hf_gemma4_26b_image_prompt_reference.py \
+ *         --output <repo>/Data/Models/Gemma/gemma4_26b_a4b_it_q4_0_image_prompt_reference.safetensors
  */
 
 #include <gtest/gtest.h>
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -116,12 +119,46 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
             return weightsPath().parent_path() / "gemma4_12b_it_q4_0_image_prompt_reference.safetensors";
         }
 
-        PreparedImage referenceImage()
+        /// The 26B-A4B's package, its image weights and the capture of its picture prompt.
+        fs::path weights26BPath()
         {
-            const auto grid = HuggingFaceReference::valuesIn<std::int32_t>( imageReferencePath(), "grid" );
+            return fs::path( TEST_DATA_DIR ) / "Hub" / "gemma-4-26b-a4b-it-q4_0" / "gemma4_26b_a4b_it_q4_0.safetensors";
+        }
 
-            return PreparedImage( grid[ 0 ], grid[ 1 ],
-                HuggingFaceReference::valuesIn<std::uint8_t>( imageReferencePath(), "pixels" ) );
+        fs::path imageWeights26BPath()
+        {
+            return weightsPath().parent_path() / "gemma4_26b_a4b_it_qat_image_bf16.safetensors";
+        }
+
+        fs::path imageReference26BPath()
+        {
+            return weightsPath().parent_path() / "gemma4_26b_a4b_it_q4_0_image_prompt_reference.safetensors";
+        }
+
+        PreparedImage referenceImage( const fs::path& reference = imageReferencePath() )
+        {
+            const auto grid = HuggingFaceReference::valuesIn<std::int32_t>( reference, "grid" );
+
+            return PreparedImage( grid[ 0 ], grid[ 1 ], HuggingFaceReference::valuesIn<std::uint8_t>( reference, "pixels" ) );
+        }
+
+        /// Mila's logits at the end of a prompt with its picture, then at each token of the reply given to it, one after another.
+        template<typename TNetwork>
+        std::vector<float> logitsAlong( TNetwork& network, const std::vector<std::int32_t>& prompt, const PreparedImage& image,
+            const std::vector<std::int32_t>& reply )
+        {
+            const auto placed = placeImages( prompt, 258880, std::vector{ image } );
+            std::vector<float> actual = Measurement::hostLogits( network,
+                network.prefillWithImages( Measurement::deviceTokens( network, prompt ), 0, placed ) );
+
+            for ( std::size_t step = 1; step < reply.size(); ++step )
+            {
+                const auto logits = Measurement::hostLogits( network, network.decode(
+                    Measurement::deviceTokens( network, { reply[ step - 1 ] } ), static_cast<dim_t>( prompt.size() + step - 1 ) ) );
+                actual.insert( actual.end(), logits.begin(), logits.end() );
+            }
+
+            return actual;
         }
 
         std::vector<std::int32_t> replyTo( GemmaBf16& model, const std::vector<std::int32_t>& prompt,
@@ -176,6 +213,31 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
         EXPECT_EQ( priced.device_state_bytes, built.device_state_bytes );
         EXPECT_EQ( priced.device_scratch_bytes, built.device_scratch_bytes );
         EXPECT_GT( priced.totalDeviceBytes(), without.totalDeviceBytes() );
+    }
+
+    // The same terms for the vision tower, which the network takes in place of an embedder.
+    TEST_F( GemmaImageCudaTests, AVisionTowerIsPricedAsBuilt )
+    {
+        const BuildContext context = BuildContext( shape_t{ 1, kTinyContext }, RuntimeMode::Inference, false )
+            .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) )
+            .withPrefillSize( kTinyChunk );
+        const auto tower = GemmaVisionTowerConfig().withPatchSize( 4 ).withAttention( 72, 1 ).withHiddenDimension( 96 )
+            .withNumLayers( 2 ).withPositionCount( 24 ).withModelDim( tinyImageConfig().getModelDim() ).withMaxTokens( kTinyMaxPatches );
+
+        TinyGemma network( "tiny", Common::tinyGemmaConfig( kTinyContext ), Device::Cuda( 0 ) );
+        EXPECT_THROW( network.addVisionTower( GemmaVisionTowerConfig( tower ).withModelDim( 8 ) ), std::invalid_argument );
+
+        network.addVisionTower( tower );
+        EXPECT_THROW( network.addImageEmbedder( tinyImageConfig() ), std::logic_error ) << "one of the two";
+        EXPECT_EQ( network.shortestPrefillChunk(), kTinyMaxPatches );
+
+        const MemoryStats priced = network.getRequiredMemory( context );
+        network.build( context );
+        const MemoryStats built = network.getMemoryStats();
+
+        EXPECT_EQ( priced.device_parameter_bytes, built.device_parameter_bytes );
+        EXPECT_EQ( priced.device_state_bytes, built.device_state_bytes );
+        EXPECT_EQ( priced.device_scratch_bytes, built.device_scratch_bytes );
     }
 
     // Every image shows in the logits after it, and a text prompt reads as it does without an embedder.
@@ -297,18 +359,7 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
             const auto prompt = HuggingFaceReference::valuesIn<std::int32_t>( imageReferencePath(), name + ".prompt" );
             const auto fp32 = HuggingFaceReference::valuesIn<float>( imageReferencePath(), name + ".fp32.logits" );
             const auto bf16 = HuggingFaceReference::valuesIn<float>( imageReferencePath(), name + ".bf16.logits" );
-            const auto placed = placeImages( prompt, 258880, std::vector{ image } );
-
-            std::vector<float> actual = Measurement::hostLogits( network,
-                network.prefillWithImages( Measurement::deviceTokens( network, prompt ), 0, placed ) );
-
-            for ( std::size_t step = 1; step < reply.size(); ++step )
-            {
-                const auto logits = Measurement::hostLogits( network, network.decode(
-                    Measurement::deviceTokens( network, { reply[ step - 1 ] } ), static_cast<dim_t>( prompt.size() + step - 1 ) ) );
-                actual.insert( actual.end(), logits.begin(), logits.end() );
-            }
-
+            const std::vector<float> actual = logitsAlong( network, prompt, image, reply );
             const LogitsResult result = HuggingFaceReference::compareSteps( "picture " + name, actual, fp32, bf16, vocabulary );
             const double reference_mean = HuggingFaceReference::compareSteps( "HF BF16 " + name, bf16, fp32, bf16, vocabulary ).mean_relative_l2;
 
@@ -423,5 +474,170 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
         const auto prompt = HuggingFaceReference::valuesIn<std::int32_t>( imageReferencePath(), "chat.prompt" );
 
         EXPECT_THROW( ( void )replyTo( *model, prompt, std::vector{ referenceImage() }, 4 ), std::invalid_argument );
+    }
+
+    // The 26B-A4B, whose picture goes through its vision tower.
+    class GemmaVisionTowerHuggingFaceCudaTests : public GemmaImageCudaTests
+    {
+    protected:
+        void SetUp() override
+        {
+            GemmaImageCudaTests::SetUp();
+
+            if ( !IsSkipped() && !( fs::exists( weights26BPath() ) && fs::exists( imageWeights26BPath() ) && fs::exists( imageReference26BPath() ) ) )
+            {
+                GTEST_SKIP() << "Needs the Gemma 4 26B-A4B package, its image weights and the picture prompt's capture";
+            }
+
+            constexpr std::size_t kNeeded = std::size_t( 15 ) << 30;
+
+            if ( !IsSkipped() && DeviceRegistry::instance().getDevice( Device::Cuda( 0 ) )->getMemoryInfo().total_bytes < kNeeded )
+            {
+                GTEST_SKIP() << "The model whole needs a 16 GB card";
+            }
+        }
+    };
+
+    // Held as the 12B's is: to twice HuggingFace's own BF16 distance from its FP32, and to its choice of every token.
+    TEST_F( GemmaVisionTowerHuggingFaceCudaTests, LogitsAlongTheReply_26B )
+    {
+        using Routed = GemmaTransformer<DeviceType::Cuda, TensorDataType::BF16, PerGroupInt4<32>, GemmaBf16::GemmaSlidingKvPolicy,
+            GemmaFeedForward::Routed>;
+
+        const fs::path capture = imageReference26BPath();
+        const auto reply = HuggingFaceReference::valuesIn<std::int32_t>( capture, "reply" );
+        const auto prompt = HuggingFaceReference::valuesIn<std::int32_t>( capture, "chat.prompt" );
+        const auto fp32 = HuggingFaceReference::valuesIn<float>( capture, "chat.fp32.logits" );
+        const auto bf16 = HuggingFaceReference::valuesIn<float>( capture, "chat.bf16.logits" );
+
+        Serialization::WeightsReader reader( weights26BPath() );
+        Serialization::WeightsReader image_reader( imageWeights26BPath() );
+        const GemmaConfig config = capturedConfig<DeviceType::Cuda, TensorDataType::BF16>( weights26BPath() );
+
+        Routed network( "gemma", config, Device::Cuda( 0 ) );
+        network.addVisionTower( GemmaVisionTowerConfig::fromMetadata( image_reader.getWeightsMetadata() ) );
+        network.build( BuildContext( shape_t{ 1, 1024 }, RuntimeMode::Inference, false ).withPrefillSize( 512 ) );
+        network.loadParameters( reader );
+        network.loadImageParameters( image_reader );
+
+        const std::vector<float> actual = logitsAlong( network, prompt, referenceImage( capture ), reply );
+        const LogitsResult result = HuggingFaceReference::compareSteps( "26B picture", actual, fp32, bf16, config.getVocabSize() );
+        const double reference_mean =
+            HuggingFaceReference::compareSteps( "26B HF BF16", bf16, fp32, bf16, config.getVocabSize() ).mean_relative_l2;
+
+        EXPECT_EQ( result.non_finite, 0 );
+        EXPECT_TRUE( result.argmax_disagreements.empty() );
+        EXPECT_LE( result.mean_relative_l2, 2.0 * reference_mean );
+    }
+
+    // As an application loads it: planned with its image weights, whose metadata says they are a tower's.
+    TEST_F( GemmaVisionTowerHuggingFaceCudaTests, RepliesAsHuggingFace_26B )
+    {
+        const fs::path capture = imageReference26BPath();
+        const auto prompt = HuggingFaceReference::valuesIn<std::int32_t>( capture, "chat.prompt" );
+        auto expected = HuggingFaceReference::valuesIn<std::int32_t>( capture, "reply" );
+
+        // The end of the turn stops a generation and is not given.
+        std::erase( expected, 106 );
+
+        // The picture and its reply, and little more: with the tower whole on the card, a 16 GB one has no room for 1,024 tokens.
+        Request request;
+        request.withContextLength( 512 ).withWeightQuantization( WeightQuantization::Q4_0 )
+            .withAllowedDevices( Device::Cuda( 0 ) );
+        auto text_only = GemmaBf16::planDeployment( weights26BPath(), request );
+        auto with_images = GemmaBf16::planDeployment( weights26BPath(), request.withImageWeights( imageWeights26BPath() ) );
+
+        ASSERT_TRUE( text_only ) << text_only.error().toString();
+
+        if ( !with_images )
+        {
+            GTEST_SKIP() << with_images.error().toString();
+        }
+
+        std::cout << std::format( "the image weights add {:.1f} MiB to the plan\n",
+            ( static_cast<double>( with_images->best().footprint().totalDeviceBytes() )
+                - static_cast<double>( text_only->best().footprint().totalDeviceBytes() ) ) / ( 1024.0 * 1024.0 ) );
+        EXPECT_GE( with_images->best().prefillChunkRows(), 280 );
+
+        auto model = GemmaBf16::load( weights26BPath(), with_images->best() );
+
+        EXPECT_TRUE( model->readsImages() );
+
+        const auto reply = replyTo( *model, prompt, std::vector{ referenceImage( capture ) }, 40 );
+        const auto [ours, theirs] = std::ranges::mismatch( reply, expected );
+
+        // HuggingFace's reply, up to a token its own BF16 run also chooses otherwise: there the two are nearly tied, and
+        // what follows is another sentence.
+        if ( ours != reply.end() || theirs != expected.end() )
+        {
+            const auto bf16 = HuggingFaceReference::valuesIn<float>( capture, "chat.bf16.logits" );
+            const auto vocabulary = static_cast<std::ptrdiff_t>( bf16.size() / ( expected.size() + 1 ) );
+            const std::ptrdiff_t step = ours - reply.begin();
+            const auto row = bf16.begin() + step * vocabulary;
+
+            ASSERT_NE( ours, reply.end() ) << "the reply ends early";
+            std::cout << std::format( "the reply leaves HuggingFace's FP32 one at token {} of {}\n", step, expected.size() );
+            EXPECT_EQ( *ours, std::max_element( row, row + vocabulary ) - row ) << "at token " << step;
+        }
+    }
+
+    // MilaTests --gtest_also_run_disabled_tests --gtest_filter=*FirstToken_26B
+    // Reports only: a picture and a question to the first token, and text of the same length, nothing reused. Gemma4Modality.md 4.2.
+    TEST_F( GemmaVisionTowerHuggingFaceCudaTests, DISABLED_FirstToken_26B )
+    {
+        constexpr int kRuns = 7;
+
+        const fs::path capture = imageReference26BPath();
+        const auto prompt = HuggingFaceReference::valuesIn<std::int32_t>( capture, "chat.prompt" );
+        const PreparedImage image = referenceImage( capture );
+
+        auto planned = GemmaBf16::planDeployment( weights26BPath(), Request().withContextLength( 512 )
+            .withWeightQuantization( WeightQuantization::Q4_0 ).withAllowedDevices( Device::Cuda( 0 ) )
+            .withImageWeights( imageWeights26BPath() ) );
+
+        if ( !planned )
+        {
+            GTEST_SKIP() << planned.error().toString();
+        }
+
+        auto model = GemmaBf16::load( weights26BPath(), planned->best() );
+        std::vector<double> with_picture;
+        std::vector<double> text;
+
+        for ( int run = 0; run <= kRuns; ++run )
+        {
+            // Another first pixel and another first word each run, so that no run finds the one before it in the caches.
+            std::vector<std::uint8_t> pixels( image.pixels().begin(), image.pixels().end() );
+            pixels.front() = static_cast<std::uint8_t>( run );
+            auto words = prompt;
+            std::ranges::replace( words, 258880, 236776 );
+            words[ 1 ] = 1000 + run;
+
+            const auto time = [&]( const std::vector<std::int32_t>& tokens, std::span<const PreparedImage> images )
+                {
+                    dim_t reused = 0;
+                    const auto start = std::chrono::steady_clock::now();
+                    ( void )replyTo( *model, tokens, images, 1, &reused );
+                    const std::chrono::duration<double, std::milli> elapsed = std::chrono::steady_clock::now() - start;
+                    EXPECT_LE( reused, 6 );
+
+                    return elapsed.count();
+                };
+
+            const double picture_ms = time( prompt, std::vector{ PreparedImage( image.columns(), image.rows(), std::move( pixels ) ) } );
+            const double text_ms = time( words, {} );
+
+            // The first run makes what the later ones reuse.
+            if ( run > 0 )
+            {
+                with_picture.push_back( picture_ms );
+                text.push_back( text_ms );
+            }
+        }
+
+        std::ranges::sort( with_picture );
+        std::ranges::sort( text );
+        std::cout << std::format( "{} tokens to the first token, medians of {}: a {} x {} picture and a question {:.1f} ms, text {:.1f} ms\n",
+            prompt.size(), kRuns, image.columns(), image.rows(), with_picture[ kRuns / 2 ], text[ kRuns / 2 ] );
     }
 }

@@ -70,18 +70,18 @@ and the inference server each answer about an attached image, and refuse one by 
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 7
 
-#### The 26B-A4B's vision tower is skipped when the model is converted
+#### The 26B-A4B's vision tower leaves a 16 GB card no room for a conversation
 
-`open` · `gemma` · `mila-src`
+`in progress` · `gemma` · `mila-src`
 
-`convert_weights.py` skips the tower's 355 tensors and the projection after it: 27 layers, 1.15 GB at BF16. The image path the 12B's work builds
-carries over, so the tower is the new piece, on CUDA and on Metal. On the 16 GB card its bytes are more than the model's whole
-context, so the planner decides, for this tower and Qwen 4's, whether the weights are on the device or pass through it a layer at a time.
+On CUDA the model reads a picture through its tower as HuggingFace does, with the tower's 1.15 GB whole on the card, which on a 16 GB one leaves a context
+of 512 tokens. Left: the decoder's workspace and the tower's as one block, the tower's weights in host memory passing through it a layer at a time, and the planner's choice, for
+this tower and Qwen 4's; then the image file in the published package; Metal's attention and pooling; and a run on Linux.
 
 Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states, the same with the tower in
 either place; and on made-up devices of 12 to 48 GB, more memory never plans less.
 
-**Next:** after the 12B's image path. The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready for images, and a tower in host memory runs in the decoder's prefill workspace.
+**Next:** the shared workspace. The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready for images, and a tower in host memory runs in the decoder's prefill workspace.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
 

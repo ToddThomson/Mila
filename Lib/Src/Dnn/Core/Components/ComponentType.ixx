@@ -68,6 +68,8 @@ namespace Mila::Dnn
         // Composite components added after them.
         MultimodalEmbedder,
         ImageEmbedder,
+        VisionTower,
+        VisionPooler,
 
         // Reserve range for custom components (1000+)
         CustomComponentStart = 1000,
@@ -145,6 +147,10 @@ namespace Mila::Dnn
                 return "MultimodalEmbedder";
             case ComponentType::ImageEmbedder:
                 return "ImageEmbedder";
+            case ComponentType::VisionTower:
+                return "VisionTower";
+            case ComponentType::VisionPooler:
+                return "VisionPooler";
 
             case ComponentType::Network:
                 return "Network";
@@ -225,6 +231,10 @@ namespace Mila::Dnn
             return ComponentType::MultimodalEmbedder;
         if ( low == "imageembedder" )
             return ComponentType::ImageEmbedder;
+        if ( low == "visiontower" )
+            return ComponentType::VisionTower;
+        if ( low == "visionpooler" )
+            return ComponentType::VisionPooler;
         if ( low == "network" )
             return ComponentType::Network;
 
@@ -303,6 +313,10 @@ namespace Mila::Dnn
                 return "mmemb";
             case ComponentType::ImageEmbedder:
                 return "imemb";
+            case ComponentType::VisionTower:
+                return "vtower";
+            case ComponentType::VisionPooler:
+                return "vpool";
             case ComponentType::Network:
                 return "net";
 
@@ -377,6 +391,10 @@ namespace Mila::Dnn
             return ComponentType::MultimodalEmbedder;
         if ( s == "imemb" )
             return ComponentType::ImageEmbedder;
+        if ( s == "vtower" )
+            return ComponentType::VisionTower;
+        if ( s == "vpool" )
+            return ComponentType::VisionPooler;
         if ( s == "net" )
             return ComponentType::Network;
         

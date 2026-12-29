@@ -117,3 +117,21 @@ lighthouse on a cliff. Mila opened it, shrank it, laid it in the prompt and answ
 
 The resize was the step we had written an excuse for in advance. A bicubic resize, the design said, is not the same from one library to another, so judge it by its effect. It turned out the difference has a cause, and
 the cause can be copied: torchvision rounds its weights to 16-bit integers and works in two passes. Done that way, every value was equal, and the excuse came out of the design.
+
+## 2026-12-29: twenty-seven layers
+
+The 12B looks at a picture through one small embedder. The 26B looks through a model of its own: twenty-seven layers in which every patch attends every other, half a billion numbers, before the decoder hears a word. We had
+its attention from the week before and a tower of random numbers that ran at the right speed and saw nothing. Now it was given its weights.
+
+Two small things made it simpler than drawn. The 12B's pictures come cut into squares of 48 pixels and this tower wants 16, which looked like a second way to prepare a picture. But attention does not care in what order the
+patches come, so long as each says where it is. So the squares are cut again into nine, the nine stay side by side, and the averaging at the end, which had been a matter of finding neighbours, became the mean of nine rows
+in a row. The other was the last step, where a number near fifty thousand is taken from another just like it. In the precision everything else runs in, numbers that size are 256 apart. That step alone is done in full precision.
+
+It matched the first time it was built, nearer to HuggingFace's exact run than HuggingFace's own reduced one. Asked about the sailboat and the lighthouse, it gave HuggingFace's sentence with one word added: a minimalist
+*digital* illustration. At that word the two choices are nearly tied, and HuggingFace in the same precision adds it too.
+
+Then we asked the planner for a conversation of 2,048 tokens on the 16 GB card, and it said no. It was right. With the tower on the card there is room for 512. The design had said so before any of this was built, which is
+why the tower's next home is the computer's memory, and the decoder's own room to work in.
+
+To fit in borrowed room it helps to need less of it. The widest thing in a layer is the feed-forward, and it looks at each patch without regard to the others, so there was never a reason to hold them all at once. It now takes
+a quarter at a time. The room a normal picture needs fell from 77 MB to 29, and the clock did not notice.

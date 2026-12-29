@@ -27,6 +27,7 @@ import Compute.CudaNgramEmbeddingOp;
 import Compute.CudaPerLayerEmbeddingOp;
 import Compute.CudaQsaIndexerOp;
 import Compute.CudaVisionAttentionOp;
+import Compute.CudaVisionPoolingOp;
 import Compute.CudaCausalConv1dOp;
 import Compute.CudaGatedDeltaRuleOp;
 import Compute.CudaRmsNormOp;
@@ -220,6 +221,16 @@ namespace Mila::Dnn::Compute
     struct OperationTraits<OperationType::VisionAttentionOp, DeviceType::Cuda, TensorDataType::BF16, void>
     {
         using type = Cuda::Vision::CudaVisionAttentionOp<TensorDataType::BF16>;
+    };
+
+    // -------------------------------------------------------------------------
+    // VisionPoolingOp -- the end of a vision tower (Gemma4Modality.md 4). BF16 only.
+    // -------------------------------------------------------------------------
+
+    template<>
+    struct OperationTraits<OperationType::VisionPoolingOp, DeviceType::Cuda, TensorDataType::BF16, void>
+    {
+        using type = Cuda::Vision::CudaVisionPoolingOp<TensorDataType::BF16>;
     };
 
     // -------------------------------------------------------------------------

@@ -4,12 +4,13 @@ Image, video and audio input for Gemma 4: the 12B's image and audio paths, the 2
 an image reaches the model from every application.
 
 *Status: design, 2026-10-04; on CUDA the 12B reads a picture from its file, through the library, `Mila::Agents` and Mila Assistant
-(`0.21.0-dev+237`). Metal, Chat, the inference server and the published package are left. Everything here is built on CUDA and on
+(`0.21.0-dev+237`), and the 26B-A4B reads one through its vision tower, in the library, with the tower's weights whole on the card
+(`0.21.0-dev+238`). Metal, Chat, the inference server and the published packages are left, and a place for the tower that a 16 GB card has room for (4.1). Everything here is built on CUDA and on
 Metal. **Images are v0.21.0's**, in every application, for every model that accepts them (5.7, decided 2026-12-27). **Video
 is the last work of v0.21.0**, done only if everything else is finished (5.8), and **audio is v0.22.0's** (both decided
 2026-12-28). Section 1 answers the two questions that sized Gemma's image path, which closed their BACKLOG entry; the work
 is `BACKLOG.md`'s "Gemma 4 12B can read images, and Mila drops the weights it reads them with", "The 26B-A4B's vision tower
-is skipped when the model is converted" and "No Mila model can be asked about a video", and audio's entry is in
+leaves a 16 GB card no room for a conversation" and "No Mila model can be asked about a video", and audio's entry is in
 `Issues/Vnext.md`.*
 
 ---
@@ -100,6 +101,8 @@ n x `<|audio|>` + `<audio|>` (ids 256000, 258881, 258883). About 2.5M parameters
   (`std_bias`, `std_scale`).
 - `embed_vision`: RMSNorm without scale, Linear 1152->2816.
 
+The average and the standardizing are computed in FP32 to the last product: `std_bias` reaches 53,760, where BF16 steps by 256.
+
 356 tensors with `embed_vision`'s, 1,145,588,832 bytes at BF16: about 573 million parameters, 40.4 MB a layer. About 0.57 GB if its
 linear layers run at FP8. (Figures of 411 million and 820 MB, used here until 2026-12-28, had left out the GeGLU's gate.) Placement,
 prompt and mask are the 12B's; the tower is the new piece, and it runs at prefill only.
@@ -118,11 +121,15 @@ The rule is every family's, in `../../../Deployment/Deployment.md` 2.2. This mod
 | Whole on the device, BF16 | 1.15 GB | 111,000 |
 | Whole on the device, FP8 | about 0.57 GB | about 55,500 |
 | A layer at a time, two slots | 81 MB | 7,800 |
-| Working memory, 280 tokens (2,520 patches) | about 61 MB | 5,900 |
-| Working memory, 1,120 tokens (10,080 patches) | about 243 MB, or 139 MB with the feed-forward run in blocks of patches | 23,500, or 13,500 |
+| Working memory, 280 tokens (2,520 patches) | 29 MB; the feed-forward takes a quarter of the patches at a time, and all at once it would be 77 MB | 2,800 |
+| Working memory, 1,120 tokens (10,080 patches) | 116 MB | 11,200 |
 
-Working memory is a patch's values in the larger half of a layer: its input and the residual, the GeGLU's two projections and the
-output, at 2 bytes.
+Working memory is a patch's values in attention, five of 1,152 at 2 bytes: the residual stream, the half's input, the queries, the keys and the values
+(`Gemma.VisionTower.Workspace.ixx`, one block that every layer computes in). The feed-forward's two projections and their product are wider, 4,304 values each, but it treats each patch alone,
+so it takes a quarter of them at a time and fits under attention's five. That costs no time (*measured* 2026-12-29: 104 ms on the RTX 5060 Ti at 260 tokens, 106 all at once), and the output is as near HuggingFace's.
+
+**With the tower whole on the device a 16 GB card does not hold a conversation** (*planned* 2026-12-29, RTX 5060 Ti): the image weights add 1,125 MiB, a context of 512 tokens fits, and
+1,024 is 87 MB too large. So the published package gets its image file only when the tower can wait in host memory and run in the decoder's workspace.
 
 **The copy for one picture**, where the weights wait in host memory: about 48 ms on the RTX 5060 Ti and 176 ms on the RTX 4070, at
 their measured 24 and 6.5 GB/s (`../../../Deployment/LayerSplit.md` 2). With two slots most of it is hidden behind the computing: a 280-token picture takes 4 ms more than
@@ -138,7 +145,7 @@ Medians of 7.
 |---|---|---|
 | 12B, 262,144 tokens, uncompressed cache: the picture and a question | 159 ms | 114 ms |
 | 12B, text of the same length | 128 ms (315 tokens) | 110 ms |
-| 26B-A4B, the tower alone | 137 ms | 86 ms with random weights, without norms, gates or additions |
+| 26B-A4B, the tower alone | 137 ms | 106 ms, whole on the card (*measured* 2026-12-29), and 92 ms on the RTX 4070 |
 | 26B-A4B, FP8 cache, text of the same length | 89 ms (315 tokens) | 69 ms |
 | 26B-A4B, FP8 cache, context planned for text, whole on the card | 53,760, with 128 MiB kept free | 73,728 to 75,776 |
 
@@ -150,8 +157,8 @@ Medians of 7.
 | Tower on the card, some experts on the CPU | 65,536 as asked | 352 ms | 89 tokens a second, against 101 whole |
 | Tower on the CPU | 53,760 | 5,130 ms | 100 tokens a second |
 
-So each way gives up context, the rate or the wait. Mila's rule (`../../../Deployment/Deployment.md` 2.2) gives up none of them: by addition, 69 and 89 ms make about 160 ms at its full context, to be
-measured when the tower runs.
+So each way gives up context, the rate or the wait. Mila's rule (`../../../Deployment/Deployment.md` 2.2) gives up none of them: the picture and a question, 286 tokens, take 188 ms to the first token
+with the tower whole on the card and text of the same length 73 ms, medians of 7 (*measured* 2026-12-29, 512 tokens of context, uncompressed cache; `DISABLED_FirstToken_26B`). At its full context, with the tower in host memory, it is still to be measured.
 
 ## 5. Design
 
@@ -203,10 +210,13 @@ carries it to the load, and the families that have none refuse the request.
   26B's tower all end in it.
 - Soft-token placement: overwrite rows of the token embedding's output with the embedder's, before
   layer 0.
-- `GemmaVisionTower` (section 4), for the 26B.
+- `GemmaVisionTower` (section 4), for the 26B, built on CUDA. It takes the image the 12B's embedder takes, in squares of 48 pixels, and cuts each into its nine patches, which stay together:
+  attention reads a patch's place from its position alone, and the pooler averages nine rows in a row. So one preparation of an image serves both models. The image file's own architecture says
+  which of the two a network is given. The table of positions, 47 MB, stays in host memory, and an image's rows are added up there.
+- `VisionPoolingOp`, the end of that tower: the average of a token's patches, standardized, in FP32. **Built on CUDA** (`VisionPooling.cu`, new); Metal's is left.
 - `VisionAttentionOp`, for that tower and Qwen 4's: every patch of one image attends every other, with no cache and no state. The two
   towers have the same heads, 16 of 72, and differ in the scale and in how a head's channels pair for the rotation
-  (`VisionRotaryLayout`), which the config gives. **Built on CUDA at BF16** (`VisionAttention.cu`, new), not yet in a tower; Metal's
+  (`VisionRotaryLayout`), which the config gives. **Built on CUDA at BF16** (`VisionAttention.cu`), and in Gemma's tower; Metal's
   is left. No kernel Mila had serves a head of 72. *Measured* 2026-12-28, one layer's attention with its rotation, times 27:
 
   | Patches | A picture of | RTX 5060 Ti | RTX 4070 |
@@ -275,7 +285,7 @@ the family's name (`BACKLOG.md`, Model Handle). The file arrives as a revision o
 
 The planner prices a selected modality like any feature: its weights, the patch staging (one image is
 `n x 6912` values), and the embedder's scratch at its largest image. `PlanEqualsBuild` holds a selection.
-The 26B's tower also prices its encoder's activations, over 2,520 patches at 280 tokens (4.1).
+The 26B's tower also prices the block its encoder computes in, over 2,520 patches at 280 tokens (4.1).
 
 ### 5.7 Applications
 
@@ -347,6 +357,18 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video
   attached image, and each refuse one by name on a model that takes none.
 - **The 26B's tower:** tower parity against HuggingFace, then an image prompt token for token, at a
   context the plan states. The same picture gives the same bits with the tower on the device and passing through it a layer at a time.
+  - *Tower parity passes on CUDA* (*measured* 2026-12-29; `Gemma.VisionTower.Cuda.cpp`, `hf_gemma_vision_tower_reference.py`). The soft tokens' relative L2 from HuggingFace's FP32 run, on synthetic patches:
+
+    | Image, in soft tokens | Mila, RTX 5060 Ti | Mila, RTX 4070 | HuggingFace BF16 |
+    |---|---|---|---|
+    | 20 x 14 | 0.048 | 0.052 | 0.058 |
+    | 90 x 1 | 0.043 | 0.044 | 0.056 |
+    | 1 x 1 | 0.034 | 0.051 | 0.058 |
+
+  - *The prompt passes on CUDA* (*measured* 2026-12-29, RTX 5060 Ti; `hf_gemma4_26b_image_prompt_reference.py`), on the 12B's picture and question. Along HuggingFace's FP32 reply of 18 tokens the logits'
+    mean relative L2 from it is 0.027, where HuggingFace's BF16 run is at 0.020 and its FP32 run with causal masks over the picture at 0.065. The worst position is 0.096 against BF16's 0.042. Mila's own reply is
+    HuggingFace's but for one word more, "a minimalist digital illustration", at a token where the two best are 0.37 apart and HuggingFace's BF16 run also takes the other.
+  - *Left:* a context worth using, with the tower in host memory (4.1), and the same bits from both places.
 - **Audio, in v0.22.0:** the same three, on the framed samples, an audio prompt and an attached clip.
 
 ## 7. Phasing
@@ -357,7 +379,8 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video
    the image file in the published package.
 3. **The applications:** images in a `Mila::Agents` message and Mila Assistant's attachments, built on Windows (`0.21.0-dev+237`); then Chat's `/image`, the
    binding and the inference server, once their decoder is contained (`../../../Agents/Messages.md` 4.4).
-4. **The 26B's tower.** Committed to v0.21.0 (decided 2026-12-27; it was the first work to drain).
+4. **The 26B's tower.** Committed to v0.21.0 (decided 2026-12-27; it was the first work to drain). Built on CUDA in the library (`0.21.0-dev+238`), the weights whole on the card. Left: the tower in host memory,
+   computing in the decoder's workspace, and the planner's choice between the two (`../../../Deployment/Deployment.md` 2.2); the package's image file; Metal; and Linux, where it has not been run.
 5. **Video** (5.8), last of everything in v0.21.0 and only if there is time.
 6. **Audio**, in v0.22.0: a framing and one `MultimodalEmbedder`, then the applications.
 
