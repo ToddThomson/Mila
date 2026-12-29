@@ -38,6 +38,8 @@ namespace Mila::Tests::Dnn::Components
                     return x;
                 case ActivationType::Gelu:
                     return 0.5 * x * ( 1.0 + std::tanh( std::sqrt( 2.0 / std::numbers::pi ) * ( x + 0.044715 * x * x * x ) ) );
+                case ActivationType::GeluExact:
+                    return 0.5 * x * std::erfc( -x / std::numbers::sqrt2 );
                 case ActivationType::Silu:
                     return x * sigmoid;
                 case ActivationType::Relu:
@@ -103,6 +105,7 @@ namespace Mila::Tests::Dnn::Components
 
         expectEachShape<kPrecision, ActivationType::None>();
         expectEachShape<kPrecision, ActivationType::Gelu>();
+        expectEachShape<kPrecision, ActivationType::GeluExact>();
         expectEachShape<kPrecision, ActivationType::Silu>();
         expectEachShape<kPrecision, ActivationType::Relu>();
         expectEachShape<kPrecision, ActivationType::Tanh>();

@@ -32,7 +32,6 @@ namespace Mila::Tests::Dnn::Components::Activations::Activation
 
         EXPECT_EQ( config.getActivationType(), ActivationType::Gelu );
         EXPECT_FLOAT_EQ( config.getLeakyReluAlpha(), 0.01f );
-        EXPECT_EQ( config.getGeluApproximation(), ApproximationMethod::Tanh );
     }
 
     TEST_F( ActivationConfigTests, ExplicitType_IsStored )
@@ -83,6 +82,7 @@ namespace Mila::Tests::Dnn::Components::Activations::Activation
     TEST_F( ActivationConfigTests, IsElementwise_RejectsSwiglu )
     {
         EXPECT_TRUE( isElementwiseActivation( ActivationType::Gelu ) );
+        EXPECT_TRUE( isElementwiseActivation( ActivationType::GeluExact ) );
         EXPECT_TRUE( isElementwiseActivation( ActivationType::LeakyRelu ) );
         EXPECT_FALSE( isElementwiseActivation( ActivationType::Swiglu ) );
     }
@@ -102,6 +102,18 @@ namespace Mila::Tests::Dnn::Components::Activations::Activation
 
         EXPECT_EQ( loaded.getActivationType(), ActivationType::LeakyRelu );
         EXPECT_FLOAT_EQ( loaded.getLeakyReluAlpha(), 0.05f );
+    }
+
+    // The two GELUs are functions of their own, so the one a config names is the one an archive restores.
+    TEST_F( ActivationConfigTests, Metadata_RoundTripKeepsTheGelusApart )
+    {
+        for ( const ActivationType type : { ActivationType::Gelu, ActivationType::GeluExact } )
+        {
+            ActivationConfig loaded( ActivationType::Silu );
+            loaded.fromMetadata( ActivationConfig( type ).toMetadata() );
+
+            EXPECT_EQ( loaded.getActivationType(), type );
+        }
     }
 
     TEST_F( ActivationConfigTests, FromMetadata_IgnoresMissingKeys )

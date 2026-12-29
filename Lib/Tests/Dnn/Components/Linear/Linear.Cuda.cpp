@@ -300,6 +300,71 @@ namespace Mila::Tests::Dnn::Components::Linear
         }
     }
 
+    TYPED_TEST( LinearCudaTests, Forward_AddsEachFeaturesBiasToEveryRow )
+    {
+        // Wider than the bias kernel's block of 256 and no multiple of it.
+        constexpr dim_t kWideFeatures = 700;
+        const shape_t shape{ 2, 37, kInFeatures };
+
+        using LinearType = typename TestFixture::LinearType;
+        using DeviceTensor = typename TestFixture::DeviceTensor;
+        using HostFp32 = typename TestFixture::HostFp32;
+
+        HostFp32 host_weight( Device::Cpu(), shape_t{ kWideFeatures, kInFeatures } );
+        HostFp32 host_bias( Device::Cpu(), shape_t{ kWideFeatures } );
+
+        for ( dim_t o = 0; o < kWideFeatures; ++o )
+        {
+            for ( dim_t i = 0; i < kInFeatures; ++i )
+            {
+                host_weight.data()[ o * kInFeatures + i ] = weightValue( o % kOutFeatures, i );
+            }
+
+            // Integers below 256 are exact in BF16, and no two neighbours are alike.
+            host_bias.data()[ o ] = static_cast<float>( o * 37 % 251 - 125 );
+        }
+
+        auto device_in = this->toDevice( this->spreadHost( shape ) );
+
+        const auto outputOf = [&]( bool has_bias )
+        {
+            LinearConfig config( kInFeatures, kWideFeatures );
+            config.withBias( has_bias );
+
+            LinearType linear( "linear", config, Device::Cuda( 0 ) );
+            linear.build( BuildContext( shape, RuntimeMode::Inference, false ) );
+            copy( host_weight, *static_cast<DeviceTensor*>( linear.getParameters()[ 0 ] ), this->cuda_context_.get() );
+
+            if ( has_bias )
+            {
+                copy( host_bias, *static_cast<DeviceTensor*>( linear.getParameters()[ 1 ] ), this->cuda_context_.get() );
+            }
+
+            this->cuda_context_->synchronize();
+
+            const auto& output = linear.forward( device_in );
+            linear.synchronize();
+
+            return this->toFloat( output );
+        };
+
+        const auto without = outputOf( false );
+        const auto with = outputOf( true );
+
+        ASSERT_EQ( with.size(), 2 * 37 * kWideFeatures );
+
+        // One rounding to the output's precision, and nothing else, separates the two.
+        const float rounding = TestFixture::LinearType::getPrecision() == TensorDataType::BF16 ? 0x1p-8f : 0x1p-23f;
+
+        for ( dim_t i = 0; i < with.size(); ++i )
+        {
+            const float expected = without.data()[ i ] + host_bias.data()[ i % kWideFeatures ];
+
+            ASSERT_NEAR( with.data()[ i ], expected, rounding * std::fabs( expected ) )
+                << "row " << i / kWideFeatures << ", feature " << i % kWideFeatures;
+        }
+    }
+
     // ====================================================================
     // E/D. Forward decode regime — build prefill shape, forward outer_size == 1
     //      (matvec path, no cuBLASLt). The build-context prefill->decode axis.

@@ -690,6 +690,24 @@ namespace Mila::Tests::Dnn::Components::Convolutions
         }
     }
 
+    // A prompt after another on the same component. Its first chunk is shorter than the 9-row window, so the rows it does
+    // not fill are read by the chunks after it: they must be a new sequence's zeros, not the last prompt's rows.
+    TYPED_TEST( CausalConv1dDilatedCudaTests, APromptAfterAnother_StartsWithAnEmptyWindow )
+    {
+        constexpr dim_t kFirstChunk = 4;
+        const shape_t whole_shape{ 1, kReferenceLength, TestFixture::kChannels };
+        auto host_x = this->sineHost( whole_shape );
+
+        auto conv = this->builtDilatedConv( 1, kReferenceLength );
+        auto device_whole = this->toDevice( host_x );
+        auto& whole_out_device = conv->prefill( device_whole, 0 );
+        conv->synchronize();
+        auto whole_out = this->toFloat( whole_out_device );
+
+        this->expectRowsMatch( *conv, host_x, whole_out, 0, kFirstChunk );
+        this->expectRowsMatch( *conv, host_x, whole_out, kFirstChunk, kReferenceLength - kFirstChunk );
+    }
+
     // A positive control for DilationThreeMatchesTorchConv1d: the same weights and input without dilation must
     // miss the reference by far more than that test's tolerance.
     TYPED_TEST( CausalConv1dDilatedCudaTests, DilationOneDiffersFromTheTorchDilatedReference )

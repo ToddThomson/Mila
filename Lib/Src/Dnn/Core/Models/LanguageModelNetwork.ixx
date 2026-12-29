@@ -312,14 +312,15 @@ namespace Mila::Dnn
         /**
          * @brief prefillFrom for a prompt with images in it (Gemma4Modality.md 5).
          *
-         * Each image's soft tokens take the place of its positions' token embeddings, and those positions attend each
-         * other in both directions. An image outside [start_offset, T) is passed over.
+         * Each image's soft tokens take the place of its positions' token embeddings. How those positions attend each other
+         * is the family's: Gemma 4's in both directions, Qwen 4's as text. An image outside [start_offset, T) is not embedded.
          *
          * @param input        Prompt token indices, shape [B, T]; what an image's positions hold is not read.
          * @param start_offset First position to compute, in [0, T); those before it are in the caches.
          * @param images       The prompt's images, in the order they lie in it; none is a prefill of text.
          * @throws std::logic_error      When there are images and the network was built without the means to read them.
-         * @throws std::invalid_argument When start_offset or T cuts an image, or one is longer than a prefill chunk.
+         * @throws std::invalid_argument When start_offset or T cuts an image, or one is longer than a prefill chunk, in a
+         *                               family whose images attend in both directions.
          */
         virtual TensorType& prefillWithImages( const TokenIndexType& input, dim_t start_offset, std::span<const PlacedImage> images )
         {

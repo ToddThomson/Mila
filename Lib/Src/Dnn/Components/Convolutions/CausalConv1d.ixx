@@ -99,6 +99,12 @@ namespace Mila::Dnn
          */
         TensorType& prefill( const TensorType& input, dim_t position_offset )
         {
+            // A chunk shorter than the window leaves some of its rows as they were: a new sequence's are zero.
+            if ( position_offset == 0 )
+            {
+                resetState();
+            }
+
             auto& output = run( input, position_offset > 0, true );
 
             this->publish( ComputePass::Prefill, "output", output );

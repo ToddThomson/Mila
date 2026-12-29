@@ -56,6 +56,7 @@ export import Compute.OperationType;
 // ====================================================================
 export import Compute.Observation;
 export import Compute.IExecutionContext;
+export import Compute.RotaryPosition;
 export import Compute.IDecodeRecording;
 export import Compute.DispatchTime;
 export import Compute.ExecutionContextFactory;
@@ -170,6 +171,7 @@ export import Dnn.KvCacheCompression;
 export import Dnn.DecodedImage;
 export import Dnn.PreparedImage;
 export import Dnn.PlacedImage;
+export import Dnn.ImagePatches;
 export import Dnn.ModelState;
 export import Dnn.SavedPosition;
 export import Dnn.PromptChunks;
@@ -328,6 +330,12 @@ export import Dnn.Components.Qwen4BlockWorkspace;
 export import Dnn.Components.Qwen4AttentionBlock;
 export import Dnn.Components.Qwen4DeltaNetBlock;
 export import Dnn.Components.Qwen4DraftHead;
+export import Dnn.Components.Qwen4RotaryPositions;
+export import Dnn.Components.Qwen4VisionTowerConfig;
+export import Dnn.Components.Qwen4VisionTowerWorkspace;
+export import Dnn.Components.Qwen4VisionLayer;
+export import Dnn.Components.Qwen4VisionMerger;
+export import Dnn.Components.Qwen4VisionTower;
 export import Dnn.Components.Qwen4Transformer;
 
 // ============================================================================
@@ -393,6 +401,7 @@ export import Dnn.Models.QwenModel;
 export import Dnn.Models.QwenModelConfig;
 export import Dnn.Models.Qwen4Model;
 export import Dnn.Models.Qwen4ModelConfig;
+export import Dnn.Models.Qwen4ImagePreparation;
 export import Dnn.Models.Qwen4ChatProtocol;
 export import Dnn.Models.QwenProtocol;
 export import Dnn.Models.QwenChatProtocol;

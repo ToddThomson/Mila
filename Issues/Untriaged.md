@@ -64,6 +64,12 @@ a package too old to open and says so. Found in the full suite.
 With the RTX 4070 first, Qwen 3.8 27B does not fit and the test fails on the refusal. Its neighbours skip when a model does not fit. Qwen 3.8 is deprecated, so removing the
 test is another answer. Found in the full suite.
 
+## Layer normalization at FP32 allocates two statistics tensors that its memory figures leave out
+
+`Lib/Src/Dnn/Compute/Devices/Cuda/Operations/Normalizations/LayerNorm/LayerNormOp.ixx` (`mean_tensor_`, `rstd_tensor_`), `Lib/Src/Dnn/Components/Normalization/LayerNorm/LayerNorm.ixx` @ 2577ec48
+
+Four bytes a row each, so small, and both the price and the count after a build leave them out, so they agree with each other. `RmsNorm` counts its own. GPT-2 alone uses it at FP32. Found while giving `LayerNorm` a shared output.
+
 ## Hidden characters written out for the model change what pasted code says
 
 `Lib/Src/Dnn/Models/Conversation/Conversation.Content.ixx` (`withHiddenWrittenOut`), `Specifications/Agents/Messages.md` 5.3 @ 1ad78ea7

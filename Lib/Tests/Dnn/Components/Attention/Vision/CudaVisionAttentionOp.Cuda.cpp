@@ -278,6 +278,13 @@ namespace Mila::Tests::Dnn::Components::Attention::Vision
             expectExact( width, height, VisionRotaryLayout::WholeHead );
     }
 
+    /// Qwen 4's larger pictures: a 2560 x 1440 screen, the normal size's most patches, and a strip one patch high.
+    TEST_F( CudaVisionAttentionTests, QwensLayoutIsExactToBf16OnLargePictures )
+    {
+        for ( const auto& [ width, height ] : { std::pair{ 160, 90 }, std::pair{ 128, 128 }, std::pair{ 16384, 1 } } )
+            expectExact( width, height, VisionRotaryLayout::WholeHead );
+    }
+
     TEST_F( CudaVisionAttentionTests, TheLayoutsDiffer )
     {
         const Image image = randomImage( 9, 7, 3 );

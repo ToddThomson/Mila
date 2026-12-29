@@ -64,6 +64,7 @@ namespace Mila::Dnn
     template<> struct functor_of<ActivationType::Sigmoid> { using type = Activations::Sigmoid; };
     template<> struct functor_of<ActivationType::LeakyRelu> { using type = Activations::LeakyRelu; };
     template<> struct functor_of<ActivationType::Mish> { using type = Activations::Mish; };
+    template<> struct functor_of<ActivationType::GeluExact> { using type = Activations::GeluExact; };
 
     // Exported because it is the enum->functor bridge for the WHOLE tree, not just for this
     // component: AttentionOutputGate reaches the same elementwise backend through it, and a

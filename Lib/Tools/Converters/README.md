@@ -23,7 +23,11 @@ Converters/
   Qwen4/
     convert_weights.py    — Qwen 4 (qwen4_exp, qwen4_moe), BF16 or Qwen's FP8 checkpoint; a skeleton until the chassis exists
     convert_drafter.py    — the checkpoint's draft head (mtp.*) and its Q4_0 copy of lm_head, a file of its own beside the weights
+    convert_image.py      — the checkpoint's vision tower (model.visual.*), a file of its own beside the weights
+    hf_qwen4_vision_tower_reference.py — what that tower makes of four images in HuggingFace, for its test
+    hf_qwen4_image_resize_reference.py — the grid and a hash of the pixels HuggingFace makes of drawn pictures, for Qwen 4's image preparation
     hf_qwen4_tiny_reference.py
+    hf_qwen4_tiny_image_reference.py — the tiny model on a prompt with two images, after hf_qwen4_tiny_reference.py
     tiny_draft_head_reference.py
     tiny_packed_files.py
     packed_weights.py     — which tensors Q4_0 and Q8_0 pack, and the packing, for the two files above that store them

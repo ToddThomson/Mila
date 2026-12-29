@@ -134,7 +134,7 @@ this spec removes.
 
 ## 5. The Elementwise Activation Primitive
 
-The eight elementwise activations collapse into a single component
+The elementwise activations collapse into a single component
 `Activation<TDeviceType, TPrecision, ActivationType TFn>` — the function is a
 **compile-time template parameter**, the same way `Linear` carries
 `TWeightQuantization`. The `ActivationType` enum remains in `ActivationConfig` /
@@ -155,9 +155,10 @@ bridges.
 - The same functor library is consumed by the `Swiglu` gate op (section 7), so the
   function math has one source of truth.
 
-Function-specific *runtime* parameters (LeakyReLU `alpha`, GELU approximation
-flavor) still ride in the config — `TFn` selects the function, the functor carries
-the scalar by value. `Gelu` is retained initially as the reference activation
+A function-specific *runtime* parameter (LeakyReLU `alpha`) still rides in the
+config — `TFn` selects the function, the functor carries the scalar by value. GELU's
+two forms are two functions, `Gelu` (the tanh approximation) and `GeluExact`, since
+each is a kernel of its own. `Gelu` is retained initially as the reference activation
 component; it folds into `Activation<…, ActivationType::Gelu>` as the unification
 lands. Test-wise this is the typed-sweep methodology applied to the function
 parameter.
@@ -170,7 +171,7 @@ per-element hot path is branch-free.
 
 1. **Shared functor library.** Each activation is a small POD functor exposing
    `fwd(x)` and `df(x)` (or `df_from_y(y)` where cheaper, e.g. sigmoid / tanh),
-   parameterized by value where needed (LeakyReLU `alpha`, GELU approximation). The
+   parameterized by value where needed (LeakyReLU `alpha`). The
    functors are annotated `MILA_HD` (= `__host__ __device__` under nvcc, empty
    otherwise), so the same definitions compile for the MSVC-built CPU op and the
    nvcc-built CUDA op. `MILA_HD` is the one sanctioned preprocessor use, confined to
@@ -191,7 +192,7 @@ per-element hot path is branch-free.
    launches its single specialized kernel directly — no host switch in `forward()`.
 
 4. **CPU op.** The same functor-templated loop; the inlined branch-free loop
-   auto-vectorizes (SIMD). One implementation yields all eight elementwise functions.
+   auto-vectorizes (SIMD). One implementation yields every elementwise function.
 
 5. **Backward** uses the same functor: `dx = dy * f'(x)` (or from the cached forward
    output where the derivative is cheaper from `y`).

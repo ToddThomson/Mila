@@ -3,7 +3,7 @@
  * @brief Configuration for the unified elementwise Activation component.
  *
  * Carries the ActivationType as serializable architecture metadata plus the
- * function-specific runtime scalars (LeakyReLU alpha, GELU approximation flavor).
+ * function-specific runtime scalar (LeakyReLU alpha).
  * The component itself is specialized on a compile-time ActivationType TFn; this
  * config is the data side of the config-describes / type-realizes split documented
  * in Specifications/Dnn/Components/FFN/FfnAndMoE.md section 5. The model factory bridges the runtime
@@ -16,7 +16,6 @@ import std;
 import Dnn.Component;
 import Dnn.ComponentConfig;
 import Dnn.ActivationType;
-import Dnn.ApproximationMethod;
 import Serialization.Metadata;
 
 namespace Mila::Dnn
@@ -42,6 +41,7 @@ namespace Mila::Dnn
             case ActivationType::Sigmoid:
             case ActivationType::LeakyRelu:
             case ActivationType::Mish:
+            case ActivationType::GeluExact:
                 return true;
             default:
                 return false;
@@ -82,19 +82,8 @@ namespace Mila::Dnn
             return std::forward<Self>( self );
         }
 
-        /**
-         * @brief Set the GELU approximation flavor. Ignored by other functions.
-         */
-        template <typename Self>
-        Self&& withGeluApproximation( this Self&& self, ApproximationMethod method )
-        {
-            self.gelu_approximation_ = method;
-            return std::forward<Self>( self );
-        }
-
         ActivationType getActivationType() const noexcept { return activation_type_; }
         float getLeakyReluAlpha() const noexcept { return leaky_relu_alpha_; }
-        ApproximationMethod getGeluApproximation() const noexcept { return gelu_approximation_; }
 
         /**
          * @brief Validate configuration.
@@ -117,8 +106,7 @@ namespace Mila::Dnn
             SerializationMetadata meta;
 
             meta.set( "activation_type", activationTypeToString( activation_type_ ) )
-                .set( "leaky_relu_alpha", leaky_relu_alpha_ )
-                .set( "gelu_approximation", std::string( ApproximationMethodToString( gelu_approximation_ ) ) );
+                .set( "leaky_relu_alpha", leaky_relu_alpha_ );
 
             return meta;
         }
@@ -134,24 +122,6 @@ namespace Mila::Dnn
             {
                 leaky_relu_alpha_ = *alpha;
             }
-
-            if ( auto approx = meta.tryGetString( "gelu_approximation" ) )
-            {
-                const std::string m = *approx;
-
-                if ( m == "Exact" )
-                {
-                    gelu_approximation_ = ApproximationMethod::Exact;
-                }
-                else if ( m == "Tanh" )
-                {
-                    gelu_approximation_ = ApproximationMethod::Tanh;
-                }
-                else if ( m == "Sigmoid" )
-                {
-                    gelu_approximation_ = ApproximationMethod::Sigmoid;
-                }
-            }
         }
 
         std::string toString() const override
@@ -159,8 +129,7 @@ namespace Mila::Dnn
             std::ostringstream oss;
             oss << "ActivationConfig( ";
             oss << "activation_type=" << activationTypeToString( activation_type_ ) << ", ";
-            oss << "leaky_relu_alpha=" << leaky_relu_alpha_ << ", ";
-            oss << "gelu_approximation=" << static_cast<std::string_view>( ApproximationMethodToString( gelu_approximation_ ) );
+            oss << "leaky_relu_alpha=" << leaky_relu_alpha_;
             oss << " )";
 
             return oss.str();
@@ -169,6 +138,5 @@ namespace Mila::Dnn
     private:
         ActivationType activation_type_{ ActivationType::Gelu };
         float leaky_relu_alpha_{ 0.01f };
-        ApproximationMethod gelu_approximation_{ ApproximationMethod::Tanh };
     };
 }

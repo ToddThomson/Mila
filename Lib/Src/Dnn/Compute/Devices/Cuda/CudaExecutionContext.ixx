@@ -12,11 +12,13 @@ module;
 #endif
 #include <cstdio>
 #include "Kernels/DecodePosition.cuh"
+#include "Kernels/RotaryPositions.cuh"
 
 export module Compute.CudaExecutionContext;
 
 import std;
 import Compute.IExecutionContext;
+import Compute.RotaryPosition;
 import Compute.IDecodeRecording;
 import Compute.CudaDecodeGraph;
 import Compute.DeviceAllocation;
@@ -475,6 +477,86 @@ namespace Mila::Dnn::Compute
             return position_ints_ + 1;
         }
 
+        void reserveRotaryPositions( dim_t rows, dim_t row_pairs, dim_t column_pairs ) override
+        {
+            if ( rows < 1 || row_pairs < 0 || column_pairs < 0 )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaExecutionContext: rotary positions for {} rows, with {} pairs by row and {} by column", rows, row_pairs,
+                    column_pairs ) );
+            }
+
+            if ( rotary_positions_ )
+            {
+                cudaCheckStatus( cudaStreamSynchronize( stream_ ) );
+                cudaFree( rotary_positions_ );
+                rotary_positions_ = nullptr;
+            }
+
+            cudaError_t err = cudaMalloc( &rotary_positions_, rotaryPositionInts( rows ) * sizeof( int ) );
+
+            if ( err != cudaSuccess )
+            {
+                cudaDiscardLastError();
+                rotary_positions_ = nullptr;
+
+                throw std::runtime_error(
+                    std::format( "Failed to allocate the rotary positions: {}", cudaGetErrorString( err ) ) );
+            }
+
+            rotary_position_rows_ = rows;
+            rotary_row_pairs_ = narrowToKernelIndex( row_pairs );
+            rotary_column_pairs_ = narrowToKernelIndex( column_pairs );
+
+            setRotaryPositions( {}, 0 );
+        }
+
+        [[nodiscard]] std::size_t rotaryPositionBytes( dim_t rows, std::size_t granularity ) const noexcept override
+        {
+            return occupiedDeviceBytes( rotaryPositionInts( rows ) * sizeof( int ), granularity );
+        }
+
+        void setRotaryPositions( std::span<const RotaryPosition> positions, dim_t shift ) override
+        {
+            if ( !rotary_positions_ )
+            {
+                IExecutionContext::setRotaryPositions( positions, shift );
+
+                return;
+            }
+
+            const dim_t rows = static_cast<dim_t>( positions.size() );
+
+            if ( rows > rotary_position_rows_ || rows + shift < 0 )
+            {
+                throw std::invalid_argument( std::format(
+                    "CudaExecutionContext: {} rotary positions and a shift of {} after them, where {} rows were reserved", rows,
+                    shift, rotary_position_rows_ ) );
+            }
+
+            host_rotary_positions_.clear();
+            host_rotary_positions_.reserve( rotaryPositionInts( rows ) );
+            host_rotary_positions_.insert( host_rotary_positions_.end(),
+                { narrowToKernelIndex( rows ), narrowToKernelIndex( shift ), rotary_row_pairs_, rotary_column_pairs_ } );
+
+            for ( const RotaryPosition& at : positions )
+            {
+                host_rotary_positions_.insert( host_rotary_positions_.end(),
+                    { narrowToKernelIndex( at.time ), narrowToKernelIndex( at.row ), narrowToKernelIndex( at.column ) } );
+            }
+
+            // From pageable memory the call returns once the positions are staged, so the host vector is free to change.
+            cudaCheckStatus( cudaMemcpyAsync( rotary_positions_, host_rotary_positions_.data(),
+                host_rotary_positions_.size() * sizeof( int ), cudaMemcpyHostToDevice, stream_ ) );
+        }
+
+        /// The table a rotary kernel reads its rows' positions from (Kernels/RotaryPositions.cuh), or null where a row's
+        /// position is the row. One address from the build on, so a recorded step may hold it.
+        [[nodiscard]] const int* getRotaryPositions() const noexcept
+        {
+            return rotary_positions_;
+        }
+
         /**
          * @brief Gets or grows the pinned host staging buffer for Host->Device transfers.
          *
@@ -569,6 +651,18 @@ namespace Mila::Dnn::Compute
         dim_t key_bounds_offset_{ 0 };
         dim_t key_bounds_rows_{ 0 };
         bool key_bounds_set_{ false };
+
+        // Null until a network that reads images reserves it: the header, then three ints a row.
+        int* rotary_positions_{ nullptr };
+        dim_t rotary_position_rows_{ 0 };
+        int rotary_row_pairs_{ 0 };
+        int rotary_column_pairs_{ 0 };
+        std::vector<int> host_rotary_positions_;
+
+        [[nodiscard]] static constexpr std::size_t rotaryPositionInts( dim_t rows ) noexcept
+        {
+            return static_cast<std::size_t>( Cuda::kRotaryPositionHeader + Cuda::kRotaryPositionAxes * rows );
+        }
 
         mutable void* cublaslt_workspace_{ nullptr };
         mutable std::size_t cublaslt_workspace_size_{ 0 };
@@ -714,6 +808,12 @@ namespace Mila::Dnn::Compute
                 position_ints_ = nullptr;
                 decode_position_set_ = false;
                 key_bounds_set_ = false;
+            }
+
+            if ( rotary_positions_ )
+            {
+                cudaFree( rotary_positions_ );
+                rotary_positions_ = nullptr;
             }
 
             if ( stream_created_ && stream_ )

@@ -1,0 +1,40 @@
+# Qwen 4 MoE: Journal
+
+How `Qwen4-MoE.md` was designed and built, in dated entries. It decides nothing; the spec does.
+
+## 2026-12-29: the second tower
+
+Two models in Mila see through a tower, and this was the second to be built. It went quickly because the first had been built the day before. The attention was already shared:
+the two towers have the same width, the same heads, even the same 27 layers, and differ in how a patch's place turns its queries and keys. So the first thing measured was
+that shared piece in this model's own layout, at the size of a full screen, before a line of the tower was written.
+
+What was missing was small and in unexpected places. The tower uses GELU in two forms, the tanh approximation in its layers and the exact one at its very end, and Mila had only the
+first. The configuration had long offered a choice between them. Nothing read it, so asking for the exact form quietly gave the other. The choice is gone, and the exact form is now a function of its own. Metal has
+no error function to compute it with, so a short polynomial was fitted for it, good to three parts in a million where its input is of ordinary size.
+
+A still picture is, to this model, a film of two identical frames. The obvious economy is to add the two halves of the first projection together and keep one. But the weights are stored in BF16, and a sum would have
+to be rounded back into it, a small error made once and carried by every picture. Both halves are kept. It costs 1.8 MB of 893, and a video, if it comes, needs them anyway.
+
+The first comparison with HuggingFace passed on one card and failed on the other, by a hair, on one small image. The bar had been taken from the first tower's test: no more than a quarter further from the exact answer than HuggingFace's own run in the same
+precision. Raising the bar would have been easy. Measuring it was better. On sixteen small images, HuggingFace's own error ranged from 2.2% to 5.1%, and on that one image it moved from 2.7% to 3.4% by choosing another of its own attention paths. Half
+the error of an image sits in a few of its tokens. One image is a roll of the dice, so the test now adds up nineteen, and over those Mila is as close as HuggingFace on both cards.
+
+The surprise was the time. A full screen took 1.8 seconds where arithmetic had said 1.1, and the profile named a kernel nobody had looked at: the one that adds a bias after a matrix product. It had been written for a few rows at a
+time, and used one thread for each column. Here it had 14,400 rows, and took longer than attention. The models Mila was built around have no biases, so nothing had ever asked it to be fast.
+
+Giving every number its own thread was a few lines, and changed none of them: the comparison with HuggingFace came out the same to the last printed digit. The screen now takes 1.14 seconds, as the arithmetic had said, and 0.97 on the other card.
+
+## 2026-12-29, later: a place that is not a row
+
+In every model Mila ran before this one, a token's position was its row in the cache. A picture breaks that. Its tokens share one moment in time and differ by row and column, and the text after it carries on from the largest number used, so a
+picture of 600 tokens moves the conversation on by 30. From then on every token's position and its row disagree, by an amount that belongs to the conversation.
+
+The easy way would have been to hand each decode step its position. But a decode step here is recorded once and played back for every token, so nothing that changes may be handed to it. The positions went where the step could find them by itself: one small table on the
+card, written when a prompt is read and when a conversation comes back. A model without pictures has no table, and its kernels read the row as they always did.
+
+The first comparison with pictures failed on some prompts and not on others, and passed whenever the network was new. That pointed at the picture the tower remembers from one prompt to the next, which was wrong. The same prompt as plain text failed too. A layer that
+keeps the last nine inputs did not empty them for a new prompt, and a first chunk shorter than nine left some of the old ones in place. No conversation had ever begun with so few tokens at a time. The tests do, because small pieces are where such things show.
+
+One row stayed out by 0.13 after that explained the rest. The sparse attention keeps the best blocks of keys, and at that row the second and third were 0.014 apart. HuggingFace, made to take the third, gave Mila's numbers. So neither was wrong, and the test's pictures were drawn again until no choice was that close.
+
+Then the real model was shown a drawing of a harbour. It named the sailing boat, the sunset and the lighthouse on the right. Shown the drawing mirrored, it said left.

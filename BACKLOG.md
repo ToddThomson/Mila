@@ -81,7 +81,7 @@ this tower and Qwen 4's; then the image file in the published package; Metal's a
 Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states, the same with the tower in
 either place; and on made-up devices of 12 to 48 GB, more memory never plans less.
 
-**Next:** the 26B-A4B's experts, the entry below, which make room for the tower; then the tower a layer at a time; then the shared workspace, for this tower and Qwen 4's.
+**Next:** Qwen 4's pictures in the planner and Mila Assistant, its own entry; then the shared workspace and a tower a layer at a time, for both models; then the 26B-A4B's experts, the entry below.
 The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready for images, and a tower in host memory runs in the decoder's prefill workspace.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
@@ -102,7 +102,7 @@ Serves the criterion that the 26B-A4B accepts an image at a context the plan sta
 Gate: a split model writes the same tokens as a whole one at the same context, chunk and cache; a machine that holds it whole with all of
 that keeps its rates; on 16 GB it writes 45 tokens a second or more with a long conversation loaded; Qwen 4's plans, tokens and rates do not change.
 
-**Next:** what is behind the card lost at a Qwen 4 test (`Issues/Untriaged.md`), then the shared code. Whether 12 GB stays in waits for the time to read a long prompt there.
+**Next:** after Qwen 4's pictures and the shared workspace: what is behind the card lost at a Qwen 4 test (`Issues/Untriaged.md`), then the shared code. Whether 12 GB stays in waits for the time to read a long prompt there.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Experts.md`
 
@@ -210,15 +210,13 @@ conversation of several turns and complete a tool call; the window on Linux is s
 
 `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` section 8
 
-#### Qwen 4 35B-A3B's vision tower is skipped when the model is converted
+#### No application can give Qwen 4 35B-A3B a picture
 
-`open` · `qwen` · `moe` · `mila-src` · `apps`
+`in progress` · `qwen` · `moe` · `mila-src` · `apps`
 
-The model reads images; `convert_weights.py` skips the tower's 333 tensors, 27 layers and about 447 million parameters. The
-prompt that carries media, prefix reuse by content and the applications' part come from Gemma 4's image input, which goes first.
-Left for this model: the tower on CUDA and Metal, a picture's three-part positions in the decoder's rotary embedding, the text
-after a picture continuing from a position that is no longer its row, the preprocessing, and the tower's bytes in the plan,
-where they compete with the context and the experts on the card.
+The model accepts images, and on CUDA `Qwen4Model` answers about one when it is loaded with the tower's weights file. Its chat protocol does not write a picture into a prompt yet.
+Left: the picture in the chat protocol, the image file in the package, the plan stating how large a picture it reads, Mila Assistant, Chat and the inference server; the real model
+against HuggingFace token for token, and a photograph; the tower, exact GELU and the three-part positions on Metal; and a run on Linux.
 
 Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states; Mila Assistant, Chat
 and the inference server each answer about an attached image with this model.

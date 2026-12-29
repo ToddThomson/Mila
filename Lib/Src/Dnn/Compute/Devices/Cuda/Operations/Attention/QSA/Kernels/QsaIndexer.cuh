@@ -33,6 +33,7 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
     {
         int host;
         const int* device;     ///< read in place of host when not null
+        const int* rotary;     ///< where each cache row stands (RotaryPositions.cuh); null where a position is its row
     };
 
     /// Rotate each query head in place at its token's position. @p query is [B, T, heads, head_dim].
@@ -44,7 +45,7 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
     /**
      * @brief The compressed key of every block that completes in this call, into @p cache [B, max_blocks, head_dim].
      *
-     * kc[b] = RoPE_at(b * ratio)( RmsNorm_k( mean( raw keys of block b ) ) ). A block's earlier tokens are read from
+     * kc[b] = RoPE_at(b * ratio)( RmsNorm_k( mean( raw keys of block b ) ) ), at its first token's position. A block's earlier tokens are read from
      * @p open_block [B, ratio, head_dim], the raw keys of the block still open before the call; its later ones from
      * @p keys [B, T, head_dim]. Run before cuda_qsa_store_open_block, which overwrites the slots read here.
      */

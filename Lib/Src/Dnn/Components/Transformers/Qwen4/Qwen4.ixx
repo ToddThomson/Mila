@@ -12,6 +12,10 @@ import Dnn.Components.Qwen4Config;
 import Dnn.Components.Qwen4AttentionBlock;
 import Dnn.Components.Qwen4DeltaNetBlock;
 import Dnn.Components.Qwen4DraftHead;
+import Dnn.Components.Qwen4RotaryPositions;
+import Dnn.Components.Qwen4VisionTower;
+import Dnn.Components.Qwen4VisionTowerConfig;
+import Dnn.PlacedImage;
 import Dnn.Components.ITransformerBlock;
 
 import Dnn.Tensor;
@@ -86,6 +90,10 @@ namespace Mila::Dnn
      * of them from the device than the plan has room for (Dnn/Models/Qwen4/Qwen4-MoE.md 6.1). Every pass that writes rows claims them
      * first (claimCacheRows), which takes the copies out of their way.
      *
+     * With a vision tower (addVisionTower), a prefill puts an image's soft tokens in the place of its positions' embeddings,
+     * and every token turns by the position the prompt's images give it (Qwen4RotaryPositions). Images attend causally, as
+     * text does, so a chunk may end inside one.
+     *
      * With a draft head (addDraftHead), every pass hands the head its rows, and draftTokensWhileSure() proposes the next
      * tokens for decodeTokens() to check (Dnn/Models/Qwen4/Qwen4-MoE.md 9, decision 7).
      *
@@ -126,6 +134,11 @@ namespace Mila::Dnn
         using ExpertBankType = typename DeltaNetBlockType::FeedForwardType::ExpertsType;
         using DraftHeadType = Qwen4DraftHead<TDeviceType, TPrecision, TExpertQuantization, TTableResidency, TKvCachePolicy,
             TDenseQuantization>;
+
+        using VisionTowerType = Qwen4VisionTower<TDeviceType, TPrecision>;
+
+        /// Where an image can be read: where the vision tower's operations and the table of rotary positions are, CUDA in BF16.
+        static constexpr bool kImagesRun = TDeviceType == DeviceType::Cuda && TPrecision == TensorDataType::BF16;
 
         /// Whether a prefill can copy split banks' host experts to the device: Q4_0 on CUDA.
         static constexpr bool kStagesExperts = ExpertBankType::kStagesExperts;
@@ -213,6 +226,19 @@ namespace Mila::Dnn
          */
         TensorType& prefillFrom( const TokenIndexType& input, dim_t start_offset ) override
         {
+            return prefillWithImages( input, start_offset, {} );
+        }
+
+        /**
+         * @brief prefillFrom() for a prompt with images in it.
+         *
+         * @p start_offset, the end of @p input and a chunk's may each lie inside an image. Every image of the prompt is given,
+         * those before @p start_offset too, since the positions of the tokens after them follow from them.
+         *
+         * @throws std::logic_error When there are images and addVisionTower() was not called.
+         */
+        TensorType& prefillWithImages( const TokenIndexType& input, dim_t start_offset, std::span<const PlacedImage> images ) override
+        {
             if ( !this->isBuilt() )
                 throw std::runtime_error( "Qwen4Transformer must be built before calling prefill()." );
 
@@ -225,10 +251,15 @@ namespace Mila::Dnn
                     "Qwen4Transformer::prefillFrom: start_offset {} must lie inside the prompt (length {})", start_offset, T_prompt ) );
             }
 
+            if ( !images.empty() )
+                requireImagesRead( B );
+
             if ( start_offset == 0 )
                 undecided_ = {};
 
+            // Before the positions are set: the tokens it takes in are the last prompt's.
             takeDecodedTokens( start_offset );
+            setRotaryPositions( images );
             this->discardSavedPositionsAt( start_offset );
 
             // One that a prefill ended by an exception left behind.
@@ -271,7 +302,7 @@ namespace Mila::Dnn
                         expert_staging_->begin();
                 }
 
-                TensorType* stream = &embedStreams( chunk_input, B, T_last );
+                TensorType* stream = &embedStreams( chunk_input, B, T_last, offset, images );
 
                 for ( std::size_t i = 0; i < blocks_.size(); ++i )
                 {
@@ -688,6 +719,7 @@ namespace Mila::Dnn
         {
             const dim_t length = state.cached_length;
             undecided_ = {};
+            setRotaryPositions( state.cached_images );
 
             claimCacheRows( length, true );
             requireRowsClaimed( length );
@@ -755,6 +787,61 @@ namespace Mila::Dnn
             draft_head_->loadParameters( reader );
 
             fillExpertCopies( config_.getNumLayers(), config_.getNumLayers() + 1 );
+        }
+
+        // ====================================================================
+        // Images (Dnn/Models/Qwen4/Qwen4-MoE.md 2.1)
+        // ====================================================================
+
+        /**
+         * @brief Build the checkpoint's vision tower beside the layers: a child of this network, priced and built with it,
+         *        before build().
+         *
+         * @param tower_config The tower's geometry, Qwen4VisionTowerConfig::fromMetadata() of its weights, and the most soft
+         *                     tokens an image is given.
+         * @throws std::logic_error      When built already, or a tower was added before.
+         * @throws std::invalid_argument When the tower is another model's.
+         */
+        void addVisionTower( const Qwen4VisionTowerConfig& tower_config ) requires ( kImagesRun )
+        {
+            if ( this->isBuilt() || vision_tower_ != nullptr )
+                throw std::logic_error( "Qwen4Transformer::addVisionTower: before build(), once" );
+
+            if ( tower_config.getModelDim() != config_.getModelDim() )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4Transformer::addVisionTower: the image weights are for a model of width {}, and this one's is {}",
+                    tower_config.getModelDim(), config_.getModelDim() ) );
+            }
+
+            // The last pair of each: the axes are interleaved time, row, column.
+            if ( std::max( 3 * tower_config.getRowPairs() - 2, 3 * tower_config.getColumnPairs() - 1 ) >= config_.getRotaryDim() / 2 )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4Transformer::addVisionTower: {} pairs turn by an image's row and {} by its column, and a head turns {}",
+                    tower_config.getRowPairs(), tower_config.getColumnPairs(), config_.getRotaryDim() / 2 ) );
+            }
+
+            vision_tower_ = std::make_shared<VisionTowerType>( this->getName() + ".vision_tower", tower_config );
+
+            this->addComponent( vision_tower_ );
+        }
+
+        /// Whether a vision tower was added, and so whether a prompt may hold images.
+        [[nodiscard]] bool hasVisionTower() const noexcept
+        {
+            // By the raw pointer: an operator looked up on the shared one completes the tower's type where it has no operations.
+            return vision_tower_.get() != nullptr;
+        }
+
+        /// Load the vision tower's own weights file.
+        void loadImageParameters( WeightsReader& reader ) requires ( kImagesRun )
+        {
+            if ( vision_tower_ == nullptr )
+                throw std::logic_error( "Qwen4Transformer::loadImageParameters: no vision tower was added" );
+
+            embedded_image_.reset();
+            vision_tower_->loadParameters( reader );
         }
 
         // ====================================================================
@@ -965,6 +1052,10 @@ namespace Mila::Dnn
 
             // The execution context is this network's own, and what it holds is priced here once.
             const std::size_t granularity = allocationGranularity( this->getDeviceId() );
+
+            if ( hasVisionTower() && this->isBuilt() )
+                stats.device_state_bytes += this->getExecutionContext()->rotaryPositionBytes( cache_rows_, granularity );
+
             stats.device_state_bytes += this->getExecutionContext()->getHeldDeviceBytes( granularity );
             stats.device_scratch_bytes = std::max( stats.device_scratch_bytes,
                 NetworkBase::samplingScratchBytes( config_.getVocabSize(), config_.getDecodeTokens(), granularity ) );
@@ -1005,6 +1096,16 @@ namespace Mila::Dnn
 
             if ( draft_head_ )
                 stats += draft_head_->getRequiredMemory( block_context );
+
+            if constexpr ( kImagesRun )
+            {
+                if ( vision_tower_ )
+                {
+                    stats += vision_tower_->getRequiredMemory( imageContext( context ) );
+                    stats.device_state_bytes +=
+                        this->getExecutionContext()->rotaryPositionBytes( T, context.getAllocationGranularity() );
+                }
+            }
 
             const BuildContext final_context = finalContext( context );
 
@@ -1232,6 +1333,18 @@ namespace Mila::Dnn
                 draft_head_->setUseFlashPrefill( usesFlashPrefill() );
             }
 
+            if constexpr ( kImagesRun )
+            {
+                embedded_image_.reset();
+
+                if ( vision_tower_ )
+                {
+                    const Qwen4VisionTowerConfig& tower = vision_tower_->getConfig();
+                    vision_tower_->build( imageContext( context ) );
+                    exec_context_->reserveRotaryPositions( T, tower.getRowPairs(), tower.getColumnPairs() );
+                }
+            }
+
             if ( context.isInferenceMode() )
             {
                 // score_width MUST match the flash decision set on each attention block above.
@@ -1414,6 +1527,74 @@ namespace Mila::Dnn
 
         // When addDraftHead() added one; owned by the component tree as well.
         std::shared_ptr<DraftHeadType> draft_head_{ nullptr };
+
+        // When addVisionTower() added one, and the image whose soft tokens its output holds: the next chunk's too, when a
+        // chunk ended inside it.
+        std::shared_ptr<VisionTowerType> vision_tower_{ nullptr };
+        std::optional<PreparedImage> embedded_image_;
+
+        void requireImagesRead( dim_t sequences ) const
+        {
+            if ( !hasVisionTower() )
+                throw std::logic_error( "Qwen4Transformer::prefillWithImages: this network has no vision tower (addVisionTower)" );
+
+            if ( sequences != 1 )
+            {
+                throw std::invalid_argument( std::format(
+                    "Qwen4Transformer::prefillWithImages: images are read for one sequence, and the prompt has {}", sequences ) );
+            }
+        }
+
+        /// Turn every later pass's tokens by the positions of the conversation that holds @p images; it stays until the next
+        /// prompt or conversation, since a decode step reads it.
+        void setRotaryPositions( std::span<const PlacedImage> images )
+        {
+            if ( !hasVisionTower() )
+                return;
+
+            const Qwen4RotaryPositions positions = Qwen4RotaryPositions::around( images );
+            exec_context_->setRotaryPositions( positions.rows, positions.shift );
+        }
+
+        /// Write the soft tokens of each image in [first, first + the chunk's rows) over those rows of its token embeddings.
+        void embedImages( [[maybe_unused]] TensorType& embedded, [[maybe_unused]] dim_t first,
+            [[maybe_unused]] std::span<const PlacedImage> images )
+        {
+            if constexpr ( kImagesRun )
+            {
+                const dim_t width = config_.getModelDim();
+                const dim_t end = first + embedded.shape()[ 1 ];
+
+                for ( const PlacedImage& placed : images )
+                {
+                    const dim_t from = std::max( first, placed.position );
+                    const dim_t to = std::min( end, placed.end() );
+
+                    if ( from >= to )
+                        continue;
+
+                    if ( !embedded_image_ || !( *embedded_image_ == placed.image ) )
+                    {
+                        embedded_image_.reset();
+                        soft_tokens_ptr_ = &vision_tower_->embed( placed.image );
+                        embedded_image_ = placed.image;
+                    }
+
+                    const shape_t rows{ 1, to - from, width };
+                    auto target = embedded.view( rows, ( from - first ) * width );
+                    copy( soft_tokens_ptr_->view( rows, ( from - placed.position ) * width ), target, this->getExecutionContext() );
+                }
+            }
+        }
+
+        // The tower's output, for embedded_image_.
+        TensorType* soft_tokens_ptr_{ nullptr };
+
+        /// The context the vision tower is built and priced at: one image of the most tokens it is given.
+        BuildContext imageContext( const BuildContext& context ) const requires ( kImagesRun )
+        {
+            return context.forChild( shape_t{ 1, vision_tower_->getConfig().getMaxTokens(), vision_tower_->squareDim() } );
+        }
 
         // Non-owning views of the layer list, valid after build; the component tree owns the blocks. embeddings_ holds
         // each layer's per-layer embedding, null where it has none.
@@ -1672,10 +1853,13 @@ namespace Mila::Dnn
         }
 
         /// The token embedding of @p tokens, repeated into the n streams: S_0 = [e, e, ..., e] (Qwen4.md 3.1). The
-        /// embedding itself stays in its own output, where a draft head reads it after the layers.
-        TensorType& embedStreams( const TokenIndexType& tokens, dim_t B, dim_t T )
+        /// embedding itself stays in its own output, where a draft head reads it after the layers. In a prefill, the rows from
+        /// @p first of the prompt, those of its @p images hold their soft tokens.
+        TensorType& embedStreams( const TokenIndexType& tokens, dim_t B, dim_t T, dim_t first = 0,
+            std::span<const PlacedImage> images = {} )
         {
             auto& embedded = token_embedding_->forward( tokens );
+            embedImages( embedded, first, images );
 
             streams_view_.emplace( streams_->view( shape_t{ B, T, config_.getStreamWidth() } ) );
             repeat( embedded, *streams_view_, this->getExecutionContext() );

@@ -592,7 +592,11 @@ namespace Mila::Tests::Dnn::Components::Normalization::LayerNorm
 
             const Bf16Tensor device_input = toBf16( input );
             const HostTensor rounded_input = toFloat( device_input );
-            const HostTensor output = toFloat( norm.forward( device_input ) );
+            const auto& device_output = norm.forward( device_input );
+
+            // The norm runs on a stream of its own, which the copy's does not wait for.
+            norm.synchronize();
+            const HostTensor output = toFloat( device_output );
 
             std::vector<float> expected;
             referenceForward( rounded_input.data(), weight.data(), has_bias ? bias.data() : nullptr, rows, channels, epsilon, expected );
@@ -629,6 +633,54 @@ namespace Mila::Tests::Dnn::Components::Normalization::LayerNorm
     {
         expectMatchesReference( 2, 6912, true, 1e-5f, true );
         expectMatchesReference( 2, 6912, true, 1e-3f, true );
+    }
+
+    // A slot wider than the build, as a workspace gives: the values are the norm's own, the output has the input's shape, and
+    // the slot is its installer's to count.
+    TEST_F( LayerNormBf16CudaTests, InstalledOutput_IsWrittenAndNotCounted )
+    {
+        const shape_t shape{ 1, 5, 96 };
+        const BuildContext context = BuildContext( shape, RuntimeMode::Inference )
+            .withAllocationGranularity( allocationGranularity( Device::Cuda( 0 ) ) );
+        const LayerNormConfig config( shape_t{ 96 } );
+        HostTensor input( Device::Cpu(), shape );
+
+        for ( dim_t i = 0; i < input.size(); ++i )
+            input.data()[ i ] = static_cast<float>( std::sin( 0.37 * static_cast<double>( i ) ) );
+
+        const Bf16Tensor device_input = toBf16( input );
+
+        Norm own( "own", config, Device::Cuda( 0 ) );
+        own.build( context );
+        const auto& own_output = own.forward( device_input );
+        own.synchronize();
+        const HostTensor expected = toFloat( own_output );
+
+        auto slot = std::make_shared<Bf16Tensor>( Device::Cuda( 0 ), shape_t{ 1, 8, 128 } );
+        Norm shared( "shared", config, Device::Cuda( 0 ) );
+        shared.installSharedOutput( slot );
+        const MemoryStats priced = shared.getRequiredMemory( context );
+        shared.build( context );
+        const auto& output = shared.forward( device_input );
+        shared.synchronize();
+
+        EXPECT_EQ( output.shape(), shape );
+        EXPECT_EQ( output.rawData(), slot->rawData() );
+
+        const HostTensor values = toFloat( output );
+
+        for ( dim_t i = 0; i < values.size(); ++i )
+            ASSERT_EQ( values.data()[ i ], expected.data()[ i ] ) << "at index " << i;
+
+        EXPECT_EQ( shared.getMemoryStats().device_state_bytes, 0u );
+        EXPECT_EQ( priced.device_state_bytes, 0u );
+        EXPECT_EQ( priced.device_parameter_bytes, shared.getMemoryStats().device_parameter_bytes );
+        EXPECT_GT( own.getMemoryStats().device_state_bytes, 0u );
+        EXPECT_THROW( shared.installSharedOutput( slot ), std::logic_error );
+
+        Norm small( "small", config, Device::Cuda( 0 ) );
+        small.installSharedOutput( std::make_shared<Bf16Tensor>( Device::Cuda( 0 ), shape_t{ 1, 4, 96 } ) );
+        EXPECT_THROW( small.build( context ), std::invalid_argument );
     }
 
     TEST_F( LayerNormBf16CudaTests, Build_RefusesTraining )

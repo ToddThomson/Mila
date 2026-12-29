@@ -14,9 +14,10 @@ namespace Mila::Dnn
     /**
      * @brief An image and the prompt position of its first token.
      *
-     * An image's tokens attend each other in both directions, so they are prefilled in one chunk and a cache that holds
-     * some of them holds none a later prompt can use (Gemma4Modality.md 5.4). The functions below keep to that. Each
-     * takes a prompt's images in the order they lie in it.
+     * Where a family's image tokens attend each other in both directions, as Gemma's do, they are prefilled in one chunk,
+     * and a cache that holds some of them holds none a later prompt can use (Gemma4Modality.md 5.4): prefillChunkEnd() and
+     * outsideImages() keep to that. Where they attend causally, as Qwen 4's do, an image may be cut as text may, and neither
+     * is needed. Each function takes a prompt's images in the order they lie in it.
      */
     export struct PlacedImage
     {
@@ -83,7 +84,7 @@ namespace Mila::Dnn
 
     /**
      * @brief Where the prefill chunk that starts at `from` ends: `chunk` positions on, or at the end of the prompt, or
-     *        before the first image that would be cut.
+     *        before the first image that would be cut. For images that are read whole.
      *
      * An image past the end of the prompt is passed over, so a prompt's own images serve a prefill of its beginning.
      *

@@ -229,26 +229,42 @@ namespace Mila::Dnn::Compute::Cuda::Linear
     // =========================================================================
 
     /**
-     * One thread per output feature; iterates over all outer_size tokens.
-     * Grid: ceil(out_features / kBlockSize) blocks of kBlockSize threads.
+     * One thread per element: a block is one token (x) and one span of kBiasBlockSize features (y). Tokens take x
+     * because a grid's y stops at 65,535, which a vision tower's patches pass.
      */
+    constexpr int kBiasBlockSize = 256;
+
+    __device__ __forceinline__ float add_bias( float value, float bias )
+    {
+        return value + bias;
+    }
+
+    __device__ __forceinline__ __nv_bfloat16 add_bias( __nv_bfloat16 value, __nv_bfloat16 bias )
+    {
+        return __float2bfloat16( __bfloat162float( value ) + __bfloat162float( bias ) );
+    }
+
+    template <typename TElement>
     __global__ void add_bias_kernel(
-        __nv_bfloat16* __restrict__ output,
-        const __nv_bfloat16* __restrict__ bias,
-        int outer_size,
+        TElement* __restrict__ output,
+        const TElement* __restrict__ bias,
         int out_features )
     {
-        const int out = static_cast<int>( blockIdx.x ) * blockDim.x + static_cast<int>( threadIdx.x );
+        const int out = static_cast<int>( blockIdx.y * blockDim.x + threadIdx.x );
+
         if ( out >= out_features )
             return;
 
-        const float bias_val = __bfloat162float( bias[ out ] );
+        TElement& element = output[ static_cast<int64_t>( blockIdx.x ) * out_features + out ];
+        element = add_bias( element, bias[ out ] );
+    }
 
-        for ( int t = 0; t < outer_size; ++t )
-        {
-            const int index = t * out_features + out;
-            output[ index ] = __float2bfloat16( __bfloat162float( output[ index ] ) + bias_val );
-        }
+    template <typename TElement>
+    void launch_add_bias( TElement* output, const TElement* bias, int outer_size, int out_features, cudaStream_t stream )
+    {
+        const dim3 grid( outer_size, ( out_features + kBiasBlockSize - 1 ) / kBiasBlockSize );
+
+        add_bias_kernel<TElement><<<grid, kBiasBlockSize, 0, stream>>>( output, bias, out_features );
     }
 
     void cuda_add_bias(
@@ -258,31 +274,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         int out_features,
         cudaStream_t stream )
     {
-        constexpr int kBlockSize = 256;
-        const int grid_size = ( out_features + kBlockSize - 1 ) / kBlockSize;
-
-        add_bias_kernel<<<grid_size, kBlockSize, 0, stream>>>(
-            output, bias, outer_size, out_features );
-    }
-
-    // FP32 counterpart for the non-quantized prefill path (see header note).
-    __global__ void add_bias_kernel_f32(
-        float* __restrict__ output,
-        const float* __restrict__ bias,
-        int outer_size,
-        int out_features )
-    {
-        const int out = static_cast<int>( blockIdx.x ) * blockDim.x + static_cast<int>( threadIdx.x );
-        if ( out >= out_features )
-            return;
-
-        const float bias_val = bias[ out ];
-
-        for ( int t = 0; t < outer_size; ++t )
-        {
-            const int index = t * out_features + out;
-            output[ index ] += bias_val;
-        }
+        launch_add_bias( output, bias, outer_size, out_features, stream );
     }
 
     void cuda_add_bias(
@@ -292,10 +284,6 @@ namespace Mila::Dnn::Compute::Cuda::Linear
         int out_features,
         cudaStream_t stream )
     {
-        constexpr int kBlockSize = 256;
-        const int grid_size = ( out_features + kBlockSize - 1 ) / kBlockSize;
-
-        add_bias_kernel_f32<<<grid_size, kBlockSize, 0, stream>>>(
-            output, bias, outer_size, out_features );
+        launch_add_bias( output, bias, outer_size, out_features, stream );
     }
 }

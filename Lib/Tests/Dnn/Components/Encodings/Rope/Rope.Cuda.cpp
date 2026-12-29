@@ -23,12 +23,17 @@
  */
 
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <span>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 import Mila;
@@ -341,6 +346,125 @@ namespace Mila::Tests::Dnn::Components::Encodings::Rope
 
         this->expectClose( this->toFloat( device_q ), expected_q, "prefill Q" );
         this->expectClose( this->toFloat( device_k ), expected_k, "prefill K" );
+    }
+
+    // Rows 3 to 8 are an image of 2 rows by 3 columns, so the text after them stands 3 places before its row. Of the four
+    // pairs, the first and the last turn by time, the second by the row and the third by the column.
+    TYPED_TEST( RopeCudaTests, RotaryPositions_TurnEachPairByItsOwnAxis )
+    {
+        constexpr dim_t kTokens = 12;
+        constexpr dim_t kShift = -3;
+        std::vector<RotaryPosition> positions{ { 0, 0, 0 }, { 1, 1, 1 }, { 2, 2, 2 } };
+
+        for ( dim_t i = 0; i < 6; ++i )
+            positions.push_back( { 3, 3 + i / 3, 3 + i % 3 } );
+
+        // Each row rotated by a component that knows no such positions, once at each axis's own.
+        const auto rotatedAt = [&]( auto axis )
+        {
+            auto rope = this->builtRope( shape_t{ 1, kMaxSeq }, RuntimeMode::Inference );
+            std::vector<float> q;
+            std::vector<float> k;
+            auto whole_q = this->spreadHost( shape_t{ 1, kTokens, kChannels }, 0.0f );
+            auto whole_k = this->spreadHost( shape_t{ 1, kTokens, kKvChannels }, 1.7f );
+
+            for ( dim_t row = 0; row < kTokens; ++row )
+            {
+                typename TestFixture::HostFp32 row_q( Device::Cpu(), shape_t{ 1, 1, kChannels } );
+                typename TestFixture::HostFp32 row_k( Device::Cpu(), shape_t{ 1, 1, kKvChannels } );
+                std::copy_n( whole_q.data() + row * kChannels, kChannels, row_q.data() );
+                std::copy_n( whole_k.data() + row * kKvChannels, kKvChannels, row_k.data() );
+                auto device_q = this->toDevice( row_q );
+                auto device_k = this->toDevice( row_k );
+
+                rope->prefill( device_q, device_k, row < std::ssize( positions ) ? positions[ row ].*axis : row + kShift );
+                rope->synchronize();
+
+                const auto out_q = this->toFloat( device_q );
+                const auto out_k = this->toFloat( device_k );
+                q.insert( q.end(), out_q.data(), out_q.data() + out_q.size() );
+                k.insert( k.end(), out_k.data(), out_k.data() + out_k.size() );
+            }
+
+            return std::pair{ q, k };
+        };
+
+        const std::array by_axis{ rotatedAt( &RotaryPosition::time ), rotatedAt( &RotaryPosition::row ), rotatedAt( &RotaryPosition::column ) };
+        constexpr std::array<std::size_t, 4> kAxisOfPair{ 0, 1, 2, 0 };
+
+        auto rope = this->builtRope( shape_t{ 1, kMaxSeq }, RuntimeMode::Inference );
+        auto* context = rope->getExecutionContext();
+        context->reserveRotaryPositions( kMaxSeq, 1, 1 );
+        context->setRotaryPositions( positions, kShift );
+
+        const auto expectRows = [&]( dim_t first, dim_t count, bool decode )
+        {
+            auto whole_q = this->toDevice( this->spreadHost( shape_t{ 1, kTokens, kChannels }, 0.0f ) );
+            auto whole_k = this->toDevice( this->spreadHost( shape_t{ 1, kTokens, kKvChannels }, 1.7f ) );
+            auto q = whole_q.view( shape_t{ 1, count, kChannels }, first * kChannels );
+            auto k = whole_k.view( shape_t{ 1, count, kKvChannels }, first * kKvChannels );
+
+            if ( decode )
+            {
+                context->setDecodePosition( first );
+                rope->decode( q, k, first );
+            }
+            else
+            {
+                rope->prefill( q, k, first );
+            }
+
+            rope->synchronize();
+
+            const auto out_q = this->toFloat( whole_q );
+            const auto out_k = this->toFloat( whole_k );
+
+            for ( dim_t row = first; row < first + count; ++row )
+            {
+                for ( dim_t i = 0; i < kChannels; ++i )
+                    EXPECT_EQ( out_q.data()[ row * kChannels + i ], by_axis[ kAxisOfPair[ i % 4 ] ].first[ row * kChannels + i ] )
+                        << ( decode ? "decode" : "prefill" ) << " from " << first << ", q row " << row << " channel " << i;
+
+                for ( dim_t i = 0; i < kKvChannels; ++i )
+                    EXPECT_EQ( out_k.data()[ row * kKvChannels + i ], by_axis[ kAxisOfPair[ i % 4 ] ].second[ row * kKvChannels + i ] )
+                        << ( decode ? "decode" : "prefill" ) << " from " << first << ", k row " << row << " channel " << i;
+            }
+        };
+
+        expectRows( 0, kTokens, false );
+        expectRows( 5, 6, false );
+        expectRows( 10, 1, true );
+        expectRows( 7, 4, true );
+
+        // None set is every row at its own index again.
+        context->setRotaryPositions( {}, 0 );
+        auto plain = this->builtRope( shape_t{ 1, kMaxSeq }, RuntimeMode::Inference );
+        auto q = this->toDevice( this->spreadHost( shape_t{ 1, kTokens, kChannels }, 0.0f ) );
+        auto k = this->toDevice( this->spreadHost( shape_t{ 1, kTokens, kKvChannels }, 1.7f ) );
+        auto plain_q = this->toDevice( this->spreadHost( shape_t{ 1, kTokens, kChannels }, 0.0f ) );
+        auto plain_k = this->toDevice( this->spreadHost( shape_t{ 1, kTokens, kKvChannels }, 1.7f ) );
+        rope->prefill( q, k, 0 );
+        rope->synchronize();
+        plain->prefill( plain_q, plain_k, 0 );
+        plain->synchronize();
+
+        const auto out = this->toFloat( q );
+        const auto expected = this->toFloat( plain_q );
+        EXPECT_EQ( std::memcmp( out.data(), expected.data(), static_cast<std::size_t>( out.size() ) * sizeof( float ) ), 0 );
+    }
+
+    TYPED_TEST( RopeCudaTests, RotaryPositions_AreRefusedPastTheRowsReserved )
+    {
+        auto context = createExecutionContext( Device::Cuda( 0 ) );
+        const std::vector<RotaryPosition> three( 3, RotaryPosition{ 0, 0, 0 } );
+
+        EXPECT_THROW( context->setRotaryPositions( three, 0 ), std::logic_error );
+        EXPECT_NO_THROW( context->setRotaryPositions( {}, 0 ) );
+
+        context->reserveRotaryPositions( 2, 1, 1 );
+        EXPECT_THROW( context->setRotaryPositions( three, 0 ), std::invalid_argument );
+        EXPECT_THROW( context->setRotaryPositions( std::span( three ).first( 2 ), -3 ), std::invalid_argument );
+        EXPECT_NO_THROW( context->setRotaryPositions( std::span( three ).first( 2 ), -1 ) );
     }
 
     TYPED_TEST( RopeCudaTests, Decode_RotatesAtExplicitPosition )

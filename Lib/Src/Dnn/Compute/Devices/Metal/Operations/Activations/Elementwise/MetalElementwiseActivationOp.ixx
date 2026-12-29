@@ -33,6 +33,7 @@ namespace Mila::Dnn::Compute::Metal::Activation
 
         if constexpr ( std::is_same_v<TFunctor, Identity> ) { return "identity"; }
         else if constexpr ( std::is_same_v<TFunctor, GeluTanh> ) { return "gelu_tanh"; }
+        else if constexpr ( std::is_same_v<TFunctor, GeluExact> ) { return "gelu_exact"; }
         else if constexpr ( std::is_same_v<TFunctor, Silu> ) { return "silu"; }
         else if constexpr ( std::is_same_v<TFunctor, Relu> ) { return "relu"; }
         else if constexpr ( std::is_same_v<TFunctor, Tanh> ) { return "tanh"; }

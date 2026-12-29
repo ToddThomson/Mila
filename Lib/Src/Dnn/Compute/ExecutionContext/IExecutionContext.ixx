@@ -10,6 +10,7 @@ import Compute.DeviceId;
 import Compute.Observation;
 import Compute.IDecodeRecording;
 import Compute.DispatchTime;
+import Compute.RotaryPosition;
 import Dnn.TensorTypes;
 
 namespace Mila::Dnn::Compute
@@ -116,6 +117,47 @@ namespace Mila::Dnn::Compute
         /// Return the next prefill to causal attention. Safe when no bounds are set.
         virtual void clearPrefillKeyBounds() noexcept
         {
+        }
+
+        /**
+         * @brief Give every cache row a rotary position of its own from here on, for prompts that hold images.
+         *
+         * A network that reads images calls it once in its build. Until setRotaryPositions() says otherwise each row's
+         * position is the row, as without it.
+         *
+         * @param rows         The most rows whose positions may be set: the context length.
+         * @param row_pairs    Channel pairs of a head that turn by an image's row.
+         * @param column_pairs Channel pairs that turn by its column; the rest turn by time.
+         * @throws std::logic_error On a context whose rotary embedding takes a row's position from the row alone.
+         */
+        virtual void reserveRotaryPositions( [[maybe_unused]] dim_t rows, [[maybe_unused]] dim_t row_pairs,
+            [[maybe_unused]] dim_t column_pairs )
+        {
+            throw std::logic_error( "IExecutionContext: this context's rotary embedding takes no positions" );
+        }
+
+        /// Device bytes reserveRotaryPositions( rows, ... ) allocates; zero where it is refused.
+        [[nodiscard]] virtual std::size_t rotaryPositionBytes( [[maybe_unused]] dim_t rows,
+            [[maybe_unused]] std::size_t granularity ) const noexcept
+        {
+            return 0;
+        }
+
+        /**
+         * @brief Enqueue the rotary positions every later pass reads, until they are set again.
+         *
+         * They belong to a conversation, not to a pass: a decode step reads them from device memory, so a recorded step
+         * replays under whichever are set.
+         *
+         * @param positions The positions of rows [0, positions.size()): up to the end of the last image.
+         * @param shift     What each later row adds to its own index: zero or less, since an image's tokens take more
+         *                  rows than positions.
+         * @throws std::logic_error For positions on a context that reserved none.
+         */
+        virtual void setRotaryPositions( std::span<const RotaryPosition> positions, dim_t shift )
+        {
+            if ( !positions.empty() || shift != 0 )
+                throw std::logic_error( "IExecutionContext: rotary positions were set and none were reserved" );
         }
 
         /**

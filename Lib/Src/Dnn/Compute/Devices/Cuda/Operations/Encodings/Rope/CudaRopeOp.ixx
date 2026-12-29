@@ -255,7 +255,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
                 static_cast<const ComputeType*>( Q_in.rawData() ),
                 static_cast<const ComputeType*>( K_in.rawData() ),
                 angles_,
-                B, T, context_->getDecodePosition(),
+                B, T, context_->getDecodePosition(), context_->getRotaryPositions(),
                 static_cast<int>(config_.getNumHeads()),
                 static_cast<int>(config_.getNumKVHeads()),
                 static_cast<int>(config_.getHeadDim()),
@@ -306,7 +306,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
                 static_cast<int>(config_.getHeadDim()),
                 static_cast<int>(config_.getRotaryDim()),
                 rotaryLayoutCode(),
-                position_offset,
+                position_offset, context_->getRotaryPositions(),
                 context_->getStream() );
 
             // DEBUG: context_->synchronize();

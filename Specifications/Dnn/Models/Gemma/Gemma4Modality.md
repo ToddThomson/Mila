@@ -330,7 +330,7 @@ patches span two frames (`../Qwen4/Qwen4-MoE.md` 2.1). The 26B-A4B accepts video
   grid, a 280 x 1 strip and a single patch, where HuggingFace's own BF16 run is at 0.00359, 0.00489 and 0.00421. The patches are synthetic,
   flat ones among them (`hf_gemma_image_reference.py`); the resize is not part of it.
 - **The tower's attention:** against exact attention in double, in both layouts, no further from it than 1.25 times what rounding to BF16 costs
-  by itself. **Passes on CUDA** (both cards, 2026-12-28; `CudaVisionAttentionOp.Cuda.cpp`), from 1 patch to 2,520.
+  by itself. **Passes on CUDA** (both cards, 2026-12-28; `CudaVisionAttentionOp.Cuda.cpp`), from 1 patch to 2,520, and in Qwen 4's layout to 16,384.
 - **The mask:** a run's first row changes when its last row's input changes, a text row before the run
   does not, and a run placed across a natural chunk boundary gives the output it gives inside one chunk.
 - **The model:** token for token against HuggingFace on an image prompt, fed HuggingFace's preprocessed

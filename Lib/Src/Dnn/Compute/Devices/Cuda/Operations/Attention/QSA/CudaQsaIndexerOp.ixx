@@ -324,7 +324,8 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
 
         QsaPosition positionOf( dim_t position, bool is_decode ) const
         {
-            return QsaPosition{ narrowToKernelIndex( position ), is_decode ? context_->getDecodePosition() : nullptr };
+            return QsaPosition{ narrowToKernelIndex( position ), is_decode ? context_->getDecodePosition() : nullptr,
+                context_->getRotaryPositions() };
         }
 
         CudaExecutionContext* context_{ nullptr };

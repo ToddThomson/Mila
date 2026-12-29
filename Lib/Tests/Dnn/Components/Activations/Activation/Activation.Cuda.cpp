@@ -14,10 +14,14 @@
  */
 
 #include <gtest/gtest.h>
+#include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 import Mila;
 
@@ -41,6 +45,8 @@ namespace Mila::Tests::Dnn::Components::Activations::Activation
             constexpr float c = 0.044715f;
             return 0.5f * x * (1.0f + std::tanh( k * (x + c * x * x * x) ));
         }
+
+        double geluExactRef( double x ) { return 0.5 * x * std::erfc( -x / 1.4142135623730951 ); }
 
         float reluRef( float x ) { return x > 0.0f ? x : 0.0f; }
         float sigmoidRef( float x ) { return 1.0f / (1.0f + std::exp( -x )); }
@@ -279,8 +285,91 @@ namespace Mila::Tests::Dnn::Components::Activations::Activation
             }
         }
 
+        /// d f / d x at points across [-6, 6], against the function's own central difference in double precision.
+        template<Mila::Dnn::ActivationType TFn, typename TRef>
+        void checkBackward( TRef reference )
+        {
+            const shape_t shape{ 1, 1, 97 };
+            HostFp32 host_in( Device::Cpu(), shape );
+            HostFp32 host_grad( Device::Cpu(), shape );
+
+            for ( dim_t i = 0; i < host_in.size(); ++i )
+            {
+                host_in.data()[ i ] = static_cast<float>( i - 48 ) / 8.0f;
+                host_grad.data()[ i ] = i % 2 == 0 ? 1.0f : -0.5f;
+            }
+
+            DeviceFp32 device_in( Device::Cuda( 0 ), shape );
+            DeviceFp32 device_grad( Device::Cuda( 0 ), shape );
+            copy( host_in, device_in, cuda_context_.get() );
+            copy( host_grad, device_grad, cuda_context_.get() );
+            cuda_context_->synchronize();
+
+            Mila::Dnn::Activation<DeviceType::Cuda, TensorDataType::FP32, TFn> act(
+                "act", ActivationConfig( TFn ), Device::Cuda( 0 ) );
+            act.build( BuildContext( shape, RuntimeMode::Training ) );
+            act.forward( device_in );
+            const auto& device_out = act.backward( device_in, device_grad );
+
+            // The component runs on a stream of its own, which the copy's does not wait for.
+            act.synchronize();
+            auto host_out = toHost<TensorDataType::FP32>( device_out, cuda_context_.get() );
+            cuda_context_->synchronize();
+
+            for ( dim_t i = 0; i < host_out.size(); ++i )
+            {
+                const double x = host_in.data()[ i ];
+                const double slope = ( reference( x + 1e-5 ) - reference( x - 1e-5 ) ) / 2e-5;
+
+                EXPECT_NEAR( host_out.data()[ i ], slope * host_grad.data()[ i ], 1e-6 ) << "at " << x;
+            }
+        }
+
         std::unique_ptr<IExecutionContext> cuda_context_;
     };
+
+    TEST_F( ActivationCudaFp32FunctorTests, GeluExact_MatchesReference )
+    {
+        checkForward<Mila::Dnn::ActivationType::GeluExact>( geluExactRef );
+        checkBackward<Mila::Dnn::ActivationType::GeluExact>( geluExactRef );
+    }
+
+    // Every BF16 value from 5e-10 to 8, both signs: the result is the exact value rounded once. The tanh form fails this.
+    TEST_F( ActivationCudaFp32FunctorTests, GeluExact_Bf16_RoundsTheExactValue )
+    {
+        using DeviceBf16 = Tensor<TensorDataType::BF16, CudaDeviceMemoryResource>;
+
+        std::vector<float> values;
+
+        for ( std::uint32_t bits = 0x3000; bits <= 0x4100; ++bits )
+        {
+            values.push_back( std::bit_cast<float>( bits << 16 ) );
+            values.push_back( -values.back() );
+        }
+
+        const shape_t shape{ 1, 1, static_cast<dim_t>( values.size() ) };
+        HostFp32 host_in( Device::Cpu(), shape );
+        std::copy( values.begin(), values.end(), host_in.data() );
+        DeviceBf16 device_in( Device::Cuda( 0 ), shape );
+        copy( host_in, device_in, cuda_context_.get() );
+        cuda_context_->synchronize();
+
+        Mila::Dnn::Activation<DeviceType::Cuda, TensorDataType::BF16, Mila::Dnn::ActivationType::GeluExact> act(
+            "act", ActivationConfig( Mila::Dnn::ActivationType::GeluExact ), Device::Cuda( 0 ) );
+        act.build( BuildContext( shape, RuntimeMode::Inference ) );
+        const auto& device_out = act.forward( device_in );
+        act.synchronize();
+        auto host_out = toHost<TensorDataType::FP32>( device_out, cuda_context_.get() );
+        cuda_context_->synchronize();
+
+        for ( std::size_t i = 0; i < values.size(); ++i )
+        {
+            const double expected = geluExactRef( values[ i ] );
+
+            // Half a BF16 step, with a little for the FP32 arithmetic.
+            ASSERT_NEAR( host_out.data()[ i ], expected, std::abs( expected ) * 0.00393 ) << "at " << values[ i ];
+        }
+    }
 
     TEST_F( ActivationCudaFp32FunctorTests, Gelu_MatchesReference )
     {

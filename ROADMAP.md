@@ -169,7 +169,7 @@ between the card and pinned host memory with the most used on the card, and its 
 it is measured beside llama.cpp and Strata, an engine made for models larger than the card. Its draft head is built and
 used by default; whether NVFP4 experts are built here waits on what those measurements show.
 
-**It reads images.** Its checkpoint carries a vision tower that Mila skips today: 27 layers, about 447 million
+**It reads images.** Its checkpoint carries a vision tower: 27 layers, about 447 million
 parameters. The prompt that carries a picture and the applications' way to pass one are the ones Gemma's image input
 builds; the tower, and the two-dimensional positions Qwen gives a picture's tokens, are new here.
 

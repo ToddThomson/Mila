@@ -412,6 +412,17 @@ namespace Mila::Dnn
         }
 
         /**
+         * @brief Whether a prefill chunk may end inside an image: no, unless a model's images attend causally.
+         *
+         * Gemma's image tokens attend each other in both directions, so an image is read in one chunk. Qwen 4's attend the
+         * tokens before them alone, as text does.
+         */
+        [[nodiscard]] virtual bool imagesMayBeCut() const noexcept
+        {
+            return false;
+        }
+
+        /**
          * @brief Sample the next token from a logits row on the device.
          *
          * Lazily constructs the model-owned TokenSampler on first use (the network is
@@ -589,7 +600,7 @@ namespace Mila::Dnn
          * @param pause  Where the generation gives way to another conversation; none prefills the prompt whole.
          * @param shared_prefix The prompt's first tokens other prompts begin with too (GenerateParams::shared_prefix):
          *               when they are not in the caches yet, the prefill stops at their end for the network to save it.
-         * @param images The prompt's images, none of which `start` or `shared_prefix` lies inside.
+         * @param images The prompt's images. Neither `start` nor `shared_prefix` lies inside one, unless imagesMayBeCut().
          */
         TensorType& prefillPausing( const TokenTensor& prompt, dim_t start, dim_t chunk, GenerationPause* pause,
             dim_t shared_prefix = 0, std::span<const PlacedImage> images = {} )
@@ -611,7 +622,7 @@ namespace Mila::Dnn
 
             while ( true )
             {
-                const dim_t end = prefillChunkEnd( from, chunk, length, images );
+                const dim_t end = imagesMayBeCut() ? std::min( from + chunk, length ) : prefillChunkEnd( from, chunk, length, images );
                 TensorType& logits = network.prefillWithImages( prompt.view( shape_t{ prompt.shape()[ 0 ], end }, 0 ), from, images );
 
                 if ( end == length )

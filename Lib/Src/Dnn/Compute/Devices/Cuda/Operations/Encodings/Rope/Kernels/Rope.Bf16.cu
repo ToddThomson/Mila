@@ -17,11 +17,12 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         int B, int T,
         int n_heads, int n_kv_heads, int head_dim,
         int rotary_dim, int rotary_layout,
-        int position_offset,
+        int position_offset, const int* rotary_positions,
         cudaStream_t stream )
     {
         launch_rope_rotation<false>( Q_out, K_out, Q_in, K_in, angles,
-            B * T, T, n_heads, n_kv_heads, head_dim, rotary_dim, rotary_layout, position_offset, nullptr, stream );
+            B * T, T, n_heads, n_kv_heads, head_dim, rotary_dim, rotary_layout, position_offset, nullptr, rotary_positions,
+            stream );
     }
 
     void cuda_rope_backward_bf16(
@@ -36,7 +37,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         cudaStream_t stream )
     {
         launch_rope_rotation<true>( dQ_in, dK_in, dQ_out, dK_out, angles,
-            B * T, T, n_heads, n_kv_heads, head_dim, rotary_dim, rotary_layout, 0, nullptr, stream );
+            B * T, T, n_heads, n_kv_heads, head_dim, rotary_dim, rotary_layout, 0, nullptr, nullptr, stream );
     }
 
     void cuda_rope_decode_bf16(
@@ -45,12 +46,13 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         const __nv_bfloat16* Q_in,
         const __nv_bfloat16* K_in,
         const RopeAngleParameters& angles,
-        int B, int T, const int* position,
+        int B, int T, const int* position, const int* rotary_positions,
         int n_heads, int n_kv_heads, int head_dim,
         int rotary_dim, int rotary_layout,
         cudaStream_t stream )
     {
         launch_rope_rotation<false>( Q_out, K_out, Q_in, K_in, angles,
-            B * T, T, n_heads, n_kv_heads, head_dim, rotary_dim, rotary_layout, 0, position, stream );
+            B * T, T, n_heads, n_kv_heads, head_dim, rotary_dim, rotary_layout, 0, position, rotary_positions,
+            stream );
     }
 }

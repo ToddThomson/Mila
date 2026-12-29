@@ -314,6 +314,7 @@ PUBLIC
         "Src/Dnn/Compute/Observation.ixx"
         "Src/Dnn/Compute/ExecutionContext/ExecutionContext.ixx"
         "Src/Dnn/Compute/ExecutionContext/IExecutionContext.ixx"
+        "Src/Dnn/Compute/ExecutionContext/RotaryPosition.ixx"
         "Src/Dnn/Compute/ExecutionContext/IDecodeRecording.ixx"
         "Src/Dnn/Compute/ExecutionContext/DispatchTime.ixx"
         "Src/Dnn/Compute/ExecutionContext/ExecutionContextFactory.ixx"
@@ -475,6 +476,12 @@ PUBLIC
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.AttentionBlock.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.DeltaNetBlock.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.DraftHead.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.RotaryPositions.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.VisionTower.Config.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.VisionTower.Workspace.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.VisionLayer.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.VisionMerger.ixx"
+        "Src/Dnn/Components/Transformers/Qwen4/Qwen4.VisionTower.ixx"
         "Src/Dnn/Components/Transformers/Qwen4/Qwen4.ixx"
 
         "Src/Data/Tokenizers/TextSegment.ixx"
@@ -570,6 +577,7 @@ PUBLIC
         "Src/Dnn/Models/Qwen/Qwen.Architecture.ixx"
         "Src/Dnn/Models/Qwen4/Qwen4Model.ixx"
         "Src/Dnn/Models/Qwen4/Qwen4.ChatProtocol.ixx"
+        "Src/Dnn/Models/Qwen4/Qwen4.ImagePreparation.ixx"
         "Src/Dnn/Models/Qwen4/Qwen4.Architecture.ixx"
         "Src/Dnn/Models/ArchitectureList.ixx"
         "Src/Dnn/Models/Architectures.ixx"
@@ -612,6 +620,7 @@ PUBLIC
         "Src/Dnn/Core/Generation/DecodedImage.ixx"
         "Src/Dnn/Core/Generation/PreparedImage.ixx"
         "Src/Dnn/Core/Generation/PlacedImage.ixx"
+        "Src/Dnn/Core/Generation/ImagePatches.ixx"
         "Src/Dnn/Core/Models/ModelState.ixx"
         "Src/Dnn/Core/Models/SavedPosition.ixx"
         "Src/Dnn/Core/Models/PromptChunks.ixx"
@@ -899,6 +908,7 @@ if(MILA_HAS_CUDA)
                 "Src/Dnn/Compute/Devices/Cuda/Tensors/Operations/Kernels/Random.h"
                 "Src/Dnn/Compute/Devices/Cuda/Optimizers/Kernels/CudaOptimizers.h"
                 "Src/Dnn/Compute/Devices/Cuda/Kernels/DecodePosition.cuh"
+                "Src/Dnn/Compute/Devices/Cuda/Kernels/RotaryPositions.cuh"
     )
 
     target_sources(Mila

@@ -4,6 +4,7 @@
 #include "CudaUtils.h"
 #include "Rope.cuh"
 #include "Rope.Angle.cuh"
+#include "../../../../Kernels/RotaryPositions.cuh"
 
 namespace Mila::Dnn::Compute::Cuda::Rope
 {
@@ -50,6 +51,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
      * @param position     Device position for a decode step, whose token t sits at *position + t mod T (one token,
      *                     or a few in a row: Gemma4Mtp.md 4.7), or null for a prefill chunk, whose token t sits at
      *                     t mod T + position_offset.
+     * @param rotary_positions Where each cache row stands (RotaryPositions.cuh), or null where a token's position is its row.
      */
     template <bool negate_sin, typename TElement>
     __global__ void rope_rotate_kernel(
@@ -64,7 +66,8 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         int head_dim,
         int pair_half,
         int position_offset,
-        const int* __restrict__ position )
+        const int* __restrict__ position,
+        const int* __restrict__ rotary_positions )
     {
         __shared__ float shared_cos[ kRotationPairsPerBlock ];
         __shared__ float shared_sin[ kRotationPairsPerBlock ];
@@ -74,9 +77,9 @@ namespace Mila::Dnn::Compute::Cuda::Rope
 
         if ( threadIdx.y == 0 && i < pair_half )
         {
-            const int absolute_position = ( position != nullptr ? *position : position_offset ) + token % T;
+            const int row = ( position != nullptr ? *position : position_offset ) + token % T;
 
-            rope_cos_sin( absolute_position, i, angles, shared_cos[ threadIdx.x ], shared_sin[ threadIdx.x ] );
+            rope_cos_sin( rotary_position( row, i, rotary_positions ), i, angles, shared_cos[ threadIdx.x ], shared_sin[ threadIdx.x ] );
         }
 
         __syncthreads();
@@ -121,6 +124,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
      * @brief Launch the rotation over `tokens` tokens of Q and K, in one launch.
      *
      * @param position Device decode position, or null for a prefill chunk at position_offset.
+     * @param rotary_positions The context's table of positions, or null.
      */
     template <bool negate_sin, typename TElement>
     void launch_rope_rotation(
@@ -130,7 +134,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         int tokens, int T,
         int n_heads, int n_kv_heads, int head_dim,
         int rotary_dim, int rotary_layout,
-        int position_offset, const int* position,
+        int position_offset, const int* position, const int* rotary_positions,
         cudaStream_t stream )
     {
         // Which channel pairs rotate. RotaryPrefix (Qwen) pairs inside the leading rotary_dim; WholeHead pairs
@@ -143,7 +147,8 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         const dim3 grid( tokens, ( pair_half + kRotationPairsPerBlock - 1 ) / kRotationPairsPerBlock );
 
         rope_rotate_kernel<negate_sin, TElement> << <grid, block, 0, stream >> > (
-            out_q, in_q, out_k, in_k, angles, T, n_heads, n_kv_heads, head_dim, pair_half, position_offset, position );
+            out_q, in_q, out_k, in_k, angles, T, n_heads, n_kv_heads, head_dim, pair_half, position_offset, position,
+            rotary_positions );
 
         cudaCheck( cudaGetLastError() );
     }

@@ -60,6 +60,23 @@ namespace Mila::Dnn::Activations
         }
     };
 
+    /// GELU: x * phi(x), phi the standard normal CDF, as 0.5x erfc(-x / sqrt(2)), which keeps the negative tail's digits.
+    struct GeluExact
+    {
+        static constexpr float kInverseSqrt2 = 0.7071067812f;
+        static constexpr float kDensityScale = 0.3989422804f;  // 1/sqrt(2 pi)
+
+        MILA_HD float fwd( float x ) const
+        {
+            return 0.5f * x * erfcf( -x * kInverseSqrt2 );
+        }
+
+        MILA_HD float df( float x ) const
+        {
+            return 0.5f * erfcf( -x * kInverseSqrt2 ) + x * kDensityScale * expf( -0.5f * x * x );
+        }
+    };
+
     /// SiLU / Swish: x * sigmoid(x).
     struct Silu
     {

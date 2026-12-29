@@ -100,6 +100,7 @@ add_executable( MilaTests
     "Dnn/Models/LlaMa/Llama.ChatProtocol.cpp"
     "Dnn/Models/Qwen/Qwen.ChatProtocol.cpp"
     "Dnn/Models/Qwen4/Qwen4.ChatProtocol.cpp"
+    "Dnn/Models/Qwen4/Qwen4.ImagePreparation.cpp"
     # Covers both containers WeightsReader accepts, including a hand-built
     # MILA file that guards the legacy .bin path no fixture-free test could reach.
     "Dnn/Serialization/SafeTensors.Cpu.cpp"
@@ -386,8 +387,10 @@ if(MILA_ENABLE_CUDA)
         "Dnn/Components/Transformers/Qwen4/Qwen4.FeedForward.Cuda.cpp"
         "Dnn/Components/Transformers/Qwen4/Qwen4.Block.Cuda.cpp"
         "Dnn/Components/Transformers/Qwen4/Qwen4.Transformer.Cuda.cpp"
+        "Dnn/Components/Transformers/Qwen4/Qwen4.VisionTower.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4Model.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4Model.DraftHead.Cuda.cpp"
+        "Dnn/Models/Qwen4/Qwen4Model.Image.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4Model.Parity.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4Model.Q4_0.Cuda.cpp"
         "Dnn/Models/Qwen4/Qwen4.InstructionRetention.Cuda.cpp"

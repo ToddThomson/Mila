@@ -115,8 +115,7 @@ namespace Mila::Dnn::Compute::Cuda::Linear
      * where the cuBLASLt plan is built with has_bias=false to avoid the epilogue
      * constraints that cause INVALID_VALUE on Ada for multi-row GEMMs.
      *
-     * One thread per output feature; iterates over outer_size tokens.
-     * Grid: ceil(out_features / kBlockSize) blocks of kBlockSize threads.
+     * One thread per element, so its time follows the size of the output on a card with threads to spare.
      *
      * @param output      Device BF16 tensor [outer_size, out_features], modified in-place.
      * @param bias        Device BF16 tensor [out_features], read-only.

@@ -55,7 +55,7 @@ with 128 x 128 block-scaled FP8.
 | N-gram embedding | ~20.5B parameters, before layer index 2 (`ple_layer_ids` [2], 1-based) | `ngram_vocab_size_base` 10,000,000; 16 heads of 128; 128 shards |
 | Vocabulary; context | 248,320; 1,048,576 native | `tie_word_embeddings` false |
 | MTP | 1 layer, full attention, "trained with multi-steps" | Converted to a file of its own by `convert_drafter.py`; drafts on CUDA (decision 7) |
-| Vision tower | 27 layers, width 1152 | In v0.21.0 (*decided* 2026-12-27), not built (2.1) |
+| Vision tower | 27 layers, width 1152 | In v0.21.0 (*decided* 2026-12-27); built and joined to the decoder on CUDA; no application passes it a picture yet (2.1) |
 | Parameters | "35B with 3B activated, plus 20B n-gram embedding and 2B MTP" | 56,823,261,843 in the files |
 | Released format | BF16 (113.6 GB); Qwen's own FP8 (60.2 GB) | No QAT. BF16 is the format it was trained in |
 | FP8 build | Routed experts at FP8 E4M3, 128 x 128 block scales; the n-gram table at FP8 with one per-tensor scale; everything else BF16 | Read from its `quantization_config` and index (8, phase A) |
@@ -64,7 +64,7 @@ with 128 x 128 block-scaled FP8.
 
 Not on the card: a tool-calling format, and the `transformers` version it requires.
 
-### 2.1 The vision tower (*decided* 2026-12-27, not built)
+### 2.1 The vision tower (*decided* 2026-12-27, in progress since 2026-12-29)
 
 The model accepts images, and v0.21.0 gives it image input. The path from an application to the prompt is Gemma's
 (`../Gemma/Gemma4Modality.md` 5): the decoded image as the boundary, a prompt that carries media, prefix reuse by content,
@@ -74,24 +74,30 @@ in this release and only if there is time, as for Gemma (5.8 there).
 Read 2026-12-27 from the published `vision_config` and `modeling_qwen4_moe.py` at `transformers` 5.27.1:
 
 - **Patches:** 16 x 16 pixels by 2 frames, projected to 1152 with a bias, plus a learned 48 x 48 position grid resampled bilinearly to
-  the image's own grid. A still image is the same frame twice, so the projection's two halves add.
+  the image's own grid. A still image is the same frame twice, so the projection's two halves could be added into one; Mila's file keeps both, since the sum would be rounded
+  to BF16 a second time, and a video's two frames differ.
 - **27 blocks:** LayerNorm, attention with 16 heads of 72 and a two-dimensional rotary embedding, LayerNorm, a plain GELU MLP
   of width 4304 (the tanh form); every linear layer has a bias. Attention is bidirectional within one image, scaled by 1/sqrt(72). Of a
   head's 36 rotated pairs, value i with value i + 36, the first 18 turn by the row and the last 18 by the column.
-- **Merger:** each 2 x 2 group of patches becomes one token, through 4608 to the decoder's 2048. So one token covers
-  32 x 32 pixels.
+- **Merger:** a LayerNorm over each patch, then each 2 x 2 group of patches becomes one token, through 4608 to the decoder's 2048. So one token covers
+  32 x 32 pixels. Its GELU is the exact form, where the blocks' is the tanh one.
 - **Size:** 333 tensors, 446,571,248 parameters (*arithmetic*, from the config): about 893 MB at BF16, about 447 MB if its
   weights run at FP8, and 30.5 MB a block.
 - **Pixels** (`preprocessor_config.json`): sides rounded to 32, bicubic, values 2p - 1, and between 65,536 and 16,777,216 pixels, so 64 to
-  16,384 tokens. A 2560 x 1440 screen is 3,600 tokens and a 12-megapixel photo about 11,900 (*arithmetic*).
+  16,384 tokens. A 2560 x 1440 screen is 3,600 tokens and a 12-megapixel photo about 11,900 (*arithmetic*). A picture whose one side is over 200 times the other is
+  refused. `Qwen4::prepareImage` gives HuggingFace's processor's own bytes for fourteen drawn pictures (`Qwen4.ImagePreparation.cpp`), and takes the largest size as an
+  argument: the plan's, which today is the normal size below.
 
 Where the decoder differs from Gemma's with an image:
 
 - **Positions have three parts** (`mrope_section` [11, 11, 10], interleaved): an image token carries its time, row and
   column, and the text after an image continues from the largest position used, plus one. So a token's position is no longer
-  its row in the cache, and the difference is per conversation: it is saved with the conversation's state, and a replayed
-  decode step reads it from device memory (`../../Compute/DecodeGraph.md`).
-- **Image tokens attend causally**, as text does. Gemma's two-way mask is not used.
+  its row in the cache, and the difference is per conversation. The execution context holds one table of them on the device, three
+  numbers a cache row up to the end of the last image, and for every row past it the one amount to add to the row (`setRotaryPositions`). The
+  host works them out from the conversation's images (`Qwen4RotaryPositions`) and writes them before a prefill and when a saved conversation comes back, so nothing is saved but
+  the images, and a replayed decode step reads its position from device memory (`../../Compute/DecodeGraph.md`). The attention's keys and queries and the indexer's turn by them; a
+  block's compressed key turns by its first token's.
+- **Image tokens attend causally**, as text does. Gemma's two-way mask is not used, so a prefill chunk may end inside an image and a prefix may too.
 - **The n-gram embedding reads token ids**, so at an image it sees the placeholder's id repeated.
 
 **Where the tower's weights are** is the planner's to decide, by the rule of `../../../Deployment/Deployment.md` 2.2, as Gemma's are. This
@@ -101,8 +107,8 @@ model's figures (*arithmetic*):
 |---|---|
 | Whole on the device, BF16 | 893 MB, the room of 12 experts a layer |
 | A block at a time, two slots | 61 MB, less than one expert a layer |
-| Working memory, a picture of 4,096 tokens (16,384 patches) | about 254 MB |
-| Working memory, 16,384 tokens (65,536 patches) | about 1.02 GB, or 0.91 GB with the MLP run in blocks of patches |
+| Working memory, a picture of 4,096 tokens (16,384 patches) | 205 MB, its tokens' 17 MB among them (*measured* 2026-12-29) |
+| Working memory, 16,384 tokens (65,536 patches) | about 822 MB |
 
 The copy for one picture, where the weights wait in host memory, is about 37 ms on the RTX 5060 Ti and 137 ms on the RTX 4070, nearly all of it hidden behind the computing. On the RTX 4070
 the experts pin almost all that Windows allows, so the tower waits in ordinary memory and passes through two pinned buffers of 61 MB together; the plan then keeps its context, chunk and experts (2.2 there).
@@ -110,8 +116,9 @@ the experts pin almost all that Windows allows, so the tower waits in ordinary m
 **How large a picture may be** is the plan's too. Every plan reads one of the normal size, *decided* as 4,096 tokens, a 2560 x 1440 screen whole. Beyond that it reads up to the model's own limit, 16,384 tokens, where the working memory
 and the context leave room, which the plan says. No smaller limit is written into the model. The time a picture takes grows with the
 square of its patches. The tower's 27 attentions alone take 0.86 s at 4,096 tokens and 13.3 s at 16,384 on the RTX 5060 Ti, 0.74 s and 11.2 s on the
-RTX 4070 (*measured* 2026-12-28, the operation by itself, `../Gemma/Gemma4Modality.md` 5.3). The time to the first token is measured at both once
-the tower runs, before a default is settled.
+RTX 4070 (*measured* 2026-12-28, the operation by itself, `../Gemma/Gemma4Modality.md` 5.3). The whole tower, from an image in host memory to its tokens, takes 1.14 s for a full screen's
+3,600 tokens on the RTX 5060 Ti and 0.97 s on the RTX 4070, and 0.06 s and 0.05 s for 280 tokens (*measured* 2026-12-29, medians of five). On the 5060 Ti attention is 0.63 s of the screen and preparing the image on the host 0.09 s. The time to the first token is measured once the
+decoder reads the tower's tokens, before a default is settled.
 
 **What is planned on larger devices** (*planned* 2026-12-28 on made-up readings, by this family's planner; Q4_0 with Q8_0 dense layers, enough
 host memory for any split, each device losing the 1,140 MiB the 5060 Ti does, the picture's working memory taken as 230 MiB. No model ran, and speed on 24 GB and above is not measured):
@@ -135,9 +142,25 @@ becomes the depth the model's recall is measured to hold at, 90% at every plante
 section 5), and a person may still ask for more. By what is measured that is 229,376 with the FP8 cache, whose weakest cell at 262,144 is 84 of 96, and 131,072 with the
 uncompressed one. The ceiling stays 262,144 until it is built.
 
-*Gate:* before this model uses the shared attention, its accuracy at 16,384 patches, against the exact answer as at 2,520, the most it has been compared at (larger sizes were
-only timed); the tower's output against HuggingFace on the same pixel tensors; an image prompt token for token; the plan states the
-context with the tower and without it.
+*Order* (*decided* 2026-12-29), ahead of Gemma 4 26B-A4B's experts: this model is the master, and its experts are split already, so the planner can make room for the tower and
+nothing else has to be built first.
+
+1. The tower on CUDA, whole on the card, against HuggingFace. **Built 2026-12-29**, `Qwen4VisionTower`; Metal's is not, and it has not run on Linux.
+2. The decoder's three-part positions and a prompt with an image, **built 2026-12-29** on CUDA: `Qwen4Model` plans, loads and answers with the tower. Then the planner; then Mila Assistant.
+3. The shared workspace, and the tower a block at a time, for this model and Gemma's (`../../../Deployment/Deployment.md` 2.2).
+4. The expert code both models share, and Gemma's split (`../Gemma/Gemma4Experts.md` 7).
+
+*Gate:* the shared attention's accuracy at 16,384 patches, **passed** on both cards 2026-12-29: at 160 x 90, 128 x 128 and 16,384 x 1 patches its mean error from the exact answer is no larger
+than what BF16's rounding costs by itself (3.6, 3.4 and 3.0e-5; `CudaVisionAttentionOp.Cuda.cpp`). At 65,536 patches, the model's limit, it has only been timed. Then the tower's output against
+HuggingFace on the same pixels, **passed** on both cards 2026-12-29: over 19 made images, from one token to a full screen, Mila's distance from HuggingFace's FP32 output is 0.96 of that of HuggingFace's own
+BF16 run on the RTX 5060 Ti and 1.01 of it on the RTX 4070 (`Qwen4.VisionTower.Cuda.cpp`). The images are added up because one is no yardstick: on a small image HuggingFace's own BF16 error ranges from 2.2% to 5.1%, and
+half of it lies in a twentieth of the tokens. Then a prompt with images, held to HuggingFace on the tiny model with a two-layer tower (`hf_qwen4_tiny_image_reference.py`), at every length of a 32-token prompt with two
+images and in every decode step, one and two tokens a step, called and replayed: at FP32 the three-part positions alone are within 2.1e-6 of HuggingFace's logits; at BF16 the images' logits are within 0.057, and
+HuggingFace's own BF16 is within 0.053. The images there are drawn so that no row chooses its keys by a near tie: with another drawing one row did, by 0.014, BF16 chose the other block, and the logits were
+HuggingFace's for that block.
+The real model, Q4_0 with Q8_0 dense layers and its draft head, was asked on both cards about a drawn harbour of 600 tokens: it names the boat, the lighthouse and the sun, says on which side the lighthouse stands, and says the other for the picture
+mirrored (`Qwen4Model.Image.Cuda.cpp`). At a context of 16,384 the first word comes after 0.75 s on the RTX 5060 Ti and 2.2 s on the RTX 4070, and the tower on the card takes the place of 16 of each layer's experts on the 5060 Ti, 128 in place of 144. One run each.
+*Not done:* the real model against HuggingFace token for token, and a photograph.
 
 ---
 

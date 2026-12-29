@@ -27,6 +27,7 @@ import Deployment.SpeculativeDecode;
 import Dnn.Quantization.Weight.Policies;
 import Dnn.Quantization.KvCache.Policy;
 import Dnn.Models.QuantizationDispatch;
+import Dnn.Models.Qwen4ImagePreparation;
 import Dnn.Tensor;
 import Dnn.TensorOps;
 import Dnn.TensorTypes;
@@ -35,6 +36,7 @@ import Dnn.TensorDataTypeTraits;
 import Dnn.RuntimeMode;
 import Dnn.Components.Qwen4Transformer;
 import Dnn.Components.Qwen4Config;
+import Dnn.Components.Qwen4VisionTowerConfig;
 import Dnn.Components.EmbeddingTableResidency;
 import Dnn.SamplingParams;
 import Dnn.GenerateParams;
@@ -43,6 +45,9 @@ import Dnn.GenerateResult;
 import Dnn.GenerationPause;
 import Dnn.ModelState;
 import Dnn.PromptPrefixReuse;
+import Dnn.DecodedImage;
+import Dnn.PreparedImage;
+import Dnn.PlacedImage;
 import Compute.Device;
 import Compute.DeviceId;
 import Compute.DeviceType;
@@ -87,6 +92,10 @@ namespace Mila::Dnn
      * reply is written several tokens a pass: the head proposes tokens for as long as it is sure of them, one pass checks
      * them, and the ones the model would have chosen itself stay. The reply is drawn from the model's own distribution.
      *
+     * With the checkpoint's vision tower (Deployment::Request::withImageWeights, Dnn/Models/Qwen4/Qwen4-MoE.md 2.1) a prompt may
+     * hold pictures: GenerateParams::images, each prepared by prepareImage() and given a run of image tokens in the prompt. A
+     * prefix is reused only up to a picture the state does not hold.
+     *
      * Thread safety: not thread-safe; external synchronization required if shared.
      */
     export template<DeviceType TDeviceType, TensorDataType TPrecision>
@@ -106,14 +115,30 @@ namespace Mila::Dnn
 
         ~Qwen4Model() = default;
 
+        /// Whether a model of this family can be loaded to read images on this device, at this precision.
+        static constexpr bool kReadsImages = Qwen4Transformer<TDeviceType, TPrecision>::kImagesRun;
+
+        [[nodiscard]] bool readsImages() const noexcept override
+        {
+            return plan_.imageWeights().has_value();
+        }
+
+        [[nodiscard]] PreparedImage prepareImage( const DecodedImage& image ) const override
+        {
+            if ( !readsImages() )
+                throw std::logic_error( "Qwen4Model::prepareImage: the model was loaded for text alone" );
+
+            return Qwen4::prepareImage( image, Qwen4::kNormalImageTokens );
+        }
+
         /**
          * @brief Decide how this package would run on the devices the request allows, allocating nothing.
          *
          * Reads the weights' header and, for each allowed device, constructs the graph there, takes one reading and
          * plans against it (Specifications/Deployment/Deployment.md). Nothing fitting is an answer, not an error.
          *
-         * @throws std::invalid_argument on a device type mismatch, a speculative decode this device does not run, or a
-         *                               context length past the trained maximum.
+         * @throws std::invalid_argument on a device type mismatch, a speculative decode or images this device does not
+         *                               run, or a context length past the trained maximum.
          * @throws std::runtime_error    on an unreadable package, settings this network does not build, or a weight
          *                               or KV-cache setting this model does not carry.
          */
@@ -155,9 +180,6 @@ namespace Mila::Dnn
             const Deployment::Request& requested,
             DeviceReadings& readings )
         {
-            if ( requested.getImageWeights() )
-                throw std::invalid_argument( "Qwen4Model::planDeployment: Qwen 4 reads no images" );
-
             const Deployment::Request request =
                 requested.resolveWeightQuantization( WeightsReader( path ).getWeightQuantization() );
 
@@ -376,12 +398,20 @@ namespace Mila::Dnn
             live_tokens_.clear();
             saved_prompt_.clear();
             shared_prefix_.clear();
+            cached_images_.clear();
+        }
+
+        /// A picture's tokens attend the tokens before them, as text's do.
+        [[nodiscard]] bool imagesMayBeCut() const noexcept override
+        {
+            return true;
         }
 
         /// The tokens the state holds, and the prompt whose end the network saved, which moved into the state with it.
         void onSaveState( ModelState& state ) override
         {
             state.cached_tokens = live_tokens_;
+            state.cached_images = cached_images_;
             state.saved_prompt = std::move( saved_prompt_ );
             saved_prompt_.clear();
             state.shared_prefix = std::move( shared_prefix_ );
@@ -391,6 +421,7 @@ namespace Mila::Dnn
         void onRestoreState( const ModelState& state ) override
         {
             live_tokens_ = state.cached_tokens;
+            cached_images_ = state.cached_images;
             saved_prompt_ = state.saved_prompt;
             shared_prefix_ = state.shared_prefix;
         }
@@ -421,6 +452,8 @@ namespace Mila::Dnn
                 for ( auto id : params.stop_tokens )
                     stop_ids.insert( static_cast<std::int32_t>( id ) );
 
+            const std::vector<PlacedImage> images = placeImages( prompt_tokens, kImageToken, params.images );
+
             const auto seq_len = static_cast<std::int64_t>( prompt_tokens.size() );
             const auto prefill_input = makeTokenTensor( prompt_tokens );
 
@@ -430,11 +463,12 @@ namespace Mila::Dnn
             // the next prompt part inside the reply. Another conversation's prompt returns to the end of the shared
             // prefix kept (GenerateParams::shared_prefix). Otherwise, or with reuse off, a prefill from position 0, which
             // starts every carried state anew: the KV caches, the DeltaNet states, the convolution windows, the n-gram
-            // history and the indexers' keys.
+            // history and the indexers' keys. Every picture's tokens are alike, so the pictures are compared too.
             const auto extends = [&]( const std::vector<std::int32_t>& prefix )
             {
                 return params.reuse_kv_prefix && !prefix.empty() && prefix.size() < prompt_tokens.size()
-                    && std::equal( prefix.begin(), prefix.end(), prompt_tokens.begin() );
+                    && std::equal( prefix.begin(), prefix.end(), prompt_tokens.begin() )
+                    && sharedWithImages( std::ssize( prefix ), images, cached_images_ ) == std::ssize( prefix );
             };
 
             std::int64_t skipped = 0;
@@ -450,7 +484,7 @@ namespace Mila::Dnn
             live_tokens_.clear();
 
             auto& logits = this->prefillPausing( prefill_input, skipped, plan_.prefillChunkRows(), params.pause,
-                params.reuse_kv_prefix ? params.shared_prefix : 0 );
+                params.reuse_kv_prefix ? params.shared_prefix : 0, images );
 
             if ( skipped > 0 )
             {
@@ -472,6 +506,7 @@ namespace Mila::Dnn
             saved_prompt_.assign( prompt_tokens.begin(), prompt_tokens.end() );
             shared_prefix_ = this->keptSharedPrefix( prompt_tokens );
             live_tokens_.assign( prompt_tokens.begin(), prompt_tokens.end() );
+            cached_images_ = images;
 
             if ( plan_.speculativeDecode() )
                 return { generateWithDraft( static_cast<dim_t>( seq_len ), stop_ids, on_token, params, stop ), skipped };
@@ -686,6 +721,20 @@ namespace Mila::Dnn
             return { kEndOfTurnToken, kEndOfTextToken };
         }
 
+        // A reduced test vocabulary has none of the markers.
+        std::vector<std::int32_t> suppressedTokens() const override
+        {
+            std::vector<std::int32_t> tokens;
+
+            for ( const std::int32_t token : kVisionMarkerTokens )
+            {
+                if ( token < vocabSize() )
+                    tokens.push_back( token );
+            }
+
+            return tokens;
+        }
+
     private:
 
         Qwen4Model(
@@ -745,10 +794,18 @@ namespace Mila::Dnn
         // Every token the state has advanced by since its prefill: the prompt, and each token decoded after it.
         std::vector<std::int32_t> live_tokens_;
 
+        // The pictures of the last prompt, whose beginning is any prefix above, in position order.
+        std::vector<PlacedImage> cached_images_;
+
         // The 35B-A3B's generation_config: <|im_end|> ends a turn, <|endoftext|> a document; its tokenizer is Qwen 3.8's.
         // The model's defaults: a caller that owns the tokenizer may override them per call (GenerateParams::stop_tokens).
         static constexpr std::int32_t kEndOfTurnToken = 248046;  // <|im_end|>
         static constexpr std::int32_t kEndOfTextToken = 248044;  // <|endoftext|>
+
+        // The checkpoint's config.json: vision_start 248053, vision_end 248054, image 248056, video 248057. A reply is text
+        // whatever the prompt held, so it never spends a token on one.
+        static constexpr std::int32_t kImageToken = 248056;
+        static constexpr std::array<std::int32_t, 4> kVisionMarkerTokens = { 248053, 248054, kImageToken, 248057 };
 
         template<WeightQuantPolicy TExpertQuantization, EmbeddingTableResidency TTableResidency,
             KvCachePolicy TKvCachePolicy = NoKvCompression, WeightQuantPolicy TDenseQuantization = NoWeightQuant>
@@ -1022,13 +1079,39 @@ namespace Mila::Dnn
         }
 
         /**
-         * @brief The network a plan prices and a load builds: the package's, with the request's draft head beside it.
+         * @brief The network a plan prices and a load builds: the package's, with the request's draft head and vision tower
+         *        beside it.
          *
          * One construction for both, so what the planner priced is what the load builds (Deployment.md 2.1). A draft is
          * checked by a multi-token decode, so a head raises the network's decode tokens to the draft and the token before.
          */
         template<typename TNetwork>
-        static std::unique_ptr<TNetwork> constructNetwork( std::string_view caller, const std::string& name, Qwen4Config config,
+        static std::unique_ptr<TNetwork> constructNetwork( std::string_view caller, const std::string& name, const Qwen4Config& config,
+            DeviceId device_id, const std::optional<SpeculativeDecode>& speculative_decode,
+            const std::optional<std::filesystem::path>& image_weights )
+        {
+            auto network = constructDecoder<TNetwork>( caller, name, config, device_id, speculative_decode );
+
+            if ( !image_weights )
+                return network;
+
+            if constexpr ( !TNetwork::kImagesRun )
+            {
+                throw std::invalid_argument( std::format( "{}: images are not read on {} at {}; they are on CUDA at BF16", caller,
+                    deviceTypeToString( TDeviceType ), tensorDataTypeToString( TPrecision ) ) );
+            }
+            else
+            {
+                network->addVisionTower( Qwen4VisionTowerConfig::fromMetadata( WeightsReader( *image_weights ).getWeightsMetadata() )
+                    .withMaxTokens( Qwen4::kNormalImageTokens ) );
+
+                return network;
+            }
+        }
+
+        /// The package's network, with the request's draft head beside it.
+        template<typename TNetwork>
+        static std::unique_ptr<TNetwork> constructDecoder( std::string_view caller, const std::string& name, Qwen4Config config,
             DeviceId device_id, const std::optional<SpeculativeDecode>& speculative_decode )
         {
             if ( !speculative_decode )
@@ -1071,11 +1154,14 @@ namespace Mila::Dnn
             // Construction commits no device memory, but creates the execution context, which holds some; the reading
             // is taken after it, as the load's build will find the device (Deployment.md 9).
             const auto constructed = constructNetwork<TNetwork>( "Qwen4Model::planDeployment", metadata.model_name, config, device_id,
-                request.getSpeculativeDecode() );
+                request.getSpeculativeDecode(), request.getImageWeights() );
             TNetwork& network = *constructed;
 
-            // The two files are streamed one after the other.
+            // The files are streamed one after the other.
             std::size_t load_staging = reader.getStreamStagingBytes();
+
+            if ( request.getImageWeights() )
+                load_staging = std::max( load_staging, WeightsReader( *request.getImageWeights() ).getStreamStagingBytes() );
 
             if ( request.getSpeculativeDecode() )
             {
@@ -1146,7 +1232,7 @@ namespace Mila::Dnn
             requireContextFits( "Qwen4Model::load", plan.contextLength(), config );
 
             auto network = constructNetwork<TNetwork>( "Qwen4Model::load", metadata.model_name, config, plan.device(),
-                plan.speculativeDecode() );
+                plan.speculativeDecode(), plan.imageWeights() );
 
             if ( plan.expertsOnDevice() )
             {
@@ -1170,6 +1256,15 @@ namespace Mila::Dnn
             {
                 WeightsReader head( plan.speculativeDecode()->draft_model );
                 network->loadDraftHeadParameters( head );
+            }
+
+            if constexpr ( TNetwork::kImagesRun )
+            {
+                if ( plan.imageWeights() )
+                {
+                    WeightsReader image_reader( *plan.imageWeights() );
+                    network->loadImageParameters( image_reader );
+                }
             }
 
             if constexpr ( TNetwork::kTablesInFiles )

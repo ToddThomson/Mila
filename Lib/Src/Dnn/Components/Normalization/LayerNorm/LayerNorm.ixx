@@ -337,6 +337,25 @@ namespace Mila::Dnn
         // Component interface
         // ====================================================================
 
+        /**
+         * @brief Install a shared output slot (activation pooling).
+         *
+         * Must be called before build(): onBuilding then skips output self-allocation after validating the slot's storage
+         * covers the build shape, and forward() returns a view of the input's shape. The slot is owned and
+         * memory-accounted by the installer. Mirrors RmsNorm::installSharedOutput.
+         */
+        void installSharedOutput( std::shared_ptr<TensorType> output )
+        {
+            if ( this->isBuilt() )
+            {
+                throw std::logic_error(
+                    "LayerNorm '" + this->getName() + "': installSharedOutput must be called before build()" );
+            }
+
+            output_ = std::move( output );
+            output_installed_ = true;
+        }
+
         const ComponentType getType() const override
         {
             return ComponentType::LayerNorm;
@@ -381,7 +400,8 @@ namespace Mila::Dnn
                 stats.device_parameter_bytes += occupiedTensorBytes( *bias_ );
             }
 
-            if ( output_ != nullptr )
+            // An installed shared output slot is owned and counted by the installer.
+            if ( output_ != nullptr && !output_installed_ )
             {
                 stats.device_state_bytes += occupiedTensorBytes( *output_ );
             }
@@ -416,8 +436,13 @@ namespace Mila::Dnn
             const std::size_t parameters = config_.hasBias() ? 2 : 1;
 
             MemoryStats stats;
-            stats.device_parameter_bytes += parameters * occupiedDeviceBytes( parameter_bytes, granularity );
-            stats.device_state_bytes += output_bytes;
+            stats.device_parameter_bytes += parameters * context.occupiedParameterBytes( parameter_bytes );
+
+            // An installed shared output slot is owned and counted by the installer.
+            if ( !output_installed_ && !context.hasInstalledOutput() )
+            {
+                stats.device_state_bytes += output_bytes;
+            }
 
             if ( context.isTrainingMode() )
             {
@@ -469,7 +494,7 @@ namespace Mila::Dnn
 
             const auto& input_shape = context.inputShape();
 
-            initializeParameters( input_shape );
+            initializeParameters( context );
 
             if ( context.shouldInitializeParameters() )
             {
@@ -501,7 +526,18 @@ namespace Mila::Dnn
              * In all cases LayerNorm simply allocates at inputShape() -- no
              * special casing for inference or sequence dimensions.
              */
-            output_ = std::make_unique<TensorType>( device, input_shape, this->getName() + ".output" );
+            if ( output_installed_ )
+            {
+                if ( !output_ || output_->size() < elementCount( input_shape ) )
+                {
+                    throw std::invalid_argument( "LayerNorm '" + this->getName()
+                        + "': installed shared output slot is smaller than the build shape requires" );
+                }
+            }
+            else
+            {
+                output_ = std::make_shared<TensorType>( device, input_shape, this->getName() + ".output" );
+            }
 
             if ( context.isTrainingMode() )
             {
@@ -555,9 +591,9 @@ namespace Mila::Dnn
         std::shared_ptr<TensorType> weight_grad_{ nullptr };
         std::shared_ptr<TensorType> bias_grad_{ nullptr };
 
-        // Component-owned forward output and input-gradient tensors (new API).
-        // Stored as unique_ptr since the component exclusively owns these buffers.
-        std::unique_ptr<TensorType> output_{ nullptr };
+        // Self-allocated at build, or an installed shared slot (installSharedOutput).
+        std::shared_ptr<TensorType> output_{ nullptr };
+        bool output_installed_{ false };
         std::unique_ptr<TensorType> input_grad_{ nullptr };
         std::optional<TensorType> output_view_;
 
@@ -635,23 +671,20 @@ namespace Mila::Dnn
         /**
          * @brief Single parameter allocation routine.
          *
-         * If `input_shape` is provided the allocator will compute channel count and
-         * outer_shape for axis-mode or normalized-shape-mode. If only normalized_shape
-         * is available, channels are computed from that shape and outer_shape is left empty.
-         *
-         * @param input_shape Optional pointer to the build-time input shape.
+         * The parameters hold one value for each normalized feature of the context's input shape, and are placed in
+         * the context's parameter arena when it carries one.
          */
-        void initializeParameters( const shape_t& input_shape )
+        void initializeParameters( const BuildContext& context )
         {
-            const dim_t normalized_features = computeNormalizedFeatureCount( input_shape );
+            const dim_t normalized_features = computeNormalizedFeatureCount( context.inputShape() );
 
-            auto device = this->getExecutionContext()->getDeviceId();
-
-            weight_ = std::make_shared<TensorType>( device, shape_t{ normalized_features }, this->getName() + ".weight" );
+            weight_ = this->template makeParameter<TensorType>(
+                context, shape_t{ normalized_features }, this->getName() + ".weight" );
 
             if ( config_.hasBias() )
             {
-                bias_ = std::make_shared<TensorType>( device, shape_t{ normalized_features }, this->getName() + ".bias" );
+                bias_ = this->template makeParameter<TensorType>(
+                    context, shape_t{ normalized_features }, this->getName() + ".bias" );
             }
         }
 

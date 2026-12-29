@@ -19,13 +19,14 @@ namespace Mila::Dnn
     {
         None,       ///< No activation (identity function)
         Relu,       ///< Rectified Linear Unit: max(0, x)
-        Gelu,       ///< Gaussian Error Linear Unit: x * phi(x) where phi() is the standard Gaussian CDF
+        Gelu,       ///< Gaussian Error Linear Unit, by its tanh approximation
         Silu,       ///< Sigmoid Linear Unit (Swish): x * sigmoid(x)
         Swiglu,     ///< SwiGLU: gated activation x1 * GELU(x2)
         Tanh,       ///< Hyperbolic Tangent: tanh(x)
         Sigmoid,    ///< Sigmoid function: 1 / (1 + exp(-x))
         LeakyRelu,  ///< Leaky ReLU: max(alpha * x, x) where alpha is typically 0.01
         Mish,       ///< Mish: x * tanh(softplus(x))
+        GeluExact,  ///< Gaussian Error Linear Unit: x * phi(x) where phi() is the standard Gaussian CDF
     };
 
     /**
@@ -46,6 +47,7 @@ namespace Mila::Dnn
             case ActivationType::Sigmoid:   return "Sigmoid";
             case ActivationType::LeakyRelu: return "LeakyReLU";
             case ActivationType::Mish:      return "Mish";
+            case ActivationType::GeluExact: return "GELUExact";
             default:                        return "Unknown";
         }
     }
@@ -69,6 +71,7 @@ namespace Mila::Dnn
         if ( name == "Sigmoid" )    return ActivationType::Sigmoid;
         if ( name == "LeakyReLU" )  return ActivationType::LeakyRelu;
         if ( name == "Mish" )       return ActivationType::Mish;
+        if ( name == "GELUExact" )  return ActivationType::GeluExact;
 
         throw std::invalid_argument( "Unknown activation type: " + name );
     }

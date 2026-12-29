@@ -72,6 +72,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
      * @param n_kv_heads      Number of key/value heads (GQA: n_kv_heads <= n_heads).
      * @param head_dim        Per-head dimension (must be divisible by 2).
      * @param position_offset Absolute position of the first token in this chunk.
+     * @param rotary_positions Where each cache row stands (RotaryPositions.cuh), or null where a position is its row.
      * @param stream          CUDA stream.
      */
     void cuda_rope_forward_fp32(
@@ -83,7 +84,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         int B, int T,
         int n_heads, int n_kv_heads, int head_dim,
         int rotary_dim, int rotary_layout,
-        int position_offset,
+        int position_offset, const int* rotary_positions,
         cudaStream_t stream );
 
     // ========================================================================
@@ -138,6 +139,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
      * @param B          Batch size.
      * @param T          Tokens per sequence.
      * @param position   Device int holding the absolute sequence position of the first token.
+     * @param rotary_positions Where each cache row stands (RotaryPositions.cuh), or null where a position is its row.
      * @param n_heads    Number of query heads.
      * @param n_kv_heads Number of key/value heads.
      * @param head_dim   Per-head dimension (must be divisible by 2).
@@ -149,7 +151,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         const float* Q_in,
         const float* K_in,
         const RopeAngleParameters& angles,
-        int B, int T, const int* position,
+        int B, int T, const int* position, const int* rotary_positions,
         int n_heads, int n_kv_heads, int head_dim,
         int rotary_dim, int rotary_layout,
         cudaStream_t stream );
@@ -167,7 +169,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         int B, int T,
         int n_heads, int n_kv_heads, int head_dim,
         int rotary_dim, int rotary_layout,
-        int position_offset,
+        int position_offset, const int* rotary_positions,
         cudaStream_t stream );
 
     void cuda_rope_backward_bf16(
@@ -187,7 +189,7 @@ namespace Mila::Dnn::Compute::Cuda::Rope
         const __nv_bfloat16* Q_in,
         const __nv_bfloat16* K_in,
         const RopeAngleParameters& angles,
-        int B, int T, const int* position,
+        int B, int T, const int* position, const int* rotary_positions,
         int n_heads, int n_kv_heads, int head_dim,
         int rotary_dim, int rotary_layout,
         cudaStream_t stream );

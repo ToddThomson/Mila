@@ -11,6 +11,7 @@
 #include "CudaUtils.h"
 #include "QsaIndexer.cuh"
 #include "../../../Encodings/Rope/Kernels/Rope.Angle.cuh"
+#include "../../../../Kernels/RotaryPositions.cuh"
 
 namespace Mila::Dnn::Compute::Cuda::Qsa
 {
@@ -80,7 +81,7 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
             {
                 float cos_value;
                 float sin_value;
-                Rope::rope_cos_sin( at, pair, angles, cos_value, sin_value );
+                Rope::rope_cos_sin( rotary_position( at, pair, position.rotary ), pair, angles, cos_value, sin_value );
 
                 const float x = load( head[ pair ] );
                 const float y = load( head[ pair + half ] );
@@ -184,7 +185,7 @@ namespace Mila::Dnn::Compute::Cuda::Qsa
                     const int pair = i < half ? i : i - half;
                     float cos_value;
                     float sin_value;
-                    Rope::rope_cos_sin( block * ratio, pair, angles, cos_value, sin_value );
+                    Rope::rope_cos_sin( rotary_position( block * ratio, pair, position.rotary ), pair, angles, cos_value, sin_value );
 
                     value = i < half
                         ? pooled[ i ] * cos_value - pooled[ i + half ] * sin_value

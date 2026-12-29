@@ -19,6 +19,22 @@ struct GeluTanhActivation
     }
 };
 
+// 0.5x erfc( -x / sqrt( 2 ) ). Metal has no erfc: for z >= 0 it is t exp( -z^2 + P( t ) ), t = 1 / ( 1 + z / 2 ), with P
+// fitted to it by least squares. In 32 bits the result is within 3e-6 of GELU, relatively, for |x| < 5.
+struct GeluExactActivation
+{
+    static float apply( float x, float )
+    {
+        const float z = fabs( x ) * 0.7071067812f;
+        const float t = 1.0f / ( 1.0f + 0.5f * z );
+        const float p = -1.26546597f + t * ( 0.998391271f + t * ( 0.3953273f + t * ( -0.0446249954f
+            + t * ( 0.359836251f + t * ( -1.01233649f + t * ( 0.75829798f + t * -0.189426169f ) ) ) ) ) );
+        const float tail = t * precise::exp( p - z * z );
+
+        return 0.5f * x * ( x > 0.0f ? 2.0f - tail : tail );
+    }
+};
+
 struct SiluActivation
 {
     static float apply( float x, float ) { return x * ( 1.0f / ( 1.0f + precise::exp( -x ) ) ); }
@@ -73,6 +89,7 @@ kernel void elementwise_activation(
 
 MILA_ACTIVATION( IdentityActivation, "identity" )
 MILA_ACTIVATION( GeluTanhActivation, "gelu_tanh" )
+MILA_ACTIVATION( GeluExactActivation, "gelu_exact" )
 MILA_ACTIVATION( SiluActivation, "silu" )
 MILA_ACTIVATION( ReluActivation, "relu" )
 MILA_ACTIVATION( TanhActivation, "tanh" )
