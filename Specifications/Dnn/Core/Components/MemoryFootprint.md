@@ -1396,6 +1396,8 @@ memory at the end was 2,685.4 MiB in a lazy run with the step and 2,938.0 in one
 2,489.4 in every eager run. So eager loading costs 196 MiB there, as on the RTX 5060 Ti, and the other 252.6 is a step some runs do not
 take, on the card that drives a display (arithmetic on those readings, not a new measurement). That is how the budget cut below behaves. A
 measurement on that card reads Windows' budget and the process's own use beside free memory, or it cannot tell the two apart.
+`LoadWithinPlan.Cuda.cpp` reads both since 2026-12-29, and there it fails by the budget cut alone. Windows lowered the program's budget by 248.4 MiB during each load, for both models. At the second load Qwen 4 35B-A3B with its
+vision tower held 27.6 MiB less than its plan and ended 220.8 beyond it; Gemma 4 12B held 0.9 to 1.2 more and ended 249.3 and 249.6 beyond. At a first load the program itself held up to 45.5 MiB more with Qwen 4 and its drafter, and 30.9 with Gemma: the driver's own, as above.
 
 **The Windows budget cut is not memory Mila uses.** Reproduced without Mila on the RTX 4070 that drives the
 display: once the process has written about 8.1 GiB, Windows lowers the process's video memory budget by

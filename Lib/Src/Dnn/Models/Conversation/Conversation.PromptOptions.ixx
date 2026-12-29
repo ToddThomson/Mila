@@ -6,6 +6,7 @@
 export module Dnn.Models.Conversation.PromptOptions;
 
 import std;
+import Dnn.TensorTypes;
 
 namespace Mila::Dnn::Conversation
 {
@@ -21,5 +22,9 @@ namespace Mila::Dnn::Conversation
         /// The tools offered, as a JSON array of OpenAI-style function schemas. Each template
         /// declares them its own way; empty or `[]` offers none.
         std::string tools_json;
+
+        /// The most positions a picture may take, as the loaded model's plan says (Deployment::Plan::largestImageTokens). Zero
+        /// is the model's normal size. A model that reads every picture at one size does not look at it.
+        dim_t largest_image_tokens{ 0 };
     };
 }

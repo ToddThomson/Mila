@@ -61,7 +61,7 @@ fixes a defect, and new work for it goes to `Vnext.md`.
 
 The 12B takes images with no encoder: each 48-pixel patch goes through one small embedder into the decoder. On Windows with CUDA it answers
 about a picture's file as HuggingFace does, through the library, `Mila::Agents` and Mila Assistant. Left: the image file in the published
-package, with the store counting `image` among what a model can do; Metal's part, which is the mask its prefill refuses today and an FP16
+package; Metal's part, which is the mask its prefill refuses today and an FP16
 `LayerNorm`; the decoders of macOS and Linux; then Chat (`/image`), and the inference server's content blocks in both protocols, over the
 binding, once their decoder is contained. Audio is v0.22.0's.
 
@@ -81,7 +81,7 @@ this tower and Qwen 4's; then the image file in the published package; Metal's a
 Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states, the same with the tower in
 either place; and on made-up devices of 12 to 48 GB, more memory never plans less.
 
-**Next:** Qwen 4's pictures in the planner and Mila Assistant, its own entry; then the shared workspace and a tower a layer at a time, for both models; then the 26B-A4B's experts, the entry below.
+**Next:** the shared workspace and a tower a layer at a time, for both models; then the 26B-A4B's experts, the entry below.
 The rule is decided, `Specifications/Deployment/Deployment.md` 2.2: loaded ready for images, and a tower in host memory runs in the decoder's prefill workspace.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` section 4
@@ -102,7 +102,7 @@ Serves the criterion that the 26B-A4B accepts an image at a context the plan sta
 Gate: a split model writes the same tokens as a whole one at the same context, chunk and cache; a machine that holds it whole with all of
 that keeps its rates; on 16 GB it writes 45 tokens a second or more with a long conversation loaded; Qwen 4's plans, tokens and rates do not change.
 
-**Next:** after Qwen 4's pictures and the shared workspace: what is behind the card lost at a Qwen 4 test (`Issues/Untriaged.md`), then the shared code. Whether 12 GB stays in waits for the time to read a long prompt there.
+**Next:** after the shared workspace: what is behind the card lost at a Qwen 4 test (`Issues/Untriaged.md`), then the shared code. Whether 12 GB stays in waits for the time to read a long prompt there.
 
 `Specifications/Dnn/Models/Gemma/Gemma4Experts.md`
 
@@ -210,18 +210,34 @@ conversation of several turns and complete a tool call; the window on Linux is s
 
 `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` section 8
 
-#### No application can give Qwen 4 35B-A3B a picture
+#### Qwen 4 35B-A3B answers about a picture on Windows alone, and no package carries its tower
 
 `in progress` · `qwen` · `moe` · `mila-src` · `apps`
 
-The model accepts images, and on CUDA `Qwen4Model` answers about one when it is loaded with the tower's weights file. Its chat protocol does not write a picture into a prompt yet.
-Left: the picture in the chat protocol, the image file in the package, the plan stating how large a picture it reads, Mila Assistant, Chat and the inference server; the real model
+The model accepts images, and on Windows with CUDA it answers about one in Mila Assistant when its package carries the tower's weights. The plan states the largest picture it reads, 4,096 tokens.
+Left: the image file in the published package, once a tower in host memory gives the experts their room back; larger pictures, up to the model's 16,384 tokens; Chat and the inference server, once their decoder is contained; the real model
 against HuggingFace token for token, and a photograph; the tower, exact GELU and the three-part positions on Metal; and a run on Linux.
 
 Gate: tower parity against HuggingFace, then an image prompt token for token, at a context the plan states; Mila Assistant, Chat
 and the inference server each answer about an attached image with this model.
 
 `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1 · `Specifications/Dnn/Models/Gemma/Gemma4Modality.md` 5
+
+#### Mila Assistant tells the model things through tool calls the model never made, and Qwen 4 then sometimes says no picture came
+
+`open` · `apps` · `agents` · `qwen`
+
+After every message Mila Assistant writes a tool call in the model's name, and its answer: the date, the time and the project the person is in. The answer, and not the person's message, is then the last thing the model reads
+before it replies. Qwen 4 sometimes looks there for a picture the person sent, and says none came. The picture did arrive, and the vision tower reads it correctly.
+
+The denied picture is the symptom, and the design is what is to be looked at again: a project's notes, plan, records and app, and how a program ended, are told the same way. What is wrong with it, why moving the date's words into the
+person's message is not the fix, and what a new design has to settle are in `AssistantWhatTheModelIsTold.md`.
+
+**Next:** *needs design*, in `AssistantWhatTheModelIsTold.md`, in a session of its own.
+
+Gate: with a picture in the message, no reply of 300 says that none came, on Qwen 4 and on Gemma 4 12B; a question about the date or the project is answered as well as before; and no turn reads the earlier conversation again.
+
+`Specifications/Apps/Assistant/AssistantWhatTheModelIsTold.md` · `Specifications/Dnn/Models/Qwen4/Qwen4-MoE.md` 2.1 · `Apps/Assistant/Session/Src/Implementation/SessionProcess.Turn.cpp` (`respond`)
 
 ### Llama 3 Measured
 
@@ -1088,8 +1104,8 @@ more than its plan says, on Gemma 4 12B and Qwen 4 35B-A3B. The first load still
 process, 16 MiB with Gemma and 60 MiB with Qwen 4 and its drafter on the RTX 5060 Ti, and the plan holds nothing back for it. A plan is to
 account for it, with no figure written in for a card or a model: Mila works it out on the card it finds.
 
-**Next:** once the 12B's image work is committed, measure on the RTX 4070 as well, in fresh processes, lazy and eager, with Windows' budget
-read beside free memory so its cut is not counted here. Then compare the two ways: the driver made to take its memory before the
+**Next:** measure on the RTX 4070 as well, in fresh processes, lazy and eager. `LoadWithinPlan.Cuda.cpp` reads Windows' budget beside free memory, so its cut is
+not counted here: it is all that a second load ends beyond its plan there. Then compare the two ways: the driver made to take its memory before the
 plan reads what is free, or an amount measured on that card and held back.
 
 Gate: free memory after a load and the first decode steps is at least the margin the plan states, on both cards and both models, at the

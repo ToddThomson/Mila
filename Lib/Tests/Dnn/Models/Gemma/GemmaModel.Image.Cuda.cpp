@@ -393,6 +393,8 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
                 - static_cast<double>( text_only->best().footprint().totalDeviceBytes() ) ) / ( 1024.0 * 1024.0 ) );
         EXPECT_GE( with_images->best().prefillChunkRows(), 280 );
 
+        EXPECT_EQ( with_images->best().largestImageTokens(), Mila::Dnn::Gemma::kMaximumImageTokens );
+
         auto model = GemmaBf16::load( weightsPath(), with_images->best() );
 
         dim_t reused = -1;
@@ -558,6 +560,8 @@ namespace Mila::Tests::Dnn::Models::Gemma12b
             ( static_cast<double>( with_images->best().footprint().totalDeviceBytes() )
                 - static_cast<double>( text_only->best().footprint().totalDeviceBytes() ) ) / ( 1024.0 * 1024.0 ) );
         EXPECT_GE( with_images->best().prefillChunkRows(), 280 );
+
+        EXPECT_EQ( with_images->best().largestImageTokens(), Mila::Dnn::Gemma::kMaximumImageTokens );
 
         auto model = GemmaBf16::load( weights26BPath(), with_images->best() );
 

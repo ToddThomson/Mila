@@ -96,6 +96,7 @@ Device: one model, one cache. The master preempts; a parked session's state is s
 - Moving between projects never changes the model's conversation, so it never reads anything again. The model's
   context holds the master session; the master is told the focus as `where_and_when` is placed today, after the
   message, so the prompt before it never changes. The chat, the record the person sees, is another matter (4.2).
+  How the model is told such things is to be designed again (`AssistantWhatTheModelIsTold.md`).
 - The master has heard about every project the person talked about in the chat, which is right: it is the person's
   conversation. Projects are kept apart in the workers, each of which sees only its own project and its brief, and in
   the records, each project session holding only its own project's work.

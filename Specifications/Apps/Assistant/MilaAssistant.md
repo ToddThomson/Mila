@@ -576,10 +576,9 @@ diagnostics and so the consumer's. Anything the session process would have to gr
   none.
 - **`thought_tokens`** is the round's reasoning text encoded again (`RoundStats::reasoning_tokens`), which can
   differ from what was sampled by a token or two; Llama, whose reply Chat parses itself, reports 0.
-- **Every attachment is refused, by name.** Mila runs no model's image or audio input yet
-  (`isSupportedModality`), so `session.state` lists no modality and `attachment.add` answers
-  `attachment.refused`. Giving images to every model that accepts them is v0.21.0 work, and audio v0.22.0's
-  (`Gemma4Modality.md` 5.7).
+- **An attachment the model cannot take is refused, by name.** `session.state` lists `image` where the loaded model reads
+  pictures, Gemma 4 and Qwen 4 35B-A3B with their image weights on Windows with CUDA; for any other model, and for anything but a picture,
+  `attachment.add` answers `attachment.refused` with the reason (`../../Agents/Messages.md` 8). Audio is v0.22.0's (`Gemma4Modality.md` 5.7).
 - **The stored conversation also keeps `turns`**, the history as the model read it (6.3), so a reopened
   conversation is prefilled exactly rather than rebuilt from what the page shows.
 

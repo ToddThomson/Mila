@@ -169,7 +169,7 @@ namespace Mila::ChatApp
      *
      * "base model" when it declares nothing, which is what a model published before capabilities existed reads as.
      */
-    std::string describeCapabilities( const ModelCapabilities& capabilities, bool drafts )
+    std::string describeCapabilities( std::string_view architecture, const ModelCapabilities& capabilities, bool drafts )
     {
         const std::pair<bool, std::string_view> declared[] = {
             { capabilities.instruct, "instruct" },
@@ -196,7 +196,7 @@ namespace Mila::ChatApp
 
         for ( const auto& modality : capabilities.modalities )
         {
-            if ( isSupportedModality( modality ) )
+            if ( isSupportedModality( architecture, modality ) )
             {
                 append( modality );
             }
@@ -888,7 +888,7 @@ namespace Mila::ChatApp
             lines.push_back( field( "Variant:",
                 record.variant.empty() ? "-" : record.variant ) );
             lines.push_back( field( "Capabilities:",
-                describeCapabilities( model->capabilities(), model->drafter().has_value() ) ) );
+                describeCapabilities( model->architecture(), model->capabilities(), model->drafter().has_value() ) ) );
             lines.push_back( field( "Installed:", model->isComplete()
                 ? formatBytes( bytes ) : "yes, but its files are missing" ) );
             lines.push_back( field( "Origin:", record.origin() ) );
@@ -963,7 +963,7 @@ namespace Mila::ChatApp
             manifest.variant.empty() ? "-" : manifest.variant ) );
         // MTP needs the installed drafter and this build's support for it, so a published model reports only what
         // its manifest declares.
-        lines.push_back( field( "Capabilities:", describeCapabilities( manifest.capabilities, false ) ) );
+        lines.push_back( field( "Capabilities:", describeCapabilities( manifest.architecture, manifest.capabilities, false ) ) );
         lines.push_back( field( "Installed:", "no" ) );
         lines.push_back( field( "Download:", formatBytes( bytes ) ) );
 

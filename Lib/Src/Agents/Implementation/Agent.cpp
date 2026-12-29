@@ -1006,6 +1006,7 @@ namespace Mila::Agents
     {
         Conversation::PromptOptions options;
         options.template_variables = session_.templateVariables();
+        options.largest_image_tokens = handle().plan().largestImageTokens();
 
         if ( !session_.tools().empty() )
         {

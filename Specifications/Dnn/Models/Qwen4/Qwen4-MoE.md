@@ -55,7 +55,7 @@ with 128 x 128 block-scaled FP8.
 | N-gram embedding | ~20.5B parameters, before layer index 2 (`ple_layer_ids` [2], 1-based) | `ngram_vocab_size_base` 10,000,000; 16 heads of 128; 128 shards |
 | Vocabulary; context | 248,320; 1,048,576 native | `tie_word_embeddings` false |
 | MTP | 1 layer, full attention, "trained with multi-steps" | Converted to a file of its own by `convert_drafter.py`; drafts on CUDA (decision 7) |
-| Vision tower | 27 layers, width 1152 | In v0.21.0 (*decided* 2026-12-27); built and joined to the decoder on CUDA; no application passes it a picture yet (2.1) |
+| Vision tower | 27 layers, width 1152 | In v0.21.0 (*decided* 2026-12-27); built on CUDA, and Mila Assistant answers about a picture with it on Windows; no published package carries it yet (2.1) |
 | Parameters | "35B with 3B activated, plus 20B n-gram embedding and 2B MTP" | 56,823,261,843 in the files |
 | Released format | BF16 (113.6 GB); Qwen's own FP8 (60.2 GB) | No QAT. BF16 is the format it was trained in |
 | FP8 build | Routed experts at FP8 E4M3, 128 x 128 block scales; the n-gram table at FP8 with one per-tensor scale; everything else BF16 | Read from its `quantization_config` and index (8, phase A) |
@@ -86,7 +86,7 @@ Read 2026-12-27 from the published `vision_config` and `modeling_qwen4_moe.py` a
 - **Pixels** (`preprocessor_config.json`): sides rounded to 32, bicubic, values 2p - 1, and between 65,536 and 16,777,216 pixels, so 64 to
   16,384 tokens. A 2560 x 1440 screen is 3,600 tokens and a 12-megapixel photo about 11,900 (*arithmetic*). A picture whose one side is over 200 times the other is
   refused. `Qwen4::prepareImage` gives HuggingFace's processor's own bytes for fourteen drawn pictures (`Qwen4.ImagePreparation.cpp`), and takes the largest size as an
-  argument: the plan's, which today is the normal size below.
+  argument, the plan's.
 
 Where the decoder differs from Gemma's with an image:
 
@@ -113,12 +113,16 @@ model's figures (*arithmetic*):
 The copy for one picture, where the weights wait in host memory, is about 37 ms on the RTX 5060 Ti and 137 ms on the RTX 4070, nearly all of it hidden behind the computing. On the RTX 4070
 the experts pin almost all that Windows allows, so the tower waits in ordinary memory and passes through two pinned buffers of 61 MB together; the plan then keeps its context, chunk and experts (2.2 there).
 
-**How large a picture may be** is the plan's too. Every plan reads one of the normal size, *decided* as 4,096 tokens, a 2560 x 1440 screen whole. Beyond that it reads up to the model's own limit, 16,384 tokens, where the working memory
-and the context leave room, which the plan says. No smaller limit is written into the model. The time a picture takes grows with the
+**How large a picture may be** is the plan's too. Every plan reads one of the normal size, *decided* as 4,096 tokens, a 2560 x 1440 screen whole. Beyond that it is to read up to the model's own limit, 16,384 tokens, where the working memory
+and the context leave room, which the plan says; *built* is the normal size alone, stated by the plan (`Plan::largestImageTokens`), until the workspace is shared. No smaller limit is written into the model. The time a picture takes grows with the
 square of its patches. The tower's 27 attentions alone take 0.86 s at 4,096 tokens and 13.3 s at 16,384 on the RTX 5060 Ti, 0.74 s and 11.2 s on the
 RTX 4070 (*measured* 2026-12-28, the operation by itself, `../Gemma/Gemma4Modality.md` 5.3). The whole tower, from an image in host memory to its tokens, takes 1.14 s for a full screen's
 3,600 tokens on the RTX 5060 Ti and 0.97 s on the RTX 4070, and 0.06 s and 0.05 s for 280 tokens (*measured* 2026-12-29, medians of five). On the 5060 Ti attention is 0.63 s of the screen and preparing the image on the host 0.09 s. The time to the first token is measured once the
-decoder reads the tower's tokens, before a default is settled.
+decoder reads the tower's tokens, before a default is settled. A larger limit is paid by every
+large photo: one of 12 megapixels, 11,881 tokens, takes 8.1 s on the RTX 5060 Ti (`../../../Deployment/Deployment.md` 2.2) where the normal size takes 1.1. So it is *open* whether a plan that has the room uses it by itself, or only when asked.
+
+**In the prompt** a picture stands where it stands in the message, a person's or a tool's: `<|vision_start|>`, one `<|image_pad|>` for each of its tokens, `<|vision_end|>`, as the publisher's
+`chat_template.jinja` writes it (`Qwen4.ChatProtocol.cpp`, goldens recorded from that template). The number of tokens comes from the picture's size and the plan's largest.
 
 **What is planned on larger devices** (*planned* 2026-12-28 on made-up readings, by this family's planner; Q4_0 with Q8_0 dense layers, enough
 host memory for any split, each device losing the 1,140 MiB the 5060 Ti does, the picture's working memory taken as 230 MiB. No model ran, and speed on 24 GB and above is not measured):
@@ -146,7 +150,9 @@ uncompressed one. The ceiling stays 262,144 until it is built.
 nothing else has to be built first.
 
 1. The tower on CUDA, whole on the card, against HuggingFace. **Built 2026-12-29**, `Qwen4VisionTower`; Metal's is not, and it has not run on Linux.
-2. The decoder's three-part positions and a prompt with an image, **built 2026-12-29** on CUDA: `Qwen4Model` plans, loads and answers with the tower. Then the planner; then Mila Assistant.
+2. The decoder's three-part positions and a prompt with an image, **built 2026-12-29** on CUDA: `Qwen4Model` plans, loads and answers with the tower;
+   the plan states the largest picture, the chat protocol writes one, and Mila Assistant's session answers about it on Windows. Left: the image file in the published package, which waits for step 3, since the tower whole on the card takes experts;
+   the real model against HuggingFace token for token; a photograph.
 3. The shared workspace, and the tower a block at a time, for this model and Gemma's (`../../../Deployment/Deployment.md` 2.2).
 4. The expert code both models share, and Gemma's split (`../Gemma/Gemma4Experts.md` 7).
 
@@ -160,6 +166,24 @@ HuggingFace's own BF16 is within 0.053. The images there are drawn so that no ro
 HuggingFace's for that block.
 The real model, Q4_0 with Q8_0 dense layers and its draft head, was asked on both cards about a drawn harbour of 600 tokens: it names the boat, the lighthouse and the sun, says on which side the lighthouse stands, and says the other for the picture
 mirrored (`Qwen4Model.Image.Cuda.cpp`). At a context of 16,384 the first word comes after 0.75 s on the RTX 5060 Ti and 2.2 s on the RTX 4070, and the tower on the card takes the place of 16 of each layer's experts on the 5060 Ti, 128 in place of 144. One run each.
+With the prompt written by the chat protocol the 5060 Ti's first word comes after 0.58 s, and the next question reuses 673 of its 704 tokens. In Mila Assistant's session, at the context each card plans by itself, the 5060 Ti keeps 262,144 tokens with the
+tower as without it, and the RTX 4070 keeps 208,896 in place of 262,144, which step 3 is to give back (*measured* 2026-12-29, one run each).
+
+**Replies that say no picture came** (*measured* 2026-12-29, RTX 5060 Ti, default sampling, one drawn harbour and *And here is a picture. Name one thing in it.*, the same sampler seeds in each setup, one thing changed in each). Mila Assistant writes a call to
+`where_and_when` and its result after every message, so a reply begins after a tool's result. The reasoning then looks for the picture there (*There's no image in the tool results*), often after naming what the picture shows:
+
+| Setup | Replies | Said no picture came | Doubted it in the reasoning |
+|---|---|---|---|
+| As built | 300 | 11 | 25 |
+| The call kept, the prompt's sentence about it removed | 100 | 8 | 13 |
+| The call removed, the sentence kept | 200 | 0 | 1 |
+| The result's words in the message itself, no call | 200 | 0 | 1 |
+| No tools, so no call | 100 | 0 | 0 |
+| No tools and a one-line prompt | 100 | 0 | 0 |
+| As built, and *You can see the pictures the user puts in a message.* | 300 | 1 | 2 |
+
+None of 200 against 11 of 300 is p = 0.004 (Fisher). So the tower and the numbers after a picture are not at fault, nor is the number of words that follow it. The last row treats the sign and not the cause. How the application tells a model such things is to be designed again (`../../../Apps/Assistant/AssistantWhatTheModelIsTold.md`). Not measured: Gemma 4 12B, and the calls placed
+when a chat turns to a project.
 *Not done:* the real model against HuggingFace token for token, and a photograph.
 
 ---

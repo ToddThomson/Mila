@@ -38,3 +38,26 @@ keeps the last nine inputs did not empty them for a new prompt, and a first chun
 One row stayed out by 0.13 after that explained the rest. The sparse attention keeps the best blocks of keys, and at that row the second and third were 0.014 apart. HuggingFace, made to take the third, gave Mila's numbers. So neither was wrong, and the test's pictures were drawn again until no choice was that close.
 
 Then the real model was shown a drawing of a harbour. It named the sailing boat, the sunset and the lighthouse on the right. Shown the drawing mirrored, it said left.
+
+## 2026-12-29, last: from the model to a conversation
+
+The model could see, but only a test could show it anything, with the prompt put together by hand. What was left was the ordinary path: a message with a picture in it, turned into the words the model was trained on.
+
+The publisher's own template settled the form, once it was found; it is kept with one of the model's other repositories. Mila's prompts were compared with what that template writes, for a picture alone, one between words, and one that a tool brought. The
+first picture drawn for the tests was wrong in a useful way. At 320 x 192 it should have been 60 tokens, and was more, because the model enlarges anything under 65,536 pixels.
+
+How many tokens a picture takes has to be known in two places, by the prompt that leaves room for them and by the tower that makes them, and the two must never disagree. So neither decides. The plan states the largest picture it reads, and both ask it.
+
+Then Mila Assistant was given the harbour. It described the boat, the half-set sun and the lighthouse on its dark cliff. In another chat it was given a pasted letter asking for a name to be stored, and it answered that this was no request of the person's.
+
+One picture went badly: a strip 2,010 pixels long and 8 high. The model refuses anything so thin, and nobody had asked it before the message was sent.
+
+## 2026-12-29, after that: it had seen the picture
+
+Now and then the model said that no picture had come. Its own reasoning, a line above, named the sunset, the yacht and the lighthouse.
+
+The first explanation was the easy one: Mila's prompt never says that it can see. A sentence saying so nearly ended the denials. But taking other things away one at a time ended them as well, and only one of those changes mattered. After each message Mila Assistant places a small call that
+gives the date and the place, so the model begins its answer after a tool's result. It looked for the picture there. With the call gone, or with the same words written in the message itself, 400 replies held no denial, where 300 as shipped held 11.
+The sentence would have hidden that.
+
+The same day's checks had been passing because they asked whether a reply came and not what it said.

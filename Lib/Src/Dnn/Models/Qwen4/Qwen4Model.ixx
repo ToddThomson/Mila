@@ -128,7 +128,7 @@ namespace Mila::Dnn
             if ( !readsImages() )
                 throw std::logic_error( "Qwen4Model::prepareImage: the model was loaded for text alone" );
 
-            return Qwen4::prepareImage( image, Qwen4::kNormalImageTokens );
+            return Qwen4::prepareImage( image, plan_.largestImageTokens() );
         }
 
         /**
@@ -1084,11 +1084,13 @@ namespace Mila::Dnn
          *
          * One construction for both, so what the planner priced is what the load builds (Deployment.md 2.1). A draft is
          * checked by a multi-token decode, so a head raises the network's decode tokens to the draft and the token before.
+         *
+         * @param largest_image_tokens The most positions of a prompt a picture takes, which the tower's working memory is for.
          */
         template<typename TNetwork>
         static std::unique_ptr<TNetwork> constructNetwork( std::string_view caller, const std::string& name, const Qwen4Config& config,
             DeviceId device_id, const std::optional<SpeculativeDecode>& speculative_decode,
-            const std::optional<std::filesystem::path>& image_weights )
+            const std::optional<std::filesystem::path>& image_weights, dim_t largest_image_tokens )
         {
             auto network = constructDecoder<TNetwork>( caller, name, config, device_id, speculative_decode );
 
@@ -1103,7 +1105,7 @@ namespace Mila::Dnn
             else
             {
                 network->addVisionTower( Qwen4VisionTowerConfig::fromMetadata( WeightsReader( *image_weights ).getWeightsMetadata() )
-                    .withMaxTokens( Qwen4::kNormalImageTokens ) );
+                    .withMaxTokens( largest_image_tokens ) );
 
                 return network;
             }
@@ -1154,7 +1156,7 @@ namespace Mila::Dnn
             // Construction commits no device memory, but creates the execution context, which holds some; the reading
             // is taken after it, as the load's build will find the device (Deployment.md 9).
             const auto constructed = constructNetwork<TNetwork>( "Qwen4Model::planDeployment", metadata.model_name, config, device_id,
-                request.getSpeculativeDecode(), request.getImageWeights() );
+                request.getSpeculativeDecode(), request.getImageWeights(), Qwen4::kNormalImageTokens );
             TNetwork& network = *constructed;
 
             // The files are streamed one after the other.
@@ -1175,6 +1177,10 @@ namespace Mila::Dnn
             }
 
             const DeviceReading reading = readings.of( device_id );
+            const auto withImages = []( const Deployment::Plan& plan )
+            {
+                return plan.withLargestImageTokens( plan.imageWeights() ? Qwen4::kNormalImageTokens : 0 );
+            };
 
             if constexpr ( kSplitsExperts<TNetwork> )
             {
@@ -1192,7 +1198,7 @@ namespace Mila::Dnn
                     return placeExperts( network, *planned, asked, config, load_staging );
                 };
 
-                return planWithinHostMemory( request, reading, planAt );
+                return planWithinHostMemory( request, reading, planAt ).transform( withImages );
             }
             else
             {
@@ -1205,12 +1211,12 @@ namespace Mila::Dnn
                 auto planned = planAt( request, kContextChunk );
 
                 if ( !planned || !reading.reportsMemory() )
-                    return planned;
+                    return planned.transform( withImages );
 
                 if ( const auto longer = withLongerChunks( request, *planned, planAt ); !longer.empty() )
-                    return longer.front();
+                    return withImages( longer.front() );
 
-                return planned;
+                return planned.transform( withImages );
             }
         }
 
@@ -1232,7 +1238,7 @@ namespace Mila::Dnn
             requireContextFits( "Qwen4Model::load", plan.contextLength(), config );
 
             auto network = constructNetwork<TNetwork>( "Qwen4Model::load", metadata.model_name, config, plan.device(),
-                plan.speculativeDecode(), plan.imageWeights() );
+                plan.speculativeDecode(), plan.imageWeights(), plan.largestImageTokens() );
 
             if ( plan.expertsOnDevice() )
             {

@@ -1012,7 +1012,11 @@ namespace Mila::Dnn
                 "GemmaModel::planDeployment", metadata, device_id, request.getSpeculativeDecode(), request.getImageWeights() );
 
             return planOnDevice( *network, request, readings.of( device_id ),
-                network->getConfig().getMaxSequenceLength(), metadata, reader.getWeightQuantization() );
+                network->getConfig().getMaxSequenceLength(), metadata, reader.getWeightQuantization() )
+                .transform( []( const Deployment::Plan& plan )
+                    {
+                        return plan.withLargestImageTokens( plan.imageWeights() ? Gemma::kMaximumImageTokens : 0 );
+                    } );
         }
 
         template<WeightQuantPolicy TWeightQuantization, KvCachePolicy TGlobalKvCachePolicy, GemmaFeedForward kFeedForward>

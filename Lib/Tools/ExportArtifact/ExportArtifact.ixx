@@ -942,22 +942,22 @@ namespace Mila::Tools
             return 2;
         }
 
-        // A manifest names only the modalities Mila runs, so one this build does not run is refused at the source.
-        for ( const auto& modality : request.capabilities.modalities )
-        {
-            if ( !Mila::Deployment::isSupportedModality( modality ) )
-            {
-                std::cerr << std::format( "This build of Mila does not run the '{}' modality.\n", modality );
-
-                return 2;
-            }
-        }
-
         try
         {
             Serialization::WeightsReader reader( request.weights );
 
             const std::string architecture = reader.getWeightsMetadata().architecture;
+
+            // A manifest names only the modalities Mila runs, so one this build does not run is refused at the source.
+            for ( const auto& modality : request.capabilities.modalities )
+            {
+                if ( !Mila::Deployment::isSupportedModality( architecture, modality ) )
+                {
+                    std::cerr << std::format( "This build of Mila does not run the '{}' modality with '{}' models.\n", modality, architecture );
+
+                    return 2;
+                }
+            }
 
             const std::string variant = request.variant.empty()
                 ? deriveVariantName( reader ) : request.variant;

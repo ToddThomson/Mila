@@ -15,6 +15,7 @@
 #include <format>
 #include <iostream>
 #include <memory>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,11 +35,8 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
 
         using ModelType = Qwen4Model<DeviceType::Cuda, TensorDataType::BF16>;
 
-        constexpr std::int32_t kVisionStart = 248053;
-        constexpr std::int32_t kVisionEnd = 248054;
         constexpr std::int32_t kImageToken = 248056;
         constexpr dim_t kContext = 16384;
-        constexpr std::string_view kPictureMarker = "@@PICTURE@@";
 
         fs::path packageDirectory()
         {
@@ -123,26 +121,25 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
         }
 
         /// A conversation of question and reply in turn, whose first question has the picture after @p before.
-        std::vector<std::int32_t> promptOf( const PreparedImage& picture, std::vector<std::string> turns, const std::string& before = "" )
+        std::vector<std::int32_t> promptOf( const ModelType& model, const DecodedImage& picture, const std::vector<std::string>& turns,
+            const std::string& before = "" )
         {
-            std::vector<Conversation::Turn> history;
-            turns.front() = before + std::string( kPictureMarker ) + turns.front();
+            Conversation::ImageContent image;
+            image.width = picture.width();
+            image.height = picture.height();
 
-            for ( const std::string& turn : turns )
+            std::vector<Conversation::Turn> history{ { Conversation::Role::User, Conversation::Content{ before, image, turns.front() } } };
+
+            for ( const std::string& turn : turns | std::views::drop( 1 ) )
                 history.push_back( { history.size() % 2 == 0 ? Conversation::Role::User : Conversation::Role::Assistant, turn } );
 
-            const std::string text = Mila::Dnn::Qwen4::Qwen4ChatProtocol{}.formatPrompt( history, { { { "enable_thinking", "false" } }, {} } ).text;
-            const std::size_t marker = text.find( kPictureMarker );
+            Conversation::PromptOptions options;
+            options.template_variables[ "enable_thinking" ] = "false";
+            options.largest_image_tokens = model.getDeploymentPlan().largestImageTokens();
 
-            auto tokens = tokenizer_->encode( text.substr( 0, marker ) );
-            const auto rest = tokenizer_->encode( text.substr( marker + kPictureMarker.size() ) );
+            const Conversation::Prompt prompt = Mila::Dnn::Qwen4::Qwen4ChatProtocol{}.formatPrompt( history, options );
 
-            tokens.push_back( kVisionStart );
-            tokens.insert( tokens.end(), static_cast<std::size_t>( picture.tokens() ), kImageToken );
-            tokens.push_back( kVisionEnd );
-            tokens.insert( tokens.end(), rest.begin(), rest.end() );
-
-            return { tokens.begin(), tokens.end() };
+            return tokenizer_->encodeSegments( prompt.text, prompt.segments );
         }
 
         std::string ask( ModelType& model, const std::vector<std::int32_t>& prompt, const PreparedImage& picture, GenerationPause* pause = nullptr )
@@ -189,6 +186,8 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
         const auto planned = ModelType::planDeployment( weightsPath(), request().withImageWeights( imageWeightsPath() ) );
         ASSERT_TRUE( text_only && planned );
         EXPECT_FALSE( text_only->best().imageWeights().has_value() );
+        EXPECT_EQ( text_only->best().largestImageTokens(), 0 );
+        EXPECT_EQ( planned->best().largestImageTokens(), Mila::Dnn::Qwen4::kNormalImageTokens );
 
         std::cout << std::format( "chunk {}, experts on the device {} of 256 a layer, {} without the tower\n", planned->best().prefillChunkRows(),
             planned->best().expertsOnDevice().value_or( -1 ), text_only->best().expertsOnDevice().value_or( -1 ) );
@@ -198,11 +197,12 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
 
         const DecodedImage file = Mila::Agents::decodeImage( Mila::Agents::openImage( picturePath() ) );
         const PreparedImage harbour = model->prepareImage( file );
-        const PreparedImage mirrored = model->prepareImage( drawnAgain( file, true, 1 ) );
+        const DecodedImage mirrored_file = drawnAgain( file, true, 1 );
+        const PreparedImage mirrored = model->prepareImage( mirrored_file );
         EXPECT_EQ( harbour.tokens(), 30 * 20 );
 
         const std::string what = "Describe this picture in one sentence.";
-        const auto prompt = promptOf( harbour, { what } );
+        const auto prompt = promptOf( *model, file, { what } );
         const std::string description = ask( *model, prompt, harbour );
         EXPECT_EQ( reused_, 0 );
         EXPECT_TRUE( says( description, "sail" ) );
@@ -211,7 +211,7 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
 
         // The next turn goes on from the state, the picture in it.
         const std::string where = "Is the lighthouse to the left or to the right of the boat? Answer with one word.";
-        const auto follow_up = promptOf( harbour, { what, description, where } );
+        const auto follow_up = promptOf( *model, file, { what, description, where } );
         EXPECT_TRUE( says( ask( *model, follow_up, harbour ), "right" ) );
         EXPECT_GE( reused_, std::ssize( prompt ) - 8 );
 
@@ -221,13 +221,14 @@ namespace Mila::Tests::Dnn::Models::Qwen4Images
 
         // A picture that a chunk ends inside, prefilled a chunk at a time with a pause point between them.
         NobodyWaits pause;
-        const PreparedImage large = model->prepareImage( drawnAgain( file, true, 3 ) );
+        const DecodedImage large_file = drawnAgain( file, true, 3 );
+        const PreparedImage large = model->prepareImage( large_file );
         std::string before;
 
         for ( int line = 0; line < 200; ++line )
             before += "The harbour is quiet this evening.\n";
 
-        const auto cut = promptOf( large, { where }, before );
+        const auto cut = promptOf( *model, large_file, { where }, before );
         const dim_t chunk = planned->best().prefillChunkRows();
         const PlacedImage placed = placeImages( cut, kImageToken, std::vector{ large } ).front();
         ASSERT_LT( placed.position, chunk );

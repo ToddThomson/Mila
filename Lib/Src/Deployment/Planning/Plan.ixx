@@ -162,6 +162,12 @@ namespace Mila::Deployment
             return image_weights_;
         }
 
+        /// The most positions of a prompt one picture takes, so how large a picture this deployment reads. Zero where it reads none.
+        [[nodiscard]] dim_t largestImageTokens() const noexcept
+        {
+            return largest_image_tokens_;
+        }
+
         /**
          * @brief Routed experts each layer holds in device memory, the rest in pinned host memory; empty for a model
          *        that holds every expert on the device (Dnn/Models/Qwen4/Qwen4-MoE.md 8, phase F step 1).
@@ -195,6 +201,15 @@ namespace Mila::Deployment
         {
             Plan plan = *this;
             plan.context_limit_ = limit;
+
+            return plan;
+        }
+
+        /// This plan, reading pictures of up to @p tokens positions, which its footprint was priced with.
+        [[nodiscard]] Plan withLargestImageTokens( dim_t tokens ) const
+        {
+            Plan plan = *this;
+            plan.largest_image_tokens_ = tokens;
 
             return plan;
         }
@@ -327,6 +342,7 @@ namespace Mila::Deployment
         std::string priced_stored_quantization_;
         std::optional<SpeculativeDecode> speculative_decode_;
         std::optional<std::filesystem::path> image_weights_;
+        dim_t largest_image_tokens_{ 0 };
         std::optional<dim_t> experts_on_device_;
         std::vector<std::size_t> pinned_host_blocks_;
     };

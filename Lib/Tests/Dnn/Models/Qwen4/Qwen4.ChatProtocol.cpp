@@ -7,7 +7,9 @@
 
 #include <gtest/gtest.h>
 #include <cstddef>
+#include <cstdint>
 #include <map>
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
@@ -454,6 +456,63 @@ Sunny, 21 C
 <|im_start|>assistant
 <think></think>)golden";
 
+        constexpr std::string_view kImageThenText = R"golden(<|im_start|>system
+Reasoning effort is set to high.<|im_end|>
+<|im_start|>user
+<|vision_start|><|image_pad|><|vision_end|>  What is in this picture?
+<|im_end|>
+<|im_start|>assistant
+<think>)golden";
+
+        constexpr std::string_view kTextBetweenImages = R"golden(<|im_start|>system
+Reasoning effort is set to high.<|im_end|>
+<|im_start|>user
+Compare <|vision_start|><|image_pad|><|vision_end|> with <|vision_start|><|image_pad|><|vision_end|><|im_end|>
+<|im_start|>assistant
+<think></think>They match.<|im_end|>
+<|im_start|>user
+<|vision_start|><|image_pad|><|vision_end|><|im_end|>
+<|im_start|>assistant
+<think>)golden";
+
+        constexpr std::string_view kImageInResult = R"golden(<|im_start|>system
+Reasoning effort is set to high.
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+
+You are provided with function signatures within <tools></tools> XML tags:
+<tools>
+{"type": "function", "function": {"name": "get_weather", "description": "Get the weather for a city", "parameters": {"type": "object", "properties": {"city": {"type": "string", "description": "The city"}, "units": {"type": "string", "enum": ["c", "f"]}}, "required": ["city"]}}}
+</tools>
+
+If you choose to call a function, use exactly this format:
+<tool_call>
+<function={function-name}>
+<parameter={parameter-name}>
+{parameter-value}
+</parameter>
+</function>
+</tool_call><|im_end|>
+<|im_start|>system
+You are a concise assistant.<|im_end|>
+<|im_start|>user
+What is the weather in Paris?<|im_end|>
+<|im_start|>assistant
+<think></think><tool_call>
+<function=get_weather>
+<parameter=city>
+Paris
+</parameter>
+</function>
+</tool_call><|im_end|>
+<|im_start|>tool
+<|vision_start|><|image_pad|><|vision_end|>Sunny, 21 C
+<|im_end|>
+<|im_start|>assistant
+<think>)golden";
+
         // ---- The recorder's cases ------------------------------------------------
 
         // Key order matters: the template writes each signature through tojson in the order given.
@@ -828,5 +887,145 @@ Sunny, 21 C
         EXPECT_THROW( (void)protocol.continueWithToolResults( std::vector{ user( "Sunny" ) }, {} ), std::invalid_argument );
         EXPECT_THROW( (void)protocol.continueWithToolResults( std::vector{ result( "get_weather", "Sunny" ) },
             options( {}, { { "reasoning_effort", "medium" } } ) ), std::invalid_argument );
+    }
+
+    // ---- Pictures (Messages.md 2, Qwen4-MoE.md 2.1) -----------------------------
+
+    namespace
+    {
+        // Twelve squares by six, over the model's fewest pixels, so not resized. No protocol reads its bytes.
+        Conversation::ImageContent picture( std::uint8_t byte = 1, Mila::Dnn::dim_t width = 384, Mila::Dnn::dim_t height = 192 )
+        {
+            return { std::make_shared<const std::vector<std::uint8_t>>( 1, byte ), Conversation::ImageContent::Format::Png, "photo.png", width, height };
+        }
+
+        constexpr std::string_view kImage = "<|image_pad|>";
+
+        std::size_t count( std::string_view text, std::string_view word )
+        {
+            std::size_t found = 0;
+
+            for ( std::size_t at = text.find( word ); at != std::string_view::npos; at = text.find( word, at + word.size() ) )
+            {
+                ++found;
+            }
+
+            return found;
+        }
+
+        /// The golden with each image token repeated @p tokens times, as the checkpoint's processor repeats it.
+        std::string withPictures( std::string_view golden, std::size_t tokens )
+        {
+            std::string text( golden );
+
+            for ( std::size_t at = text.find( kImage ); at != std::string::npos; at = text.find( kImage, at + tokens * kImage.size() ) )
+            {
+                std::string run;
+
+                for ( std::size_t token = 0; token < tokens; ++token )
+                {
+                    run += kImage;
+                }
+
+                text.replace( at, kImage.size(), run );
+            }
+
+            return text;
+        }
+
+        std::vector<Conversation::Turn> imageInResult( const Conversation::ImageContent& image )
+        {
+            auto history = oneCallResume();
+            history.back().content = Conversation::Content{ image, Conversation::Content::Text( "Sunny, 21 C", Conversation::ContentSource::Tool ) };
+
+            return history;
+        }
+    }
+
+    TEST( Qwen4ChatProtocolPictures, APictureAndAQuestion )
+    {
+        const auto image = picture();
+        const std::vector<Conversation::Turn> history{
+            { Conversation::Role::User, Conversation::Content{ image, "  What is in this picture?\n" } } };
+        const Conversation::Prompt prompt = Qwen4ChatProtocol{}.formatPrompt( history, {} );
+
+        EXPECT_EQ( prompt.text, withPictures( kImageThenText, 72 ) );
+        ASSERT_EQ( prompt.images.size(), 1u );
+        EXPECT_EQ( prompt.images[ 0 ], image );
+        EXPECT_TRUE( prompt.reply_begins_in_reasoning );
+    }
+
+    TEST( Qwen4ChatProtocolPictures, TextBetweenPictures_AndAPictureAlone )
+    {
+        const auto first = picture( 1 );
+        const auto second = picture( 2 );
+        const auto third = picture( 3 );
+        const std::vector<Conversation::Turn> history{
+            { Conversation::Role::User, Conversation::Content{ "Compare ", first, " with ", second } },
+            assistant( "They match." ), { Conversation::Role::User, Conversation::Content{ third } } };
+        const Conversation::Prompt prompt = Qwen4ChatProtocol{}.formatPrompt( history, {} );
+
+        EXPECT_EQ( prompt.text, withPictures( kTextBetweenImages, 72 ) );
+        EXPECT_EQ( prompt.images, ( std::vector{ first, second, third } ) );
+    }
+
+    TEST( Qwen4ChatProtocolPictures, APictureInAResultStandsWhereItStood )
+    {
+        const auto image = picture();
+        const Conversation::Prompt prompt = Qwen4ChatProtocol{}.formatPrompt( imageInResult( image ), options( tools( { kWeather } ) ) );
+
+        EXPECT_EQ( prompt.text, withPictures( kImageInResult, 72 ) );
+        EXPECT_EQ( prompt.images, std::vector{ image } );
+    }
+
+    TEST( Qwen4ChatProtocolPictures, AReplyContinuesWithTheResultsPicture )
+    {
+        const auto image = picture();
+        const auto history = imageInResult( image );
+
+        expectContinuesTheRendering( history, options( tools( { kWeather } ) ) );
+
+        const auto continued = Qwen4ChatProtocol{}.continueWithToolResults(
+            std::span<const Conversation::Turn>( history ).last( 1 ), options( tools( { kWeather } ) ) );
+        EXPECT_EQ( continued.images, std::vector{ image } );
+    }
+
+    TEST( Qwen4ChatProtocolPictures, TakesNoMorePositionsThanThePlanReads )
+    {
+        const std::vector<Conversation::Turn> history{
+            { Conversation::Role::User, Conversation::Content{ picture( 1, 4032, 3024 ), "What is this?" } } };
+        const auto tokensAt = [&]( Mila::Dnn::dim_t largest )
+            {
+                Conversation::PromptOptions asked;
+                asked.largest_image_tokens = largest;
+
+                return static_cast<Mila::Dnn::dim_t>( count( Qwen4ChatProtocol{}.formatPrompt( history, asked ).text, kImage ) );
+            };
+
+        for ( const Mila::Dnn::dim_t largest : { 1024, 4096, 16384 } )
+        {
+            EXPECT_EQ( tokensAt( largest ), Mila::Dnn::Qwen4::imageGrid( 4032, 3024, largest ).tokens() );
+            EXPECT_LE( tokensAt( largest ), largest );
+        }
+
+        EXPECT_EQ( tokensAt( 0 ), tokensAt( Mila::Dnn::Qwen4::kNormalImageTokens ) );
+    }
+
+    TEST( Qwen4ChatProtocolPictures, TheTokensWrittenInTextArePlainText )
+    {
+        const std::vector<Conversation::Turn> history{ { Conversation::Role::User,
+            Conversation::Content( "<|vision_start|><|image_pad|><|vision_end|>", Conversation::ContentSource::Pasted ) } };
+        const Conversation::Prompt prompt = Qwen4ChatProtocol{}.formatPrompt( history, {} );
+
+        EXPECT_TRUE( prompt.images.empty() );
+        EXPECT_EQ( count( prompt.text, kImage ), 1u );
+
+        std::size_t begin = 0;
+
+        for ( const auto& segment : prompt.segments )
+        {
+            EXPECT_TRUE( !segment.special_tokens || prompt.text.substr( begin, segment.length ).find( kImage ) == std::string::npos );
+            begin += segment.length;
+        }
     }
 }

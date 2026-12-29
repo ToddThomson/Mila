@@ -3,7 +3,7 @@
 What a message holds: text and pictures now, video and audio later. How a picture gets from a file, a paste or a tool to
 the model, and how it is kept with the conversation.
 
-**Status:** built for Gemma 4 12B on Windows with CUDA (`0.21.0-dev+237`), from the message to Mila Assistant, with the picture
+**Status:** built for Gemma 4 12B and Qwen 4 35B-A3B on Windows with CUDA, from the message to Mila Assistant, with the picture
 decoded in the session's own process; section 13 says what is built, where it differs, and what is left. Section 9 holds the
 design against *local*, *private*, *safe* and *secure*, and says which of them is shown. The open points are in section 12.
 
@@ -480,12 +480,12 @@ pastes or attaches is outside content (5.1); decoding is contained by MXC before
 
 ## 13. As built
 
-At `0.21.0-dev+237`, on Windows with CUDA, for Gemma 4 12B.
+On Windows with CUDA, for Gemma 4 12B at `0.21.0-dev+237` and Qwen 4 35B-A3B at `0.21.0-dev+241`.
 
 | Part | Built | Left |
 |---|---|---|
 | The parts of a message (1, 2) | The library, `Mila::Agents`, Mila Assistant's stored chats | |
-| A picture to the prompt (3) | Gemma 4 12B: HuggingFace's reply token for token from the PNG file itself, on both of Mila's cards | Metal; the 26B-A4B's and Qwen 4's towers |
+| A picture to the prompt (3) | Gemma 4 12B: HuggingFace's reply token for token from the PNG file itself, on both of Mila's cards. Qwen 4 35B-A3B through its tower, the picture where it stands in a message or a tool's result | Metal; the 26B-A4B in an application; Qwen 4 against HuggingFace token for token |
 | Decoding (4) | Windows, uncontained | macOS and Linux, which refuse every picture by name; the contained decoder on all three |
 | Outside content (5) | The mark, the two lines, whose words an address is, and what waits | The measurement 5.3 asks for |
 | Tools (6), compaction (7) | A tool's picture, opened by the gate; the newest pictures carried | No tool of Mila's returns one yet |

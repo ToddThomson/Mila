@@ -138,8 +138,8 @@ VARIABLES = {
 }
 
 
-# Messages with pictures, for the family whose model reads them. The template writes one image token for each, which the
-# checkpoint's processor repeats for each patch between its two markers.
+# Messages with pictures, for the families whose models read them. The template writes one image token for each, which the
+# checkpoint's processor repeats for each position the picture takes.
 IMAGE_CASES = {
     "gemma": {
         "image_then_text": ([{"role": "user", "content": [
@@ -153,6 +153,7 @@ IMAGE_CASES = {
                                  {"type": "image"}, {"type": "text", "text": "Sunny, 21 C"}]}], [WEATHER], {}),
     },
 }
+IMAGE_CASES["qwen4"] = IMAGE_CASES["gemma"]
 
 
 def load_template(family):

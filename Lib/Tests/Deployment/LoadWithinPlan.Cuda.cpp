@@ -7,11 +7,20 @@
  * skips a model that is not installed or does not fit.
  */
 
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <dxgi1_4.h>
+#include <wrl/client.h>
+#pragma comment( lib, "dxgi.lib" )
+#endif
+
 #include <gtest/gtest.h>
 #include <cuda_runtime.h>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <format>
 #include <iostream>
 #include <limits>
@@ -35,6 +44,46 @@ namespace Mila::Tests::Deployment
         double toMiB( std::ptrdiff_t bytes )
         {
             return static_cast<double>( bytes ) / 1048576.0;
+        }
+
+        /// What Windows lets this program hold of the device's memory, and what it holds, in bytes.
+        struct WindowsBudget
+        {
+            std::ptrdiff_t budget{ 0 };
+            std::ptrdiff_t used{ 0 };
+        };
+
+        /// Nothing where the system has no such budget (Linux) or does not say it.
+        std::optional<WindowsBudget> readWindowsBudget()
+        {
+#ifdef _WIN32
+            using Microsoft::WRL::ComPtr;
+
+            cudaDeviceProp properties{};
+            ComPtr<IDXGIFactory4> factory;
+            ComPtr<IDXGIAdapter1> adapter;
+
+            if ( cudaGetDeviceProperties( &properties, 0 ) != cudaSuccess || FAILED( CreateDXGIFactory1( IID_PPV_ARGS( &factory ) ) ) )
+                return std::nullopt;
+
+            for ( UINT index = 0; factory->EnumAdapters1( index, adapter.ReleaseAndGetAddressOf() ) == S_OK; ++index )
+            {
+                DXGI_ADAPTER_DESC1 description{};
+                ComPtr<IDXGIAdapter3> device;
+                DXGI_QUERY_VIDEO_MEMORY_INFO memory{};
+
+                if ( FAILED( adapter->GetDesc1( &description ) )
+                    || std::memcmp( &description.AdapterLuid, properties.luid, sizeof( properties.luid ) ) != 0 )
+                    continue;
+
+                if ( FAILED( adapter.As( &device ) )
+                    || FAILED( device->QueryVideoMemoryInfo( 0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &memory ) ) )
+                    return std::nullopt;
+
+                return WindowsBudget{ static_cast<std::ptrdiff_t>( memory.Budget ), static_cast<std::ptrdiff_t>( memory.CurrentUsage ) };
+            }
+#endif
+            return std::nullopt;
         }
 
         std::vector<std::int32_t> promptOf( int tokens )
@@ -64,6 +113,7 @@ namespace Mila::Tests::Deployment
             const std::ptrdiff_t priced = static_cast<std::ptrdiff_t>( plan.footprint().totalDeviceBytes() );
             const std::ptrdiff_t before = static_cast<std::ptrdiff_t>( readFreeDeviceBytes( device ) );
             std::ptrdiff_t most = std::numeric_limits<std::ptrdiff_t>::min();
+            const std::optional<WindowsBudget> budget_before = readWindowsBudget();
 
             std::cout << std::format( "[plan] {}: context {}, chunk {}, priced {:.1f} MiB, free as planned {:.1f}, before the load {:.1f}\n",
                 name, plan.contextLength(), plan.prefillChunkRows(), toMiB( priced ),
@@ -74,7 +124,16 @@ namespace Mila::Tests::Deployment
                 const std::ptrdiff_t beyond = before - static_cast<std::ptrdiff_t>( readFreeDeviceBytes( device ) ) - priced;
                 most = std::max( most, beyond );
 
-                std::cout << std::format( "[taken beyond the plan] {:<28} {:8.1f} MiB\n", stage, toMiB( beyond ) ) << std::flush;
+                std::cout << std::format( "[taken beyond the plan] {:<28} {:8.1f} MiB", stage, toMiB( beyond ) );
+
+                // Free memory falls by what the program takes and by what Windows takes off its budget, and tells neither apart.
+                if ( const std::optional<WindowsBudget> now = readWindowsBudget(); now && budget_before )
+                {
+                    std::cout << std::format( ", of which this program holds {:.1f} and Windows' budget fell {:.1f} to {:.1f}",
+                        toMiB( now->used - budget_before->used - priced ), toMiB( budget_before->budget - now->budget ), toMiB( now->budget ) );
+                }
+
+                std::cout << std::endl;
             };
 
             ModelHandle handle = ModelHandle::open( name, plan );

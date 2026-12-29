@@ -1430,6 +1430,7 @@ target_sources(Mila
         "Src/Data/Tokenizers/Bpe/Implementation/BpePreTokenizer.cpp"
         "Src/Dnn/Serialization/Implementation/MappedFilePrefetch.cpp"
         "Src/Dnn/Serialization/Implementation/ParallelFileReader.cpp"
+        "Src/Deployment/Implementation/InstalledModel.cpp"
         "Src/Deployment/Implementation/ModelHandle.cpp"
         "Src/Deployment/Implementation/PublishedModelFit.cpp"
         "Src/Deployment/Implementation/DeploymentChoice.cpp"

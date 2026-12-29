@@ -202,11 +202,11 @@ only one that is prose.
   written only for a measured model, so a model can have `tools` and not be `agentic` -- Llama 3.2 3B is one.
 - **Modalities** are always the ones Mila supports: the exporter writes a modality only when this Mila runs it, and
   a reader reports only those its own build runs, so a manifest from a newer Mila never claims a path an older one
-  lacks. `text` is every model's. Image, video and audio are each a modality.
+  lacks. Whether a build runs one is asked of the model's architecture and the device (`isSupportedModality`). `text` is every model's. Image, video and audio are each a modality.
 - **MTP** is a capability only where the package carries a `drafter` file and this Mila supports drafting for that
   model. It is not a separate flag, so the file and the claim cannot disagree.
 - **The weights of an input besides text are a file of their own**, with their own role, as the drafter is (*decided*
-  2026-12-28, not built; `../Dnn/Models/Gemma/Gemma4Modality.md` 5.5). A load refuses a tensor no component has, so weights
+  2026-12-28; the reader, the exporter and the store are built, and no published package carries one yet; `../Dnn/Models/Gemma/Gemma4Modality.md` 5.5). A load refuses a tensor no component has, so weights
   added to the `weights` file would stop an older Mila loading the model; a file whose role it does not know, it leaves
   alone. The exporter declares the modality only where the package carries its file.
 - **Each one a model has can be turned off.** Modalities and the drafter cost device memory, so they are

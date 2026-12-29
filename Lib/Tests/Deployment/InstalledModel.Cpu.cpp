@@ -274,12 +274,39 @@ namespace Mila::Tests::Deployment
 
         EXPECT_TRUE( capabilities.thinking );
 
-        for ( const auto& modality : capabilities.modalities )
+        const std::vector<std::string> images_alone{ "image" };
+        const std::vector<std::string> none;
+
+        EXPECT_EQ( capabilities.modalities, isSupportedModality( "gemma", "image" ) ? images_alone : none );
+
+        // A family whose model reads no pictures reports none, whatever its manifest names.
+        record = recordOf( "llama-that-claims-pictures", "llama", "fp4" );
+        record.capabilities.modalities = { "image" };
+        scratch.install( record );
+        EXPECT_TRUE( InstalledModel::find( "llama-that-claims-pictures", scratch.store() )->capabilities().modalities.empty() );
+    }
+
+    TEST( InstalledModel, AModalityIsSupportedByAModelOnADevice )
+    {
+        using Mila::Dnn::Compute::DeviceType;
+
+        for ( const std::string_view architecture : { "gemma", "qwen4" } )
         {
-            EXPECT_TRUE( isSupportedModality( modality ) ) << modality;
+            EXPECT_EQ( isSupportedModality( architecture, "image" ), isSupportedModality( architecture, "image", DeviceType::Cuda ) )
+                << "pictures are read on CUDA alone today";
+            EXPECT_FALSE( isSupportedModality( architecture, "image", DeviceType::Cpu ) );
+            EXPECT_FALSE( isSupportedModality( architecture, "audio" ) );
+            EXPECT_FALSE( isSupportedModality( architecture, "video" ) );
         }
 
-        EXPECT_EQ( std::ranges::count( capabilities.modalities, std::string( "smell" ) ), 0 );
+#ifdef MILA_HAS_CUDA
+        EXPECT_TRUE( isSupportedModality( "gemma", "image", DeviceType::Cuda ) );
+        EXPECT_TRUE( isSupportedModality( "qwen4", "image", DeviceType::Cuda ) );
+#endif
+
+        EXPECT_FALSE( isSupportedModality( "llama", "image" ) );
+        EXPECT_FALSE( isSupportedModality( "qwen", "image" ) );
+        EXPECT_FALSE( isSupportedModality( "unheard-of", "image" ) );
     }
 
     TEST( InstalledModel, RefusesToPlanAFamilyThisBuildCannotDeploy )

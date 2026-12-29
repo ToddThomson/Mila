@@ -11,7 +11,9 @@ export module Dnn.Models.Qwen4ChatProtocol;
 import std;
 import Dnn.Models.Conversation;
 import Dnn.Models.Conversation.TemplateJson;
+import Dnn.Models.Qwen4ImagePreparation;
 import Dnn.Models.QwenProtocol;
+import Dnn.TensorTypes;
 
 import nlohmann.json;
 
@@ -45,9 +47,9 @@ namespace Mila::Dnn::Qwen4
             "<function={function-name}>\n<parameter={parameter-name}>\n{parameter-value}\n</parameter>\n</function>\n";
 
         /// Qwen 4 was trained on each segment's own tokens (encoding_qwen4.py in its repository), so no token spans two.
-        inline Conversation::PromptText emptyPrompt()
+        inline Conversation::Prompt emptyPrompt()
         {
-            Conversation::PromptText prompt;
+            Conversation::Prompt prompt;
             prompt.joins_segments = false;
 
             return prompt;
@@ -90,6 +92,9 @@ namespace Mila::Dnn::Qwen4
      * the place it is given: the template orders a run of results by call ids, which a Turn does not carry.
      *
      * Its segments are those of the encoder published with the model (encoding_qwen4.py), whose ids it was trained on.
+     *
+     * A picture stands where it stands in its message or result, with a token for each position it takes, up to
+     * PromptOptions::largest_image_tokens.
      */
     export class Qwen4ChatProtocol final : public Conversation::Protocol
     {
@@ -111,7 +116,7 @@ namespace Mila::Dnn::Qwen4
         /**
          * @throws std::invalid_argument for a template variable the template does not accept, a tool that is not a
          *         JSON object, or call arguments that are not a JSON object -- each a history the template itself
-         *         refuses.
+         *         refuses -- and a picture of a shape the model does not take (Qwen4::imageGrid).
          */
         Conversation::Prompt formatPrompt(
             std::span<const Conversation::Turn> history, const Conversation::PromptOptions& options ) const override
@@ -121,7 +126,8 @@ namespace Mila::Dnn::Qwen4
             const bool thinking = variable( options, "enable_thinking" ) == "true";
             const bool preserve_thinking = variable( options, "preserve_thinking" ) == "true";
 
-            Conversation::PromptText prompt = detail::emptyPrompt();
+            Conversation::Prompt prompt = detail::emptyPrompt();
+            prompt.reply_begins_in_reasoning = thinking;
 
             prompt.markup( "<|im_start|>system\n" );
             prompt.data( std::format( "Reasoning effort is set to {}.",
@@ -158,11 +164,11 @@ namespace Mila::Dnn::Qwen4
                 switch ( turn.role )
                 {
                     case Conversation::Role::System:
-                        appendTurn( prompt, "system", turn.content.asReadText() );
+                        appendTurn( prompt, "system", turn.content, options );
                         break;
 
                     case Conversation::Role::User:
-                        appendTurn( prompt, "user", turn.content.asReadText() );
+                        appendTurn( prompt, "user", turn.content, options );
                         break;
 
                     case Conversation::Role::Assistant:
@@ -173,14 +179,14 @@ namespace Mila::Dnn::Qwen4
                     }
 
                     case Conversation::Role::Tool:
-                        appendToolResult( prompt, turn.content.asReadText() );
+                        appendToolResult( prompt, turn.content, options );
                         break;
                 }
             }
 
             appendPrimer( prompt, thinking );
 
-            return { std::move( prompt ), thinking };
+            return prompt;
         }
 
         const Conversation::ReplyGrammar& replyGrammar() const noexcept override
@@ -212,8 +218,8 @@ namespace Mila::Dnn::Qwen4
                 throw std::invalid_argument( "Qwen 4 chat template: a reply that made calls continues with their results" );
             }
 
-            Conversation::PromptText text = detail::emptyPrompt();
-            text.markup( "<|im_end|>\n" );
+            Conversation::Prompt prompt = detail::emptyPrompt();
+            prompt.markup( "<|im_end|>\n" );
 
             for ( const auto& result : results )
             {
@@ -222,13 +228,13 @@ namespace Mila::Dnn::Qwen4
                     throw std::invalid_argument( "Qwen 4 chat template: only tool results continue a reply that made calls" );
                 }
 
-                appendToolResult( text, result.content.asReadText() );
+                appendToolResult( prompt, result.content, options );
             }
 
-            const bool thinking = variable( options, "enable_thinking" ) == "true";
-            appendPrimer( text, thinking );
+            prompt.reply_begins_in_reasoning = variable( options, "enable_thinking" ) == "true";
+            appendPrimer( prompt, prompt.reply_begins_in_reasoning );
 
-            return { std::move( text ), thinking };
+            return prompt;
         }
 
         const Conversation::ProtocolMarkers& markers() const noexcept override
@@ -248,6 +254,10 @@ namespace Mila::Dnn::Qwen4
         }
 
     private:
+
+        static constexpr std::string_view kVisionStart = "<|vision_start|>";
+        static constexpr std::string_view kVisionEnd = "<|vision_end|>";
+        static constexpr std::string_view kImage = "<|image_pad|>";
 
         std::vector<Conversation::TemplateVariable> variables_;
         Conversation::ProtocolMarkers markers_;
@@ -309,18 +319,52 @@ namespace Mila::Dnn::Qwen4
             return std::nullopt;
         }
 
-        static void appendTurn( Conversation::PromptText& prompt, std::string_view role, std::string_view content )
+        static void appendTurn( Conversation::Prompt& prompt, std::string_view role, const Conversation::Content& content,
+            const Conversation::PromptOptions& options )
         {
             prompt.markup( std::format( "<|im_start|>{}\n", role ) );
-            prompt.data( content );
+            appendContent( prompt, content, options );
             prompt.markup( "<|im_end|>\n" );
         }
 
-        static void appendToolResult( Conversation::PromptText& prompt, std::string_view content )
+        static void appendToolResult( Conversation::Prompt& prompt, const Conversation::Content& content,
+            const Conversation::PromptOptions& options )
         {
             prompt.markup( "<|im_start|>tool\n" );
-            prompt.data( content );
+            appendContent( prompt, content, options );
             prompt.markup( "\n<|im_end|>\n" );
+        }
+
+        /// The words and pictures in the order they stand.
+        static void appendContent( Conversation::Prompt& prompt, const Conversation::Content& content,
+            const Conversation::PromptOptions& options )
+        {
+            const Conversation::Content read = content.asRead( true );
+
+            for ( const Conversation::Content::Part& part : read.parts() )
+            {
+                if ( const auto* image = std::get_if<Conversation::Content::Image>( &part ) )
+                    appendImage( prompt, image->image, options );
+                else
+                    prompt.data( std::get<Conversation::Content::Text>( part ).text );
+            }
+        }
+
+        /// The template writes one image token, which the checkpoint's processor repeats for each position between two markers.
+        static void appendImage( Conversation::Prompt& prompt, const Conversation::ImageContent& image,
+            const Conversation::PromptOptions& options )
+        {
+            const dim_t most = options.largest_image_tokens > 0 ? options.largest_image_tokens : kNormalImageTokens;
+            std::string run( kVisionStart );
+
+            for ( dim_t token = imageGrid( image.width, image.height, most ).tokens(); token > 0; --token )
+            {
+                run += kImage;
+            }
+
+            run += kVisionEnd;
+            prompt.markup( run );
+            prompt.images.push_back( image );
         }
 
         static void appendPrimer( Conversation::PromptText& prompt, bool thinking )

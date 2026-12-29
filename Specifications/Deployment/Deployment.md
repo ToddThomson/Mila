@@ -113,8 +113,8 @@ rounding remains is 11 to 75 MiB a model. Gemma's keys stored once
 
 ### 2.2 Images, and where a vision tower's weights are
 
-*Decided 2026-12-28. Built: Gemma 4 12B on CUDA, loaded with its image weights unasked by the model handle, `Request::withTextAlone` leaving them out (`0.21.0-dev+237`). The
-planner's choice of a tower's place, the largest image a plan states, and Qwen 4's tower are not. Gemma 4 26B-A4B's tower runs, whole on the card alone (`0.21.0-dev+238`). A published model listed before it is installed is planned with its image file's size kept free.*
+*Decided 2026-12-28. Built: Gemma 4 12B on CUDA, loaded with its image weights unasked by the model handle, `Request::withTextAlone` leaving them out (`0.21.0-dev+237`). The plan states the largest
+image it reads, which is the model's normal size (`Plan::largestImageTokens`), and Gemma 4 26B-A4B's and Qwen 4's towers run on CUDA, whole on the card alone. Not built: the planner's choice of a tower's place, images above the normal size, and the reasons a plan gives for both. A published model listed before it is installed is planned with its image file's size kept free.*
 
 **An image is input of the same standing as text.**
 
@@ -190,7 +190,17 @@ one only in part; and Gemma's 47 MB table of positions, larger than a slot, give
 
 So the two buffers are what this card needs, and the workspace at its 2,048-row chunk holds a normal image. On the 5060 Ti, which leaves 3,198 MiB unpinned, all three plans are the same.
 
-- *Open:* whether the 4070 can carry a master with this model at all. The last rate measured there is 24.7 ms a token, about 40 tokens a second, at 65,536 tokens and 78 experts, short of the 45 a master needs (section 5). It is not measured at today's plan.
+- **The 4070 does not carry a master with this model** (*measured* 2026-12-29, eight questions on different subjects in one chat of Mila Assistant, near its start and again past 73,000 tokens, one run each, FP8 cache, no draft model). A master needs 45 tokens a second (section 5), with vision and without losing context for it:
+
+  | | Text alone | Tower whole on the card |
+  |---|---|---|
+  | Context, chunk, experts a layer | 262,144, 2,048, 64 | 208,896, 1,024, 58 |
+  | Near the start, tokens a second (slowest reply) | 45.7 (27.0) | 33.2 (26.5) |
+  | Past 73,000 tokens | 34.7 (25.4) | 27.6 (21.5) |
+  | Replies at 45 or more | 7 of 16 | 0 of 16 |
+  | Reading 60,000 tokens or more | 64 s | 140 s |
+
+  The tower in ordinary memory is planned to give back the plan for text alone, so at best its rates (*expected*, not measured): still short once a conversation is long. Three replies on one text run faster, to 80 a second, as the experts in use move to the card (`mila-reply-latency`), which is not how a master is used.
 - *Open:* ordinary memory can be written to the page file on a computer short of it, and an image then waits on the drive; reading 1.15 GB took 0.36 s.
 
 **Why no image may cost a second load** (*measured* 2026-12-28, 5060 Ti where not said, weights read from the drive and then from Windows' file cache). A saved cache goes back only into the loaded model that

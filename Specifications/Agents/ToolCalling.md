@@ -172,6 +172,7 @@ built at `+156`.*
   the same path as a call the model made. A placed call of a tool not offered, or with arguments its parameters refuse,
   is the program's error, refused before the message joins. Each family renders the shape already, since it is the
   one a model's own call takes.
+  *Open:* whether a program should place calls in the model's name at all (`Apps/Assistant/AssistantWhatTheModelIsTold.md`).
 - **Not here:** a mark per passage, and what an application derives into a lasting record, which carries the mark by
   the application's own store (`Apps/Assistant/AssistantInterface.md` 8). A label does not stop a model from following what it
   read; what it can make happen is held by this check, which the model cannot talk its way past.

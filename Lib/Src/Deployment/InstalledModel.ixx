@@ -15,6 +15,7 @@ export import Distribution.ModelCapabilities;
 export import Distribution.StoredModel;
 export import Data.BpeTokenizer;
 
+import Compute.DeviceType;
 import Dnn.Models.Architectures;
 import Distribution.ModelRecord;
 import Distribution.ModelStore;
@@ -26,13 +27,21 @@ namespace Mila::Deployment
     using namespace Mila::Dnn;
     using namespace Mila::Distribution;
 
+    /// How a manifest names pictures as input, among its modalities.
+    export inline constexpr std::string_view kImageModality = "image";
+
     /**
-     * @brief Whether this build runs a modality besides text. None yet: Gemma 4's image and audio paths are not built.
+     * @brief Whether this build runs a modality besides text with a model of the architecture on the device type.
+     *
+     * @param architecture The architecture as a manifest spells it. One this build does not know runs none.
+     * @param modality     The modality as a manifest spells it: "image", "video" or "audio".
+     * @param device_type  Where the model would run. One this build does not carry runs none.
      */
-    export inline constexpr bool isSupportedModality( std::string_view /*modality*/ ) noexcept
-    {
-        return false;
-    }
+    export [[nodiscard]] bool isSupportedModality(
+        std::string_view architecture, std::string_view modality, Dnn::Compute::DeviceType device_type );
+
+    /// Whether it does on any device type this build carries.
+    export [[nodiscard]] bool isSupportedModality( std::string_view architecture, std::string_view modality );
 
     /**
      * @brief The attribution a licence requires wherever the model is presented, or empty.
@@ -121,9 +130,9 @@ namespace Mila::Deployment
         {
             ModelCapabilities supported = stored_.record.capabilities;
 
-            std::erase_if( supported.modalities, []( const std::string& modality )
+            std::erase_if( supported.modalities, [this]( const std::string& modality )
                 {
-                    return !isSupportedModality( modality );
+                    return !isSupportedModality( architecture(), modality );
                 } );
 
             return supported;

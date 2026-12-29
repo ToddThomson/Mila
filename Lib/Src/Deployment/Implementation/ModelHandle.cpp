@@ -100,28 +100,6 @@ namespace Mila::Deployment
             }
         }
 
-        /// Whether this build reads images with a model of the architecture on the device type.
-        template<DeviceType TDeviceType>
-        bool readsImagesOn( std::string_view architecture )
-        {
-            bool reads = false;
-
-            Architectures::visit( architecture, [&]( auto named )
-                {
-                    using Architecture = typename decltype( named )::type;
-
-                    if constexpr ( runsOnDevice<Architecture, TDeviceType>() )
-                    {
-                        using Model = typename Architecture::template Model<TDeviceType, DeviceTypeTraits<TDeviceType>::language_model_precision>;
-
-                        if constexpr ( requires { Model::kReadsImages; } )
-                            reads = Model::kReadsImages;
-                    }
-                } );
-
-            return reads;
-        }
-
         /**
          * @brief The request with the package's own image weights, so that a model that accepts images is loaded ready
          *        for them unasked (Deployment.md 2.2). Unchanged where it names some, asks for text alone, or has none.
@@ -131,7 +109,8 @@ namespace Mila::Deployment
         {
             Request ready = request;
 
-            if ( request.getImageWeights() || request.isTextAlone() || !readsImagesOn<TDeviceType>( installed.architecture() ) )
+            if ( request.getImageWeights() || request.isTextAlone()
+                || !isSupportedModality( installed.architecture(), kImageModality, TDeviceType ) )
                 return ready;
 
             const StoredModel& stored = installed.stored();
@@ -517,7 +496,7 @@ namespace Mila::Deployment
                 // Its image weights are not here to be priced, so their size is left free for them.
                 Request asked = request;
 
-                if ( !request.isTextAlone() && readsImagesOn<TDeviceType>( published.manifest()->architecture ) )
+                if ( !request.isTextAlone() && isSupportedModality( published.manifest()->architecture, kImageModality, TDeviceType ) )
                 {
                     for ( const auto& file : published.manifest()->files )
                     {
